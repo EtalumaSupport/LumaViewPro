@@ -21,6 +21,7 @@ import pytest
 from _lumascope.drivers import camera_profiles
 from _lumascope.modules.exceptions import InstallationFileError
 from _lumascope.modules.frame_validity import FrameValidity
+from _lumascope.modules.path_utils import read_installation_file
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
 _PROVENANCE = {
@@ -62,15 +63,16 @@ def test_every_shipped_record_is_one_this_release_reads():
 
     assert records
     for path in records:
-        FrameValidity.check_timing_record(json.loads(path.read_text()))
+        FrameValidity.check_timing_record(read_installation_file(path))
 
 
 def test_the_simulator_reads_a_record_of_its_own():
     """The simulated camera's record is its own: the record it brings up
     with names the simulated camera, not the dart it was built from."""
     simulated = camera_profiles.simulated_profile()
+    record = read_installation_file(camera_profiles.timing_record_path(simulated))
 
-    assert camera_profiles.timing_record(simulated)['camera_model'] == simulated.model_name
+    assert record['camera_model'] == simulated.model_name
 
 
 def test_a_measured_entry_with_its_provenance_is_accepted():
@@ -113,6 +115,16 @@ def test_a_record_that_is_no_measurement_is_refused_naming_why():
             "'focus_wobble'",
         ),
         'no measure': (_record({'gain': {'up': [no_measure]}}), 'no measure'),
+        # XY moves the sample: its count is the shipped one, never measured.
+        'an XY count': (
+            _record({'xy_move': {'out': [_measured()]}}),
+            "'xy_move', a move that keeps its shipped count",
+        ),
+        # A caller's change waits the LED's count, measured once, under led.
+        'a caller count': (
+            _record({'caller': {'on': [_measured()]}}),
+            "'caller', a change that waits the LED's count",
+        ),
         # The clock rule a delay was measured for is retired: a record that
         # still holds one is refused by its name, with or without a count.
         'a delay': (
@@ -171,6 +183,28 @@ def test_a_record_of_the_old_schema_is_refused_at_bring_up(tmp_path, monkeypatch
     assert refused.value.file_path == record
 
 
+def test_a_timing_record_the_reader_refuses_is_refused_at_bring_up(tmp_path, monkeypatch):
+    """The record is parsed by the installation's one reader: a key twice is
+    refused, as in every installation file, and a record that is not an
+    object is the installation's error, not an AttributeError from the check."""
+    wrong = {}
+    for case, (text, why) in {
+        'a key twice': ('{"schema": 3, "schema": 3}', "the key 'schema' twice"),
+        'a list': ('[1, 2]', 'holds a list, not a JSON object'),
+    }.items():
+        record = _bring_up_with(tmp_path, monkeypatch, text)
+        try:
+            build_scope(simulate=True, sim_model='LS850T').disconnect()
+            wrong[case] = 'brought up'
+        except InstallationFileError as e:
+            if e.file_path != record or why not in str(e):
+                wrong[case] = str(e)
+        except Exception as e:  # the check met a record it was never given the shape of
+            wrong[case] = f'{type(e).__name__}: {e}'
+
+    assert wrong == {}
+
+
 def test_a_broken_timing_record_is_refused_at_bring_up(tmp_path, monkeypatch):
     broken = _bring_up_with(tmp_path, monkeypatch, '{"skip_frames": ')
 
@@ -178,6 +212,34 @@ def test_a_broken_timing_record_is_refused_at_bring_up(tmp_path, monkeypatch):
         build_scope(simulate=True, sim_model='LS850T')
 
     assert refused.value.file_path == broken
+
+
+def test_a_classic_waits_the_counts_its_camera_was_measured_to_need():
+    """Every Classic carries the one FX2 camera, the MT9P031, measured once on
+    the LS720: a capture waits that run's counts, with the run behind them.
+    Its frame size, measured 2, is not in the record, so it keeps the shipped
+    3 (Eric, 2026-11-10: frame size changes are rare)."""
+    scope = build_scope(simulate=True, sim_model='LS720')
+    try:
+        published = scope.capabilities.frame_rules
+    finally:
+        scope.disconnect()
+
+    measured = {
+        source: (rule.skip, rule.provenance['microscope'], rule.provenance['run_id'])
+        for source, rule in published.items()
+        if rule.provenance is not None
+    }
+    run = '2026-11-10_143549_ronchi_camera_only'
+    assert measured == {
+        'exposure': (3, 'LS720', run),
+        'gain': (3, 'LS720', run),
+        'led': (3, 'LS720', run),
+        'caller': (3, 'LS720', run),
+        'z_move': (1, 'LS720', run),
+        'turret': (1, 'LS720', run),
+    }
+    assert published['frame_size'].skip == FrameValidity.SKIP_FRAMES['frame_size']
 
 
 def test_a_source_its_record_measured_no_count_for_keeps_its_shipped_count():
@@ -190,7 +252,7 @@ def test_a_source_its_record_measured_no_count_for_keeps_its_shipped_count():
     finally:
         scope.disconnect()
 
-    assert {source: rule.count for source, rule in published.items()} == FrameValidity.SKIP_FRAMES
+    assert {source: rule.skip for source, rule in published.items()} == FrameValidity.SKIP_FRAMES
     assert [source for source, rule in published.items() if rule.provenance is not None] == []
 
 
@@ -209,20 +271,28 @@ def test_the_largest_count_over_the_microscopes_is_taken_with_its_microscope():
 
     gain = FrameValidity.rules_from_record(record)['gain']
 
-    assert (gain.count, gain.provenance['microscope']) == (4, 'LS720')
+    assert (gain.skip, gain.provenance['microscope']) == (4, 'LS720')
 
 
-def test_a_measured_move_count_is_every_moves():
-    """A move's count is the camera's whatever the axis: an ``xy_move`` entry
-    sets the count of all three moves."""
-    record = _record({'xy_move': {'out': [_measured(5)]}, 'z_move': {'up': [_measured(3)]}})
+def test_a_measured_move_count_is_z_and_the_turrets_and_xy_keeps_its_shipped_count():
+    """Z's measured count is the turret's too, since a turret change ends in
+    Z's restore. XY keeps its shipped 2 whatever Z measures: it moves the
+    sample, whose settling no camera measurement predicts (Eric,
+    2026-11-05). A Z of 1 is below XY's 2, so a shared count would lower it."""
+    rules = FrameValidity.rules_from_record(_record({'z_move': {'down': [_measured(1)]}}))
 
-    rules = FrameValidity.rules_from_record(record)
+    assert (rules['z_move'].skip, rules['turret'].skip, rules['xy_move'].skip) == (1, 1, 2)
 
-    moves = {source: rules[source].count for source in rules}
-    assert {source: moves[source] for source in FrameValidity.MOTION_SOURCES} == dict.fromkeys(
-        FrameValidity.MOTION_SOURCES, 5
-    )
+
+def test_a_callers_change_takes_the_leds_rule_shipped_or_measured():
+    """A change a caller made outside LVP waits the LED's count: the
+    shipped one with no record, and the LED's measured count and run with one."""
+    measured = FrameValidity.rules_from_record(_record({'led': {'on': [_measured(5)]}}))
+    shipped = FrameValidity.credit_rules()
+
+    assert measured['caller'] == measured['led']
+    assert measured['caller'].skip == 5
+    assert shipped['caller'] == shipped['led']
 
 
 def test_bring_up_publishes_each_sources_rule_and_a_change_is_judged_by_it(tmp_path, monkeypatch):
@@ -236,7 +306,7 @@ def test_bring_up_publishes_each_sources_rule_and_a_change_is_judged_by_it(tmp_p
     finally:
         scope.disconnect()
 
-    assert published['exposure'].count == 4
+    assert published['exposure'].skip == 4
     assert published['gain'] == FrameValidity.credit_rules()['gain']
     assert changes['exposure'].rule == published['exposure']
 
@@ -258,5 +328,5 @@ def test_a_measured_count_makes_a_capture_wait_for_the_frame_after_it(tmp_path, 
         scope.disconnect()
 
     gain = next(j for j in record.judgments if j.change.source == 'gain')
-    assert (gain.change.skip, gain.counts) == (4, True)
+    assert (gain.change.rule.skip, gain.counts) == (4, True)
     assert gain.frames_after >= 5

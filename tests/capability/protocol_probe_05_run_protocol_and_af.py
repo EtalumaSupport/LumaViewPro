@@ -21,41 +21,39 @@ def images_under(d):
 session, live = make_session('runproto', home=True)
 try:
     import _lumascope.modules.config_helpers as config_helpers
-    from _lumascope.modules.protocol_runner import ProtocolRunner
 
-    settings = session.settings
-    runner = ProtocolRunner(session)
+    settings = session.settings_snapshot
+    runner = session.protocol_runner
 
     cfg = config_helpers.get_sequenced_capture_config_from_settings(
         settings,
         objective_helper=session.scope.objective_helper,
         wellplate_loader=session.scope.wellplate_loader,
-        current_z=session.get_current_plate_position().z_um,
+        current_z=session.plate_position.z_um,
         tiling='1x1',
         use_zstacking=False,
     )
-    cfg['layer_configs'] = {'BF': cfg['layer_configs']['BF']}
-    cfg['layer_configs']['BF']['acquire'] = 'image'
+    cfg['channel_configs'] = {'BF': cfg['channel_configs']['BF']}
+    cfg['channel_configs']['BF']['acquire'] = 'image'
     cfg['labware_id'] = 'Center Plate'
     protocol = session.scope.protocols.create_protocol(input_config=cfg)
-    print('steps:', protocol.num_steps())
+    print('steps:', protocol.num_steps)
 
     banner('A. RUN FULL PROTOCOL (2 scans, 10s period)')
     protocol.modify_time_params(
         period=datetime.timedelta(seconds=10),
         duration=datetime.timedelta(seconds=15),
     )
-    print('period_s/duration_s:', protocol.period_s(), protocol.duration_s())
+    print('period_s/duration_s:', protocol.period_s, protocol.duration_s)
     outcome = runner.start_protocol(
         protocol,
-        sequence_name='probe_full_protocol',
     )
     settled = outcome.result(timeout=300)
     print('status:', settled.status, settled.reason)
     run_dir = outcome.progress().run_dir
-    deadline = time.time() + 90
+    deadline = time.monotonic() + 90
     # Until the run has let go of the scope AND its files have landed.
-    while time.time() < deadline and session.controls_lock.run_lockout:
+    while time.monotonic() < deadline and session.controls_lock.run_lockout:
         time.sleep(0.5)
     imgs = images_under(run_dir)
     print('run_dir:', run_dir)

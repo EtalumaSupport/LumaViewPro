@@ -7,7 +7,7 @@ what bounded it: the camera's maximum rate, the bandwidth limit and the
 component the camera says limits it, the sensor mode. A window is the camera's
 rate only when no frame was lost or short of a buffer in it
 (`observed_fps_is_camera_rate`). Beside it, the rate LumaViewPro received
-(`get_delivered_rate`): the gap between the two is the host's loss.
+(`delivered_rate`): the gap between the two is the host's loss.
 
 Rows, each at a 5 ms exposure so exposure never bounds the rate:
 1900 x 1900 at 8-bit mode (the lowest-bandwidth format) and at 12-bit; 956
@@ -28,6 +28,7 @@ import time
 import traceback
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, report, void
+from _lumascope.modules.scope_parts import Board
 
 EXPOSURE_MS = 5
 WINDOW_S = 10
@@ -43,7 +44,7 @@ def _row(scope, label):
     row = {
         'observed_fps': derived.get('observed_fps'),
         'is_camera_rate': derived.get('observed_fps_is_camera_rate'),
-        'lvp_fps': scope.imaging.get_delivered_rate().frame_rate_fps,
+        'lvp_fps': scope.imaging.delivered_rate.frame_rate_fps,
         'fps_max': config.get('acquisition_frame_rate_max', config.get('resulting_frame_rate')),
         'limiter': config.get('dltl_component'),
         'dltl_bps': config.get('dltl_value_bps'),
@@ -79,18 +80,15 @@ def _row(scope, label):
 
 
 def _largest_frame(scope, cam, label):
-    from _lumascope.modules.exceptions import CameraSettingOutOfRangeError
-
     limits = scope.capabilities.camera_limits
-    largest = limits.frame_max if limits is not None else None
+    largest = limits.max_frame if limits is not None else None
     figure(f'{label}_frame_max', largest.to_dict() if largest else None)
     if largest is None:
         check(f'{label}: the scope publishes its largest frame', False)
         return
-    try:
-        cam.set_frame_size(1900, largest.height)
-    except CameraSettingOutOfRangeError as e:
-        check(f'{label}: the largest published height is accepted', False, str(e))
+    delivered = cam.set_frame_size(1900, largest.height)
+    if delivered is None or delivered.height != largest.height:
+        check(f'{label}: the largest published height is delivered', False, str(delivered))
         return
     _row(scope, label)
 
@@ -100,9 +98,9 @@ def _measure(session):
     cam = scope.camera
     figure('camera_model', scope.capabilities.camera_model)
     figure('firmware', scope.diagnostics.run_pylon_diagnostic_probe(0).get('camera'))
-    if not scope.imaging.is_streaming():
+    if not scope.imaging.read_streaming():
         scope.imaging.enable_streaming()
-    check('the camera is streaming', scope.imaging.is_streaming())
+    check('the camera is streaming', scope.imaging.read_streaming())
     figure('exposure_ms', cam.set_exposure_ms(EXPOSURE_MS))
 
     cam.set_image_mode('8bit')
@@ -131,7 +129,7 @@ def _measure(session):
 
 def main():
     if HARDWARE:
-        with hardware_session() as (session, _runner):
+        with hardware_session(needs=(Board.CAMERA,)) as (session, _runner):
             _measure(session)
         return
     session, _live = make_session('probe_delivered_rate')

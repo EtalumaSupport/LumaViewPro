@@ -9,9 +9,12 @@ none of them sleeps against the wall clock -- the engine accepts an
 injected time source precisely so these stay deterministic.
 """
 
+import dataclasses
 import json
+import typing
 import logging
 import pathlib
+import sys
 import threading
 
 import pytest
@@ -19,12 +22,19 @@ import pytest
 from _lumascope.drivers import host_clock
 from tests.settings_fixtures import complete_settings
 
-from _lumascope.modules.activity_claim import ActivityClaim
+from _lumascope.modules import path_utils
+from _lumascope.modules.activity_claim import ActivityClaim, current_taking
 from _lumascope.modules.caller import Caller
 import _lumascope.modules.video_recording as video_recording_module
 from _lumascope.modules.exceptions import ProtocolRunRefusedError, RecordingRefusedError
 from _lumascope.modules.lumascope_api.frame_record import TimestampSource
-from _lumascope.modules.video_recording import RecordingConfig, VideoRecordingEngine
+from _lumascope.modules.video_recording import (
+    RecordingConfig,
+    RecordingEndReason,
+    VideoRecordingEngine,
+)
+from _lumascope.modules.video_recording import read_memory_headroom as _real_read_memory_headroom
+from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 from tests.video_engine_harness import (
     FakeClock,
     FrameFeed,
@@ -32,6 +42,9 @@ from tests.video_engine_harness import (
 )
 from tests.protocol_drives import run_identity
 from tests.log_capture import records_of
+from tests.ast_seams import REPO_ROOT
+
+_GUIDE = REPO_ROOT / 'docs' / 'guide' / 'captures-and-files.md'
 
 # Every recording manifest must carry at least these keys; downstream
 # consumers (support bundles, char tooling, the end-of-run report) key
@@ -41,7 +54,7 @@ REQUIRED_MANIFEST_KEYS = {
     'frames_written',
     'write_failures',
     'frames_unstamped',
-    'timestamp_grade',
+    'timestamp_source',
     'measured_fps',
     'measured_duration_s',
     'frame_index',
@@ -78,46 +91,42 @@ def make_config(
 class SingleFileWriterStub:
     """Writer edge for the flat-MP4 shape: every frame lands in ONE file.
 
-    Mirrors the real MP4 writer where it matters here -- the destination is
-    resolved at the FIRST write, which is when the container opens, and an
-    existing file at the requested name pushes the write to a suffixed one.
-    So the name the caller asked for is not necessarily the name on disk.
+    Like the real MP4 writer, its name is picked when it is made, by
+    ``path_utils.free_stem``, so an existing file at the requested name moves
+    it to a numbered one; the file appears at the first write, the first
+    time the engine is told the name. So the name the caller asked for is not
+    necessarily the name on disk.
     """
 
     def __init__(self, out_dir: pathlib.Path, requested_name: str):
         self.out_dir = pathlib.Path(out_dir)
-        self.requested = self.out_dir / requested_name
+        requested = self.out_dir / requested_name
+        stem = path_utils.free_stem(self.out_dir, requested.stem, (requested.suffix,))
+        self._name = requested.with_name(f'{stem}{requested.suffix}')
         self.output_path: pathlib.Path | None = None
         self.frames_written = 0
-
-    def _resolve(self) -> pathlib.Path:
-        if not self.requested.exists():
-            return self.requested
-        n = 1
-        while True:
-            candidate = self.requested.with_name(
-                f'{self.requested.stem}_{n:06d}{self.requested.suffix}'
-            )
-            if not candidate.exists():
-                return candidate
-            n += 1
 
     def __call__(
         self, image, timestamp_s, frame_number, config, chunks=None, fact=None
     ) -> pathlib.Path:
         if self.output_path is None:
-            self.output_path = self._resolve()
+            self.output_path = self._name
             self.output_path.write_bytes(b'')
         self.frames_written += 1
         return self.output_path
 
 
-def make_engine(tmp_path, *, clock=None, writer=None, claim=None):
+def make_engine(tmp_path, *, clock=None, writer=None, claim=None, writers=1, on_write_refused=None):
     clock = clock or FakeClock()
     writer = writer if writer is not None else WriterStub(tmp_path)
     claim = claim or ActivityClaim()
     engine = VideoRecordingEngine(
-        write_frame=writer, claim=claim, clock=clock, steady_clock=host_clock.steady_ns
+        write_frame=writer,
+        writers=writers,
+        on_write_refused=on_write_refused or (lambda refusal: None),
+        claim=claim,
+        clock=clock,
+        steady_clock=host_clock.steady_ns,
     )
     return engine, writer, clock, claim
 
@@ -146,7 +155,7 @@ class TestBudgetContract:
         config = make_config(tmp_path, fps=5, duration_s=1)  # budget 5
         engine.start(lambda: (config, None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=50, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         assert engine.result().frames_selected == 5
 
@@ -213,7 +222,7 @@ class TestRateContract:
         engine, _writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=2), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=40, duration_s=2)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         assert engine.result().frames_selected == 10
 
@@ -223,7 +232,7 @@ class TestRateContract:
         engine, _writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=50, duration_s=2), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=2)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         result = engine.result()
         assert result.frames_selected == 20
@@ -243,7 +252,7 @@ class TestNoRateLimit:
         engine, _writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=None, duration_s=2), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=69, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         result = engine.result()
         assert result.frames_selected == 69
@@ -268,7 +277,7 @@ class TestNoRateLimit:
         engine, _writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=None, duration_s=2), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         result = engine.result()
         manifest = json.loads(result.manifest_path.read_text())
@@ -279,13 +288,14 @@ class TestNoRateLimit:
         assert result.summary().startswith('10 written, 0 failed'), result.summary()
 
 
-class TestEnqueueIsUnconditional:
-    def test_lagging_writer_never_causes_capture_drop(self, tmp_path):
+class TestABacklogWithMemoryToSpareIsAllKept:
+    def test_a_lagging_writer_with_memory_to_spare_causes_no_capture_drop(self, tmp_path):
+        # The PC's memory reads ample (the conftest's reading).
         writer = WriterStub(tmp_path, blocked=True)
         engine, _, clock, _ = make_engine(tmp_path, writer=writer)
         engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=2), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=2)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         # Writer wrote nothing, yet every selected frame is queued.
         assert engine.pending_writes == 20
         writer.unblock()
@@ -302,7 +312,7 @@ class TestDrainContinuesAfterCapture:
         engine, _, clock, _ = make_engine(tmp_path, writer=writer)
         engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert not engine.is_recording
         assert engine.is_draining
         writer.unblock()
@@ -319,7 +329,7 @@ class TestStopPromptness:
         engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=10), None))
         feed = FrameFeed()
         feed_uniform(engine, clock, feed, delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert not engine.is_recording
         # The engine's own count: the writer lane runs on, and a sum of its
         # queue and its written list counts a frame twice mid-write.
@@ -330,6 +340,23 @@ class TestStopPromptness:
         assert engine.wait_for_drain(timeout=5)
         assert engine.result().frames_selected == selected_at_stop
 
+    def test_a_stops_reason_is_one_of_the_published_set_and_any_other_word_is_refused(
+        self, tmp_path
+    ):
+        # The manifest and RecordingFinished carry the reason, and a caller
+        # branches on it, so a word outside the set never closes selection.
+        engine, _writer, clock, _ = make_engine(tmp_path)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=10), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        with pytest.raises(ValueError, match="'user_stop'"):
+            engine.stop('user_stop')
+        assert engine.is_recording, 'a refused word closed selection'
+        engine.stop('stopped')
+        assert engine.wait_for_drain(timeout=5)
+        from lumascope import RecordingEndReason
+
+        assert engine.result().end_reason is RecordingEndReason.STOPPED
+
 
 class TestLossIsNeverSilent:
     def test_per_frame_write_failure_costs_that_frame_only(self, tmp_path):
@@ -337,20 +364,60 @@ class TestLossIsNeverSilent:
         engine, _, clock, _ = make_engine(tmp_path, writer=writer)
         engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         result = engine.result()
         assert result.frames_selected == 10
         assert result.frames_written == 9
         assert result.write_failures == 1
         assert result.aborted is False
+        assert result.write_refused is None
+
+    def test_refusals_never_two_in_a_row_cost_their_frames_and_the_recording_goes_on(
+        self, tmp_path
+    ):
+        refused = []
+        writer = WriterStub(tmp_path, fail_frames={3, 5, 7})
+        engine, _, clock, _ = make_engine(tmp_path, writer=writer, on_write_refused=refused.append)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        engine.stop('stopped')
+        assert engine.wait_for_drain(timeout=5)
+        result = engine.result()
+        assert (result.frames_written, result.write_failures) == (7, 3)
+        assert result.write_refused is None
+        assert refused == []
+
+    def test_a_second_refusal_in_a_row_ends_the_recording_and_drops_its_backlog(self, tmp_path):
+        # A drive that went away refuses every frame after it. The writer is
+        # held until all ten frames wait, so the backlog behind the second
+        # refusal is there to drop; no stop is asked for, so the refusal is
+        # what closes selection, and the drain still ends and frees the claim.
+        refused = []
+        writer = WriterStub(tmp_path, fail_frames={3, 4}, blocked=True)
+        engine, _, clock, claim = make_engine(
+            tmp_path, writer=writer, on_write_refused=refused.append
+        )
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=10), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        writer.unblock()
+        assert engine.wait_for_drain(timeout=5), 'the lanes never exited'
+        result = engine.result()
+        assert [n for n, _ts, _path in writer.written] == [0, 1, 2]
+        assert [n for n, _cause in result.failed_writes] == [3, 4]
+        assert result.end_reason is RecordingEndReason.WRITE_FAILED
+        assert isinstance(result.write_refused, OSError)
+        assert refused == [result.write_refused]
+        assert result.aborted is False
+        assert result.manifest_path is None
+        assert claim.owner is None
 
     def test_discard_pending_is_loud(self, tmp_path):
         writer = WriterStub(tmp_path, blocked=True)
         engine, _, clock, _ = make_engine(tmp_path, writer=writer)
         engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         engine.discard_pending()
         result = engine.result()
         assert result.frames_written < result.frames_selected
@@ -362,7 +429,7 @@ class TestLossIsNeverSilent:
         # measured statistics from zero timestamps must not crash.
         engine, _writer, _clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         result = engine.result()
         assert result.frames_selected == 0
@@ -378,17 +445,33 @@ class TestFatalityClassification:
         engine, _, clock, _ = make_engine(tmp_path, writer=writer)
         engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         engine.wait_for_drain(timeout=5)
         result = engine.result()
         assert result.aborted is True
         assert isinstance(result.writer_failure, SystemExit)
 
+    def test_a_defect_in_a_write_ends_the_recording_as_its_lanes_death(self, tmp_path):
+        # Only the save location's or the encoder's refusal costs a frame:
+        # anything else a write raises is our own fault and ends the take.
+        refused = []
+        writer = WriterStub(tmp_path, defect_on_frame=3)
+        engine, _, clock, _ = make_engine(tmp_path, writer=writer, on_write_refused=refused.append)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        engine.stop('stopped')
+        assert engine.wait_for_drain(timeout=5)
+        result = engine.result()
+        assert result.aborted is True
+        assert isinstance(result.writer_failure, TypeError)
+        assert result.write_failures == 0
+        assert refused == []
+
     def test_under_delivery_is_not_fatal(self, tmp_path):
         engine, _writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=50, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         assert engine.result().aborted is False
 
@@ -399,7 +482,7 @@ class TestMeasuredTruth:
         engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=2), None))
         # Camera actually delivers at 7 fps: measured truth must say so.
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=7, duration_s=2)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         result = engine.result()
         assert result.configured_fps == 10
@@ -420,20 +503,20 @@ class TestMeasuredTruth:
                 )
             )
             feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1, chunks=True)
-            engine.stop('user_stop')
+            engine.stop('stopped')
             assert engine.wait_for_drain(timeout=5)
-            assert engine.result().timestamp_grade is source
+            assert engine.result().timestamp_source is source
             manifest = json.loads(engine.result().manifest_path.read_text())
-            assert manifest['timestamp_grade'] == source.value
+            assert manifest['timestamp_source'] == source.value
 
     def test_an_unstamped_frame_is_counted_and_never_selected(self, tmp_path):
         engine, _writer, clock, _ = make_engine(tmp_path)
-        engine.note_unstamped()  # before the recording: nothing to count it in
+        engine.note_unstamped(None)  # before the recording: nothing to count it in
         engine.start(lambda: (make_config(tmp_path, fps=None, duration_s=10), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=0.3)
-        engine.note_unstamped()
-        engine.note_unstamped()
-        engine.stop('user_stop')
+        engine.note_unstamped(None)
+        engine.note_unstamped(None)
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         result = engine.result()
         assert (result.frames_selected, result.frames_unstamped) == (3, 2)
@@ -445,13 +528,47 @@ class TestManifestTruth:
         engine, _writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=2), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=20, duration_s=2)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         manifest_path = engine.result().manifest_path
         assert manifest_path is not None and manifest_path.exists()
         manifest = json.loads(manifest_path.read_text())
         missing = REQUIRED_MANIFEST_KEYS - set(manifest)
         assert not missing, f'manifest missing keys: {sorted(missing)}'
+
+    def test_every_former_word_the_guide_names_is_gone_and_its_successor_written(self, tmp_path):
+        """The guide's table of a manifest's former words tells a reader of an
+        older manifest what each word now is: a former word the engine still
+        writes, or a successor it never writes, sends that reader down the
+        wrong branch. A value's words are held to its closed set, a key's to
+        a manifest the engine writes."""
+        engine, _writer, clock, _ = make_engine(tmp_path)
+        engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=2), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=20, duration_s=2)
+        engine.stop('stopped')
+        assert engine.wait_for_drain(timeout=5)
+        written = set(json.loads(engine.result().manifest_path.read_text()))
+        values_of = {
+            'end_reason': {reason.value for reason in video_recording_module.RecordingEndReason},
+            'timestamp_grade': {source.value for source in TimestampSource},
+        }
+        rows = [
+            [cell.strip().strip('`') for cell in line.strip('|').split('|')]
+            for line in _GUIDE.read_text(encoding='utf-8')
+            .split("**A manifest's former words.**")[1]
+            .split('\n\n')[1]
+            .splitlines()[2:]
+        ]
+
+        wrong = []
+        for word, of, _written_by, now in rows:
+            if of == '*key*':
+                if word in written or (now != 'removed' and now not in written):
+                    wrong.append(word)
+            elif of not in values_of or word in values_of[of] or now not in values_of[of]:
+                wrong.append(word)
+        assert 'user_stop' in [row[0] for row in rows]
+        assert wrong == []
 
 
 class TestManifestNamesTheArtifactItDescribes:
@@ -475,7 +592,7 @@ class TestManifestNamesTheArtifactItDescribes:
             clock.advance(1.0 / 5)
             image, ts, chunk = feed.frame(clock(), with_camera_chunks=True)
             engine.ingest_frame(image, ts, chunk, fact=None)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         return engine.result(), writer
 
@@ -499,14 +616,14 @@ class TestManifestNamesTheArtifactItDescribes:
     def test_manifest_takes_the_name_the_writer_resolved(self, tmp_path):
         (tmp_path / 'Video_taken.mp4').write_bytes(b'')  # force the rename
         result, writer = self._record(tmp_path, 0.0, frames=2, requested='Video_taken.mp4')
-        assert writer.output_path.name == 'Video_taken_000001.mp4'
-        assert result.manifest_path.name == 'Video_taken_000001_manifest.json'
+        assert writer.output_path.name == 'Video_taken_001.mp4'
+        assert result.manifest_path.name == 'Video_taken_001_manifest.json'
 
     def test_a_pinned_name_still_wins(self, tmp_path):
         engine, _writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         result = engine.result()
         assert result.manifest_path.name == video_recording_module.MANIFEST_FILENAME
@@ -517,7 +634,7 @@ class TestManifestNamesTheArtifactItDescribes:
         engine.start(
             lambda: (make_config(tmp_path, fps=5, duration_s=10, manifest_filename=None), None)
         )
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         # No frames, so no container was ever opened and no file exists to
         # attach a manifest to. Naming one after the request would describe
@@ -540,7 +657,7 @@ class TestFrameIdentityTravelsWithTheFrame:
         engine, writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         assert writer.written, 'no frames written'
         assert len(writer.written_chunks) == len(writer.written)
@@ -550,7 +667,7 @@ class TestFrameIdentityTravelsWithTheFrame:
         engine, _writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         manifest = json.loads(engine.result().manifest_path.read_text())
         assert manifest['frame_index'], 'empty frame index'
@@ -584,7 +701,7 @@ class TestConfigSnapshotContract:
             lambda: (make_config(tmp_path, fps=5, duration_s=1, manifest_extra=extra), None)
         )
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         manifest = json.loads(engine.result().manifest_path.read_text())
         assert manifest['provenance'] == {'hostname': 'bench-host'}
@@ -608,7 +725,7 @@ class TestExclusivity:
         engine, _writer, _clock, _ = make_engine(tmp_path, claim=claim)
         with pytest.raises(RecordingRefusedError) as excinfo:
             engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
-        assert excinfo.value.reason == 'exclusive_activity_running'
+        assert excinfo.value.reason == 'scope_held'
         # Busy-with-what rides the payload: the holder's kind, and the
         # caller that started the holding run -- a run claim cannot be taken
         # without its run -- with the run named by its kind in the sentence.
@@ -619,7 +736,11 @@ class TestExclusivity:
     @pytest.mark.parametrize(
         ('kind', 'run', 'named'),
         [
-            ('protocol', run_identity(words='Z-stack'), 'The Z-stack run'),
+            (
+                'protocol',
+                run_identity(mode=SequencedCaptureRunMode.SINGLE_ZSTACK),
+                'The Z-stack run',
+            ),
             ('diagnostic', None, 'A diagnostic'),
             ('home', None, 'A home'),
         ],
@@ -643,7 +764,7 @@ class TestExclusivity:
         engine, _writer, _clock, _ = make_engine(tmp_path, claim=run.lend())
 
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=10), None))
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
 
         assert claim.owner == 'protocol', "the recording's end released the run's claim"
@@ -660,7 +781,7 @@ class TestExclusivity:
 
         with pytest.raises(RecordingRefusedError) as excinfo:
             engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
-        assert excinfo.value.reason == 'exclusive_activity_running'
+        assert excinfo.value.reason == 'scope_held'
 
     def test_claim_refusal_names_who_started_the_holding_run(self, tmp_path):
         claim = ActivityClaim()
@@ -699,7 +820,7 @@ class TestExclusivity:
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
         assert claim.owner == 'recording'
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         assert claim.owner is None
 
@@ -733,7 +854,7 @@ class TestSessionActivityClaim:
         session.shutdown()
 
     def test_session_owns_one_activity_claim(self, headless_session):
-        claim = headless_session.activity_claim
+        claim = headless_session._activity_claim
         recording = claim.try_claim('recording')
         assert recording
         assert not claim.try_claim('protocol', run=run_identity())
@@ -743,7 +864,7 @@ class TestSessionActivityClaim:
         protocol.release()
 
     def test_two_thread_claim_atomicity(self, headless_session):
-        claim = headless_session.activity_claim
+        claim = headless_session._activity_claim
         wins = []
         barrier = threading.Barrier(2)
 
@@ -769,13 +890,12 @@ class TestSessionActivityClaim:
             _make_single_step_protocol,
         )
 
-        recording = headless_session.activity_claim.try_claim('recording')
+        recording = headless_session._activity_claim.try_claim('recording')
         assert recording
-        runner = headless_session.protocol_runner()
+        runner = headless_session.protocol_runner
         with pytest.raises(ProtocolRunRefusedError):
             runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='refused_while_recording',
                 parent_dir=str(tmp_path),
             )
         recording.release()
@@ -812,9 +932,22 @@ class TestEndReason:
         engine, _writer, clock, _ = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=20, duration_s=2)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert engine.wait_for_drain(timeout=5)
         assert engine.result().end_reason == 'frame_budget_filled'
+
+    def test_a_stop_says_whether_it_closed_selection(self, tmp_path):
+        # The caller names who stopped a recording only for the stop that
+        # ended it: a later stop, or one before any recording, closed nothing.
+        engine, _writer, clock, _ = make_engine(tmp_path)
+        assert engine.stop('stopped') is False
+        engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=2), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=20, duration_s=1)
+
+        assert engine.stop('stopped') is True
+        assert engine.stop('stopped') is False
+        assert engine.wait_for_drain(timeout=5)
+        assert engine.stop('stopped') is False
 
 
 class _QueueThatFailsToRead:
@@ -828,6 +961,13 @@ class _QueueThatFailsToRead:
 
     def get_nowait(self):
         raise RuntimeError('scripted queue read failure')
+
+
+@dataclasses.dataclass(eq=False)
+class _TakeWithAQueueThatFailsToRead(video_recording_module._Take):
+    """A recording whose lane queue fails to read."""
+
+    lane_queue: object = dataclasses.field(default_factory=_QueueThatFailsToRead)
 
 
 class _NoThreadStarts(threading.Thread):
@@ -890,13 +1030,16 @@ class TestClaimLifetime:
     def test_double_finalize_does_not_double_release(self, tmp_path):
         # Behavior-preservation guard: the claim stub raises on a release by
         # a non-owner, so a second end path reaching the release would fail
-        # loudly here rather than silently freeing someone else's claim.
+        # loudly here rather than silently freeing someone else's claim. The
+        # second path is the discard, after the lanes have finalized.
         engine, _writer, clock, claim = make_engine(tmp_path)
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=20, duration_s=2)
         assert engine.wait_for_drain(timeout=5)
-        engine._finalize()
+        written = engine.result().frames_written
+        engine.discard_pending()
         assert claim.owner is None
+        assert engine.result().frames_written == written
 
     def test_discard_with_wedged_writer_releases(self, tmp_path):
         # The app-close Discard hatch: the lane is stuck inside a write and
@@ -905,7 +1048,7 @@ class TestClaimLifetime:
         engine, _writer, clock, claim = make_engine(tmp_path, writer=writer)
         engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
         feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         engine.discard_pending()
         assert claim.owner is None
         assert engine.result().frames_written < engine.result().frames_selected
@@ -944,15 +1087,17 @@ class TestClaimLifetime:
         assert not list(pathlib.Path(tmp_path).glob('*.json'))
         assert claim.owner is None
 
-    def test_lane_boundary_logs_its_own_abnormal_exit(self, tmp_path, caplog):
+    def test_lane_boundary_logs_its_own_abnormal_exit(self, tmp_path, caplog, monkeypatch):
         # An exception escaping a thread target reaches
         # threading.excepthook, not this module's logger, so without the
         # lane's own boundary the failure it exists to report leaves no
         # trace in the app log -- a support bundle would show a recording
         # that simply stopped. A queue read that raises is outside the
         # per-frame try, so it carries an exception out of the lane body.
+        # A stand-in by design: a queue that fails to read is a fault no
+        # simulated part produces, and each start makes its own queue.
+        monkeypatch.setattr(video_recording_module, '_Take', _TakeWithAQueueThatFailsToRead)
         engine, _writer, _clock, claim = make_engine(tmp_path)
-        engine._queue = _QueueThatFailsToRead()
         engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=2), None))
         assert engine.wait_for_drain(timeout=5)
 
@@ -981,3 +1126,347 @@ class TestClaimLifetime:
         assert next_engine.wait_for_drain(timeout=5)
         assert next_engine.result().frames_written > 0
         assert claim.owner is None
+
+
+class _LaneWriter:
+    """A writer edge whose frames can be held, released or made to kill their lane.
+
+    ``hold[n]`` keeps frame n's write waiting until its event is set;
+    ``die_on`` raises SystemExit for that frame, the fatal escape. Each
+    write records its number and the taking it ran under, in the order the
+    writes finished.
+    """
+
+    def __init__(self, out_dir, *, hold=None, die_on=None):
+        self.out_dir = pathlib.Path(out_dir)
+        self.hold = dict(hold or {})
+        self.die_on = die_on
+        self.entered = {n: threading.Event() for n in self.hold}
+        self.finished = []
+        self.takings = []
+        self._landed = {}
+        self._lock = threading.Lock()
+
+    def landed(self, frame_number) -> threading.Event:
+        """Set once frame *frame_number*'s write has finished."""
+        with self._lock:
+            return self._landed.setdefault(frame_number, threading.Event())
+
+    def __call__(self, image, timestamp_s, frame_number, config, chunks=None, fact=None):
+        if frame_number in self.hold:
+            self.entered[frame_number].set()
+            assert self.hold[frame_number].wait(5), f'frame {frame_number} was held past 5 s'
+        if frame_number == self.die_on:
+            raise SystemExit('writer lane death (scripted)')
+        path = self.out_dir / f'frame_{frame_number:06d}.tiff'
+        path.write_bytes(image.tobytes())
+        with self._lock:
+            self.finished.append(frame_number)
+            self.takings.append(current_taking())
+        self.landed(frame_number).set()
+        return path
+
+
+class _ThirdLaneFailsToStart(threading.Thread):
+    """Thread exhaustion at the third lane: the first two start, the third raises.
+
+    A stand-in by design: thread exhaustion is the host's, not the simulator's.
+    """
+
+    started_lanes: typing.ClassVar[list] = []
+
+    def start(self):
+        if len(_ThirdLaneFailsToStart.started_lanes) == 2:
+            raise RuntimeError('scripted thread exhaustion at the third lane')
+        _ThirdLaneFailsToStart.started_lanes.append(self)
+        super().start()
+
+
+class TestFourWriterLanes:
+    """A recording drains on the writer lanes its caller names, and stays one recording."""
+
+    def test_every_frame_is_written_once_under_its_number_whatever_order_writes_finish(
+        self, tmp_path
+    ):
+        # Frame 0's write waits until frame 3's has landed: only lanes
+        # writing at once finish frame 3 first, so the order proves four.
+        frame_3_landed = threading.Event()
+        writer = _LaneWriter(tmp_path, hold={0: frame_3_landed})
+        original = writer.__call__
+
+        def _signal_frame_3(image, timestamp_s, frame_number, *rest):
+            path = original(image, timestamp_s, frame_number, *rest)
+            if frame_number == 3:
+                frame_3_landed.set()
+            return path
+
+        engine, _writer, clock, claim = make_engine(tmp_path, writer=_signal_frame_3, writers=4)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+
+        assert engine.wait_for_drain(timeout=10)
+        result = engine.result()
+        assert writer.finished.index(3) < writer.finished.index(0), writer.finished
+        assert sorted(writer.finished) == list(range(result.frames_selected))
+        assert result.frames_written == result.frames_selected == 10
+        manifest = json.loads((tmp_path / video_recording_module.MANIFEST_FILENAME).read_text())
+        assert [row['i'] for row in manifest['frame_index']] == list(range(10))
+        assert claim.owner is None
+
+    def test_the_drain_ends_only_after_the_last_lane(self, tmp_path):
+        release = threading.Event()
+        writer = _LaneWriter(tmp_path, hold={4: release})
+        engine, _writer, clock, claim = make_engine(tmp_path, writer=writer, writers=4)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        assert writer.entered[4].wait(5)
+
+        assert not engine.wait_for_drain(timeout=0.2), 'drained with a lane still writing'
+        assert claim.owner is not None
+        release.set()
+        assert engine.wait_for_drain(timeout=10)
+        assert engine.result().frames_written == 10
+        assert claim.owner is None
+
+    def test_each_lane_writes_under_the_recordings_taking(self, tmp_path):
+        writer = _LaneWriter(tmp_path)
+        engine, _writer, clock, claim = make_engine(tmp_path, writer=writer, writers=4)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
+        taking = claim.holder
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        assert engine.wait_for_drain(timeout=10)
+        assert writer.takings and all(t is not None for t in writer.takings)
+        assert {t.claim for t in writer.takings} == {claim}
+        assert taking is not None
+
+    def test_one_lanes_death_ends_the_recording_aborted_once_every_lane_has_exited(self, tmp_path):
+        release = threading.Event()
+        writer = _LaneWriter(tmp_path, hold={0: release}, die_on=1)
+        engine, _writer, clock, claim = make_engine(tmp_path, writer=writer, writers=4)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=2), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        assert writer.entered[0].wait(5)
+
+        # Frame 1's lane has died; frame 0's is still inside its write.
+        assert not engine.wait_for_drain(timeout=0.5), 'finalized before every lane exited'
+        release.set()
+        assert engine.wait_for_drain(timeout=10)
+        result = engine.result()
+        assert result.aborted
+        assert result.end_reason == 'write_raised'
+        assert 0 in writer.finished
+        assert claim.owner is None
+
+    def test_a_discard_with_every_lane_wedged_frees_the_claim_and_drops_the_queue(self, tmp_path):
+        # Every lane is held inside a write; the frames behind them wait.
+        release = threading.Event()
+        writer = _LaneWriter(tmp_path, hold=dict.fromkeys(range(4), release))
+        engine, _writer, clock, claim = make_engine(tmp_path, writer=writer, writers=4)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=2), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        assert all(writer.entered[n].wait(5) for n in range(4))
+
+        engine.discard_pending()
+        assert claim.owner is None
+        assert engine.result().end_reason == 'discarded'
+        release.set()
+        assert all(writer.landed(n).wait(5) for n in range(4))
+        # Each lane exits after its write in flight; no queued frame is written.
+        assert sorted(writer.finished) == [0, 1, 2, 3]
+
+    def test_a_late_write_after_a_discard_counts_in_its_own_recording(self, tmp_path):
+        release = threading.Event()
+        writer = _LaneWriter(tmp_path, hold={0: release})
+        engine, _writer, clock, claim = make_engine(tmp_path, writer=writer, writers=4)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        assert writer.entered[0].wait(5)
+        engine.discard_pending()
+
+        # The next recording on the same engine, with the old lane still in
+        # its write; the held write lands once the next one is under way.
+        writer.hold.clear()
+        next_dir = tmp_path / 'next'
+        next_dir.mkdir()
+        engine.start(lambda: (make_config(next_dir, fps=10, duration_s=1), None))
+        release.set()
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=10, duration_s=1)
+        assert engine.wait_for_drain(timeout=10)
+
+        result = engine.result()
+        assert result.frames_selected == 10
+        assert result.frames_written == 10, 'the late write was counted into the next recording'
+        assert claim.owner is None
+
+    def test_a_start_that_fails_at_the_third_lane_leaves_no_lane_and_restarts_clean(
+        self, tmp_path, monkeypatch
+    ):
+        engine, _writer, clock, claim = make_engine(tmp_path, writers=4)
+        _ThirdLaneFailsToStart.started_lanes = []
+        monkeypatch.setattr(threading, 'Thread', _ThirdLaneFailsToStart)
+        with pytest.raises(RuntimeError, match='third lane'):
+            engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
+        monkeypatch.undo()
+
+        assert len(_ThirdLaneFailsToStart.started_lanes) == 2
+        assert not any(lane.is_alive() for lane in _ThirdLaneFailsToStart.started_lanes)
+        assert claim.owner is None
+        assert not engine.is_recording and not engine.is_draining
+
+        engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
+        feed_uniform(engine, clock, FrameFeed(), delivery_fps=20, duration_s=2)
+        assert engine.wait_for_drain(timeout=5)
+        result = engine.result()
+        assert result.frames_written == result.frames_selected == 5
+        assert claim.owner is None
+
+
+_MEMORY_SHORT = video_recording_module.MemoryHeadroom(
+    physical_available_bytes=256 << 20, commit_headroom_bytes=None
+)
+_COMMIT_SHORT = video_recording_module.MemoryHeadroom(
+    physical_available_bytes=64 << 30, commit_headroom_bytes=256 << 20
+)
+
+
+def _read_as(monkeypatch, headroom):
+    # A stand-in by design: the host's memory is not the simulator's.
+    monkeypatch.setattr(video_recording_module, 'read_memory_headroom', lambda: headroom)
+
+
+def _deliver(engine, clock, n, *, fps=10.0, first_id=None):
+    """Deliver n frames at fps; each states a FrameID from first_id, or none."""
+    for k in range(n):
+        clock.advance(1.0 / fps)
+        chunks = None if first_id is None else {'FrameID': first_id + k}
+        engine.ingest_frame(FrameFeed().frame(clock())[0], clock(), chunks, fact=None)
+
+
+class TestABacklogWithMemoryShortSkipsFrames:
+    """Frames waiting beyond the writers with the PC's memory short are skipped, counted.
+
+    The recording goes on: a skipped frame spends its slot, gets no number,
+    and frames are kept again once the writers have shrunk the backlog.
+    """
+
+    @pytest.mark.parametrize(
+        'short', [_MEMORY_SHORT, _COMMIT_SHORT], ids=['physical-short', 'commit-short']
+    )
+    def test_frames_are_skipped_until_the_backlog_shrinks_and_a_skipped_last_slot_ends_it(
+        self, tmp_path, monkeypatch, short
+    ):
+        _read_as(monkeypatch, short)
+        release_0, release_2 = threading.Event(), threading.Event()
+        writer = _LaneWriter(tmp_path, hold={0: release_0, 2: release_2})
+        engine, _writer, clock, claim = make_engine(tmp_path, writer=writer, writers=1)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=2), None))  # 20 slots
+
+        # Frame 0 is in its write and frame 1 waits: the next eight wait
+        # beyond the one writer with memory short, and are skipped.
+        _deliver(engine, clock, 10)
+        assert writer.entered[0].wait(5)
+        release_0.set()
+        assert writer.landed(1).wait(5)
+        # The backlog has shrunk: frames are kept again. Once the lane is in
+        # frame 2's write, frame 1 is wholly done, so frame 3 waits alone
+        # and the rest are skipped; the twentieth slot, skipped, ends it.
+        _deliver(engine, clock, 1)
+        assert writer.entered[2].wait(5)
+        _deliver(engine, clock, 9)
+        assert not engine.is_recording
+        release_2.set()
+        assert engine.wait_for_drain(timeout=5)
+
+        result = engine.result()
+        assert (result.frames_selected, result.frames_skipped) == (4, 16)
+        assert result.frames_written == 4
+        assert sorted(writer.finished) == [0, 1, 2, 3], 'kept frames are numbered without gaps'
+        assert result.end_reason == 'frame_budget_filled'
+        assert not result.kept_every_frame()
+        manifest = json.loads(result.manifest_path.read_text())
+        assert manifest['frames_skipped'] == 16
+        assert claim.owner is None
+
+    def test_a_writer_that_keeps_up_skips_none_with_memory_short(self, tmp_path, monkeypatch):
+        _read_as(monkeypatch, _MEMORY_SHORT)
+        writer = _LaneWriter(tmp_path)
+        engine, _writer, clock, _ = make_engine(tmp_path, writer=writer, writers=4)
+        engine.start(lambda: (make_config(tmp_path, fps=10, duration_s=1), None))
+        for n in range(10):
+            _deliver(engine, clock, 1)
+            assert writer.landed(n).wait(5)
+        assert engine.wait_for_drain(timeout=5)
+        result = engine.result()
+        assert (result.frames_written, result.frames_skipped) == (10, 0)
+
+
+class TestTheCamerasOwnLossesAreCounted:
+    """A gap in the delivered frames' FrameID is frames the camera sent that never arrived."""
+
+    def _record(self, tmp_path, feed, *, fps=None):
+        engine, _writer, clock, _ = make_engine(tmp_path)
+        engine.start(lambda: (make_config(tmp_path, fps=fps, duration_s=60), None))
+        feed(engine, clock)
+        engine.stop('stopped')
+        assert engine.wait_for_drain(timeout=5)
+        return engine.result()
+
+    def test_a_gap_of_n_counts_n_and_the_recording_did_not_keep_every_frame(self, tmp_path):
+        def feed(engine, clock):
+            _deliver(engine, clock, 3, first_id=100)
+            _deliver(engine, clock, 2, first_id=110)  # 103-109 never arrived
+
+        result = self._record(tmp_path, feed)
+        assert result.frames_lost_at_camera == 7
+        assert json.loads(result.manifest_path.read_text())['frames_lost_at_camera'] == 7
+        assert '7 lost at the camera' in result.summary()
+        assert not result.kept_every_frame()
+        late = dataclasses.replace(result, save_wait_s=30.0)
+        assert late.save_wait_to_tell() is None, (
+            'a recording with gaps was told every frame was kept'
+        )
+
+    def test_frames_the_cadence_passes_over_are_no_loss(self, tmp_path):
+        result = self._record(
+            tmp_path, lambda engine, clock: _deliver(engine, clock, 20, first_id=0), fps=5
+        )
+        assert result.frames_selected < 20
+        assert result.frames_lost_at_camera == 0
+        assert dataclasses.replace(result, save_wait_s=30.0).save_wait_to_tell() == 30.0
+
+    def test_an_unstamped_frame_reached_the_recording_and_is_no_gap(self, tmp_path):
+        def feed(engine, clock):
+            _deliver(engine, clock, 2, first_id=0)
+            engine.note_unstamped({'FrameID': 2})
+            _deliver(engine, clock, 2, first_id=3)
+
+        result = self._record(tmp_path, feed)
+        assert (result.frames_unstamped, result.frames_lost_at_camera) == (1, 0)
+
+    def test_a_camera_that_numbers_no_frames_states_its_losses_not_known(self, tmp_path):
+        result = self._record(tmp_path, lambda engine, clock: _deliver(engine, clock, 5))
+        assert result.frames_lost_at_camera is None
+        assert json.loads(result.manifest_path.read_text())['frames_lost_at_camera'] is None
+        assert 'not known lost at the camera' in result.summary()
+
+    def test_a_numbering_that_restarts_is_logged_and_counts_no_loss(self, tmp_path, caplog):
+        def feed(engine, clock):
+            _deliver(engine, clock, 3, first_id=500)
+            _deliver(engine, clock, 3, first_id=0)
+
+        with caplog.at_level(logging.WARNING):
+            result = self._record(tmp_path, feed)
+        assert result.frames_lost_at_camera == 0
+        assert any(
+            'numbering restarted' in r.getMessage()
+            for r in records_of(caplog, video_recording_module)
+        )
+
+
+def test_the_memory_reading_states_what_this_platform_has():
+    headroom = _real_read_memory_headroom()
+    assert headroom.physical_available_bytes > 0
+    if sys.platform == 'win32':
+        assert headroom.commit_headroom_bytes > 0
+    else:
+        assert headroom.commit_headroom_bytes is None

@@ -37,7 +37,7 @@ def _record_rows(folder: pathlib.Path, name: str) -> int:
 
 
 def _projections(session, folder) -> list[pathlib.Path]:
-    return sorted(session.post_processing.zproject(folder, method='Max').artifact_paths)
+    return sorted(session.post_processing.zproject(folder, method='max').artifact_paths)
 
 
 def test_a_stitch_missing_one_projection_fails_that_mosaic_and_builds_the_rest(session, run_folder):
@@ -50,9 +50,9 @@ def test_a_stitch_missing_one_projection_fails_that_mosaic_and_builds_the_rest(s
     with pytest.raises(PostProcessingFailedError) as failed:
         session.post_processing.stitch(run_folder)
 
-    (error,) = [error for error in failed.value.errors if 'Stitched-ZProject' in error]
-    assert gone.name in error
-    assert 'build Z-Projection again' in error
+    (cause,) = [cause for output, cause in failed.value.errors if 'Stitched-ZProject' in output]
+    assert gone.name in cause
+    assert 'build Z-Projection again' in cause
     mosaics = sorted(pathlib.Path(path).name for path in failed.value.produced_paths)
     assert 'custom0000_BF_0000_zproj_max_stitched.tiff' in mosaics
     assert not any(f'{LED0}_0000_zproj_max_stitched' in name for name in mosaics)
@@ -67,9 +67,9 @@ def test_a_deleted_output_is_built_again_and_recorded_once(session, run_folder):
     gone = _projections(session, run_folder)[0]
     gone.unlink()
 
-    again = session.post_processing.zproject(run_folder, method='Max')
+    again = session.post_processing.zproject(run_folder, method='max')
 
-    assert again.new_count == 1
+    assert len(again.artifact_paths) == 1
     assert [path.name for path in again.artifact_paths] == [gone.name]
     assert gone.is_file()
     assert _record_rows(run_folder, gone.name) == 1
@@ -84,7 +84,7 @@ def test_a_build_whose_inputs_were_all_removed_is_complete_and_names_them(sessio
 
     stitched = session.post_processing.stitch(run_folder / 'ZProject')
 
-    assert stitched.new_count == 0
+    assert len(stitched.artifact_paths) == 0
     assert '2 group(s) not built: their Z-Projection images were removed from the folder.' in (
         stitched.message
     )
@@ -99,7 +99,7 @@ def test_a_selected_folder_missing_one_projection_fails_that_mosaic(session, run
     with pytest.raises(PostProcessingFailedError) as failed:
         session.post_processing.stitch(run_folder / 'ZProject')
 
-    assert any(gone.name in error for error in failed.value.errors)
+    assert any(gone.name in cause for _, cause in failed.value.errors)
 
 
 def test_a_deleted_composite_is_not_counted_among_the_inputs_left_out(session, run_folder):
@@ -111,6 +111,6 @@ def test_a_deleted_composite_is_not_counted_among_the_inputs_left_out(session, r
 
     stitched = session.post_processing.stitch(run_folder)
 
-    assert [(item.kind, item.count) for item in stitched.excluded_inputs] == [
+    assert [(item.operation, item.count) for item in stitched.excluded_inputs] == [
         (PostProcessingOperation.COMPOSITE, 11)
     ]

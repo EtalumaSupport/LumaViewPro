@@ -10,12 +10,10 @@ from harness import make_session, banner
 session, live = make_session(
     'zszero',
     home=True,
-    zstack={'step_size': 0, 'range': 0, 'position': 'center'},
+    zstack={'step_size_um': 0, 'range_um': 0, 'position': 'center'},
 )
 try:
-    from _lumascope.modules.protocol_runner import ProtocolRunner
-
-    runner = ProtocolRunner(session)
+    runner = session.protocol_runner
     banner('start_zstack with range=0 step_size=0')
     try:
         outcome = runner.start_zstack(channel='BF')

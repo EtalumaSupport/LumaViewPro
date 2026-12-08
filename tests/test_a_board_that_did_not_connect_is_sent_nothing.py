@@ -83,11 +83,10 @@ def test_a_held_port_logs_its_connect_failure_once(kind, driver_log):
     assert loud[0].startswith('ERROR') and 'connect() failed' in loud[0], loud
 
 
-def test_a_present_led_board_connects_and_confirms_its_safety_off(driver_log):
+def test_a_present_led_board_connects_and_logs_nothing(driver_log):
     board = LEDBoard(backend=_present())
     try:
         assert board.is_connected()
-        assert board.last_safety_off_error is None
         assert _loud(driver_log) == []
     finally:
         board.disconnect()
@@ -103,7 +102,11 @@ def test_a_present_motor_board_connects_and_reads_its_config(driver_log):
         board.disconnect()
 
 
-def test_the_registry_falls_back_on_absent_boards_with_no_driver_line(driver_log):
+def test_the_registry_falls_back_on_absent_boards_with_no_driver_line(driver_log, monkeypatch):
+    # The FX2 LED driver, registered on every host, is a board on USB with
+    # its own absent case (test_an_absent_fx2_is_not_detected.py); the wire
+    # stand-in here is the serial boards', which it does not take.
+    monkeypatch.delitem(led_registry._entries, 'fx2')
     backend = SimWireBackend(None, None)
     _led, led_fallback = led_registry.create_with_fallback('auto', backend=backend)
     _motor, motor_fallback = motor_registry.create_with_fallback(

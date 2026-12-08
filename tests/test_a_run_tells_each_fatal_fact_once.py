@@ -21,7 +21,14 @@ from unittest.mock import MagicMock
 
 import _lumascope.modules.common_utils as common_utils
 from _lumascope.modules.exceptions import RecordIncompleteError, RunImagesNotSavedError
-from _lumascope.modules.run_outcome import ENDING_TITLES, EndingLatch, FatalTold, RunEnding
+from _lumascope.modules.run_outcome import (
+    ENDING_TITLES,
+    EndingLatch,
+    FatalTold,
+    RunEnding,
+    RunStatus,
+)
+from tests.disk_fakes import the_first_readings_find_room
 from tests.test_a_late_write_records_its_frame import _protocol, _step
 from tests.test_audit_fixes import _bare_protocol_writer
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
@@ -32,7 +39,9 @@ STOPPED = RunEnding('aborted', 'stopped', 'Stopped')
 
 
 def _fatal(reason: str) -> RunEnding:
-    return RunEnding('failed', reason, f'the {reason} fact')
+    # A lost position names its axes; no other fact here names any.
+    lost = {'Z': 'unknown'} if reason == 'position_lost' else None
+    return RunEnding('failed', reason, f'the {reason} fact', axes_without_position=lost)
 
 
 def _failed_posts(centre_posts):
@@ -129,6 +138,11 @@ def _writer():
     return writer, latch, fatal, writer._scope.illumination.force_off
 
 
+def _failed(reason: str, message: str) -> RunEnding:
+    """A fault's ending, as the site that meets it makes it."""
+    return RunEnding(RunStatus.FAILED, reason, message)
+
+
 class TestTheFunnelTellsAsTheLatchSays:
     def test_a_floor_met_by_four_queued_writes_is_shown_once_and_logged_once(
         self, centre_posts, caplog
@@ -137,7 +151,7 @@ class TestTheFunnelTellsAsTheLatchSays:
 
         with caplog.at_level(logging.ERROR, logger=OUTCOMES):
             for _ in range(4):
-                writer._abort_run_fatal('disk_space_critical', 'FileIO', 'Only 1 MB free.')
+                writer._abort_run_fatal(_failed('disk_space_critical', 'Only 1 MB free.'), 'FileIO')
 
         assert _failed_posts(centre_posts) == [('Disk Space Critical', True)]
         assert len(_logged(caplog, 'disk_space_critical')) == 1
@@ -147,7 +161,7 @@ class TestTheFunnelTellsAsTheLatchSays:
         writer, latch, fatal, force_off = _writer()
         latch.set_if_unset(STOPPED)
 
-        writer._abort_run_fatal('video_writer_died', 'Recording', 'the writer died')
+        writer._abort_run_fatal(_failed('video_writer_died', 'the writer died'), 'Recording')
 
         assert _failed_posts(centre_posts) == [(ENDING_TITLES['video_writer_died'], True)]
         assert fatal.is_set() and force_off.call_count == 1
@@ -157,9 +171,9 @@ class TestTheFunnelTellsAsTheLatchSays:
         writer, _latch, _fatal, _force_off = _writer()
 
         with caplog.at_level(logging.ERROR, logger=OUTCOMES):
-            writer._abort_run_fatal('run_loop_crashed', 'Protocol', 'the loop died')
-            writer._abort_run_fatal('disk_space_critical', 'FileIO', 'Only 1 MB free.')
-            writer._abort_run_fatal('disk_space_critical', 'FileIO', 'Only 1 MB free.')
+            writer._abort_run_fatal(_failed('run_loop_crashed', 'the loop died'), 'Protocol')
+            writer._abort_run_fatal(_failed('disk_space_critical', 'Only 1 MB free.'), 'FileIO')
+            writer._abort_run_fatal(_failed('disk_space_critical', 'Only 1 MB free.'), 'FileIO')
 
         assert _failed_posts(centre_posts) == [(ENDING_TITLES['run_loop_crashed'], True)]
         assert len(_logged(caplog, 'disk_space_critical')) == 1
@@ -169,7 +183,7 @@ class TestTheFunnelTellsAsTheLatchSays:
         latch.close(RunEnding('completed', 'completed', 'done'))
 
         with caplog.at_level(logging.ERROR, logger=OUTCOMES):
-            writer._abort_run_fatal('disk_space_critical', 'FileIO', 'Only 1 MB free.')
+            writer._abort_run_fatal(_failed('disk_space_critical', 'Only 1 MB free.'), 'FileIO')
 
         assert _failed_posts(centre_posts) == []
         assert _logged(caplog, 'disk_space_critical') == []
@@ -178,7 +192,9 @@ class TestTheFunnelTellsAsTheLatchSays:
     def test_the_strike_ceiling_is_told_as_a_fault_is_without_the_darkening(self, centre_posts):
         writer, latch, fatal, force_off = _writer()
 
-        writer._end_run_failed('consecutive_scan_failures', 'Protocol', 'failed 3 times in a row')
+        writer._end_run_failed(
+            _failed('consecutive_scan_failures', 'failed 3 times in a row'), 'Protocol'
+        )
 
         assert _failed_posts(centre_posts) == [(ENDING_TITLES['consecutive_scan_failures'], True)]
         assert latch.get().reason == 'consecutive_scan_failures'
@@ -217,7 +233,9 @@ def test_a_floor_met_after_the_run_settled_is_told_once_as_lost_images(
         caplog.at_level(logging.DEBUG),
         open_composite_session(headless_settings(tmp_path)) as (_session, runner),
     ):
-        monkeypatch.setattr(common_utils, 'check_disk_space_ok', slow_floor)
+        monkeypatch.setattr(
+            common_utils, 'check_disk_space_ok', the_first_readings_find_room(2, slow_floor)
+        )
         start = len(centre_posts)
         steps = [_step(f'C{i}', i, x=20.0 + 5 * i, gain=1.0) for i in range(3)]
         run = runner.start_single_scan(protocol=_protocol(steps), parent_dir=str(tmp_path / 'runs'))
@@ -225,15 +243,20 @@ def test_a_floor_met_after_the_run_settled_is_told_once_as_lost_images(
         settled_at.append(time.monotonic())
         settled.set()
         files = run.files.result(timeout=WAIT_S)
+        # The session's own teardown darkens the LEDs as the block exits;
+        # what is read is the run's, up to its last fact.
+        told_at = time.monotonic()
 
     posts = [(n.title, n.shown) for n in centre_posts[start:]]
     assert (outcome.status, outcome.reason) == ('completed', 'completed'), outcome
-    assert files.outcome == 'incomplete' and files.not_written_reason == 'write_batch_disk_full'
+    assert files.status == 'incomplete' and files.not_written_reason == 'write_batch_disk_full'
     assert posts.count((RunImagesNotSavedError.title, True)) == 1, posts
     assert ('Disk Space Critical', True) not in posts, posts
     assert not [p for p in posts if p[0] == RecordIncompleteError.title and p[1]], posts
     assert not [r for r in caplog.records if '[Task:write_capture]' in r.getMessage()]
-    assert not [t for t in darkened_at if t > settled_at[0]], 'the LEDs were commanded after'
+    assert not [t for t in darkened_at if settled_at[0] < t < told_at], (
+        'the LEDs were commanded after'
+    )
 
 
 def test_a_crashed_run_loop_is_shown_once(tmp_path, monkeypatch, centre_posts):
@@ -298,7 +321,7 @@ def test_files_lost_to_a_fault_shown_behind_a_stop_are_not_shown_again(centre_po
     stub._disable_saving_artifacts = True
     stub._on_run_idle = None
     batch = RunWriteBatch(MagicMock())
-    batch.count_off_lane('The video V1', lost='video_unfinished')
+    batch.count_off_lane('The video V1', unfinished='No space left on device')
 
     files_written = scr.SequencedCaptureRunner._close_run_writes(
         stub, batch, STOPPED, stub._last_run()

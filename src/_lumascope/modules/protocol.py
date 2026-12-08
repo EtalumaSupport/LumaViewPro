@@ -14,7 +14,8 @@ import re
 import contextlib
 import copy
 import enum
-from collections.abc import Collection, Mapping
+import hashlib
+from collections.abc import Collection, Iterator, Mapping
 from typing import TYPE_CHECKING, ClassVar, NoReturn
 
 from _lumascope.lvp_logger import logger
@@ -33,11 +34,21 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.notification_center import notifications
 
 import _lumascope.modules.common_utils as common_utils
+import _lumascope.modules.write_size as write_size
 import _lumascope.modules.path_utils as path_utils
-from _lumascope.modules.finite_number import is_finite_number, refuse_unless_finite_number
+from _lumascope.lib.real_numbers import is_finite_number
+from _lumascope.modules.finite_number import (
+    cap_stored_value,
+    refuse_unless_finite_number,
+)
 from _lumascope.modules.python_values import python_values
-from _lumascope.modules.layer_record import refuse_unknown_layer
-from _lumascope.modules.request_fields import key_path, refuse_unless_kind, required
+from _lumascope.modules.channel_record import refuse_unknown_channel
+from _lumascope.modules.request_fields import (
+    key_path,
+    refuse_unless_kind,
+    refuse_unread_keys,
+    required,
+)
 import _lumascope.modules.labware_loader as labware_loader
 from _lumascope.modules.tiling_config import TilingGrids
 from _lumascope.modules.zstack_config import ZStackConfig, ZStackReference
@@ -46,10 +57,11 @@ from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.axes import StageAxis
 from _lumascope.modules.closed_sets import member_of, refuse_unless_offered
 from _lumascope.modules.api_surface import FilePath, api, api_fields
+from _lumascope.modules.image_mode import RecordingFormat
 
 if TYPE_CHECKING:
     import _lumascope.modules.labware as labware_module
-    from _lumascope.modules.layer_record import ChannelIdentity
+    from _lumascope.modules.channel_record import ChannelIdentity
     from _lumascope.modules.coord_transformations import AxisLimits, PlateLocation, StageOffset
     from _lumascope.modules.objectives_loader import Objective, ObjectiveLoader
     from _lumascope.modules.scope_capabilities import ScopeCapabilities
@@ -63,7 +75,7 @@ def to_python_scalars(step: pd.Series) -> pd.Series:
     The step frame is declared with an explicit numpy dtype, which is what
     makes the vectorised column work possible -- so every value sitting in
     it is a numpy scalar. Those must not leave: callers copy step values
-    straight into the layer settings, and a Kivy NumericProperty does
+    straight into the channel settings, and a Kivy NumericProperty does
     EXACT type checks, so it rejects `np.float64` and takes the whole
     application down with it.
 
@@ -81,7 +93,7 @@ def to_python_scalars(step: pd.Series) -> pd.Series:
 
 # The step columns whose cells are dicts. A frame copy shares them, so they
 # are stored read-only: a copy of the frame can then share them safely.
-_DICT_COLUMNS = ('Video Config', 'Stim_Config')
+_DICT_COLUMNS = ('Video Config',)
 
 
 class ReadOnlyDict(dict):
@@ -91,9 +103,16 @@ class ReadOnlyDict(dict):
     dict)`` and a proxy would read to them as no config at all. A write
     raises TypeError, so a caller holding a cell from ``steps()``, ``step()``
     or a run's copy cannot change the protocol, or another copy, behind its
-    writers. A deep copy is a plain dict, all the way down, for the caller
-    that means to edit its own.
+    writers. What it is built from is frozen as it is built (``_read_only``):
+    a dict inside it is one, a list a tuple, a numpy scalar its Python
+    value, so nothing a protocol's file can hold in it can change, and a
+    cell can be shared by every step built from it. A deep copy is a plain
+    dict, all the way down, its tuples lists again, for the caller that
+    means to edit its own.
     """
+
+    def __init__(self, items=()):
+        dict.__init__(self, {key: _read_only(value) for key, value in dict(items).items()})
 
     def _refuse(self, *args, **kwargs):
         raise TypeError(
@@ -105,7 +124,7 @@ class ReadOnlyDict(dict):
     clear = pop = popitem = setdefault = update = _refuse
 
     def __deepcopy__(self, memo):
-        return {key: copy.deepcopy(value, memo) for key, value in self.items()}
+        return {key: _editable(value) for key, value in self.items()}
 
     def __copy__(self):
         return dict(self)
@@ -115,10 +134,29 @@ class ReadOnlyDict(dict):
 
 
 def _read_only(value):
-    """``value`` with every dict in it, nested ones included, read-only."""
-    if isinstance(value, dict) and not isinstance(value, ReadOnlyDict):
-        return ReadOnlyDict({key: _read_only(item) for key, item in value.items()})
-    return value
+    """``value`` with every dict and list in it, at any depth, made unchangeable: a dict a ``ReadOnlyDict``, a list a tuple; a numpy scalar is made its Python value.
+
+    Each dict and list is built anew, so nothing the caller holds is shared
+    with the protocol; a ``ReadOnlyDict`` is returned as it is, since it was
+    frozen when it was built and nothing can change it. A tuple is written
+    to a protocol's file as JSON writes a list, so the file is unchanged.
+    """
+    if isinstance(value, ReadOnlyDict):
+        return value
+    if isinstance(value, dict):
+        return ReadOnlyDict(value)
+    if isinstance(value, list | tuple):
+        return tuple(_read_only(item) for item in value)
+    return python_values(value)
+
+
+def _editable(value):
+    """A frozen cell's value as plain, editable data: the inverse of ``_read_only``."""
+    if isinstance(value, dict):
+        return {key: _editable(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_editable(item) for item in value]
+    return copy.deepcopy(value)
 
 
 def _refuse_build(*, reason: str, message: str) -> NoReturn:
@@ -147,19 +185,50 @@ def _refuse_unless_tiling_offered(tiling_grids: TilingGrids, tiling: str) -> Non
         )
 
 
-# What a layer's settings must hold for the build to make its step; a layer
+# What a channel's settings must hold for the build to make its step; a channel
 # that acquires nothing is read for its acquire mode only.
-_ACQUIRING_LAYER_KINDS: tuple[tuple[str, str, bool], ...] = (
-    ('focus', 'number', True),
+_ACQUIRING_CHANNEL_KINDS: tuple[tuple[str, str, bool], ...] = (
+    ('focus_z_um', 'number', True),
     ('autofocus', 'bool', False),
     ('false_color', 'bool', False),
     ('illumination_ma', 'number', False),
-    ('sum', 'whole', False),
+    ('frames_summed', 'whole', False),
     ('gain_db', 'number', False),
     ('auto_gain', 'bool', False),
     ('exposure_ms', 'number', False),
-    ('video_config', 'dict', False),
+    ('video_duration_s', 'number', False),
 )
+
+# The keys the build reads at each level of a configuration; any other is
+# refused at the door, since the build would be made without it.
+_EMPTY_CONFIG_KEYS = ('labware_id', 'period', 'duration', 'frame_dimensions', 'binning')
+_CONFIG_KEYS = (
+    *_EMPTY_CONFIG_KEYS,
+    'objective_id',
+    'tiling',
+    'tiling_overlap_pct',
+    'current_z',
+    'previous_well_z',
+    'use_zstacking',
+    'zstack_params',
+    'channel_configs',
+    'positions',
+)
+_FRAME_KEYS = ('width', 'height')
+_ZSTACK_KEYS = ('range_um', 'step_size_um', 'z_reference')
+_CHANNEL_KEYS = ('acquire', *(key for key, _, _ in _ACQUIRING_CHANNEL_KINDS))
+# None where the scope has no motor for the axis: no position.
+_POSITION_KINDS: tuple[tuple[str, str, bool], ...] = (
+    ('x', 'number', True),
+    ('y', 'number', True),
+    ('z', 'number', True),
+    ('name', 'str', False),
+)
+
+
+def _video_config_cell(channel_config: Mapping) -> dict:
+    """The Video Config cell a step built from ``channel_config`` holds: the protocol file's ``duration``."""
+    return {'duration': channel_config['video_duration_s']}
 
 
 def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool) -> None:
@@ -170,15 +239,17 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
     build never reads the frame or the binning, so a check at the read
     would leave them unjudged there. ``empty`` judges the five keys an
     empty protocol takes. The schedule (``period``, ``duration``) is judged
-    by the protocol itself, as it is for a file.
+    by the protocol itself, as it is for a file. A key the build does not
+    read, at any level, is refused: the protocol would be built without it.
 
     Raises:
         ArgumentRefusedError: ``'missing_key'``, ``'wrong_kind'``,
             ``'not_a_number'``, ``'not_offered'`` (the z-stack's reference
-            or a layer's acquire mode), ``'channel_unknown'``; each names the
-            key's path inside ``argument``.
+            or a channel's acquire mode), ``'channel_unknown'``,
+            ``'not_read'``; each names the key's path inside ``argument``.
     """
     refuse_unless_kind(config, 'dict', argument)
+    refuse_unread_keys(config, _EMPTY_CONFIG_KEYS if empty else _CONFIG_KEYS, argument)
 
     def read(mapping, key, kind, path, *, nullable=False):
         value = required(mapping, key, path)
@@ -189,19 +260,20 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
     required(config, 'period', argument)
     required(config, 'duration', argument)
     frame = read(config, 'frame_dimensions', 'dict', argument)
-    for side in ('width', 'height'):
-        read(frame, side, 'number', key_path(argument, 'frame_dimensions'))
-    read(config, 'binning_size', 'whole', argument)
+    frame_path = key_path(argument, 'frame_dimensions')
+    refuse_unread_keys(frame, _FRAME_KEYS, frame_path)
+    for side in _FRAME_KEYS:
+        read(frame, side, 'number', frame_path)
+    read(config, 'binning', 'whole', argument)
     if empty:
         return
 
     read(config, 'objective_id', 'str', argument, nullable=True)
     read(config, 'tiling', 'str', argument)
-    if 'tiling_overlap_percent' in config:
+    if 'tiling_overlap_pct' in config:
         refuse_unless_kind(
-            config['tiling_overlap_percent'], 'number', key_path(argument, 'tiling_overlap_percent')
+            config['tiling_overlap_pct'], 'number', key_path(argument, 'tiling_overlap_pct')
         )
-    read(config, 'stim_config', 'dict', argument)
     if config.get('current_z') is not None:
         refuse_unless_kind(config['current_z'], 'number', key_path(argument, 'current_z'))
     if config.get('previous_well_z') is not None:
@@ -212,28 +284,30 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
             refuse_unless_kind(z, 'number', key_path(tuned_path, well), nullable=True)
 
     zstack = read(config, 'zstack_params', 'dict', argument)
+    zstack_path = key_path(argument, 'zstack_params')
+    refuse_unread_keys(zstack, _ZSTACK_KEYS, zstack_path)
     if read(config, 'use_zstacking', 'bool', argument):
-        zstack_path = key_path(argument, 'zstack_params')
-        read(zstack, 'range', 'number', zstack_path)
-        read(zstack, 'step_size', 'number', zstack_path)
+        read(zstack, 'range_um', 'number', zstack_path)
+        read(zstack, 'step_size_um', 'number', zstack_path)
         refuse_unless_offered(
             ZStackReference,
             required(zstack, 'z_reference', zstack_path),
             key_path(zstack_path, 'z_reference'),
         )
 
-    layers = read(config, 'layer_configs', 'dict', argument)
-    layers_path = key_path(argument, 'layer_configs')
-    for layer, layer_config in layers.items():
-        refuse_unknown_layer(layer, layers_path)
-        layer_path = key_path(layers_path, layer)
-        refuse_unless_kind(layer_config, 'dict', layer_path)
-        acquire = required(layer_config, 'acquire', layer_path)
+    channel_configs = read(config, 'channel_configs', 'dict', argument)
+    channel_configs_path = key_path(argument, 'channel_configs')
+    for channel, channel_config in channel_configs.items():
+        refuse_unknown_channel(channel, channel_configs_path)
+        channel_path = key_path(channel_configs_path, channel)
+        refuse_unless_kind(channel_config, 'dict', channel_path)
+        refuse_unread_keys(channel_config, _CHANNEL_KEYS, channel_path)
+        acquire = required(channel_config, 'acquire', channel_path)
         if acquire is None:
             continue
-        refuse_unless_offered(AcquireMode, acquire, key_path(layer_path, 'acquire'))
-        for key, kind, nullable in _ACQUIRING_LAYER_KINDS:
-            read(layer_config, key, kind, layer_path, nullable=nullable)
+        refuse_unless_offered(AcquireMode, acquire, key_path(channel_path, 'acquire'))
+        for key, kind, nullable in _ACQUIRING_CHANNEL_KINDS:
+            read(channel_config, key, kind, channel_path, nullable=nullable)
 
     positions = config.get('positions')
     if positions is not None:
@@ -242,11 +316,9 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
         for index, position in enumerate(positions):
             position_path = key_path(positions_path, index)
             refuse_unless_kind(position, 'dict', position_path)
-            # None where the scope has no motor for the axis: no position.
-            read(position, 'x', 'number', position_path, nullable=True)
-            read(position, 'y', 'number', position_path, nullable=True)
-            read(position, 'z', 'number', position_path, nullable=True)
-            read(position, 'name', 'str', position_path)
+            refuse_unread_keys(position, tuple(key for key, _, _ in _POSITION_KINDS), position_path)
+            for key, kind, nullable in _POSITION_KINDS:
+                read(position, key, kind, position_path, nullable=nullable)
 
 
 def _fill_factor_or_refuse(overlap_percent: object) -> float:
@@ -260,7 +332,7 @@ def _fill_factor_or_refuse(overlap_percent: object) -> float:
         ArgumentRefusedError: ``'not_a_number'``.
         ProtocolRunRefusedError: ``'overlap_out_of_range'``, outside 0-50.
     """
-    refuse_unless_finite_number(overlap_percent, 'tiling_overlap_percent')
+    refuse_unless_finite_number(overlap_percent, 'tiling_overlap_pct')
     if not 0.0 <= overlap_percent <= 50.0:
         _refuse_build(
             reason='overlap_out_of_range',
@@ -280,16 +352,34 @@ def _refuse_unless_zstack_has_extent(zstack_params: dict) -> None:
         ArgumentRefusedError: ``'not_a_number'``, the range or the step size
             is not a finite number, which a comparison with zero would pass.
     """
-    for key in ('range', 'step_size'):
+    for key in ('range_um', 'step_size_um'):
         refuse_unless_finite_number(zstack_params[key], f'z-stack {key}')
-    if zstack_params['range'] <= 0 or zstack_params['step_size'] <= 0:
+    if zstack_params['range_um'] <= 0 or zstack_params['step_size_um'] <= 0:
         _refuse_build(
             reason='zstack_not_configured',
             message=(
-                f'Z-stack range ({zstack_params["range"]}) and step size '
-                f'({zstack_params["step_size"]}) must both be greater than zero.'
+                f'Z-stack range ({zstack_params["range_um"]}) and step size '
+                f'({zstack_params["step_size_um"]}) must both be greater than zero.'
             ),
         )
+
+
+def rows_by_column(steps: pd.DataFrame) -> Iterator[dict]:
+    """Every row of a steps frame, in order, as a plain dict keyed by its columns.
+
+    How a load and a run's start walk a steps table step by step. It is
+    read a column at a time: building a pandas row per step (``iterrows``,
+    ``apply(axis=1)``) costs about ten times as much on a large protocol,
+    and a load and a run's start walk every step. ``.tolist()`` boxes a
+    numeric column to Python scalars, the values a row would hold.
+
+    The rows are yielded one at a time: a list of every row is a second
+    copy of the table, about 0.8 KB a step at a load's peak.
+    """
+    columns = {column: steps[column].tolist() for column in steps.columns}
+    keys = tuple(columns)
+    for values in zip(*columns.values(), strict=True):
+        yield dict(zip(keys, values, strict=True))
 
 
 def axes_outside_travel(
@@ -305,9 +395,9 @@ def axes_outside_travel(
     position one of them admits is never one another refuses.
 
     Args:
-        position: Any of 'X' and 'Y' in plate millimetres, and 'Z' in stage
-            micrometres -- the frames a step stores them in.
-        axis_limits: Axis name to its travel in stage micrometres. Only
+        position: Any of 'X' and 'Y' in plate millimeters, and 'Z' in stage
+            micrometers -- the frames a step stores them in.
+        axis_limits: Axis name to its travel in stage micrometers. Only
             the axes present in both this and *position* are judged.
         labware: The plate X/Y are measured on; required when X or Y is judged.
         stage_offset: Where the plate is mounted; required when X or Y is
@@ -491,6 +581,110 @@ class ProtocolScheduleRefusedError(ProtocolFormatError):
         self.value = value
 
 
+class ProtocolAsksForStimulationError(ProtocolFormatError):
+    """A protocol file that asks for stimulation, which this release does not perform.
+
+    A file written before the protocol's stimulation was removed can ask for
+    it, and under the release that wrote it a run stimulated. Loaded, it
+    would run every step and stimulate none, saying nothing, so it is
+    refused: the words name the first step or Layer Settings channel that
+    asks, as the file spells it, and how to put the file right.
+
+    Attributes:
+        reason: ``'stimulation_not_performed'``.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {
+        'stimulation_not_performed': RefusalCause.REQUEST
+    }
+    title = ProtocolFormatError.title
+
+
+def _refuse_asked_stimulation(
+    protocol_df: pd.DataFrame, block_rows: dict | None, file_path: pathlib.Path
+) -> None:
+    """Refuse a file whose steps or Layer Settings ask for stimulation.
+
+    Read only from a file that carries the columns, one written before v12:
+    a step's Stim_Config holds an entry per channel, and an entry asks when
+    its ``enabled`` is true; a Layer Settings row asks when its Stim_Enabled
+    is. Each is read by the bool cell reader, so a value that is neither
+    True nor False refuses the file as a cell, never taken for on or off.
+    Entries that are all off state nothing and are dropped unread, a channel
+    this release lacks included.
+
+    Raises:
+        ProtocolAsksForStimulationError: a step or a channel asks; the first
+            is named, with how many steps ask.
+        ProtocolFormatError: a Stim_Config cell is not a config of entries,
+            or an ``enabled`` or a Stim_Enabled is not True or False.
+    """
+    asking = []
+    if 'Stim_Config' in protocol_df.columns:
+        names = protocol_df['Name'].to_numpy()
+        for position, cell in enumerate(protocol_df['Stim_Config'].to_numpy()):
+            where = f'step {position + 1} ({names[position]})'
+            try:
+                entries = _dict_cell(cell)
+            except ValueError as e:
+                raise ProtocolFormatError(
+                    f'{where} has Stim_Config {cell!r}, which {e}.', file=file_path
+                ) from None
+            for channel, entry in entries.items():
+                try:
+                    if not isinstance(entry, dict):
+                        raise ValueError('is not a config')
+                    enabled = _bool_cell(entry.get('enabled', False))
+                except ValueError as e:
+                    raise ProtocolFormatError(
+                        f'{where} has a Stim_Config entry for {channel}, {entry!r}, which {e}.',
+                        file=file_path,
+                    ) from None
+                if enabled:
+                    asking.append((where, channel))
+                    break
+    if asking:
+        where, channel = asking[0]
+        others = f' {len(asking)} steps ask for it, this one first.' if len(asking) > 1 else ''
+        raise ProtocolAsksForStimulationError(
+            f'{where} asks for stimulation on {channel}, which this release of LumaViewPro '
+            f'does not perform.{others} To load it, set "enabled" to false in every entry of '
+            'its Stim_Config column, or delete the column.',
+            file=file_path,
+        )
+    for channel, row in (block_rows or {}).items():
+        cell = row.get('Stim_Enabled')
+        cell = cell.strip() if isinstance(cell, str) else cell
+        if cell in (None, ''):
+            continue
+        try:
+            enabled = _bool_cell(cell)
+        except ValueError as e:
+            raise ProtocolFormatError(
+                f'the Layer Settings Stim_Enabled of {channel}, {cell!r}, {e}', file=file_path
+            ) from None
+        if enabled:
+            raise ProtocolAsksForStimulationError(
+                f'its Layer Settings turn stimulation on for {channel}, which this release of '
+                "LumaViewPro does not perform. To load it, set that row's Stim_Enabled to "
+                'False, or delete the column.',
+                file=file_path,
+            )
+
+
+# The largest protocol file a load reads. A bound on how much memory one file
+# may ask for, not a judgement about the file: the whole file is read into
+# memory, several times over, before any of it is parsed. Step COUNT is
+# deliberately not bounded: the count is known only after the parse has spent
+# the memory, and a ceiling on it sized below what this app's own writer
+# produces made saved protocols unreadable. Bytes bound the memory across file
+# versions where they do not bound the steps: a load holds about 33 times the
+# file's bytes for a v12 file (~150 B and ~5 KB a step) and about 43 times for
+# a v2 file (~80 B and ~3.4 KB a step). 16 MiB holds about 109,000 steps of
+# the current shape, a 96-well plate of 4 channels and 200 Z slices (76,800
+# steps, 10.6 MiB) with room, for about 0.7 GB held at the ceiling.
+PROTOCOL_FILE_CEILING_BYTES = 16 * 1024 * 1024
+
 # Below a second, a period is a schedule the run loop cannot keep: it would
 # start each scan before the last one's captures are taken.
 _MIN_PERIOD = datetime.timedelta(seconds=1)
@@ -550,11 +744,35 @@ def _position_cell(value: object) -> float:
     return _float_cell(value)
 
 
+_INT64 = np.iinfo(np.int64)
+
+
 def _int_cell(value: object) -> int:
-    number = _float_cell(value)
-    if not number.is_integer():
-        raise ValueError('is not a whole number')
-    return int(number)
+    """A whole-number cell, read exactly: an integer as itself, any other number when it is whole.
+
+    An integer is never read through a float: above 2**53 a float rounds it,
+    so a cell would load as a number nobody wrote. A whole number outside
+    int64 is refused here, where the step is named; the column it goes into
+    is int64, and the cast fails there with no step to name.
+    """
+    if isinstance(value, (bool, np.bool_)):
+        raise ValueError('is not a number')
+    number = None
+    if isinstance(value, (int, np.integer)):
+        number = int(value)
+    elif isinstance(value, str):
+        try:
+            number = int(value)
+        except ValueError:
+            pass
+    if number is None:
+        whole = _float_cell(value)
+        if not whole.is_integer():
+            raise ValueError('is not a whole number')
+        number = int(whole)
+    if not _INT64.min <= number <= _INT64.max:
+        raise ValueError(f'is not a whole number from {_INT64.min} to {_INT64.max}')
+    return number
 
 
 def _acquire_cell(value: object) -> str:
@@ -576,8 +794,12 @@ def _dict_cell(value: object) -> dict:
     repr of the dict (single quotes, True/False), read by literal_eval. A
     dict is read as a copy whose numpy scalars are the Python values they
     hold, so a step's config is copied into the settings and written to the
-    protocol's file as Python values; the caller's dict is not changed.
+    protocol's file as Python values; the caller's dict is not changed. A
+    ``ReadOnlyDict`` is returned as it is: it was read when it was made, and
+    nothing can change it, so a step built from another shares its cell.
     """
+    if isinstance(value, ReadOnlyDict):
+        return value
     if isinstance(value, dict):
         return python_values(copy.deepcopy(value))
     if isinstance(value, str):
@@ -604,7 +826,7 @@ _STEP_CELLS = {
     'Y': _position_cell,
     'Z': _position_cell,
     'Auto_Focus': _bool_cell,
-    'Color': _str_cell,
+    'channel': _str_cell,
     'False_Color': _bool_cell,
     'Illumination': _float_cell,
     'Gain': _float_cell,
@@ -620,7 +842,6 @@ _STEP_CELLS = {
     'Z-Stack Group ID': _int_cell,
     'Acquire': _acquire_cell,
     'Video Config': _dict_cell,
-    'Stim_Config': _dict_cell,
     'Auto_Named': _bool_cell,
     'Label': _str_cell,
     'Channel Group ID': _int_cell,
@@ -671,31 +892,18 @@ def _read_step_column(df: pd.DataFrame, column: str, *, blank_kept: bool = False
 @api_fields('duration_s')
 @dataclasses.dataclass(frozen=True)
 class VideoConfig:
-    """What a video step records: its length in seconds.
+    """What a video step records.
 
     A step carries no rate: every recording keeps every frame the camera
     delivers, or samples down to the one global limit (``video.max_fps``).
-    None where the step's config does not say; a step that records no video
-    may not say.
+
+    Attributes:
+        duration_s: How long the step records, in seconds. None where the
+            step's config does not say; a step that records no video may not
+            say.
     """
 
     duration_s: float | None
-
-
-@api_fields('enabled', 'illumination_ma', 'frequency_hz', 'pulse_width_ms', 'pulse_count')
-@dataclasses.dataclass(frozen=True)
-class Stimulation:
-    """One channel's stimulation for a step: on or off, its current, and its pulses.
-
-    None where the step's config does not say, as in a file from before a
-    value was kept.
-    """
-
-    enabled: bool | None
-    illumination_ma: float | None
-    frequency_hz: float | None
-    pulse_width_ms: float | None
-    pulse_count: int | None
 
 
 @api_fields(
@@ -703,7 +911,7 @@ class Stimulation:
     'x_mm',
     'y_mm',
     'z_um',
-    'auto_focus',
+    'autofocus',
     'channel',
     'false_color',
     'illumination_ma',
@@ -711,21 +919,20 @@ class Stimulation:
     'auto_gain',
     'exposure_ms',
     'frames_summed',
-    'objective',
-    'well',
+    'objective_id',
+    'well_label',
     'tile',
     'z_slice',
     'custom_step',
     'tile_group_id',
-    'z_stack_group_id',
+    'zstack_group_id',
     'acquire',
     'video_config',
-    'stim_config',
     'auto_named',
     'label',
     'channel_group_id',
     'turret_slot',
-    'z_stack_offset_um',
+    'zstack_offset_um',
 )
 @dataclasses.dataclass(frozen=True)
 class StepRecord:
@@ -737,37 +944,33 @@ class StepRecord:
             position on X.
         y_mm: Y in mm on the protocol's plate; None as for X.
         z_um: Z in um; None as for X.
-        auto_focus: The step is autofocused before its capture.
+        autofocus: The step is autofocused before its capture.
         channel: The channel the step captures.
-        false_color: The channel's image is false-coloured.
+        false_color: The channel's image is false-colored.
         illumination_ma: The LED current, in mA.
         gain_db: The camera gain, in dB.
         auto_gain: The camera's auto-gain is on for the step.
         exposure_ms: The camera exposure, in ms.
         frames_summed: How many frames the capture sums.
-        objective: The objective's catalogue key.
-        well: The plate's label for the well; '' for a step made at a
-            position of the caller's.
+        objective_id: The objective's catalog key.
+        well_label: The plate's label for the well; None for a step made at
+            a position of the caller's.
         tile: The step's tile in its grid; '' for no tile.
         z_slice: The step's slice in its z-stack; None for none.
         custom_step: The step was made at a position of the caller's, not
             at a well of the plate.
         tile_group_id: The tile grid the step is one tile of; None for none.
-        z_stack_group_id: The z-stack the step is one slice of; None for
+        zstack_group_id: The z-stack the step is one slice of; None for
             none.
         acquire: What the step captures.
         video_config: What the step records as video; None where the step
             carries no video config.
-        stim_config: Each channel's stimulation, by channel: every
-            fluorescence channel of the release (``'Ex405'`` to
-            ``'Ex640'``), whether or not this scope has its LED; None where
-            the step carries no stimulation config.
         auto_named: The name is rendered from the step's fields.
         label: The caller's label for the step; '' for none.
         channel_group_id: The steps captured together as one composite
             share it; None for a step recorded before groups were.
         turret_slot: The turret slot the step uses; None for none.
-        z_stack_offset_um: The slice's distance in um from its channel's
+        zstack_offset_um: The slice's distance in um from its channel's
             reference slice in its z-stack, the slice built at the focus
             the stack was built around; 0 for a step in no z-stack.
     """
@@ -776,7 +979,7 @@ class StepRecord:
     x_mm: float | None
     y_mm: float | None
     z_um: float | None
-    auto_focus: bool
+    autofocus: bool
     channel: str
     false_color: bool
     illumination_ma: float
@@ -784,21 +987,20 @@ class StepRecord:
     auto_gain: bool
     exposure_ms: float
     frames_summed: int
-    objective: str
-    well: str
+    objective_id: str
+    well_label: str | None
     tile: str
     z_slice: int | None
     custom_step: bool
     tile_group_id: int | None
-    z_stack_group_id: int | None
+    zstack_group_id: int | None
     acquire: AcquireMode
     video_config: VideoConfig | None
-    stim_config: dict[str, Stimulation] | None
     auto_named: bool
     label: str
     channel_group_id: int | None
     turret_slot: int | None
-    z_stack_offset_um: float
+    zstack_offset_um: float
 
 
 # Each steps-table column with the step record's field for it: the one place
@@ -808,29 +1010,28 @@ _STEP_FIELDS = {
     'X': 'x_mm',
     'Y': 'y_mm',
     'Z': 'z_um',
-    'Auto_Focus': 'auto_focus',
-    'Color': 'channel',
+    'Auto_Focus': 'autofocus',
+    'channel': 'channel',
     'False_Color': 'false_color',
     'Illumination': 'illumination_ma',
     'Gain': 'gain_db',
     'Auto_Gain': 'auto_gain',
     'Exposure': 'exposure_ms',
     'Sum': 'frames_summed',
-    'Objective': 'objective',
-    'Well': 'well',
+    'Objective': 'objective_id',
+    'Well': 'well_label',
     'Tile': 'tile',
     'Z-Slice': 'z_slice',
     'Custom Step': 'custom_step',
     'Tile Group ID': 'tile_group_id',
-    'Z-Stack Group ID': 'z_stack_group_id',
+    'Z-Stack Group ID': 'zstack_group_id',
     'Acquire': 'acquire',
     'Video Config': 'video_config',
-    'Stim_Config': 'stim_config',
     'Auto_Named': 'auto_named',
     'Label': 'label',
     'Channel Group ID': 'channel_group_id',
     'Turret Slot': 'turret_slot',
-    'Z-Stack Offset': 'z_stack_offset_um',
+    'Z-Stack Offset': 'zstack_offset_um',
 }
 
 # The columns whose -1 says the step has none, answered as None.
@@ -843,44 +1044,31 @@ _NONE_AT_MINUS_ONE = (
 )
 
 
-def _stimulation_records(cell: dict, step_name: str) -> dict[str, Stimulation]:
-    """Each channel's stimulation in a step's Stim_Config cell, as records.
+def _no_position_as_none(row: 'pd.Series | dict') -> None:
+    """Set None, in place, where ``row`` holds the frame's NaN for an axis position.
 
-    Raises:
-        ProtocolFormatError: a channel's entry is not a config.
+    The frame's NaN does not cross the wire, and None is what every record
+    says for no position; a single step and the whole table answer it here.
     """
-    records = {}
-    for layer, entry in cell.items():
-        if not isinstance(entry, dict):
-            raise ProtocolFormatError(
-                f'step {step_name} has a Stim_Config entry for {layer} that is not a config: '
-                f'{entry!r}.'
-            )
-        records[layer] = Stimulation(
-            enabled=entry.get('enabled'),
-            illumination_ma=entry.get('illumination_ma'),
-            frequency_hz=entry.get('frequency'),
-            pulse_width_ms=entry.get('pulse_width'),
-            pulse_count=entry.get('pulse_count'),
-        )
-    return records
+    for column in _POSITION_COLUMNS:
+        if pd.isna(row[column]):
+            row[column] = None
 
 
-def _step_record(row: pd.Series) -> StepRecord:
-    """A step row, as ``Protocol.step_row`` answers it, as its record: every column one field.
-
-    Raises:
-        ProtocolFormatError: a stimulation entry is not a config.
-    """
+def _step_record(row: Mapping) -> StepRecord:
+    """A step's row, as ``Protocol.step_row`` answers it, as its record: every column one field."""
     fields = {_STEP_FIELDS[column]: row[column] for column in _STEP_CELLS}
     for column in _NONE_AT_MINUS_ONE:
         if row[column] == -1:
             fields[_STEP_FIELDS[column]] = None
-    video, stims = row['Video Config'], row['Stim_Config']
+    # The table's '' for no well, which the readers that group on 'Well'
+    # keep; the record says no well as a still does, None.
+    if row['Well'] == '':
+        fields['well_label'] = None
+    video = row['Video Config']
     fields['video_config'] = (
         None if video is None else VideoConfig(duration_s=video.get('duration'))
     )
-    fields['stim_config'] = None if stims is None else _stimulation_records(stims, row['Name'])
     return StepRecord(**fields)
 
 
@@ -892,43 +1080,98 @@ def _step_record(row: pd.Series) -> StepRecord:
     'exposure_ms',
     'false_color',
     'frames_summed',
+    'focus_z_um',
+    'autofocus',
+    'display_color',
+    'composite_brightness_threshold_pct',
+    'video_duration_s',
     'stim_enabled',
+    'stim_illumination_ma',
+    'stim_frequency_hz',
+    'stim_pulse_width_ms',
+    'stim_pulse_count',
 )
 @dataclasses.dataclass(frozen=True)
 class ChannelSettings:
-    """One channel's row of a protocol's Layer Settings, each cell typed.
+    """One channel's settings, each typed: as the session holds them, or as a protocol's Layer Settings row names them.
 
-    Every field but ``acquire`` is None where the cell is blank, or where a
-    row inferred from the channel's first step cannot supply it: applied,
-    the channel's control keeps what it holds.
+    Read from the session (``ScopeSession.channel_settings``), every field
+    is the channel's stored value; None is that value where the setting
+    takes None (``acquire`` nothing, ``focus_z_um`` never saved,
+    ``display_color`` no override), and None for a setting the
+    channel does not carry (stimulation is a fluorescence channel's; the
+    composite threshold a fluorescence or luminescence channel's).
+
+    As a Layer Settings row (``Protocol.channel_settings``), a field is None
+    where its cell is blank, where a row inferred from the channel's first
+    step cannot supply it, and for every field the row has no column for
+    (``focus_z_um`` onwards): applied, the channel keeps what it holds.
+
+    A field's range is its setting's row in the reference's Settings table
+    (``stim_frequency_hz`` is ``<channel>.stim_frequency_hz``); a value
+    outside it is refused where it is written.
 
     Attributes:
-        acquire: What the channel captures.
+        acquire: What the channel captures; None, nothing.
         illumination_ma: The LED current, in mA.
         gain_db: The camera gain, in dB.
         auto_gain: The camera's auto-gain is on.
         exposure_ms: The camera exposure, in ms.
-        false_color: The channel's image is false-coloured.
+        false_color: The channel's image is false-colored.
         frames_summed: How many frames a capture sums.
-        stim_enabled: The channel's stimulation is on; never inferred from
-            the steps.
+        focus_z_um: The Z saved as the channel's focus, in micrometers.
+        autofocus: A step of the channel autofocuses.
+        display_color: The user's override of the channel's color, as
+            ``'#rrggbb'``; None, no override, so the channel is shown in the
+            unit's color, else the release's (``ScopeSession.channel_colors``).
+        composite_brightness_threshold_pct: The brightness, as a percentage of
+            full scale, below which the channel's pixels add nothing to a
+            composite.
+        video_duration_s: How long a video step of the channel records, in s.
+        stim_enabled: The channel stimulates.
+        stim_illumination_ma: The stimulation's LED current, in mA.
+        stim_frequency_hz: The stimulation's pulse rate, in Hz.
+        stim_pulse_width_ms: Each stimulation pulse's length, in ms.
+        stim_pulse_count: How many pulses a stimulation gives.
     """
 
-    acquire: AcquireMode
-    illumination_ma: float | None
-    gain_db: float | None
-    auto_gain: bool | None
-    exposure_ms: float | None
-    false_color: bool | None
-    frames_summed: int | None
-    stim_enabled: bool | None
+    acquire: AcquireMode | None
+    illumination_ma: float | None = None
+    gain_db: float | None = None
+    auto_gain: bool | None = None
+    exposure_ms: float | None = None
+    false_color: bool | None = None
+    frames_summed: int | None = None
+    focus_z_um: float | None = None
+    autofocus: bool | None = None
+    display_color: str | None = None
+    composite_brightness_threshold_pct: float | None = None
+    video_duration_s: float | None = None
+    stim_enabled: bool | None = None
+    stim_illumination_ma: float | None = None
+    stim_frequency_hz: float | None = None
+    stim_pulse_width_ms: float | None = None
+    stim_pulse_count: int | None = None
+
+
+class _NotThisField:
+    """The default of a channel field a write leaves as it is; None is a value."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return 'NOT_THIS_FIELD'
+
+
+NOT_THIS_FIELD = _NotThisField()
+"""A field ``ScopeSession.set_channel_settings`` is not asked to change; left out on the wire."""
 
 
 # Each Layer Settings column after 'Layer', with the channel settings' field
 # for it and the type its cell is read as: the one place a column maps to a
 # field. Every cell but Acquire may be blank, read as None: the channel's
 # control keeps what it holds.
-_LAYER_SETTINGS_CELLS = (
+_CHANNEL_SETTINGS_CELLS = (
     ('Acquire', 'acquire', _acquire_cell),
     ('Illumination', 'illumination_ma', _float_cell),
     ('Gain', 'gain_db', _float_cell),
@@ -936,27 +1179,45 @@ _LAYER_SETTINGS_CELLS = (
     ('Exposure', 'exposure_ms', _float_cell),
     ('False_Color', 'false_color', _bool_cell),
     ('Sum', 'frames_summed', _int_cell),
-    ('Stim_Enabled', 'stim_enabled', _bool_cell),
 )
+
+
+def protocol_row_of(record: ChannelSettings) -> ChannelSettings:
+    """``record`` as a Layer Settings row holds it: its columns' fields, every other None."""
+    return ChannelSettings(
+        **{field: getattr(record, field) for _, field, _ in _CHANNEL_SETTINGS_CELLS}
+    )
+
+
+def _channel_settings_cells(record: ChannelSettings) -> list[str]:
+    """A record's Layer Settings cells after 'Layer', in column order; None is blank.
+
+    The writer's half of ``_CHANNEL_SETTINGS_CELLS``: what it writes,
+    ``_channel_settings`` reads back as the same record.
+    """
+    return [
+        '' if getattr(record, field) is None else str(getattr(record, field))
+        for _, field, _ in _CHANNEL_SETTINGS_CELLS
+    ]
 
 
 def _channel_settings(row: dict) -> ChannelSettings:
     """One Layer Settings row as its record, each cell read as its column's type.
 
     The one reader for a saved block and an inferred one, so every caller
-    of ``channel_settings()`` gets the same types and none casts a cell
+    of ``channel_settings`` gets the same types and none casts a cell
     itself.
 
     Raises:
         ProtocolFormatError: A cell is not of its column's type; the words
-            name the layer, the column and the cell.
+            name the channel, the column and the cell.
     """
-    layer = row.get('Layer')
-    if not isinstance(layer, str) or layer.strip() == '':
-        raise ProtocolFormatError(f'a Layer Settings row names no layer: {row!r}')
-    layer = layer.strip()
+    channel = row.get('Layer')
+    if not isinstance(channel, str) or channel.strip() == '':
+        raise ProtocolFormatError(f'a Layer Settings row names no channel: {row!r}')
+    channel = channel.strip()
     typed = {}
-    for column, field, read in _LAYER_SETTINGS_CELLS:
+    for column, field, read in _CHANNEL_SETTINGS_CELLS:
         cell = row.get(column)
         if isinstance(cell, str):
             cell = cell.strip()
@@ -967,81 +1228,67 @@ def _channel_settings(row: dict) -> ChannelSettings:
             typed[field] = read(cell)
         except ValueError as e:
             raise ProtocolFormatError(
-                f'the Layer Settings {column} of {layer}, {cell!r}, {e}'
+                f'the Layer Settings {column} of {channel}, {cell!r}, {e}'
             ) from None
     return ChannelSettings(**typed)
 
 
-# Each step column a layer range holds, and the layer setting it is stored as.
-_STEP_LAYER_VALUES = (
-    ('Exposure', 'exposure_ms'),
-    ('Illumination', 'illumination_ma'),
-    ('Gain', 'gain_db'),
-    ('Sum', 'sum'),
+# Each step column a channel range holds, and its ChannelSettings field: the
+# key the channel stores it at.
+_STEP_CHANNEL_VALUES = tuple(
+    (column, field)
+    for column, field, _ in _CHANNEL_SETTINGS_CELLS
+    if column in ('Exposure', 'Illumination', 'Gain', 'Sum')
 )
 
-_VIDEO_KEYS = ('duration',)
-_STIM_KEYS = ('frequency', 'pulse_width', 'pulse_count', 'illumination_ma')
 
+def step_channel_values_refused(step: Mapping) -> list[tuple[str, SettingRefusedError]]:
+    """Each of a step's values the channel ranges refuse, with the column that holds it.
 
-def step_layer_values_refused(step: Mapping) -> list[tuple[str, SettingRefusedError]]:
-    """Each of a step's values the layer ranges refuse, with the column that holds it.
-
-    The rules a write of them to the layer's settings holds
-    (``settings_paths.refused_layer_values``): the step's exposure,
-    illumination, gain and sum, its video's length (required when it
-    records video), and each stimulation config it carries.
+    The rules a write of them to the channel's settings holds
+    (``settings_paths.refused_channel_values``): the step's exposure,
+    illumination, gain and sum, and its video's length (required when it
+    records video).
     """
     # Deferred: settings_paths imports this module.
-    from _lumascope.modules.settings_paths import refused_layer_values
+    from _lumascope.modules.settings_paths import refused_channel_values
 
-    columns = {key: column for column, key in _STEP_LAYER_VALUES}
-    values = {key: step[column] for column, key in _STEP_LAYER_VALUES}
+    columns = {key: column for column, key in _STEP_CHANNEL_VALUES}
+    values = {key: step[column] for column, key in _STEP_CHANNEL_VALUES}
     video = step.get('Video Config')
     if isinstance(video, dict) or step['Acquire'] == AcquireMode.VIDEO:
         video = video if isinstance(video, dict) else {}
-        for part in _VIDEO_KEYS:
-            if part in video or step['Acquire'] == AcquireMode.VIDEO:
-                values[f'video_config.{part}'] = video.get(part)
-                columns[f'video_config.{part}'] = f'Video Config {part}'
-    refused = [
-        (columns[r.path.partition('.')[2]], r) for r in refused_layer_values(step['Color'], values)
+        if 'duration' in video or step['Acquire'] == AcquireMode.VIDEO:
+            values['video_duration_s'] = video.get('duration')
+            columns['video_duration_s'] = 'Video Config duration'
+    return [
+        (columns[r.path.partition('.')[2]], r)
+        for r in refused_channel_values(step['channel'], values)
     ]
-    stims = step.get('Stim_Config')
-    for stim_layer, stim in stims.items() if isinstance(stims, dict) else ():
-        if not isinstance(stim, dict):
-            continue
-        stim_values = {f'stim_config.{key}': stim[key] for key in _STIM_KEYS if key in stim}
-        refused.extend(
-            (f'Stim_Config {stim_layer} {r.path.rpartition(".")[2]}', r)
-            for r in refused_layer_values(stim_layer, stim_values)
-        )
-    return refused
 
 
 def channel_settings_values_refused(
     rows: Mapping[str, ChannelSettings],
 ) -> list[tuple[str, SettingRefusedError]]:
-    """Each Layer Settings value the layer ranges refuse, with the layer and column holding it.
+    """Each Layer Settings value the channel ranges refuse, with the channel and column holding it.
 
-    ``rows`` are ``Protocol.channel_settings()``' records, or those of them
+    ``rows`` are ``Protocol.channel_settings``' records, or those of them
     a caller will apply. A blank cell holds no value and is not judged.
     """
     # Deferred: settings_paths imports this module.
-    from _lumascope.modules.settings_paths import refused_layer_values
+    from _lumascope.modules.settings_paths import refused_channel_values
 
-    columns = {key: column for column, key in _STEP_LAYER_VALUES}
-    fields = {column: field for column, field, _ in _LAYER_SETTINGS_CELLS}
+    columns = {key: column for column, key in _STEP_CHANNEL_VALUES}
     refused = []
     for name, row in rows.items():
         values = {
-            key: getattr(row, fields[column])
-            for column, key in _STEP_LAYER_VALUES
-            if getattr(row, fields[column]) is not None
+            key: getattr(row, key)
+            for _, key in _STEP_CHANNEL_VALUES
+            if getattr(row, key) is not None
         }
         refused.extend(
             (f'{name} {columns[r.path.partition(".")[2]]}', r)
-            for r in refused_layer_values(name, values)
+            for r in refused_channel_values(name, values)
         )
     return refused
 
@@ -1049,7 +1296,7 @@ def channel_settings_values_refused(
 def refuse_values_out_of_range(refused: list[tuple[str, SettingRefusedError]], what: str) -> None:
     """Refuse a call that would store ``refused``, naming each value; nothing has changed.
 
-    ``refused`` is what ``step_layer_values_refused`` or
+    ``refused`` is what ``step_channel_values_refused`` or
     ``channel_settings_values_refused`` found; ``what`` names what holds the
     values, as a person reads it.
 
@@ -1060,10 +1307,48 @@ def refuse_values_out_of_range(refused: list[tuple[str, SettingRefusedError]], w
     if refused:
         raise ProtocolRunRefusedError(
             reason='values_out_of_range',
-            message=f'{what} holds values no layer setting can take, so nothing was changed: '
+            message=f'{what} holds values no channel setting can take, so nothing was changed: '
             + '; '.join(f'{where}: {r.detail}' for where, r in refused)
             + '.',
         )
+
+
+def _protocol_lines(file_path: pathlib.Path) -> Iterator[str]:
+    """The lines of a protocol file, each read once, a blank one skipped.
+
+    The one source both the header block and the step table read, so the
+    file's text is never held whole; the file is open while it is read and
+    closed when the source is. A line of whitespace alone is skipped
+    wherever it falls: the shipped v2 example has one before its 'Steps'
+    row. A byte that is not UTF-8 is refused wherever it falls, and a file
+    that cannot be opened, or fails part way through, is not loaded.
+    """
+    try:
+        with open(file_path, encoding='utf-8') as fp:
+            for line in fp:
+                if line.strip():
+                    yield line
+    except UnicodeDecodeError as e:
+        raise ProtocolFormatError('it is not a text file.', file=file_path) from e
+    except OSError as e:
+        raise ProtocolNotLoadedError(file=file_path, cause=e) from e
+
+
+def _header_rows(lines: Iterator[str], file_path: object) -> Iterator[list[str]]:
+    """The rows of a protocol file's header block, read one at a time.
+
+    Read as ``common_utils.read_table`` reads the step table, strictly, so
+    a row the csv module cannot read (a cell over its field limit, text
+    after a closing quote) is refused naming the file instead of escaping
+    as a raw ``csv.Error``. Lazy, so ``lines`` stands at the step table once
+    the 'Steps' row is taken.
+    """
+    try:
+        yield from csv.reader(lines, delimiter='\t', strict=True)
+    except csv.Error as e:
+        raise ProtocolFormatError(
+            f'its header block is not well-formed ({e}).', file=file_path
+        ) from None
 
 
 def _refuse_a_header_row_with_no_value(row: list[str], file_path: object) -> None:
@@ -1107,7 +1392,7 @@ def schedule_from_units(
     return schedule
 
 
-@api_fields('message', 'num_steps', 'projected_mb')
+@api_fields('message', 'num_steps', 'run_mb', 'scan_mb')
 @dataclasses.dataclass(frozen=True)
 class ProtocolSizeAdvisory:
     """A protocol big enough that the user should be told before running it.
@@ -1115,10 +1400,21 @@ class ProtocolSizeAdvisory:
     Carries the numbers alongside the sentence so a caller that wants to
     render something other than the sentence -- REST, a log line -- does not
     have to parse it back out.
+
+    Attributes:
+        num_steps: How many steps the protocol has.
+        scan_mb: About how many megabytes one scan of the protocol writes;
+            None when it cannot be sized (the camera's frame size or depth
+            not known, or a video step with no rate to size it at).
+        run_mb: About how many megabytes a full run writes, every scan of
+            it; None when ``scan_mb`` is.
+        message: The advisory in words a person reads: the step count, the
+            sizes or why there are none, and to check free disk.
     """
 
     num_steps: int
-    projected_mb: float
+    scan_mb: float | None
+    run_mb: float | None
     message: str
 
 
@@ -1156,7 +1452,18 @@ def _in_unit_keys(named: dict, unit: 'ChannelIdentity', what: str, file_path: ob
     return renamed
 
 
-@api_fields('CURRENT_COLUMNS', 'CURRENT_VERSION', 'PROTOCOL_FILE_HEADER')
+@dataclasses.dataclass(frozen=True)
+class _SavedAs:
+    """A protocol's record of what it was when last built, loaded or saved, and its file.
+
+    ``fingerprint`` is None for a run's copy, which carries its protocol's
+    file but was never built, loaded or saved itself, so it never matches.
+    """
+
+    fingerprint: str | None
+    file_path: pathlib.Path | None
+
+
 class Protocol:
     """A protocol: its steps, its plate and its schedule, and the file it is read from and written to.
 
@@ -1276,9 +1583,9 @@ class Protocol:
         ],
         # v6: step columns unchanged from v5; the format-version bump
         # signals a new 'Layer Settings' block in the header preamble
-        # that persists per-layer UI state (acquire mode + illumination
+        # that persists per-channel UI state (acquire mode + illumination
         # + gain + exposure + false_color + sum + stim-enabled) so a
-        # protocol round-trips through the UI without losing per-layer
+        # protocol round-trips through the UI without losing per-channel
         # configuration. v5 files without the block fall back to
         # inference from the steps Color column (see channel_settings).
         6: [
@@ -1343,23 +1650,24 @@ class Protocol:
     # limit with no control to see or change it; a build that still read it
     # would record a v11 step at its old default, so it refuses the file.
     COLUMNS[11] = COLUMNS[10]
-    CURRENT_VERSION: ClassVar[int] = 11
+    # v12 drops Stim_Config, and the Layer Settings drop Stim_Enabled. Every
+    # step copied every channel's stimulation, off, and no run performed a
+    # step's: the column was most of every file and of every load, and put
+    # large protocols past the file ceiling. A protocol states what it does,
+    # so stimulation returns only with a step that stimulates. An older file
+    # that asks for it is refused at load (_refuse_asked_stimulation).
+    COLUMNS[12] = COLUMNS[11].copy()
+    COLUMNS[12].remove('Stim_Config')
+    CURRENT_VERSION: ClassVar[int] = 12
     CURRENT_COLUMNS: ClassVar[tuple[str, ...]] = tuple(COLUMNS[CURRENT_VERSION])
 
     # Header columns for the v6 'Layer Settings' block. Order is the
-    # written-out order; rows that omit trailing columns (e.g. Stim_Enabled
-    # blank for transmitted layers) are still valid as long as the leading
-    # required columns are present.
-    LAYER_SETTINGS_COLUMNS: ClassVar[list] = [
+    # written-out order; rows that omit trailing columns are still valid as
+    # long as the leading required columns are present. The cells after 'Layer' are
+    # _CHANNEL_SETTINGS_CELLS', the one map of a column to its field.
+    CHANNEL_SETTINGS_COLUMNS: ClassVar[list] = [
         'Layer',
-        'Acquire',
-        'Illumination',
-        'Gain',
-        'Auto_Gain',
-        'Exposure',
-        'False_Color',
-        'Sum',
-        'Stim_Enabled',
+        *(column for column, _, _ in _CHANNEL_SETTINGS_CELLS),
     ]
 
     # Counts the changes to which steps this protocol holds and in what
@@ -1368,6 +1676,11 @@ class Protocol:
     # index means something only against the revision it was read at, so a
     # caller holding one across a wait compares this before using it.
     _step_list_revision: int = 0
+
+    # What this protocol was when it was last built, loaded or saved, and its
+    # file (``record_saved``). None on a protocol no build, load or save has
+    # returned: a run's copy, the post-processing reader's.
+    _saved_as: _SavedAs | None = None
 
     def __init__(
         self,
@@ -1405,7 +1718,7 @@ class Protocol:
             if runnable and key in self._config:
                 _refuse_unless_runnable(key, self._config[key])
 
-        # Cache for num_steps() -- invalidated by _step_list_changed().
+        # Cache for num_steps -- invalidated by _step_list_changed().
         # num_steps was called 35x per step during real-HW protocol runs, so
         # caching len(self._config['steps']) is a measurable win (M14 follow-up).
         self._num_steps_cache: int | None = None
@@ -1427,7 +1740,8 @@ class Protocol:
 
         return z_height_map
 
-    @api(reads=True)
+    @api
+    @property
     def period_s(self) -> float | None:
         """How often the protocol scans, in seconds; 0 or None for one scan.
 
@@ -1437,7 +1751,8 @@ class Protocol:
         period = self._config['period']
         return None if period is None else period.total_seconds()
 
-    @api(reads=True)
+    @api
+    @property
     def duration_s(self) -> float | None:
         """How long the protocol runs its scans, in seconds; 0 or None for one scan.
 
@@ -1447,14 +1762,13 @@ class Protocol:
         duration = self._config['duration']
         return None if duration is None else duration.total_seconds()
 
-    @api(reads=True)
+    @api
+    @property
     def num_scans(self) -> int:
         """How many scans a full run of the protocol takes: its duration over its period, whole.
 
         A period of 0 or None is one scan, and so is a duration shorter than
         one period: a run captures its first scan before any period elapses.
-        Divided as timedeltas, which is exact where float seconds drop a scan
-        on some ratios.
 
         Raises:
             Nothing.
@@ -1464,31 +1778,46 @@ class Protocol:
             return 1
         return max(1, int((duration or datetime.timedelta(0)) / period))
 
-    @api(reads=True)
+    @api
+    @property
     def labware_id(self) -> str:
-        """The catalogue key of the plate the protocol's steps are placed on.
+        """The catalog key of the plate the protocol's steps are placed on.
 
         Raises:
             Nothing.
         """
         return self._config['labware_id']
 
-    @api(reads=True)
+    @api
+    @property
     def tiling(self) -> str | None:
         """The tile grid this protocol's steps carry.
 
-        The no-tiling label when no step carries a tile; the grid's label
-        when the steps' tiles form a grid this installation offers; None
-        when they are tiled in a layout it does not offer, which only a
-        hand-edited file produces, since every offered grid is square.
+        Each tile group (the tiles ``ScopeSession.new_protocol`` or
+        ``ScopeSession.apply_tiling`` made from one step) is read for its
+        grid, and a step whose tile is empty counts as untiled, whatever its
+        tile group says. ``'1x1'`` when no step carries a tile; the grid's
+        label from ``ScopeSession.tiling_config``'s ``available``
+        (``'3x3'``) when every group forms that grid; ``'Mixed'`` for tiled
+        steps beside untiled ones, two grids, or a group missing tiles (a
+        protocol made before a tile outside the travel was refused, whose
+        edge wells' tiles were skipped); None when every group is tiled in a
+        layout this installation does not offer, which only a hand-edited
+        file produces.
 
         Raises:
             Nothing.
         """
-        tiles = [t for t in self._config['steps']['Tile'] if t not in (None, '')]
-        if not tiles:
+        steps = self._config['steps']
+        untiled = steps['Tile'].isin((None, ''))
+        labels = {self._tiling_grids.no_tiling_label()} if untiled.any() else set()
+        for _, group in steps[~untiled].groupby('Tile Group ID'):
+            labels.add(self._tiling_grids.determine_tiling_label_from_tiles(list(group['Tile'])))
+        if not labels:
             return self._tiling_grids.no_tiling_label()
-        return self._tiling_grids.determine_tiling_label_from_tiles(tiles)
+        if len(labels) > 1:
+            return self._tiling_grids.mixed_tiling_label()
+        return labels.pop()
 
     @staticmethod
     def sanitize_step_name(input: str) -> str:
@@ -1509,29 +1838,32 @@ class Protocol:
             )
         return label
 
-    @api(reads=True)
-    def capture_root(self) -> str:
-        """The capture root as it was typed or loaded.
+    @api
+    @property
+    def file_name_prefix(self) -> str:
+        """The prefix a run's saved file names begin with, as it was typed or loaded.
+
+        The protocol file holds it in its ``Capture Root`` row.
 
         Raises:
             Nothing.
         """
-        return self._config.get('capture_root', '')
+        return self._config.get('file_name_prefix', '')
 
-    @api(reads=True)
     def capture_prefix(self) -> str:
-        """The capture root as the prefix of a saved file's name.
+        """The file name prefix made safe for a saved file's name.
 
         The one derivation, read by the image writer and by post-processing:
         two derivations named the images ``exp202610_A1_BF`` and looked for
-        ``exp/2026:10_A1_BF``. Empty when there is no root.
+        ``exp/2026:10_A1_BF``. Empty when there is no prefix.
 
         Raises:
             Nothing.
         """
-        return self.sanitize_step_name(self.capture_root() or '')
+        return self.sanitize_step_name(self.file_name_prefix or '')
 
-    @api(reads=True)
+    @api
+    @property
     def channel_settings(self) -> dict[str, ChannelSettings]:
         """Each channel's Layer Settings row as its record, keyed by channel.
 
@@ -1539,29 +1871,28 @@ class Protocol:
         that block. One without (a v5 file, or a protocol built in memory)
         has it inferred from its steps: each channel with steps yields one
         record seeded from its first step, ``acquire`` 'video' when any of
-        its steps records video, else 'image'. ``stim_enabled`` is not
-        inferred: a v5 step carries its stimulation per step.
+        its steps records video, else 'image'.
 
-        Every cell is read as its column's type (``ChannelSettings``); a
-        blank cell but Acquire is None, and so is an inferred one its step
-        cannot supply (see _channel_settings_inferred_from_steps).
+        Every cell is its column's type (``ChannelSettings``), read once
+        when the file was read; a blank cell but Acquire is None, and so is
+        an inferred one its step cannot supply (see
+        _channel_settings_inferred_from_steps).
 
         Raises:
-            ProtocolFormatError: A block cell is not of its column's type. A
-                file is refused at load for it, so a loaded protocol does not.
+            Nothing.
         """
-        rows = self._config.get('layer_settings')
-        if rows is None:
+        records = self._config.get('channel_settings')
+        if records is None:
             return self._channel_settings_inferred_from_steps()
-        return {name: _channel_settings(row) for name, row in rows.items()}
+        return dict(records)
 
-    def has_saved_layer_settings(self) -> bool:
+    def has_saved_channel_settings(self) -> bool:
         """Whether the protocol carries its own Layer Settings block.
 
         False for a v5 file or a protocol built in memory, whose
-        ``channel_settings()`` are inferred from its steps.
+        ``channel_settings`` are inferred from its steps.
         """
-        return self._config.get('layer_settings') is not None
+        return self._config.get('channel_settings') is not None
 
     def _channel_settings_inferred_from_steps(self) -> dict[str, ChannelSettings]:
         """Each channel's record, typed, from its steps.
@@ -1574,19 +1905,16 @@ class Protocol:
         infer, so it is None and the channel's control keeps what it holds.
         """
         steps = self._config.get('steps')
-        if steps is None or len(steps) == 0 or 'Color' not in steps.columns:
+        if steps is None or len(steps) == 0 or 'channel' not in steps.columns:
             return {}
         out = {}
-        for color, group in steps.groupby('Color'):
+        for color, group in steps.groupby('channel'):
             if not color:
                 continue
             first = group.iloc[0]
             video = 'Acquire' in group.columns and (group['Acquire'] == AcquireMode.VIDEO).any()
-            fields = {
-                'acquire': AcquireMode.VIDEO if video else AcquireMode.IMAGE,
-                'stim_enabled': None,
-            }
-            for column, field, read in _LAYER_SETTINGS_CELLS:
+            fields = {'acquire': AcquireMode.VIDEO if video else AcquireMode.IMAGE}
+            for column, field, read in _CHANNEL_SETTINGS_CELLS:
                 if field in fields:
                     continue
                 cell = first.get(column)
@@ -1600,25 +1928,179 @@ class Protocol:
     def copy_for_execution(self) -> 'Protocol':
         """Lightweight copy for protocol execution.
 
-        Copies the config dict, the steps DataFrame (which get mutated by
-        autofocus Z updates) and the Layer Settings, so nothing the run
-        writes reaches the caller's protocol; shares the read-only dicts in
-        the step cells and the read-only TilingGrids. Much cheaper than
-        copy.deepcopy() for large protocols with many steps.
+        Copies the config dict and the steps DataFrame (which get mutated by
+        autofocus Z updates), so nothing the run writes reaches the caller's
+        protocol; shares the read-only dicts in the step cells, the frozen
+        Layer Settings records and the read-only TilingGrids. Much cheaper
+        than copy.deepcopy() for large protocols with many steps. The copy
+        answers the protocol's ``file_path``, which names the run, and always
+        has unsaved changes.
         """
         new_config = dict(self._config)  # shallow copy of config dict
         if 'steps' in new_config:
             new_config['steps'] = new_config['steps'].copy()
-        if 'layer_settings' in new_config:
-            new_config['layer_settings'] = copy.deepcopy(new_config['layer_settings'])
         new = Protocol.__new__(Protocol)
         new._config = new_config
         new._tiling_grids = self._tiling_grids  # shared, read-only
         new._num_steps_cache = None
         new._runnable = self._runnable
+        # The run is named for the protocol's file; the copy is not the file.
+        new._saved_as = None if self.file_path is None else _SavedAs(None, self.file_path)
         return new
 
-    def to_file(self, file_path: FilePath, layer_settings: dict | None = None) -> None:
+    def _header_text(self) -> str:
+        """The file's header rows, as ``to_file`` writes them."""
+        # Manual Z-Stack + single-shot capture pass period=None /
+        # duration=None into the Protocol config (ui/zstack.py:187-188).
+        # The loader accepts 0 as the single-scan marker (Period < 0 and
+        # Duration < 0 are hard-rejected); emit 0 for None so a Manual
+        # Z-Stack TSV round-trips cleanly. Pre-fix, Apply-Z-Projection on
+        # any Manual Z-Stack aborted with "Invalid 'Period' value... must
+        # be >= 0" because the writer emitted -1 (issue #669).
+        # Period (Interval) needs the same sub-minute precision as Duration:
+        # at 2 decimals a 1-second interval (0.016667 min) quantizes to 0.02
+        # min on disk, corrupting the stored value. Match Duration's 6 decimals.
+        period_s, duration_s = self.period_s, self.duration_s
+        period_minutes = 0 if period_s is None else round(period_s / 60.0, 6)
+        duration_hours = 0 if duration_s is None else round(duration_s / 3600.0, 6)
+
+        out = io.StringIO()
+        csvwriter = csv.writer(out, delimiter='\t', lineterminator='\n')
+        csvwriter.writerow(['LumaViewPro Protocol'])
+        csvwriter.writerow(['Version', self._config['version']])
+        csvwriter.writerow(['Period', period_minutes])
+        csvwriter.writerow(['Duration', duration_hours])
+        csvwriter.writerow(['Labware', self._config['labware_id']])
+        csvwriter.writerow(
+            [
+                'Capture Root',
+                self.file_name_prefix
+                if self.file_name_prefix is not None or self.file_name_prefix != ''
+                else '',
+            ]
+        )
+        return out.getvalue()
+
+    def _channel_settings_text(self, channel_settings: Mapping[str, ChannelSettings] | None) -> str:
+        """The file's Layer Settings block, as ``to_file`` writes it; empty with no record."""
+        # v6 Layer Settings block -- emitted only when there is a
+        # record to write; every record acquires, so each is a row.
+        # Older readers tolerate the block (the 'find Steps' loop
+        # in from_file already skips unknown rows until it hits
+        # 'Steps'); this lets v6 files round-trip cleanly without
+        # breaking any v5-aware downstream tooling.
+        if not channel_settings:
+            return ''
+        out = io.StringIO()
+        out.write('\nLayer Settings\n')
+        csvwriter = csv.writer(out, delimiter='\t', lineterminator='\n')
+        csvwriter.writerow(self.CHANNEL_SETTINGS_COLUMNS)
+        for name, record in channel_settings.items():
+            csvwriter.writerow([name, *_channel_settings_cells(record)])
+        return out.getvalue()
+
+    def _steps_text(self) -> str:
+        """The file's steps table, as ``to_file`` writes it."""
+        # Serialize dict columns as JSON strings before writing to CSV.
+        # Without this, pandas uses Python repr (single quotes) which
+        # fails json.loads() on reload.
+        steps_df = self._config['steps'].rename(columns={'channel': 'Color'})
+        for col in _DICT_COLUMNS:
+            if col in steps_df.columns:
+                steps_df[col] = steps_df[col].apply(
+                    lambda v: json.dumps(v) if isinstance(v, dict) else v
+                )
+        return '\nSteps\n' + steps_df.to_csv(sep='\t', lineterminator='\n', index=False)
+
+    @staticmethod
+    def _fingerprint_of(header: str, steps: str) -> str:
+        # The header and the steps, never the Layer Settings block: the block
+        # is the session's channel controls at the save, which a person
+        # changes without editing the protocol.
+        return hashlib.sha256((header + steps).encode('utf-8')).hexdigest()
+
+    def fingerprint(self) -> str:
+        """The fingerprint of what ``to_file`` would write now, its Layer Settings block apart.
+
+        Not published: what a build, a load and a save record
+        (``record_saved``), and what ``has_unsaved_changes`` compares. Each
+        read writes the protocol out in memory.
+
+        Raises:
+            Nothing.
+        """
+        return self._fingerprint_of(self._header_text(), self._steps_text())
+
+    def record_saved(
+        self,
+        fingerprint: str,
+        file_path: pathlib.Path | None,
+        *,
+        channel_settings: Mapping[str, ChannelSettings] | None = None,
+    ) -> None:
+        """Record what this protocol is as built, loaded or saved, and its file.
+
+        Not published: called where a build, a load or a save returns whole
+        (``ProtocolsAPI.create_protocol``, ``ScopeSession.load_protocol``,
+        ``ScopeSession.save_protocol``), never by a client.
+
+        A save's Layer Settings block becomes the protocol's, so
+        ``channel_settings``, a run's copy of the file and
+        ``apply_channel_settings`` read what the file holds: the protocol
+        kept the block it was loaded with, and a run then recorded settings
+        the saved file did not.
+
+        Args:
+            fingerprint: The fingerprint of the protocol as it then was
+                (``fingerprint``, or what ``to_file`` returned).
+            file_path: The file it was loaded from or saved to; None for one
+                built.
+            channel_settings: The Layer Settings records a save wrote, keyed
+                by channel; empty when it wrote no block, which the protocol
+                then holds none of, as its file. None for a build or a load,
+                whose block (a load's, read with its file; a build's, none)
+                the protocol already holds.
+
+        Raises:
+            Nothing.
+        """
+        if channel_settings is not None:
+            self._config['channel_settings'] = dict(channel_settings) if channel_settings else None
+        self._saved_as = _SavedAs(fingerprint, file_path)
+
+    @api
+    @property
+    def has_unsaved_changes(self) -> bool:
+        """Whether the protocol has changed since it was last built, loaded or saved.
+
+        Every edit that changes what a save writes counts, whichever member
+        made it; the session's channel controls, which a save writes as the
+        Layer Settings block, do not. True for a protocol no build, load or
+        save returned, such as a run's copy. Each read writes the protocol
+        out in memory, so it is asked at a decision, not polled.
+
+        Raises:
+            Nothing.
+        """
+        return self._saved_as is None or self._saved_as.fingerprint != self.fingerprint()
+
+    @api
+    @property
+    def file_path(self) -> pathlib.Path | None:
+        """The file this protocol was last loaded from or saved to; None when it has none.
+
+        The copy a run runs answers its protocol's file, which names the run.
+
+        Raises:
+            Nothing.
+        """
+        return None if self._saved_as is None else self._saved_as.file_path
+
+    def to_file(
+        self,
+        file_path: FilePath,
+        channel_settings: Mapping[str, ChannelSettings] | None = None,
+    ) -> str:
         """Write the protocol to a TSV file, whole or not at all.
 
         Not published: ``ScopeSession.save_protocol`` is the one way a
@@ -1632,20 +2114,24 @@ class Protocol:
 
         Args:
             file_path: Destination path.
-            layer_settings: Optional dict mapping layer name to a dict
-                of per-layer UI settings (Acquire, Illumination, Gain,
-                Auto_Gain, Exposure, False_Color, Sum, Stim_Enabled).
-                Only layers whose Acquire is 'image' or 'video' are
-                written. When None, falls back to any layer_settings
-                stored on the Protocol (set by load); when both are absent
-                the file is written without a 'Layer Settings'
-                block (channel-enable state will be inferred from
-                steps on reload, matching the v5 fallback path).
+            channel_settings: Each channel's record to write as its Layer
+                Settings row, keyed by channel; a None field is a blank
+                cell. When None, the records stored on the Protocol (set
+                by load) are written; when both are absent the file is
+                written without a 'Layer Settings' block (channel-enable
+                state will be inferred from steps on reload, matching the
+                v5 fallback path).
 
         A missing folder is made where ``file_path`` sends it.
 
+        Returns:
+            The fingerprint of what was written, its Layer Settings block
+            apart (``fingerprint``). Nothing is recorded: a run's write of
+            its own copy is not a save, so the caller that saves records it
+            (``record_saved``).
+
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
+            PathRefusedError: ``'not_a_file'``, a folder is at
                 ``file_path``; ``'wrong_extension'``, its name does not end
                 in ``.tsv`` (in any case), which is not added; ``'not_a_folder'``,
                 a file is where its folder would be. Nothing is written.
@@ -1653,98 +2139,31 @@ class Protocol:
                 ``OSError``); nothing at ``file_path`` changed.
         """
         file_path = path_utils.file_to_write(file_path, extension='.tsv')
-        tmp_loc = file_path.with_name(file_path.name + '.tmp')
-        if layer_settings is None:
-            layer_settings = self._config.get('layer_settings')
-        # Manual Z-Stack + single-shot capture pass period=None /
-        # duration=None into the Protocol config (ui/zstack.py:187-188).
-        # The loader accepts 0 as the single-scan marker (Period < 0 and
-        # Duration < 0 are hard-rejected); emit 0 for None so a Manual
-        # Z-Stack TSV round-trips cleanly. Pre-fix, Apply-Z-Projection on
-        # any Manual Z-Stack aborted with "Invalid 'Period' value... must
-        # be >= 0" because the writer emitted -1 (issue #669).
-        # Period (Interval) needs the same sub-minute precision as Duration:
-        # at 2 decimals a 1-second interval (0.016667 min) quantizes to 0.02
-        # min on disk, corrupting the stored value. Match Duration's 6 decimals.
-        period_s, duration_s = self.period_s(), self.duration_s()
-        period_minutes = 0 if period_s is None else round(period_s / 60.0, 6)
-        duration_hours = 0 if duration_s is None else round(duration_s / 3600.0, 6)
+        if channel_settings is None:
+            channel_settings = self._config.get('channel_settings')
+        header, steps = self._header_text(), self._steps_text()
+        block = self._channel_settings_text(channel_settings)
 
         try:
             file_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(tmp_loc, 'w', encoding='utf-8') as fp:
-                csvwriter = csv.writer(
-                    fp, delimiter='\t', lineterminator='\n'
-                )  # access the file using the CSV library
-
-                csvwriter.writerow(['LumaViewPro Protocol'])
-                csvwriter.writerow(['Version', self._config['version']])
-                csvwriter.writerow(['Period', period_minutes])
-                csvwriter.writerow(['Duration', duration_hours])
-                csvwriter.writerow(['Labware', self._config['labware_id']])
-                csvwriter.writerow(
-                    [
-                        'Capture Root',
-                        self.capture_root()
-                        if self.capture_root() is not None or self.capture_root() != ''
-                        else '',
-                    ]
-                )
-
-                # v6 Layer Settings block -- emitted only when the caller
-                # passes layer_settings AND at least one layer is enabled.
-                # Older readers tolerate the block (the 'find Steps' loop
-                # in from_file already skips unknown rows until it hits
-                # 'Steps'); this lets v6 files round-trip cleanly without
-                # breaking any v5-aware downstream tooling.
-                if layer_settings:
-                    enabled = [
-                        (name, vals)
-                        for name, vals in layer_settings.items()
-                        if member_of(AcquireMode, vals.get('Acquire')) is not None
-                    ]
-                    if enabled:
-                        fp.write('\nLayer Settings\n')
-                        csvwriter.writerow(self.LAYER_SETTINGS_COLUMNS)
-                        for name, vals in enabled:
-                            csvwriter.writerow(
-                                [
-                                    name,
-                                    vals.get('Acquire', ''),
-                                    vals.get('Illumination', ''),
-                                    vals.get('Gain', ''),
-                                    vals.get('Auto_Gain', ''),
-                                    vals.get('Exposure', ''),
-                                    vals.get('False_Color', ''),
-                                    vals.get('Sum', ''),
-                                    vals.get('Stim_Enabled', ''),
-                                ]
-                            )
-
-                fp.write('\nSteps\n')
-
-                # Serialize dict columns as JSON strings before writing to CSV.
-                # Without this, pandas uses Python repr (single quotes) which
-                # fails json.loads() on reload.
-                steps_df = self._config['steps'].copy()
-                for col in ('Video Config', 'Stim_Config'):
-                    if col in steps_df.columns:
-                        steps_df[col] = steps_df[col].apply(
-                            lambda v: json.dumps(v) if isinstance(v, dict) else v
-                        )
-
-                protocol_table_str = steps_df.to_csv(sep='\t', lineterminator='\n', index=False)
-                fp.write(protocol_table_str)
-            os.replace(tmp_loc, file_path)
-        except Exception as e:
-            with contextlib.suppress(OSError):
-                tmp_loc.unlink(missing_ok=True)
-            if isinstance(e, OSError):
-                raise ProtocolNotSavedError(file=file_path, cause=e) from e
-            raise
+            with (
+                path_utils.written_whole(file_path) as tmp_loc,
+                open(tmp_loc, 'w', encoding='utf-8') as fp,
+            ):
+                fp.write(header + block + steps)
+        except OSError as e:
+            raise ProtocolNotSavedError(file=file_path, cause=e) from e
+        return self._fingerprint_of(header, steps)
 
     def optimize_step_ordering(self) -> None:
-        """Order the steps for travel: by place, then by objective and Z at each place.
+        """Order the steps by place, then by objective and z-stack slice at each place.
+
+        A place's steps of one objective keep the order they were made in at
+        every slice, which for a build is the drawers' channel order: Z orders
+        only a stack's slices, lowest first, never one channel against another.
+        Ordered by each channel's own Z, a place ran its channels in the
+        order of their saved focus, so the same channels ran differently
+        by how the protocol was built.
 
         Raises:
             Nothing.
@@ -1754,21 +2173,26 @@ class Protocol:
         if len(steps) == 0:
             return
 
-        # First group by X/Y location; steps with no X/Y are one place, kept.
-        grouped_df = steps.groupby(by=['X', 'Y'], sort=False, dropna=False)
+        # Each X/Y location numbered in the order it first appears; steps with
+        # no X/Y are one place, kept.
+        place = steps.groupby(by=['X', 'Y'], sort=False, dropna=False).ngroup()
 
-        # For each X/Y location, sort by Z-height
-        grouped_list = []
-        for _, group_df in grouped_df:
-            # Stable, so channels at one Z keep the order they were made in.
-            group_df = group_df.sort_values(
-                by=['Objective', 'Z'], ascending=[True, True], kind='stable'
-            )
-            grouped_list.append(group_df)
-
-        # Re-combine into single dataframe
-        df = pd.concat(grouped_list, ignore_index=True).reset_index(drop=True)
-        self._set_steps(df)
+        # One sort over every step, not one per place: a built protocol has
+        # thousands of places, and sorting each and joining them cost over a
+        # second on a 1536-well tile build.
+        # The keys sit in a frame of their own, indexed by position, so the
+        # order takes any index the steps carry and no column of theirs.
+        # Stable, so the channels at one slice keep the order they were made
+        # in. A step that is no slice (-1) keeps its place among its own.
+        keys = pd.DataFrame(
+            {
+                'place': place.to_numpy(),
+                'Objective': steps['Objective'].to_numpy(),
+                'Z-Slice': steps['Z-Slice'].to_numpy(),
+            }
+        )
+        order = keys.sort_values(by=['place', 'Objective', 'Z-Slice'], kind='stable').index
+        self._reorder_steps(order)
 
     @staticmethod
     def _create_empty_steps_df() -> pd.DataFrame:
@@ -1779,7 +2203,7 @@ class Protocol:
                 ('Y', float),
                 ('Z', float),
                 ('Auto_Focus', bool),
-                ('Color', str),
+                ('channel', str),
                 ('False_Color', bool),
                 ('Illumination', float),
                 ('Gain', float),
@@ -1795,7 +2219,6 @@ class Protocol:
                 ('Z-Stack Group ID', int),
                 ('Acquire', str),
                 ('Video Config', object),
-                ('Stim_Config', object),
                 ('Auto_Named', bool),
                 ('Label', str),
                 ('Channel Group ID', int),
@@ -1809,26 +2232,26 @@ class Protocol:
     # Valid values for field validation
     @staticmethod
     def valid_colors() -> set:
-        """The layer names a protocol Color column may carry.
+        """The channel names a protocol Color column may carry.
 
-        Derived at call time from the release catalogue, so a layer added
-        to the catalogue validates without touching this class -- an
+        Derived at call time from the release catalog, so a channel added
+        to the catalog validates without touching this class -- an
         import-time constant would freeze the vocabulary at whatever the
-        catalogue said when this module first loaded.
+        catalog said when this module first loaded.
         """
-        from _lumascope.modules.common_utils import get_layers
+        from _lumascope.modules.common_utils import get_channels
 
-        return set(get_layers())
+        return set(get_channels())
 
     @staticmethod
-    def layer_acquires(layer_config: dict) -> bool:
-        """Whether a layer's settings make it a step: acquire is image or video.
+    def channel_acquires(channel_config: dict) -> bool:
+        """Whether a channel's settings make it a step: acquire is image or video.
 
         The one answer for the builder, the step add and the refusal that
         guards both; a second spelling (``is not None``) once let a config
         with an empty-string acquire pass the add and build no step.
         """
-        return member_of(AcquireMode, layer_config['acquire']) is not None
+        return member_of(AcquireMode, channel_config['acquire']) is not None
 
     @staticmethod
     def _capture_base_names(steps_df: pd.DataFrame) -> pd.Series:
@@ -1842,13 +2265,17 @@ class Protocol:
         Objective column (see _capture_collision_key) instead of baking a
         token into the base that non-turret filenames never carry.
         """
-        return steps_df.apply(
-            lambda row: common_utils.build_step_name(
-                common_utils.step_components(
-                    row, post=('video',) if row.get('Acquire') == AcquireMode.VIDEO else ()
+        return pd.Series(
+            [
+                common_utils.build_step_name(
+                    common_utils.step_components(
+                        row, post=('video',) if row.get('Acquire') == AcquireMode.VIDEO else ()
+                    )
                 )
-            ),
-            axis=1,
+                for row in rows_by_column(steps_df)
+            ],
+            index=steps_df.index,
+            dtype=str,
         )
 
     @classmethod
@@ -1869,26 +2296,17 @@ class Protocol:
             }
         )
 
-    @api(in_process=True, reads=True)
-    def validate_steps(
-        self, objectives: 'Mapping[str, Objective]', *, led_max_ma: int | None
-    ) -> list:
+    def validate_steps(self, objectives: 'Mapping[str, Objective]') -> list:
         """Validate all step fields and return a list of error strings.
 
-        In-process: a wire client needs no call of its own. It is told of a
-        loaded protocol's invalid steps when the protocol loads, and a run
-        start refuses them.
+        Not published: no caller needs a call of its own, and its argument
+        is the scope's catalog, which only the API holds. Every caller is
+        told of a loaded protocol's invalid steps when the protocol loads,
+        and a run start refuses them.
 
         Args:
             objectives: The scope's objectives (``scope.objectives``); a step
                 naming an objective they lack is an error.
-            led_max_ma: The connected scope's LED current cap
-                (``capabilities.led_max_ma``). Asked of the caller, not
-                carried on the protocol: a copy made for a run would not
-                carry it, and the gate would admit a step the LED refuses.
-                None on a scope that came up without its LED board: there
-                is no cap to judge against, and a run on it is refused for
-                the missing LED controller.
 
         Returns an empty list if all steps are valid.
 
@@ -1906,16 +2324,22 @@ class Protocol:
         # the same way -- so the one protocol that most needed refusing
         # validated clean.
         valid_objectives = set(objectives)
+        valid_colors = self.valid_colors()
 
-        for idx, step in steps.iterrows():
+        # Each column read once and each step a dict of them: a Series per
+        # step (iterrows) cost most of the judge on a built protocol of tens
+        # of thousands of steps. A step's index is its position (_set_steps).
+        columns = {column: steps[column].tolist() for column in steps.columns}
+        for idx in range(len(steps)):
+            step = {column: values[idx] for column, values in columns.items()}
             label = f'Step {idx + 1} ({step.get("Name", "?")})'
 
             # Color
-            color = step.get('Color', '')
-            if color not in self.valid_colors():
+            color = step.get('channel', '')
+            if color not in valid_colors:
                 errors.append(
                     f"{label}: Color '{color}' is not valid. "
-                    f'Must be one of: {", ".join(sorted(self.valid_colors()))}'
+                    f'Must be one of: {", ".join(sorted(valid_colors))}'
                 )
 
             # Objective
@@ -1925,21 +2349,11 @@ class Protocol:
 
             # Every cell is already its column's type (_set_steps); what is
             # judged here is whether the value is one the run can use, by the
-            # layer ranges the settings hold. The camera's own floor is
-            # checked when the run is prepared, against the connected body.
-            for column, refused in step_layer_values_refused(step):
+            # channel ranges the settings hold. A value past the attached
+            # camera's or LED board's limit, or above the sum's top, is not
+            # an error: the run clamps its own copy when it is prepared.
+            for column, refused in step_channel_values_refused(step):
                 errors.append(f'{label}: {column}: {refused.detail}')
-
-            # The LED cap is the connected board's, not a range.
-            illum = step['Illumination']
-            if led_max_ma is not None and illum > led_max_ma:
-                errors.append(f'{label}: Illumination must be 0-{led_max_ma} mA, got {illum}')
-
-            sum_count = step['Sum']
-            if sum_count > 100:
-                logger.warning(
-                    f'[PROTOCOL] {label}: Sum count {sum_count} is unusually high (> 100). This may cause long capture times.'
-                )
 
             # Name length
             name = step.get('Name', '')
@@ -1953,7 +2367,6 @@ class Protocol:
         *,
         objective_helper: 'ObjectiveLoader',
         wellplate_loader: 'labware_loader.WellPlateLoader',
-        led_max_ma: int | None,
     ) -> list:
         """Validate that the protocol's steps are well-formed enough to run.
 
@@ -1964,10 +2377,8 @@ class Protocol:
         (``ProtocolsAPI.refuse_positions_outside_travel``).
 
         Args:
-            objective_helper: The scope's objective catalogue.
-            wellplate_loader: The scope's labware catalogue.
-            led_max_ma: The scope's LED current cap (``capabilities.led_max_ma``);
-                None with no LED board (see ``validate_steps``).
+            objective_helper: The scope's objective catalog.
+            wellplate_loader: The scope's labware catalog.
 
         Returns:
             List of error strings. Empty list if all checks pass.
@@ -1978,7 +2389,7 @@ class Protocol:
             return errors
 
         # Validate step field values first
-        errors.extend(self.validate_steps(objective_helper.objectives, led_max_ma=led_max_ma))
+        errors.extend(self.validate_steps(objective_helper.objectives))
 
         # Refuse a run whose steps would write identical files. Collisions
         # are caught here, loudly, before any hardware moves -- never left
@@ -2002,7 +2413,7 @@ class Protocol:
         # runtime in get_plate(). Without this, validation hard-fails on
         # names that would have run fine.
         loader = wellplate_loader
-        labware_key = self.labware_id()
+        labware_key = self.labware_id
         if labware_key:
             try:
                 if not loader.is_known_plate(labware_key):
@@ -2017,7 +2428,8 @@ class Protocol:
 
         return errors
 
-    @api(reads=True)
+    @api
+    @property
     def num_steps(self) -> int:
         """How many steps the protocol holds.
 
@@ -2040,13 +2452,12 @@ class Protocol:
         Raises:
             StepNotFoundError: idx is outside the range.
         """
-        num_steps = self.num_steps()
+        num_steps = self.num_steps
         highest = num_steps - 1 + past_end
         if lowest <= idx <= highest:
             return
         raise StepNotFoundError(idx, num_steps)
 
-    @api
     @property
     def step_list_revision(self) -> int:
         """A count that changes whenever the step list does, for a reader to tell it changed.
@@ -2060,11 +2471,22 @@ class Protocol:
         self._num_steps_cache = None
         self._step_list_revision += 1
 
+    def _reorder_steps(self, order: Collection[int]) -> None:
+        """Store the steps in ``order``, a permutation of their positions, and record the change.
+
+        A reorder changes no cell, so no cell is read again: each was read
+        when ``_set_steps`` stored it. The frame is renumbered 0..n-1, as
+        ``_set_steps`` numbers it.
+        """
+        self._config['steps'] = self._config['steps'].iloc[order].reset_index(drop=True)
+        self._step_list_changed()
+
     def _set_steps(self, df: pd.DataFrame) -> None:
         """Assign the steps DataFrame and record that the step list changed.
 
         All code paths that replace self._config['steps'] should go through
-        this helper so the cache and the revision stay consistent. In-place
+        this helper so the cache and the revision stay consistent; a
+        reorder, which changes no cell, goes through ``_reorder_steps``. In-place
         row mutations (e.g. delete_step's drop(inplace=True)) must call
         _step_list_changed() explicitly.
 
@@ -2091,8 +2513,7 @@ class Protocol:
         so a reader never meets one and nothing is guessed for it. A
         protocol that is not runnable keeps its cells as given.
 
-        The dicts in its Video Config and Stim_Config cells are stored
-        read-only (ReadOnlyDict), so a copy of the frame can share them.
+        The dicts in its Video Config cells are stored read-only (ReadOnlyDict), so a copy of the frame can share them.
 
         A step's index is its position: the frame is renumbered 0..n-1 here.
         The writers address a step by label (.at) and step() by position
@@ -2107,7 +2528,7 @@ class Protocol:
         if df.empty:
             df = self._create_empty_steps_df()
         else:
-            missing = [c for c in self.CURRENT_COLUMNS if c not in df.columns]
+            missing = [c for c in _STEP_CELLS if c not in df.columns]
             if missing:
                 named = ', '.join(repr(column) for column in missing)
                 raise ProtocolFormatError(
@@ -2200,14 +2621,21 @@ class Protocol:
         """
         return self._config['steps'].copy()
 
-    def estimate_write_mb(self, *, video_as_frames: bool = False, video_fps: float | None) -> float:
-        """Estimate the disk this whole protocol will write, in MB.
+    def estimate_write_mb(
+        self,
+        *,
+        sizing: write_size.FrameSizing,
+        recording_format: RecordingFormat = RecordingFormat.MP4,
+        video_fps: float | None,
+    ) -> float:
+        """Estimate the disk one scan of this protocol writes, in MB.
 
-        One owner for "how big is this protocol", so the pre-run free-space
-        guard and anything that wants to tell the user up front cannot drift
-        apart. Lives on Protocol because the estimate has to know the steps
-        frame schema, and Protocol is what guarantees that schema at any row
-        count.
+        One owner for "how big is a scan of this protocol", so the run's disk
+        checks and the advisory cannot drift apart; a run's whole size is
+        this times its scan count. Lives on Protocol because the estimate has
+        to know the steps frame schema, and Protocol is what guarantees that
+        schema at any row count. A stack counts its frames twice: it is
+        built after the run beside the files it reads, which stay.
 
         Stateless by design -- no cached total. A cache here has to be
         invalidated by every mutator, and the in-place ones (modify_step
@@ -2222,98 +2650,120 @@ class Protocol:
         three-step protocol.
 
         Args:
-            video_as_frames: Run-level flag -- video saved as individual
-                frames rather than a compressed MP4.
+            sizing: The frame sizing the run saves at.
+            recording_format: How the run saves a video step: one MP4, its
+                frames, or its frames and a stack of them.
             video_fps: The rate a video step is sized at
                 (``video_cadence.video_sizing_fps``); None when it is not
                 known, which only a protocol with no video step may pass.
 
         Returns:
-            Estimated megabytes the whole protocol will write.
+            Estimated megabytes one scan writes.
 
         Raises:
             ValueError: the protocol has a video step and ``video_fps`` is
                 None.
         """
         steps = self._config['steps']
-        n_steps = len(steps)
-        if n_steps == 0:
+        if len(steps) == 0:
             return 0.0
 
-        # Every non-video step costs the same constant, so they are counted
-        # with one mask and multiplied; only video rows have to be visited.
-        # The mask matches the per-step estimator's own `!= 'video'` test --
-        # NaN, missing and 'image' all compare False.
+        # A still step's size follows only its channel, sum and false colour,
+        # so the stills are sized once per distinct triple and multiplied;
+        # only video rows have to be visited one by one.
         video_mask = (steps['Acquire'] == AcquireMode.VIDEO).to_numpy()
-        n_video = int(video_mask.sum())
-        image_mb = common_utils.estimate_step_write_mb(
-            None, video_as_frames=video_as_frames, video_fps=video_fps
-        )
-        total = float((n_steps - n_video) * image_mb)
+        tiff_mb = 0.0
+        for _, group in steps.loc[~video_mask].groupby(
+            ['channel', 'Sum', 'False_Color'], sort=False
+        ):
+            tiff_mb += len(group) * write_size.estimate_step_write_mb(
+                group.iloc[0], sizing=sizing, video_fps=video_fps
+            )
+        video_mb = 0.0
         # Positional, matching step()'s own .iloc, so this total and a
         # per-step sum over the same protocol agree exactly.
         for pos in np.flatnonzero(video_mask):
-            total += common_utils.estimate_step_write_mb(
+            video_mb += write_size.estimate_step_write_mb(
                 steps.iloc[pos],
-                video_as_frames=video_as_frames,
+                sizing=sizing,
+                recording_format=recording_format,
                 video_fps=video_fps,
             )
-        return total
+        # A stack is built beside the frames it reads, which stay: the
+        # stills' when the Sequenced format stacks, the recordings' when
+        # the recording format does.
+        return tiff_mb * (2 if sizing.stacked else 1) + video_mb * (
+            2 if recording_format.builds_stack else 1
+        )
 
     def size_advisory(
-        self, *, video_as_frames: bool = False, video_fps: float | None
+        self,
+        *,
+        sizing: write_size.FrameSizing | None,
+        recording_format: RecordingFormat = RecordingFormat.MP4,
+        video_fps: float | None,
     ) -> ProtocolSizeAdvisory | None:
         """Describe this protocol if it is large enough to warn about, else None.
 
         The threshold and the sentence live here rather than in the GUI, and
         a client asks through ``ScopeSession.protocol_size_advisory``, which
-        passes the two run settings this takes: the GUI and a REST caller
-        get the same answer, and the GUI's job is to render what comes back.
+        passes the run settings this takes: the GUI and a REST caller get the
+        same answer, and the GUI's job is to render what comes back. It gives
+        one scan's size and a full run's (``num_scans``).
 
         Advisory only. Nothing here refuses anything -- a legitimate large
-        protocol runs untouched, and the run-start disk guard is unchanged.
+        protocol runs untouched; a run too big for its disk is refused at
+        its start.
 
         Args:
-            video_as_frames: True when the run saves a video step as individual frames
-                rather than one compressed file, which writes more.
+            sizing: The frame sizing a run would save at; None when the
+                camera's frame size or depth is not known, and the advisory
+                then says the protocol is not sized.
+            recording_format: How the run saves a video step; its frames
+                write more than one MP4, and a stack of them more again.
             video_fps: The rate a video step is sized at
                 (``video_cadence.video_sizing_fps``); None when it is not
                 known (no limit set and the camera delivering nothing), and
-                the advisory then sizes the still steps and says the video
-                steps are not sized.
+                the advisory then says the protocol is not sized.
 
         Raises:
             Nothing.
         """
-        num_steps = self.num_steps()
+        num_steps = self.num_steps
         if num_steps <= common_utils.PROTOCOL_SIZE_ADVISORY_STEPS:
             return None
 
-        n_video = int((self._config['steps']['Acquire'] == AcquireMode.VIDEO).sum())
-        if video_fps is None and n_video:
-            projected_mb = float(
-                (num_steps - n_video)
-                * common_utils.estimate_step_write_mb(
-                    None, video_as_frames=video_as_frames, video_fps=None
-                )
+        has_video = bool((self._config['steps']['Acquire'] == AcquireMode.VIDEO).any())
+        if sizing is None or (video_fps is None and has_video):
+            reason = (
+                'the camera is not delivering frames'
+                if sizing is not None
+                else "the camera's frame size is not known"
             )
-            unsized = (
-                f' Its {n_video:,} video step{"" if n_video == 1 else "s"} '
-                f'{"is" if n_video == 1 else "are"} not sized while the camera '
-                'is not delivering frames.'
+            return ProtocolSizeAdvisory(
+                num_steps=num_steps,
+                scan_mb=None,
+                run_mb=None,
+                message=(
+                    f'{num_steps:,} steps, not sized while {reason}. '
+                    'Check free disk before running.'
+                ),
             )
-        else:
-            projected_mb = self.estimate_write_mb(
-                video_as_frames=video_as_frames, video_fps=video_fps
-            )
-            unsized = ''
+        scan_mb = self.estimate_write_mb(
+            sizing=sizing, recording_format=recording_format, video_fps=video_fps
+        )
+        num_scans = self.num_scans
+        run_mb = scan_mb * num_scans
         return ProtocolSizeAdvisory(
             num_steps=num_steps,
-            projected_mb=projected_mb,
+            scan_mb=scan_mb,
+            run_mb=run_mb,
             message=(
                 f'{num_steps:,} steps, about '
-                f'{common_utils.format_disk_size_mb(projected_mb)} of images.{unsized} '
-                f'Check free disk before running.'
+                f'{common_utils.format_disk_size_mb(scan_mb)} of images a scan, '
+                f'{common_utils.format_disk_size_mb(run_mb)} for the full run of '
+                f'{num_scans:,} scan{"" if num_scans == 1 else "s"}. '
+                'Check free disk before running.'
             ),
         )
 
@@ -2344,7 +2794,6 @@ class Protocol:
         'Sum',
         'Acquire',
         'Video Config',
-        'Stim_Config',
     )
     _STACK_PLACE_COLUMNS = ('X', 'Y', 'Objective', 'Turret Slot')
 
@@ -2364,7 +2813,7 @@ class Protocol:
             return pd.Index([step_index])
         return steps.index[
             (steps['Z-Stack Group ID'] == group_id)
-            & (steps['Color'] == steps.at[step_index, 'Color'])
+            & (steps['channel'] == steps.at[step_index, 'channel'])
         ]
 
     @staticmethod
@@ -2389,8 +2838,9 @@ class Protocol:
         Raises:
             Nothing.
         """
-        for idx, _ in self._config['steps'].iterrows():
-            self.modify_autofocus(step_index=idx, enabled=enabled)
+        # The whole column: every step is set, so the z-stack rule of
+        # modify_autofocus (a channel's slices hold one flag) holds already.
+        self._config['steps'].loc[:, 'Auto_Focus'] = self._typed_value('Auto_Focus', enabled)
 
     def delete_step(self, step_index: int) -> None:
         self._refuse_unless_in_range(step_index)
@@ -2424,12 +2874,51 @@ class Protocol:
         self._refuse_unless_in_range(step_index)
         self._config['steps'].at[step_index, 'Z'] = self._measured_z(z)
 
+    def hold_steps_to(
+        self, limits: Mapping[str, tuple[float | None, float | None]]
+    ) -> list[tuple[str, str, float, float]]:
+        """Set each step's value past a hardware limit at that limit, and say which.
+
+        For a run's own copy (``copy_for_execution``), so the run and the
+        records it writes use what the hardware takes while the person's
+        protocol keeps what it says. ``limits`` maps a channel setting
+        (``'gain_db'``, ``'exposure_ms'``, ``'illumination_ma'``, ``'frames_summed'``)
+        to its (floor, ceiling), an end None where the hardware declares
+        none; a setting not named is left as it is. The steps' kinds and
+        signs are already judged (``validate_steps``); a blank cell asks for
+        nothing and is left blank.
+
+        Returns:
+            ``(where, setting, asked, applied)`` for each value set at a
+            limit, in step order, as the ``'value_clamped'`` notice lists them.
+
+        Raises:
+            Nothing.
+        """
+        steps = self._config['steps']
+        clamped = []
+        for column, key in _STEP_CHANNEL_VALUES:
+            if key not in limits:
+                continue
+            floor, ceiling = limits[key]
+            for idx, asked in enumerate(steps[column].tolist()):
+                if not is_finite_number(asked):
+                    continue
+                # As the column holds it: a whole-number ceiling held under a
+                # float column is a float, and a sum stays a whole number.
+                applied = self._typed_value(column, cap_stored_value(asked, floor, ceiling)[1])
+                if applied != asked:
+                    steps.at[idx, column] = applied
+                    where = f'step "{steps.at[idx, "Name"]}" ({steps.at[idx, "channel"]})'
+                    clamped.append((idx, where, key, asked, applied))
+        return [entry[1:] for entry in sorted(clamped, key=lambda entry: entry[0])]
+
     # What makes a step the one a focus was found for. Not the step-list
     # revision: an Update moves a step without changing the list.
     _FOCUS_IDENTITY = (
         ('X', 'position'),
         ('Y', 'position'),
-        ('Color', 'channel'),
+        ('channel', 'channel'),
         ('Objective', 'objective'),
     )
 
@@ -2520,35 +3009,34 @@ class Protocol:
         group_id = steps.at[reference_step_idx, 'Z-Stack Group ID']
         members = steps.index[steps['Z-Stack Group ID'] == group_id]
         planes = {
-            color: self._channel_plane(steps, members[steps.loc[members, 'Color'] == color])
-            for color in steps.loc[members, 'Color'].unique()
+            color: self._channel_plane(steps, members[steps.loc[members, 'channel'] == color])
+            for color in steps.loc[members, 'channel'].unique()
         }
-        shift = z - planes[steps.at[reference_step_idx, 'Color']]
+        shift = z - planes[steps.at[reference_step_idx, 'channel']]
         for idx in members:
             steps.at[idx, 'Z'] = self._measured_z(
-                planes[steps.at[idx, 'Color']] + shift + steps.at[idx, 'Z-Stack Offset']
+                planes[steps.at[idx, 'channel']] + shift + steps.at[idx, 'Z-Stack Offset']
             )
         return len(members)
 
-    def apply_focus_all_layer_steps(self, layer: str, z: float) -> int:
-        """Set Z on EVERY step of the layer, unconditionally.
+    def apply_focus_all_channel_steps(self, channel: str, z: float) -> int:
+        """Set Z on EVERY step of the channel, unconditionally.
 
         A slice of a z-stack is set to ``z`` plus its offset from its
-        channel's reference slice, so the layer's stacks are placed with
+        channel's reference slice, so the channel's stacks are placed with
         their reference at ``z`` and keep their spacing.
 
-        The explicit bulk counterpart to the selected-step Save Focus
-        write: covers the fresh-protocol workflow where the user focuses
-        a channel once and wants every step of that channel to start
-        there. Takes no previous-Z parameter by design -- a selective
-        "only steps that still look untouched" update is deliberately
-        not representable, because sibling steps are all born at the
-        identical layer focus, so matching a prior value is the default
-        state and never evidence of user intent.
+        The one bulk write of a channel's step Z: covers the fresh-protocol
+        workflow where the user focuses a channel once and wants every step
+        of that channel to start there. Takes no previous-Z parameter by
+        design -- a selective "only steps that still look untouched" update
+        is deliberately not representable, because sibling steps are all
+        born at the identical channel focus, so matching a prior value is
+        the default state and never evidence of user intent.
 
         Args:
-            layer: Color/layer name (BF, Ex405, Ex488, Ex589, Lumi, etc.).
-            z: The Z position to write to every step of the layer.
+            channel: Color/channel name (BF, Ex405, Ex488, Ex589, Lumi, etc.).
+            z: The Z position to write to every step of the channel.
 
         Returns:
             Number of steps updated.
@@ -2557,7 +3045,7 @@ class Protocol:
         steps_df = self._config['steps']
         if steps_df is None or len(steps_df) == 0:
             return 0
-        mask = steps_df['Color'] == layer
+        mask = steps_df['channel'] == channel
         count = int(mask.sum())
         if count > 0:
             steps_df.loc[mask, 'Z'] = [
@@ -2565,13 +3053,13 @@ class Protocol:
             ]
         return count
 
-    def modify_capture_root(self, capture_root: str) -> None:
-        """Set the capture root, which prefixes the run's saved file names (``capture_prefix``).
+    def modify_file_name_prefix(self, prefix: str) -> None:
+        """Set the prefix the run's saved file names begin with (``capture_prefix``).
 
         Raises:
             Nothing.
         """
-        self._config['capture_root'] = capture_root
+        self._config['file_name_prefix'] = prefix
 
     def _render_step_names(self) -> None:
         """Render every step's derived Name from its structured columns."""
@@ -2579,7 +3067,7 @@ class Protocol:
         steps['Name'] = pd.Series(
             [
                 common_utils.build_step_name(common_utils.step_components(row))
-                for _, row in steps.iterrows()
+                for row in rows_by_column(steps)
             ],
             index=steps.index,
             dtype=self._create_empty_steps_df().dtypes['Name'],
@@ -2588,7 +3076,7 @@ class Protocol:
     def _regenerate_step_name(self, step_index: int) -> str:
         """Re-render the step's derived Name from its structured columns.
 
-        Name is a display rendering of (Label, Well, Color, Tile, Z-Slice);
+        Name is a display rendering of (Label, Well, channel, Tile, Z-Slice);
         every mutation of those columns re-renders it here so the stored
         string can never drift from the fields it encodes.
         """
@@ -2612,11 +3100,10 @@ class Protocol:
     def modify_step(
         self,
         step_index: int,
-        layer: str,
-        layer_config: dict,
+        channel: str,
+        channel_config: dict,
         plate_position: 'PlateLocation',
         objective_id: str,
-        stim_configs: dict,
         turret_slot: int,
         label: str | None = None,
     ) -> None:
@@ -2641,18 +3128,18 @@ class Protocol:
         Raises:
             StepNotFoundError: ``step_index`` is not a step of this protocol.
             StepEditRefusedError: a value is not of its column's type, or
-                ``layer`` is not the channel of a slice of a z-stack. Nothing
+                ``channel`` is not the channel of a slice of a z-stack. Nothing
                 changes.
         """
         self._refuse_unless_in_range(step_index)
         steps = self._config['steps']
         if (
             steps.at[step_index, 'Z-Stack Group ID'] != -1
-            and layer != steps.at[step_index, 'Color']
+            and channel != steps.at[step_index, 'channel']
         ):
             raise StepEditRefusedError(
-                f'step {step_index + 1} is a slice of a z-stack of {steps.at[step_index, "Color"]}, '
-                f'so it cannot become {layer}. Change the channel of the step before it is '
+                f'step {step_index + 1} is a slice of a z-stack of {steps.at[step_index, "channel"]}, '
+                f'so it cannot become {channel}. Change the channel of the step before it is '
                 'stacked, then stack it again.'
             )
 
@@ -2662,19 +3149,18 @@ class Protocol:
             'X': plate_position.x_mm,
             'Y': plate_position.y_mm,
             'Z': plate_position.z_um,
-            'Auto_Focus': layer_config['autofocus'],
-            'Color': layer,
-            'False_Color': layer_config['false_color'],
-            'Illumination': layer_config['illumination_ma'],
-            'Gain': layer_config['gain_db'],
-            'Auto_Gain': layer_config['auto_gain'],
-            'Exposure': layer_config['exposure_ms'],
-            'Sum': layer_config['sum'],
+            'Auto_Focus': channel_config['autofocus'],
+            'channel': channel,
+            'False_Color': channel_config['false_color'],
+            'Illumination': channel_config['illumination_ma'],
+            'Gain': channel_config['gain_db'],
+            'Auto_Gain': channel_config['auto_gain'],
+            'Exposure': channel_config['exposure_ms'],
+            'Sum': channel_config['frames_summed'],
             'Objective': objective_id,
             'Turret Slot': turret_slot,
-            'Acquire': layer_config['acquire'],
-            'Video Config': copy.deepcopy(layer_config['video_config']),
-            'Stim_Config': copy.deepcopy(stim_configs),
+            'Acquire': channel_config['acquire'],
+            'Video Config': _video_config_cell(channel_config),
         }
         typed = {column: self._typed_value(column, value) for column, value in values.items()}
         if label is not None:
@@ -2709,11 +3195,10 @@ class Protocol:
     def insert_step(
         self,
         step_name: str | None,
-        layer: str,
-        layer_config: dict,
+        channel: str,
+        channel_config: dict,
         plate_position: 'PlateLocation',
         objective_id: str,
-        stim_configs: dict,
         channel_group_id: int,
         turret_slot: int,
         before_step_index: int | None = None,
@@ -2759,7 +3244,7 @@ class Protocol:
         tile_group_id = -1
         zstack_group_id = -1
 
-        # Every channel's step takes the stage's current Z, not the layer's
+        # Every channel's step takes the stage's current Z, not the channel's
         # saved focus: the focus of the channel being viewed is a better
         # guess for every acquiring channel than their older saved focus.
         # The saved focus is left as it is; it is where a protocol built for
@@ -2770,14 +3255,14 @@ class Protocol:
             x=plate_position.x_mm,
             y=plate_position.y_mm,
             z=plate_position.z_um,
-            af=layer_config['autofocus'],
-            color=layer,
-            fc=layer_config['false_color'],
-            ill=layer_config['illumination_ma'],
-            gain=layer_config['gain_db'],
-            auto_gain=layer_config['auto_gain'],
-            exp=layer_config['exposure_ms'],
-            sum=layer_config['sum'],
+            af=channel_config['autofocus'],
+            color=channel,
+            fc=channel_config['false_color'],
+            ill=channel_config['illumination_ma'],
+            gain=channel_config['gain_db'],
+            auto_gain=channel_config['auto_gain'],
+            exp=channel_config['exposure_ms'],
+            sum=channel_config['frames_summed'],
             objective=objective_id,
             well=well,
             tile=tile,
@@ -2785,9 +3270,8 @@ class Protocol:
             custom_step=custom_step,
             tile_group_id=tile_group_id,
             zstack_group_id=zstack_group_id,
-            acquire=layer_config['acquire'],
-            video_config=layer_config['video_config'],
-            stim_config=copy.deepcopy(stim_configs),
+            acquire=channel_config['acquire'],
+            video_config=_video_config_cell(channel_config),
             auto_named=auto_named,
             channel_group_id=channel_group_id,
             turret_slot=turret_slot,
@@ -2803,9 +3287,6 @@ class Protocol:
         line = line.astype({'Video Config': 'object'})
         line.at[pos_index, 'Video Config'] = step_dict['Video Config']
 
-        line = line.astype({'Stim_Config': 'object'})
-        line.at[pos_index, 'Stim_Config'] = step_dict['Stim_Config']
-
         self._set_steps(
             pd.concat([self._config['steps'], line], ignore_index=False, axis=0)
             .sort_index()
@@ -2814,15 +3295,28 @@ class Protocol:
 
         return step_dict['Name']
 
-    @api(reads=True)
+    @api
+    @property
     def step_records(self) -> tuple[StepRecord, ...]:
         """Every step, in order, as its record: the step table in one read.
 
         Raises:
-            ProtocolFormatError: a stimulation entry of a step is not a
-                config.
+            Nothing.
         """
-        return tuple(_step_record(self.step_row(idx)) for idx in range(self.num_steps()))
+        return tuple(_step_record(row) for row in self._step_rows())
+
+    def _step_rows(self) -> list[dict]:
+        """Every step, in order, as a plain dict keyed by the steps table's columns.
+
+        What ``step_row`` answers for each step -- Python scalars, None for
+        no position -- read by ``rows_by_column``. ``.tolist()`` leaves a
+        numpy scalar sitting in an object column as it is; no stored frame
+        holds one: ``_set_steps`` reads every cell by its column's reader.
+        """
+        rows = list(rows_by_column(self._config['steps']))
+        for row in rows:
+            _no_position_as_none(row)
+        return rows
 
     def step_row(self, step_index: int) -> pd.Series:
         """One step, as a DETACHED copy of its row, keyed by the steps table's columns.
@@ -2844,9 +3338,7 @@ class Protocol:
         """
         self._refuse_unless_in_range(step_index)
         row = to_python_scalars(self._config['steps'].iloc[step_index]).astype(object)
-        for column in _POSITION_COLUMNS:
-            if pd.isna(row[column]):
-                row[column] = None
+        _no_position_as_none(row)
         return row
 
     def apply_tiling(
@@ -2862,38 +3354,42 @@ class Protocol:
         capabilities: 'ScopeCapabilities',
         objective_helper: 'ObjectiveLoader',
     ) -> None:
-        """Expand every step into a tile grid, in the order a run visits them.
+        """Expand each step not yet tiled into a tile grid, in the order a run visits them.
 
-        The tile spacing derives from each step's objective and the scope's
-        optics, so the caller that owns the scope hands its capabilities and
-        its objective catalogue in; a protocol is a data object handed a
-        scale, never one that finds a scope. *axis_limits* holds the travel
-        of each axis the scope has a motor for, and only those.
+        Steps already tiled keep their tiles, so steps added to a tiled
+        protocol can be given a grid of their own. The tile spacing derives
+        from each step's objective and the scope's optics, so the caller
+        that owns the scope hands its capabilities and its objective catalog
+        in; a protocol is a data object handed a scale, never one that finds
+        a scope. *axis_limits* holds the travel of each axis the scope has a
+        motor for, and only those.
 
         Raises:
             ProtocolRunRefusedError: the grid is not one this installation
-                offers, the protocol is already tiled, a step's objective is
-                not in the catalogue, the scope has no X/Y motor, or a tile
-                falls outside the stage's travel. Each is refused before any
-                step changes, and reported once.
+                offers, every step of the protocol is already tiled, a
+                step's objective is not in the catalog, the scope has no X/Y
+                motor, or a tile falls outside the stage's travel. Each is
+                refused before any step changes, and reported once.
         """
 
         # Every refusal comes before anything below touches the steps: a
         # refused build leaves the protocol as it was.
         _refuse_unless_tiling_offered(self._tiling_grids, tiling)
 
-        # Tiled steps are carried over as they are, so a second grid over a
-        # tiled protocol would change nothing while reporting success. There is
-        # no un-tile path; the untiled protocol has to be reloaded.
+        # Tiled steps are carried over as they are, so a grid over a protocol
+        # with no untiled step would change nothing while reporting success.
+        # There is no un-tile path; the untiled protocol has to be reloaded.
         no_tiling = self._tiling_grids.no_tiling_label()
-        current_tiling = self.tiling()
-        if current_tiling != no_tiling:
+        steps = self._config['steps']
+        if len(steps) and not steps['Tile'].isin((None, '')).any():
+            current_tiling = self.tiling
             grid = f' ({current_tiling})' if current_tiling else ''
             _refuse_build(
                 reason='already_tiled',
                 message=(
-                    f'This protocol is already tiled{grid}. Reload the '
-                    f'original (untiled) protocol before changing the tiling.'
+                    f'Every step of this protocol is already tiled{grid}. Add '
+                    f'the steps to tile, or reload the original (untiled) '
+                    f'protocol before changing the tiling.'
                 ),
             )
 
@@ -2918,10 +3414,10 @@ class Protocol:
         )
         if unknown:
             _refuse_build(
-                reason='objective_not_in_catalogue',
+                reason='objective_not_in_catalog',
                 message=(
                     f'The protocol names {", ".join(unknown)}, which is not in this '
-                    f"scope's objective catalogue, so its tile spacing cannot be worked out."
+                    f"scope's objective catalog, so its tile spacing cannot be worked out."
                 ),
             )
 
@@ -2942,34 +3438,42 @@ class Protocol:
         outside: dict[str, int] = {}
         new_tiles = 0
 
-        for idx, row in orig_steps_df.iterrows():
+        # Each column read once, in the two forms a step is read in here: the
+        # copied step's Python scalars, and the numpy scalars the tile
+        # arithmetic rounds. They are not interchangeable: numpy's round and
+        # Python's settle a tie differently, so reading X and Y as Python
+        # floats would move tile coordinates by a last digit.
+        python_columns = {column: orig_steps_df[column].tolist() for column in orig_steps_df}
+        numpy_columns = {column: orig_steps_df[column].to_numpy() for column in orig_steps_df}
+
+        for idx in range(len(orig_steps_df)):
+            orig_step = {column: values[idx] for column, values in numpy_columns.items()}
+            orig_step_dict = {column: values[idx] for column, values in python_columns.items()}
+
             # A step whose grid cannot be computed (ConfigError when the scale
             # is unknown, which no step can tile around) fails the whole build:
             # the steps are only replaced at the end, so the protocol is left
             # as it was rather than silently missing that step.
             tiles = self._tiling_grids.get_tile_centers(
                 config_label=tiling,
-                focal_length=row['focal_length'],
+                focal_length=orig_step_dict['focal_length'],
                 frame_size=frame_dimensions,
                 fill_factor=fill_factor,
                 binning_size=binning_size,
                 capabilities=capabilities,
             )
 
-            orig_step_df = orig_steps_df.iloc[idx]
-            orig_step_dict = orig_step_df.to_dict()
-
             if len(tiles) == 1:  # No tiles generated
                 new_steps.append(orig_step_dict)
                 continue
 
             # If already a tile, copy it over to the new protocol
-            if orig_step_df['Tile'] not in (None, ''):
+            if orig_step['Tile'] not in (None, ''):
                 new_steps.append(orig_step_dict)
                 continue
 
-            x = orig_step_df['X']
-            y = orig_step_df['Y']
+            x = orig_step['X']
+            y = orig_step['Y']
             new_tiles += len(tiles)
 
             for tile_label, tile_position in tiles.items():
@@ -2986,13 +3490,13 @@ class Protocol:
                     labware=labware,
                     stage_offset=stage_offset,
                 ):
-                    name = orig_step_df['Name']
+                    name = orig_step['Name']
                     outside[name] = outside.get(name, 0) + 1
                     continue
 
                 # -1 is the not-part-of-a-stack sentinel this column uses
                 # throughout; those steps stay ungrouped.
-                parent_zstack_group_id = orig_step_df['Z-Stack Group ID']
+                parent_zstack_group_id = orig_step['Z-Stack Group ID']
                 if parent_zstack_group_id == -1:
                     tile_zstack_group_id = -1
                 else:
@@ -3003,32 +3507,31 @@ class Protocol:
                     tile_zstack_group_id = tiled_zstack_group_ids[group_key]
 
                 new_step_dict = self._create_step_dict(
-                    label=orig_step_df['Label'],
+                    label=orig_step['Label'],
                     x=x_tile,
                     y=y_tile,
-                    z=orig_step_df['Z'],
-                    af=orig_step_df['Auto_Focus'],
-                    color=orig_step_df['Color'],
-                    fc=orig_step_df['False_Color'],
-                    ill=orig_step_df['Illumination'],
-                    gain=orig_step_df['Gain'],
-                    auto_gain=orig_step_df['Auto_Gain'],
-                    exp=orig_step_df['Exposure'],
-                    sum=orig_step_df['Sum'],
-                    objective=orig_step_df['Objective'],
-                    well=orig_step_df['Well'],
+                    z=orig_step['Z'],
+                    af=orig_step['Auto_Focus'],
+                    color=orig_step['channel'],
+                    fc=orig_step['False_Color'],
+                    ill=orig_step['Illumination'],
+                    gain=orig_step['Gain'],
+                    auto_gain=orig_step['Auto_Gain'],
+                    exp=orig_step['Exposure'],
+                    sum=orig_step['Sum'],
+                    objective=orig_step['Objective'],
+                    well=orig_step['Well'],
                     tile=tile_label,
-                    zslice=orig_step_df['Z-Slice'],
-                    custom_step=orig_step_df['Custom Step'],
+                    zslice=orig_step['Z-Slice'],
+                    custom_step=orig_step['Custom Step'],
                     tile_group_id=tile_group_id,
                     zstack_group_id=tile_zstack_group_id,
-                    acquire=orig_step_df['Acquire'],
-                    video_config=orig_step_df['Video Config'],
-                    stim_config=orig_step_df['Stim_Config'],
-                    auto_named=orig_step_df['Auto_Named'],
-                    channel_group_id=orig_step_df['Channel Group ID'],
-                    turret_slot=orig_step_df['Turret Slot'],
-                    zstack_offset=orig_step_df['Z-Stack Offset'],
+                    acquire=orig_step['Acquire'],
+                    video_config=orig_step['Video Config'],
+                    auto_named=orig_step['Auto_Named'],
+                    channel_group_id=orig_step['Channel Group ID'],
+                    turret_slot=orig_step['Turret Slot'],
+                    zstack_offset=orig_step['Z-Stack Offset'],
                 )
 
                 new_steps.append(new_step_dict)
@@ -3045,8 +3548,7 @@ class Protocol:
         self._set_steps(pd.DataFrame.from_dict(new_steps))
         self.optimize_step_ordering()
         logger.info(
-            f'[Protocol] Tile grid {tiling} applied: {len(orig_steps_df)} -> '
-            f'{self.num_steps()} steps'
+            f'[Protocol] Tile grid {tiling} applied: {len(orig_steps_df)} -> {self.num_steps} steps'
         )
 
     @staticmethod
@@ -3079,8 +3581,8 @@ class Protocol:
         total = 0
         for name, z in stacks:
             positions = ZStackConfig(
-                range=zstack_params['range'],
-                step_size=zstack_params['step_size'],
+                range=zstack_params['range_um'],
+                step_size=zstack_params['step_size_um'],
                 current_z_reference=zstack_params['z_reference'],
                 current_z_value=z,
             ).step_positions()
@@ -3140,17 +3642,13 @@ class Protocol:
         if only is not None and len(only) > 0:
             self._refuse_unless_in_range(only.start)
             self._refuse_unless_in_range(only[-1])
-        expanded = range(self.num_steps()) if only is None else only
-        unstacked = [
-            idx for idx in expanded if self.step_row(step_index=idx)['Z-Slice'] in (None, '', -1)
-        ]
+        rows = self._step_rows()
+        expanded = range(len(rows)) if only is None else only
+        unstacked = [idx for idx in expanded if rows[idx]['Z-Slice'] in (None, '', -1)]
         Protocol.refuse_unbuildable_zstack(
             zstack_params,
             axis_limits,
-            [
-                (self.step_row(step_index=idx)['Name'], self.step_row(step_index=idx)['Z'])
-                for idx in unstacked
-            ],
+            [(rows[idx]['Name'], rows[idx]['Z']) for idx in unstacked],
         )
 
         to_stack = set(unstacked)
@@ -3158,14 +3656,13 @@ class Protocol:
         next_group_id = steps['Z-Stack Group ID'].max() + 1
         group_ids: dict[tuple, int] = {}
 
-        num_steps = self.num_steps()
+        num_steps = self.num_steps
         new_steps = []
         block: list[dict] = []
         block_at = None
 
-        for row_idx in range(num_steps):
-            orig_step_df = self.step_row(step_index=row_idx)
-            orig_step_dict = orig_step_df.to_dict()
+        for row_idx, orig_step in enumerate(rows):
+            orig_step_dict = dict(orig_step)
 
             # If already part of a Z-Stack, or not asked for, copy it over to the new protocol
             if row_idx not in to_stack:
@@ -3175,10 +3672,10 @@ class Protocol:
                 block_at = len(new_steps)
 
             zstack_config = ZStackConfig(
-                range=zstack_params['range'],
-                step_size=zstack_params['step_size'],
+                range=zstack_params['range_um'],
+                step_size=zstack_params['step_size_um'],
                 current_z_reference=zstack_params['z_reference'],
-                current_z_value=orig_step_df['Z'],
+                current_z_value=orig_step['Z'],
             )
 
             if zstack_config.number_of_steps() == 0:
@@ -3186,8 +3683,8 @@ class Protocol:
 
             zstack_positions = zstack_config.step_positions()
 
-            add = orig_step_df['Channel Group ID']
-            place = (add, orig_step_df['X'], orig_step_df['Y']) if add != -1 else ('step', row_idx)
+            add = orig_step['Channel Group ID']
+            place = (add, orig_step['X'], orig_step['Y']) if add != -1 else ('step', row_idx)
             if place not in group_ids:
                 group_ids[place] = next_group_id
                 next_group_id += 1
@@ -3204,31 +3701,30 @@ class Protocol:
             group_steps: list[dict] = []
             for zstack_slice, zstack_position in zstack_positions.items():
                 new_step_dict = self._create_step_dict(
-                    label=orig_step_df['Label'],
-                    x=orig_step_df['X'],
-                    y=orig_step_df['Y'],
+                    label=orig_step['Label'],
+                    x=orig_step['X'],
+                    y=orig_step['Y'],
                     z=zstack_position,
-                    af=orig_step_df['Auto_Focus'],
-                    color=orig_step_df['Color'],
-                    fc=orig_step_df['False_Color'],
-                    ill=orig_step_df['Illumination'],
-                    gain=orig_step_df['Gain'],
-                    auto_gain=orig_step_df['Auto_Gain'],
-                    exp=orig_step_df['Exposure'],
-                    sum=orig_step_df['Sum'],
-                    objective=orig_step_df['Objective'],
-                    well=orig_step_df['Well'],
-                    tile=orig_step_df['Tile'],
+                    af=orig_step['Auto_Focus'],
+                    color=orig_step['channel'],
+                    fc=orig_step['False_Color'],
+                    ill=orig_step['Illumination'],
+                    gain=orig_step['Gain'],
+                    auto_gain=orig_step['Auto_Gain'],
+                    exp=orig_step['Exposure'],
+                    sum=orig_step['Sum'],
+                    objective=orig_step['Objective'],
+                    well=orig_step['Well'],
+                    tile=orig_step['Tile'],
                     zslice=zstack_slice,
-                    custom_step=orig_step_df['Custom Step'],
-                    tile_group_id=orig_step_df['Tile Group ID'],
+                    custom_step=orig_step['Custom Step'],
+                    tile_group_id=orig_step['Tile Group ID'],
                     zstack_group_id=zstack_group_id,
-                    acquire=orig_step_df['Acquire'],
-                    video_config=orig_step_df['Video Config'],
-                    stim_config=orig_step_df['Stim_Config'],
-                    auto_named=orig_step_df['Auto_Named'],
-                    channel_group_id=orig_step_df['Channel Group ID'],
-                    turret_slot=orig_step_df['Turret Slot'],
+                    acquire=orig_step['Acquire'],
+                    video_config=orig_step['Video Config'],
+                    auto_named=orig_step['Auto_Named'],
+                    channel_group_id=orig_step['Channel Group ID'],
+                    turret_slot=orig_step['Turret Slot'],
                     zstack_offset=round(zstack_position - reference_position, max_precision),
                 )
 
@@ -3240,14 +3736,14 @@ class Protocol:
             self._set_steps(pd.DataFrame.from_dict(new_steps))
             self.optimize_step_ordering()
         else:
-            # Stable, so slices at one Z keep the Add's channel order.
-            block.sort(key=lambda step_dict: (step_dict['Objective'], step_dict['Z']))
+            # Stable, so every slice keeps the Add's channel order.
+            block.sort(key=lambda step_dict: (step_dict['Objective'], step_dict['Z-Slice']))
             if block_at is not None:
                 new_steps[block_at:block_at] = block
             self._set_steps(pd.DataFrame.from_dict(new_steps))
         logger.info(
-            f'[Protocol] Z-stack applied (range {zstack_params["range"]} um, step '
-            f'{zstack_params["step_size"]} um): {num_steps} -> {self.num_steps()} steps'
+            f'[Protocol] Z-stack applied (range {zstack_params["range_um"]} um, step '
+            f'{zstack_params["step_size_um"]} um): {num_steps} -> {self.num_steps} steps'
         )
 
     @classmethod
@@ -3263,10 +3759,10 @@ class Protocol:
         positions = input_config.get('positions')
 
         # Optional per-(well, channel) z map: when provided it overrides the
-        # layer focus for matching steps. New Protocol does NOT populate it by
+        # channel focus for matching steps. New Protocol does NOT populate it by
         # default -- the carry-over was removed (see
         # ProtocolSettings.new_protocol); this path is kept dormant for a
-        # future opt-in. Empty / missing falls back to layer_config['focus'].
+        # future opt-in. Empty / missing falls back to channel_config['focus_z_um'].
         previous_well_z = input_config.get('previous_well_z') or {}
 
         # Stored under the catalogue's key: a plate renamed since the caller
@@ -3274,18 +3770,17 @@ class Protocol:
         # carries the name every later reader resolves.
         labware_id = wellplate_loader.resolve_plate_key(input_config['labware_id'])
         objective_id = input_config['objective_id']
-        layer_configs = input_config['layer_configs']
+        channel_configs = input_config['channel_configs']
         period = input_config['period']
         duration = input_config['duration']
-        stim_config = input_config['stim_config']
-        # Where a layer whose focus was never saved is imaged: the stage's Z
-        # when the config was built. Read only for such a layer.
+        # Where a channel whose focus was never saved is imaged: the stage's Z
+        # when the config was built. Read only for such a channel.
         current_z = input_config.get('current_z')
 
         # The objective is stamped into every step; a protocol with none --
         # an empty one -- is built with no objective (None), since there may
         # be none in the light path to name. A named one is the catalogue's.
-        acquiring = any(cls.layer_acquires(cfg) for cfg in layer_configs.values())
+        acquiring = any(cls.channel_acquires(cfg) for cfg in channel_configs.values())
         if objective_id is None:
             if acquiring:
                 _refuse_build(
@@ -3308,7 +3803,7 @@ class Protocol:
             'positions': positions,
             'labware_id': labware_id,
             'custom_step_count': 0,
-            'capture_root': '',
+            'file_name_prefix': '',
         }
 
         if positions is not None:
@@ -3326,7 +3821,7 @@ class Protocol:
                     {
                         'x': well_x if has_xy else None,
                         'y': well_y if has_xy else None,
-                        # Per-(well, channel) tuned z is resolved in the layer
+                        # Per-(well, channel) tuned z is resolved in the channel
                         # loop below; do not collapse it to one z per well here.
                         'z': None,
                         'name': well_label,
@@ -3342,11 +3837,11 @@ class Protocol:
         channel_group_id = 0
         steps = []
 
-        # One step per acquiring layer per position; the grid and the stack
+        # One step per acquiring channel per position; the grid and the stack
         # are built over these by apply_tiling and apply_zstacking.
         for pos in actual_positions:
-            for layer_name, layer_config in layer_configs.items():
-                if not cls.layer_acquires(layer_config):
+            for channel_name, channel_config in channel_configs.items():
+                if not cls.channel_acquires(channel_config):
                     continue
 
                 # Each axis as given: one of X and Y without the other is
@@ -3362,22 +3857,22 @@ class Protocol:
                 # focus, not one channel's z for all); else an explicit
                 # manual-position z; else this channel's saved focus;
                 # else, never saved, the current Z.
-                tuned_z = previous_well_z.get((pos.get('name'), layer_name))
+                tuned_z = previous_well_z.get((pos.get('name'), channel_name))
                 if not has_z:
                     z = None
                 elif tuned_z is not None:
                     z = tuned_z
                 elif pos['z'] is not None:
                     z = pos['z']
-                elif layer_config['focus'] is not None:
-                    z = layer_config['focus']
+                elif channel_config['focus_z_um'] is not None:
+                    z = channel_config['focus_z_um']
                 elif current_z is not None:
                     z = current_z
                 else:
                     _refuse_build(
                         reason='focus_not_given',
                         message=(
-                            f'No focus is saved for {layer_name} and the '
+                            f'No focus is saved for {channel_name} and the '
                             'configuration names no current Z to image it at.'
                         ),
                     )
@@ -3385,20 +3880,20 @@ class Protocol:
                 if z is not None:
                     z = round(z, common_utils.max_decimal_precision('z'))
 
-                autofocus = layer_config['autofocus']
-                false_color = layer_config['false_color']
+                autofocus = channel_config['autofocus']
+                false_color = channel_config['false_color']
                 illumination = round(
-                    layer_config['illumination_ma'],
+                    channel_config['illumination_ma'],
                     common_utils.max_decimal_precision('illumination'),
                 )
-                sum = int(layer_config['sum'])
-                gain = round(layer_config['gain_db'], common_utils.max_decimal_precision('gain'))
-                auto_gain = common_utils.to_bool(layer_config['auto_gain'])
+                sum = int(channel_config['frames_summed'])
+                gain = round(channel_config['gain_db'], common_utils.max_decimal_precision('gain'))
+                auto_gain = common_utils.to_bool(channel_config['auto_gain'])
                 exposure = round(
-                    layer_config['exposure_ms'],
+                    channel_config['exposure_ms'],
                     common_utils.max_decimal_precision('exposure'),
                 )
-                video_config = layer_config['video_config']
+                video_config = _video_config_cell(channel_config)
 
                 well_label = pos['name']
                 if position_source == 'from_labware':
@@ -3414,7 +3909,7 @@ class Protocol:
                     y=y,
                     z=z,
                     af=autofocus,
-                    color=layer_name,
+                    color=channel_name,
                     fc=false_color,
                     ill=illumination,
                     gain=gain,
@@ -3428,9 +3923,8 @@ class Protocol:
                     custom_step=custom_step,
                     tile_group_id=-1,
                     zstack_group_id=-1,
-                    acquire=layer_config['acquire'],
+                    acquire=channel_config['acquire'],
                     video_config=video_config,
-                    stim_config=stim_config,
                     auto_named=True,
                     channel_group_id=channel_group_id,
                     # The protocols API stamps the slot once the
@@ -3453,9 +3947,7 @@ class Protocol:
         )
 
         # Validate step fields -- reject protocol if any errors found
-        validation_errors = protocol.validate_steps(
-            objective_helper.objectives, led_max_ma=capabilities.led_max_ma
-        )
+        validation_errors = protocol.validate_steps(objective_helper.objectives)
         if validation_errors:
             raise ProtocolFormatError(
                 f'Protocol has {len(validation_errors)} validation error(s): {validation_errors[0]}'
@@ -3477,14 +3969,13 @@ class Protocol:
         # No steps and one tile: nothing to stamp an objective into, so none
         # is read -- the protocol can be created before the objective is known.
         objective_id = None
-        zstack_params = {'range': 0, 'step_size': 0}
+        zstack_params = {'range_um': 0, 'step_size_um': 0}
         use_zstacking = False
         tiling = TilingGrids.no_tiling_label()
-        layer_configs = {}
+        channel_configs = {}
         period = config['period']
         duration = config['duration']
         frame_dimensions = config['frame_dimensions']
-        stim_config = {}
 
         input_config = {
             'labware_id': labware_id,
@@ -3492,12 +3983,11 @@ class Protocol:
             'zstack_params': zstack_params,
             'use_zstacking': use_zstacking,
             'tiling': tiling,
-            'layer_configs': layer_configs,
+            'channel_configs': channel_configs,
             'period': period,
             'duration': duration,
             'frame_dimensions': frame_dimensions,
-            'binning_size': config['binning_size'],
-            'stim_config': stim_config,
+            'binning': config['binning'],
         }
 
         return cls.from_config(
@@ -3531,7 +4021,6 @@ class Protocol:
         zstack_group_id,
         acquire,
         video_config,
-        stim_config,
         auto_named,
         channel_group_id,
         turret_slot,
@@ -3549,7 +4038,7 @@ class Protocol:
             'Y': y,
             'Z': z,
             'Auto_Focus': af,
-            'Color': color,
+            'channel': color,
             'False_Color': fc,
             'Illumination': ill,
             'Gain': gain,
@@ -3564,8 +4053,7 @@ class Protocol:
             'Tile Group ID': tile_group_id,
             'Z-Stack Group ID': zstack_group_id,
             'Acquire': acquire,
-            'Video Config': copy.deepcopy(video_config),
-            'Stim_Config': copy.deepcopy(stim_config),
+            'Video Config': video_config,
             'Auto_Named': auto_named,
             'Label': label,
             'Channel Group ID': channel_group_id,
@@ -3574,33 +4062,6 @@ class Protocol:
         }
         step['Name'] = common_utils.build_step_name(common_utils.step_components(step))
         return step
-
-    """
-    stim_config = {
-        "Ex589": {
-            "enabled": True,
-            "illumination_ma": 100,
-            "frequency": 1,
-            "pulse_width": 10,
-            "pulse_count": 1,
-        },
-        "Ex488": {
-            "enabled": True,
-            "illumination_ma": 100,
-            "frequency": 1,
-            "pulse_width": 10,
-            "pulse_count": 1,
-        },
-        "Ex405": {
-            "enabled": True,
-            "illumination_ma": 100,
-            "frequency": 1,
-            "pulse_width": 10,
-            "pulse_count": 1,
-        }
-    }
-
-    """
 
     @staticmethod
     def _add_steps_to_steps_df(steps_df: pd.DataFrame, new_steps: list[dict]):
@@ -3686,7 +4147,7 @@ class Protocol:
         max_precision = common_utils.max_decimal_precision(parameter='z')
         inferred = set()
         for (group_id, _color), slices in (
-            protocol_df.loc[stacked].groupby(['Z-Stack Group ID', 'Color']).groups.items()
+            protocol_df.loc[stacked].groupby(['Z-Stack Group ID', 'channel']).groups.items()
         ):
             z = protocol_df.loc[slices, 'Z'].astype(float)
             flagged = [idx for idx in slices if flags[idx] != '' and bool(flags[idx])]
@@ -3720,265 +4181,265 @@ class Protocol:
         Returns Protocol object loaded from file on success
         Raises ProtocolNotLoadedError when the file cannot be read, and
         ProtocolFormatError on format issues and, when ``wellplate_loader``
-        (the installation's catalogue) is given, on a Labware row naming a
-        plate that catalogue does not have
+        (the installation's catalog) is given, on a Labware row naming a
+        plate that catalog does not have
 
         ``unit`` is the identity of the scope the protocol is read to run on,
-        and each channel name the file holds -- a step's Color, its
-        Stim_Config keys, a Layer Settings row -- is read as that unit's key
-        for it (``ChannelIdentity.unit_key``): an old name meant an LED, and
-        on this unit that LED's channel may be another key. Such a protocol
-        is runnable: a period or duration no protocol can run raises
-        ProtocolScheduleRefusedError, naming the file, and a step cell or a
+        and each channel name the file holds -- a step's Color, a Layer
+        Settings row -- is read as that unit's key for it
+        (``ChannelIdentity.unit_key``): an old name meant an LED, and on this
+        unit that LED's channel may be another key. Such a protocol is
+        runnable: a period or duration no protocol can run raises
+        ProtocolScheduleRefusedError, naming the file, a step cell or a
         Layer Settings cell that is not of its column's type raises
-        ProtocolFormatError, naming the file, the step or layer, and the
-        column.
+        ProtocolFormatError, naming the file, the step or channel, and the
+        column, and a file from before v12 that asks for stimulation raises
+        ProtocolAsksForStimulationError, naming the step or channel.
 
         ``StoredNames.KEPT`` is for a reader that never runs or edits the
         protocol -- post-processing a finished run reads its record and never
         its period -- so its names are kept as the run's files carry them,
         and a file saved before the period had a floor, or with a blank step
-        cell a run would refuse, stays readable there; a step cell that is
-        neither blank nor its column's type refuses the file either way.
+        cell a run would refuse, stays readable there; a step cell or a
+        Layer Settings cell that is neither blank nor its column's type
+        refuses the file either way.
         """
         runnable = unit is not StoredNames.KEPT
 
-        # A bound on how much memory one file may ask for, not a judgement
-        # about the file. The whole file is read into memory here, several
-        # times over, so a large enough protocol exhausts the process before
-        # any of it is parsed. Step COUNT is deliberately not bounded: the
-        # count is known only after the parse has already spent that memory,
-        # so a ceiling on it protects nothing, and one sized below what this
-        # app's own writer produces made saved protocols unreadable.
-        MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
-
         config = {}
-
-        # Filter out blank lines
-        file_content = None
-        fp = None
 
         try:
             file_size = os.path.getsize(file_path)
-            if file_size > MAX_FILE_SIZE:
+            if file_size > PROTOCOL_FILE_CEILING_BYTES:
                 raise ProtocolFormatError(
-                    f'it is larger than the {MAX_FILE_SIZE // (1024 * 1024)} MB a protocol '
+                    f'it is larger than the {PROTOCOL_FILE_CEILING_BYTES // (1024 * 1024)} MB a protocol '
                     f'may be ({file_size:,} bytes) and cannot be loaded without exhausting memory.',
                     file=file_path,
                 )
-            with open(file_path, encoding='utf-8') as fp_orig:
-                file_data_lines = [line for line in fp_orig.readlines() if line.strip()]
-                file_content = ''.join(file_data_lines)
-                fp = io.StringIO(file_content)
         except OSError as e:
             raise ProtocolNotLoadedError(file=file_path, cause=e) from e
-        except UnicodeDecodeError as e:
-            raise ProtocolFormatError('it is not a text file.', file=file_path) from e
 
-        csvreader = csv.reader(fp, delimiter='\t')
+        with contextlib.closing(_protocol_lines(file_path)) as lines:
+            csvreader = _header_rows(lines, file_path)
 
-        try:
-            verify = next(csvreader)
-        except StopIteration:
-            raise ProtocolFormatError(
-                'Protocol file is empty or invalid.', file=file_path
-            ) from None
-
-        if not (verify[0] == cls.PROTOCOL_FILE_HEADER):
-            raise ProtocolFormatError('Not a valid LumaViewPro Protocol', file=file_path)
-
-        try:
-            version_row = next(csvreader)
-        except StopIteration:
-            raise ProtocolFormatError(
-                'Protocol file is missing version information.', file=file_path
-            ) from None
-
-        if version_row[0] != 'Version':
-            raise ProtocolFormatError("Protocol format is missing 'Version' row.", file=file_path)
-        _refuse_a_header_row_with_no_value(version_row, file_path)
-
-        try:
-            config['version'] = int(version_row[1])
-        except ValueError as ve:
-            raise ProtocolFormatError(
-                "Invalid 'Version' value in protocol file: must be a whole number", file=file_path
-            ) from ve
-
-        allowed = False
-        if config['version'] == cls.CURRENT_VERSION:
-            allowed = True
-
-        elif 2 <= config['version'] < cls.CURRENT_VERSION:
-            # v6 introduced the Layer Settings header block; v7 added the
-            # Auto_Named column; v8 the Label column; v9 the Channel Group
-            # ID and Turret Slot columns; v10 the Z-Stack Offset column; v11
-            # dropped the fps from each step's Video Config. Older versions
-            # load with the missing columns recovered or defaulted below, and
-            # a stored fps dropped.
-            allowed = True
-
-        if not allowed:
-            raise ProtocolFormatError(
-                f'protocol version {config["version"]} is not supported; create a new protocol '
-                'in this version of LumaViewPro.',
-                file=file_path,
-            )
-
-        # Read Period
-        try:
-            period_row = next(csvreader)
-            if period_row[0] != 'Period':
-                raise ProtocolFormatError("Missing 'Period' row in protocol file", file=file_path)
-            _refuse_a_header_row_with_no_value(period_row, file_path)
-
-            # Period == 0 is a valid single-scan / non-periodic marker
-            # (Z-stack, single-shot capture, autofocus characterization);
-            # downstream consumers in protocol_time_estimator already treat
-            # period_s == 0 as one scan rather than dividing by zero.
-            config['period'] = schedule_from_units(
-                'period', period_row[1], file=file_path, judged=runnable
-            )
-
-        except StopIteration:
-            raise ProtocolFormatError(
-                "Missing 'Period' row in protocol file", file=file_path
-            ) from None
-
-        except ProtocolFormatError as pfe:
-            raise pfe
-
-        # Read Duration
-        try:
-            duration = next(csvreader)
-            if duration[0] != 'Duration':
-                raise ProtocolFormatError("Missing 'Duration' row in protocol file", file=file_path)
-            _refuse_a_header_row_with_no_value(duration, file_path)
-
-            # Duration == 0 mirrors Period == 0 -- valid single-scan
-            # marker for Manual Z-Stack / single-shot capture (where the
-            # config carries duration=None). Refusing 0 here once kept
-            # Apply-Z-Projection broken: the writer saves None as 0.
-            config['duration'] = schedule_from_units(
-                'duration', duration[1], file=file_path, judged=runnable
-            )
-
-        except StopIteration:
-            raise ProtocolFormatError(
-                "Missing 'Duration' row in protocol file", file=file_path
-            ) from None
-
-        except ProtocolFormatError as pfe:
-            raise pfe
-
-        # Read Labware
-        try:
-            labware = next(csvreader)
-            if labware[0] != 'Labware':
-                raise ProtocolFormatError("Invalid 'Labware' row in protocol file", file=file_path)
-            _refuse_a_header_row_with_no_value(labware, file_path)
-
-            # Stored in the catalogue's spelling whatever the file carried:
-            # a plate renamed since the file was saved is translated here,
-            # once, and nothing downstream sees the old name. Whether the
-            # plate EXISTS is judged only when the caller handed over the
-            # installation's catalogue -- post-processing reads a run's
-            # protocol on whatever install it is on and never uses the
-            # plate, so it has no standing to refuse for it.
-            if wellplate_loader is None:
-                config['labware_id'] = labware_loader.canonical_plate_name(labware[1])
-            else:
-                try:
-                    config['labware_id'] = wellplate_loader.resolve_plate_key(labware[1])
-                except ConfigError as e:
-                    raise ProtocolFormatError(str(e), file=file_path) from e
-
-        except StopIteration:
-            raise ProtocolFormatError(
-                "Missing 'Labware' row in protocol file", file=file_path
-            ) from None
-
-        except ProtocolFormatError as pfe:
-            raise pfe
-
-        # Optional fields not present in older/newer files
-        # Ensure defaults to avoid KeyErrors
-        try:
-            next_row = next(csvreader)
-            if next_row[0] == 'Capture Root':
-                # The shipped data/new_default_protocol.tsv writes
-                # "Capture Root" as a single-cell row (no tab + value),
-                # so next_row[1] raises IndexError. Treat a missing or
-                # empty value column as the empty-capture-root default.
-                config['capture_root'] = next_row[1] if len(next_row) > 1 else ''
-            else:
-                config['capture_root'] = ''
-        except StopIteration:
-            raise ProtocolFormatError('Protocol file is incomplete.', file=file_path) from None
-
-        # Search for "Steps" to indicate start of steps. Along the way,
-        # optionally capture a v6 'Layer Settings' block -- a header row
-        # followed by one row per enabled layer. Block ends at the first
-        # blank row or at the 'Steps' marker.
-        if next_row[0] != 'Steps':  # Check to ensure compatibility with no capture_root field
-            found_steps = False
             try:
-                while not found_steps:
-                    tmp = next(csvreader)
-                    if len(tmp) == 0:
-                        continue
-
-                    if tmp[0] == 'Steps':
-                        found_steps = True
-                        break
-
-                    if tmp[0] == 'Layer Settings':
-                        # Parse the block in place. The first non-blank row is
-                        # the column header; subsequent non-blank rows are
-                        # per-layer entries; block ends at the first blank
-                        # row or at the 'Steps' marker. A header with no
-                        # 'Layer' column is refused: an inference from the
-                        # steps would put back settings the file never held.
-                        ls_header = None
-                        config['layer_settings'] = {}
-                        for sub_row in csvreader:
-                            if len(sub_row) == 0 or sub_row[0] == '':
-                                if ls_header is not None:
-                                    break  # blank row ends the block
-                                continue  # tolerate blank rows before header
-                            if sub_row[0] == 'Steps':
-                                found_steps = True
-                                break
-                            if ls_header is None:
-                                ls_header = sub_row
-                                if 'Layer' not in ls_header:
-                                    raise ProtocolFormatError(
-                                        "its Layer Settings block has no 'Layer' column.",
-                                        file=file_path,
-                                    )
-                                continue
-                            row_dict = dict(zip(ls_header, sub_row, strict=False))
-                            layer_name = row_dict.get('Layer', '').strip()
-                            if not layer_name:
-                                raise ProtocolFormatError(
-                                    'a row of its Layer Settings block names no layer.',
-                                    file=file_path,
-                                )
-                            config['layer_settings'][layer_name] = row_dict
+                verify = next(csvreader)
             except StopIteration:
                 raise ProtocolFormatError(
-                    "Missing 'Steps' section in protocol file", file=file_path
+                    'Protocol file is empty or invalid.', file=file_path
                 ) from None
-            # The writer never writes a block with no rows; one that has none
-            # would turn every layer off at a restore.
-            if config.get('layer_settings') == {}:
-                raise ProtocolFormatError('its Layer Settings block has no rows.', file=file_path)
 
-        try:
-            header, rows = common_utils.read_table(''.join(fp), sep='\t')
-        except ValueError as e:
-            raise ProtocolFormatError(f'{e}.', file=file_path) from None
+            if not (verify[0] == cls.PROTOCOL_FILE_HEADER):
+                raise ProtocolFormatError('Not a valid LumaViewPro Protocol', file=file_path)
+
+            try:
+                version_row = next(csvreader)
+            except StopIteration:
+                raise ProtocolFormatError(
+                    'Protocol file is missing version information.', file=file_path
+                ) from None
+
+            if version_row[0] != 'Version':
+                raise ProtocolFormatError(
+                    "Protocol format is missing 'Version' row.", file=file_path
+                )
+            _refuse_a_header_row_with_no_value(version_row, file_path)
+
+            try:
+                config['version'] = int(version_row[1])
+            except ValueError as ve:
+                raise ProtocolFormatError(
+                    "Invalid 'Version' value in protocol file: must be a whole number",
+                    file=file_path,
+                ) from ve
+
+            allowed = False
+            if config['version'] == cls.CURRENT_VERSION:
+                allowed = True
+
+            elif 2 <= config['version'] < cls.CURRENT_VERSION:
+                # v6 introduced the Layer Settings header block; v7 added the
+                # Auto_Named column; v8 the Label column; v9 the Channel Group
+                # ID and Turret Slot columns; v10 the Z-Stack Offset column; v11
+                # dropped the fps from each step's Video Config; v12 the
+                # stimulation columns. Older versions load with the missing
+                # columns recovered or defaulted below, and a stored fps and the
+                # stimulation columns dropped.
+                allowed = True
+
+            if not allowed:
+                raise ProtocolFormatError(
+                    f'protocol version {config["version"]} is not supported; create a new protocol '
+                    'in this version of LumaViewPro.',
+                    file=file_path,
+                )
+
+            # Read Period
+            try:
+                period_row = next(csvreader)
+                if period_row[0] != 'Period':
+                    raise ProtocolFormatError(
+                        "Missing 'Period' row in protocol file", file=file_path
+                    )
+                _refuse_a_header_row_with_no_value(period_row, file_path)
+
+                # Period == 0 is a valid single-scan / non-periodic marker
+                # (Z-stack, single-shot capture, autofocus characterization);
+                # downstream consumers in protocol_time_estimator already treat
+                # period_s == 0 as one scan rather than dividing by zero.
+                config['period'] = schedule_from_units(
+                    'period', period_row[1], file=file_path, judged=runnable
+                )
+
+            except StopIteration:
+                raise ProtocolFormatError(
+                    "Missing 'Period' row in protocol file", file=file_path
+                ) from None
+
+            except ProtocolFormatError as pfe:
+                raise pfe
+
+            # Read Duration
+            try:
+                duration = next(csvreader)
+                if duration[0] != 'Duration':
+                    raise ProtocolFormatError(
+                        "Missing 'Duration' row in protocol file", file=file_path
+                    )
+                _refuse_a_header_row_with_no_value(duration, file_path)
+
+                # Duration == 0 mirrors Period == 0 -- valid single-scan
+                # marker for Manual Z-Stack / single-shot capture (where the
+                # config carries duration=None). Refusing 0 here once kept
+                # Apply-Z-Projection broken: the writer saves None as 0.
+                config['duration'] = schedule_from_units(
+                    'duration', duration[1], file=file_path, judged=runnable
+                )
+
+            except StopIteration:
+                raise ProtocolFormatError(
+                    "Missing 'Duration' row in protocol file", file=file_path
+                ) from None
+
+            except ProtocolFormatError as pfe:
+                raise pfe
+
+            # Read Labware
+            try:
+                labware = next(csvreader)
+                if labware[0] != 'Labware':
+                    raise ProtocolFormatError(
+                        "Invalid 'Labware' row in protocol file", file=file_path
+                    )
+                _refuse_a_header_row_with_no_value(labware, file_path)
+
+                # Stored in the catalogue's spelling whatever the file carried:
+                # a plate renamed since the file was saved is translated here,
+                # once, and nothing downstream sees the old name. Whether the
+                # plate EXISTS is judged only when the caller handed over the
+                # installation's catalogue -- post-processing reads a run's
+                # protocol on whatever install it is on and never uses the
+                # plate, so it has no standing to refuse for it.
+                if wellplate_loader is None:
+                    config['labware_id'] = labware_loader.canonical_plate_name(labware[1])
+                else:
+                    try:
+                        config['labware_id'] = wellplate_loader.resolve_plate_key(labware[1])
+                    except ConfigError as e:
+                        raise ProtocolFormatError(str(e), file=file_path) from e
+
+            except StopIteration:
+                raise ProtocolFormatError(
+                    "Missing 'Labware' row in protocol file", file=file_path
+                ) from None
+
+            except ProtocolFormatError as pfe:
+                raise pfe
+
+            # Optional fields not present in older/newer files
+            # Ensure defaults to avoid KeyErrors
+            try:
+                next_row = next(csvreader)
+                if next_row[0] == 'Capture Root':
+                    # The shipped data/new_default_protocol.tsv writes
+                    # "Capture Root" as a single-cell row (no tab + value),
+                    # so next_row[1] raises IndexError. Treat a missing or
+                    # empty value column as the empty-prefix default.
+                    config['file_name_prefix'] = next_row[1] if len(next_row) > 1 else ''
+                else:
+                    config['file_name_prefix'] = ''
+            except StopIteration:
+                raise ProtocolFormatError('Protocol file is incomplete.', file=file_path) from None
+
+            # Search for "Steps" to indicate start of steps. Along the way,
+            # optionally capture a v6 'Layer Settings' block -- a header row
+            # followed by one row per enabled channel. Block ends at the first
+            # blank row or at the 'Steps' marker. Its rows are typed into
+            # records once the channel names are read as the unit's.
+            block_rows = None
+            if next_row[0] != 'Steps':  # Check to ensure compatibility with no Capture Root row
+                found_steps = False
+                try:
+                    while not found_steps:
+                        tmp = next(csvreader)
+                        if len(tmp) == 0:
+                            continue
+
+                        if tmp[0] == 'Steps':
+                            found_steps = True
+                            break
+
+                        if tmp[0] == 'Layer Settings':
+                            # Parse the block in place. The first non-blank row is
+                            # the column header; subsequent non-blank rows are
+                            # per-channel entries; block ends at the first blank
+                            # row or at the 'Steps' marker. A header with no
+                            # 'Layer' column is refused: an inference from the
+                            # steps would put back settings the file never held.
+                            ls_header = None
+                            block_rows = {}
+                            for sub_row in csvreader:
+                                if len(sub_row) == 0 or sub_row[0] == '':
+                                    if ls_header is not None:
+                                        break  # blank row ends the block
+                                    continue  # tolerate blank rows before header
+                                if sub_row[0] == 'Steps':
+                                    found_steps = True
+                                    break
+                                if ls_header is None:
+                                    ls_header = sub_row
+                                    if 'Layer' not in ls_header:
+                                        raise ProtocolFormatError(
+                                            "its Layer Settings block has no 'Layer' column.",
+                                            file=file_path,
+                                        )
+                                    continue
+                                row_dict = dict(zip(ls_header, sub_row, strict=False))
+                                channel_name = row_dict.get('Layer', '').strip()
+                                if not channel_name:
+                                    raise ProtocolFormatError(
+                                        'a row of its Layer Settings block names no channel.',
+                                        file=file_path,
+                                    )
+                                block_rows[channel_name] = row_dict
+                except StopIteration:
+                    raise ProtocolFormatError(
+                        "Missing 'Steps' section in protocol file", file=file_path
+                    ) from None
+                # The writer never writes a block with no rows; one that has none
+                # would turn every channel off at a restore.
+                if block_rows == {}:
+                    raise ProtocolFormatError(
+                        'its Layer Settings block has no rows.', file=file_path
+                    )
+
+            try:
+                header, rows = common_utils.read_table(lines, sep='\t')
+            except ValueError as e:
+                raise ProtocolFormatError(f'{e}.', file=file_path) from None
         protocol_df = pd.DataFrame(rows, columns=header, dtype=object)
+        # The frame holds the cells; their row lists would stay to the end of the load.
+        del rows
 
         # M19: Validate required columns before processing.
         # Old versions use 'Channel' instead of 'Color' -- accept either.
@@ -4003,11 +4464,11 @@ class Protocol:
                 f'Protocol missing required columns: {missing}', file=file_path
             )
 
-        if 'Color' not in protocol_df.columns:
-            # The oldest files name the channel column 'Channel'; everything
-            # downstream (name derivation, validation, the image writer)
-            # reads 'Color', so normalize once at the read boundary.
-            protocol_df = protocol_df.rename(columns={'Channel': 'Color'})
+        # The file names the channel column 'Color', the oldest files
+        # 'Channel'; in memory it is 'channel', named once here at the read
+        # boundary and written back as 'Color' by to_file.
+        file_column = 'Color' if 'Color' in protocol_df.columns else 'Channel'
+        protocol_df = protocol_df.rename(columns={file_column: 'channel'})
 
         # Each step cell is read by its column's reader, so a name or label of
         # 'NA' or '0600' stays that text and a number is the number written.
@@ -4033,7 +4494,7 @@ class Protocol:
         # post-processing reader keeps the -1 sentinel for a blank, so a z
         # index never renders as 'Z3.0' in the names it matches files by.
         if not runnable:
-            protocol_df['Z-Slice'] = protocol_df['Z-Slice'].apply(common_utils.to_int)
+            protocol_df['Z-Slice'] = [-1 if cell == '' else cell for cell in protocol_df['Z-Slice']]
 
         # Added in v3
         DEFAULT_VIDEO_CONFIG = {'duration': 5}
@@ -4046,25 +4507,8 @@ class Protocol:
                 f'Converting loaded protocol from {config["version"]} to {cls.CURRENT_VERSION}'
             )
 
-        def _carry_stim_key_names(stim_config):
-            """Carry a saved stim config's illumination key to its unit-suffixed name.
-
-            The sub-key moved when the settings dict became the L2 API
-            surface, but protocols saved before that carry the old spelling
-            inside the Stim_Config column. Every reader takes it with a
-            default -- `stim.get('illumination_ma', 100)` -- so without this
-            an older protocol would load silently at 100 mA instead of the
-            current the run was actually set up for.
-            """
-            if not isinstance(stim_config, dict):
-                return stim_config
-            for layer_stim in stim_config.values():
-                if isinstance(layer_stim, dict) and 'illumination' in layer_stim:
-                    layer_stim['illumination_ma'] = layer_stim.pop('illumination')
-            return stim_config
-
-        def _parse_config_per_row(position, row, column):
-            """One row's config cell, read by the step reader.
+        def _parse_config_cell(position, value, column):
+            """One step's config cell, read by the step reader.
 
             Parsed here rather than in the constructor because the legacy
             repairs below need the dict. A cell that is not a config refuses
@@ -4072,12 +4516,13 @@ class Protocol:
             it as read.
             """
             try:
-                return _dict_cell(row[column])
+                return _dict_cell(value)
             except ValueError as e:
                 if not runnable:
-                    return row[column]
+                    return value
+                name = protocol_df['Name'].iat[position]
                 raise ProtocolFormatError(
-                    f'step {position + 1} ({row["Name"]}) has {column} {row[column]!r}, which {e}.',
+                    f'step {position + 1} ({name}) has {column} {value!r}, which {e}.',
                     file=file_path,
                 ) from None
 
@@ -4110,8 +4555,8 @@ class Protocol:
         else:
             protocol_df['Video Config'] = _typed_column(
                 (
-                    _with_video_defaults(_parse_config_per_row(position, row, 'Video Config'))
-                    for position, (_, row) in enumerate(protocol_df.iterrows())
+                    _with_video_defaults(_parse_config_cell(position, value, 'Video Config'))
+                    for position, value in enumerate(protocol_df['Video Config'].tolist())
                 ),
                 object,
             )
@@ -4125,42 +4570,23 @@ class Protocol:
         ) and (cls.CURRENT_VERSION >= 4):
             protocol_df['Sum'] = DEFAULT_SUM_CONFIG
 
-        if (config['version'] in (2, 3, 4)) and (cls.CURRENT_VERSION >= 5):
-            # Saved before stimulation existed, so a step records none. Going
-            # to a step writes each channel its Stim_Config names, so a
-            # stand-in here would overwrite the user's stimulation settings.
-            protocol_df['Stim_Config'] = _typed_column(({} for _ in protocol_df.index), object)
-        else:
-            protocol_df['Stim_Config'] = _typed_column(
-                (
-                    _carry_stim_key_names(_parse_config_per_row(position, row, 'Stim_Config'))
-                    for position, (_, row) in enumerate(protocol_df.iterrows())
-                ),
-                object,
-            )
-
-        # Renamed once the Stim_Config cells are dicts and before the label
-        # recovery and the Name re-render read the channels, so both see the
-        # unit's keys.
+        # A file from before v12 carries the step's Stim_Config and the Layer
+        # Settings' Stim_Enabled. A runnable read refuses one that asks for
+        # stimulation, naming it as the file spells it; post-processing's
+        # never runs the protocol. Both drop the columns unread after that.
         if runnable:
-            protocol_df['Color'] = protocol_df['Color'].map(unit.unit_key)
-            protocol_df['Stim_Config'] = _typed_column(
-                (
-                    _in_unit_keys(
-                        row['Stim_Config'],
-                        unit,
-                        f'step {position + 1} ({row["Name"]}) Stim_Config',
-                        file_path,
-                    )
-                    for position, (_, row) in enumerate(protocol_df.iterrows())
-                ),
-                object,
-            )
-            if 'layer_settings' in config:
-                config['layer_settings'] = {
+            _refuse_asked_stimulation(protocol_df, block_rows, file_path)
+        protocol_df = protocol_df.drop(columns='Stim_Config', errors='ignore')
+
+        # Renamed before the label recovery and the Name re-render read the
+        # channels, so both see the unit's keys.
+        if runnable:
+            protocol_df['channel'] = protocol_df['channel'].map(unit.unit_key)
+            if block_rows is not None:
+                block_rows = {
                     key: {**row, 'Layer': key}
                     for key, row in _in_unit_keys(
-                        config['layer_settings'], unit, 'its Layer Settings block', file_path
+                        block_rows, unit, 'its Layer Settings block', file_path
                     ).items()
                 }
 
@@ -4173,7 +4599,9 @@ class Protocol:
             # yield their machine base, anything else is user text kept
             # verbatim). Files that also predate the auto/user flag take the
             # flag from the same classification; a stored flag is kept as-is.
-            recovered = [common_utils.recover_step_label(row) for _, row in protocol_df.iterrows()]
+            recovered = [
+                common_utils.recover_step_label(row) for row in rows_by_column(protocol_df)
+            ]
             protocol_df['Label'] = _typed_column((label for label, _ in recovered), str)
             if 'Auto_Named' not in protocol_df.columns:
                 protocol_df['Auto_Named'] = _typed_column(
@@ -4243,13 +4671,15 @@ class Protocol:
         protocol._render_step_names()
         protocol_df = protocol._config['steps']
 
-        # A Layer Settings cell the reader cannot type refuses the file here,
-        # naming it, as a step cell does; a loaded protocol's channel_settings()
-        # then cannot raise. A run's protocol read back for post-processing
-        # is not judged: nothing there reads its layer settings.
-        if runnable:
+        # The Layer Settings rows are typed into the protocol's records here,
+        # once, and only the records are kept. A cell the reader cannot type
+        # refuses the file, naming it, as a step cell does, on every read:
+        # post-processing's included.
+        if block_rows is not None:
             try:
-                protocol.channel_settings()
+                protocol._config['channel_settings'] = {
+                    name: _channel_settings(row) for name, row in block_rows.items()
+                }
             except ProtocolFormatError as e:
                 raise ProtocolFormatError(str(e), file=file_path) from None
 

@@ -5,7 +5,7 @@ import contextlib
 import pathlib
 from collections.abc import Iterator
 
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.post_processing_api import PostProcessingAPI
 from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
@@ -25,13 +25,14 @@ def a_post_processing_api() -> Iterator[PostProcessingAPI]:
     lane.start()
     try:
         yield PostProcessingAPI(
+            on_saved=lambda folder: None,
             lane=lane,
             tiling_grids=shipped_grids(),
             has_turret=lambda: False,
             settings_snapshot=dict,
             channel_colors=release_colors,
             scope_holder=lambda: None,
-            files_draining=lambda: False,
+            files_still_writing=lambda before: None,
         )
     finally:
         lane.shutdown()

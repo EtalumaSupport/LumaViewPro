@@ -4,7 +4,7 @@ LumaViewPro is distributed under the MIT License (see `docs/LICENSE`). It bundle
 
 This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §4(d) and comparable attribution requirements from BSD, LGPL, and GPL-with-Classpath-Exception licenses that apply to bundled components.
 
-**Last updated**: 2026-11-03 (for LumaViewPro 4.0.0-beta), from the build environment of the 4.0.0-beta40 test build `20261103T204223Z-WINDOWS-ASVR0F3`: every package its `pip freeze` lists is listed at that version, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes), each with the license its own Windows wheel declares.
+**Last updated**: 2026-11-03 (for LumaViewPro 4.0.0-beta), from the build environment of the 4.0.0-beta40 test build `20261103T204223Z-WINDOWS-ASVR0F3`: every package its `pip freeze` lists is listed at that version, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes), each with the license its own Windows wheel declares. mpremote 1.29.0 was added 2026-12-07 from its Windows wheel, ahead of the first build that packs it.
 **Regenerating**: For each package `requirements.txt` names, read the license its Windows wheel declares (`pip download --no-deps --platform win_amd64 --only-binary=:all: <name>==<pin>`, then the wheel's `METADATA` and its license files); for the packages they pull in, the build environment's own `pip freeze`.
 
 ---
@@ -24,13 +24,12 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 | tifffile | 2026.5.15 | BSD-3-Clause | https://github.com/cgohlke/tifffile |
 | imagecodecs | 2026.5.10 | BSD-3-Clause (wrapper) | https://github.com/cgohlke/imagecodecs |
 | pyserial | 3.5 | BSD-3-Clause | https://github.com/pyserial/pyserial |
+| mpremote | 1.29.0 | MIT | https://github.com/micropython/micropython |
 | psutil | 7.2.2 | BSD-3-Clause | https://github.com/giampaolo/psutil |
 | platformdirs | 4.9.6 | MIT | https://github.com/platformdirs/platformdirs |
-| pypylon | 26.4.1 | BSD-3-Clause (the wrapper; the wheel's metadata declares Other/Proprietary). It carries the Basler pylon runtime, below. | https://github.com/basler/pypylon |
+| pypylon | 26.10 | BSD-3-Clause (the wrapper; the wheel's metadata declares Other/Proprietary). It carries the Basler pylon runtime, below. | https://github.com/basler/pypylon |
 | ids-peak | 1.15.0.0.8 | IDS license terms (proprietary) | https://pypi.org/project/ids-peak/ |
 | ids-peak-ipl | 1.17.2.0.7 | IDS license terms (proprietary) | https://pypi.org/project/ids-peak-ipl/ |
-| ids-peak-icv | 1.3.0.9744 | IDS license terms (proprietary) | https://pypi.org/project/ids-peak-icv/ |
-| ids-peak-afl | 2.0.1.0.6 | IDS license terms (proprietary) | https://pypi.org/project/ids-peak-afl/ |
 | PyAV (`av`) | 17.0.1 | BSD-3-Clause wrapper over LGPL-2.1 FFmpeg | https://github.com/PyAV-Org/PyAV |
 | FastAPI | 0.143.0 | MIT | https://github.com/fastapi/fastapi |
 | uvicorn | 0.54.0 | BSD-3-Clause | https://github.com/Kludex/uvicorn |
@@ -38,7 +37,6 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 | Starlette | 1.7.0 | BSD-3-Clause | https://github.com/Kludex/starlette |
 | pyusb | 1.3.1 | BSD-3-Clause | https://github.com/pyusb/pyusb |
 | libusb1 (python-libusb1) | 3.4.0 | LGPL-2.1-or-later | https://github.com/vpelletier/python-libusb1 |
-| libusb-package | 1.0.30.0 | Apache-2.0 (packaging; carries the LGPL-2.1 libusb library below) | https://github.com/pyocd/libusb-package |
 | annotated-doc | 0.0.5 | MIT | https://github.com/fastapi/annotated-doc |
 | annotated-types | 0.8.0 | MIT | https://github.com/annotated-types/annotated-types |
 | AnyIO | 4.16.0 | MIT | https://github.com/agronholm/anyio |
@@ -75,7 +73,7 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 | tzdata | 2026.6 | Apache-2.0 | https://github.com/python/tzdata |
 | urllib3 | 2.8.0 | MIT | https://github.com/urllib3/urllib3 |
 
-The IDS license terms permit distributing the IDS software only in products that operate with IDS cameras. Each ids-peak wheel carries those terms (`LICENSE`) and the licenses of the open-source components inside it (`third_party_licenses.txt`, `third_party_copyrights.txt`; ids-peak's GenICam licenses under `genicam/`). The installation carries them where the wheels put them: `ids_peak-<version>.dist-info/licenses/`, and the same for `ids_peak_ipl`, `ids_peak_icv` and `ids_peak_afl`, in the installation folder.
+The IDS license terms permit distributing the IDS software only in products that operate with IDS cameras. Each ids-peak wheel carries those terms (`LICENSE`) and the licenses of the open-source components inside it (`third_party_licenses.txt`, `third_party_copyrights.txt`; ids-peak's GenICam licenses under `genicam/`). The installation carries them where the wheels put them: `ids_peak-<version>.dist-info/licenses/`, and the same for `ids_peak_ipl`, in the installation folder.
 
 ## C / C++ libraries bundled inside the imagecodecs wheel
 
@@ -98,6 +96,16 @@ These libraries are statically or dynamically linked into `imagecodecs` and are 
 
 **Authoritative per-build list**: the imagecodecs wheel carries each codec's license text in its `imagecodecs/licenses/` folder, and the installation carries that folder, in the installation folder; the wrapper's own license is in `imagecodecs-<version>.dist-info/licenses/`.
 
+## Bundled web files (not pip-installed)
+
+The REST server's interactive reference (`/docs`) is served from files kept in the source, at `src/_lumascope/rest/swagger_ui/`, unmodified from the package's release:
+
+| Component | Version | License | Upstream | Files |
+|---|---|---|---|---|
+| swagger-ui-dist | 5.34.1 | Apache-2.0 | https://github.com/swagger-api/swagger-ui | `swagger-ui-bundle.js`, `swagger-ui.css`, `favicon-32x32.png` |
+
+Its NOTICE: "swagger-ui. Copyright 2020-2021 SmartBear Software Inc." The bundle carries the components its build compiled in, each under the license its own notice names: MIT (React and others), BSD-3-Clause (ieee754), and Apache-2.0 for DOMPurify, which is dual-licensed with MPL-2.0; their notices are in `docs/licenses/LICENSE.swagger-ui-bundle.txt`.
+
 ## Bundled binaries (not pip-installed)
 
 These ship inside the application folder after PyInstaller builds the Windows installer:
@@ -109,8 +117,8 @@ These ship inside the application folder after PyInstaller builds the Windows in
 | GLEW | Modified BSD / MIT | http://glew.sourceforge.net/ | Bundled via `kivy_deps.glew`. |
 | OpenBLAS | BSD-3-Clause | https://www.openblas.net/ | Bundled inside NumPy/SciPy wheels. |
 | Basler pylon runtime (`PylonBase`, `PylonUtility`, the USB and GigE transport layers, the GenICam `GenApi` / `GCBase` libraries) | Proprietary, Basler's: the wheel's metadata declares Other/Proprietary and it carries no license text for them | https://www.baslerweb.com/pylon | Shipped inside the pypylon wheel and collected with it. |
-| IDS peak libraries (`ids_peak.dll`, `ids_peak_ipl.dll`, `ids_peak_icv.dll`, `ids_peak_afl.dll`, their GenICam libraries and TBB) | IDS license terms (proprietary); the open-source components' licenses as each wheel lists them | https://en.ids-imaging.com/ids-peak.html | Shipped inside the four ids-peak wheels, each collected whole. |
-| libusb-1.0 (`libusb-1.0.dll` / `.dylib` / `.so`) | LGPL-2.1-or-later | https://libusb.info/ | The USB library the Lumascope Classic (LS460, LS560, LS620, LS720) drivers run on, through pyusb and python-libusb1. Shipped unmodified from the `libusb-package` wheel, in the application's `libusb_package/` folder, and loaded at run time, so it is user-replaceable per LGPL §6. |
+| IDS peak libraries (`ids_peak.dll`, `ids_peak_ipl.dll`, their GenICam libraries and TBB) | IDS license terms (proprietary); the open-source components' licenses as each wheel lists them | https://en.ids-imaging.com/ids-peak.html | Shipped inside the two ids-peak wheels, each collected whole. |
+| libusb-1.0 (`libusb-1.0.dll` / `.dylib` / `.so`) | LGPL-2.1-or-later | https://libusb.info/ | The USB library the Lumascope Classic (LS460, LS560, LS620, LS720) drivers run on, through pyusb and python-libusb1. libusb 1.0.30 modified by Etaluma, Inc. on 2026-11-25: libusb PR #1967 applied, which makes the Windows isochronous path report every transfer's end to its caller, and the build named `-etaluma.1`. Shipped in the application's `_lumascope/drivers/libusb_windows/` folder and loaded at run time, so it is user-replaceable per LGPL §6; its source is libusb's `v1.0.30` tag with the two patch files in the installation's `docs/licenses/` applied. |
 
 ## Installed by their own installers
 
@@ -143,5 +151,6 @@ Full license text for each distinct license used above is provided alongside thi
 - `docs/licenses/LICENSE.matplotlib.txt`
 - `docs/licenses/LICENSE.LGPL-2.1.txt`
 - `docs/licenses/LICENSE.CC0-1.0.txt`
+- `docs/licenses/LICENSE.swagger-ui-bundle.txt` -- the notices of the components compiled into Swagger UI's bundle, as its release ships them.
 - Each bundled package's own license files are not copied here: the installation carries them where its wheel puts them, in the package's `<name>-<version>.dist-info` folder in the installation folder (the IDS license terms among them), and imagecodecs' codec licenses in `imagecodecs\licenses\`.
 - `docs/licenses/LICENSE.FLAC.txt`, `LICENSE.freetype.txt`, `LICENSE.harfbuzz.txt`, `LICENSE.jpeg.txt`, `LICENSE.modplug.txt`, `LICENSE.mpg123.txt`, `LICENSE.ogg-vorbis.txt`, `LICENSE.opus.txt`, `LICENSE.opusfile.txt`, `LICENSE.png.txt`, `LICENSE.tiff.txt`, `LICENSE.webp.txt`, `LICENSE.zlib.txt` — SDL2 sub-component licenses, pre-existing.

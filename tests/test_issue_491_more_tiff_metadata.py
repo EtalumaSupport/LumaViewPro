@@ -38,7 +38,7 @@ import datetime
 import numpy as np
 
 from _lumascope.modules import image_utils
-from _lumascope.modules.layer_record import release_color
+from _lumascope.modules.channel_record import release_color
 from tests.ome_schema import OME, q, valid_description
 
 
@@ -55,8 +55,8 @@ def _build_metadata():
             'focal_length_mm': 45.0,
         },
         'plate_pos_mm': {'x': 12.5, 'y': 30.0},
-        'z_pos_um': 1500.0,
-        'exposure_time_ms': 10.0,
+        'z_um': 1500.0,
+        'exposure_ms': 10.0,
         'gain_db': 1.0,
         'illumination_ma': 50.0,
         'pixel_size_um': 2.5,
@@ -67,8 +67,8 @@ def _build_metadata():
             'serial_number': 'EL0940-05',
             'camera_model': 'Basler a2A3536-31umBAS',
         },
-        'plate': {
-            'name': '96 well microplate',
+        'labware': {
+            'id': '96 well microplate',
             'rows': 8,
             'columns': 12,
             'standard': 'ANSI SLAS 2004',
@@ -167,7 +167,7 @@ def _unreported(md: dict) -> dict:
     """``md`` from a scope that reported no serial, and a frame in no well:
     the record states neither (``image_save`` omits an empty value)."""
     del md['instrument']['serial_number']
-    del md['plate']['well_label']
+    del md['labware']['well_label']
     return md
 
 

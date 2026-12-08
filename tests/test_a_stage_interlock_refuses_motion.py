@@ -10,7 +10,7 @@ did not take the command. Now a refusal before anything moved is
 ``HardwareCommandRefusedError`` naming the interlock, every axis keeping the
 state it had; a lid opened while a home moved fails the home naming the lid;
 a Stop that ends a home is named as one; a lid opened while X or Y moves
-stops the stage, and the move ends ``'stopped'``.
+stops the stage, and the move ends ``'lid_open_mid_move'``.
 
 Each test drives a real ``Lumascope(simulate=True)`` through the public
 members, with the simulated board standing in for one that has interlocks,
@@ -36,9 +36,10 @@ from _lumascope.modules.exceptions import (
     MoveNotCompletedError,
     MoveStoppedError,
 )
-from _lumascope.modules.lumascope_api import AxisState, Interlock
+from _lumascope.modules.lumascope_api import Interlock
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.sequential_io_executor import IOTask
-from tests.scope_fakes import build_scope, home_sim_scope
+from tests.scope_fakes import bind_settings_like_a_session, build_scope, home_sim_scope
 from tests.case_walk import failing_cases
 
 LID_WORDS = "The microscope's lid is open. Close it to move or home the stage."
@@ -48,6 +49,7 @@ POWER_WORDS = "The stage has no power. Check the stage's power supply, then home
 @pytest.fixture
 def scope():
     scope = home_sim_scope(build_scope(simulate=True, sim_model='LS850', register_atexit=False))
+    bind_settings_like_a_session(scope)
     yield scope
     scope.disconnect()
 
@@ -95,7 +97,7 @@ class TestAMoveTheLidRefuses:
         assert (raised.value.reason, raised.value.member) == ('lid_open_before_motion', member)
         assert isinstance(raised.value.__cause__, MotionInterlockError)
         assert scope.motion.get_axis_state('X') == AxisState.IDLE
-        assert 'X' not in scope.motion.axes_without_position()
+        assert 'X' not in scope.motion.axes_without_position
 
     def test_a_z_move_in_flight_that_the_refusal_stopped_ends_idle_where_it_stopped(
         self, scope, monkeypatch
@@ -185,14 +187,15 @@ class TestAHomeTheInterlockRefuses:
         scope = home_sim_scope(
             build_scope(simulate=True, sim_model='LS850T', register_atexit=False)
         )
+        bind_settings_like_a_session(scope)
         try:
-            assert scope.motion.turret_status().slot == 1
+            assert scope.motion.turret_status.slot == 1
             monkeypatch.setattr(scope._motion_driver, 'home', _refuse('lid_open', stopped=False))
 
             with pytest.raises(HardwareCommandRefusedError):
                 scope.motion.home('ALL')
 
-            assert scope.motion.turret_status().slot == 1
+            assert scope.motion.turret_status.slot == 1
         finally:
             scope.disconnect()
 
@@ -200,8 +203,9 @@ class TestAHomeTheInterlockRefuses:
         scope = home_sim_scope(
             build_scope(simulate=True, sim_model='LS850T', register_atexit=False)
         )
+        bind_settings_like_a_session(scope)
         try:
-            before = scope.motion.turret_status()
+            before = scope.motion.turret_status
             monkeypatch.setattr(
                 scope._motion_driver, 'move_abs_pos', _refuse('lid_open', stopped=False)
             )
@@ -210,12 +214,13 @@ class TestAHomeTheInterlockRefuses:
                 scope.motion.home('T')
 
             assert raised.value.reason == 'lid_open_before_motion'
-            assert scope.motion.turret_status() == before
+            assert scope.motion.turret_status == before
         finally:
             scope.disconnect()
 
     def test_an_unhomed_axis_refused_stays_unknown_not_homed(self, monkeypatch):
         scope = build_scope(simulate=True, sim_model='LS850', register_atexit=False)
+        bind_settings_like_a_session(scope)
         try:
             monkeypatch.setattr(scope._motion_driver, 'home', _refuse('lid_open', stopped=False))
 
@@ -261,13 +266,15 @@ class TestAHomeTheInterlockRefuses:
 
 
 class TestALidOpenedDuringAMove:
-    def test_stops_the_ls720s_stage_and_ends_the_move_stopped(self):
+    def test_stops_the_ls720s_stage_and_ends_the_move_naming_the_lid(self):
         """The production TMCM-6110 driver over its simulated board: the lid is
-        read on every arrival poll of an X or Y move, not only at its start."""
+        read on every arrival poll of an X or Y move, not only at its start, and
+        the move it ends says the lid, not a Stop: no one pressed one."""
         ls720 = build_scope(simulate=True, sim_model='LS720', register_atexit=False)
+        bind_settings_like_a_session(ls720)
         try:
             ls720.motion.home()
-            limits = ls720.motion.get_axis_limits('X')
+            limits = ls720.motion.axis_limits('X')
             start = ls720.motion.get_current_position('X')
             far = limits.min_um if start - limits.min_um > limits.max_um - start else limits.max_um
             driver = ls720._motion_driver
@@ -285,7 +292,8 @@ class TestALidOpenedDuringAMove:
             with pytest.raises(MoveStoppedError) as ended:
                 move.result()
 
-            assert ended.value.reason == 'stopped'
+            assert (ended.value.reason, ended.value.title) == ('lid_open_mid_move', 'Lid Open')
+            assert 'lid was opened' in str(ended.value)
             stopped_at = ls720.motion.get_current_position('X')
             assert abs(stopped_at - far) > 10_000
             assert ls720.motion.get_axis_state('X') == AxisState.IDLE
@@ -295,14 +303,15 @@ class TestALidOpenedDuringAMove:
 
 class TestTheInterlocksRead:
     def test_a_board_without_interlocks_answers_none(self, scope):
-        assert scope.motion.interlocks() == frozenset()
+        assert scope.motion.read_interlocks() == frozenset()
 
     def test_an_open_interlock_is_answered_as_the_member(self):
         ls720 = build_scope(simulate=True, sim_model='LS720', register_atexit=False)
+        bind_settings_like_a_session(ls720)
         try:
             ls720.simulation.interlock(lid_open=True, powered=False)
 
-            answered = ls720.motion.interlocks()
+            answered = ls720.motion.read_interlocks()
 
             assert sorted((type(i), i) for i in answered) == [
                 (Interlock, 'lid_open'),
@@ -311,7 +320,7 @@ class TestTheInterlocksRead:
         finally:
             ls720.disconnect()
 
-    def test_is_answered_while_the_io_lane_is_busy(self, scope, monkeypatch):
+    def test_is_answered_while_the_motion_lane_is_busy(self, scope, monkeypatch):
         monkeypatch.setattr(scope._motion_driver, 'interlocks', lambda: frozenset({'lid_open'}))
         running, release = threading.Event(), threading.Event()
 
@@ -319,11 +328,11 @@ class TestTheInterlocksRead:
             running.set()
             release.wait(10)
 
-        done = scope._io_executor.put(IOTask(action=busy), return_future=True)
+        done = scope.motion_lane().put(IOTask(action=busy), return_future=True)
         assert running.wait(5), 'the lane never started the task holding it'
         try:
             started = time.monotonic()
-            assert scope.motion.interlocks() == {'lid_open'}
+            assert scope.motion.read_interlocks() == {'lid_open'}
             assert time.monotonic() - started < 1.0
         finally:
             release.set()

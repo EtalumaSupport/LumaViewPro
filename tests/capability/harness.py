@@ -56,8 +56,12 @@ import traceback
 # probe run from a scratch folder of links into a clone imports, reads and
 # logs in that folder, not the clone's.
 REPO = pathlib.Path(os.path.abspath(__file__)).parents[2]
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
+# The repo root for `tests`, and src/ for LumaViewPro itself, as
+# lumaviewpro.py puts it; ahead of anything else on the path, so a probe runs
+# this checkout's LumaViewPro and never another one's.
+for _entry in (REPO, REPO / 'src'):
+    if str(_entry) not in sys.path:
+        sys.path.insert(0, str(_entry))
 # Probes resolve their relative paths (data/, output folders) against the repo root.
 os.chdir(REPO)
 
@@ -107,6 +111,13 @@ def _open_record():
 
 # The run's two files share this path stem (THE RECORD).
 RECORD = _open_record()
+
+# A probe owns its process's logging, as LumaViewPro does, so its sessions'
+# records and every root record land in the log folder the support zip
+# carries; started before the API's imports below.
+import _lumascope.lvp_logger
+
+_lumascope.lvp_logger.start_program_logging()
 
 # Imported once the repo is on the path and the console is recorded, as a
 # probe's own imports are.
@@ -296,7 +307,7 @@ def make_session(name='probe', *, home=False, settings_file=None, **overrides):
     `settings_file` is the file the session saves its settings to (None
     saves nothing), as `ScopeSession.create` takes it.
 
-    `home` runs `ScopeSession.run_application_session()`, the one bring-up
+    `home` runs `ScopeSession.startup_motion()`, the one bring-up
     seam, and waits for the queued home to drain. Without it every protocol
     move is refused with `AxisStateUnknownError` and the run dies at
     `consecutive_scan_failures`, so a protocol probe MUST ask for it.
@@ -313,9 +324,9 @@ def make_session(name='probe', *, home=False, settings_file=None, **overrides):
         settings_file=settings_file,
     )
     if home:
-        session.run_application_session()
-        deadline = time.time() + 60
-        while time.time() < deadline and session.scope.motion.axes_without_position().keys() - {
+        session.startup_motion()
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and session.scope.motion.axes_without_position.keys() - {
             'T'
         }:
             time.sleep(0.25)
@@ -355,11 +366,11 @@ def headless_session(live_folder, acquiring=('BF', LED0), **extra):
 
     _refuse_hardware()
     overrides = {'live_folder': str(live_folder), 'stage_offset': {'x': 0.0, 'y': 0.0}}
-    for layer in common_utils.get_layers():
+    for layer in common_utils.get_channels():
         overrides[layer] = {
             # 'image' / 'none' is the stored vocabulary; a bool reads as 'off'.
             'acquire': 'image' if layer in acquiring else None,
-            'composite_brightness_threshold': 25,
+            'composite_brightness_threshold_pct': 25,
         }
     overrides['turret_objectives'] = dict(TEST_TURRET_OBJECTIVES)
     overrides.update(extra)
@@ -370,7 +381,7 @@ def headless_session(live_folder, acquiring=('BF', LED0), **extra):
     scope._motion_driver.set_timing_mode('fast')
     scope._camera_driver.set_timing_mode('fast')
     home_sim_scope(scope)
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     try:
         yield session, runner
     finally:
@@ -378,23 +389,35 @@ def headless_session(live_folder, acquiring=('BF', LED0), **extra):
 
 
 @contextlib.contextmanager
-def hardware_session(objective=None):
+def hardware_session(objective=None, needs=()):
     """The scope connected to this machine, brought up the way any script does.
+
+    `needs`, the `Board`s the probe measures, is checked against the scope's
+    `unconnected_parts` once it is up: a part it needs that is not
+    connected is refused by name, so a camera probe on a desk with no
+    camera says so instead of failing on the camera's absent limits. A part
+    the probe does not name may be missing: a camera probe runs on a camera
+    with no scope around it.
 
     `objective`, a catalogue key, is selected after bring-up and before the
     objective is asked about: on a turret scope that turns the turret to the
     one slot a person assigned it (`select_objective`), so a probe on another
-    slot's glass is not stopped by slot 1's. It assigns nothing.
+    slot's glass is not stopped by slot 1's. It assigns nothing. A probe that
+    names one is a probe whose result the optics shape, and an objective
+    nobody has confirmed stops it. A probe that names none is one whose
+    result they do not shape: it runs on the objective as it stands, states
+    it as the `objective` figure, and confirms nothing. Unconfirmed, the
+    objective is unknown, and a capture is refused for it
+    (`ObjectiveUnknownError`, `'objective_not_confirmed'` or `'slot_unassigned'`).
 
     Only under `--hardware`. The settings are the installation's own
     `current.json`, read from the root the app reads: a root without one is
     refused, because the shipped template would configure a scope that is not
     the one on the desk. Bring-up is the one host bring-up,
-    `run_application_session`, which returns once the stage has homed; a
-    scope with no motor board comes straight up. An objective nobody has
-    confirmed stops the probe -- it never tells the scope what is in the
-    light path. Nothing here saves settings, and the file is checked
-    unchanged at the end.
+    `startup_motion`, which returns once the stage has homed; a
+    scope with no motor board comes straight up. The harness never tells the
+    scope what is in the light path. Nothing here saves settings, and the
+    file is checked unchanged at the end.
     """
     if not HARDWARE:
         print(f'REFUSED: hardware_session() is the --hardware door; {PROBE} was run without it.')
@@ -420,13 +443,15 @@ def hardware_session(objective=None):
         flush=True,
     )
 
-    session = ScopeSession.create(ScopeSession.load_user_settings(str(root)), source_path=str(root))
+    session = ScopeSession.create(
+        ScopeSession.load_user_settings(str(root)), installation_path=str(root)
+    )
     try:
-        session.run_application_session()
+        session.startup_motion()
         scope = session.scope
         IDENTITY.update(
             model=scope.channel_identity.model,
-            motor=scope.diagnostics.get_motor_info().to_dict(),
+            motor=scope.diagnostics.motor_info.to_dict(),
             camera={
                 'model': scope.capabilities.camera_model,
                 'serial': scope.capabilities.camera_serial_number,
@@ -434,17 +459,35 @@ def hardware_session(objective=None):
             },
         )
         print(f'SCOPE: {IDENTITY}', flush=True)
+        missing = [part for part in scope.unconnected_parts if part in needs]
+        if missing:
+            print(
+                f'REFUSED: {PROBE} needs the {" and the ".join(p.noun for p in missing)}, '
+                f'not connected. Connect {"it" if len(missing) == 1 else "them"} '
+                'and run the probe again.',
+                flush=True,
+            )
+            sys.exit(2)
         if objective is not None:
             session.select_objective(objective)
-        question = session.objective_question()
-        if question is not None:
+        question = session.objective_question
+        if question is not None and objective is None:
+            figure(
+                'objective',
+                {
+                    'id': scope.runtime_state.get_current_objective_id(),
+                    'confirmed': False,
+                    'why': f'{PROBE} names no objective: its result does not depend on it',
+                },
+            )
+        elif question is not None:
             print(
                 f'STOPPED: the objective is not confirmed ({question}). '
                 'Confirm it in LumaViewPro, close it, and run the probe again.',
                 flush=True,
             )
             sys.exit(2)
-        runner = session.protocol_runner()
+        runner = session.protocol_runner
         yield session, runner
     finally:
         with contextlib.suppress(BaseException):

@@ -13,7 +13,7 @@ import datetime
 import numpy as np
 import pytest
 
-# Heavy deps (lvp_logger, kivy, pypylon, ids_peak, ...) are mocked by
+# Heavy deps (kivy, pypylon, ids_peak, ...) are mocked by
 # tests/conftest.py at module-import time.
 
 
@@ -55,7 +55,7 @@ class TestAFRaceCondition:
 
         result = sweep(runner, sim_scope)
 
-        fine_resolution = sim_scope.objectives[AF_OBJECTIVE].autofocus_step_min_um
+        fine_resolution = sim_scope.objectives[AF_OBJECTIVE].min_autofocus_step_um
         assert asked[-2:] == [pytest.approx(result - fine_resolution), result], (
             'the last pass must issue the approach-from-below move and the '
             f'final best-focus move inline before run() returns; asked: {asked}'
@@ -111,7 +111,7 @@ class TestDurationPrecision:
             'period': datetime.timedelta(minutes=1),
             'duration': datetime.timedelta(seconds=10),
             'labware_id': 'none',
-            'capture_root': '',
+            'file_name_prefix': '',
             'steps': Protocol._create_empty_steps_df(),
         }
 

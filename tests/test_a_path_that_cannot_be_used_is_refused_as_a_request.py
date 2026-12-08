@@ -2,7 +2,7 @@
 """A path the caller gave that cannot be used is refused as the request it is.
 
 Every member that reads or writes a path the caller names answers the same
-refusal, ``LiveFolderPathRefusedError``, with the reason that names what is
+refusal, ``PathRefusedError``, with the reason that names what is
 wrong with the path: ``not_found`` (nothing is there), ``not_a_file`` (a
 folder where a file is expected), ``not_a_folder`` (a file where a folder
 is expected) or ``wrong_extension`` (a file to write whose name does not end
@@ -23,7 +23,7 @@ from __future__ import annotations
 import pytest
 
 from _lumascope.modules.cell_count_method import CellCountMethod
-from _lumascope.modules.exceptions import LiveFolderPathRefusedError
+from _lumascope.modules.exceptions import PathRefusedError
 from _lumascope.modules.post_processing import (
     read_cell_count_image,
     save_cell_count_method,
@@ -49,13 +49,13 @@ def session(live):
     s = ScopeSession.create(complete_settings(live_folder=str(live)), simulate=True)
     # A protocol is made on a homed scope, with steps for a layer that acquires.
     home_sim_scope(s.scope)
-    s.set_channel_acquire('BF', 'image')
+    s.set_channel_settings('BF', acquire='image')
     yield s
     s.shutdown()
 
 
 def test_the_cell_count_reader_refuses_a_missing_file(live):
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         read_cell_count_image(live / 'nothing_here' / 'x.tif')
 
     assert refused.value.reason == 'path_not_found'
@@ -114,7 +114,7 @@ def test_a_name_without_its_kinds_extension_is_refused_and_nothing_is_written(se
         for name in ('plate1', '$plate1', 'plate1.txt', 'exp_2026.10.14'):
             try:
                 write(folder / name)
-            except LiveFolderPathRefusedError as refused:
+            except PathRefusedError as refused:
                 if refused.reason != 'wrong_extension':
                     wrong.append(f'{writer}({name!r}) refused {refused.reason!r}')
             else:

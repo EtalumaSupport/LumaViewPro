@@ -2,16 +2,19 @@
 """Atomic compare-and-claim for the session's one exclusive activity."""
 
 import contextlib
+import datetime
 import functools
 import threading
-import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
+from _lumascope.drivers import host_clock
+from _lumascope.lvp_logger import logger
+from _lumascope.modules import wall_time
 from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.caller import Caller, current_caller
-from _lumascope.modules.live_work import SCOPE_HOLDERS, WorkKind
+from _lumascope.modules.live_work import SCOPE_HOLDERS, SessionLifecycle, WorkKind
 from _lumascope.modules.exceptions import (
     ControlSessionRefusedError,
     HardwareCommandRefusedError,
@@ -22,12 +25,25 @@ from _lumascope.modules.exceptions import (
     the_activity_named,
 )
 
+if TYPE_CHECKING:
+    from _lumascope.modules.operation import Operation
+    from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
+
+# How long a control session may go with nothing of its own -- no request
+# naming it, no call in it, nothing it started still running -- before the
+# next caller it would refuse ends it instead. Three times the longest job
+# poll a client can make (the REST server's ``WAIT_CAP_S``), so a client
+# polling back to back is never silent on the boundary; short enough that a
+# client which died holding control leaves the scope held for minutes, not
+# until someone at the scope takes it back.
+CONTROL_SILENCE_S = 180.0
+
 # The activity kinds that hold the WHOLE scope: a run and a diagnostic both
 # drive every axis, the LEDs and the camera, and a home leaves every axis
 # unknown until it ends, so while one holds the claim a lane runs only work
 # made under its taking, the controls lock and the objective cannot change
-# under it. A recording is not here -- focusing, moving, an LED off, gain and
-# exposure stay open to anyone during one.
+# under it. A recording is not here -- focusing, moving, an LED off, a lit
+# LED's current, gain and exposure stay open to anyone during one.
 SCOPE_HOLDING_KINDS = frozenset({WorkKind.PROTOCOL, WorkKind.DIAGNOSTIC, WorkKind.HOME})
 
 _acting = threading.local()
@@ -46,7 +62,7 @@ class FalsifyingChangeInFlightError(Refusal, Exception):
         reason: ``'falsifying_change_in_flight'``.
     """
 
-    title = RecordingRefusedError._TITLES['falsifying_change_in_flight']
+    title = RecordingRefusedError.titles['falsifying_change_in_flight']
     causes: ClassVar[dict[str, RefusalCause | None]] = {
         'falsifying_change_in_flight': RefusalCause.STATE
     }
@@ -57,27 +73,45 @@ class FalsifyingChangeInFlightError(Refusal, Exception):
             'The microscope is changing the objective or the camera frame; '
             'a recording started now would record the change.'
         )
-        self.reason = 'falsifying_change_in_flight'
 
 
-@api_fields('name', 'taken_by', 'taken_at_epoch_s')
+@api_fields('name', 'taken_by', 'taken_at')
 @dataclass(frozen=True)
 class ControlSession:
     """The one client controlling the scope: what it was taken as, and by whom.
 
-    Carries no id: the id is the only proof of holding, and only the taker's
-    ``ControllerTaking`` holds it, so no reader of this record -- a wire
-    client, a plugin, the GUI -- can act as the holder.
+    Carries no id: the id ``take_control`` answers (``ControlTaken``) is the
+    only proof of holding, and only the taker has it, so no reader of this
+    record -- a wire client, a plugin, the GUI -- can act as the holder.
 
     Attributes:
         name: The name the client took it with, for the person at the scope.
         taken_by: The host the take came through.
-        taken_at_epoch_s: When it was taken, as ``time.time()``.
+        taken_at: When it was taken, the host's local time with its offset.
     """
 
     name: str
     taken_by: Caller
-    taken_at_epoch_s: float
+    taken_at: datetime.datetime
+
+
+@api_fields('control_session_id', 'control_session')
+@dataclass(frozen=True)
+class ControlTaken:
+    """What ``take_control`` answers its taker: the session's id, and the session taken.
+
+    Told to the taker alone, as the answer to its take; nothing else
+    publishes the id, so no reader of ``ControlSession`` can act as the holder.
+
+    Attributes:
+        control_session_id: What a call in the session names, and what ends
+            it: ``acting_in_control``, ``end_control``, ``renew_control``,
+            and the ``Control-Session`` header over REST.
+        control_session: The session taken, as ``control`` reads it.
+    """
+
+    control_session_id: str
+    control_session: ControlSession
 
 
 def control_refused(session: ControlSession) -> ControlSessionRefusedError:
@@ -88,7 +122,9 @@ def control_refused(session: ControlSession) -> ControlSessionRefusedError:
     diagnostic or a home -- refuses it as one class and names it the same way.
     """
     return ControlSessionRefusedError(
-        'control_session_held', holder_trigger=session.taken_by, control_session=session.name
+        'control_session_held',
+        holder_trigger=session.taken_by,
+        control_session_name=session.name,
     )
 
 
@@ -105,6 +141,19 @@ def activity_taking(taking: 'Taking | ControllerTaking | None') -> 'Taking | Non
     taking at all.
     """
     return taking if isinstance(taking, (HeldClaim, _Borrowing)) else None
+
+
+def acts_for_the_holder(claim: 'ActivityClaim | None') -> bool:
+    """Whether this thread acts under the activity holding ``claim``.
+
+    True under its held claim or a live borrowing of it. False with no
+    taking, under the controller's (no activity's), under an activity that
+    has let go or holds another claim, and for a scope no session composes
+    (``claim`` None). The one test of a member only the holder may call: a
+    stop or an off that skips what every other caller of its kind is told.
+    """
+    activity = activity_taking(current_taking())
+    return claim is not None and activity is not None and activity.holds and activity.claim is claim
 
 
 @contextlib.contextmanager
@@ -127,16 +176,22 @@ def acting(taking: 'Taking | ControllerTaking | None') -> Iterator[None]:
 
 @dataclass(frozen=True)
 class RunIdentity:
-    """Which run: who started it, and what it is in a person's words.
+    """Which run: who started it, and what kind of run it is.
 
     ``started_by`` is provenance -- the caller the starter's host stamped on
     its thread (``_lumascope.modules.caller``), handed to callers as a refusal's
-    ``holder_trigger``. ``words`` is the run's kind as a sentence names it
-    ('Z-stack'). One object, so the two cannot come from different runs.
+    ``holder_trigger``. ``mode`` is the run's kind, which a refusal names by
+    its ``words`` and the session's work by its ``doing``. One object, so the
+    two cannot come from different runs.
     """
 
     started_by: Caller
-    words: str
+    mode: 'SequencedCaptureRunMode'
+
+    @property
+    def words(self) -> str:
+        """The run's kind as a sentence names it ('Z-stack')."""
+        return self.mode.words
 
 
 def the_run_named(run: RunIdentity | None, *, sentence_start: bool = False) -> str:
@@ -199,20 +254,24 @@ def the_holder_named(holder: ActivityHolder | None) -> str:
 
 
 class HeldClaim:
-    """The claim as held by the one caller that took it.
+    """The claim ``ScopeSession.diagnostic_claim`` yields, released when its ``with`` block ends.
 
-    A fresh object per taking, so it identifies that taking and no
-    other: the next run's HeldClaim is a different object even when its
-    holder description is equal. Only it releases the claim. Nothing
-    else hands it out -- ``ActivityClaim.holder`` describes the holder,
-    it does not return this.
+    Pass it as ``claim=`` to a run started inside the block
+    (``ProtocolRunner.start_autofocus``). A fresh object per taking: the
+    next one is a different object even when its holder description is
+    equal. A refusal's ``holder`` describes the holder; it does not return
+    this.
     """
 
-    __slots__ = ('_claim', '_control')
+    __slots__ = ('_claim', '_control', '_in_block')
 
     def __init__(self, claim: 'ActivityClaim', control: ControlSession | None = None) -> None:
         self._claim = claim
         self._control = control
+        # True while the taking is yielded into its taker's ``with`` block
+        # (``in_block``): the block's own code holds it then, and only the
+        # block's exit releases it.
+        self._in_block = False
 
     @property
     def claim(self) -> 'ActivityClaim':
@@ -247,9 +306,25 @@ class HeldClaim:
         Raises:
             RuntimeError: this taking no longer holds the claim -- a
                 release path that runs twice or late fails loudly rather
-                than freeing a claim a newer activity took.
+                than freeing a claim a newer activity took; or the block it
+                was yielded into is still open (``in_block``), which would
+                free the scope while that block still drives it. Nothing
+                was released.
         """
+        if self._in_block:
+            raise RuntimeError(
+                'HeldClaim: a release inside the block it was yielded to; the block releases it as it exits'
+            )
         self._claim._release(self)
+
+    @contextlib.contextmanager
+    def in_block(self) -> Iterator['HeldClaim']:
+        """Yield this taking into a caller's ``with`` block, refusing its release until the block exits."""
+        self._in_block = True
+        try:
+            yield self
+        finally:
+            self._in_block = False
 
     def lend(self) -> 'BorrowedClaim':
         """Lend this taking to work that runs inside its activity."""
@@ -370,14 +445,24 @@ class ControllerTaking:
     once the session is ended it is no one's in particular, and is admitted
     or refused as any caller's is. The lanes carry it as they carry every
     taking, so the controller's lane work is known for its own.
+
+    It also carries what says whether the session has gone silent
+    (``CONTROL_SILENCE_S``): when it was last renewed, the calls in it now,
+    and the operations started under it. They are the claim's to read and
+    write, under its lock, and they end with the session they belong to.
     """
 
-    __slots__ = ('_claim', '_id', '_session')
+    __slots__ = ('_calls', '_claim', '_id', '_renewed_ns', '_session', '_started')
 
-    def __init__(self, claim: 'ActivityClaim', session: ControlSession, session_id: str) -> None:
+    def __init__(
+        self, claim: 'ActivityClaim', session: ControlSession, control_session_id: str
+    ) -> None:
         self._claim = claim
         self._session = session
-        self._id = session_id
+        self._id = control_session_id
+        self._renewed_ns = host_clock.steady_ns()
+        self._calls = 0
+        self._started: list[Operation] = []
 
     @property
     def claim(self) -> 'ActivityClaim':
@@ -399,6 +484,19 @@ class ControllerTaking:
         return self._id
 
 
+def started_in_control(operation: 'Operation') -> None:
+    """Count ``operation`` as its control session's until it is done, when this thread acts in one.
+
+    Called by every operation as it is made. One made under the
+    controller's taking -- on the holder's own call, or on a lane running
+    the holder's work -- keeps the session from going silent while it runs;
+    one made under anything else is no session's.
+    """
+    taking = current_taking()
+    if isinstance(taking, ControllerTaking):
+        taking.claim._started_in(taking, operation)
+
+
 def command_refused(
     refusing: 'ActivityHolder | ControlSession | None', member: str
 ) -> HardwareCommandRefusedError | ControlSessionRefusedError:
@@ -406,7 +504,7 @@ def command_refused(
 
     The one place a claim's answer becomes the command's refusal, at every
     door that asks: a lane, a write that would falsify a recording, a change
-    of the shown layer. A control session is refused as a guarded write is
+    of the shown channel. A control session is refused as a guarded write is
     (``control_refused``).
 
     Args:
@@ -417,7 +515,7 @@ def command_refused(
     if isinstance(refusing, ControlSession):
         return control_refused(refusing)
     return HardwareCommandRefusedError(
-        'exclusive_activity_running',
+        'scope_held',
         member,
         refusing.kind if refusing is not None else None,
         holder_trigger=refusing.run_started_by if refusing is not None else None,
@@ -434,6 +532,8 @@ def a_guarded_write(claim: 'ActivityClaim | None') -> Iterator[None]:
     the block runs as it is.
 
     Raises:
+        SessionClosingError: ``'session_closing'``, the session has closed.
+            The block did not run.
         ControlSessionRefusedError: ``'control_session_held'``. The block
             did not run.
     """
@@ -491,7 +591,11 @@ class ActivityClaim:
     a name: anyone can spell a kind, only the taker holds the object.
     """
 
-    def __init__(self, on_transition=None) -> None:
+    def __init__(
+        self,
+        on_transition=None,
+        on_control_ended: Callable[[ControlSession], None] | None = None,
+    ) -> None:
         """Args:
         on_transition: Optional zero-argument callable invoked after
             every successful claim or release, and on every
@@ -500,11 +604,20 @@ class ActivityClaim:
             hold engine locks of its own -- so it must only schedule
             or notify (level-read listeners re-read state when they
             run); it must not acquire engine locks or block.
+        on_control_ended: Optional callable given the control session
+            ``end_control`` or ``end_live_control`` just ended, which stops
+            the run or recording taken for it. It runs outside this claim's
+            lock, after the end is announced, on the ender's thread; a
+            raise reaches the ender. The close's end (``begin_closing``)
+            and a silent session's end do not call it: the close stops all
+            work itself, in its own order, and a silent session has nothing
+            of its own running.
         """
         self._lock = threading.Lock()
         self._holder: ActivityHolder | None = None
         self._held: HeldClaim | None = None
         self._on_transition = on_transition
+        self._on_control_ended = on_control_ended
         # A run acting under a lent claim -- a run inside a diagnostic -- and
         # the borrowing it holds. The holder stays the lender, which is what
         # a refusal names; this is what says a run is in progress, and which.
@@ -514,15 +627,14 @@ class ActivityClaim:
         # task on it -- and under this lock, so a recording and such a
         # write can never both be admitted.
         self._falsifying = 0
-        # Set by the session's close for as long as it runs, under this
-        # lock: every new taking is refused meanwhile, while work lent by an
-        # activity already under way is still admitted.
-        self._closing = False
-        # Set when the close finished, and never cleared: a start that
-        # passed its own checks while the scope was still connected takes
-        # the claim last, so the claim is what refuses it once the session
-        # has let go of the scope.
-        self._closed = False
+        # Where the session stands in its close, written under this lock.
+        # While CLOSING every new taking is refused, while work lent by an
+        # activity already under way is still admitted. CLOSED is the
+        # end, since the session's shutdown() begins no close once it reads
+        # it: a start that passed its own checks while the scope was still
+        # connected takes the claim last, so the claim is what refuses it
+        # once the session has let go of the scope.
+        self._lifecycle = SessionLifecycle.OPEN
         # The control session and its holder's taking, above the activity
         # slot: while set, only the holder's work is admitted, and the slot
         # keeps meaning what is running.
@@ -533,20 +645,29 @@ class ActivityClaim:
         self._guarded = 0
 
     @property
-    def closing(self) -> bool:
-        """True while the session's close runs."""
-        return self._closing
+    def lifecycle(self) -> SessionLifecycle:
+        """Where the session stands in its close.
+
+        One attribute read of an immutable value, so every read stays
+        lock-free.
+        """
+        return self._lifecycle
 
     def begin_closing(self) -> None:
         """Refuse every new taking for the session's close: until ``end_closing``,
         and for good if it finished.
 
-        A taking already held keeps its claim and ends through its owner;
-        a borrowing lent from it is still granted, because it is that
-        activity's own work. Announced, so a listener hears the close begin.
+        A held control session ends with it, in the same lock, or it would
+        refuse the close's own writes; what it started is not stopped here,
+        since the close stops every run and recording itself, after the
+        plugins unload. A taking already held keeps its claim and ends
+        through its owner; a borrowing lent from it is still granted,
+        because it is that activity's own work. Announced, so a listener
+        hears the close begin.
         """
         with self._lock:
-            self._closing = True
+            self._lifecycle = SessionLifecycle.CLOSING
+            self._control = None
         self.announce()
 
     def end_closing(self, *, closed: bool) -> None:
@@ -561,8 +682,7 @@ class ActivityClaim:
         Announced, so a listener hears the close end.
         """
         with self._lock:
-            self._closing = False
-            self._closed = self._closed or closed
+            self._lifecycle = SessionLifecycle.CLOSED if closed else SessionLifecycle.OPEN
         self.announce()
 
     @property
@@ -611,7 +731,9 @@ class ActivityClaim:
         control = self._control
         return control[0] if control is not None else None
 
-    def take_control(self, name: str, *, finishing: Callable[[], bool]) -> ControllerTaking:
+    def take_control(
+        self, name: str, *, finishing: Callable[[], 'ControlSessionRefusedError | None']
+    ) -> ControllerTaking:
         """Take the one control session, for the caller this thread acts for.
 
         Taken only while nothing of anyone else's is under way: no other
@@ -619,17 +741,18 @@ class ActivityClaim:
         diagnostic, the operator's or a session's still unwinding -- no
         guarded write still running, and no work finishing after it let the
         slot go, so nothing is ever put under a client's control half done.
-        Announced.
+        A session held but gone silent (``CONTROL_SILENCE_S``) is ended
+        first, and the take goes on. Announced.
 
         Args:
             name: What the person at the scope is told holds it.
-            finishing: Whether work that has let the slot go is still
-                finishing -- a run's files, video or post-run steps, a
-                recording's file. Asked under this claim's lock, after the
-                slot is read free: such work is begun before its activity
-                releases the slot, which takes the same lock, so no release
-                falls between the two reads. It must not take this claim's
-                lock.
+            finishing: The refusal for work that has let the slot go and is
+                still finishing -- a run ending, a run's images or video, a
+                recording's file, a build -- or None. Asked under this
+                claim's lock, after the slot is read free: such work is
+                begun before its activity releases the slot, which takes
+                the same lock, so no release falls between the two reads.
+                It must not take this claim's lock.
 
         Returns:
             The taking the holder's calls act under (``acting``).
@@ -638,50 +761,89 @@ class ActivityClaim:
             SessionClosingError: the session's close is running or has
                 finished.
             ControlSessionRefusedError: ``'control_session_held'``,
-                ``'exclusive_activity_running'``, ``'write_in_flight'`` or
-                ``'work_finishing'``. Nothing was taken.
+                ``'scope_held'`` or ``'write_in_flight'``, or
+                what *finishing* answers. Nothing was taken.
         """
         caller = current_caller()
+        self._end_if_silent(current_taking())
         with self._lock:
-            if self._closing or self._closed:
+            if self._lifecycle != SessionLifecycle.OPEN:
                 raise SessionClosingError('control')
             if self._control is not None:
                 raise control_refused(self._control[0])
             if self._holder is not None:
                 raise ControlSessionRefusedError(
-                    'exclusive_activity_running',
+                    'scope_held',
                     holder=self._holder.kind,
                     holder_trigger=self._holder.run_started_by,
                 )
             if self._guarded:
                 raise ControlSessionRefusedError('write_in_flight')
-            if finishing():
-                raise ControlSessionRefusedError('work_finishing')
-            session = ControlSession(name=name, taken_by=caller, taken_at_epoch_s=time.time())
+            finishing_refused = finishing()
+            if finishing_refused is not None:
+                raise finishing_refused
+            session = ControlSession(name=name, taken_by=caller, taken_at=wall_time.now())
             controller = ControllerTaking(self, session, uuid.uuid4().hex)
             self._control = (session, controller)
         self.announce()
         return controller
 
-    def controller(self, session_id: str) -> ControllerTaking:
-        """The taking that acts in the live control session, named by its id.
+    @contextlib.contextmanager
+    def calling_in(self, control_session_id: str) -> Iterator[ControllerTaking]:
+        """A call in the live control session, named by its id, for the length of a ``with`` block.
+
+        Yields the taking the call acts under. The session is renewed as the
+        call enters and as it leaves, and cannot go silent while it runs.
 
         Raises:
             ControlSessionRefusedError: ``'control_session_ended'`` -- no
-                session is held, or the live one has another id.
+                session is held, or the live one has another id. The block
+                did not run.
         """
         with self._lock:
             control = self._control
-        if control is None or control[1].id != session_id:
-            raise ControlSessionRefusedError('control_session_ended')
-        return control[1]
+            if control is None or control[1].id != control_session_id:
+                raise ControlSessionRefusedError('control_session_ended')
+            controller = control[1]
+            controller._calls += 1
+            controller._renewed_ns = host_clock.steady_ns()
+        try:
+            yield controller
+        finally:
+            with self._lock:
+                controller._calls -= 1
+                controller._renewed_ns = host_clock.steady_ns()
 
-    def end_control(self, session_id: str) -> ControlSession:
+    def renew_control(self, control_session_id: str) -> bool:
+        """Renew the live control session when ``control_session_id`` names it: a request in it was made.
+
+        A request that acts in the session renews it through ``calling_in``;
+        this is for one that only names it -- a job poll -- and for the
+        holder's own keep-alive. Whether an id naming no live session is
+        refused is the caller's: the keep-alive is (``ScopeSession.renew_control``),
+        and a request that only names it is not, since one that acts is
+        refused where it enters the session and one that only reads is
+        anyone's.
+
+        Returns:
+            Whether ``control_session_id`` named the live session, now renewed.
+
+        Raises:
+            Nothing.
+        """
+        with self._lock:
+            control = self._control
+            if control is None or control[1].id != control_session_id:
+                return False
+            control[1]._renewed_ns = host_clock.steady_ns()
+            return True
+
+    def end_control(self, control_session_id: str) -> ControlSession:
         """End the live control session, named by its id: its taker, or the GUI. Announced.
 
-        Ends the session only: what its holder started -- a run, a
-        recording -- is the ender's to stop, and holds the slot until it
-        has unwound.
+        Then the run or recording taken for it is stopped
+        (``on_control_ended``); it holds the slot until it has unwound, so
+        nothing is taken in between.
 
         Returns:
             The session ended.
@@ -692,14 +854,13 @@ class ActivityClaim:
         """
         with self._lock:
             control = self._control
-            if control is None or control[1].id != session_id:
+            if control is None or control[1].id != control_session_id:
                 raise ControlSessionRefusedError('control_session_ended')
             self._control = None
-        self.announce()
-        return control[0]
+        return self._ended(control[0])
 
     def end_live_control(self) -> ControlSession | None:
-        """End whatever control session is held, for the session's close. Announced when one was.
+        """End whatever control session is held, as ``end_control``: the person at the scope taking it back.
 
         Returns:
             The session ended, or None when none was held.
@@ -709,8 +870,14 @@ class ActivityClaim:
             self._control = None
         if control is None:
             return None
+        return self._ended(control[0])
+
+    def _ended(self, session: ControlSession) -> ControlSession:
+        """Announce ``session``'s end, then stop the work taken for it."""
         self.announce()
-        return control[0]
+        if self._on_control_ended is not None:
+            self._on_control_ended(session)
+        return session
 
     def enter_guarded_write(self, taking: 'Taking | ControllerTaking | None') -> None:
         """Admit a guarded write -- a setting, a file -- and count it while it runs.
@@ -720,12 +887,20 @@ class ActivityClaim:
         the write's own member says what a run, a diagnostic or a home
         allows. Every admission is paired with ``leave_guarded_write`` when
         the write returns or raises, and no take lands while one runs.
+        Once the session's close has finished, nothing is written: a
+        setting would be read back and never saved, a file left to no one.
+        A write the close itself makes, while it runs, is admitted.
 
         Raises:
+            SessionClosingError: ``'session_closing'``, the session has
+                closed. Nothing was counted.
             ControlSessionRefusedError: ``'control_session_held'``. Nothing
                 was counted.
         """
+        self._end_if_silent(taking)
         with self._lock:
+            if self._lifecycle == SessionLifecycle.CLOSED:
+                raise SessionClosingError(None, work='a setting or file write')
             session = self._control_refusing(taking)
             if session is not None:
                 raise control_refused(session)
@@ -738,6 +913,7 @@ class ActivityClaim:
         that only asks -- a run's ``prepare`` -- reads what a take of the
         slot or a lane would answer.
         """
+        self._end_if_silent(taking)
         with self._lock:
             return self._control_refusing(taking)
 
@@ -779,8 +955,9 @@ class ActivityClaim:
         """
         holder = ActivityHolder(kind=owner, run=run)
         taking = current_taking()
+        self._end_if_silent(taking)
         with self._lock:
-            if self._closing or self._closed:
+            if self._lifecycle != SessionLifecycle.OPEN:
                 raise SessionClosingError(owner)
             session = self._control_refusing(taking)
             if session is not None:
@@ -812,9 +989,11 @@ class ActivityClaim:
 
         A recording refuses only work that would falsify the file it is
         writing (``falsifies_recording``: the frame geometry, the pixel
-        format, the turret, a light), whoever makes it -- the recording
+        format, the turret, a light of an LED not lit above 0 mA), whoever
+        makes it -- the recording
         itself never does. Everything else stays open to anyone during one.
         """
+        self._end_if_silent(taking)
         return self._refusing(self._holder, taking, falsifies_recording)
 
     def enter_falsifying_change(
@@ -832,6 +1011,7 @@ class ActivityClaim:
             What refuses the write -- the control session, or the activity
             holding the scope -- or None when it is admitted and counted.
         """
+        self._end_if_silent(taking)
         with self._lock:
             holder = self._refusing(self._holder, taking, True)
             if holder is None:
@@ -881,6 +1061,55 @@ class ActivityClaim:
         if isinstance(root, HeldClaim) and root.control is session and root.holds:
             return None
         return session
+
+    def _end_if_silent(self, taking: 'Taking | ControllerTaking | None') -> None:
+        """End the control session when it would refuse ``taking`` and has gone silent. Announced.
+
+        Asked at every door that refuses for the session, before it decides,
+        so a session whose holder went away is ended by the next caller it
+        would have refused, and by nothing else: no timer, and never on its
+        holder's own call. A session that goes silent between this and the
+        door's decision refuses that one caller, and the next ends it.
+        """
+        control = self._control
+        if control is None or self._control_refusing(taking) is None:
+            return
+        with self._lock:
+            if self._control is not control or not self._silent(control):
+                return
+            self._control = None
+        session = control[0]
+        logger.info(
+            f'[Session  ] Control session {session.name!r} ({session.taken_by}) ended: '
+            f'nothing in it for {CONTROL_SILENCE_S:.0f} s'
+        )
+        self.announce()
+
+    def _silent(self, control: tuple[ControlSession, ControllerTaking]) -> bool:
+        """Whether ``control`` has gone silent; asked under this claim's lock.
+
+        Silent: nothing renewed it for ``CONTROL_SILENCE_S``, no call is in
+        it, no operation started under it is still running, and no activity
+        taken for it holds the slot -- so ending it stops nothing of its own.
+        """
+        session, controller = control
+        if host_clock.steady_ns() - controller._renewed_ns < CONTROL_SILENCE_S * 1e9:
+            return False
+        if controller._calls:
+            return False
+        if self._held is not None and self._held.control is session:
+            return False
+        controller._started = [op for op in controller._started if not op.done()]
+        return not controller._started
+
+    def _started_in(self, controller: ControllerTaking, operation: 'Operation') -> None:
+        """Count ``operation`` as ``controller``'s session's while it runs (``started_in_control``)."""
+        with self._lock:
+            control = self._control
+            if control is None or control[1] is not controller:
+                return
+            controller._started = [op for op in controller._started if not op.done()]
+            controller._started.append(operation)
 
     def _is_held_by(self, held: HeldClaim) -> bool:
         return self._held is held
@@ -943,9 +1172,6 @@ class ActivityClaim:
         """
         if self._on_transition is None:
             return
-        try:
-            self._on_transition()
-        except Exception as ex:
-            from _lumascope.modules.notification_center import notifications
+        from _lumascope.modules.notification_center import notifications
 
-            notifications.report_outcome(ex, solicited=False, category='Run State')
+        notifications.reported(self._on_transition, category='Run State')

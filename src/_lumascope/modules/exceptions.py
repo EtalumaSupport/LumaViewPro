@@ -7,28 +7,57 @@ For driver-layer hardware exceptions (HardwareError), see src/_lumascope/drivers
 
 import datetime
 import errno
+import math
 import pathlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
-from _lumascope.lib.lumascope_error import Fault, LumascopeError, RefusalCause, _Umbrella
-from _lumascope.lib.stage_interlock import INTERLOCK_TITLES, REFUSED_BEFORE_MOTION
+from _lumascope.lib.real_numbers import is_integer_number, is_real_number
+from _lumascope.lib.lumascope_error import (
+    INTERNAL_FAULT_SENTENCE,
+    Fault,
+    LumascopeError,
+    RefusalCause,
+    _Umbrella,
+)
+from _lumascope.lib.stage_interlock import (
+    INTERLOCK_OF_REFUSAL,
+    INTERLOCK_TITLES,
+    INTERLOCK_WORDS,
+    REFUSED_BEFORE_MOTION,
+    STOPPED_MID_MOVE,
+)
+from _lumascope.drivers.camera import CameraNodeHasNoValue
 from _lumascope.drivers.exceptions import (
     CameraFirmwareMissingError,
     CameraNoAnswerError,
     CameraReadFailedError,
+    CameraRunningLumaViewFirmwareError,
+    CameraSetupFailedError,
     MotionInterlockError,
 )
 from _lumascope.modules.api_surface import api_fields
-from _lumascope.modules.axes import Axis
+from _lumascope.modules import scope_parts
+from _lumascope.modules.axes import Axis, AxisState, HomeTarget, StageAxis, axis_states
 from _lumascope.modules.caller import Caller
 from _lumascope.modules.live_work import SCOPE_HOLDERS
-from _lumascope.modules.run_outcome import ENDING_TITLES, FAILURE_REASONS
+from _lumascope.modules.scope_parts import MISSING_PART_REASONS, Board, Part
+from _lumascope.modules.run_outcome import (
+    ENDING_TITLES,
+    RUNNING_FAILURE_REASONS,
+    START_FAILURE_REASONS,
+    MergeReason,
+)
 
 if TYPE_CHECKING:
+    from av.error import FFmpegError
+
     from _lumascope.modules.frame_validity import FrameValiditySource
+    from _lumascope.modules.host_resources import GpuAdapter, HostReading, ProgramCpu
+    from _lumascope.modules.image_mode import RecordingFormat
+    from _lumascope.modules.lumascope_api.imaging import SlowCameraStop
     from _lumascope.modules.plugins import PluginNotLoaded
     from _lumascope.modules.tech_support_report import SupportReportKind
 
@@ -66,32 +95,72 @@ def _holder(kind: str | None) -> Holder | None:
     return None if kind is None else Holder(kind)
 
 
+def system_words(error: 'OSError | FFmpegError') -> str:
+    """The system's words for *error*, never Python's rendering of the errno and path.
+
+    An error raised with a message alone states no ``strerror``; its message
+    is its words.
+    """
+    return error.strerror or str(error)
+
+
+def kept_clause(recording_format: 'RecordingFormat') -> str:
+    """What a recording that ended early can say was kept, by what its format writes.
+
+    A frames recording's every written frame is a finished file, so what was
+    saved is kept the moment the recording stops. An MP4 is one file whose
+    index is written at its close alone, so its stop can claim nothing about
+    it: a close that fails tells itself (``VideoNotFinishedError``).
+    """
+    return ' What was saved before it is kept.' if recording_format.writes_frames else ''
+
+
+def a_type_named(value: object) -> str:
+    """*value*'s type as a person reads it after "is": ``an int``, ``a str``, ``an Image``.
+
+    The article is read from the name's first letter, so a sentence written
+    for one type reads right for any other the value turns out to be.
+    """
+    name = type(value).__name__
+    return f'{"an" if name[:1].lower() in "aeiou" else "a"} {name}'
+
+
+def ended(text: str) -> str:
+    """*text* as a whole sentence: one period added unless it already ends one.
+
+    For words a sentence closes but another party wrote (a plugin's message,
+    an exception's text), which may or may not end in their own stop.
+    """
+    text = text.rstrip()
+    return text if text.endswith(('.', '!', '?')) else f'{text}.'
+
+
 class RemedyName(StrEnum):
-    """The remedies a refusal can name, each one the Session applies (``ScopeSession.apply_remedy``)."""
+    """The remedies an outcome can name, each one the Session applies (``ScopeSession.apply_remedy``)."""
 
     RECOVER_FILE_WRITER = 'recover_file_writer'
     REPAIR_CAMERA_DRIVER = 'repair_camera_driver'
 
 
-@api_fields('member', 'confirm_text', 'cancel_text')
+@api_fields('name', 'confirm_text', 'cancel_text')
 @dataclass(frozen=True)
 class Remedy:
-    """The one action that answers a refusal, offered to whoever was refused.
+    """The one action that answers an outcome, a refusal's or a fault's, offered to whoever met it.
 
-    Data, not a callable: the layer that refuses cannot reach the member that
-    answers (a run's engine refuses; the Session recovers), and a REST caller
-    receives the remedy as a name it can send back. The Session is the one
-    place a name becomes an action (``ScopeSession.apply_remedy``). The offer's
-    prompt is the refusal's own title and message, so its words live in one
-    place.
+    Data, not a callable: what raises the outcome cannot reach the member
+    that answers it (a run's engine refuses; the Session recovers), and a
+    REST caller receives the remedy as data and sends its ``name`` back
+    (``ScopeSession.apply_remedy``), the one place a name becomes an action.
+    The offer's prompt is the outcome's own title and message, so its words
+    live in one place.
 
     Attributes:
-        member: The remedy that answers the refusal, which the Session applies.
+        name: The remedy that answers the outcome, which the Session applies.
         confirm_text: The words that take the remedy, naming what it costs.
         cancel_text: The words that decline it and leave things as they are.
     """
 
-    member: RemedyName
+    name: RemedyName
     confirm_text: str
     cancel_text: str
 
@@ -99,32 +168,23 @@ class Remedy:
 class Refusal(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     """A request the scope declined: nothing broke, and the person who asked can act on it.
 
-    Mixed into an exception whose message is written for that person. The
-    background executor shows a refusal as a warning under ``title``, in the
-    exception's own words, and logs one line for it with no traceback: an
-    ERROR and a traceback say something went wrong, and a refusal is a
-    designed outcome. Unmarked, a refusal raised inside a background task
-    read as a crash -- "Background operation failed" over its message, and a
-    traceback in the errors log.
+    Mixed into an exception whose message is written for that person. It is
+    shown as a warning under ``title``, in its own words, and logged as one
+    line with no traceback: a refusal is a designed outcome, not a crash.
 
-    Every reason a refusal carries maps to its ``RefusalCause`` in
-    ``causes``: whether the same request could succeed later with the
-    caller changing nothing.
+    Every reason a refusal carries maps to its ``RefusalCause``, listed
+    under its class in Outcomes: whether the same request could succeed
+    later with the caller changing nothing.
 
-    Attributes:
-        title: The heading the person reads above the message.
-        remedy: The action that answers this refusal, when one exists; the
-            reporter then shows the refusal as an offer to take it. Set per
-            instance: one reason of a refusal type can have a remedy that its
-            others do not.
+    A refusal with a remedy (the root's ``remedy``) is shown as an offer to
+    take it.
     """
 
     title: str
-    remedy: Remedy | None = None
     _needs_cause = True
 
 
-class LiveFolderPathRefusedError(Refusal, ValueError):
+class PathRefusedError(Refusal, ValueError):
     """A path the caller gave was refused: it cannot be used as the member uses it.
 
     Raised by ``ScopeSession.live_folder_path`` for a wire caller's name,
@@ -148,7 +208,6 @@ class LiveFolderPathRefusedError(Refusal, ValueError):
         name: The name or path that was given.
     """
 
-    title = 'Path Not Available'
     # A missing live folder is an unplugged drive, which comes back; a path
     # that is missing or of the wrong kind is answered again unchanged, so a
     # polling client must not wait on it. A file already there is answered
@@ -162,6 +221,10 @@ class LiveFolderPathRefusedError(Refusal, ValueError):
         'not_a_folder': RefusalCause.REQUEST,
         'wrong_extension': RefusalCause.REQUEST,
         'file_exists': RefusalCause.REQUEST,
+    }
+    titles: ClassVar[dict[str, str]] = {
+        **dict.fromkeys(causes, 'Path Not Available'),
+        'capture_location_unusable': 'Save Location Unusable',
     }
 
     def __init__(self, reason: str, name: str, message: str):
@@ -187,7 +250,7 @@ class LiveFolderFileNotWrittenError(Fault, Exception):
     title = 'File Not Written'
 
     def __init__(self, name: str, cause: OSError):
-        reason = cause.strerror or type(cause).__name__
+        reason = system_words(cause)
         super().__init__(f'{name} was not written to the live folder ({reason}).')
         self.name = name
 
@@ -202,8 +265,8 @@ class Quiet(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     type, never to the code that raises or catches it, so every client reads
     the same answer. A message on a quiet exception is written for the log.
 
-    Every reason maps to its ``RefusalCause`` in ``causes``, as a refusal's
-    does, since a quiet outcome answers a caller's request too.
+    Every reason maps to its ``RefusalCause``, as a refusal's does, since a
+    quiet outcome answers a caller's request too.
     """
 
     _needs_cause = True
@@ -224,30 +287,28 @@ class Notice(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     A notice that is raised maps its reason to whether the same request
     could succeed later, as a refusal's does; one that is only reported maps
     it to None.
-
-    Attributes:
-        title: The heading the person reads above the message.
     """
 
     title: str
-    remedy: Remedy | None = None
     _needs_cause = None
 
 
 class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """Auto-gain reached its exposure ceiling and the scene was still too dark.
+    """Auto-gain reached its exposure ceiling and its gain limit, and the
+    scene was still too dark.
 
-    The setting keeps the ceiling; the person can add light or raise it.
+    The setting keeps the ceiling; the person can add light or raise either
+    limit.
     """
 
-    title = 'Exposure at the maximum'
+    title = 'Exposure at the Maximum'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_maximum': None}
 
-    def __init__(self, ceiling_ms: float):
+    def __init__(self, max_exposure_ms: float, max_gain_db: float):
         super().__init__(
-            f'Auto-exposure reached the {ceiling_ms:g} ms ceiling for this '
-            'channel and the scene was still too dark. Add light or raise the '
-            'auto-exposure ceiling in Advanced Settings.'
+            f'Auto-gain reached its {_figures(max_exposure_ms)} ms exposure ceiling and its '
+            f'{_figures(max_gain_db)} dB gain limit, and the scene was still too dark. '
+            "Add light, or raise the channel's exposure ceiling or the auto-gain gain limit."
         )
 
 
@@ -257,13 +318,13 @@ class ExposureAtMinimumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     The setting keeps the floor, since it cannot hold the raw value.
     """
 
-    title = 'Exposure at the minimum'
+    title = 'Exposure at the Minimum'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_minimum': None}
 
     def __init__(self, exposure_ms: float, floor_ms: float):
         super().__init__(
-            f'Auto-exposure settled at {exposure_ms:g} ms, at or below the '
-            f'{floor_ms:g} ms usable floor for this channel; the setting keeps '
+            f'Auto-exposure settled at {_figures(exposure_ms)} ms, at or below the '
+            f'{_figures(floor_ms)} ms usable floor for this channel; the setting keeps '
             'the floor. The scene is too bright: reduce the light.'
         )
 
@@ -319,7 +380,7 @@ class DuplicateCaptureFilenamesNotice(Notice, Exception):  # noqa: N818 -- a not
     refused at start until each step's file name is unique.
     """
 
-    title = 'Duplicate filenames in protocol'
+    title = 'Duplicate Filenames in Protocol'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'duplicate_capture_filenames': None}
 
     def __init__(self, *, colliding_steps: int, shared_names: int):
@@ -339,7 +400,7 @@ class ProtocolStepsInvalidNotice(Notice, Exception):  # noqa: N818 -- a notice, 
     are the validator's own lines, one per field.
     """
 
-    title = 'Protocol has steps that cannot run'
+    title = 'Protocol Has Steps That Cannot Run'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'protocol_steps_invalid': None}
 
     def __init__(self, *, errors: list[str]):
@@ -382,13 +443,13 @@ class RecordingSavedLateNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         if as_frames:
             because = (
                 'this computer saves video frames as files more slowly than the recording '
-                'keeps them. Recording to MP4, or a lower Recording max FPS in Advanced '
-                'Settings, avoids the wait.'
+                'keeps them. Recording to MP4, or a lower maximum recording '
+                'frame rate, avoids the wait.'
             )
         else:
             because = (
                 'this computer saves video more slowly than the recording keeps it. A lower '
-                'Recording max FPS in Advanced Settings avoids the wait.'
+                'maximum recording frame rate avoids the wait.'
             )
         super().__init__(f'Every frame was kept. {waited}, because {because}')
 
@@ -406,7 +467,9 @@ class SingleScanNotice(Notice, Exception):  # noqa: N818 -- a notice, not an err
             # Shown as H:MM:SS, as a person reads a schedule.
             duration = datetime.timedelta(seconds=duration_s)
             period = datetime.timedelta(seconds=period_s)
-            because = f'the duration ({duration}) is shorter than the capture period ({period})'
+            because = (
+                f'the duration ({duration}) is shorter than two capture periods ({period} each)'
+            )
         super().__init__(f'This run performs a single scan because {because}.')
 
 
@@ -432,9 +495,16 @@ class HyperstacksSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
     def __init__(self, result: dict):
         if result.get('degraded'):
             message = result['message']
+        elif result['nothing_to_combine']:
+            # Said of the folder alone: a run stopped after its first scan
+            # leaves the same folder as a run of one scan.
+            message = (
+                f'Nothing to stack: no place in {result["output_folder"]} has more than one '
+                f'image; its images are saved.{result["accounting_note"]}'
+            )
         else:
             message = (
-                f'{result["new_count"]} hyperstack(s) saved to {result["output_root"]}.'
+                f'{len(result["artifact_paths"])} hyperstack(s) saved to {result["output_folder"]}.'
                 f'{result["accounting_note"]}'
             )
         super().__init__(message)
@@ -453,7 +523,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
             installation.
     """
 
-    title = 'No hardware detected'
+    title = 'No Hardware Detected'
 
     _CONNECT: ClassVar[dict[str, str]] = {
         'no_hardware': (
@@ -461,58 +531,266 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
             'restart LumaViewPro.'
         ),
         'no_hardware_driver_unavailable': (
-            'A driver did not load on this installation (the log names it and why). '
-            'Reinstall LumaViewPro if this scope needs that driver; otherwise power on '
-            'the scope and reconnect the USB cable, then restart LumaViewPro.'
+            'The Lumascope Classic driver did not load. {declined} If this is not a '
+            'Lumascope Classic, power on the scope and reconnect the USB cable, then '
+            'restart LumaViewPro.'
         ),
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_CONNECT)
 
-    def __init__(self, reason: str):
+    def __init__(self, *, declined_words: str | None):
+        """*declined_words* is why the driver this scope could be using did not
+        load (``DeclinedDriver.person_words``), or None when none was declined."""
+        reason = 'no_hardware' if declined_words is None else 'no_hardware_driver_unavailable'
         super().__init__(
-            'No microscope hardware was detected. You can continue in software-only '
-            'mode (live view + protocol design will work; capture will not). '
-            f'{self._CONNECT[reason]}'
+            'LumaViewPro found no microscope hardware it can use. You can continue in '
+            'software-only mode: protocol design and post-processing work; live view '
+            'and capture need the scope. '
+            f'{self._CONNECT[reason].format(declined=declined_words)}'
         )
         self.reason = reason
+
+
+class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """This PC may slow LumaViewPro: what was past its line when its startup motion ended.
+
+    Told once a session, by the session's startup reading
+    (``ScopeSession.host_reading``), when available memory, free space on
+    the drive LumaViewPro saves to, or another program's share of the CPU
+    is past its line, or when LumaViewPro draws on the integrated GPU of a
+    PC Windows types as hybrid, beside its discrete one. A PC like that looks to the
+    person like a LumaViewPro defect: slow, freezing, a camera that seems
+    to drop, a live view slower than the camera. The message opens with
+    what is past; the memory and disk figures lead only when one of them is.
+
+    Attributes:
+        reading: The whole reading (``HostReading``).
+        ram_low: Available memory is under its line.
+        disk_low: Free space on the save drive is under its line; False
+            when the save folder could not be read.
+        busy: Each other program over the CPU line (``ProgramCpu``),
+            largest share first.
+        preferred_gpu: The discrete GPU of a hybrid PC, the one Windows'
+            Graphics setting names High performance, when LumaViewPro is
+            drawing on its integrated one (``GpuAdapter``); None otherwise.
+    """
+
+    title = 'This PC May Slow LumaViewPro'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'low_system_resources': None}
+
+    def __init__(
+        self,
+        reading: 'HostReading',
+        *,
+        ram_low: bool,
+        disk_low: bool,
+        busy: 'tuple[ProgramCpu, ...]',
+        preferred_gpu: 'GpuAdapter | None',
+    ):
+        sentences = []
+        if preferred_gpu is not None:
+            # The judge names a preferred GPU only for a reading with a window drawing.
+            sentences.append(
+                f'LumaViewPro is drawing on the {reading.drawing_gpu.renderer}, '
+                f'not the {preferred_gpu.description}, '
+                "this PC's high-performance GPU, so the live view can be slower than the "
+                'camera. In Settings > System > Display > Graphics, set LumaViewPro (or, '
+                'running from source, its Python) to High performance, then restart LumaViewPro.'
+            )
+        if ram_low or disk_low:
+            sentences.append(_the_host_read(reading))
+        if ram_low:
+            sentences.append(
+                f'With {_gb(reading.ram_available_bytes)} of memory available, LumaViewPro '
+                'may run slowly, drop frames or stall; closing other programs frees memory.'
+            )
+        for program in busy:
+            sentences.append(
+                f'{program.name} is using {program.cpu_pct:.0f}% of the CPU, so LumaViewPro '
+                'may run slowly, drop frames or stall while it does.'
+            )
+        if disk_low:
+            sentences.append(
+                f'With {_gb(reading.disk_free_bytes)} free on the drive LumaViewPro saves to, '
+                'long runs and recordings may not fit.'
+            )
+        super().__init__(' '.join(sentences))
+        self.reading = reading
+        self.ram_low = ram_low
+        self.disk_low = disk_low
+        self.busy = busy
+        self.preferred_gpu = preferred_gpu
+
+
+class WindowsUpdateNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """Windows can stop a run on this PC: a restart is waiting, or Windows Update can install updates.
+
+    Told on Windows when a session's startup motion ends, once a session,
+    and when a full protocol run starts, as an answer to its start. A
+    graphics driver installed while LumaViewPro runs closes it, and a restart
+    for an update stops the run; Windows offers a program no way to hold
+    either off, so the words say what the person can do. Whether updates are
+    paused cannot be read, so a paused PC that can reach an update source is
+    told too.
+
+    Attributes:
+        restart_waiting: Windows has installed updates that need a restart.
+        update_source_reachable: Windows Update can reach the internet, or
+            on any network the update server the PC's policy names.
+        drivers_excluded: The PC's policy leaves drivers out of Windows
+            Update, so no driver sentence is said.
+    """
+
+    title = 'Windows Can Stop a Run'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'windows_update_can_stop_a_run': None}
+
+    def __init__(
+        self, *, restart_waiting: bool, update_source_reachable: bool, drivers_excluded: bool
+    ):
+        sentences = []
+        if restart_waiting:
+            sentences.append(
+                'Windows has installed updates that need a restart, and it may restart this '
+                'PC during a run, which closes LumaViewPro and stops the run. Restart the PC '
+                'before a long run.'
+            )
+        if update_source_reachable:
+            sentences.append('Windows Update can install updates while a run goes on.')
+            if not drivers_excluded:
+                sentences.append('A graphics driver installed while LumaViewPro runs closes it.')
+            sentences.append(
+                'An update can restart the PC. For a long run, pause updates (Settings > '
+                'Windows Update) or disconnect from the network.'
+            )
+        sentences.append(
+            'See "Setting up Windows for a time-lapse" in the LumaViewPro user manual.'
+        )
+        super().__init__(' '.join(sentences))
+        self.restart_waiting = restart_waiting
+        self.update_source_reachable = update_source_reachable
+        self.drivers_excluded = drivers_excluded
+
+
+class CameraStopStalledNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """The camera took far longer to stop streaming than any exposure explains.
+
+    Told once a session, by the imaging API's stream check, the first time
+    the session's longest stop of the camera outlasts its maximum exposure
+    by the check's margin, and kept on
+    ``Status.slow_camera_stop`` for a client that was not listening. The
+    change that stopped the camera completed; every frame-size, binning or
+    pixel-format change stops it again, and on a camera that stalls once each
+    may take as long. The words name no cause: the driver measured only how
+    long the stop took.
+
+    Attributes:
+        stop: The stop told (``SlowCameraStop``): how long it took, and
+            whether the camera is reset when LumaViewPro connects to it,
+            which decides what the words say clears it.
+    """
+
+    title = 'Camera Slow to Stop'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_stop_stalled': None}
+
+    def __init__(self, stop: 'SlowCameraStop'):
+        clears = (
+            'Restarting LumaViewPro resets the camera, which usually clears it for a while.'
+            if stop.resets_at_connect
+            else 'Turning the scope off and on again may clear it.'
+        )
+        super().__init__(
+            f'The camera took {stop.stop_s:.0f} s to stop streaming. If it happens again, '
+            'each change of frame size, binning or pixel format may take as long. ' + clears
+        )
+        self.stop = stop
+
+
+class SimulatorTierFallbackNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """A simulated scope runs the fast tier where its settings chose another.
+
+    The firmware and realistic tiers run the boards' firmware in a
+    MicroPython process, and this computer has no runtime for it. Told once,
+    at the session's create, and kept on ``Status.simulator_tier`` for a
+    client that was not listening; the setting is left as chosen.
+
+    Attributes:
+        declared: The tier the settings chose.
+        missing: Why the runtime is not there, as the runtime check says it.
+    """
+
+    title = 'Simulator on the Fast Tier'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'simulator_tier_fallback': None}
+
+    def __init__(self, declared: str, missing: str):
+        super().__init__(
+            f'The simulator runs the fast tier, not {declared}: this computer has no '
+            f'MicroPython runtime for the firmware ({missing}). Moves and homes end at once.'
+        )
+        self.declared = declared
+        self.missing = missing
+
+
+def _figures(number: float) -> str:
+    """A number as a sentence states it: in figures, thousands grouped.
+
+    ``:g`` turns to an exponent from a million on, and the longest wait a
+    caller may pass is 2,592,000 s.
+    """
+    return f'{number:,.15g}'
+
+
+def _gb(size_bytes: int) -> str:
+    """A size in binary gigabytes, labeled GB as Windows shows it."""
+    return f'{size_bytes / 2**30:.1f} GB'
+
+
+def _the_host_read(reading: 'HostReading') -> str:
+    """The readings of ``LowSystemResourcesNotice`` as one sentence."""
+    if reading.disk_free_bytes is None:
+        disk = f'the free space of {reading.live_folder} could not be read'
+    else:
+        disk = f'{_gb(reading.disk_free_bytes)} free on the save drive'
+    cpu = (
+        ''
+        if reading.cpu_pct is None
+        else f', and its CPU {reading.cpu_pct:.0f}% busy, LumaViewPro included'
+    )
+    return f'At startup this PC had {_gb(reading.ram_available_bytes)} of memory available, {disk}{cpu}.'
 
 
 class CellCountScaleDroppedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """A method file saved before the count read each image's own scale.
 
-    Every such file carries the old default of 1.0 pixels per micron, which
+    Every such file carries the old default of 1.0 pixels per um, which
     described no image, so the load drops it and the count measures each
     image at its own scale. A person who meant 1.0 types it again.
     """
 
-    title = 'Cell-count scale'
+    title = 'Cell-Count Scale Dropped'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'cell_count_scale_dropped': None}
 
     def __init__(self, path):
         super().__init__(
             f'The method in {path} was saved with a fixed scale of 1.0 pixels per '
             'micron, the old default. It now counts each image at the scale the '
-            'image states, and in pixels when it states none. Type a scale to '
-            'override it, and save the method to keep it.'
+            'image states, and in pixels when it states none. Give the method a '
+            'scale to override it, and save the method to keep it.'
         )
 
 
 class ScopeModelDeferredNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """A scope model saved for the next start, not the one running.
+    """A scope model saved that is not the one running.
 
-    The running scope keeps its model until it is next brought up, so a
-    saved selection changes nothing yet; and a microscope that reports its
-    own model overrides the selection then.
+    The scope takes its model from the selection, so the selection applies
+    when it is next brought up and changes nothing yet.
     """
 
-    title = 'Scope model saved'
+    title = 'Scope Model Applies at Next Start'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_model_deferred': None}
 
     def __init__(self, model: str):
         super().__init__(
-            f'{model} is saved as the configured model and applies the next time '
-            'LumaViewPro starts. A microscope that reports its own model overrides '
-            'this selection.'
+            f'{model} is saved as the configured model and applies the next time LumaViewPro starts.'
         )
         self.model = model
 
@@ -525,7 +803,7 @@ class BinningSubstitutedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     camera delivered.
     """
 
-    title = 'Saved binning not supported'
+    title = 'Saved Binning Not Supported'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'binning_substituted': None}
 
     def __init__(self, saved: int, used: int):
@@ -546,7 +824,7 @@ class CameraConfigNotAppliedNotice(Notice, Exception):  # noqa: N818 -- a notice
         not_applied: The configuration steps the camera did not take, by name.
     """
 
-    title = 'Camera configuration incomplete'
+    title = 'Camera Configuration Incomplete'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_config_not_applied': None}
 
     def __init__(self, not_applied: tuple[str, ...]):
@@ -558,20 +836,22 @@ class CameraConfigNotAppliedNotice(Notice, Exception):  # noqa: N818 -- a notice
 
 
 class FrameRefittedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """The saved frame is larger than this scope delivers; bring-up ran at the largest it does.
+    """The saved frame is not one this scope delivers; bring-up ran the frame the API gives.
 
-    The refitted frame is stored in the saved frame's place, as the
+    That frame is the saved one floored to the camera's alignment, raised to
+    its minimum and capped at the scope's maximum, as a binning change
+    derives one. It is stored in the saved frame's place, as the
     substituted binning is, so the next bring-up has nothing to refit.
     """
 
-    title = 'Saved frame too large'
+    title = 'Saved Frame Refitted'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'frame_refitted': None}
 
     def __init__(self, saved: tuple[int, int], used: tuple[int, int], binning_size: int):
         super().__init__(
-            f'The saved {saved[0]}x{saved[1]} frame is larger than this scope delivers at '
-            f'{binning_size}x{binning_size} binning; it runs at {used[0]}x{used[1]}, which is '
-            'now the saved frame.'
+            f'The {saved[0]}x{saved[1]} frame at {binning_size}x{binning_size} binning is not '
+            f'one this scope delivers; it runs at {used[0]}x{used[1]}, which is now the saved '
+            'frame.'
         )
 
 
@@ -586,7 +866,7 @@ class CameraFeatureAbsentNotice(Notice, Exception):  # noqa: N818 -- a notice, n
         feature: The feature, in words (``'high conversion gain'``).
     """
 
-    title = 'Saved camera feature not available'
+    title = 'Saved Camera Feature Not Available'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_feature_absent': None}
 
     def __init__(self, feature: str):
@@ -604,7 +884,7 @@ class ChannelBlockSupersededNotice(Notice, Exception):  # noqa: N818 -- a notice
     are its ``Channels`` block, beside its ``Filterset``.
     """
 
-    title = 'Board channel block not read'
+    title = 'Board Channel Block Not Read'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_block_superseded': None}
 
     def __init__(self, model: str | None):
@@ -622,7 +902,7 @@ class ChannelBlockUnusableNotice(Notice, Exception):  # noqa: N818 -- a notice, 
     itself is not read in part: no row can be trusted over another.
     """
 
-    title = 'Board channel block unusable'
+    title = 'Board Channel Block Unusable'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_block_unusable': None}
 
     def __init__(self, why: str):
@@ -642,7 +922,7 @@ class ChannelRowsSkippedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         skipped: Each skipped row's key and why it was not read.
     """
 
-    title = 'Board channels not read'
+    title = 'Board Channels Not Read'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_rows_skipped': None}
 
     def __init__(self, skipped: dict[str, str]):
@@ -655,58 +935,101 @@ class ChannelRowsSkippedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
 
 
 class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """Saved settings no write could store, replaced by the shipped values at load.
+    """Saved settings that could not be used as saved, each replaced at load.
 
-    One notice names every value one load replaced: the notification centre
-    shows one notice of a kind at a time, so a notice per value showed the
-    first and hid the rest. Each value is replaced for its key alone, in the
-    settings the app runs on and so in the file at its next save.
+    A value no write could store takes the shipped value; a key the file
+    holds twice keeps its last value; an old channel block beside its stock
+    key's is dropped, to None. One notice names every value one load
+    replaced: the notification center shows one notice of a kind at a time,
+    so a notice per value showed the first and hid the rest. Each value is
+    replaced for its key alone, in the settings the app runs on and so in
+    the file at its next save.
 
     Attributes:
         replacements: ``(path, saved, used)`` for each replaced setting: its
-            dotted path, the value the settings file held, and the shipped
-            value now in its place.
+            dotted path, the value the settings file held, and the value now
+            in its place.
     """
 
-    title = 'Saved settings replaced'
+    title = 'Saved Settings Replaced'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stored_setting_replaced': None}
 
     def __init__(self, replacements: list[tuple[str, object, object]]):
         listed = '; '.join(f'{path} {saved!r} -> {used!r}' for path, saved, used in replacements)
         super().__init__(
-            f'These saved settings cannot be used, so they now hold the shipped values: {listed}.'
+            f'These saved settings could not be used as saved, so each now holds the value '
+            f'after its arrow: {listed}.'
         )
         self.replacements = replacements
 
 
-class LayerSettingCappedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """Saved layer gains or exposures above this camera's range; each runs at the camera's limit.
+class ChannelSettingClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """Saved channel gains, exposures or currents outside this scope's range; each runs at the limit.
 
-    The saved value is the person's intent and is kept: a camera that can
-    reach it applies it again. One notice names every capped layer value
+    The saved value is the person's intent and is kept: a camera or an LED
+    board that can reach it applies it again. One notice names every clamped channel value
     one bring-up found, as ``StoredSettingReplacedNotice`` names every
-    replaced one, since the notification centre shows one notice of a kind
+    replaced one, since the notification center shows one notice of a kind
     at a time.
 
     Attributes:
-        capped: ``(layer, setting, stored, applied)`` for each capped value:
-            the layer, ``'gain_db'`` or ``'exposure_ms'``, the saved value
-            and the camera's limit it runs at.
+        clamped: ``(channel, setting, stored, applied)`` for each clamped value:
+            the channel, ``'gain_db'``, ``'exposure_ms'`` or
+            ``'illumination_ma'``, the saved value and the limit it runs at,
+            the camera's or the LED board's.
     """
 
-    title = "Saved layer settings above the camera's range"
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'layer_setting_capped': None}
+    title = "Saved Channel Settings Outside This Scope's Range"
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_setting_clamped': None}
 
-    def __init__(self, capped: list[tuple[str, str, float, float]]):
+    def __init__(self, clamped: list[tuple[str, str, float, float]]):
         listed = '; '.join(
-            f'{layer} {setting} {stored!r} runs at {applied!r}'
-            for layer, setting, stored, applied in capped
+            f'{channel} {setting} {stored!r} runs at {applied!r}'
+            for channel, setting, stored, applied in clamped
         )
         super().__init__(
-            'This camera cannot reach these saved layer settings, so each runs at the '
-            f"camera's limit; the saved value is kept for a camera that can: {listed}."
+            'This scope cannot reach these saved channel settings, so each runs at its '
+            f'limit; the saved value is kept for a scope that can: {listed}.'
         )
-        self.capped = capped
+        self.clamped = clamped
+
+
+class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """Values written past the attached hardware's limit; each was set at the limit.
+
+    Reported once per call by the writer that held the values to the limit,
+    every value of the call in one notice, so the person, and a client on
+    the event stream, learn that what runs is not what was asked. The value
+    set is what the writer answers and what it stores. Never reported for a
+    value the writer was not handed: a stored value applied at bring-up is
+    ``ChannelSettingClampedNotice``'s.
+
+    Attributes:
+        clamped: ``(where, setting, asked, applied)`` for each value: what
+            was written to (``'camera'``, a channel, or a run's step), the
+            setting, the value asked for and the limit it was set at. Every
+            value is here; the words name the first five and count the rest.
+    """
+
+    title = 'Set at the Hardware Limit'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'value_clamped': None}
+
+    def __init__(self, clamped: list[tuple[str, str, float, float]]):
+        # Deferred: common_utils imports this module. A run's list grows
+        # with its protocol, so the words name the first few.
+        from _lumascope.modules.common_utils import first_few
+
+        listed = first_few(
+            [
+                f'{where} {setting} {asked!r} was set to {applied!r}'
+                for where, setting, asked, applied in clamped
+            ],
+            separator='; ',
+        )
+        super().__init__(
+            f'These values are past what this scope can do, so each was set at its limit: {listed}.'
+        )
+        self.clamped = clamped
 
 
 class SettingsNotSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
@@ -719,20 +1042,20 @@ class SettingsNotSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
 
     Attributes:
         reason: ``'settings_provisional'`` -- the app is running on the
-            shipped template because the user's file could not be read, and
+            shipped template because the user's file could not be used, and
             that file is left as it is until they decide. ``'settings_unmeasured'``
             -- no hardware came up this session, so the per-channel values
             are defaults, not values measured on this scope.
         file: The file the writes would have been saved to.
     """
 
-    title = 'Settings not saved'
+    title = 'Settings Not Saved'
 
     _SENTENCES: ClassVar[dict[str, str]] = {
         'settings_provisional': (
             'Settings changes are kept for this session only, not saved to {file}: '
             'LumaViewPro is running on its default settings because that file could '
-            'not be read, and it is left as it is until you decide what to do with it.'
+            'not be used, and it is left as it is until you decide what to do with it.'
         ),
         'settings_unmeasured': (
             'Settings changes are kept for this session only, not saved to {file}: no '
@@ -748,8 +1071,40 @@ class SettingsNotSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
         self.file = file
 
 
+class KeepAwakeNotHeldNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """This computer may go to sleep while LumaViewPro is open.
+
+    A session is open -- whatever it is doing, a run, a recording, or nothing
+    between runs -- and the operating system's request to stay awake could
+    not be taken, or a hold it granted ended. LumaViewPro goes on: a
+    computer that might sleep is told, never turned into a session that
+    cannot start. Told at most once per session and reason.
+
+    Attributes:
+        reason: ``'keep_awake_unsupported'`` -- this host has no way to take
+            the request (a platform LVP has no backend for, a Linux without
+            ``systemd-inhibit``); ``'keep_awake_refused'`` -- the operating
+            system declined it, or a hold it had granted ended by itself.
+        detail: The operating system's own words.
+    """
+
+    title = 'Computer May Sleep'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {
+        'keep_awake_unsupported': None,
+        'keep_awake_refused': None,
+    }
+
+    def __init__(self, reason: str, detail: str):
+        super().__init__(
+            f'LumaViewPro cannot keep this computer awake ({detail}): set its screen '
+            'and sleep times to Never before a long run or recording.'
+        )
+        self.reason = reason
+        self.detail = detail
+
+
 class ProtocolError(_Umbrella, Exception):
-    """A protocol's file, steps or run: the subject, never raised itself.
+    """A protocol's file, steps or run.
 
     Its children's words are written for the person unless a child says
     otherwise.
@@ -761,7 +1116,7 @@ class ProtocolError(_Umbrella, Exception):
 class ProtocolNotLoadedError(Fault, ProtocolError):
     """A protocol file could not be read.
 
-    Raised by ``Protocol.from_file``, chained from the ``OSError`` of the
+    Raised by ``ScopeSession.load_protocol``, chained from the ``OSError`` of the
     read, so the words name the file and the operating system's own reason
     -- a missing file, a denied permission, a drive that went away. A file
     that was read but is not a protocol LumaViewPro can take is
@@ -776,7 +1131,7 @@ class ProtocolNotLoadedError(Fault, ProtocolError):
     title = 'Protocol Not Loaded'
 
     def __init__(self, file, cause: OSError):
-        reason = cause.strerror or type(cause).__name__
+        reason = system_words(cause)
         super().__init__(f'The protocol at {file} could not be read ({reason}).')
         self.file = file
 
@@ -784,7 +1139,7 @@ class ProtocolNotLoadedError(Fault, ProtocolError):
 class ProtocolNotSavedError(Fault, ProtocolError):
     """A protocol could not be written to its file.
 
-    Raised by ``Protocol.to_file``, chained from the ``OSError`` of the write,
+    Raised by ``ScopeSession.save_protocol``, chained from the ``OSError`` of the write,
     so the words name the file and the operating system's own reason -- a
     missing or read-only folder, a full disk, a file another program holds --
     rather than guessing one. The write goes to a file beside the target
@@ -799,7 +1154,7 @@ class ProtocolNotSavedError(Fault, ProtocolError):
     title = 'Protocol Not Saved'
 
     def __init__(self, file, cause: OSError):
-        reason = cause.strerror or type(cause).__name__
+        reason = system_words(cause)
         super().__init__(
             f'The protocol was not saved to {file} ({reason}). A file already there is unchanged.'
         )
@@ -809,9 +1164,10 @@ class ProtocolNotSavedError(Fault, ProtocolError):
 class FocusNotWrittenError(Refusal, ProtocolError):
     """The focus a scan found was not written, because the protocol's steps changed under it.
 
-    Raised by ``Protocol.adopt_focus_from`` when the protocol no longer has
-    the steps the scan focused: a different number of them, or a step at a
-    different position, channel or objective. Each focused Z belongs to the
+    Reported when an autofocus scan of a protocol's steps ends and the
+    protocol it writes its focus into no longer has the steps the scan
+    focused: a different number of them, or a step at a different position,
+    channel or objective. Each focused Z belongs to the
     step it was found at, so writing it into a different step would give that
     step a focus nobody measured. The protocol is left unchanged; scanning
     again focuses the steps it has now.
@@ -822,7 +1178,7 @@ class FocusNotWrittenError(Refusal, ProtocolError):
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'focus_not_written': RefusalCause.STATE}
-    title = 'Focus Not Saved'
+    title = 'Focus Not Written'
 
     def __init__(self, difference: str):
         super().__init__(
@@ -833,7 +1189,7 @@ class FocusNotWrittenError(Refusal, ProtocolError):
 
 
 class ConfigError(_Umbrella, Exception):
-    """The application's configuration or settings: the subject, never raised itself.
+    """The application's configuration or settings.
 
     Its children's words are written for the person unless a child says
     otherwise.
@@ -857,7 +1213,7 @@ class ConfigurationDefectError(Fault, ConfigError):
             an output format this build does not write, so the stored image
             output format was never judged by the settings' preparation.
             ``'composite_thresholds_missing'`` -- a composite was asked for
-            without a brightness threshold for every fluorescence layer it
+            without a brightness threshold for every fluorescence channel it
             blends. ``'composite_threshold_out_of_range'`` -- a composite's
             brightness threshold is not a number from 0 to 100 percent.
             ``'capture_config_inconsistent'`` -- a capture configuration's
@@ -865,37 +1221,38 @@ class ConfigurationDefectError(Fault, ConfigError):
             ``'tail_id_mode_unknown'`` -- a file name was asked for with a
             tail id mode the namer does not implement.
             ``'labware_not_given'`` -- an image's record was written with no
-            labware to state. ``'layers_unresolved'`` -- this scope's layers
-            could not be resolved from its model, so no layer can be acted
+            labware to state. ``'channels_unresolved'`` -- this scope's channels
+            could not be resolved from its model, so no channel can be acted
             on. ``'scope_not_composed'`` -- a scope that no session has
             bound was used for work that reads or saves settings.
             ``'zstack_reference_unchecked'`` -- a Z-stack's position
             reference is none of top, center and bottom.
             ``'route_shadowed'`` -- a Session member has the name of one of
             the REST server's own routes, so a client could not reach it.
+            ``'record_schemas_differ'`` -- a record is described one way as
+            an argument and another as an answer, so its one published
+            schema would describe what the server does not do.
     """
 
-    _TITLES: ClassVar[dict[str, str]] = {
+    titles: ClassVar[dict[str, str]] = {
         'settings_not_prepared': 'Configuration Fault',
         'composite_thresholds_missing': 'Configuration Fault',
         'composite_threshold_out_of_range': 'Configuration Fault',
         'capture_config_inconsistent': 'Configuration Fault',
         'tail_id_mode_unknown': 'Configuration Fault',
         'labware_not_given': 'Configuration Fault',
-        'layers_unresolved': 'Scope Model Not Known',
+        'channels_unresolved': 'Scope Model Not Known',
         'scope_not_composed': 'Configuration Fault',
         'zstack_reference_unchecked': 'Configuration Fault',
         'route_shadowed': 'Configuration Fault',
+        'record_schemas_differ': 'Configuration Fault',
     }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_TITLES)
-    _FOR_PERSON: ClassVar[frozenset[str]] = frozenset({'layers_unresolved'})
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
+    _FOR_PERSON: ClassVar[frozenset[str]] = frozenset({'channels_unresolved'})
 
     def __init__(self, reason: str, message: str):
-        if reason not in self._TITLES:
-            raise TypeError(f'ConfigurationDefectError has no reason {reason!r}')
         super().__init__(message)
         self.reason = reason
-        self.title = self._TITLES[reason]
 
     @property
     def words_for_person(self) -> bool:
@@ -911,6 +1268,14 @@ class InstallationFileError(Fault, Exception):
     settings and still fail on the same file. The reader raises it and logs
     nothing; whoever catches it logs it once.
 
+    The words advise the step that fixes the file where it is. An installed
+    build keeps its data in Documents, where the installer writes nothing
+    and each launch puts back a shipped file that is missing, so a file
+    there is mended, or removed for the launch to put the shipped copy
+    back; mending comes first, since the file can hold the user's own
+    edits. Any other file, the build's own or a run that is not installed,
+    is reinstalled or restored.
+
     Attributes:
         file_path: The file that could not be used.
     """
@@ -921,11 +1286,19 @@ class InstallationFileError(Fault, Exception):
     title = 'Installation File Unusable'
 
     def __init__(self, file_path, problem: str):
+        # Deferred: path_utils imports this module.
+        from _lumascope.modules.path_utils import installed_data_root
+
         file_path = pathlib.Path(file_path)
-        super().__init__(
-            f'{file_path.name} in {file_path.parent} {problem}; reinstall LumaViewPro or '
-            'restore the file'
-        )
+        installed = installed_data_root()
+        if installed is not None and file_path.is_relative_to(installed / 'data'):
+            advice = (
+                'fix the file, or remove it and start LumaViewPro again to put back '
+                'the shipped copy'
+            )
+        else:
+            advice = 'reinstall LumaViewPro or restore the file'
+        super().__init__(f'{file_path.name} in {file_path.parent} {problem}; {advice}')
         self.file_path = file_path
 
 
@@ -936,20 +1309,60 @@ class ScopeInUseError(Refusal, Exception):
     opened, when another process holds the installation's instance lock --
     a LumaViewPro, a REST server or a script -- or another real scope in
     this process holds it: a process drives one real scope. Nothing was
-    opened. Unlike ``BringUpError``'s port notices, which report one part
-    that did not come up beside the rest, this refuses the whole scope.
+    opened: the whole scope is refused.
 
     Attributes:
         reason: ``'scope_in_use'``.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_in_use': RefusalCause.STATE}
-    title = 'Microscope In Use'
+    title = 'Microscope in Use'
 
     def __init__(self):
         super().__init__(
             'The microscope was not opened, because another LumaViewPro, REST server '
             'or script is driving it on this computer. Close that one and try again.'
+        )
+
+
+_LOGGING_CONFIGURATIONS = {
+    'declined': 'with no log files',
+    'lumascope': "with its log files on LumaViewPro's own loggers",
+    'root': 'by a LumaViewPro program, its log files on the root logger',
+}
+
+
+class LoggingConfigurationRefusedError(Refusal, Exception):
+    """LumaViewPro's logging was not configured as asked: it is already configured another way.
+
+    Raised by ``configure_logging`` when the process's logging is already
+    configured otherwise: a decline after the log files opened, the files
+    after a decline, or either in a process a LumaViewPro program owns. A
+    process's logging is configured once and never changed, so nothing was
+    changed: files already open stay open and keep being written, and a
+    process that declined them opens none. Asking for what the process
+    already has is no refusal.
+
+    Attributes:
+        reason: ``'logging_configured_otherwise'``.
+        has: How this process's logging is configured: ``'declined'``,
+            ``'lumascope'`` or ``'root'``.
+        asked: What the refused call asked for, in the same words.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {
+        'logging_configured_otherwise': RefusalCause.RESTART
+    }
+    title = 'Logging Already Configured'
+
+    def __init__(self, *, has: str, asked: str):
+        self.has = has
+        self.asked = asked
+        super().__init__(
+            f"LumaViewPro's logging was not configured {_LOGGING_CONFIGURATIONS[asked]}: "
+            f"this process's logging is already configured {_LOGGING_CONFIGURATIONS[has]}, "
+            "and that is unchanged. A process's logging is configured once; to choose, call "
+            'configure_logging before the first session call.'
         )
 
 
@@ -967,7 +1380,6 @@ class BringUpError(_Umbrella, Exception):
     """
 
     words_for_person = True
-    title = 'Hardware Unavailable'
 
     def __init__(self, message: str, reason: str):
         super().__init__(message)
@@ -988,75 +1400,110 @@ class CameraNotAvailableError(Fault, BringUpError):
             ``'camera_firmware_missing'`` -- the firmware file a Classic's
             driver uploads to the camera is not installed.
             ``'camera_driver_unusable'`` -- Windows has a Classic on no
-            driver, or on one LumaViewPro cannot use.
-            ``'camera_not_initialized'`` -- the camera did not come up for any
-            other hardware cause, among them a camera that was found and could
-            not be opened, one another application holds included.
+            driver, on a package not LumaViewPro's, or on LumaViewPro's
+            and did not start it (a problem code).
+            ``'camera_running_lumaview_firmware'`` -- a Classic is still
+            running the firmware LumaView loaded into it, until it is
+            power-cycled.
+            ``'camera_not_initialized'`` -- the camera was found and could not
+            be opened, one another application holds included, or did not come
+            up for any other hardware cause before its open.
+            ``'camera_setup_failed'`` -- the camera was found and opened, and
+            setting it up failed; no cable or other program explains that.
             ``'camera_bring_up_failed'`` -- LumaViewPro's own code failed while
             bringing the camera up; nothing says the camera is at fault.
+        remedy: Repair (``'repair_camera_driver'``) for a
+            ``'camera_driver_unusable'`` camera the Session can repair: an
+            installed Windows build carrying the Classic driver package; None
+            otherwise.
     """
 
     _WORDS: ClassVar[dict[str, tuple[str, str]]] = {
         'port_in_use': (
-            'Camera port in use',
-            'Camera port is in use by another program. Close the other program and restart LVP.',
+            'Port in Use',
+            'Camera port is in use by another program. Close the other program and restart LumaViewPro.',
         ),
         'not_detected': (
-            'Camera not detected',
+            'Not Found on USB',
             'Camera not found. Check USB cable and power.',
         ),
         'camera_driver_unavailable': (
-            'Camera not detected',
-            'Camera not found, and a camera driver did not load on this installation '
-            '(the log names it and why). Reinstall LumaViewPro if this scope needs that '
-            'driver; otherwise check USB cable and power.',
+            'Not Found on USB',
+            'Camera not found, and the Lumascope Classic driver did not load. {detail} '
+            'If this is not a Lumascope Classic, check USB cable and power.',
         ),
         'camera_firmware_missing': (
-            'Camera firmware missing',
+            CameraFirmwareMissingError.title,
             "The camera's firmware file is missing from this installation. Reinstall LumaViewPro.",
         ),
         'camera_driver_unusable': (
-            'Camera driver not usable',
-            'Windows has the camera on no driver, or on one LumaViewPro cannot use.',
+            'Camera Driver Not Usable',
+            '{detail}.',
+        ),
+        'camera_running_lumaview_firmware': (
+            CameraRunningLumaViewFirmwareError.title,
+            CameraRunningLumaViewFirmwareError.person_words,
         ),
         'camera_not_initialized': (
-            'Camera not initialized',
-            'Could not connect to the camera. Check USB cable, power, and close other '
-            'programs that may hold the camera.',
+            'Camera Not Opened',
+            'The camera was found but could not be opened. Close any other program using '
+            'it, then restart LumaViewPro; if it happens again, unplug the camera and plug '
+            'it back in.',
+        ),
+        'camera_setup_failed': (
+            CameraSetupFailedError.title,
+            'The camera was found and opened, but setting it up failed. Restart '
+            'LumaViewPro, and send a support report if it happens again.',
         ),
         'camera_bring_up_failed': (
-            'Camera not brought up',
-            'LumaViewPro failed while bringing the camera up. The log has the details; '
-            'restart LumaViewPro, and send a support report if it happens again.',
+            'Camera Not Brought Up',
+            f'The camera was not brought up. {INTERNAL_FAULT_SENTENCE} '
+            'Restart LumaViewPro to try again.',
         ),
     }
+    titles: ClassVar[dict[str, str]] = {reason: title for reason, (title, _) in _WORDS.items()}
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_WORDS)
-    same_fact_as = (CameraFirmwareMissingError,)
+    same_fact_as = (
+        CameraFirmwareMissingError,
+        CameraRunningLumaViewFirmwareError,
+        CameraSetupFailedError,
+    )
 
     # What 'camera_driver_unusable' tells the person to do, by whether the
     # driver can be installed from here.
     _UNUSABLE_ANSWER: ClassVar[dict[bool, str]] = {
         True: (
-            ' Install its driver from here: Windows asks an administrator to approve it, then '
+            ' LumaViewPro can install its driver: Windows asks an administrator to approve it, then '
             'whether to install software from Etaluma. Then restart LumaViewPro.'
         ),
         False: (
-            ' This LumaViewPro installation cannot install the Lumascope Classic driver: install '
-            'a LumaViewPro build that carries it, then restart LumaViewPro.'
+            ' LumaViewPro installs the Lumascope Classic driver only from a complete installation: '
+            'install LumaViewPro with its installer (again, if it is installed), then restart '
+            'LumaViewPro.'
         ),
     }
 
-    def __init__(self, reason: str, *, repairable: bool = False):
+    def __init__(self, reason: str, *, repairable: bool = False, detail: str | None = None):
         """Build the notice for ``reason``.
 
         Args:
             reason: One of the class's reasons.
             repairable: Offer Repair (``repair()``) as the answer; only for
                 ``'camera_driver_unusable'``.
+            detail: What the cause found, as a person reads it, for the
+                reasons whose words carry it and only for them: for
+                ``'camera_driver_unavailable'`` why the driver did not load
+                (``DeclinedDriver.person_words``), for
+                ``'camera_driver_unusable'`` each device and its driver
+                (``CameraUsbDriverUnusableError.refused_words``).
         """
+        self.reason = reason
         if repairable and reason != 'camera_driver_unusable':
             raise TypeError(f'Repair answers camera_driver_unusable, not {reason!r}')
-        self.title, message = self._WORDS[reason]
+        _, message = self._WORDS[reason]
+        if (detail is None) == ('{detail}' in message):
+            raise TypeError(f'{reason!r} is built {"with" if detail is None else "without"} detail')
+        message = message.format(detail=detail)
         if reason == 'camera_driver_unusable':
             message += self._UNUSABLE_ANSWER[repairable]
         super().__init__(message, reason)
@@ -1072,7 +1519,7 @@ class CameraNotAvailableError(Fault, BringUpError):
         the judge's refusal is defined in this module.
         """
         return Remedy(
-            member=RemedyName.REPAIR_CAMERA_DRIVER,
+            name=RemedyName.REPAIR_CAMERA_DRIVER,
             confirm_text='Install the driver (needs an administrator)',
             cancel_text='Not now',
         )
@@ -1091,21 +1538,23 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
             which alone binds a USB device to a driver.
             ``'repair_needs_installed_build'`` -- LumaViewPro is running from
             source or from a build in ``dist``, not from an installation.
-            ``'repair_needs_driver_package'`` -- the installation was built
-            without the Classic driver package.
+            ``'repair_needs_driver_package'`` -- the installation is missing
+            the driver step's executable or the Classic driver package.
             ``'no_classic_bindings'`` -- the scope reads no Classic USB
             device, such as a simulated one without an FX2.
             ``'repair_declined'`` -- the administrator's prompt was not
             approved. ``'driver_not_accepted'`` -- Windows did not take the
             package: installing it was declined at its question, or Windows
-            refused it. ``'driver_already_usable'`` -- a camera is up, or
-            every present device is on a driver LumaViewPro can use.
+            refused it. ``'driver_already_ours'`` -- a camera is up, or
+            every present device is on LumaViewPro's driver, started by
+            Windows. ``'no_classic_plugged_in'`` -- no device of either
+            Classic USB identity is plugged in.
     """
 
     title = 'Camera Driver Not Repaired'
-    # Declined and not accepted are the ones a person can answer by asking
-    # again; the others are answered the same until the host, the build or
-    # the binding changes.
+    # Declined, not accepted and not plugged in are the ones a person can
+    # answer by acting and asking again; the others are answered the same
+    # until the host, the build or the binding changes.
     causes: ClassVar[dict[str, RefusalCause]] = {
         'repair_needs_windows': RefusalCause.REQUEST,
         'repair_needs_installed_build': RefusalCause.REQUEST,
@@ -1113,7 +1562,8 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
         'no_classic_bindings': RefusalCause.REQUEST,
         'repair_declined': RefusalCause.STATE,
         'driver_not_accepted': RefusalCause.STATE,
-        'driver_already_usable': RefusalCause.REQUEST,
+        'driver_already_ours': RefusalCause.REQUEST,
+        'no_classic_plugged_in': RefusalCause.STATE,
     }
     _WORDS: ClassVar[dict[str, str]] = {
         'repair_needs_windows': (
@@ -1126,8 +1576,8 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
             'and install the driver from there.'
         ),
         'repair_needs_driver_package': (
-            'This LumaViewPro installation does not carry the Lumascope Classic driver (it was '
-            'built without a signing certificate). Install a LumaViewPro build that carries it.'
+            "This LumaViewPro installation is missing the Lumascope Classic driver's files. "
+            'Install LumaViewPro again with its installer, and install the driver from there.'
         ),
         'no_classic_bindings': (
             'This scope reads no Lumascope Classic USB device, so there is no driver to install.'
@@ -1139,12 +1589,15 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
         ),
         'driver_not_accepted': (
             "Windows did not take the camera's driver: installing it was declined at Windows' "
-            "question, or Windows refused the package (the driver step's log, in the logs "
-            'folder of the LumaViewPro installation, says which). Try again to be asked again.'
+            'question, or Windows refused the package. Try again to be asked again.'
         ),
-        'driver_already_usable': (
-            'The camera is up, or its USB devices are already on drivers LumaViewPro can use; '
-            'there is nothing to repair.'
+        'driver_already_ours': (
+            "The camera is up, or its USB devices are already on LumaViewPro's driver, started "
+            'by Windows; there is nothing to repair.'
+        ),
+        'no_classic_plugged_in': (
+            'No Lumascope Classic is plugged in to this computer, so there is no driver to '
+            'repair. Plug the scope in, turn it on, and try again.'
         ),
     }
 
@@ -1189,6 +1642,10 @@ class RestServerNotStartedError(Fault, Exception):
     reason -- another program on the port, or an address that is not this
     computer's (an unplugged cable withdraws its address). The GUI runs on
     without a server; the headless server exits.
+
+    Attributes:
+        brief: Why, in a few words: the operating system's reason, or the
+            settings that cannot be used.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'rest_server_not_started': None}
@@ -1200,7 +1657,8 @@ class RestServerNotStartedError(Fault, Exception):
         self, address: object, port: object, cause: OSError | tuple[tuple[str, str], ...]
     ) -> None:
         if isinstance(cause, OSError):
-            reason = cause.strerror or type(cause).__name__
+            reason = system_words(cause)
+            brief = reason
             if cause.errno in _ADDRESS_NOT_HERE:
                 advice = (
                     'rest_api.address must be an address of this computer, on a network that is '
@@ -1213,23 +1671,31 @@ class RestServerNotStartedError(Fault, Exception):
         else:
             # Each refused setting as its path and why.
             refused = '; '.join(f'{path}: {why}' for path, why in cause)
+            brief = ', '.join(path for path, _ in cause) + ' cannot be used'
             words = (
                 f'The REST server was not started: its settings cannot be used ({refused}). '
                 'Correct rest_api in the settings file while LumaViewPro is closed.'
             )
         super().__init__(words)
+        self.brief = brief
 
 
 @api_fields('loc', 'msg', 'type')
 class UnfitArgument(NamedTuple):
-    """One argument of a request that does not fit its member, as the request reader found it."""
+    """One argument of a request that does not fit its member, as the request reader found it.
 
-    # Where the argument is: ``body``, ``query`` or ``path``, then its name
-    # and, inside it, the key or index.
+    A request refused ``'invalid_request'`` carries one for each such
+    argument, its problem's ``errors``.
+
+    Attributes:
+        loc: Where the argument is: ``'body'``, ``'query'`` or ``'path'``,
+            then its name and, inside it, the key or index.
+        msg: Why it does not fit, in the reader's words.
+        type: The reader's code for why.
+    """
+
     loc: tuple[str | int, ...]
-    # Why it does not fit, in the reader's words.
     msg: str
-    # The reader's code for why.
     type: str
 
 
@@ -1240,39 +1706,49 @@ class ServerRefusedError(Refusal, Exception):
     Raised by the REST server for a request it answers itself: from its request
     reader, its handle and job stores, its idempotency keys, its live view
     and its close. What the refusal is lives here; how it is sent -- each
-    reason's status, the ``Retry-After`` header -- is the server's,
+    reason's status, the ``Retry-After`` header for a refusal that waiting
+    may lift (``'overloaded'``, ``'no_frame_yet'``) -- is the server's,
     read from this record.
 
     Attributes:
-        reason: The machine-readable code. ``'not_found'`` -- the route, the
-            handle or the job asked for is not there.
+        reason: The machine-readable code. ``'not_found'`` -- the route, or
+            the handle or the job its URL names, is not there.
             ``'invalid_request'`` -- the request's arguments do not fit its
-            member. ``'method_not_allowed'`` -- the route does not answer the
+            member, a handle or a job an argument names that is not held
+            among them. ``'method_not_allowed'`` -- the route does not answer the
             method it was asked with. ``'unsupported_media_type'`` -- the
-            request's body is not JSON. ``'handle_shared'`` -- the handle
-            asked to be forgotten is one every client shares, and it is kept.
-            ``'overloaded'`` -- the server holds as many handles or jobs as
-            it keeps; asking again later may succeed. ``'server_closing'`` --
-            the server is closing: it finishes what is under way, answers
-            nothing new, and exits. ``'no_frame_yet'`` -- the live view has
+            request's body is not JSON. ``'body_too_large'`` -- the
+            request's body is larger than its route takes; nothing past the
+            ceiling was held, and nothing ran. ``'body_too_slow'`` -- the
+            request's body did not arrive within its deadline; nothing ran,
+            and the connection is closed. ``'overloaded'`` -- the server
+            holds as many handles, jobs or uploads as it keeps; asking again
+            later may succeed.
+            ``'session_closing'`` -- the session is closing, and the server
+            first: it finishes what is under way, answers nothing new, and
+            exits; ``SessionClosingError`` is the same fact at the session. ``'no_frame_yet'`` -- the live view has
             no frame to show, because the camera sent none in time; asking
-            again later may succeed. ``'not_cancellable'`` -- the job is a
+            again later may succeed. ``'not_stoppable'`` -- the job is a
             call held as a job when it outlived its wait, and holds no
-            operation to stop. ``'idempotency_key_reused'`` -- the
+            operation to stop. ``'job_running'`` -- the job asked to be
+            forgotten has not ended; it is stopped by its own route, and
+            forgotten once it has ended. ``'idempotency_key_reused'`` -- the
             ``Idempotency-Key`` was sent before with a different request; a
             key is sent again only to retry the same request.
             ``'client_not_allowed'`` -- the scope serves only the clients its
             ``rest_api.allowed_clients`` names, and the request came from
-            another address.
-        title: The heading, the reason's.
-        errors: For ``'invalid_request'`` from the request reader, each
-            argument that does not fit; None otherwise.
-        retry_after_s: Seconds to wait before asking again, for a refusal
-            that waiting may lift (``'overloaded'``, ``'no_frame_yet'``);
-            None when no wait helps.
+            another address. ``'wrong_host'`` -- the request's ``Host``
+            names another server than the address and port it serves on.
+            ``'foreign_origin'`` -- a page from another site sent the
+            request.
+        errors: For ``'invalid_request'``, each argument that does not fit:
+            from the request reader, or the one argument naming a handle or
+            a job that is not held (``type`` ``'not_held'``); None otherwise.
     """
 
     errors: tuple[UnfitArgument, ...] | None
+    # Seconds to wait before asking again, sent as ``Retry-After``; None when
+    # no wait helps.
     retry_after_s: float | None
 
     causes: ClassVar[dict[str, RefusalCause]] = {
@@ -1280,27 +1756,36 @@ class ServerRefusedError(Refusal, Exception):
         'invalid_request': RefusalCause.REQUEST,
         'method_not_allowed': RefusalCause.REQUEST,
         'unsupported_media_type': RefusalCause.REQUEST,
-        'handle_shared': RefusalCause.REQUEST,
+        'body_too_large': RefusalCause.REQUEST,
+        # The same request sent whole in time may succeed.
+        'body_too_slow': RefusalCause.STATE,
         'overloaded': RefusalCause.STATE,
-        'server_closing': RefusalCause.RESTART,
+        'session_closing': RefusalCause.RESTART,
         'no_frame_yet': RefusalCause.STATE,
-        'not_cancellable': RefusalCause.STATE,
+        'not_stoppable': RefusalCause.STATE,
+        'job_running': RefusalCause.STATE,
         'idempotency_key_reused': RefusalCause.REQUEST,
         'client_not_allowed': RefusalCause.REQUEST,
+        'wrong_host': RefusalCause.REQUEST,
+        'foreign_origin': RefusalCause.REQUEST,
     }
 
-    _TITLES: ClassVar[dict[str, str]] = {
+    titles: ClassVar[dict[str, str]] = {
         'not_found': 'Not Found',
         'invalid_request': 'Invalid Request',
         'method_not_allowed': 'Method Not Allowed',
         'unsupported_media_type': 'Unsupported Media Type',
-        'handle_shared': 'Handle Shared',
+        'body_too_large': 'Body Too Large',
+        'body_too_slow': 'Body Too Slow',
         'overloaded': 'Overloaded',
-        'server_closing': 'Server Closing',
+        'session_closing': 'Closing',
         'no_frame_yet': 'No Frame Yet',
-        'not_cancellable': 'Not Cancellable',
+        'not_stoppable': 'Not Stoppable',
+        'job_running': 'Job Running',
         'idempotency_key_reused': 'Idempotency Key Reused',
         'client_not_allowed': 'Client Not Allowed',
+        'wrong_host': 'Wrong Host',
+        'foreign_origin': 'Foreign Origin',
     }
 
     def __init__(
@@ -1313,7 +1798,6 @@ class ServerRefusedError(Refusal, Exception):
     ) -> None:
         super().__init__(detail)
         self.reason = reason
-        self.title = self._TITLES[reason]
         self.errors = errors
         self.retry_after_s = retry_after_s
 
@@ -1349,8 +1833,6 @@ class LedBoardUnavailableError(Fault, BringUpError):
             on this installation.
     """
 
-    title = 'LED Board Unavailable'
-
     _ADVICE: ClassVar[dict[str, str]] = {
         'not_detected': (
             'The LED control board was not found on USB, so illumination is not '
@@ -1377,17 +1859,30 @@ class LedBoardUnavailableError(Fault, BringUpError):
             'this session. Reinstall LumaViewPro.'
         ),
         'led_driver_unavailable': (
-            'The LED control board was not found, and an LED driver did not load on this '
-            'installation (the log names it and why), so illumination is not available '
-            'this session. Reinstall LumaViewPro if this scope needs that driver; '
-            'otherwise check the USB cable and 24V power, then restart LumaViewPro.'
+            'The LED control board was not found, and the Lumascope Classic driver did '
+            'not load, so illumination is not available this session. {declined} If this '
+            'is not a Lumascope Classic, check the USB cable and 24V power, then restart '
+            'LumaViewPro.'
         ),
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_ADVICE)
+    titles: ClassVar[dict[str, str]] = {
+        'not_detected': CameraNotAvailableError.titles['not_detected'],
+        'port_in_use': CameraNotAvailableError.titles['port_in_use'],
+        'not_responding': 'Not Responding',
+        'connect_failed': 'Connection Failed',
+        'no_driver': 'Driver Not Installed',
+        'led_driver_unavailable': CameraNotAvailableError.titles['camera_driver_unavailable'],
+    }
     same_fact_as = (CameraNotAvailableError,)
 
-    def __init__(self, reason: str):
-        super().__init__(f'{self._ADVICE[reason]} The rest of the microscope is working.', reason)
+    def __init__(self, reason: str, *, declined_words: str | None = None):
+        """*declined_words* is why the driver did not load
+        (``DeclinedDriver.person_words``), for ``'led_driver_unavailable'`` and only for it."""
+        if (declined_words is None) != (reason != 'led_driver_unavailable'):
+            raise TypeError(f'declined_words goes with led_driver_unavailable, not {reason!r}')
+        advice = self._ADVICE[reason].format(declined=declined_words)
+        super().__init__(f'{advice} The rest of the microscope is working.', reason)
 
 
 class MotorBoardUnavailableError(Fault, BringUpError):
@@ -1401,8 +1896,6 @@ class MotorBoardUnavailableError(Fault, BringUpError):
             ``DriverFallback.cause`` names, as ``LedBoardUnavailableError``
             explains them.
     """
-
-    title = 'Motor Controller Unavailable'
 
     _ADVICE: ClassVar[dict[str, str]] = {
         'not_detected': (
@@ -1428,6 +1921,9 @@ class MotorBoardUnavailableError(Fault, BringUpError):
         ),
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_ADVICE)
+    titles: ClassVar[dict[str, str]] = {
+        reason: LedBoardUnavailableError.titles[reason] for reason in _ADVICE
+    }
     # The registry's five causes are one fact for every board; the LED board's
     # notice carries all five, beside its own driver-unavailable cause.
     same_fact_as = (LedBoardUnavailableError,)
@@ -1458,7 +1954,7 @@ class LedSafetyOffNotTakenError(Fault, BringUpError):
         )
 
 
-class FocusNotSavedError(Refusal, ConfigError):
+class NoSavedFocusError(Refusal, ConfigError):
     """A channel's saved focus was asked for, and none was ever saved.
 
     A channel with no saved focus is imaged at the stage's current Z when a
@@ -1466,18 +1962,19 @@ class FocusNotSavedError(Refusal, ConfigError):
     stored placeholder is what sent every such channel to one fixed height.
 
     Attributes:
-        reason: ``'focus_not_saved'``.
-        layer: The channel asked about.
+        reason: ``'no_saved_focus'``; ``ScopeSession.set_channel_settings``
+            saves one, as its ``focus_z_um``.
+        channel: The channel asked about.
     """
 
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'focus_not_saved': RefusalCause.STATE}
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'no_saved_focus': RefusalCause.STATE}
     title = 'No Focus Saved'
 
-    def __init__(self, layer: str):
+    def __init__(self, channel: str):
         super().__init__(
-            f'No focus is saved for {layer}. Focus {layer} and press Save Focus to set one.'
+            f'No focus is saved for {channel}. Focus {channel} and save its focus to set one.'
         )
-        self.layer = layer
+        self.channel = channel
 
 
 class ObjectiveUnknownError(Refusal, ConfigError):
@@ -1487,12 +1984,13 @@ class ObjectiveUnknownError(Refusal, ConfigError):
     the slot in the light path, so it is unknown when the slot is unknown
     (the turret has not been homed or moved since it was last lost), when
     the slot has no assignment, or when its assignment names nothing in
-    the objective catalogue. Raised instead of answering with a stored
+    the objective catalog. Raised instead of answering with a stored
     objective, because an objective that is not in the light path puts a
     wrong scale into every image it names.
 
-    On a scope with no turret it is unknown only before any objective was
-    selected.
+    On a scope with no turret it is unknown until a person has confirmed
+    the selected objective: the shipped template's, or one put in place of
+    a stored one the catalog does not hold, is not known to be mounted.
 
     Attributes:
         reason: ``'slot_unknown'`` -- the turret is in no known slot: it has
@@ -1502,10 +2000,12 @@ class ObjectiveUnknownError(Refusal, ConfigError):
             scope. A turret home or move is not one of them, since the
             motion gate refuses both while any axis has no known position.
             ``'slot_unassigned'`` -- the slot in the light path has no
-            objective assigned. ``'not_in_catalogue'`` -- the slot in the
+            objective assigned. ``'not_in_catalog'`` -- the slot in the
             light path is assigned an objective that is not in the objective
-            catalogue. ``'none_selected'`` -- no objective has been selected,
-            as on a scope with no turret before its first selection.
+            catalog. ``'objective_not_confirmed'`` -- no objective has been
+            confirmed, as on a scope with no turret before a person says
+            which objective is installed; ``ScopeSession.confirm_objective``
+            answers it.
         slot: The slot in the light path, or None when that is what is
             unknown.
     """
@@ -1519,11 +2019,11 @@ class ObjectiveUnknownError(Refusal, ConfigError):
         'slot_unassigned': (
             'turret slot {slot} has no objective assigned -- assign the objective installed there'
         ),
-        'not_in_catalogue': (
-            'turret slot {slot} is assigned an objective that is not in the catalogue'
+        'not_in_catalog': (
+            'turret slot {slot} is assigned an objective that is not in the catalog'
             ' -- assign the objective installed there'
         ),
-        'none_selected': 'no objective has been selected',
+        'objective_not_confirmed': 'no objective has been confirmed -- confirm the installed objective',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
@@ -1531,9 +2031,51 @@ class ObjectiveUnknownError(Refusal, ConfigError):
         super().__init__(
             'The objective in the light path is unknown: '
             + self._SENTENCES[reason].format(slot=slot)
+            + '.'
         )
         self.reason = reason
         self.slot = slot
+
+
+class PixelSizeUnknownError(Refusal, Exception):
+    """The objective is known and a camera is connected, but no distance on the sample can be measured.
+
+    A distance on the sample is a number of the camera's pixels times the
+    size of one: the objective's focal length, the scope's tube lens and
+    sensor pixel (its declared optics) and the camera's binning, over the
+    frame the camera delivers. Raised instead of moving or measuring by a
+    guessed scale. An unknown objective is ``ObjectiveUnknownError`` and
+    no camera the camera's ``'not_connected'``; this is what is left.
+
+    Attributes:
+        reason: ``'optics_undeclared'`` -- the scope does not declare its
+            tube lens or its sensor's pixel size, so no scale can be
+            derived on it. ``'binning_unread'`` -- the camera has not
+            reported its binning. ``'frame_size_unread'`` -- the camera has
+            not reported the size of its frames.
+    """
+
+    _SENTENCES: ClassVar[dict[str, str]] = {
+        'optics_undeclared': (
+            'this scope does not declare its optics, so no distance on the sample can be'
+            ' measured -- contact Etaluma support'
+        ),
+        'binning_unread': 'the camera has not reported its binning -- wait for the camera',
+        'frame_size_unread': 'the camera has not reported its frame size -- wait for the camera',
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = {
+        'optics_undeclared': RefusalCause.REQUEST,
+        'binning_unread': RefusalCause.STATE,
+        'frame_size_unread': RefusalCause.STATE,
+    }
+    titles: ClassVar[dict[str, str]] = {
+        **dict.fromkeys(causes, 'Pixel Size Unknown'),
+        'frame_size_unread': 'Frame Size Unknown',
+    }
+
+    def __init__(self, reason: str):
+        super().__init__('The size of a pixel on the sample is unknown: ' + self._SENTENCES[reason])
+        self.reason = reason
 
 
 def _offered_words(offered: Iterable[object]) -> str:
@@ -1543,26 +2085,36 @@ def _offered_words(offered: Iterable[object]) -> str:
 
 
 @api_fields('argument', 'offered')
-class CatalogueNameRefusedError(Refusal, ConfigError):
-    """A labware or objective name the installation's catalogue does not hold.
+class CatalogNameRefusedError(Refusal, ConfigError):
+    """A labware, objective or scope model name the installation's catalog does not hold.
 
-    Raised by the catalogue's owner -- ``WellPlateLoader.resolve_plate_key``
-    for a plate, ``ObjectiveLoader.get_objective_info`` for an objective --
-    before anything is stored, so every door that names one is refused
-    alike. A ``ConfigError``, because the same check reads a stored setting
-    at bring-up and the callers that recover from a bad stored name catch
-    that type.
+    Raised by the catalog's lookup -- ``Lumascope.labware`` for a plate,
+    ``Lumascope.objective`` for an objective, ``ScopeSession.select_model``'s
+    for a scope model -- before anything is stored, so every door that names
+    one is refused alike. A scope model is also refused at bring-up when the
+    scope is to be built as a model the catalog does not list. A
+    ``ConfigError``, because the same check reads a stored setting at
+    bring-up and the callers that recover from a bad stored name catch that
+    type.
 
-    The catalogue is the installation's, fixed for the process, so the same
+    The catalog is the installation's, fixed for the process, so the same
     name is refused every time it is sent.
 
     Attributes:
         reason: ``'labware_unknown'`` -- the labware name is no plate in the
-            labware catalogue. ``'objective_not_in_catalogue'`` -- the
-            objective name is no key of the objective catalogue.
-        argument: The owner's parameter: ``labware_id`` or ``objective_id``.
+            labware catalog. ``'objective_not_in_catalog'`` -- the
+            objective name is no key of the objective catalog.
+            ``'model_unknown'`` -- the model is none the scope catalog
+            lists: with no board naming its own, the model is a scope's
+            whole description (its axes, channels and optics), so one the
+            catalog lacks would bring a scope up with none of them.
+        argument: Where the name came from, so the person who gave it can
+            find it: the owner's parameter (``labware_id``,
+            ``objective_id``, ``model``), or, for a model met at bring-up,
+            the stored setting ``microscope`` or the ``simulated_scope``
+            ``ScopeSession.create`` was handed.
         value: What was given, as given.
-        offered: The catalogue's keys.
+        offered: The catalog's keys, in the catalog's order.
 
     ``argument`` and ``offered`` are published, so a REST problem carries
     them beside the words. The run's ``ProtocolRunRefusedError`` names the
@@ -1574,81 +2126,123 @@ class CatalogueNameRefusedError(Refusal, ConfigError):
     _WORDS: ClassVar[dict[str, tuple[str, str]]] = {
         'labware_unknown': (
             'Labware Not Known',
-            '{argument} must be a plate in the labware catalogue, one of {offered}; '
+            '{argument} must be a plate in the labware catalog, one of {offered}; '
             '{value!r} is not one.',
         ),
-        'objective_not_in_catalogue': (
+        'objective_not_in_catalog': (
             'Objective Not Known',
-            '{argument} must be a key of the objective catalogue, one of {offered}; '
+            '{argument} must be a key of the objective catalog, one of {offered}; '
+            '{value!r} is not one.',
+        ),
+        'model_unknown': (
+            'Scope Model Not Known',
+            '{argument} must be a model in the scope catalog, one of {offered}; '
             '{value!r} is not one.',
         ),
     }
+    titles: ClassVar[dict[str, str]] = {reason: title for reason, (title, _) in _WORDS.items()}
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_WORDS, RefusalCause.REQUEST)
 
     def __init__(self, reason: str, *, argument: str, value: object, offered: tuple[str, ...]):
-        if reason not in self._WORDS:
-            raise TypeError(f'CatalogueNameRefusedError has no words for the reason {reason!r}')
-        self.title, words = self._WORDS[reason]
+        self.reason = reason
+        _, words = self._WORDS[reason]
         super().__init__(
             words.format(argument=argument, value=value, offered=_offered_words(offered))
         )
-        self.reason = reason
         self.argument = argument
         self.value = value
         self.offered = offered
+
+
+@api_fields('min', 'max')
+@dataclass(frozen=True)
+class Limits:
+    """The lowest and highest value a refused value could have taken, ends included.
+
+    One shape for every refusal that names its range, a setting's, an
+    argument's or a move's, so a client reads the two ends by name
+    wherever it meets them, as ``FilterBounds`` and ``SliderSpan`` are read.
+
+    Attributes:
+        min: The lowest value taken, in the refused value's unit.
+        max: The highest value taken, in the refused value's unit.
+    """
+
+    min: float
+    max: float
 
 
 @api_fields('path', 'member', 'limits')
 class SettingRefusedError(Refusal, ConfigError):
     """A settings write was refused; nothing was written.
 
-    Raised by ``ScopeSession.update_settings`` and ``set_live_folder``, by
-    the members that own a ranged setting (``set_channel_acquire``,
-    ``set_image_mode``, through ``settings_paths.refuse_outside_range``) and
-    for a settings dict handed to a session, at ``create``'s door
-    (``settings_init.prepare_loaded``, through
-    ``settings_paths.refuse_handed_values``). A caller that maps refusals to
+    Raised by ``ScopeSession.set_setting`` and ``set_live_folder``, by
+    the members that own a ranged setting (``set_channel_settings``,
+    ``set_image_mode``) and for a settings dict handed to a session, at
+    ``create``'s door. A caller that maps refusals to
     responses branches on ``reason``; a person reads the message.
 
     Attributes:
         reason: ``'has_member'`` -- the setting is changed by its own
             member, named in ``member`` by its path from the session (the
             camera's as ``scope.camera.<name>``). ``'host_only'`` -- that
-            member is in-process: only the application hosting the scope
-            changes the setting, and a REST client reads it. ``'not_a_setting'`` -- no
+            member is in-process or not published: only the application
+            hosting the scope changes the setting, and a REST client reads
+            it. ``'not_a_setting'`` -- no
             setting has this path. ``'block'`` -- the path names a block of
             settings, which is written one setting at a time.
             ``'installation_only'`` -- the setting is read only from the
-            installation's settings file. ``'derived'`` -- the setting is
-            derived from the release when the template is read
-            (``step_channel_order``); a handed dict's differing copy is
-            refused for it too. ``'wrong_kind'`` -- the value is not the kind
-            the setting holds.
+            installation's settings file. ``'not_a_number'`` -- the setting
+            holds a number and the value is not a finite one: a string, a
+            ``bool``, NaN or an infinity, as an argument is refused for it
+            (``ArgumentRefusedError``). ``'wrong_kind'`` -- the value is
+            not the other kind the setting holds, or is a number with a
+            fraction where the setting holds a whole number, or is a folder's
+            path no file system can name (a NUL byte).
             ``'out_of_range'`` -- the value is outside the setting's range.
+            ``'model_named_by_board'`` -- the scope model was chosen on a
+            scope whose board names its own, which it runs as at every
+            start (``ScopeSession.select_model``).
             ``'not_offered'`` -- the setting holds a closed set (a
-            ``StrEnum``, such as ``image_mode``'s ``ImageMode``) and the
-            value is not one of its values.
+            ``StrEnum``, such as ``image_mode``'s ``ImageMode``, or the log
+            level's names, taken in any case) and the value is not one of
+            its values. ``'capture_location_unusable'`` -- the live folder
+            given cannot be created (``ScopeSession.set_live_folder``).
         path: The dotted path that was written.
         detail: Why, as a clause about the value (``'it must be above 0,
             not 0'``), for a caller that names the setting its own way: a
             protocol step's column.
-        member: The member that changes the setting, for ``'has_member'``
-            and ``'host_only'``; otherwise None.
+        member: The member that changes the setting, for ``'has_member'``,
+            and for ``'host_only'`` when that member is published
+            (in-process); otherwise None.
         limits: The lowest and highest value the setting takes, for an
-            ``'out_of_range'`` setting with both ends; otherwise None.
+            ``'out_of_range'`` or ``'wrong_kind'`` whose rule includes both
+            its ends; otherwise None. A rule with one end, or an end the value must be past
+            (``'above 0 and at most 1'``), has no lowest or highest value to
+            name: its words are the message's alone.
+        takes: The range the value is outside, as a clause (``'at least
+            0'``, ``'above 0 and at most 1'``, ``'a whole number between 1
+            and 100'``), for an ``'out_of_range'`` or ``'wrong_kind'``
+            refused by a range's bound or a whole number's, and for the log
+            level's ``'not_offered'``, whose names no ``StrEnum`` lists;
+            otherwise None. In-process: a REST
+            problem carries the message, as its ``detail``, not this. A
+            caller judging an argument by a setting's rule says it in the
+            argument's own words.
 
     ``path``, ``member`` and ``limits`` are published, so a REST problem
-    names the setting refused, the member to call instead and the range,
-    beside the words.
+    names the setting refused, the member and the range, beside the words:
+    for ``'has_member'`` the member to call instead, for ``'host_only'``
+    the in-process one only the host calls.
     """
 
     path: str
     member: str | None
-    limits: tuple[float, float] | None
-    title = 'Setting Not Changed'
+    limits: Limits | None
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(
         (
             'out_of_range',
+            'not_a_number',
             'wrong_kind',
             'not_offered',
             'not_a_setting',
@@ -1656,10 +2250,21 @@ class SettingRefusedError(Refusal, ConfigError):
             'has_member',
             'host_only',
             'installation_only',
-            'derived',
+            'model_named_by_board',
         ),
         RefusalCause.REQUEST,
-    )
+    ) | {'capture_location_unusable': RefusalCause.STATE}
+    same_fact_as = (PathRefusedError,)
+    titles: ClassVar[dict[str, str]] = {
+        **dict.fromkeys(causes, 'Setting Not Changed'),
+        'capture_location_unusable': PathRefusedError.titles['capture_location_unusable'],
+        'out_of_range': 'Value Out of Range',
+        'not_a_number': 'Not a Number',
+        'wrong_kind': 'Wrong Kind of Value',
+        'not_offered': 'Not One of the Values Offered',
+        'not_a_setting': 'Not a Setting',
+        'has_member': 'Setting Has Its Own Member',
+    }
 
     def __init__(
         self,
@@ -1668,15 +2273,36 @@ class SettingRefusedError(Refusal, ConfigError):
         detail: str,
         *,
         member: str | None = None,
-        limits: tuple[float, float] | None = None,
+        limits: Limits | None = None,
+        takes: str | None = None,
+        subject: str | None = None,
     ):
         # A detail may be another refusal's whole sentence, its period included.
-        super().__init__(f'{path} was not changed: {detail.removesuffix(".")}.')
+        super().__init__(f'{subject or path} was not changed: {detail.removesuffix(".")}.')
         self.reason = reason
         self.path = path
         self.detail = detail
         self.member = member
         self.limits = limits
+        self.takes = takes
+
+    def naming(self, subject: str) -> 'SettingRefusedError':
+        """This refusal, its sentence naming the setting as ``subject``, as the caller passed it.
+
+        For a member whose argument names a setting otherwise than its path
+        (``set_channel_settings``' ``composite_brightness_threshold_pct``
+        writes ``<channel>.composite_brightness_threshold``): every field,
+        ``path`` among them, is this one's.
+        """
+        return SettingRefusedError(
+            self.reason,
+            self.path,
+            self.detail,
+            member=self.member,
+            limits=self.limits,
+            takes=self.takes,
+            subject=subject,
+        )
 
 
 class SettingsFileNotReplacedError(Fault, ConfigError):
@@ -1698,7 +2324,7 @@ class SettingsFileNotReplacedError(Fault, ConfigError):
     title = 'Settings File Not Replaced'
 
     def __init__(self, file: str, cause: OSError):
-        reason = cause.strerror or type(cause).__name__
+        reason = system_words(cause)
         super().__init__(
             f'{file} could not be moved aside ({reason}). Close any program that has '
             'it open, then choose again.'
@@ -1723,7 +2349,7 @@ class SettingsFileNotWrittenError(Fault, ConfigError):
     title = 'Settings File Not Written'
 
     def __init__(self, file: str, cause: OSError):
-        reason = cause.strerror or type(cause).__name__
+        reason = system_words(cause)
         super().__init__(
             f'The settings were not saved to {file} ({reason}). The file already there is '
             'unchanged; the next settings change saves again.'
@@ -1731,36 +2357,8 @@ class SettingsFileNotWrittenError(Fault, ConfigError):
         self.file = file
 
 
-class ScopeModelUnknownError(Refusal, ValueError):
-    """A scope model was selected that this release's catalogue does not list.
-
-    The selection is the whole identity of a scope that cannot report its
-    own model, so an unlisted one would start the scope with no layers, no
-    optics and no scale. Refused before it is saved, rather than saved and
-    found at the next start.
-
-    Subclasses ValueError because it is a bad argument, like an unknown
-    axis name. The message reaches the person verbatim and names the
-    models the catalogue does list.
-
-    Attributes:
-        reason: ``'model_unknown'``.
-        model: The model that was refused.
-    """
-
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'model_unknown': RefusalCause.REQUEST}
-    title = 'Unknown Scope Model'
-
-    def __init__(self, model: str, known: Iterable[str]):
-        super().__init__(
-            f'{model!r} is not a scope model this version of LumaViewPro knows. '
-            f'Choose one of: {", ".join(sorted(known))}.'
-        )
-        self.model = model
-
-
 class CaptureError(_Umbrella, Exception):
-    """Image capture, save or processing: the subject, never raised itself.
+    """Image capture, save or processing.
 
     Attributes:
         reason: Machine-readable failure code for callers that map
@@ -1788,8 +2386,8 @@ class CaptureError(_Umbrella, Exception):
 class CaptureFailedError(Fault, CaptureError):
     """A capture or a recording was attempted and produced nothing.
 
-    Raised by ``capture_still`` and ``get_image`` for a capture that got
-    no frame, and by ``capture_still`` for one whose frame's record could
+    Raised by ``capture_still`` and the engineering grab for a capture that
+    got no frame, and by ``capture_still`` for one whose frame's record could
     not be read; a camera that is not there is refused instead
     (``HardwareCommandRefusedError``, ``'not_connected'``).
 
@@ -1836,16 +2434,17 @@ class CaptureFailedError(Fault, CaptureError):
         'frame_size': 'the frame size change',
         'binning': 'the binning change',
         'black_level': 'the black level change',
-        'conversion_gain_mode': 'the conversion gain mode change',
+        'high_conversion_gain': 'the high conversion gain change',
         'line_noise_reduction': 'the line noise reduction change',
+        'caller': 'the change made before the capture was asked for',
     }
 
     _WORDS: ClassVar[dict[str, tuple[str, str]]] = {
         'no_frame': (
             'Capture Failed',
             'The camera delivered no new frame in time, so nothing was captured. '
-            'Check that the live view is moving; if it has stopped, check the '
-            "camera's USB cable.",
+            'Check that the camera is delivering frames; if it is not, check its '
+            'USB cable.',
         ),
         'deadline_expired': (
             'Capture Failed',
@@ -1863,7 +2462,7 @@ class CaptureFailedError(Fault, CaptureError):
             'Capture Failed',
             'No frame the camera delivered in time was exposed after {change}, '
             'so nothing was captured. Try again; if it repeats, check that the '
-            'live view is moving.',
+            'camera is delivering frames.',
         ),
         'record_read_failed': (
             'Capture Failed',
@@ -1877,6 +2476,7 @@ class CaptureFailedError(Fault, CaptureError):
             'writer knows, so it was not saved.',
         ),
     }
+    titles: ClassVar[dict[str, str]] = {reason: title for reason, (title, _) in _WORDS.items()}
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_WORDS)
 
     def __init__(
@@ -1886,8 +2486,7 @@ class CaptureFailedError(Fault, CaptureError):
         source: 'FrameValiditySource | None' = None,
         encoding: str | None = None,
     ):
-        if reason not in self._WORDS:
-            raise TypeError(f'CaptureFailedError has no reason {reason!r}')
+        self.reason = reason
         if (source is None) == (reason in ('chunk_rejected', 'no_fresh_frame')):
             raise TypeError(
                 f'a {reason!r} capture failure takes source= exactly when '
@@ -1899,7 +2498,7 @@ class CaptureFailedError(Fault, CaptureError):
             raise TypeError(
                 f'a {reason!r} capture failure takes encoding= exactly when unknown_save_encoding'
             )
-        self.title, words = self._WORDS[reason]
+        _, words = self._WORDS[reason]
         change = self._CHANGE_WORDS.get(source)
         super().__init__(words.format(source=source, change=change, encoding=encoding), reason)
         self.source = source
@@ -1909,35 +2508,7 @@ class CaptureFailedError(Fault, CaptureError):
         return self.reason != 'unknown_save_encoding'
 
 
-class RunWaitExpiredError(ProtocolError, Quiet, TimeoutError):
-    """A run's waiting form ran out of its ``timeout_s`` with the run still going: nothing failed.
-
-    Raised by ``ProtocolRunner.run_X``. A ``TimeoutError``, as a caller's own
-    wait expiring always is, and quiet: the run goes on, and ``operation``
-    is the caller's hold on it, to wait on again or to stop. ``TimeoutError``
-    is the last base, so its ``OSError`` constructor never reads the words
-    as an errno.
-
-    Attributes:
-        reason: ``'still_running'``.
-        member: The waiting form that was called.
-        operation: The run's ``Operation``, still running when this was raised.
-    """
-
-    title = 'Run Still Going'
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'still_running': RefusalCause.STATE}
-
-    def __init__(self, member: str, timeout_s: float, operation):
-        super().__init__(
-            f'{member}: the run was still going when the wait ran out after {timeout_s:g} s; '
-            "it goes on, held by this error's operation"
-        )
-        self.reason = 'still_running'
-        self.member = member
-        self.operation = operation
-
-
-@api_fields('holder', 'holder_trigger')
+@api_fields('holder', 'holder_trigger', 'unconnected_parts', 'axes_without_position', 'missing')
 class ProtocolRunRefusedError(Refusal, ProtocolError):
     """A sequenced run, or the protocol it would run, was refused before any state was committed.
 
@@ -1955,13 +2526,16 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
     Attributes:
         reason: Machine-readable refusal code for callers that map
             refusals to responses (REST status codes, UI branches).
-            ``'already_running'`` -- a run already holds the scope.
-            ``'exclusive_activity_running'`` -- another exclusive activity,
+            ``'already_running'`` -- a run already holds the scope; its
+            ``Operation.stop()`` ends it (over REST, ``POST
+            /api/v1/jobs/{id}/stop``), or wait for it.
+            ``'scope_held'`` -- another exclusive activity,
             such as a diagnostic, a home or a run, holds the scope, and the
             work asked for is not made under it.
             ``'recording_active'`` -- a video recording is in progress, or
             a previous one is still finishing.
-            ``'files_writing'`` -- the last run is still writing its files.
+            ``'files_writing'`` -- the last run is still writing its files;
+            wait on its ``Operation.files``.
             ``'files_writing_stalled'`` -- the last run's file writer has
             stopped making progress, and has to be recovered before a new
             run starts. ``'post_processing_running'`` -- a build is on the
@@ -1969,33 +2543,52 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             ``'autofocus_running'`` -- an autofocus sweep from a run that
             has ended did not stop, and still occupies the autofocus
             thread. ``'not_connected'`` -- a part the work needs is not
-            connected, and none reconnects during a session.
+            connected, and none reconnects during a session (its cable,
+            then a restart); the boards are
+            ``unconnected_parts``.
             ``'camera_not_streaming'`` -- the camera is connected and
-            delivers no frames. ``'camera_not_delivering'`` -- the run has
-            a video step and no Recording max FPS, and no delivered rate
+            delivers no frames; ``ImagingAPI.enable_streaming`` starts it.
+            ``'camera_not_delivering'`` -- the run has
+            a video step and no ``video.max_fps``, and no delivered rate
             of the camera's was measured within the run start's wait, so
-            the disk the step will write cannot be sized.
+            the disk the step will write cannot be sized;
+            ``ImagingAPI.enable_streaming``, or a ``video.max_fps``, answers it.
+            ``'frame_size_unread'`` -- the run saves images and the
+            camera has not reported its frame size or depth, so what it will
+            write cannot be sized. ``'disk_space_insufficient'`` -- free space
+            at the save location is below what starting needs: what the
+            whole run will write, and never less than the floor every start
+            shares, which the message states.
+            ``'capture_location_unusable'`` -- the run's save location
+            cannot hold the run folder, or its free space cannot be read.
             ``'position_unknown'`` -- an axis this scope has does not know
-            its position, so the scope has to be homed first. ``'lid_open_before_motion'`` -- the stage's lid is
+            its position, so the scope has to be homed first, before a run
+            starts or a step is added or updated; the axes are
+            ``axes_without_position``. ``'lid_open_before_motion'`` -- the stage's lid is
             open, so the stage refuses to move.
-            ``'no_acquiring_layer'`` -- no channel, or not the step's, is
+            ``'stage_unpowered_before_motion'`` -- the stage has no power.
+            ``'no_acquiring_channel'`` -- no channel, or not the step's, is
             set to acquire, so there is no step to make.
             ``'channel_already_in_add'`` -- another step added with this one
             already takes the channel, and steps added together are one
             composite with one image per channel.
-            ``'composite_two_transmitted_layers'`` -- a composite run has
+            ``'composite_two_transmitted_channels'`` -- a composite run has
             more than one transmitted channel set to capture.
-            ``'turret_slot_ambiguous'`` -- a step recorded no turret slot,
-            and its objective is assigned to two or more.
+            ``'composite_video_channel'`` -- a composite run has a channel
+            set to capture video; a composite merges still images.
+            ``'objective_in_several_slots'`` -- a step recorded no turret slot,
+            and its objective is assigned to two or more; answered by
+            ``point_steps_at_turret_slot``.
             ``'turret_slot_reassigned'`` -- the turret slot a step recorded
-            now holds another objective. ``'step_position_unknown'`` -- a
-            step cannot be added or updated while an axis does not know its
-            position. ``'turret_objectives_unassigned'`` -- the protocol
+            now holds another objective; answered by
+            ``point_steps_at_turret_slot``.
+            ``'turret_objectives_unassigned'`` -- the protocol
             uses an objective no turret slot is assigned.
             ``'objective_not_mounted'`` -- on a scope with no turret, the
             protocol names an objective other than the selected one.
-            ``'sequence_name_invalid'`` -- the run's name is a path: it
-            holds a separator or a drive, or is ``..``.
+            ``'no_room_above_the_floor'`` -- a Find focus run's objective
+            has its safe maximum Z at or below the floor focus, so there is
+            no height to search between them.
             ``'empty_protocol'`` -- the protocol has no steps.
             ``'validation_failed'`` -- the protocol's steps fail the
             pre-run validation; the message names the errors.
@@ -2005,35 +2598,44 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             ``'tiling_scale_unknown'`` -- the scope cannot report its pixel
             size, so a tile grid's spacing is unknown.
             ``'zstack_not_configured'`` -- a z-stack's range or step size is
-            not greater than zero. ``'already_tiled'`` -- the protocol is
-            tiled already, and a second grid cannot be laid over it.
+            not greater than zero. ``'already_tiled'`` -- every step of the
+            protocol is tiled already, so a grid has no step to tile.
+            ``'objective_not_in_catalog'`` -- a step being tiled names an
+            objective the scope's catalog does not hold, so its tile
+            spacing is unknown.
             ``'tiles_outside_travel'`` -- tiles of the grid fall outside the
             stage's travel. ``'zslices_outside_travel'`` -- z-slices of the
             stack fall outside Z's travel.
-            ``'positions_outside_travel'`` -- steps of the protocol fall
-            outside the stage's travel.
-            ``'camera_setting_out_of_range'`` -- a step's gain or exposure is
-            outside this camera's range. ``'positions_unreachable'`` -- the
+            ``'positions_outside_travel'`` -- steps of the protocol, a step
+            being added, or a scan's return position fall outside the
+            stage's travel.
+            ``'camera_range_unread'`` -- the
+            camera's gain and exposure range could not be read after its last
+            readout change, so no step's value can be held to it; it is
+            read again at the next binning, frame size or pixel format
+            change. ``'positions_unreachable'`` -- the
             work needs motion on an axis this scope has no motor for.
             ``'step_position_missing'`` -- steps have no position on an axis
-            this scope moves, having been recorded on a scope without it.
-            ``'layer_not_on_scope'`` -- steps take or stimulate a layer this
-            scope does not have, or this scope's layers could not be
-            resolved. ``'objectives_require_turret'`` -- the protocol
+            this scope moves, having been recorded on a scope without it, or
+            a step being added was given none there.
+            ``'not_on_this_scope'`` -- steps take a channel this scope
+            does not have, as ``HardwareCommandRefusedError`` explains it
+            (``missing``: the first such channel's part; the words name
+            every one, and the steps). ``'channel_unknown'`` -- steps name a channel no
+            release has, a typo or a hand edit.
+            ``'objectives_require_turret'`` -- the protocol
             changes objective between steps, and this scope has no turret
             to change it. ``'objective_not_given'`` -- a protocol with a
             channel set to acquire was built from a configuration that
-            names no objective. ``'focus_not_given'`` -- a layer has no
+            names no objective. ``'focus_not_given'`` -- a channel has no
             saved focus, and the configuration names no current Z to image
             it at. ``'overlap_out_of_range'`` -- the tile overlap is outside
-            0 to 50 percent. ``'values_out_of_range'`` -- layer settings the
-            protocol would store hold values no layer setting takes; the
+            0 to 50 percent. ``'values_out_of_range'`` -- channel settings the
+            protocol would store hold values no channel setting takes; the
             message names each.
-        title: The heading shown above the sentence, the reason's.
         message: The sentence; the same text as the exception's message.
-        holder: What holds the microscope at refusal time (the
-            exclusive-activity claim's kind, or ``AUTOFOCUS`` for a sweep
-            in flight), or None when the refusal is not holder-shaped
+        holder: The kind of activity holding the scope (``AUTOFOCUS``
+            for a sweep in flight), or None when the refusal is not holder-shaped
             (validation, hardware, file drain).
         holder_trigger: Who started the run that holds the scope --
             ``'gui'``, ``'rest'`` or ``'api'``; for a file-drain refusal the
@@ -2043,13 +2645,29 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         remedy: The action that answers this refusal, or None. A stalled
             file writer has one (recover it); a writer still making
             progress does not, since its files will land.
+        unconnected_parts: The boards not connected, each a ``Board``, for
+            ``'not_connected'``, which always names at least one; empty for
+            every other reason.
+        axes_without_position: Each axis that does not know its position,
+            mapped to its ``AxisState``, in the scope's axis order, as
+            ``MotionAPI.axes_without_position`` answers it, for
+            ``'position_unknown'``, which always names at least one; empty
+            for every other reason.
+        missing: The part the protocol needs and the scope does not have,
+            for ``'not_on_this_scope'``, as a hardware command names it;
+            None for every other reason.
 
-    ``holder`` and ``holder_trigger`` are published, so a REST problem
-    carries who holds the scope beside the words.
+    ``holder``, ``holder_trigger``, ``unconnected_parts``,
+    ``axes_without_position`` and ``missing`` are published, so a REST
+    problem carries who holds the scope, which boards are missing, which
+    axes have no position and which part the scope lacks, beside the words.
     """
 
     holder: Holder | None
     holder_trigger: Caller | None
+    unconnected_parts: tuple[Board, ...]
+    axes_without_position: dict[Axis, AxisState]
+    missing: 'MissingPart | None'
 
     # What a protocol holds is the request's, whoever made it: a client
     # changes the protocol, and the scope's state never makes it runnable.
@@ -2057,7 +2675,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
     # not have, which no wait changes, and a stop naming an ended run.
     causes: ClassVar[dict[str, RefusalCause]] = {
         'already_running': RefusalCause.STATE,
-        'exclusive_activity_running': RefusalCause.STATE,
+        'scope_held': RefusalCause.STATE,
         'recording_active': RefusalCause.STATE,
         'files_writing': RefusalCause.STATE,
         'files_writing_stalled': RefusalCause.STATE,
@@ -2068,16 +2686,19 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'camera_not_delivering': RefusalCause.STATE,
         'position_unknown': RefusalCause.STATE,
         'lid_open_before_motion': RefusalCause.STATE,
+        'stage_unpowered_before_motion': RefusalCause.STATE,
         'capture_location_unusable': RefusalCause.STATE,
-        'no_acquiring_layer': RefusalCause.STATE,
+        'frame_size_unread': RefusalCause.STATE,
+        'disk_space_insufficient': RefusalCause.STATE,
+        'no_acquiring_channel': RefusalCause.STATE,
         'channel_already_in_add': RefusalCause.REQUEST,
-        'composite_two_transmitted_layers': RefusalCause.REQUEST,
-        'turret_slot_ambiguous': RefusalCause.STATE,
+        'composite_two_transmitted_channels': RefusalCause.REQUEST,
+        'composite_video_channel': RefusalCause.REQUEST,
+        'objective_in_several_slots': RefusalCause.STATE,
         'turret_slot_reassigned': RefusalCause.STATE,
-        'step_position_unknown': RefusalCause.STATE,
         'turret_objectives_unassigned': RefusalCause.STATE,
         'objective_not_mounted': RefusalCause.STATE,
-        'sequence_name_invalid': RefusalCause.REQUEST,
+        'no_room_above_the_floor': RefusalCause.STATE,
         'empty_protocol': RefusalCause.REQUEST,
         'validation_failed': RefusalCause.REQUEST,
         'composite_needs_two_channels': RefusalCause.REQUEST,
@@ -2085,14 +2706,14 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'tiling_scale_unknown': RefusalCause.REQUEST,
         'zstack_not_configured': RefusalCause.REQUEST,
         'already_tiled': RefusalCause.REQUEST,
-        'objective_not_in_catalogue': RefusalCause.REQUEST,
+        'objective_not_in_catalog': RefusalCause.REQUEST,
         'tiles_outside_travel': RefusalCause.REQUEST,
         'zslices_outside_travel': RefusalCause.REQUEST,
         'positions_outside_travel': RefusalCause.REQUEST,
-        'camera_setting_out_of_range': RefusalCause.REQUEST,
+        'camera_range_unread': RefusalCause.STATE,
         'positions_unreachable': RefusalCause.REQUEST,
         'step_position_missing': RefusalCause.REQUEST,
-        'layer_not_on_scope': RefusalCause.REQUEST,
+        'not_on_this_scope': RefusalCause.REQUEST,
         'channel_unknown': RefusalCause.REQUEST,
         'objectives_require_turret': RefusalCause.REQUEST,
         'objective_not_given': RefusalCause.REQUEST,
@@ -2101,54 +2722,56 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'values_out_of_range': RefusalCause.REQUEST,
     }
     same_fact_as = (
-        LiveFolderPathRefusedError,
-        CatalogueNameRefusedError,
+        PathRefusedError,
+        CatalogNameRefusedError,
+        PixelSizeUnknownError,
     )
 
     # Keyed as ``causes`` is. The three step refusals share one heading: the
     # step was not saved, whether it was being added or updated.
-    _TITLES: ClassVar[dict[str, str]] = {
+    titles: ClassVar[dict[str, str]] = {
         'already_running': 'Already Running',
-        'exclusive_activity_running': 'Another Activity Running',
+        'scope_held': 'Microscope Busy',
         'recording_active': 'Recording Active',
         'files_writing': 'Files Still Writing',
         'files_writing_stalled': ENDING_TITLES['file_writer_stalled'],
         'post_processing_running': POST_PROCESSING_RUNNING_TITLE,
         'autofocus_running': 'Autofocus Running',
-        'not_connected': 'Hardware Disconnected',
+        'not_connected': 'Not Connected',
         'camera_not_streaming': CAMERA_NOT_STREAMING_TITLE,
         'camera_not_delivering': 'Camera Not Delivering Frames',
         'position_unknown': 'Scope Not Homed',
         'lid_open_before_motion': INTERLOCK_TITLES['lid_open'],
-        'capture_location_unusable': 'Save Location Unusable',
-        'no_acquiring_layer': 'No Channel Set to Acquire',
+        'stage_unpowered_before_motion': INTERLOCK_TITLES['stage_unpowered'],
+        'capture_location_unusable': PathRefusedError.titles['capture_location_unusable'],
+        'frame_size_unread': PixelSizeUnknownError.titles['frame_size_unread'],
+        'disk_space_insufficient': 'Not Enough Disk Space',
+        'no_acquiring_channel': 'No Channel Set to Acquire',
         'channel_already_in_add': 'Step Not Saved',
-        'composite_two_transmitted_layers': 'One Transmitted Channel',
-        'turret_slot_ambiguous': 'Turret Slot Not Chosen',
+        'composite_two_transmitted_channels': 'One Transmitted Channel',
+        'composite_video_channel': 'No Video in a Composite',
+        'objective_in_several_slots': 'Objective in Several Slots',
         'turret_slot_reassigned': 'Turret Slot Reassigned',
-        'step_position_unknown': 'Step Not Saved',
         'turret_objectives_unassigned': 'Turret Configuration Required',
         'objective_not_mounted': 'Objective Not Mounted',
-        'sequence_name_invalid': 'Run Name Not Valid',
+        'no_room_above_the_floor': 'No Room to Find Focus',
         'empty_protocol': 'No Steps',
-        'validation_failed': 'Validation failed',
+        'validation_failed': 'Validation Failed',
         'composite_needs_two_channels': 'Not Enough Channels',
         'tiling_unknown': 'Tiling Not Available',
         'tiling_scale_unknown': 'Tiling Not Available',
         'zstack_not_configured': 'Z-Stack Not Configured',
         'already_tiled': 'Protocol Already Tiled',
-        'objective_not_in_catalogue': CatalogueNameRefusedError._WORDS[
-            'objective_not_in_catalogue'
-        ][0],
+        'objective_not_in_catalog': CatalogNameRefusedError._WORDS['objective_not_in_catalog'][0],
         'tiles_outside_travel': 'Tiles Outside Stage Travel',
         'zslices_outside_travel': 'Z-Stack Outside Z Travel',
         'positions_outside_travel': 'Positions Outside Stage Travel',
-        'camera_setting_out_of_range': 'Camera Setting Out of Range',
+        'camera_range_unread': 'Camera Range Not Read',
         'positions_unreachable': 'Position Not Reachable',
         'step_position_missing': 'Step Has No Position',
-        'layer_not_on_scope': 'Layer Not on This Scope',
-        'channel_unknown': 'Channel Not Known',
-        'objectives_require_turret': 'One Objective At A Time',
+        'not_on_this_scope': 'Not on This Microscope',
+        'channel_unknown': 'Not a Channel',
+        'objectives_require_turret': 'One Objective at a Time',
         'objective_not_given': 'No Objective Given',
         'focus_not_given': 'No Focus Given',
         'overlap_out_of_range': 'Tile Overlap Out of Range',
@@ -2163,55 +2786,70 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         holder: 'Holder | None' = None,
         holder_trigger: Caller | None = None,
         remedy: Remedy | None = None,
+        unconnected_parts: tuple[Board, ...] = (),
+        axes_without_position: dict[Axis, AxisState] | None = None,
+        missing: 'MissingPart | None' = None,
     ):
         super().__init__(message)
+        if (missing is None) != (reason != 'not_on_this_scope'):
+            raise TypeError(
+                f"a {reason!r} refusal was given the part {missing!r}: a 'not_on_this_scope' "
+                'refusal names the part the scope lacks, and no other refusal names one'
+            )
+        self.missing = missing
         self.reason = reason
-        self.title = self._TITLES[reason]
         self.message = message
         self.holder = _holder(holder)
         self.holder_trigger = holder_trigger
         self.remedy = remedy
+        self.unconnected_parts = tuple(Board(part) for part in unconnected_parts)
+        if bool(self.unconnected_parts) != (reason == 'not_connected'):
+            raise TypeError(
+                f'a {reason!r} refusal was given the boards {self.unconnected_parts!r}: '
+                "a 'not_connected' refusal names the boards not connected, and no other "
+                'refusal names any'
+            )
+        self.axes_without_position = axis_states(axes_without_position)
+        if bool(self.axes_without_position) != (reason == 'position_unknown'):
+            raise TypeError(
+                f'a {reason!r} refusal was given the axes {self.axes_without_position!r}: '
+                "a 'position_unknown' refusal names the axes "
+                'without a position, and no other refusal names any'
+            )
 
 
 class RunCheckFailedError(Fault, ProtocolError):
     """A run could not be checked before it started: a check itself crashed.
 
-    Raised by SequencedCaptureRunner.prepare() when validating the protocol,
-    reading whether the camera is streaming, or reading the stage's
-    interlocks, raised instead of answering. Not a refusal: nothing was
-    declined -- the question could not be asked, and the crash that stopped
-    it is chained as ``__cause__`` so its traceback is logged with this.
-    Nothing is committed and nothing needs unwinding, as for a refusal. Not
-    reported where it is raised: the caller that asked for the run reports
-    it where its flight ends.
+    Raised by SequencedCaptureRunner.prepare() when validating the protocol
+    raised instead of answering. Not a refusal: nothing was declined -- the
+    question could not be asked, and the crash that stopped it is chained as
+    ``__cause__`` so its traceback is logged with this. Nothing is committed
+    and nothing needs unwinding, as for a refusal. Not reported where it is
+    raised: the caller that asked for the run reports it where its flight
+    ends. A hardware read the check makes is not wrapped: what the camera or
+    the stage raises reaches the caller as itself, in that part's own words.
 
     Attributes:
         reason: Machine-readable cause. ``'validation_crashed'`` -- the
             protocol's pre-run validation raised before it produced an
-            answer. ``'hardware_state_unknown'`` -- a hardware read the
-            check needs, whether the camera is streaming or which of the
-            stage's interlocks are open, raised instead of answering.
-        title: Short heading for the user, the reason's.
+            answer.
         message: The sentence a user reads; the same text as the
             exception's message.
     """
 
-    _TITLES: ClassVar[dict[str, str]] = {
-        'validation_crashed': 'Cannot validate protocol',
-        'hardware_state_unknown': 'Cannot verify hardware state',
+    titles: ClassVar[dict[str, str]] = {
+        'validation_crashed': 'Cannot Validate Protocol',
     }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_TITLES)
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
 
     def __init__(self, reason: str, message: str):
-        if reason not in self._TITLES:
-            raise TypeError(f'RunCheckFailedError has no reason {reason!r}')
         super().__init__(message)
         self.reason = reason
-        self.title = self._TITLES[reason]
         self.message = message
 
 
-class RunStartError(Fault, ProtocolError):
+class _RunStartError(Fault, ProtocolError):
     """A sequenced run failed after it was committed but before it ran.
 
     The counterpart of ProtocolRunRefusedError on the other side of the
@@ -2222,23 +2860,22 @@ class RunStartError(Fault, ProtocolError):
     and the popup.
 
     Attributes:
-        reason: Machine-readable cause, a run ending's reason, as
-            ``RunFailedError`` explains it.
-        title: Short heading for the user, the run ending's.
+        reason: Machine-readable cause, one of the three start failures
+            the run's own setup meets (``'dispatch_refused'``,
+            ``'capture_location_failed'``, ``'run_dir_init_failed'``), each
+            meaning what ``RunEndReason`` says.
         message: The sentence a user reads -- never a raw exception
             string; those belong in the log.
     """
 
-    _TITLES: ClassVar[dict[str, str]] = ENDING_TITLES
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(FAILURE_REASONS)
-    same_fact_as = (CameraReadFailedError,)
+    titles: ClassVar[dict[str, str]] = ENDING_TITLES
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(
+        ('dispatch_refused', 'capture_location_failed', 'run_dir_init_failed')
+    )
 
     def __init__(self, reason: str, message: str):
-        if reason not in self._TITLES:
-            raise TypeError(f'RunStartError has no reason {reason!r}')
         super().__init__(f'{reason}: {message}')
         self.reason = reason
-        self.title = self._TITLES[reason]
         self.message = message
 
 
@@ -2246,12 +2883,11 @@ class RunStartError(Fault, ProtocolError):
 class RecordingRefusedError(Refusal, CaptureError):
     """A video recording start was refused before any state was committed.
 
-    Raised when a recording cannot begin: by VideoRecordingEngine.start()
-    when an exclusive activity -- a protocol run or another recording --
-    already holds the session's activity claim or the engine is still
-    draining, and by the recording controllers for the caller-shaped
-    refusals they own (a previous recording still finishing, an inactive
-    camera, an unknown exposure, insufficient disk). Mirrors the
+    Raised when a recording cannot begin: a run or another recording
+    already holds the scope, or the recorder is still draining the last
+    one. The recording controllers raise it too for the refusals they
+    own: a previous recording still finishing, an inactive camera,
+    insufficient disk. Mirrors the
     ProtocolRunRefusedError shape so callers reconcile state the same way
     in both directions. Nothing reports it as it is raised: the caller that
     asked for the recording reports it where its flight ends.
@@ -2260,27 +2896,24 @@ class RecordingRefusedError(Refusal, CaptureError):
         reason: Machine-readable refusal code for callers that map
             refusals to responses (REST status codes, UI branches). A
             reason it shares with another refusal is explained there: with
-            ``ProtocolRunRefusedError``, and ``'capture_location_unusable'``
-            and ``'names_exhausted'`` with ``CaptureLocationError``. Its
-            own: ``'camera_exposure_unknown'`` -- the camera has not
-            reported its exposure time, from which the recording's
-            dead-feed bound derives. ``'insufficient_disk'`` -- free disk
-            at the save location is below the floor a recording needs to
-            start. ``'falsifying_change_in_flight'`` -- an objective,
-            camera frame or light change is under way, which a recording
-            would capture through. ``'other_led_lit'`` -- an LED other than
-            the shown layer's is lit, and the recording is named for the
-            shown layer. ``'camera_holds_another_layer'`` -- the camera
-            holds another layer's settings than the shown layer's, which
+            ``ProtocolRunRefusedError``. ``'capture_location_unusable'``,
+            the free space where it would write cannot be read, and
+            ``'names_exhausted'``, the name and every numbered variant are
+            taken, are the same facts wherever they are carried. Its
+            own: ``'falsifying_change_in_flight'`` -- an objective,
+            camera frame or LED-lighting change is under way, which a
+            recording would capture through. ``'other_led_lit'`` -- an LED other than
+            the shown channel's is lit, and the recording is named for the
+            shown channel. ``'camera_holds_another_channel'`` -- the camera
+            holds another channel's settings than the shown channel's, which
             the recording is named for. ``'changes_not_in_force'`` -- a
             change the scope recorded (a setting, the light, a move) did
             not come into force within a capture's limit, so the first
             frame would have been made before it.
-        title: Short user-facing refusal title, the reason's.
         message: One-sentence user-facing refusal body; the same text as
             the exception's message.
-        holder: The exclusive-activity claim owner at refusal time, or
-            None when the refusal is not claim-shaped.
+        holder: The kind of activity holding the scope, or None when the
+            refusal is not about a holder.
         holder_trigger: Who started the holding run (``'gui'``,
             ``'rest'``, ``'api'``) when the holder is 'protocol'; None for
             a recording holder.
@@ -2291,20 +2924,19 @@ class RecordingRefusedError(Refusal, CaptureError):
     holder: Holder | None
     holder_trigger: Caller | None
 
-    _TITLES: ClassVar[dict[str, str]] = {
-        'recording_active': ProtocolRunRefusedError._TITLES['recording_active'],
-        'exclusive_activity_running': ProtocolRunRefusedError._TITLES['exclusive_activity_running'],
+    titles: ClassVar[dict[str, str]] = {
+        'recording_active': ProtocolRunRefusedError.titles['recording_active'],
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
         'post_processing_running': POST_PROCESSING_RUNNING_TITLE,
-        'camera_exposure_unknown': 'Camera Exposure Unavailable',
-        'capture_location_unusable': 'Cannot Save Recording',
-        'names_exhausted': 'Cannot Save Recording',
-        'insufficient_disk': 'Insufficient Disk Space',
+        'capture_location_unusable': ProtocolRunRefusedError.titles['capture_location_unusable'],
+        'names_exhausted': 'No File Name Free',
+        'disk_space_insufficient': ProtocolRunRefusedError.titles['disk_space_insufficient'],
         'falsifying_change_in_flight': 'Microscope Changing',
         'other_led_lit': 'Another Light Is On',
-        'camera_holds_another_layer': 'Camera On Another Layer',
+        'camera_holds_another_channel': 'Camera on Another Channel',
         'changes_not_in_force': 'Microscope Not Settled',
     }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_TITLES, RefusalCause.STATE)
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles, RefusalCause.STATE)
     same_fact_as = (ProtocolRunRefusedError,)
 
     def __init__(
@@ -2315,41 +2947,49 @@ class RecordingRefusedError(Refusal, CaptureError):
         holder: 'Holder | None' = None,
         holder_trigger: Caller | None = None,
     ):
-        if reason not in self._TITLES:
-            raise TypeError(f'RecordingRefusedError has no reason {reason!r}')
         super().__init__(message, reason)
-        self.title = self._TITLES[reason]
         self.message = message
         self.holder = _holder(holder)
         self.holder_trigger = holder_trigger
 
 
-class HyperstackRefusedError(Fault, CaptureError):
-    """The hyperstack builder declined to build a recording's frames into one file.
+class HyperstackNotBuiltError(Fault, CaptureError):
+    """The hyperstack builder did not build a recording's frames into one file.
 
     Raised by the manual recording's finish when the builder answers
-    status=False, or raises ``InputFramesUnusableError`` because a frame
-    cannot be read or cannot share the stack: the frames are on disk as
-    recorded.
+    status=False, raises ``InputFramesUnusableError`` because a frame
+    cannot be read or cannot share the stack, or cannot write the stack's
+    file: the frames are on disk as recorded.
     The builder's own sentence rides in ``message`` so the notification the
     user sees says why, in the builder's words, rather than telling them to
     read a log.
 
+    Its reasons are its own, not the input refusal's it may follow: that one
+    refuses a build asked of frames it cannot use, this one is the recording
+    failing to get its stack.
+
     Attributes:
         message: The builder's one-paragraph reason, user-facing.
-        reason: ``'hyperstack_refused'`` -- the builder answered status=False,
-            or the frames are not all one size;
+        reason: ``'builder_declined'`` -- the builder answered status=False;
             ``'unreadable_input_frame'`` -- a frame could not be read;
-            ``'mixed_input_pixel_types'`` -- frames of different pixel types
-            cannot share one stack.
+            ``'input_frames_not_one_size'`` -- the frames are not all one
+            size; ``'mixed_input_pixel_types'`` -- frames of different pixel
+            types cannot share one stack; ``'hyperstack_not_written'`` -- the
+            disk refused the stack's file.
     """
 
     title = 'Hyperstack Not Built'
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(
-        ('hyperstack_refused', 'unreadable_input_frame', 'mixed_input_pixel_types')
+        (
+            'builder_declined',
+            'unreadable_input_frame',
+            'input_frames_not_one_size',
+            'mixed_input_pixel_types',
+            'hyperstack_not_written',
+        )
     )
 
-    def __init__(self, message: str, reason: str = 'hyperstack_refused'):
+    def __init__(self, message: str, reason: str):
         super().__init__(message, reason)
         self.message = message
 
@@ -2358,7 +2998,7 @@ class InputFramesUnusableError(Refusal, CaptureError, ValueError):
     """Frames handed to an image operation cannot be used, naming each frame.
 
     Raised by the image reader for a frame that is missing or will not
-    decode, by the canvas check for frames of different sizes, and by the
+    decode, by the canvas check for frames of different shapes, and by the
     hyperstack builder for frames whose pixel types cannot share one stack.
     A post-processing build answers it as the one group's failure and goes
     on with the others, so a damaged frame costs its group, not the run's
@@ -2366,64 +3006,84 @@ class InputFramesUnusableError(Refusal, CaptureError, ValueError):
     cannot read keeps doing so.
 
     Attributes:
-        reason: ``'unreadable'`` -- a frame is missing or will not decode;
-            ``'geometry'`` -- the frames are not all one size;
+        reason: ``'image_unreadable'`` -- a frame is missing or will not decode;
+            ``'images_not_one_shape'`` -- the frames are not all one shape:
+            their rows and columns differ, or a mono frame is beside a color one;
             ``'mixed_pixel_types'`` -- the frames' pixel types cannot share
             one output.
+        detail: What is wrong with the one frame, without naming it ("Permission
+            denied"), for a build that names its frames itself; None when the
+            message alone says it.
     """
 
-    _TITLES: ClassVar[dict[str, str]] = {
-        'unreadable': 'Image Not Readable',
-        'geometry': 'Images Not One Size',
+    titles: ClassVar[dict[str, str]] = {
+        'image_unreadable': 'Image Not Readable',
+        'images_not_one_shape': 'Images Not One Shape',
         'mixed_pixel_types': 'Images Not One Pixel Type',
     }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_TITLES, RefusalCause.REQUEST)
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles, RefusalCause.REQUEST)
 
-    def __init__(self, message: str, reason: str):
-        if reason not in self._TITLES:
-            raise TypeError(f'InputFramesUnusableError has no reason {reason!r}')
+    def __init__(self, message: str, reason: str, *, detail: 'str | None' = None):
         super().__init__(message, reason)
-        self.title = self._TITLES[reason]
+        self.detail = detail
 
 
 class PostProcessingOperation(StrEnum):
-    """Every post-processing operation, by the name a person reads.
+    """Every post-processing operation: a code's value, and the name a person reads (``label``).
 
-    A post-processing outcome's title is keyed by the operation and its
-    reason, so the operations are a closed set: an operation outside it fails
-    where its outcome is built.
+    A post-processing outcome's words lead with its operation's label, so
+    the operations are a closed set: an operation outside it fails where
+    its outcome is built, and no operation is declared without its label.
     """
 
-    COMPOSITE = 'Composite'
-    STITCH = 'Stitch'
-    Z_PROJECTION = 'Z-Projection'
-    VIDEO = 'Video'
-    HYPERSTACK = 'Hyperstack'
-    CELL_COUNT = 'Cell Count'
-    GRAPHING = 'Graphing'
-    TRENDLINE = 'Trendline'
-    QUICK_ENHANCE = 'Quick Enhance'
+    _label: str
+
+    def __new__(cls, value: str, label: str) -> 'PostProcessingOperation':
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member._label = label
+        return member
+
+    COMPOSITE = 'composite', 'Composite'
+    STITCH = 'stitch', 'Stitch'
+    Z_PROJECTION = 'z_projection', 'Z-Projection'
+    VIDEO = 'video', 'Video'
+    HYPERSTACK = 'hyperstack', 'Hyperstack'
+    CELL_COUNT = 'cell_count', 'Cell Count'
+    GRAPHING = 'graphing', 'Graphing'
+    TRENDLINE = 'trendline', 'Trendline'
+    QUICK_ENHANCE = 'quick_enhance', 'Quick Enhance'
     # Several builds in one call (PostProcessingAPI.build), for its own refusals.
-    POST_PROCESSING = 'Post-Processing'
+    POST_PROCESSING = 'post_processing', 'Post-Processing'
+
+    @property
+    def label(self) -> str:
+        """The operation as a person reads it: ``Z-Projection``."""
+        return self._label
 
 
+@api_fields('holder', 'holder_trigger')
 class PostProcessingRefusedError(Refusal, CaptureError):
     """What a post-processing operation was given cannot yield the output asked of it.
 
     Nothing broke: the folder holds no images, no groups this operation can
     combine, only derived outputs, only groups whose outputs would share a
     name, source images in a format the operation cannot re-read, protocol
-    data that could not be loaded, or outputs the folder's protocol would
+    data that could not be loaded, a recording's details file that cannot be
+    read, or outputs the folder's protocol would
     name outside the folder; or the cell-count method it was
     given cannot be used. The message says which, in words written for the
     person, and what to do. Or the scope's state refused it: a build
     started while something holds the scope or a run's files are still
     being written would share the process's cores, interpreter lock and
-    disk with that work (``'scope_held'``, ``'files_writing'``), and the
-    same request may succeed once it ends.
+    disk with that work (``'scope_held'``,
+    ``'files_writing'``), and the same request may succeed once it ends, or
+    once the stalled file writer is recovered (``'files_writing_stalled'``,
+    with that recovery as its ``remedy``); or the drive it would write on
+    has less free than a run needs to start (``'disk_space_insufficient'``).
 
     Attributes:
-        operation: The operation's name as a person reads it ("Stitch").
+        operation: The operation refused (``STITCH``); its ``label`` leads the words.
         reason: Machine-readable refusal code.
             ``'axis_not_plottable'`` -- a graph's X or Y names a column of
             the results file that axis cannot take. ``'collision'`` -- every
@@ -2435,9 +3095,11 @@ class PostProcessingRefusedError(Refusal, CaptureError):
             ``'graph_incomplete'`` -- a graph was asked for without a results
             file, an X axis and a Y axis. ``'invalid_path'`` -- no folder
             was given to process. ``'invalid_setting'`` -- a setting of the
-            build is not one it can use, such as no build chosen, an image
-            shape or scale that is not one, or a playback rate below 1 frame
-            per second. ``'method_invalid'`` -- the cell-count method holds
+            build is not one it can use: no build chosen, or a playback rate
+            below 1 frame per second. ``'manifest_unreadable'`` -- a recording's details
+            file is there but cannot be opened, is not JSON, or holds a fact
+            that is not its kind, so the video would build without the
+            color and rate it records. ``'method_invalid'`` -- the cell-count method holds
             something the count cannot use. ``'method_unreadable'`` -- the
             cell-count method file cannot be read, is not JSON, or has no
             metadata naming its type and version. ``'no_data'`` -- the
@@ -2446,19 +3108,39 @@ class PostProcessingRefusedError(Refusal, CaptureError):
             nothing a count could count, or a recording where stills are
             needed. ``'no_images'`` -- the folder holds no image files.
             ``'no_scale'`` -- the image states no scale, so it is counted in
-            pixels, and the method filters a size in microns.
+            pixels, and the method filters a size in um; the method's
+            ``pixels_per_um`` gives it one.
             ``'output_outside_folder'`` -- the folder's protocol names a
             step whose output would be written outside the folder.
             ``'protocol_data_unreadable'`` -- the folder's protocol data
             could not be loaded. ``'results_unreadable'`` -- the cell-count
             results file cannot be read as one LumaViewPro writes.
             ``'unsupported_source_format'`` -- the source images are not
-            TIFF or OME-TIFF, which the build re-reads. ``'scope_held'`` --
-            something holds the scope, and a build now would share the
-            computer with its work. ``'files_writing'``, as
-            ``ProtocolRunRefusedError`` explains it, and ``'unreadable'``, as
-            ``InputFramesUnusableError`` explains it, are the same facts.
+            TIFF or OME-TIFF, which the build re-reads.
+            ``'scope_held'``, ``'files_writing'``,
+            ``'files_writing_stalled'`` and ``'disk_space_insufficient'``
+            (the drive the build writes on has less free than a run needs
+            to start), as ``ProtocolRunRefusedError`` explains them,
+            ``'capture_location_unusable'`` (the free space where the build
+            would write cannot be read), ``'image_unreadable'`` (a source frame
+            that is missing or will not decode), and ``'names_exhausted'`` (a cell
+            count's results and every numbered name after them are taken),
+            are the same facts.
+        holder: The kind of activity holding the scope, for
+            ``'scope_held'``; else None.
+        holder_trigger: Who started the run behind the refusal --
+            ``'gui'``, ``'rest'`` or ``'api'``: the run that holds the scope,
+            or the finished run whose files are still being written; None
+            when no run is behind it.
+        remedy: The file writer's recovery, for
+            ``'files_writing_stalled'``; else None.
+
+    ``holder`` and ``holder_trigger`` are published, so a REST problem
+    carries who holds the scope beside the words, as a run's start does.
     """
+
+    holder: Holder | None
+    holder_trigger: Caller | None
 
     causes: ClassVar[dict[str, RefusalCause]] = {
         'axis_not_plottable': RefusalCause.REQUEST,
@@ -2468,6 +3150,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         'graph_incomplete': RefusalCause.REQUEST,
         'invalid_path': RefusalCause.REQUEST,
         'invalid_setting': RefusalCause.REQUEST,
+        'manifest_unreadable': RefusalCause.REQUEST,
         'method_invalid': RefusalCause.REQUEST,
         'method_unreadable': RefusalCause.REQUEST,
         'no_data': RefusalCause.REQUEST,
@@ -2476,47 +3159,87 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         'output_outside_folder': RefusalCause.REQUEST,
         'protocol_data_unreadable': RefusalCause.REQUEST,
         'results_unreadable': RefusalCause.REQUEST,
-        'unreadable': RefusalCause.REQUEST,
+        'image_unreadable': RefusalCause.REQUEST,
         'unsupported_source_format': RefusalCause.REQUEST,
         'scope_held': RefusalCause.STATE,
         'files_writing': RefusalCause.STATE,
+        'files_writing_stalled': RefusalCause.STATE,
+        'disk_space_insufficient': RefusalCause.STATE,
+        'capture_location_unusable': RefusalCause.STATE,
+        'names_exhausted': RefusalCause.STATE,
     }
     same_fact_as = (
         InputFramesUnusableError,
         ProtocolRunRefusedError,
+        RecordingRefusedError,
     )
+
+    titles: ClassVar[dict[str, str]] = {
+        'axis_not_plottable': 'Column Not Plottable',
+        'collision': 'Output Names Collide',
+        'excluded_inputs': 'Only Derived Images',
+        'fit_impossible': 'Fit Not Possible',
+        'graph_incomplete': 'Graph Not Set Up',
+        'invalid_path': 'No Folder Given',
+        'invalid_setting': 'Setting Not Usable',
+        'manifest_unreadable': 'Recording Details Unreadable',
+        'method_invalid': 'Method Not Usable',
+        'method_unreadable': 'Method File Unreadable',
+        'no_data': 'Needed Data Not Found',
+        'no_images': 'No Images Found',
+        'no_scale': 'Image Has No Scale',
+        'output_outside_folder': 'Output Outside Folder',
+        'protocol_data_unreadable': 'Protocol Data Unreadable',
+        'results_unreadable': 'Results File Unreadable',
+        'image_unreadable': InputFramesUnusableError.titles['image_unreadable'],
+        'unsupported_source_format': 'Source Format Not Supported',
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
+        'files_writing': ProtocolRunRefusedError.titles['files_writing'],
+        'files_writing_stalled': ProtocolRunRefusedError.titles['files_writing_stalled'],
+        'disk_space_insufficient': ProtocolRunRefusedError.titles['disk_space_insufficient'],
+        'capture_location_unusable': ProtocolRunRefusedError.titles['capture_location_unusable'],
+        'names_exhausted': RecordingRefusedError.titles['names_exhausted'],
+    }
 
     # Refused for lack of Z-stack data, a z-projection names the thing the
     # folder is missing and where such a folder lives, rather than leaving
     # the person to guess which folder would have worked.
-    _NO_ZSTACK_ADVICE = (
-        ' Pick a folder that contains a Z-stack run -- look under '
-        "'Manual/Z-Stacks/<timestamp>/' for a manual Z-stack, or a "
-        "'ProtocolData/<timestamp>/' folder whose protocol included Z-stack steps."
-    )
-
-    # Each operation's heading and the advice its words end with, and the one
-    # reason that names its own: a z-projection refused for want of Z-stack
-    # data says so, and where such a folder lives. A row carries its own
-    # advice, so a heading added for another reason says only what it names.
-    _WORDS: ClassVar[dict[object, tuple[str, str]]] = {
-        **{operation: (f'{operation} Not Possible', '') for operation in PostProcessingOperation},
+    _ADVICE: ClassVar[dict[tuple[PostProcessingOperation, str], str]] = {
         (PostProcessingOperation.Z_PROJECTION, 'no_data'): (
-            'No Z-Stack Data Found',
-            _NO_ZSTACK_ADVICE,
+            ' Pick a folder that contains a Z-stack run -- look under '
+            "'Manual/Z-Stacks/<timestamp>/' for a manual Z-stack, or a "
+            "'ProtocolData/<timestamp>/' folder whose protocol included Z-stack steps."
         ),
     }
 
-    def __init__(self, *, operation: str, reason: str, message: str):
+    def __init__(
+        self,
+        *,
+        operation: PostProcessingOperation,
+        reason: str,
+        message: str,
+        detail: 'str | None' = None,
+        holder: 'Holder | None' = None,
+        holder_trigger: Caller | None = None,
+        remedy: Remedy | None = None,
+    ):
         self.reason = reason
-        operation = PostProcessingOperation(operation)
-        key = (operation, reason) if (operation, reason) in self._WORDS else operation
-        self.title, advice = self._WORDS[key]
-        super().__init__(f'{message}{advice}', reason)
-        self.operation = operation
+        self.operation = PostProcessingOperation(operation)
+        # What is wrong with the one file, without naming it, as the reader's
+        # refusal states it; None when the message alone says it.
+        self.detail = detail
+        # What holds the scope and who started it, for
+        # 'scope_held'; a finished run's starter for the
+        # file reasons; None otherwise.
+        self.holder = _holder(holder)
+        self.holder_trigger = holder_trigger
+        self.remedy = remedy
+        # The words lead with the operation refused, which the title does not name.
+        advice = self._ADVICE.get((self.operation, reason), '')
+        super().__init__(f'{self.operation.label}: {message}{advice}', reason)
 
 
-@api_fields('kind', 'count')
+@api_fields('operation', 'count')
 @dataclass(frozen=True)
 class ExcludedInput:
     """Files of one kind a post-processing build found in the folder and did not take.
@@ -2525,15 +3248,30 @@ class ExcludedInput:
     made.
 
     Attributes:
-        kind: The build that made the files: ``COMPOSITE``, ``STITCH``,
+        operation: The build that made the files: ``COMPOSITE``, ``STITCH``,
             ``Z_PROJECTION``, ``VIDEO`` or ``HYPERSTACK``. A recording's
             frames, which only a video or a hyperstack takes, are never
             among them.
         count: How many.
     """
 
-    kind: PostProcessingOperation
+    operation: PostProcessingOperation
     count: int
+
+
+class LeftOutReason(StrEnum):
+    """Why a cell count left out an image in the folder it counted.
+
+    ``NOT_IN_RECORD``: the folder is a run's, and its record names no
+    capture or build that wrote the image. ``QUICK_ENHANCE_COPY``: the
+    image is a Quick Enhance copy, told by its recipe beside it, in a folder
+    with no run record. ``OTHER_CHANNEL``: the count was of one channel, and
+    the image was taken in another, or states none.
+    """
+
+    NOT_IN_RECORD = 'not_in_record'
+    QUICK_ENHANCE_COPY = 'quick_enhance_copy'
+    OTHER_CHANNEL = 'other_channel'
 
 
 @api_fields('excluded_inputs')
@@ -2547,10 +3285,11 @@ class PostProcessingFailedError(Fault, CaptureError):
     incomplete build as a complete one.
 
     Attributes:
-        operation: The operation's name as a person reads it ("Stitch").
+        operation: The operation that fell short (``STITCH``); its ``label`` leads the words.
         produced_paths: Every artifact that was written.
-        output_root: The folder the artifacts went under, or None.
-        errors: Every failed group's error, in order.
+        output_folder: The folder the artifacts went under, or None.
+        errors: Every item that failed and why, in order, as (item, cause)
+            pairs; the message states each cause once.
         excluded_inputs: The files of each kind the build did not take, as
             a complete build's result names them; empty for an operation
             that reads no protocol folder (Quick Enhance, a cell count).
@@ -2561,169 +3300,190 @@ class PostProcessingFailedError(Fault, CaptureError):
 
     excluded_inputs: tuple[ExcludedInput, ...]
 
-    _TITLES: ClassVar[dict[tuple[PostProcessingOperation, str], str]] = {
-        (operation, reason): f'{operation} {heading}'
-        for operation in PostProcessingOperation
-        for reason, heading in (
-            ('post_processing_failed', 'Failed'),
-            ('post_processing_incomplete', 'Incomplete'),
-        )
+    titles: ClassVar[dict[str, str]] = {
+        'post_processing_failed': 'Post-Processing Failed',
+        'post_processing_incomplete': 'Post-Processing Incomplete',
     }
-
-    causes: ClassVar[dict[str, RefusalCause | None]] = {
-        'post_processing_failed': None,
-        'post_processing_incomplete': None,
-    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
 
     def __init__(
         self,
         *,
-        operation: str,
+        operation: PostProcessingOperation,
         missing: str,
         produced_paths: Iterable[str] = (),
-        output_root: 'str | None' = None,
-        errors: Iterable[str] = (),
+        output_folder: 'str | None' = None,
+        errors: 'Iterable[tuple[str, str]]' = (),
         excluded_inputs: 'Iterable[ExcludedInput]' = (),
     ):
         produced_paths = tuple(produced_paths)
         if produced_paths:
-            saved = f'{len(produced_paths)} output(s) were saved to {output_root}.'
+            saved = f'{len(produced_paths)} output(s) were saved to {output_folder}.'
         else:
             saved = 'Nothing was saved.'
         operation = PostProcessingOperation(operation)
         reason = 'post_processing_incomplete' if produced_paths else 'post_processing_failed'
-        super().__init__(f'{missing} {saved} Check the log for the cause.', reason)
+        # The words lead with the operation, which the title does not name.
+        super().__init__(f'{operation.label}: {missing} {saved}', reason)
         self.operation = operation
         self.produced_paths = produced_paths
-        self.output_root = output_root
+        self.output_folder = output_folder
         self.errors = tuple(errors)
         self.excluded_inputs = tuple(excluded_inputs)
-        self.title = self._TITLES[(operation, reason)]
-
-
-class RecordingStoppedError(Fault, CaptureError):
-    """A manual recording was stopped before anyone asked it to stop.
-
-    Built by the recording's own watch when the camera stops delivering
-    frames or the free disk falls below the floor, and reported where it is
-    detected: no caller is waiting on a recording that is running. The
-    frames written so far are on disk.
-
-    Attributes:
-        reason: ``'camera_disconnected'`` -- the camera is no longer active.
-            ``'camera_stalled'`` -- the camera stopped delivering frames for
-            longer than the recording's exposure allows.
-            ``'disk_floor'`` -- free disk fell below the safety floor.
-    """
-
-    _TITLES: ClassVar[dict[str, str]] = {
-        'camera_disconnected': 'Recording Stopped',
-        'camera_stalled': 'Recording Stopped',
-        'disk_floor': 'Recording Stopped -- Disk Almost Full',
-    }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_TITLES)
-    _WORDS: ClassVar[dict[str, str]] = {
-        'camera_disconnected': (
-            'The camera stopped delivering frames, so the recording was stopped. '
-            'Frames captured so far are saved; check the camera connection before '
-            'recording again.'
-        ),
-        'disk_floor': (
-            'Free disk space fell below the safety floor, so the recording was '
-            'stopped early. Frames captured so far are saved; free up space before '
-            'recording again.'
-        ),
-    }
-    _WORDS['camera_stalled'] = _WORDS['camera_disconnected']
-
-    def __init__(self, reason: str):
-        super().__init__(self._WORDS[reason], reason)
-        self.title = self._TITLES[reason]
 
 
 class RecordingFinalizeError(Fault, CaptureError):
     """A recording finished but its output could not be fully assembled.
 
     Raised around what failed in the finish of a manual recording or of a
-    protocol video step, and chained from it. The frames already written
-    are on disk.
+    protocol video step, and chained from it. Its words say what was saved
+    is kept only for a recording saved as frames, each a finished file; an
+    MP4 is finished at its close alone.
 
     Attributes:
-        reason: ``'video_step_finalize_failed'`` -- a protocol video step's
-            output could not be fully assembled.
-            ``'recording_finalize_failed'`` -- a manual recording's output
-            could not be fully assembled.
         protocol_step: True for a protocol video step, False for a manual
             recording; each is named in its own words.
     """
 
-    _TITLES: ClassVar[dict[str, str]] = {
-        'video_step_finalize_failed': 'Video Finalize Failed',
-        'recording_finalize_failed': 'Recording Finalize Failed',
-    }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_TITLES)
+    title = 'Recording Finalize Failed'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'recording_finalize_failed': None}
 
-    def __init__(self, *, protocol_step: bool):
+    def __init__(self, *, protocol_step: bool, recording_format: 'RecordingFormat'):
+        kept = kept_clause(recording_format)
         if protocol_step:
             message = (
-                'A video step finished but its output could not be fully assembled. '
-                'Frames already written are on disk; check the log.'
+                'A video step finished but its output could not be fully assembled.'
+                f'{kept} {INTERNAL_FAULT_SENTENCE}'
             )
-            reason = 'video_step_finalize_failed'
         else:
             message = (
-                'The recording finished but its output could not be fully assembled. '
-                'Frames already written are on disk; check the log.'
+                'The recording finished but its output could not be fully assembled.'
+                f'{kept} {INTERNAL_FAULT_SENTENCE}'
             )
-            reason = 'recording_finalize_failed'
-        super().__init__(message, reason)
-        self.title = self._TITLES[reason]
+        super().__init__(message, 'recording_finalize_failed')
         self.protocol_step = protocol_step
 
 
-class VideoFramesDroppedError(Fault, CaptureError):
-    """Frames a recording was sent were not saved, so its video is short.
+class FramesLostIn(StrEnum):
+    """Where a ``VideoFramesDroppedError``'s frames were lost, which its words name."""
 
-    A frame is dropped when its write failed, or when it came from the
-    camera without its timestamp in a recording whose times are the
-    camera's, so it was never kept; the recording's manifest carries the
+    MANUAL_RECORDING = 'manual_recording'
+    # One protocol video step: its own report, written to the log.
+    VIDEO_STEP = 'video_step'
+    # Every video step of a protocol run together: the one report the run's
+    # end shows.
+    RUN = 'run'
+
+
+@api_fields(
+    'write_failures',
+    'frames_skipped',
+    'frames_unstamped',
+    'frames_lost_at_camera',
+    'frames_selected',
+)
+class VideoFramesDroppedError(Fault, CaptureError):
+    """Frames the camera sent a recording were not all saved, so its video has gaps.
+
+    A frame is lost when its write failed; when it came from the camera
+    without its timestamp in a recording whose times are the camera's, so
+    it was never kept; when it was skipped because frames waited to be
+    saved while the PC's memory ran short; or when the camera numbered it
+    and it never reached the recording. Every kept frame states its own
+    time, so each loss shows as a gap. The recording's manifest carries the
     counts too.
 
     Attributes:
-        dropped: Selected frames that could not be written.
-        selected: Frames the recording selected.
-        unstamped: Frames that came without the camera's timestamp and were
+        write_failures: Selected frames that could not be written.
+        failed_writes: Each of them as (the frame, why), in the words a
+            person reads; said once per cause.
+        frames_selected: Frames the recording selected.
+        frames_unstamped: Frames that came without the camera's timestamp and were
             left out.
-        protocol_step: True for a protocol video step, False for a manual
-            recording.
+        frames_skipped: Frames skipped because this PC could not save frames as
+            fast as the camera sent them.
+        frames_lost_at_camera: Frames the camera sent that never reached the
+            recording; None for a camera that numbers no frames, whose
+            losses are not known.
+        lost_in: A manual recording, one protocol video step, or every video
+            step of a protocol run together.
+
+    The counts are published, so a REST problem carries them beside the
+    words.
     """
 
+    write_failures: int
+    frames_selected: int
+    frames_unstamped: int
+    frames_skipped: int
+    frames_lost_at_camera: int | None
     title = 'Video Frames Dropped'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'video_frames_dropped': None}
 
-    def __init__(self, dropped: int, selected: int, *, unstamped: int, protocol_step: bool):
-        what = 'in a video step ' if protocol_step else ''
-        short = (
-            'that video is shorter than its'
-            if protocol_step
-            else 'the saved video is shorter than the'
-        )
+    def __init__(
+        self,
+        failed_writes: 'Sequence[tuple[str, str]]',
+        frames_selected: int,
+        *,
+        frames_unstamped: int,
+        frames_skipped: int,
+        frames_lost_at_camera: int | None,
+        lost_in: FramesLostIn,
+    ):
+        from _lumascope.modules.common_utils import causes_in_words
+
+        failed_writes = tuple(failed_writes)
+        write_failures = len(failed_writes)
+        what, during, reached, gaps = {
+            FramesLostIn.MANUAL_RECORDING: ('', '', 'the recording', 'the saved video has gaps'),
+            FramesLostIn.VIDEO_STEP: (
+                'in a video step ',
+                ' during a video step',
+                'the recording',
+                'that video has gaps',
+            ),
+            FramesLostIn.RUN: (
+                "in the run's video steps ",
+                " during the run's video steps",
+                'their recordings',
+                'those videos have gaps',
+            ),
+        }[lost_in]
         lost = []
-        if dropped:
-            lost.append(f'{dropped} of {selected} frame(s) {what}could not be written')
-        if unstamped:
+        if write_failures:
             lost.append(
-                f'{unstamped} frame(s) {what}came from the camera without their timestamps '
+                f'{write_failures} of {frames_selected} frame(s) {what}could not be written'
+            )
+        if frames_unstamped:
+            lost.append(
+                f'{frames_unstamped} frame(s) {what}came from the camera without their timestamps '
                 'and were left out'
             )
+        if frames_skipped:
+            lost.append(
+                f'{frames_skipped} frame(s) {what}were skipped because this PC could not save '
+                'frames as fast as the camera sent them'
+            )
+        if frames_lost_at_camera:
+            lost.append(
+                f'{frames_lost_at_camera} frame(s) the camera sent{during} never reached {reached}'
+            )
+        said = []
+        if write_failures:
+            said.append(f'Not written: {causes_in_words(failed_writes)}.')
+        if frames_skipped:
+            said.append('A lower maximum recording frame rate avoids the skips.')
         super().__init__(
-            f'{" and ".join(lost)}, so {short} recording. Check the log for the cause.',
+            ' '.join([f'{"; ".join(lost)}, so {gaps}.', *said]),
             'video_frames_dropped',
         )
-        self.dropped = dropped
-        self.selected = selected
-        self.unstamped = unstamped
-        self.protocol_step = protocol_step
+        self.write_failures = write_failures
+        self.failed_writes = failed_writes
+        self.frames_selected = frames_selected
+        self.frames_unstamped = frames_unstamped
+        self.frames_skipped = frames_skipped
+        self.frames_lost_at_camera = frames_lost_at_camera
+        self.lost_in = lost_in
 
 
 class RecordingFramesUnstampedError(Fault, CaptureError):
@@ -2735,7 +3495,7 @@ class RecordingFramesUnstampedError(Fault, CaptureError):
     this is not a stalled camera and not an empty feed.
 
     Attributes:
-        unstamped: Frames the camera sent without their timestamps.
+        frames_unstamped: Frames the camera sent without their timestamps.
         protocol_step: True for a protocol video step, False for a manual
             recording.
     """
@@ -2743,24 +3503,25 @@ class RecordingFramesUnstampedError(Fault, CaptureError):
     title = 'Recording Saved No Frames'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'frames_unstamped': None}
 
-    def __init__(self, unstamped: int, *, protocol_step: bool):
+    def __init__(self, frames_unstamped: int, *, protocol_step: bool):
         what = 'the video step' if protocol_step else 'the recording'
         super().__init__(
-            f'The camera sent {unstamped} frame(s) without their timestamps, so {what} '
-            'saved none. Reconnect the camera before recording again.',
+            f'The camera sent {frames_unstamped} frame(s) without their timestamps, so {what} '
+            'saved none. Restart LumaViewPro before recording again.',
             'frames_unstamped',
         )
-        self.unstamped = unstamped
+        self.frames_unstamped = frames_unstamped
         self.protocol_step = protocol_step
 
 
 class VideoWriterFailedError(Fault, CaptureError):
     """The recording's video writer stopped working, so the recording ended.
 
-    Chained from what escaped the writer. The frames already written are on
-    disk. On a protocol video step the run is stopped too, and the run's
-    ending carries these same words, so a caller reading the run's outcome
-    reads what the person was shown.
+    Chained from what escaped the writer. Its words say what was saved is
+    kept only for a recording saved as frames, each a finished file; an MP4
+    is finished at its close alone. On a protocol video step the run is
+    stopped too, and the run's ending carries these same words, so a caller
+    reading the run's outcome reads what the person was shown.
 
     Attributes:
         protocol_step: True for a protocol video step, False for a manual
@@ -2769,17 +3530,16 @@ class VideoWriterFailedError(Fault, CaptureError):
 
     title = ENDING_TITLES['video_writer_died']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'video_writer_died': None}
-    same_fact_as = (RunStartError,)
 
-    def __init__(self, *, protocol_step: bool):
+    def __init__(self, *, protocol_step: bool, recording_format: 'RecordingFormat'):
         stopped = (
             ', so the recording and the run were stopped'
             if protocol_step
             else ' and the recording was aborted'
         )
         super().__init__(
-            f'The video writer stopped working{stopped}. Frames already written '
-            'are on disk; check the log for the cause.',
+            f'The video writer stopped working{stopped}.{kept_clause(recording_format)} '
+            f'{INTERNAL_FAULT_SENTENCE}',
             'video_writer_died',
         )
         self.protocol_step = protocol_step
@@ -2788,29 +3548,72 @@ class VideoWriterFailedError(Fault, CaptureError):
 class RecordingDetailsNotSavedError(Fault, CaptureError):
     """A recording's details file could not be written; its frames are whole.
 
-    Chained from the write's error. The details file is the only record of
-    the recording's channel color and measured rate, so a video built from
-    these frames later falls back to grayscale and a default rate.
+    Raised from the write's error, which its words state. The details file
+    is the only record of the recording's channel color and measured rate,
+    so a video built from these frames later falls back to grayscale and a
+    default rate.
+
+    One recording's (a manual recording, a protocol video step) says so of
+    itself; a protocol run's end says it once for every video step that lost
+    its file, naming the first.
     """
 
-    title = 'Recording details not saved'
+    title = 'Recording Details Not Saved'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'recording_details_not_saved': None}
 
-    def __init__(self):
+    def __init__(self, failed: OSError, *, in_run: 'Sequence[str] | None'):
+        """*in_run* is None for one recording; for a protocol run's end, each
+        recording that lost its details file, *failed* being the first's error."""
+        if in_run is None:
+            message = (
+                'The video frames are safe on disk, but the recording details file '
+                f'could not be written ({system_words(failed)}). Videos built from this '
+                'recording may be grayscale and use a default frame rate.'
+            )
+        else:
+            count = len(in_run)
+            more = f', and {count - 1} more' if count > 1 else ''
+            message = (
+                f"{count} of the run's video recordings "
+                f'{"has" if count == 1 else "have"} no details file: {in_run[0]} '
+                f'({system_words(failed)}){more}. Their frames are safe on disk; videos '
+                'built from them may be grayscale and use a default frame rate.'
+            )
+        super().__init__(message, 'recording_details_not_saved')
+
+
+class VideoNotFinishedError(Fault, CaptureError):
+    """A video file could not be finished, so it may not open.
+
+    Raised when the encoder's last flush or the file's close fails at the
+    end of a recording or a video build (a full disk, a drive lost at the
+    close), chained from what failed, whose words it states. The file is
+    released either way; a recording keeps it, since it is the only copy of
+    what was captured, and a video build removes it, since its source frames
+    remain.
+
+    Attributes:
+        output_path: The video file that was not finished.
+    """
+
+    title = 'Video Not Finished'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'video_not_finished': None}
+
+    def __init__(self, output_path, failed: 'OSError | FFmpegError'):
         super().__init__(
-            'The video frames are safe on disk, but the recording details file '
-            'could not be written. Videos built from this recording may be '
-            'grayscale and use a default frame rate; check disk space and the log.',
-            'recording_details_not_saved',
+            f'The video {output_path} could not be finished ({system_words(failed)}) '
+            'and may not open.',
+            'video_not_finished',
         )
+        self.output_path = output_path
 
 
 class ImageSaveError(Fault, CaptureError):
     """An image could not be written to disk.
 
-    Raised by ``save_image`` from the ``OSError`` of the write -- a missing
-    or read-only folder, a full disk, a denied permission -- so the words
-    point at the disk. A failure before the write (encoding, metadata)
+    Raised from the ``OSError`` of an image's write -- a missing or
+    read-only folder, a full disk, a denied permission -- so the words point
+    at the disk. A failure before the write (encoding, metadata)
     is not this and propagates as itself.
 
     Attributes:
@@ -2850,9 +3653,12 @@ class RunFilesNotWrittenError(Fault, CaptureError):
             ``'write_batch_video_unfinished'`` -- a video step's file did
             not finish. ``RunImagesNotSavedError`` carries all but the
             first as the same facts.
+        unfinished_video: For ``'write_batch_video_unfinished'``, the first
+            video that did not finish and why, as (the video, the cause),
+            which the words state.
     """
 
-    title = 'Run Images Not Written'
+    title = 'Run Images Not Saved'
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(
         (
             'write_batch_timeout',
@@ -2864,8 +3670,15 @@ class RunFilesNotWrittenError(Fault, CaptureError):
         )
     )
 
-    def __init__(self, reason: str, *, bound_s: float | None = None):
+    def __init__(
+        self,
+        reason: str,
+        *,
+        bound_s: float | None = None,
+        unfinished_video: 'tuple[str, str] | None' = None,
+    ):
         self.reason = reason
+        self.unfinished_video = unfinished_video
         if reason == 'write_batch_timeout':
             message = (
                 f"The run's images did not finish writing within {bound_s:.0f} s, "
@@ -2874,7 +3687,7 @@ class RunFilesNotWrittenError(Fault, CaptureError):
         elif reason == 'write_batch_abandoned':
             message = (
                 "Some of the run's images were never written -- the file writer "
-                'was recovered or the app shut down while they were waiting -- '
+                'was recovered or LumaViewPro shut down while they were waiting -- '
                 'so nothing was built from the incomplete folder.'
             )
         elif reason == 'write_batch_not_taken':
@@ -2896,9 +3709,10 @@ class RunFilesNotWrittenError(Fault, CaptureError):
                 'folder. Free space on the drive and run again.'
             )
         else:
+            video, cause = unfinished_video
             message = (
                 "A video step's file did not finish, so nothing was built from "
-                'the incomplete folder. Check the log for why the video stopped.'
+                f'the incomplete folder. {video}: {cause}'
             )
         super().__init__(message, reason)
 
@@ -2916,9 +3730,9 @@ class RunImagesNotSavedError(Fault, CaptureError):
         written: Images that landed.
     """
 
-    title = 'Run Images Not Saved'
+    title = RunFilesNotWrittenError.title
     _WORDS: ClassVar[dict[str, str]] = {
-        'write_batch_abandoned': 'the file writer was recovered or the app shut down',
+        'write_batch_abandoned': 'the file writer was recovered or LumaViewPro shut down',
         'write_batch_not_taken': 'the file writer was stuck',
         'write_batch_save_failed': 'saving failed on disk',
         'write_batch_disk_full': 'the save drive was nearly full',
@@ -2950,7 +3764,7 @@ class RunCleanupFailedError(Fault, CaptureError):
         steps: Each failed step's name, in the order they failed.
     """
 
-    title = 'Protocol cleanup issues'
+    title = 'Run Cleanup Failed'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'cleanup_failed': None}
 
     def __init__(self, failures: list[tuple[str, str]]):
@@ -2973,38 +3787,87 @@ class RecordIncompleteError(Fault, CaptureError):
     Attributes:
         missing: Captures with no row.
         attempted: Captures the run attempted.
+        lost: Each row the record knows it lost, as (step name, why): a
+            row whose own write failed. A shortfall with none lost is the
+            captures that never reached a row, such as images not written.
     """
 
     title = 'Protocol Record Incomplete'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'record_incomplete': None}
 
-    def __init__(self, *, missing: int, attempted: int, record_name: str):
+    def __init__(
+        self,
+        *,
+        missing: int,
+        attempted: int,
+        record_name: str,
+        lost: 'Sequence[tuple[str, str]]',
+    ):
+        """*lost* is each row the record knows it lost, as (step name, why)."""
+        from _lumascope.modules.common_utils import causes_in_words
+
+        why = f': {causes_in_words(lost)}' if lost else ''
         super().__init__(
             f'{missing} of {attempted} captures were not written to the protocol '
-            f'record ({record_name}). Those images, if saved, will be missing from '
-            'stitching and video builds. Check the log for the cause.',
+            f'record ({record_name}){why}. Those images, if saved, will be missing from '
+            'stitching and video builds.',
             'record_incomplete',
         )
         self.missing = missing
         self.attempted = attempted
+        self.lost = tuple(lost)
 
 
 class RunEndedByStopNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """STOP was pressed while a run was live, so the run ended.
+    """STOP was pressed while a run was live, or a STOP cut a move of the run, so the run ended.
 
     The run's outcome carries it as status ``'aborted'``, reason
     ``'stage_stopped'``, in these words, and the person is told once when the
     run ends: the run's owner may not be the one who pressed STOP (a REST
-    client, the GUI's button). The words say what was pressed, which is true
-    whether or not the board took the STOP; a STOP it did not take is
-    reported as that failure, where it was pressed.
+    client, the GUI's button). A STOP the run never heard ends it the same
+    way once it cuts a move the run made: a client's stop of an earlier move
+    of its own, which halts every axis, or a press whose tell found no run
+    yet. The words say the stage was told to stop, which is true whether or
+    not the board took the STOP, and whichever host sent it; a STOP it did
+    not take is reported as that failure, where it was sent.
     """
 
     title = ENDING_TITLES['stage_stopped']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stage_stopped': None}
 
     def __init__(self):
-        super().__init__('STOP was pressed, so the run ended.')
+        super().__init__('The stage was told to stop, so the run ended.')
+
+
+class FocusKeptNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """An Autofocus All Steps scan ended before it finished: how many steps keep the focus it found.
+
+    Told once, by the run's focus write, when the scan was stopped or
+    failed partway. Each step whose autofocus found a focus keeps it; a step
+    not reached, or whose autofocus found nothing, keeps its Z. A scan whose
+    write was refused because the protocol's steps changed is told that
+    refusal instead ('Focus Not Written').
+
+    Attributes:
+        focused: The steps that keep a focus the scan found, a z-stack's
+            slices each counted.
+        steps: The protocol's steps.
+    """
+
+    title = 'Autofocus Scan Ended Early'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'focus_kept': None}
+
+    def __init__(self, *, focused: int, steps: int):
+        self.focused = focused
+        self.steps = steps
+        if focused:
+            words = (
+                f'{focused} of {steps} steps were focused and keep the new focus; '
+                'the others keep their Z.'
+            )
+        else:
+            words = 'No step was focused, and the protocol is unchanged.'
+        super().__init__(f'The autofocus scan ended before it finished. {words}')
 
 
 class RunIncompleteError(Fault, CaptureError):
@@ -3023,26 +3886,24 @@ class RunIncompleteError(Fault, CaptureError):
 
     title = ENDING_TITLES['captures_failed']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'captures_failed': None}
-    same_fact_as = (RunStartError,)
-    _NAMED_AT_MOST = 5
 
-    def __init__(self, *, asked: int, captured: int, failed_steps: list[str]):
+    def __init__(self, *, asked: int, captured: int, failed: 'Sequence[tuple[str, str]]'):
+        """*failed* is each failed capture's (step name, cause), in the order they failed."""
+        from _lumascope.modules.common_utils import causes_in_words
+
+        failed = tuple(failed)
         missing = asked - captured
         message = f'{missing} of the {asked} captures this run was asked for produced no image'
-        if failed_steps:
-            names = failed_steps[: self._NAMED_AT_MOST]
-            more = len(failed_steps) - len(names)
-            message += (
-                ' (failed: ' + ', '.join(names) + (f', and {more} more' if more else '') + ')'
-            )
-        never_reached = missing - len(failed_steps)
+        if failed:
+            message += f': {causes_in_words(failed)}'
+        never_reached = missing - len(failed)
         if never_reached:
             message += f'; {never_reached} were never reached'
-        message += '. The images that were captured are saved; check the log for each failure.'
+        message += '. The images that were captured are saved.'
         super().__init__(message, 'captures_failed')
         self.asked = asked
         self.captured = captured
-        self.failed_steps = list(failed_steps)
+        self.failed_steps = [step for step, _ in failed]
 
 
 class RunFailedError(Fault, CaptureError):
@@ -3054,51 +3915,20 @@ class RunFailedError(Fault, CaptureError):
     read the same.
 
     Attributes:
-        title: The ending's heading, its reason's (``ENDING_TITLES``).
-        reason: The ending's machine-readable cause, a run ending's reason;
-            ``RunStartError`` and ``RunFailedToStartError`` carry the same.
-            ``'captures_failed'`` -- the run reached its end without every
-            capture it was asked for. ``'start_failed'`` -- the run's setup
-            raised a fault of no other reason after the run was committed.
-            ``'dispatch_refused'`` -- the run loop was refused when it was
-            dispatched, so it never ran. ``'capture_location_failed'`` --
-            the run's folder could not be made at the capture location.
-            ``'run_dir_init_failed'`` -- the run's folder was made and could
-            not be initialized. ``'camera_lane_stalled'`` -- a camera
-            command did not finish, so the run could not take the camera.
-            ``'camera_read_failed'`` -- the camera's settings could not be
-            read when the run took its snapshot of them.
-            ``'run_loop_crashed'`` -- the run loop raised, or stopped
-            without saying how the run ended.
-            ``'hardware_disconnected'`` -- a part the run needs was found
-            disconnected. ``'consecutive_scan_failures'`` -- the scan failed
-            too many times in a row with the hardware still present.
-            ``'interlock'`` -- the stage's interlock refused a move during a
-            scan. ``'position_lost'`` -- an axis lost its position during a
-            scan, and nothing in a run homes it again.
-            ``'disk_space_critical'`` -- free disk at the save location fell
-            below what the run needs, so the run stopped to save what it
-            has. ``'file_writer_stalled'`` -- saving stopped making progress,
-            so the run stopped before it lost more captures.
-            ``'video_writer_died'`` -- the writer of a video step failed.
-            ``'led_channel_unavailable'`` -- steps of the run take an LED
-            channel this scope does not have, and their captures kept
-            failing. ``'camera_failure'`` -- the camera failed too many steps
-            in a row. ``'autofocus_failed'`` -- a single-autofocus run's
-            autofocus did not find focus. ``'autofocus_not_started'`` -- a
-            single-autofocus run's autofocus was refused before the stage
-            moved, its first window reaching past Z's travel.
+        reason: The ending's machine-readable cause, one of ``RunEndReason``'s
+            failures a run that took a step ends with, each meaning what the
+            set says: every failure but those only a start meets, with
+            ``'camera_disconnected'`` in both.
     """
 
     fatal = True
 
-    _TITLES: ClassVar[dict[str, str]] = ENDING_TITLES
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(FAILURE_REASONS)
-    same_fact_as = (RunStartError,)
+    titles: ClassVar[dict[str, str]] = ENDING_TITLES
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(RUNNING_FAILURE_REASONS)
+    same_fact_as = (VideoWriterFailedError, RunIncompleteError)
 
     def __init__(self, *, reason: str, message: str):
         super().__init__(message, reason)
-        self.title = self._TITLES[reason]
 
 
 class RunFailedToStartError(Fault, CaptureError):
@@ -3108,18 +3938,85 @@ class RunFailedToStartError(Fault, CaptureError):
     unattended mute, so the person who started it sees it.
 
     Attributes:
-        title: The ending's heading, its reason's (``ENDING_TITLES``).
-        reason: The ending's machine-readable cause, as ``RunFailedError``
-            explains it.
+        reason: The ending's machine-readable cause, one of the seven
+            failures a run that never took a step ends with, each meaning
+            what ``RunEndReason`` says; ``'camera_disconnected'`` ends a
+            running run too, as ``RunFailedError``.
     """
 
-    _TITLES: ClassVar[dict[str, str]] = ENDING_TITLES
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(FAILURE_REASONS)
-    same_fact_as = (RunStartError,)
+    titles: ClassVar[dict[str, str]] = ENDING_TITLES
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(START_FAILURE_REASONS)
+    same_fact_as = (_RunStartError, CameraReadFailedError, RunFailedError)
 
     def __init__(self, *, reason: str, message: str):
         super().__init__(message, reason)
-        self.title = self._TITLES[reason]
+
+
+class RecordingStoppedError(Fault, CaptureError):
+    """A manual recording was stopped before anyone asked it to stop.
+
+    Built by the recording's own watch when the camera stops delivering
+    frames, the free disk falls below what it needs or the save location
+    refuses its frames, and reported where it is detected: no caller is
+    waiting on a recording that is running. Its words say what was saved is
+    kept only for a recording saved as frames, each a finished file; an
+    MP4's close is still to run, and tells itself if it fails
+    (``VideoNotFinishedError``).
+
+    Attributes:
+        reason: ``'camera_disconnected'`` -- the camera is no longer active.
+            ``'camera_stalled'`` -- the camera stopped delivering frames for
+            longer than the recording's exposure allows.
+            ``'disk_space_critical'``, as ``RunFailedError`` explains it: a
+            recording stops as a run ends.
+            ``'write_failed'``, as ``RunFailedError`` explains it: two frames
+            in a row could not be saved, and the words say why in the
+            system's.
+    """
+
+    titles: ClassVar[dict[str, str]] = {
+        'camera_disconnected': ENDING_TITLES['camera_disconnected'],
+        'camera_stalled': 'Recording Stopped',
+        'disk_space_critical': ENDING_TITLES['disk_space_critical'],
+        'write_failed': ENDING_TITLES['write_failed'],
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
+    same_fact_as = (RunFailedError,)
+    # Each filled with the format's kept clause, and write_failed with the
+    # refusal's own words, in the system's.
+    _WORDS: ClassVar[dict[str, str]] = {
+        'camera_disconnected': (
+            'The camera stopped delivering frames, so the recording was stopped.{kept} '
+            'Check the camera connection before recording again.'
+        ),
+        'disk_space_critical': (
+            'Free disk space fell below the safety floor, so the recording was '
+            'stopped early.{kept} Free up space before recording again.'
+        ),
+        'write_failed': (
+            'A frame could not be saved ({cause}), so the recording was stopped.{kept}'
+        ),
+    }
+    _WORDS['camera_stalled'] = _WORDS['camera_disconnected']
+
+    def __init__(
+        self,
+        reason: str,
+        *,
+        recording_format: 'RecordingFormat',
+        refusal: 'OSError | FFmpegError | None' = None,
+    ):
+        """Build the stop for *reason*; *refusal* is the write's, for ``'write_failed'`` alone.
+
+        Raises:
+            TypeError: *refusal* given for another reason, or missing for
+                ``'write_failed'``, whose words are the refusal's.
+        """
+        if (reason == 'write_failed') != (refusal is not None):
+            raise TypeError(f'a refusal is the cause of write_failed alone, not of {reason!r}')
+        cause = system_words(refusal) if refusal is not None else None
+        words = self._WORDS[reason].format(kept=kept_clause(recording_format), cause=cause)
+        super().__init__(words, reason)
 
 
 @api_fields('run_ending', 'merge_failure')
@@ -3131,21 +4028,25 @@ class CompositeFailedError(Fault, CaptureError):
 
     Attributes:
         reason: ``'run_not_completed'`` -- the run ended before a composite
-            was made. ``'no_run_dir'`` -- the run has no folder to merge
-            from. ``'no_composite_config'`` -- the run carries no composite
-            thresholds. ``'merge_failed'`` -- the merge finished without
-            writing a file. ``'merge_error'`` -- the merge failed.
+            was made. Otherwise the run's ``MergeReason``, why the merge
+            produced no file: ``'no_run_dir'`` -- the run has no folder to
+            merge from. ``'no_composite_config'`` -- the run carries no
+            composite thresholds. ``'merge_wrote_no_file'`` -- the merge
+            finished without writing a file. ``'merge_raised'`` -- the merge
+            raised. ``'merge_not_started'`` -- the merge did not start.
+            ``'settling_raised'`` -- settling the run's outcome after it
+            ended raised, so no merge was waited for.
         run_ending: The run's ending reason, for ``'run_not_completed'``;
             otherwise None.
         merge_failure: The reason of the outcome the merge failed with, for
-            ``'merge_error'`` when it had one; otherwise None.
+            ``'merge_raised'`` when it had one; otherwise None.
     """
 
     run_ending: str | None
     merge_failure: str | None
     title = 'Composite Failed'
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(
-        ('run_not_completed', 'no_run_dir', 'no_composite_config', 'merge_failed', 'merge_error')
+        ('run_not_completed', *MergeReason)
     )
 
     def __init__(
@@ -3168,7 +4069,7 @@ class AutoGainNotSettledError(Fault, CaptureError):
     exposure check.
     """
 
-    title = 'Auto-gain did not settle'
+    title = 'Auto-Gain Did Not Settle'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'auto_gain_not_settled': None}
 
     def __init__(self):
@@ -3184,25 +4085,36 @@ class AutofocusFailedError(Fault, CaptureError):
     """An autofocus sweep chose no focus; the stage goes back to where it started.
 
     Attributes:
-        reason: ``'flat_focus_curve'`` -- the final pass's curve has no peak:
-            every score zero or invalid, a fit that cannot be made, or a
-            curve with no contrast (every point above half its maximum)
-            whose fit is not concave, peaks outside the measured range, or
-            shifts past twice the step spacing. ``'travel_exhausted'`` -- a
+        reason: ``'no_focus_scores'`` -- the sweep got no usable focus
+            score (one finite and above zero): none at the end of a pass
+            so far, so nothing aims the next one, or none in the final
+            pass, whose points alone place the focus. A curve's shape is
+            never refused. ``'travel_exhausted'`` -- a
             window the sweep reached after it moved the stage reaches past
             Z's travel; refused before the stage moves there.
+            ``'best_at_safe_max'`` -- a Find focus run's final pass scored
+            highest at the objective's safe maximum Z, so it found no focus
+            below that height: a focus above it, a curve still climbing and
+            an empty field's noise score alike there.
             ``'unexpected_error'`` -- the sweep raised; its cause is
             chained.
     """
 
     title = ENDING_TITLES['autofocus_failed']
     _WORDS: ClassVar[dict[str, str]] = {
-        'flat_focus_curve': 'Focus curve is flat or invalid -- check sample and illumination',
+        'no_focus_scores': (
+            'Autofocus got no usable focus scores -- check the light, the exposure '
+            'and that a sample is in view.'
+        ),
         'travel_exhausted': (
             'Autofocus would search past the end of Z travel -- start it further from the '
             "travel limit, or narrow the objective's autofocus range."
         ),
-        'unexpected_error': 'Autofocus stopped on an unexpected error; the log has the details.',
+        'best_at_safe_max': (
+            "Find focus scored highest at this objective's safe maximum Z, so it found no "
+            'focus below that height.'
+        ),
+        'unexpected_error': f'Autofocus stopped. {INTERNAL_FAULT_SENTENCE}',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_WORDS)
 
@@ -3213,7 +4125,7 @@ class AutofocusFailedError(Fault, CaptureError):
 class AutofocusOutOfTravelError(Refusal, CaptureError):
     """An autofocus whose first window reaches past Z's travel, refused before the stage moves.
 
-    The window is centred on where Z stands, so the same autofocus started
+    The window is centered on where Z stands, so the same autofocus started
     further from the travel limit runs. A window the sweep reaches later,
     after the stage has moved, is ``AutofocusFailedError('travel_exhausted')``.
 
@@ -3357,12 +4269,12 @@ class FileWriterStalledError(Fault, CaptureError):
 
     title = ENDING_TITLES['file_writer_stalled']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'file_writer_stalled': None}
-    same_fact_as = (RunStartError,)
+    same_fact_as = (RunFailedError,)
 
     def __init__(self, run: str, stuck: str, unsaved: int):
         super().__init__(
             f'{self.stalled_sentence(run, stuck)} Recovering the file writer unlocks '
-            f'the app: {self.cost_sentence(unsaved)}',
+            f'LumaViewPro: {self.cost_sentence(unsaved)}',
             'file_writer_stalled',
         )
         self.remedy = self.recovery(unsaved)
@@ -3384,7 +4296,7 @@ class FileWriterStalledError(Fault, CaptureError):
     def recovery(unsaved: int) -> Remedy:
         """The offer that answers the stall."""
         return Remedy(
-            member=RemedyName.RECOVER_FILE_WRITER,
+            name=RemedyName.RECOVER_FILE_WRITER,
             confirm_text=f'Discard {unsaved} unsaved and unlock',
             cancel_text='Keep waiting',
         )
@@ -3409,31 +4321,43 @@ class FileWriterReplacedError(Fault, CaptureError):
         )
 
 
-class FrameHandlerRemovedError(Refusal, Exception):
+class FrameHandlerRemovedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """The API stopped calling a frame handler that kept failing or kept running too long.
 
     Nothing raises it: the frame thread that removes the handler has no
-    caller to raise to, so it is built to be reported. A refusal -- the API
-    declining to go on calling the handler, which the plugin's author can fix
-    -- so it is shown as a warning and logged without a traceback.
+    caller to raise to, so it is built to be reported. A notice -- something
+    the API did that nobody asked for, not a request it declined -- so it is
+    shown as a notice, its words naming what the plugin's author can fix.
 
     Attributes:
         name: The handler's display name.
-        reason: ``'over_budget'`` -- it ran past the per-frame budget for the
-            drop count of frames in a row; ``'raised'`` -- it raised for the
-            drop count of frames in a row.
+        reason: ``'handler_over_budget'`` -- it ran past the per-frame budget
+            for the drop count of frames in a row; ``'handler_raised'`` -- it
+            raised for the drop count of frames in a row, the first of them
+            named in the words.
     """
 
     title = 'Plugin Removed'
+    # Only reported, never an answer, so no reason maps to a cause.
     causes: ClassVar[dict[str, RefusalCause | None]] = {
-        'over_budget': RefusalCause.STATE,
-        'raised': RefusalCause.STATE,
+        'handler_over_budget': None,
+        'handler_raised': None,
     }
 
     def __init__(
-        self, name: str, reason: str, *, budget_ms: int, drop_k: int, last_ms: float = 0.0
+        self,
+        name: str,
+        reason: str,
+        *,
+        budget_ms: int,
+        drop_k: int,
+        last_ms: float = 0.0,
+        first_error: str | None = None,
     ) -> None:
-        if reason == 'over_budget':
+        """*first_error* is the first of the run of errors, its type and text, for ``'handler_raised'``."""
+        if (first_error is None) != (reason != 'handler_raised'):
+            raise TypeError(f'first_error goes with handler_raised, not {reason!r}')
+        if reason == 'handler_over_budget':
             cause = (
                 f'exceeded the {budget_ms}ms budget for {drop_k} consecutive frames '
                 f'(last: {last_ms:.0f}ms)'
@@ -3441,7 +4365,7 @@ class FrameHandlerRemovedError(Refusal, Exception):
             fix = "Reduce the handler's per-frame cost"
         else:
             cause = f'raised an error on {drop_k} consecutive frames'
-            fix = "Fix the handler's error (the first one is in the log)"
+            fix = f"Fix the handler's error (the first: {first_error})"
         super().__init__(
             f"Plugin '{name}': the frame handler {cause}. It has been disabled to "
             f'protect the imaging pipeline. {fix} and re-register, or restart the '
@@ -3452,14 +4376,17 @@ class FrameHandlerRemovedError(Refusal, Exception):
 
 
 class PluginError(_Umbrella, Exception):
-    """A plugin failed: it did not load, or it failed after loading. The subject, never raised itself.
+    """A plugin failed or was refused: it did not load, or it failed after loading.
 
-    Nothing raises these: the plugin host catches the plugin's own failure
-    and has no caller to raise to, so each is built to be reported, chained
-    from the plugin's exception when there is one so the log record carries
-    that traceback. A plugin is separately versioned and may not be ours,
-    so its failure is a fault for the person to hear about while the rest
-    of the application carries on.
+    The faults are never raised: the plugin host catches the plugin's own
+    failure and has no caller to raise to, so each is built to be reported,
+    chained from the plugin's exception when there is one so the log record
+    carries that traceback. A plugin is separately versioned and may not be
+    ours, so its failure is a fault for the person to hear about while the
+    rest of the application carries on. The one refusal,
+    ``PluginRegistrationError``, is raised to the plugin's ``register(ctx)``
+    by a namespace it asked for what this release does not give, and the
+    loader reports it as that plugin's load failure.
 
     Each kind's title is its class's; the words name the plugin.
     """
@@ -3486,7 +4413,7 @@ class PluginNotLoadedError(Fault, PluginError):
 
     def __init__(self, failures: 'Sequence[PluginNotLoaded]'):
         super().__init__(
-            ' '.join(f'The "{f.name}" plugin did not load: {f.reason}.' for f in failures)
+            ' '.join(ended(f'The "{f.name}" plugin did not load: {f.message}') for f in failures)
             + ' The rest of LumaViewPro is unaffected.'
         )
         self.failures = tuple(failures)
@@ -3505,7 +4432,7 @@ class PluginFailedError(Fault, PluginError):
     title = 'Plugin Error'
 
     def __init__(self, plugin_name: str, hook: str, detail: str = ''):
-        said = f' It said: {detail}' if detail else ''
+        said = f' It said: {ended(detail)}' if detail else ''
         super().__init__(
             f'The "{plugin_name}" plugin failed ({hook}), so that action did not '
             f'complete. The rest of LumaViewPro is unaffected.{said}'
@@ -3519,7 +4446,7 @@ class PluginProcessorSkippedError(Fault, PluginError):
     """A run's post-processing by a plugin did not run: the plugin was unloaded first.
 
     The session's close unloads plugins before it waits for the work under
-    way, because a plugin's ``unregister`` is what stops its own work; a
+    way, because unloading a plugin is what stops its own work; a
     run that finishes during that wait -- or after a host unloaded the
     plugins itself -- then hands its folder to processors no longer loaded. The folder and its images are complete; only the
     plugin's processing of it is missing, so the person is told which run
@@ -3547,7 +4474,7 @@ class PluginProcessorSkippedError(Fault, PluginError):
         self.folder = folder
 
 
-@api_fields('holder', 'holder_trigger')
+@api_fields('holder', 'holder_trigger', 'missing')
 class HardwareCommandRefusedError(Refusal, Exception):
     """A hardware command was refused: something else has the scope, the lane is closed, or nothing is connected to take it.
 
@@ -3565,14 +4492,14 @@ class HardwareCommandRefusedError(Refusal, Exception):
     raise it too while a run, a diagnostic or a home holds the scope: the run
     stamps the active objective's scale into each capture, so a change
     mid-run is a command against the run's hardware state. The Session's
-    scale bar setter (``set_scale_bar``) raises it while a run, a diagnostic,
+    scale bar setter (``set_scale_bar_enabled``) raises it while a run, a diagnostic,
     a home or a recording holds the scope, since a run's stills are drawn
     under the setting it started with.
 
     A motion or LED command for hardware the scope does not have raises it
     too, and ``missing`` names the part: ``'not_connected'`` when the model
-    has a motor controller and none is connected, whose remedy is the cable,
-    or when no LED controller is connected; ``'axis_absent'`` when the
+    has a motor controller and none is connected, whose remedy is the cable
+    and a restart, or when no LED controller is connected; ``'axis_absent'`` when the
     scope does not have the motion part -- a Z-only scope asked for X, a
     scope with no turret asked for one, a manual scope asked for any
     motion; ``'not_on_this_scope'`` when it does not have another part -- an
@@ -3582,8 +4509,9 @@ class HardwareCommandRefusedError(Refusal, Exception):
     relative base, or Z for the backlash approach. Nothing was driven and
     the axis keeps its state.
     So does a move or a home the stage's own interlock refused before
-    anything moved (``INTERLOCK_REASONS``): the lid is open, or the stage
-    has no power; the refused axis is where it was, its position known.
+    anything moved: ``'lid_open_before_motion'``, the lid is open, or
+    ``'stage_unpowered_before_motion'``, the stage has no power; the refused
+    axis is where it was, its position known.
     A capture asked of a camera that is connected but not streaming is
     refused ``'camera_not_streaming'``: nothing can deliver its frame.
 
@@ -3596,11 +4524,14 @@ class HardwareCommandRefusedError(Refusal, Exception):
 
     Attributes:
         reason: Machine-readable refusal code.
-            ``'exclusive_activity_running'``, ``'not_connected'``,
-            ``'camera_not_streaming'`` and ``'lid_open_before_motion'`` are
-            explained by ``ProtocolRunRefusedError``, which carries them as
-            the same fact. ``'capture_in_flight'`` -- an earlier still has
-            not finished. ``'home_in_flight'`` -- another home holds the
+            ``'scope_held'``, ``'not_connected'``,
+            ``'camera_not_streaming'``, ``'lid_open_before_motion'`` and
+            ``'stage_unpowered_before_motion'`` are explained by
+            ``ProtocolRunRefusedError``, which carries them as the same fact.
+            Of the commands, only a home is refused
+            ``'stage_unpowered_before_motion'``: a move is not checked against
+            the stage's power.
+            ``'capture_in_flight'`` -- an earlier still has not finished. ``'home_in_flight'`` -- another home holds the
             scope. ``'home_not_stoppable'`` -- a home drives on a motor
             controller that cannot stop one. ``'scope_disconnected'`` -- the
             scope's lanes are closed, so it takes no command until the
@@ -3608,31 +4539,34 @@ class HardwareCommandRefusedError(Refusal, Exception):
             has ended, so nothing would judge the move.
             ``'position_unread'`` -- the move's drive needs a position the
             motor controller did not report: the relative base, or Z for the
-            backlash approach. ``'stage_unpowered_before_motion'`` -- the
-            stage has no power, so its interlock refuses to move it.
+            backlash approach.
             ``'axis_absent'`` -- the scope does not have the motion part
             asked for. ``'not_on_this_scope'`` -- the scope does not have
             another part asked for, such as an LED channel or fan control.
             ``'activity_ended'`` -- the command was made under an activity
-            that has ended. ``'other_led_lit'`` -- a capture held at a layer
+            that has ended. ``'not_the_activity'`` -- a command only the
+            activity holding the scope makes was made by a caller outside
+            it. ``'other_led_lit'`` -- a capture held at a channel
             would be lit by another LED, which ``RecordingRefusedError``
             explains as the same fact. ``'channel_not_shown'`` -- a still was
-            asked of a layer other than the shown one.
+            asked of a channel other than the shown one;
+            ``ScopeSession.show_channel`` shows it.
         member: The member or task that was refused, for the log.
         holder: The kind of activity holding the scope, when known.
         holder_trigger: The holding run's starter, for a run (``'gui'``,
             ``'rest'``, ``'api'``); None otherwise.
         missing: The part the command needed and the scope does not have,
             for ``'not_connected'``, ``'axis_absent'`` and
-            ``'not_on_this_scope'``; None otherwise.
-        title: The heading shown with the sentence, which follows the reason:
-            nothing connected is not a busy microscope.
+            ``'not_on_this_scope'``: its ``part``, with the axis, channel
+            or address that says which where it is one of several; None
+            otherwise.
 
-    ``holder`` and ``holder_trigger`` are published.
+    ``holder``, ``holder_trigger`` and ``missing`` are published.
     """
 
     holder: Holder | None
     holder_trigger: Caller | None
+    missing: 'MissingPart | None'
 
     # A part the scope does not have is never found by asking again, and a
     # task made under a taking that has ended is never sent under it. A
@@ -3640,7 +4574,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
     # no command again until the application restarts, and nor does a part
     # that is not connected: nothing reconnects one during a session.
     causes: ClassVar[dict[str, RefusalCause]] = {
-        'exclusive_activity_running': RefusalCause.STATE,
+        'scope_held': RefusalCause.STATE,
         'capture_in_flight': RefusalCause.STATE,
         'home_in_flight': RefusalCause.STATE,
         'home_not_stoppable': RefusalCause.STATE,
@@ -3654,6 +4588,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
         'axis_absent': RefusalCause.REQUEST,
         'not_on_this_scope': RefusalCause.REQUEST,
         'activity_ended': RefusalCause.REQUEST,
+        'not_the_activity': RefusalCause.REQUEST,
         'other_led_lit': RefusalCause.STATE,
         'channel_not_shown': RefusalCause.STATE,
     }
@@ -3661,23 +4596,24 @@ class HardwareCommandRefusedError(Refusal, Exception):
 
     # Keyed as ``causes`` is: a refusal for who holds the scope reads as the
     # microscope being busy; one for the hardware's state names that state.
-    _TITLES: ClassVar[dict[str, str]] = {
+    titles: ClassVar[dict[str, str]] = {
         'activity_ended': 'Microscope Busy',
+        'not_the_activity': 'Microscope Busy',
         'capture_in_flight': 'Microscope Busy',
-        'exclusive_activity_running': 'Microscope Busy',
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
         'home_in_flight': 'Microscope Busy',
         'home_not_stoppable': 'Microscope Busy',
-        'not_connected': 'Not Connected',
+        'not_connected': ProtocolRunRefusedError.titles['not_connected'],
         'scope_disconnected': 'Not Connected',
         'camera_not_streaming': CAMERA_NOT_STREAMING_TITLE,
         'monitor_ended': 'Motion Monitor Stopped',
         'axis_absent': 'Not on This Microscope',
-        'not_on_this_scope': 'Not on This Microscope',
+        'not_on_this_scope': ProtocolRunRefusedError.titles['not_on_this_scope'],
         'position_unread': 'Motor Controller Not Responding',
         'lid_open_before_motion': INTERLOCK_TITLES['lid_open'],
         'stage_unpowered_before_motion': INTERLOCK_TITLES['stage_unpowered'],
-        'other_led_lit': RecordingRefusedError._TITLES['other_led_lit'],
-        'channel_not_shown': 'Another Layer Is Shown',
+        'other_led_lit': RecordingRefusedError.titles['other_led_lit'],
+        'channel_not_shown': 'Another Channel Is Shown',
     }
 
     def __init__(
@@ -3689,7 +4625,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
         missing: 'MissingPart | None' = None,
         holder_trigger: Caller | None = None,
     ):
-        if (missing is None) != (reason not in _MISSING_PART_REASONS):
+        if (missing is None) != (reason not in MISSING_PART_REASONS):
             raise TypeError(f'a {reason!r} refusal takes missing= exactly when it names a part')
         if missing is not None and missing.reason != reason:
             raise TypeError(f'{missing} is refused as {missing.reason!r}, not {reason!r}')
@@ -3703,7 +4639,6 @@ class HardwareCommandRefusedError(Refusal, Exception):
         self.holder = _holder(holder)
         self.holder_trigger = holder_trigger
         self.missing = missing
-        self.title = self._TITLES[reason]
 
 
 # The refusals a stage's own interlock raises: the hardware is in a state
@@ -3719,136 +4654,73 @@ INTERLOCK_REASONS = frozenset(REFUSED_BEFORE_MOTION.values())
 HARDWARE_STATE_REASONS = frozenset({'not_connected', 'position_unread'}) | INTERLOCK_REASONS
 
 
+@api_fields('address', 'axis', 'channel', 'part')
 @dataclass(frozen=True)
 class MissingPart:
-    """The hardware a refused command needed that the scope does not have.
+    """The part a refused command needed that the scope does not have.
 
-    The refusal's reason and its sentence are the part's, so no raise words
-    its own: a controller the model has is not connected, and every other
-    part -- a motor, the turret, an LED -- is not on this scope. The motion
-    parts, the LED controller and the camera are the class's constants; an LED is named
-    when it is refused, by the channel's name (``MissingPart.led``) or by its
-    board address (``MissingPart.led_address``) as the command named it, and
-    a layer by name (``MissingPart.layer``).
+    The refusal's reason and its sentence are the part's (``Part``), so no
+    raise words its own: a board the model has is not connected, a motion
+    part -- the motors, a stage axis's motor, the turret, the XY stage --
+    is absent, and every other part -- a channel, a channel's LED, an LED
+    address, a feature a board lacks -- is not on this scope. A part that
+    is one of several says which beside it: a stage axis's motor its
+    ``axis``, a channel and a channel's LED their ``channel``, an LED board
+    address its ``address``; every other part carries none.
 
     Attributes:
-        name: The part, for the log.
-        reason: ``'not_connected'`` for a controller, ``'axis_absent'``
-            for a motion part (the motors, an axis, the turret, the XY
-            stage), ``'not_on_this_scope'`` for any other part (a layer, an LED,
-            fan control, LED engineering mode, a controller's text commands).
-        sentence: What the person at the scope is told.
+        part: The part.
+        axis: The stage axis, for ``Part.AXIS``; None for every other part.
+        channel: The channel, as the command named it, for ``Part.CHANNEL``
+            and ``Part.CHANNEL_LED``; None for every other part.
+        address: The LED board address, as the command named it, for
+            ``Part.LED_ADDRESS``; None for every other part.
+
+    Raises:
+        TypeError: a part given a qualifier it does not take, or not given
+            the one it takes.
     """
 
-    name: str
-    reason: str
-    sentence: str
+    part: Part
+    axis: StageAxis | None = None
+    channel: str | None = None
+    address: int | None = None
 
-    MOTOR_CONTROLLER: ClassVar['MissingPart']
-    MOTORS: ClassVar['MissingPart']
-    X: ClassVar['MissingPart']
-    Y: ClassVar['MissingPart']
-    Z: ClassVar['MissingPart']
-    TURRET: ClassVar['MissingPart']
-    XY_STAGE: ClassVar['MissingPart']
-    LED_CONTROLLER: ClassVar['MissingPart']
-    CAMERA: ClassVar['MissingPart']
-    FAN_CONTROL: ClassVar['MissingPart']
-    LED_ENGINEERING_MODE: ClassVar['MissingPart']
-    TEXT_COMMANDS: ClassVar['MissingPart']
+    def __post_init__(self) -> None:
+        takes = scope_parts.words_of(self.part).takes
+        given = [q for q in ('axis', 'channel', 'address') if getattr(self, q) is not None]
+        if given != ([takes] if takes else []):
+            raise TypeError(
+                f'the {self.part} part takes {takes or "no qualifier"}, given {", ".join(given) or "none"}'
+            )
 
     @classmethod
-    def axis(cls, axis: str) -> 'MissingPart':
-        """The part for a motion axis name, ``'X'``, ``'Y'``, ``'Z'`` or ``'T'``.
+    def of_axis(cls, axis: Axis) -> 'MissingPart':
+        """The part for a motion axis, X, Y, Z or T (the turret).
 
         Raises:
             ValueError: ``axis`` is not one of them.
         """
-        try:
-            return _AXIS_PARTS[axis]
-        except KeyError:
-            raise ValueError(f'{axis!r} is not a motion axis') from None
+        part, stage_axis = scope_parts.axis_part(axis)
+        return cls(part, axis=stage_axis)
 
-    @classmethod
-    def layer(cls, layer: str) -> 'MissingPart':
-        """The part for a layer of this release that this scope's model does not have.
+    @property
+    def reason(self) -> str:
+        """What the part's absence is refused as."""
+        return scope_parts.words_of(self.part).reason
 
-        For a command that takes a layer rather than lights an LED: a
-        layer's settings, its focus, a still named for it. Lumi has no LED,
-        so "no Lumi LED" would be true and beside the point.
-        """
-        return cls(f'{layer} layer', 'not_on_this_scope', f'This microscope has no {layer} layer.')
+    @property
+    def name(self) -> str:
+        """The part as a sentence and the log name it: ``Ex589 LED``."""
+        return self._worded(scope_parts.words_of(self.part).noun)
 
-    @classmethod
-    def led(cls, channel: str) -> 'MissingPart':
-        """The part for a channel's LED that this scope's model does not have."""
-        return cls(f'{channel} LED', 'not_on_this_scope', f'This microscope has no {channel} LED.')
+    @property
+    def sentence(self) -> str:
+        """What the person at the scope is told."""
+        return self._worded(scope_parts.words_of(self.part).sentence)
 
-    @classmethod
-    def led_address(cls, address: int) -> 'MissingPart':
-        """The part for an LED board address no channel of this scope's model drives."""
-        return cls(
-            f'LED address {address}',
-            'not_on_this_scope',
-            f'This microscope has no LED at address {address}.',
-        )
-
-
-# A part that is not connected stays so until LumaViewPro restarts: nothing
-# reconnects a board or a camera during a session, so each sentence names the
-# restart, as the bring-up words for the same parts do.
-MissingPart.MOTOR_CONTROLLER = MissingPart(
-    'motor controller',
-    'not_connected',
-    'The motor controller is not connected. Check the USB cable and that '
-    'no other program is holding the port, then restart LumaViewPro.',
-)
-MissingPart.MOTORS = MissingPart('motors', 'axis_absent', 'This microscope has no motors.')
-MissingPart.X = MissingPart('X', 'axis_absent', 'This microscope has no X motor.')
-MissingPart.Y = MissingPart('Y', 'axis_absent', 'This microscope has no Y motor.')
-MissingPart.Z = MissingPart('Z', 'axis_absent', 'This microscope has no Z motor.')
-MissingPart.TURRET = MissingPart('T', 'axis_absent', 'This microscope has no turret.')
-MissingPart.XY_STAGE = MissingPart(
-    'XY stage',
-    'axis_absent',
-    'This microscope has no XY stage, so it has one field and no wells to move '
-    'between: its plate is Center Plate.',
-)
-MissingPart.LED_CONTROLLER = MissingPart(
-    'LED controller',
-    'not_connected',
-    'The LED controller is not connected. Check the USB cable and 24V power, '
-    'then restart LumaViewPro.',
-)
-MissingPart.CAMERA = MissingPart(
-    'camera',
-    'not_connected',
-    'The camera is not connected. Check its cable, then restart LumaViewPro.',
-)
-MissingPart.FAN_CONTROL = MissingPart(
-    'fan control',
-    'not_on_this_scope',
-    "This microscope's motor controller does not support fan control.",
-)
-MissingPart.LED_ENGINEERING_MODE = MissingPart(
-    'LED engineering mode',
-    'not_on_this_scope',
-    "This microscope's LED controller has no engineering mode.",
-)
-MissingPart.TEXT_COMMANDS = MissingPart(
-    'text commands',
-    'not_on_this_scope',
-    "This microscope's controller takes no text commands.",
-)
-_AXIS_PARTS = {
-    'X': MissingPart.X,
-    'Y': MissingPart.Y,
-    'Z': MissingPart.Z,
-    'T': MissingPart.TURRET,
-}
-
-
-_MISSING_PART_REASONS = frozenset({'not_connected', 'axis_absent', 'not_on_this_scope'})
+    def _worded(self, words: str) -> str:
+        return words.format(axis=self.axis, channel=self.channel, address=self.address)
 
 
 _HOLDER_NOUNS = {
@@ -3879,6 +4751,8 @@ def _command_refused_sentence(reason: str, holder: Holder | None) -> str:
         return 'This microscope cannot stop a home; the home runs to its end.'
     if reason == 'activity_ended':
         return 'The activity that sent this command has ended, so the command was not sent.'
+    if reason == 'not_the_activity':
+        return 'Only the activity using the microscope can send this, so nothing was sent.'
     if reason == 'scope_disconnected':
         return 'The microscope has been disconnected, so the command was not sent.'
     if reason == 'monitor_ended':
@@ -3891,21 +4765,19 @@ def _command_refused_sentence(reason: str, holder: Holder | None) -> str:
             'The motor controller did not report the stage position, so the move '
             'was not sent. Try again; if it repeats, check the USB cable.'
         )
-    if reason == 'lid_open_before_motion':
-        return "The microscope's lid is open. Close it to move or home the stage."
-    if reason == 'stage_unpowered_before_motion':
-        return "The stage has no power. Check the stage's power supply, then home."
+    if reason in INTERLOCK_REASONS:
+        return INTERLOCK_WORDS[INTERLOCK_OF_REFUSAL[reason]]
     if reason == 'other_led_lit':
         return (
-            "An LED other than the shown layer's is lit, so nothing was captured. "
-            'Turn it off, or show its layer, then capture.'
+            "An LED other than the shown channel's is lit, so nothing was captured. "
+            'Turn it off, or show its channel, then capture.'
         )
     if reason == 'channel_not_shown':
-        return 'A still is taken of the shown layer. Show the layer, then capture.'
+        return 'A still is taken of the shown channel. Show the channel, then capture.'
     if reason == 'camera_not_streaming':
         return (
             'The camera is connected but is not delivering frames, so nothing was '
-            'captured. Start its live feed and try again.'
+            "captured. Start the camera's live feed and try again."
         )
     return f'{the_activity_named(holder)} is using the microscope. Try again when it ends.'
 
@@ -3915,7 +4787,7 @@ class DiagnosticRefusedError(Refusal, Exception):
     """A diagnostic could not take the scope: another activity holds it.
 
     Raised by ``ScopeSession.diagnostic_claim()`` when a run, a recording, a
-    home or another diagnostic already holds the session's activity claim;
+    home or another diagnostic already holds the scope;
     a control session held by someone else refuses it with
     ``ControlSessionRefusedError``, as it does every lane. A diagnostic drives the
     hardware directly (homes, LED modes, forced grabs), so it runs only on a
@@ -3925,9 +4797,8 @@ class DiagnosticRefusedError(Refusal, Exception):
     Attributes:
         reason: Machine-readable refusal code for callers that map refusals
             to responses (REST status codes, SDK branches):
-            ``'exclusive_activity_running'``, as ``ProtocolRunRefusedError``
+            ``'scope_held'``, as ``ProtocolRunRefusedError``
             explains it.
-        title: Short user-facing refusal title, the reason's.
         message: One-sentence user-facing refusal body.
         holder: The activity kind holding the claim at refusal time.
         holder_trigger: Who started the holding run (``'gui'``, ``'rest'``,
@@ -3939,10 +4810,10 @@ class DiagnosticRefusedError(Refusal, Exception):
     holder: Holder | None
     holder_trigger: Caller | None
 
-    _TITLES: ClassVar[dict[str, str]] = {
-        'exclusive_activity_running': ProtocolRunRefusedError._TITLES['exclusive_activity_running'],
+    titles: ClassVar[dict[str, str]] = {
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
     }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_TITLES, RefusalCause.STATE)
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles, RefusalCause.STATE)
     same_fact_as = (HardwareCommandRefusedError,)
 
     def __init__(
@@ -3953,11 +4824,8 @@ class DiagnosticRefusedError(Refusal, Exception):
         holder: 'Holder | None' = None,
         holder_trigger: Caller | None = None,
     ):
-        if reason not in self._TITLES:
-            raise TypeError(f'DiagnosticRefusedError has no reason {reason!r}')
         super().__init__(f'{reason}: {message}')
         self.reason = reason
-        self.title = self._TITLES[reason]
         self.message = message
         self.holder = _holder(holder)
         self.holder_trigger = holder_trigger
@@ -3966,7 +4834,7 @@ class DiagnosticRefusedError(Refusal, Exception):
 class SessionClosingError(Refusal, Exception):
     """Something was asked of the session while it is closing, and was not done.
 
-    Raised by the activity claim for a run, a recording, a home or a
+    Raised for a run, a recording, a home or a
     diagnostic while ``ScopeSession.shutdown`` runs: the close finishes the
     work already under way, then releases the hardware, so nothing new may
     start in between. Once the close has finished, nothing takes the scope
@@ -3979,7 +4847,8 @@ class SessionClosingError(Refusal, Exception):
     Raised too for work on one of the session's own executors (the file
     writer, post-processing, the worker pool, diagnostics) that had not
     started when the executor closed, and for work put on one after it
-    closed: that work was not done.
+    closed: that work was not done. And for a setting or file write asked
+    once the session has closed, which would be read back and never saved.
 
     Attributes:
         reason: ``'session_closing'``.
@@ -3990,8 +4859,9 @@ class SessionClosingError(Refusal, Exception):
     """
 
     # A closing session never takes the scope again.
-    title = 'Closing'
+    title = ServerRefusedError.titles['session_closing']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'session_closing': RefusalCause.RESTART}
+    same_fact_as = (ServerRefusedError,)
 
     def __init__(self, activity: str | None, *, work: str | None = None):
         if (activity is None) == (work is None):
@@ -4004,16 +4874,15 @@ class SessionClosingError(Refusal, Exception):
         else:
             sentence = 'The work was not done: LumaViewPro is closing.'
         super().__init__(sentence)
-        self.reason = 'session_closing'
         self.activity = activity
         self.work = work
 
 
-@api_fields('holder', 'holder_trigger', 'control_session')
+@api_fields('holder', 'holder_trigger', 'control_session_name')
 class ControlSessionRefusedError(Refusal, Exception):
     """Control of the scope was not taken or used: someone else's work holds it.
 
-    Raised by the activity claim when a control session is asked for while
+    Raised when a control session is asked for while
     another one is held, while an activity holds the scope, while a setting
     or file write is still under way, or while work that has let the scope
     go is still finishing -- so a client never takes the scope over the
@@ -4029,44 +4898,52 @@ class ControlSessionRefusedError(Refusal, Exception):
         reason: ``'control_session_held'`` -- a control session is held, and
             the request is not its holder's. ``'write_in_flight'`` -- a
             setting or a file is still being written, so control is not
-            taken over it half done. ``'work_finishing'`` -- a run or a
-            recording that has ended is still finishing.
-            ``'control_session_ended'`` -- the request names a control
-            session that is not the live one: it has ended, or was never
-            issued. ``'exclusive_activity_running'``, an activity holding
-            the scope, is ``ProtocolRunRefusedError``'s to explain.
-        title: The heading the person reads, the reason's.
+            taken over it half done. ``'control_session_ended'`` -- the
+            request names a control session that is not the live one: it
+            has ended, or was never issued. ``'scope_held'``
+            (an activity holding the scope, or a run or a recording still
+            ending after it let the scope go, which occupies it as it did
+            while it held it), ``'files_writing'`` and
+            ``'files_writing_stalled'`` (a finished run's images or video
+            still being written), and ``'post_processing_running'`` (a
+            build), are ``ProtocolRunRefusedError``'s to explain.
         holder: The kind of activity holding the scope, for
-            ``'exclusive_activity_running'``; None otherwise.
+            ``'scope_held'``; None otherwise.
         holder_trigger: Who holds the scope: the control session's taker,
             or the holding run's starter (``'gui'``, ``'rest'``, ``'api'``);
             None when neither is known.
-        control_session: The name of the control session that holds, for
-            ``'control_session_held'``; None otherwise.
+        control_session_name: The name of the control session that holds,
+            for ``'control_session_held'``; None otherwise.
+        remedy: The file writer's recovery, for
+            ``'files_writing_stalled'``; else None.
 
-    ``holder``, ``holder_trigger`` and ``control_session`` are published.
+    ``holder``, ``holder_trigger`` and ``control_session_name`` are published.
     """
 
     holder: Holder | None
     holder_trigger: Caller | None
-    control_session: str | None
+    control_session_name: str | None
 
     # An id that is not the live session's never becomes it again: the
     # caller takes control anew.
     causes: ClassVar[dict[str, RefusalCause]] = {
         'control_session_held': RefusalCause.STATE,
-        'exclusive_activity_running': RefusalCause.STATE,
+        'scope_held': RefusalCause.STATE,
         'write_in_flight': RefusalCause.STATE,
-        'work_finishing': RefusalCause.STATE,
+        'files_writing': RefusalCause.STATE,
+        'files_writing_stalled': RefusalCause.STATE,
+        'post_processing_running': RefusalCause.STATE,
         'control_session_ended': RefusalCause.REQUEST,
     }
-    same_fact_as = (HardwareCommandRefusedError,)
+    same_fact_as = (HardwareCommandRefusedError, ProtocolRunRefusedError)
 
-    _TITLES: ClassVar[dict[str, str]] = {
+    titles: ClassVar[dict[str, str]] = {
         'control_session_held': UNDER_CONTROL_TITLE,
-        'exclusive_activity_running': 'Microscope Busy',
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
         'write_in_flight': 'Microscope Busy',
-        'work_finishing': 'Microscope Busy',
+        'files_writing': ProtocolRunRefusedError.titles['files_writing'],
+        'files_writing_stalled': ProtocolRunRefusedError.titles['files_writing_stalled'],
+        'post_processing_running': ProtocolRunRefusedError.titles['post_processing_running'],
         'control_session_ended': 'Control Session Ended',
     }
 
@@ -4076,45 +4953,75 @@ class ControlSessionRefusedError(Refusal, Exception):
         *,
         holder: Holder | None = None,
         holder_trigger: Caller | None = None,
-        control_session: str | None = None,
+        control_session_name: str | None = None,
+        message: str | None = None,
+        remedy: Remedy | None = None,
     ):
+        """
+        Args:
+            message: The sentence for a file-drain reason, worded by what
+                judged the drain, which alone knows the run, the stuck write
+                and the images a recovery loses; given for those two reasons
+                and for no other.
+        """
+        if (message is not None) != (reason in _CONTROL_REFUSED_IN_THE_DRAINS_WORDS):
+            raise TypeError(
+                f'a {reason!r} control refusal was given the sentence {message!r}: a '
+                "'files_writing' or 'files_writing_stalled' refusal is worded by the drain's "
+                'judgment, and no other refusal is given words'
+            )
         self.reason = reason
-        super().__init__(_control_refused_sentence(reason, holder, holder_trigger, control_session))
-        self.title = self._TITLES[reason]
+        super().__init__(
+            message
+            if message is not None
+            else _control_refused_sentence(reason, holder, holder_trigger, control_session_name)
+        )
         self.holder = _holder(holder)
         self.holder_trigger = holder_trigger
-        self.control_session = control_session
+        self.control_session_name = control_session_name
+        self.remedy = remedy
+
+
+# The control refusals worded by what judged the drain -- a run's images by
+# ``SequencedCaptureRunner.files_still_writing``, a run's video by the
+# session's finishing work -- never here.
+_CONTROL_REFUSED_IN_THE_DRAINS_WORDS = frozenset({'files_writing', 'files_writing_stalled'})
 
 
 def _control_refused_sentence(
-    reason: str, holder: Holder | None, holder_trigger: Caller | None, control_session: str | None
+    reason: str,
+    holder: Holder | None,
+    holder_trigger: Caller | None,
+    control_session_name: str | None,
 ) -> str:
     if reason == 'control_session_held':
-        return under_control_sentence(holder_trigger, control_session)
-    if reason == 'exclusive_activity_running':
+        return under_control_sentence(holder_trigger, control_session_name)
+    if reason == 'scope_held':
         return f'{the_activity_named(holder)} is using the microscope. Take control when it ends.'
     if reason == 'write_in_flight':
         return 'A setting or a file is being written. Take control when it finishes.'
-    if reason == 'work_finishing':
-        return (
-            'A run or a recording that has ended is still finishing. Take control when it is done.'
-        )
+    if reason == 'post_processing_running':
+        return 'A post-processing build is running. Take control when it has finished.'
     return (
         'No live control session has that id: it has ended, or was never issued. '
         'Take control again to go on.'
     )
 
 
-def under_control_sentence(holder_trigger: Caller | None, control_session: str | None) -> str:
-    """The one sentence for every refusal a held control session makes: who holds, and the way out."""
-    who = f'"{control_session}"' if control_session else 'A client'
+def under_control_sentence(holder_trigger: Caller | None, control_session_name: str | None) -> str:
+    """The one sentence for every refusal a held control session makes: who holds, and the way out.
+
+    The way out is the one every asker has, since the refusal does not know
+    who asks and only the window can take control back.
+    """
+    who = f'"{control_session_name}"' if control_session_name else 'A client'
     through = f' ({holder_trigger.words})' if holder_trigger is not None else ''
-    return f'{who}{through} has control of the microscope. Ask it to end, or take back control.'
+    return f'{who}{through} has control of the microscope. Try again when it ends.'
 
 
-@api_fields('argument', 'board', 'limits', 'member', 'offered', 'plate', 'takes')
+@api_fields('argument', 'board', 'labware_id', 'limits', 'member', 'offered', 'takes')
 class ArgumentRefusedError(Refusal, ValueError):
-    """An argument the scope cannot act on: it breaks a fixed rule, whatever the scope's state.
+    """An argument the scope cannot act on: it breaks a fixed rule, or names an objective no turret slot holds.
 
     Raised by the member that owns the rule, before anything is commanded
     or stored, so every caller -- REST, the SDK, the GUI, a run's own
@@ -4135,24 +5042,35 @@ class ArgumentRefusedError(Refusal, ValueError):
             - ``'plate_frame_axis'`` -- a plate coordinate for an axis the
               plate frame does not define (``offered``: X and Y).
             - ``'well_unknown'`` -- a well label the selected plate
-              (``plate``) does not have.
-            - ``'out_of_range'`` -- a number outside the ``limits`` its
-              member takes.
-            - ``'fan_duty_out_of_range'`` -- a fan duty outside 0 to 100
-              percent.
+              (``labware_id``) does not have.
+            - ``'out_of_range'`` -- a number outside the fixed rule its
+              member holds it to (``takes``, in words: ``'at least 0'``, a
+              whole number of at least 1, ``'from 0 to 100'``), with
+              ``limits`` where the rule includes both its ends. A value past the
+              attached hardware's limit is clamped to it and told
+              (``'value_clamped'``), not refused.
             - ``'channel_unknown'`` -- the name is not one of this release's
-              channels (``offered``, the catalogue). Names are exact:
+              channels (``offered``, the catalog). Names are exact:
               ``'bf'`` is not ``'BF'``. A channel this model lacks is a
               name, and is refused as absent hardware, not here.
             - ``'no_channel_selected'`` -- the member needs a channel and was
-              given None (``offered``, the catalogue).
+              given None (``offered``, the catalog).
             - ``'led_address_unknown'`` -- an LED address that is not one of
               the attached LED board's addresses (``offered``). A ``bool`` is
               not an address.
-            - ``'illumination_out_of_range'`` -- an LED current outside
-              ``limits``, 0 to the attached LED board's maximum, in mA.
-            - ``'missing_key'`` -- a dictionary argument lacks a key its
-              member reads; ``argument`` names the key's path.
+            - ``'led_total_exceeded'`` -- a light that would take the
+              currents lit across the LED board past the most the board
+              drives at once (``takes``, ``capabilities.max_led_total_ma``
+              in words); ``value`` is the total it would light, in mA.
+              Nothing was written. The lights already on count, so REST
+              answers it 409: lower or turn off another LED, or ask for
+              less.
+            - ``'missing_key'`` -- an argument its member reads with the
+              others given was not given, or a dictionary argument lacks a
+              key its member reads; ``argument`` names it, or the key's path.
+            - ``'not_read'`` -- an argument given where its member does not
+              read it, or a key of a dictionary argument its member does not
+              read (``takes``: when it is read, in words).
             - ``'wrong_kind'`` -- an argument, or a value in a dictionary
               argument, is not of the kind its member reads (``takes``, in
               words).
@@ -4170,11 +5088,18 @@ class ArgumentRefusedError(Refusal, ValueError):
             - ``'needs_simulated_camera'`` -- an argument that exists only
               on the simulated camera, given for a model simulated with
               an FX2.
+            - ``'needs_simulated_firmware'`` -- an argument that exists only
+              on the simulated field motor firmware (the ``firmware`` and
+              ``realistic`` simulator tiers, on a model with an EL-0940
+              motor board, with the ``simulator_firmware`` setting
+              ``field``), given for a simulated scope whose motor board,
+              named in ``board``, does not run it.
             - ``'exposure_not_recorded'`` -- a frame the simulated camera
               holds no exposure record for: one it did not deliver, or one
               older than the records it keeps.
-            - ``'not_an_installation'`` -- a folder that holds neither
-              settings file, so it is not an LVP installation root.
+            - ``'not_an_installation'`` -- a folder the caller named that
+              holds no settings template, so it is not an LVP installation
+              root.
             - ``'binning_size_invalid'`` -- a binning label that is not a
               positive square ``NxN``.
             - ``'fault_unknown'`` -- a simulated fault's board, or a
@@ -4193,54 +5118,59 @@ class ArgumentRefusedError(Refusal, ValueError):
               (``offered``: the slots that hold it).
             - ``'objective_in_several_slots'`` -- an objective to turn
               the turret to that two or more slots hold (``offered``: the
-              slots), so no one slot is meant.
-            - ``'objective_not_on_turret'`` -- an objective to turn the
-              turret to that no slot holds (``offered``: the objectives
-              the slots hold, in slot order).
+              slots), so no one slot is meant, answered by a turn by slot.
+            - ``'turret_objectives_unassigned'`` -- an objective to turn
+              the turret to that no slot holds (``offered``: the objectives
+              the slots hold, in slot order). The same fact a run is
+              refused for (``ProtocolRunRefusedError``), and answered the
+              same way: assign the objective to its slot and ask again. The
+              scope's state, not the request, so REST answers it 409.
             - ``'slot_required'`` -- an objective confirmed on
               a turret scope with no slot named; the confirmation records
               the glass in a slot.
-            - ``'gain_range_inverted'`` -- an auto-gain settings dictionary
-              whose ``min_gain_db`` is above its ``max_gain_db``; ``value``
+            - ``'gain_range_inverted'`` -- auto-gain settings whose
+              ``min_gain_db`` is above their ``max_gain_db``; ``value``
               holds the two.
-            - ``'key_unknown'`` -- a key a dictionary argument does not
-              take (``offered``: the keys it takes).
         argument: The name of the argument refused.
         value: What was given, as given.
         offered: The values the argument takes, where it takes a list;
             None otherwise.
-        limits: The lowest and highest value the argument takes, where it
-            takes a range that depends on the scope; None otherwise.
+        limits: The lowest and highest value the argument takes, for an
+            ``'out_of_range'`` whose rule includes both its ends; None
+            otherwise, a rule with one end or an end the value must be past
+            (``'above 0 and at most 1'``) said in ``takes`` alone.
         takes: The value the argument takes, in words, for
-            ``'wrong_kind'``, ``'fault_bound'`` and
-            ``'argument_not_on_board'``; None otherwise.
+            ``'out_of_range'``, ``'wrong_kind'``, ``'fault_bound'`` and
+            ``'argument_not_on_board'``, the board's total for
+            ``'led_total_exceeded'``, and when it is read, for
+            ``'not_read'``; None otherwise.
         board: The simulated board, in words, for
-            ``'not_injectable_on_board'`` and ``'argument_not_on_board'``;
-            None otherwise.
-        plate: The name of the plate looked on, for ``'well_unknown'``;
-            None otherwise.
+            ``'not_injectable_on_board'``, ``'argument_not_on_board'`` and
+            ``'needs_simulated_firmware'``; None otherwise.
+        labware_id: The ``Labware.id`` of the plate looked on, for
+            ``'well_unknown'``; None otherwise.
         member: The member to read instead, for ``'has_member'``; None
             otherwise.
 
-    ``argument``, ``offered``, ``limits``, ``takes``, ``board``, ``plate``
-    and ``member`` are published, so a REST problem carries them beside the
-    words; the client already holds the value it sent.
+    ``argument``, ``offered``, ``limits``, ``takes``, ``board``,
+    ``labware_id`` and ``member`` are published, so a REST problem carries
+    them beside the words; the client already holds the value it sent.
     """
 
     argument: str
     offered: tuple[str | int, ...] | None
-    limits: tuple[float, float] | None
+    limits: Limits | None
     takes: str | None
     board: str | None
-    plate: str | None
+    labware_id: str | None
     member: str | None
     _WORDS: ClassVar[dict[str, tuple[str, str]]] = {
         'not_offered': (
-            'Not One of the Values Offered',
+            SettingRefusedError.titles['not_offered'],
             '{argument} must be one of {offered}; {value!r} is not one.',
         ),
         'not_a_number': (
-            'Not a Number',
+            SettingRefusedError.titles['not_a_number'],
             '{argument} must be a finite number; {value!r} is not one.',
         ),
         'plate_frame_axis': (
@@ -4249,18 +5179,14 @@ class ArgumentRefusedError(Refusal, ValueError):
         ),
         'well_unknown': (
             'Not a Well',
-            '{plate} has no well {value!r}.',
+            '{labware_id} has no well {value!r}.',
         ),
         'out_of_range': (
-            'Value Out of Range',
-            '{argument} must be from {low:g} to {high:g}; {value!r} is outside it.',
-        ),
-        'fan_duty_out_of_range': (
-            'Fan Duty Not Changed',
-            '{argument} is a percentage from 0 to 100; {value!r} is outside it.',
+            SettingRefusedError.titles['out_of_range'],
+            '{argument} must be {takes}; {value!r} is outside it.',
         ),
         'channel_unknown': (
-            'Not a Channel',
+            ProtocolRunRefusedError.titles['channel_unknown'],
             '{argument} must be one of {offered}; {value!r} is not one.',
         ),
         'no_channel_selected': (
@@ -4271,16 +5197,17 @@ class ArgumentRefusedError(Refusal, ValueError):
             'Not an LED Address',
             "{argument} must be one of the LED board's addresses, {offered}; {value!r} is not one.",
         ),
-        'illumination_out_of_range': (
-            'LED Current Not Set',
-            '{argument} must be from {low:g} to {high:g} mA on this LED board; {value!r} is outside it.',
+        'led_total_exceeded': (
+            'LED Total Too High',
+            'The LED board drives at most {takes} across all its channels; {argument} '
+            'would bring the total lit to {value} mA.',
         ),
         'missing_key': (
             'Value Missing',
             '{argument} is required and was not given.',
         ),
         'wrong_kind': (
-            'Wrong Kind of Value',
+            SettingRefusedError.titles['wrong_kind'],
             '{argument} must be {takes}; {value!r} is not.',
         ),
         'protocol_source_ambiguous': (
@@ -4293,11 +5220,11 @@ class ArgumentRefusedError(Refusal, ValueError):
             '{value!r} is not.',
         ),
         'not_a_setting': (
-            'Not a Setting',
+            SettingRefusedError.titles['not_a_setting'],
             '{argument} names no setting; {value!r} is not a dotted path to one.',
         ),
         'has_member': (
-            'Setting Has Its Own Read',
+            SettingRefusedError.titles['has_member'],
             "{value!r} is read by {member}, the setting's own read; {argument} reads a "
             'setting that has none.',
         ),
@@ -4309,6 +5236,11 @@ class ArgumentRefusedError(Refusal, ValueError):
             'Needs the Simulated Camera',
             '{argument} needs the simulated camera; this model is simulated with an FX2.',
         ),
+        'needs_simulated_firmware': (
+            'Needs the Simulated Field Motor Firmware',
+            '{argument} runs only on the simulated field motor firmware, which {board} does '
+            'not run.',
+        ),
         'exposure_not_recorded': (
             'No Exposure Record',
             '{argument} is not a frame the simulated camera holds a record for: one it did '
@@ -4316,8 +5248,8 @@ class ArgumentRefusedError(Refusal, ValueError):
         ),
         'not_an_installation': (
             'Not an Installation',
-            '{argument} is not an LVP installation root: {value!r} holds neither '
-            'data/current.json nor data/settings.json.',
+            '{argument} is not a LumaViewPro installation root: {value!r} holds no '
+            'data/settings.json template.',
         ),
         'fault_unknown': (
             'Not a Simulated Fault',
@@ -4340,11 +5272,11 @@ class ArgumentRefusedError(Refusal, ValueError):
             '{argument} must be a slot holding the objective, one of {offered}; {value!r} is not.',
         ),
         'objective_in_several_slots': (
-            'Objective in Several Slots',
+            ProtocolRunRefusedError.titles['objective_in_several_slots'],
             '{value!r} is in turret slots {offered}; turn the turret to the slot to use.',
         ),
-        'objective_not_on_turret': (
-            'Objective Not on the Turret',
+        'turret_objectives_unassigned': (
+            ProtocolRunRefusedError.titles['turret_objectives_unassigned'],
             '{value!r} is in no turret slot; the turret holds {offered}. Assign it to the '
             'slot it is installed in.',
         ),
@@ -4352,9 +5284,9 @@ class ArgumentRefusedError(Refusal, ValueError):
             'Auto-Gain Range Inverted',
             '{argument} sets a minimum gain above its maximum: {value!r}.',
         ),
-        'key_unknown': (
-            'Not a Key Taken Here',
-            '{argument} takes only the keys {offered}; {value!r} is not one.',
+        'not_read': (
+            'Value Not Used',
+            '{argument} is read only {takes}; leave it out.',
         ),
         'slot_required': (
             'Turret Slot Not Named',
@@ -4362,7 +5294,18 @@ class ArgumentRefusedError(Refusal, ValueError):
             'objective in a slot.',
         ),
     }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_WORDS, RefusalCause.REQUEST)
+    titles: ClassVar[dict[str, str]] = {reason: title for reason, (title, _) in _WORDS.items()}
+    # Every reason is the request's but three: an objective no slot holds, or
+    # two or more hold, is the turret's assignment, which the scope's state
+    # holds and a retry after assigning it meets, as a run's start is
+    # refused for it; and a light past the LED board's total is refused for
+    # the lights already on, which a retry after lowering one meets.
+    causes: ClassVar[dict[str, RefusalCause | None]] = {
+        **dict.fromkeys(_WORDS, RefusalCause.REQUEST),
+        'led_total_exceeded': RefusalCause.STATE,
+        'objective_in_several_slots': RefusalCause.STATE,
+        'turret_objectives_unassigned': RefusalCause.STATE,
+    }
     same_fact_as = (
         SettingRefusedError,
         ProtocolRunRefusedError,
@@ -4375,24 +5318,26 @@ class ArgumentRefusedError(Refusal, ValueError):
         argument: str,
         value: object,
         offered: tuple[str | int, ...] | None = None,
-        limits: tuple[float, float] | None = None,
+        limits: Limits | None = None,
         takes: str | None = None,
         board: str | None = None,
-        plate: str | None = None,
+        labware_id: str | None = None,
         member: str | None = None,
     ):
-        if reason not in self._WORDS:
-            raise TypeError(f'ArgumentRefusedError has no words for the reason {reason!r}')
-        self.title, words = self._WORDS[reason]
+        self.reason = reason
+        _, words = self._WORDS[reason]
+        if reason == 'out_of_range' and takes is None and limits is not None:
+            # A rule with two ends is said by them.
+            takes = f'from {_figures(limits.min)} to {_figures(limits.max)}'
         if ('{offered}' in words) != (offered is not None):
             raise TypeError(
                 f'ArgumentRefusedError({reason!r}) takes offered values exactly when its words name them'
             )
-        if ('{low' in words) != (limits is not None):
+        if limits is not None and reason != 'out_of_range':
             raise TypeError(
-                f'ArgumentRefusedError({reason!r}) takes limits exactly when its words name them'
+                f"ArgumentRefusedError({reason!r}) takes no limits: only 'out_of_range' has them"
             )
-        for name, given in (('takes', takes), ('board', board), ('plate', plate)):
+        for name, given in (('takes', takes), ('board', board), ('labware_id', labware_id)):
             if ('{' + name + '}' in words) != (given is not None):
                 raise TypeError(
                     f'ArgumentRefusedError({reason!r}) takes {name} exactly when its words name it'
@@ -4401,7 +5346,6 @@ class ArgumentRefusedError(Refusal, ValueError):
             raise TypeError(
                 f'ArgumentRefusedError({reason!r}) takes a member exactly when its words name it'
             )
-        low, high = limits or (None, None)
         super().__init__(
             words.format(
                 argument=argument,
@@ -4409,22 +5353,19 @@ class ArgumentRefusedError(Refusal, ValueError):
                 # writes it; its repr is the class's, not the caller's.
                 value=str(value) if isinstance(value, StrEnum) else value,
                 offered=_offered_words(offered or ()),
-                low=low,
-                high=high,
                 takes=takes,
                 board=board,
-                plate=plate,
+                labware_id=labware_id,
                 member=member,
             )
         )
-        self.reason = reason
         self.argument = argument
         self.value = value
         self.offered = offered
         self.limits = limits
         self.takes = takes
         self.board = board
-        self.plate = plate
+        self.labware_id = labware_id
         self.member = member
 
 
@@ -4437,12 +5378,15 @@ class ArgumentTypeRefusedError(Refusal, TypeError):
     member's own annotation, so the body never meets a value of another
     type. A ``TypeError``, as Python raises for a call it cannot take. The
     door judges the type only: a number's range and finiteness, a name's
-    membership and a dictionary's contents stay their member's.
+    membership and a dictionary's contents stay their member's. A record
+    a caller builds for a member (``SimulatedScope``) asks the door's
+    checks of its own fields as it is built, and raises this for a field.
 
     Attributes:
         reason: ``'wrong_argument_type'``.
-        member: The member called, as ``Class.member``.
-        argument: The name of the argument refused.
+        member: The member called, as ``Class.member``; for a record's
+            field, the record's class.
+        argument: The name of the argument refused, or of the field.
         declared: The type the member takes, as its annotation reads.
         value: What was given, as given.
     """
@@ -4458,7 +5402,7 @@ class ArgumentTypeRefusedError(Refusal, TypeError):
         if len(shown) > 80:
             shown = shown[:77] + '...'
         super().__init__(
-            f'{member} takes {argument} as {declared}; {shown} is a {type(value).__name__}.'
+            f'{member} takes {argument} as {declared}; {shown} is {a_type_named(value)}.'
         )
         self.member = member
         self.argument = argument
@@ -4466,41 +5410,25 @@ class ArgumentTypeRefusedError(Refusal, TypeError):
         self.value = value
 
 
-@api_fields('limits')
-class AccelerationLimitRefusedError(Refusal, ValueError):
-    """An acceleration limit no board may be given was refused; nothing was commanded or stored.
+class PositionUnit(StrEnum):
+    """The unit a refused move's request and limits are in."""
 
-    A refusal, not a fault: the person typed or a caller passed a number
-    outside the range, and the words tell them the range. Raised as a bare
-    ValueError it was reported as an operation that failed, with a
-    traceback, over "Check the main log for details". Subclasses ValueError
-    so callers that catch a bad argument keep working.
-
-    Attributes:
-        reason: ``'acceleration_out_of_range'``.
-        value: What was given, as given.
-        limits: The lowest and highest limit a board takes, in percent.
-
-    ``limits`` is published, so a client corrects the value without reading
-    the words.
-    """
-
-    limits: tuple[int, int]
-
-    causes: ClassVar[dict[str, RefusalCause | None]] = {
-        'acceleration_out_of_range': RefusalCause.REQUEST
-    }
-    title = 'Acceleration Limit Not Changed'
-
-    def __init__(self, value: object, low: int, high: int):
-        super().__init__(
-            f'An acceleration limit of {value!r}% cannot be set: it is a whole number from {low} to {high}.'
-        )
-        self.value = value
-        self.limits = (low, high)
+    UM = 'um'
+    MM = 'mm'
+    SLOT = 'slot'
 
 
-@api_fields('axis', 'limits')
+# The unit each quantity a move refusal names is in: a stage position or
+# distance in um, a plate position in mm, a turret slot by its number.
+_UNIT_OF_QUANTITY: dict[str, PositionUnit] = {
+    'position': PositionUnit.UM,
+    'distance': PositionUnit.UM,
+    'plate position': PositionUnit.MM,
+    'slot': PositionUnit.SLOT,
+}
+
+
+@api_fields('axis', 'requested', 'unit', 'limits')
 class PositionOutOfRangeError(Refusal, ValueError):
     """An absolute move was commanded beyond the axis's travel.
 
@@ -4516,7 +5444,10 @@ class PositionOutOfRangeError(Refusal, ValueError):
     written to catch ValueError from this call keep working.
 
     The message reaches the user verbatim, so it names the axis, the
-    request, and the range that refused it.
+    request, and the range that refused it, each a whole number as one and
+    any other to two decimals: a plate position converted from a click is
+    a float of sixteen digits, and the range it is refused against is
+    rounded to two. The attributes keep the exact values.
 
     ``bound`` names WHICH limit refused, because two of them can: the
     axis's own travel, and the coarse safety ceiling that rejects a
@@ -4529,18 +5460,26 @@ class PositionOutOfRangeError(Refusal, ValueError):
 
     Attributes:
         axis: The axis whose position or distance was refused.
-        position: What was asked for.
-        limits: The lowest and highest value ``bound`` allows, in the
-            quantity's own unit.
+        requested: What was asked for, in ``unit``.
+        unit: The unit of ``requested`` and ``limits``, read from the
+            quantity refused: ``'um'`` for a stage position or distance,
+            ``'mm'`` for a plate position, ``'slot'`` for a turret slot.
+        limits: The lowest and highest value ``bound`` allows, in ``unit``.
         bound: Which limit refused it.
-        quantity: What was refused: a position, a distance, a plate position.
+        quantity: What was refused: a position, a distance, a plate
+            position or a slot.
 
-    ``axis`` and ``limits`` are published, so a client corrects the move
-    without reading the words.
+    ``axis``, ``requested``, ``unit`` and ``limits`` are published, so a
+    client corrects the move without reading the words. ``requested`` names
+    no unit of its own because one field holds three quantities; ``unit``
+    beside it is derived from ``quantity``, never passed, so the two cannot
+    disagree.
     """
 
     axis: Axis
-    limits: tuple[float, float]
+    requested: float
+    unit: PositionUnit
+    limits: Limits
 
     # The travel is the model's, fixed for the scope's life, so a target
     # outside it is refused every time it is sent.
@@ -4551,25 +5490,40 @@ class PositionOutOfRangeError(Refusal, ValueError):
 
     def __init__(
         self,
-        axis: str,
-        position: float,
+        axis: Axis,
+        requested: float,
         low: float,
         high: float,
         bound: str = 'travel range',
         quantity: str = 'position',
     ):
-        super().__init__(f'{axis} {quantity} {position} is outside the {bound} {low} to {high}.')
+        super().__init__(
+            f'{axis} {quantity} {_as_stated(requested)} is outside the {bound} '
+            f'{_as_stated(low)} to {_as_stated(high)}.'
+        )
         self.axis = Axis(axis)
-        self.position = position
-        self.limits = (low, high)
+        self.requested = requested
+        self.unit = _UNIT_OF_QUANTITY[quantity]
+        self.limits = Limits(low, high)
         self.bound = bound
         self.quantity = quantity
 
 
-# The axis-state value for an axis whose home is in progress. Spelled here
-# rather than imported: AxisState lives in the lumascope_api package, whose
-# import pulls in modules that import this one.
-_AXIS_HOMING = 'homing'
+def _as_stated(value: object) -> str:
+    """A number as a refusal's sentence states it: a whole number as one, any other to two decimals.
+
+    Anything that is not a number, a bool included (an int in Python, so
+    ``True`` would read as 1), is stated as given: a turret slot is refused
+    whatever was sent for it.
+    """
+    if not is_real_number(value):
+        return str(value)
+    if is_integer_number(value):
+        return str(int(value))
+    number = float(value)
+    if math.isfinite(number) and number.is_integer():
+        return str(int(number))
+    return f'{number:.2f}'
 
 
 def _names(names: list[str]) -> str:
@@ -4596,8 +5550,8 @@ def describe_unknown_positions(axes: dict[str, str]) -> str:
             each caller ends it with the action its own situation needs.
     """
 
-    homing = [axis for axis, state in axes.items() if state == _AXIS_HOMING]
-    lost = [axis for axis, state in axes.items() if state != _AXIS_HOMING]
+    homing = [axis for axis, state in axes.items() if state == AxisState.HOMING]
+    lost = [axis for axis, state in axes.items() if state != AxisState.HOMING]
     parts = []
     if homing:
         parts.append(f'{_names(homing)} {"is" if len(homing) == 1 else "are"} still homing')
@@ -4607,6 +5561,12 @@ def describe_unknown_positions(axes: dict[str, str]) -> str:
             f'{"is" if len(lost) == 1 else "are"} unknown'
         )
     return '; '.join(parts)
+
+
+# The end of an unknown-position refusal whose caller names no next step:
+# "Home the scope, then try again." One default for the refusal and every
+# read that raises it.
+TRY_AGAIN = 'try again'
 
 
 def unknown_positions_sentence(axes: dict[str, str], then: str) -> str:
@@ -4624,11 +5584,12 @@ def unknown_positions_sentence(axes: dict[str, str], then: str) -> str:
             for the home to finish" in place of "Home the scope".
     """
     clause = describe_unknown_positions(axes)
-    waiting = all(state == _AXIS_HOMING for state in axes.values())
+    waiting = all(state == AxisState.HOMING for state in axes.values())
     remedy = 'Wait for the home to finish' if waiting else 'Home the scope'
     return f'{clause[0].upper()}{clause[1:]}. {remedy}, then {then}.'
 
 
+@api_fields('axes_without_position')
 class AxisStateUnknownError(Refusal, Exception):
     """An axis whose position is not known was asked to move, or to be recorded.
 
@@ -4646,54 +5607,61 @@ class AxisStateUnknownError(Refusal, Exception):
     the whole-scope home and the Z home, drive without passing the gate.
     The turret home parks Z, which is a move, so it is refused too.
 
-    The message is written for the person at the scope, because the
-    GUI's background lane shows a typed error's message as the popup
-    body; it names every axis in one sentence so one refusal of a
-    several-axis gesture reads as one.
+    The message names every axis in one sentence, so a refusal of a
+    several-axis move reads as one.
 
     Attributes:
-        reason: ``'position_unknown'``.
-        axes: Every refused axis, mapped to its state, in the scope's axis
-            order.
-        axis: The first of them, for callers that map a refusal to a
-            response by a single axis (REST status codes, SDK branches).
+        reason: ``'position_unknown'``; a home answers it
+            (``MotionAPI.start_home``, or the startup motion,
+            ``ScopeSession.startup_motion``).
+        axes_without_position: Every refused axis, mapped to its
+            ``AxisState``, in the scope's axis order; never empty.
+
+    ``axes_without_position`` is published, so a REST problem carries the
+    axes beside the words, as a run's ``ProtocolRunRefusedError`` does.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'position_unknown': RefusalCause.STATE}
     same_fact_as = (ProtocolRunRefusedError,)
-    title = ProtocolRunRefusedError._TITLES['position_unknown']
+    title = ProtocolRunRefusedError.titles['position_unknown']
 
-    def __init__(self, axes: dict[str, str], then: str = 'move it'):
-        """Build the refusal for ``axes``.
+    axes_without_position: dict[Axis, AxisState]
+
+    def __init__(self, axes_without_position: dict[Axis, AxisState], then: str = TRY_AGAIN):
+        """Build the refusal for ``axes_without_position``.
 
         Args:
-            axes: Axis name to state for every axis refused. Must not be
-                empty.
+            axes_without_position: Axis to state for every axis refused.
+                Must not be empty.
             then: What the user does once the scope knows its position,
-                ending the sentence (e.g. ``'move it'``, ``'save the
-                focus'``).
+                ending the sentence (e.g. ``'save the focus'``); by
+                default ``'try again'``.
         """
-        super().__init__(unknown_positions_sentence(axes, then))
-        self.axes = dict(axes)
-        self.axis = next(iter(axes))
+        if not axes_without_position:
+            raise TypeError('an unknown position names the axes without one, and none was given')
+        self.axes_without_position = axis_states(axes_without_position)
+        super().__init__(unknown_positions_sentence(self.axes_without_position, then))
 
 
 class AxisMovingError(Refusal, Exception):
-    """A position was asked for to be kept while an axis it records is moving.
+    """Where the stage is was asked for while an axis it needs is moving.
 
     While an axis moves, the number it answers is the motion monitor's
     last poll, behind the board by up to a poll, so a focus, a bookmark or
     a step saved then records a place the axis was passing through, real-
-    looking and never where it stopped. The state and the number are read
-    in one snapshot, so a move that ends between the two cannot pass a
-    number taken while it ran.
+    looking and never where it stopped. A move measured from where the
+    stage is (centering on a point of the frame) has no place to measure
+    from either. The state and the number are read in one snapshot, so a
+    move that ends between the two cannot pass a number taken while it
+    ran.
 
-    Distinct from ``AxisStateUnknownError``: a moving axis knows its frame
-    and needs only to stop; the user waits, never homes.
+    A moving axis knows its frame and needs only to stop; the user waits,
+    never homes.
 
     Attributes:
         reason: ``'axis_moving'``.
-        axes: Every moving axis asked for, in the order asked.
+        axes: Every moving axis asked for, in the order asked, each an
+            ``Axis``.
         axis: The first of them, for callers that map a refusal to a
             response by a single axis (REST status codes, SDK branches).
     """
@@ -4701,26 +5669,24 @@ class AxisMovingError(Refusal, Exception):
     title = 'Axis Moving'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'axis_moving': RefusalCause.STATE}
 
-    def __init__(self, axes: Iterable[str]):
+    def __init__(self, axes: Iterable[Axis]):
         """Build the refusal for ``axes``.
 
         Args:
             axes: Every moving axis. Must not be empty.
         """
-        axes = list(axes)
+        axes = [Axis(axis) for axis in axes]
         moving = 'is' if len(axes) == 1 else 'are'
         them = 'it' if len(axes) == 1 else 'them'
         super().__init__(
-            f'{_names(axes)} {moving} still moving, so there is no position to keep. '
-            f'Wait for {them} to stop, then try again.'
+            f'{_names(axes)} {moving} still moving. Wait for {them} to stop, then try again.'
         )
-        self.reason = 'axis_moving'
         self.axes = axes
         self.axis = axes[0]
 
 
 class MoveNotCompletedError(_Umbrella, Exception):
-    """A move ended without its axis arriving at the target: the subject, never raised itself.
+    """A move ended without its axis arriving at the target.
 
     A waited move that returns means the axis arrived; this move could not
     say that, so it raises instead of reporting a position nobody reached.
@@ -4729,29 +5695,24 @@ class MoveNotCompletedError(_Umbrella, Exception):
     when the move failed, ``MoveStoppedError`` when a stop or a later
     command ended it.
 
-    Distinct from ``AxisStateUnknownError``, which refuses a move before
-    anything is driven and says to home the scope -- advice that is wrong
-    for a move that already happened.
-
     Attributes:
-        axis: The axis whose move did not complete.
+        axis: The axis whose move did not complete, an ``Axis``.
         reason: The child's code for how the move ended.
-        title: The heading shown with the sentence.
     """
 
     _SENTENCES: ClassVar[dict[str, str]]
 
-    def __init__(self, axis: str, reason: str):
+    def __init__(self, axis: Axis, reason: str):
         self._refuse_if_bare()
         super().__init__(
             f'The {axis} move did not complete: ' + self._SENTENCES[reason].format(axis=axis)
         )
-        self.axis = axis
+        self.axis = Axis(axis)
         self.reason = reason
 
 
 class MoveFaultError(Fault, MoveNotCompletedError):
-    """A move failed: the motor may have travelled any part of the way.
+    """A move failed: the motor may have traveled any part of the way.
 
     Attributes:
         reason: ``'driver_failed'`` -- the motor board did not take the
@@ -4770,7 +5731,6 @@ class MoveFaultError(Fault, MoveNotCompletedError):
             ``'status_unread'`` -- the board did not report whether the
             axis arrived, within the stall window. Each leaves the axis
             UNKNOWN.
-        title: The heading shown with the sentence, which follows the reason.
     """
 
     words_for_person = True
@@ -4805,8 +5765,8 @@ class MoveFaultError(Fault, MoveNotCompletedError):
         ),
     }
 
-    _TITLES: ClassVar[dict[str, str]] = {
-        'driver_failed': 'Move Did Not Complete',
+    titles: ClassVar[dict[str, str]] = {
+        'driver_failed': 'Motor Command Failed',
         'faulted': 'Move Did Not Complete',
         'stalled': 'Motor Axis Stalled',
         'monitor_ended_mid_move': 'Motion Monitor Stopped',
@@ -4814,11 +5774,10 @@ class MoveFaultError(Fault, MoveNotCompletedError):
         'position_unread_after_move': 'Motor Position Unknown',
         'status_unread': 'Motor Position Unknown',
     }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_TITLES)
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
 
-    def __init__(self, axis: str, reason: str):
+    def __init__(self, axis: Axis, reason: str):
         super().__init__(axis, reason)
-        self.title = self._TITLES[reason]
 
 
 class MoveStoppedError(Notice, MoveNotCompletedError):
@@ -4831,18 +5790,27 @@ class MoveStoppedError(Notice, MoveNotCompletedError):
 
     Attributes:
         reason: ``'stopped'`` -- a stop sent while it moved ended it:
-            ``stop_motion``, the stage's own stop in refusing a move, or
-            the close's, even one the board did not take (that failure is
-            reported once, as itself); a turret is then in no known slot.
-            ``'superseded'`` -- another move or a home took the axis before
-            this one arrived; that command's own outcome says where the axis
-            went.
+            ``stop_motion``, or the close's, even one the board did not take
+            (that failure is reported once, as itself); a turret is then in
+            no known slot. ``'lid_open_mid_move'`` -- the lid was opened while
+            it moved, and the stage stopped every axis: no one's Stop, and a
+            run that meets it ends naming the lid. ``'superseded'`` --
+            another move or a home took the axis before this one arrived;
+            that command's own outcome says where the axis went.
     """
 
-    title = 'Move Stopped'
     _SENTENCES: ClassVar[dict[str, str]] = {
         'stopped': 'the motors were stopped before it arrived.',
+        STOPPED_MID_MOVE['lid_open']: (
+            "the microscope's lid was opened, so the stage stopped where it was. "
+            'Close the lid to move it again.'
+        ),
         'superseded': 'another command on the {axis} axis was given before it arrived.',
+    }
+    titles: ClassVar[dict[str, str]] = {
+        'stopped': ENDING_TITLES['stopped'],
+        STOPPED_MID_MOVE['lid_open']: INTERLOCK_TITLES['lid_open'],
+        'superseded': 'Move Stopped',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
@@ -4864,6 +5832,47 @@ class MoveWaitExpiredError(MoveNotCompletedError, Quiet, TimeoutError):
         'still_moving': 'the {axis} axis was still moving when the wait ran out of time.',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
+
+
+class HoldEndedError(Notice, Exception):
+    """A simulated hold on an axis ended before its move reached it: nothing failed.
+
+    Raised by the operation ``SimulationAPI.start_hold_axis`` returns, which is
+    otherwise done once the held move has halted at the hold. A notice, as
+    a stopped move is: the hold's caller acted on a move that was already
+    over, and a REST caller is answered 409.
+
+    Attributes:
+        axis: The axis the hold was on, an ``Axis``.
+        reason: ``'stopped'`` -- a STOP ended the move, or came before it.
+            ``'superseded'`` -- a new target on the axis ended the held
+            move. ``'homed'`` -- a home of the axis ended it.
+            ``'released'`` -- the hold was cleared (``clear``) before the
+            move reached it.
+    """
+
+    _SENTENCES: ClassVar[dict[str, str]] = {
+        'stopped': 'the motors were stopped first.',
+        'superseded': 'another target on the {axis} axis ended the held move.',
+        'homed': 'the {axis} axis was homed.',
+        'released': 'the hold was cleared.',
+    }
+    titles: ClassVar[dict[str, str]] = {
+        'stopped': MoveStoppedError.titles['stopped'],
+        'superseded': MoveStoppedError.titles['superseded'],
+        'homed': 'Hold Ended',
+        'released': 'Hold Ended',
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
+    same_fact_as = (MoveStoppedError,)
+
+    def __init__(self, axis: Axis, reason: str):
+        super().__init__(
+            f'The hold on {axis} ended before its move reached it: '
+            + self._SENTENCES[reason].format(axis=axis)
+        )
+        self.axis = Axis(axis)
+        self.reason = reason
 
 
 class LaneCallStillRunningError(Fault, Exception):
@@ -4892,7 +5901,9 @@ class LaneCallStillRunningError(Fault, Exception):
         if (timeout_s is None) != (reason == 'lane_closed'):
             raise TypeError(f'{reason!r} takes timeout_s exactly when a bound ran out')
         if reason == 'call_overran':
-            sentence = f'{member} did not finish within {timeout_s:g} s and may still finish.'
+            sentence = (
+                f'{member} did not finish within {_figures(timeout_s)} s and may still finish.'
+            )
         else:
             sentence = f'{member} was still running when its lane closed, and may still finish.'
         super().__init__(f'{sentence} Check the scope before asking again.')
@@ -4922,97 +5933,129 @@ class MotorStopFailedError(Fault, Exception):
         )
 
 
-class DisconnectPart(StrEnum):
-    """A part of the microscope ``Lumascope.disconnect`` shuts down, in teardown order."""
+class DisconnectStep(StrEnum):
+    """What the scope's shutdown does to a board: the LEDs' off, the motor STOP, the board's own disconnect."""
 
-    LEDS_OFF = 'LEDs off'
-    MOTOR_STOP = 'motor stop'
-    LED_BOARD = 'LED board'
-    MOTOR_BOARD = 'motor board'
-    CAMERA = 'camera'
+    LEDS_OFF = 'leds_off'
+    MOTOR_STOP = 'motor_stop'
+    DISCONNECT = 'disconnect'
 
 
-@api_fields('parts', 'part_reasons')
-class ScopeDisconnectError(Fault, Exception):
+# Each step a board's teardown takes, and what the person at the scope is
+# told when it fails. A board's disconnect leaves its port or its USB
+# resources held; the LEDs' off and the motor STOP leave the sample lit or
+# the stage moving, so each names the power-cycle.
+_DISCONNECT_WORDS: dict[tuple[Board, DisconnectStep], str] = {
+    (Board.LED, DisconnectStep.LEDS_OFF): (
+        'The LEDs were not confirmed off, so the sample may still be lit; '
+        'power-cycle the microscope to turn them off.'
+    ),
+    (Board.MOTOR, DisconnectStep.MOTOR_STOP): (
+        'The motor STOP command failed; if the stage is still moving, power-cycle the microscope.'
+    ),
+    (Board.LED, DisconnectStep.DISCONNECT): (
+        f'The {Board.LED.noun} did not shut down cleanly; its serial port may be '
+        'left open, and reconnecting may require a restart.'
+    ),
+    (Board.MOTOR, DisconnectStep.DISCONNECT): (
+        f'The {Board.MOTOR.noun} did not shut down cleanly; its serial port may be '
+        'left open, and reconnecting may require a restart.'
+    ),
+    (Board.CAMERA, DisconnectStep.DISCONNECT): (
+        'The camera did not shut down cleanly; its USB resources may not be '
+        'released until LumaViewPro restarts.'
+    ),
+}
+
+
+@api_fields('board', 'reason', 'step')
+@dataclass(frozen=True)
+class DisconnectFailure:
+    """One step of a board's teardown that did not complete.
+
+    The LEDs' off is the LED controller's step and the motor STOP the motor
+    controller's; every board has its own disconnect. A board can fail
+    more than one step: an LED controller whose off and disconnect both
+    raised is two failures.
+
+    Attributes:
+        board: The board.
+        step: What failed on it.
+        reason: The failed step's reason; None for an error that carries none.
+
+    Raises:
+        TypeError: a step the board does not take.
+    """
+
+    board: Board
+    step: DisconnectStep
+    reason: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.board, self.step) not in _DISCONNECT_WORDS:
+            raise TypeError(f'the {self.board} board has no {self.step} step')
+
+    @property
+    def sentence(self) -> str:
+        """What the person at the scope is told."""
+        return _DISCONNECT_WORDS[(self.board, self.step)]
+
+
+@api_fields('failures')
+class ScopeDisconnectFailedError(Fault, Exception):
     """One or more parts of the microscope did not shut down cleanly.
 
-    Raised by ``Lumascope.disconnect`` only after every teardown step has
+    Raised by the scope's shutdown (``ScopeSession.shutdown``) only after every teardown step has
     run, so one part's failure never leaves the others connected. Names
-    each part that failed, in the order the teardown reached it, and is
-    chained from the first part's error. Each part's error is kept private
-    and logged where it was caught: an exception has no wire form, so what
-    a client reads is each part's reason. A failure, not a refusal.
+    each step that failed, on its board, in the order the teardown reached
+    it, and is chained from the first one's error. Each step's error is
+    kept private and logged where it was caught: an exception has no wire
+    form, so what a client reads is each failure's reason. A failure, not
+    a refusal.
 
     Attributes:
         reason: ``'disconnect_failed'``.
-        parts: The parts that failed, in teardown order.
-        part_reasons: Each failed part's reason, keyed by part; None for an
-            error that carries none.
+        failures: The steps that failed, in teardown order.
     """
 
-    parts: tuple[DisconnectPart, ...]
-    part_reasons: dict[DisconnectPart, str | None]
+    failures: tuple[DisconnectFailure, ...]
     words_for_person = True
     title = 'Disconnect Failed'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'disconnect_failed': None}
 
-    _PART_WORDS: ClassVar[dict[DisconnectPart, str]] = {
-        DisconnectPart.LEDS_OFF: (
-            'The LEDs were not confirmed off, so the sample may still be lit; '
-            'power-cycle the microscope to turn them off.'
-        ),
-        DisconnectPart.MOTOR_STOP: (
-            'The motor STOP command failed; if the stage is still moving, '
-            'power-cycle the microscope.'
-        ),
-        DisconnectPart.LED_BOARD: (
-            'The LED board did not shut down cleanly; its serial port may be '
-            'left open, and reconnecting may require a restart.'
-        ),
-        DisconnectPart.MOTOR_BOARD: (
-            'The motor board did not shut down cleanly; its serial port may be '
-            'left open, and reconnecting may require a restart.'
-        ),
-        DisconnectPart.CAMERA: (
-            'The camera did not shut down cleanly; its USB resources may not be '
-            'released until the app restarts.'
-        ),
-    }
-
-    def __init__(self, errors: dict[DisconnectPart, BaseException]):
-        self._part_errors = {DisconnectPart(part): error for part, error in errors.items()}
-        self.parts = tuple(self._part_errors)
-        self.part_reasons = {
-            part: getattr(error, 'reason', None) for part, error in self._part_errors.items()
-        }
-        super().__init__(' '.join(self._PART_WORDS[part] for part in self.parts))
+    def __init__(self, errors: dict[tuple[Board, DisconnectStep], BaseException]):
+        self.failures = tuple(
+            DisconnectFailure(Board(board), DisconnectStep(step), getattr(error, 'reason', None))
+            for (board, step), error in errors.items()
+        )
+        super().__init__(' '.join(failure.sentence for failure in self.failures))
 
 
 class HomingFailedError(_Umbrella, Exception):
-    """A home ended without establishing a reference position: the subject, never raised itself.
+    """A home ended without establishing a reference position.
 
     ``except HomingFailedError`` catches every way a home ends short; the
     child raised says which, and its kind with it: ``HomingFaultError``
     when the home failed, ``HomingStoppedError`` when a Stop ended it.
 
     Attributes:
-        home: What was homed: ``'ALL'``, ``'Z'`` or ``'T'``.
+        home: What was homed, a ``HomeTarget``.
         reason: The child's code for how the home ended.
-        axes: The axes left without a known position.
+        axes: The axes left without a known position, each an ``Axis``.
     """
 
-    _SUBJECTS: ClassVar[dict[str, str]] = {
-        'ALL': 'Homing',
-        'Z': 'Z axis homing',
-        'T': 'Turret homing',
+    _SUBJECTS: ClassVar[dict[HomeTarget, str]] = {
+        HomeTarget.ALL: 'Homing',
+        HomeTarget.Z: 'Z axis homing',
+        HomeTarget.T: 'Turret homing',
     }
 
-    def __init__(self, home: str, reason: str, axes: Iterable[str]):
+    def __init__(self, home: HomeTarget, reason: str, axes: Iterable[Axis]):
         self._refuse_if_bare()
-        self.home = home
+        self.home = HomeTarget(home)
         self.reason = reason
-        self.axes = tuple(axes)
-        super().__init__(self._sentence(self._SUBJECTS[home]))
+        self.axes = tuple(Axis(axis) for axis in axes)
+        super().__init__(self._sentence(self._SUBJECTS[self.home]))
 
     def _sentence(self, subject: str) -> str:
         raise NotImplementedError
@@ -5025,22 +6068,30 @@ class HomingFaultError(Fault, HomingFailedError):
     knowing where it is. The motors may have moved. Chained from the
     driver's exception when there is one.
 
+    Its reasons are a failed move's words for the same facts, so a caller
+    branching on one reads it the same from a home and from a move.
+
     Attributes:
-        reason: ``'error'`` -- the home raised; ``'board_lost'`` -- the
-            home raised and the motor board is no longer connected;
-            ``'unread'`` -- homed, but ``axes`` could not be read;
-            ``'lid_open'`` -- the lid was opened while the home was moving.
+        reason: ``'driver_failed'`` -- the home raised; ``'board_lost'`` --
+            the home raised and the motor board is no longer connected;
+            ``'position_unread_after_move'`` -- homed, but ``axes`` could
+            not be read; ``'lid_open'`` -- the lid was opened while the home
+            was moving. The stage's power is read before a home, never during
+            one, so a home without it is refused, never failed.
     """
 
     words_for_person = True
-    title = 'Homing Failed'
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(
-        ('error', 'board_lost', 'unread', *INTERLOCK_TITLES)
-    )
+    titles: ClassVar[dict[str, str]] = {
+        'driver_failed': MoveFaultError.titles['driver_failed'],
+        'board_lost': MoveFaultError.titles['board_lost'],
+        'position_unread_after_move': MoveFaultError.titles['position_unread_after_move'],
+        'lid_open': INTERLOCK_TITLES['lid_open'],
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
     same_fact_as = (MotionInterlockError, MoveFaultError)
 
     def _sentence(self, subject: str) -> str:
-        if self.reason == 'unread':
+        if self.reason == 'position_unread_after_move':
             return (
                 f'Homing finished but the position of {", ".join(self.axes)} '
                 'could not be read. Position is unknown.'
@@ -5069,7 +6120,7 @@ class HomingStoppedError(Notice, HomingFailedError):
             Stop ended before it was driven.
     """
 
-    title = 'Homing Stopped'
+    title = ENDING_TITLES['stopped']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stopped': RefusalCause.STATE}
     same_fact_as = (MoveStoppedError,)
 
@@ -5080,7 +6131,7 @@ class HomingStoppedError(Notice, HomingFailedError):
 
 
 class AutofocusAborted(_Umbrella, Exception):  # noqa: N818 -- cancellation/abort signal, not an error; non-Error suffix is intentional
-    """An autofocus sweep cut short before it chose a focus: the subject, never raised itself.
+    """An autofocus sweep cut short before it chose a focus.
 
     ``except AutofocusAborted`` catches every way a sweep is cut short; the
     child raised says which, and its kind with it.
@@ -5101,7 +6152,6 @@ class AutofocusStopped(Quiet, AutofocusAborted):
 
     def __init__(self):
         super().__init__('Autofocus was stopped before it chose a focus.')
-        self.reason = 'sweep_stopped'
 
 
 class AutofocusRunEnded(Quiet, AutofocusAborted):
@@ -5119,7 +6169,6 @@ class AutofocusRunEnded(Quiet, AutofocusAborted):
 
     def __init__(self):
         super().__init__('Autofocus did not start: the run it belongs to had ended.')
-        self.reason = 'sweep_run_ended'
 
 
 class AutofocusLedsHeldError(Refusal, AutofocusAborted):
@@ -5133,7 +6182,7 @@ class AutofocusLedsHeldError(Refusal, AutofocusAborted):
         holder: The purpose of the lease that holds the LEDs.
     """
 
-    title = 'LEDs In Use'
+    title = 'LEDs in Use'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'leds_held': RefusalCause.STATE}
 
     def __init__(self, holder: str):
@@ -5141,11 +6190,16 @@ class AutofocusLedsHeldError(Refusal, AutofocusAborted):
             f'Autofocus did not start: {holder!r} holds the LEDs. '
             'The step is captured at its fallback focus.'
         )
-        self.reason = 'leds_held'
         self.holder = holder
 
 
-class CameraSettingRejected(Fault, Exception):  # noqa: N818 -- named for the event it signals; one type covers the defect class
+# A camera setting's value as a refusal states it: a number, a frame size, a
+# pixel format or mode name (an auto mode is a str), or a toggle.
+_CameraSettingValue = float | int | str | bool | dict[str, int]
+
+
+@api_fields('setting', 'requested', 'in_effect')
+class CameraSettingFailedError(Fault, Exception):
     """The camera driver rejected a state-changing setting apply.
 
     Raised by CameraAPI setters (frame size, binning, image mode, gain,
@@ -5154,6 +6208,9 @@ class CameraSettingRejected(Fault, Exception):  # noqa: N818 -- named for the ev
     as ``HardwareCommandRefusedError('not_connected')``. Success is observed by receiving the
     applied/delivered value, failure by this raise, so a caller cannot
     record a rejected apply as applied by forgetting to check a return code.
+
+    A driver's failed node write reaches a caller as this,
+    ``'camera_rejected'``, chained from the driver's fault.
 
     A fault, not a refusal: the camera did not take a value it should
     have, and the words say so. They are written for the person, so the
@@ -5164,27 +6221,49 @@ class CameraSettingRejected(Fault, Exception):  # noqa: N818 -- named for the ev
         reason: ``'camera_rejected'`` -- the camera refused the write, or
             its driver raised from it. ``'camera_no_answer'`` -- the camera
             did not answer the write, sent twice, so whether it took it is
-            not known. The setting is in ``setting`` and in the words.
+            not known. ``'camera_read_failed'`` -- a read the write needs
+            failed, so the setting was not written and the camera keeps its
+            previous value of it. The setting is in ``setting`` and in the words.
         setting: Machine-readable setting name (e.g. 'frame_size').
         requested: The value the caller asked for.
+        in_effect: For ``'camera_rejected'``, the value the camera holds
+            for the setting, read from it after the refusal (a write of
+            several nodes may have landed some); None when that read failed,
+            for a setting no driver reads back, and for the other reasons.
+            A tuple, in ``requested``'s order, on a combined refusal.
+
+    ``setting``, ``requested`` and ``in_effect`` are published, so a REST
+    problem carries them. A value is a number, a frame size's
+    ``{'width', 'height'}``, a pixel format or a mode's name, or a toggle's
+    flag.
     """
 
+    setting: str
+    requested: _CameraSettingValue | tuple[_CameraSettingValue | None, ...] | None
+    in_effect: _CameraSettingValue | tuple[_CameraSettingValue | None, ...] | None
     words_for_person = True
-    _TITLES: ClassVar[dict[str, str]] = {
+    titles: ClassVar[dict[str, str]] = {
         'camera_rejected': 'Camera Setting Not Applied',
         'camera_no_answer': 'Camera Did Not Answer',
+        'camera_read_failed': CameraReadFailedError.title,
     }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_TITLES)
-    same_fact_as = (CameraNoAnswerError,)
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
+    same_fact_as = (CameraNoAnswerError, CameraReadFailedError)
 
-    def __init__(self, setting: str, requested, *, message: str, reason: str = 'camera_rejected'):
-        if reason not in self._TITLES:
-            raise TypeError(f'CameraSettingRejected has no reason {reason!r}')
+    def __init__(
+        self,
+        setting: str,
+        requested,
+        *,
+        message: str,
+        reason: str = 'camera_rejected',
+        in_effect=None,
+    ):
         super().__init__(message)
         self.reason = reason
-        self.title = self._TITLES[reason]
         self.setting = setting
         self.requested = requested
+        self.in_effect = in_effect
 
 
 class CameraSettingUnsupportedError(Refusal, ValueError):
@@ -5202,11 +6281,12 @@ class CameraSettingUnsupportedError(Refusal, ValueError):
             has no automatic exposure to turn on.
             ``'binning_unsupported'`` -- the binning size is not one this
             camera reports. ``'black_level_unsupported'`` -- this camera has
-            no black level setting. ``'conversion_gain_mode_unsupported'``
-            -- this camera has no high conversion gain, or the mode asked
-            for is neither High nor Low.
+            no black level setting. ``'high_conversion_gain_unsupported'``
+            -- this camera has no high conversion gain.
             ``'line_noise_reduction_unsupported'`` -- this camera has no
-            line noise reduction to turn on.
+            line noise reduction to turn on. ``'camera_node_unsupported'``
+            -- this camera has no named settings to read by name (a
+            Classic's, the simulated camera's).
         setting: Machine-readable setting name (e.g. 'binning').
         requested: The value asked for.
         offered: The values the camera reports it supports.
@@ -5221,8 +6301,9 @@ class CameraSettingUnsupportedError(Refusal, ValueError):
             'auto_exposure_unsupported',
             'binning_unsupported',
             'black_level_unsupported',
-            'conversion_gain_mode_unsupported',
+            'high_conversion_gain_unsupported',
             'line_noise_reduction_unsupported',
+            'camera_node_unsupported',
         ),
         RefusalCause.REQUEST,
     )
@@ -5235,68 +6316,47 @@ class CameraSettingUnsupportedError(Refusal, ValueError):
         self.offered = offered
 
 
-@api_fields('limits')
-class CameraSettingOutOfRangeError(Refusal, ValueError):
-    """A camera setting outside the range this camera declares was asked for.
+class CameraNodeNotReadableError(Refusal, Exception):
+    """A camera setting asked for by name is a node the camera has that holds no value to read.
 
-    Declined before anything reaches the camera, the same on every camera: a
-    body that would refuse the value and a body that would silently clamp it
-    both answer this way, so a caller that does not read the return cannot
-    record a value the camera never took. Nothing broke, and the caller can
-    ask again inside the range, so a refusal rather than a fault. A
-    ``ValueError`` too, for a caller that treats it as the bad argument it is.
+    Declined before the value is asked: the camera's node is not a value
+    node, so nothing broke and a read of it, as sent, never answers.
 
     Attributes:
-        reason: Machine-readable refusal code, ``'<setting>_out_of_range'``.
-            ``'gain_db_out_of_range'`` -- the gain is outside the camera's
-            declared range. ``'exposure_ms_out_of_range'`` -- the exposure
-            is outside the camera's declared range.
-            ``'frame_width_out_of_range'`` -- the frame width is outside the
-            widths the camera declares. ``'frame_height_out_of_range'`` --
-            the frame height is outside the heights the camera declares.
-            ``'black_level_out_of_range'`` -- the black level is outside the
-            camera's declared range.
-        setting: Machine-readable setting name ('gain_db', 'exposure_ms',
-            'frame_width', 'frame_height', 'black_level').
-        requested: The value asked for.
-        limits: The camera's declared floor and ceiling, in the setting's
-            unit; either is None when the camera declares none, and is not
-            checked.
-
-    ``limits`` is published, so a client corrects the value without reading
-    the words.
+        reason: The kind of node. ``'command'`` -- a command, which is
+            executed, never read. ``'category'`` -- a category, which groups
+            other nodes. ``'register'`` -- a raw register block, read as
+            bytes, not as a value. ``'port'`` -- the port the nodes are read
+            through. ``'enum_entry'`` -- one entry of an enumeration; read
+            the enumeration for its value. ``'not_readable_now'`` -- a value
+            node the camera does not offer for reading in its present state,
+            as when another setting disables it; it may answer later.
+        name: The node's name, as asked.
+        node_map: The map it was asked on.
     """
 
-    limits: tuple[float | None, float | None]
+    title = 'Camera Setting Not Readable'
 
-    # The range is the attached camera's, fixed for its life, so a value
-    # outside it is refused every time it is sent.
-    title = ProtocolRunRefusedError._TITLES['camera_setting_out_of_range']
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(
-        (
-            'gain_db_out_of_range',
-            'exposure_ms_out_of_range',
-            'frame_width_out_of_range',
-            'frame_height_out_of_range',
-            'black_level_out_of_range',
+    _SENTENCES: ClassVar[dict[CameraNodeHasNoValue, str]] = {
+        CameraNodeHasNoValue.COMMAND: 'is a command, which is executed, never read',
+        CameraNodeHasNoValue.CATEGORY: 'is a category, which groups other nodes',
+        CameraNodeHasNoValue.REGISTER: 'is a raw register block, not a value',
+        CameraNodeHasNoValue.PORT: 'is the port the nodes are read through',
+        CameraNodeHasNoValue.ENUM_ENTRY: (
+            'is one entry of an enumeration -- read the enumeration for its value'
         ),
-        RefusalCause.REQUEST,
-    )
+        CameraNodeHasNoValue.NOT_READABLE_NOW: "is not readable in the camera's present state",
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = {
+        **dict.fromkeys(_SENTENCES, RefusalCause.REQUEST),
+        CameraNodeHasNoValue.NOT_READABLE_NOW: RefusalCause.STATE,
+    }
 
-    def __init__(
-        self,
-        setting: str,
-        requested: float,
-        minimum: float | None,
-        maximum: float | None,
-        *,
-        message: str,
-    ):
-        super().__init__(message)
-        self.reason = f'{setting}_out_of_range'
-        self.setting = setting
-        self.requested = requested
-        self.limits = (minimum, maximum)
+    def __init__(self, name: str, node_map: str, kind: CameraNodeHasNoValue):
+        super().__init__(f'The camera setting {name} ({node_map}) {self._SENTENCES[kind]}.')
+        self.reason = str(kind)
+        self.name = name
+        self.node_map = node_map
 
 
 class FrameDepthError(Fault, Exception):
@@ -5317,6 +6377,7 @@ class FrameDepthError(Fault, Exception):
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'frame_depth_exceeded': None}
     title = 'Frame Depth Exceeded'
+    person_words = INTERNAL_FAULT_SENTENCE
 
     def __init__(self, value: int, significant_bits: int):
         super().__init__(
@@ -5341,7 +6402,7 @@ class SupportReportNotSavedError(Fault, Exception):
     report.
 
     Attributes:
-        report: Which ZIP was not saved.
+        kind: Which ZIP was not saved.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'support_report_not_saved': None}
@@ -5349,33 +6410,41 @@ class SupportReportNotSavedError(Fault, Exception):
     words_for_person = True
     title = 'Support Report Not Saved'
 
-    def __init__(self, report: 'SupportReportKind', cause: BaseException):
+    def __init__(self, kind: 'SupportReportKind', cause: BaseException):
         words = str(cause) or type(cause).__name__
         super().__init__(
-            f'The {report} was not saved: {words}\n\nContact {SUPPORT_ADDRESS} directly.'
+            f'The {kind.phrase} was not saved: {words}\n\nContact {SUPPORT_ADDRESS} directly.'
         )
-        self.report = report
+        self.kind = kind
 
 
 class AlreadyStartedError(Refusal, RuntimeError):
     """A start a session makes once was asked of a session that has made it.
 
     A host's lifecycle call, refused before anything is started twice: a
-    second plugin load would register every plugin again, and a second
+    second plugin load would register every plugin again, a second
     metrics start would orphan the first schedule as untracked,
-    forever-ticking events. Still a ``RuntimeError``, as it was documented.
+    forever-ticking events, and a scope's composition wiring, given again,
+    would point it at a claim or settings its session does not hold. Still
+    a ``RuntimeError``, as it was documented.
 
     Attributes:
         reason: ``'plugins_loaded'`` -- this session already loaded its
             plugins; it never loads them again. ``'metrics_running'`` --
-            metrics are already running; ``disable_metrics`` lets them start
-            again.
+            metrics are already running; the host that started them stops
+            them before they start again. ``'scope_composed'`` -- this scope already belongs to a
+            session, with its settings; it is given them once.
+            ``'bring_up_ended'`` -- this scope's session has ended its
+            bring-up; it is not configured again, and no write is made as
+            bring-up's.
     """
 
     title = 'Already Started'
     causes: ClassVar[dict[str, RefusalCause]] = {
         'plugins_loaded': RefusalCause.REQUEST,
         'metrics_running': RefusalCause.STATE,
+        'scope_composed': RefusalCause.REQUEST,
+        'bring_up_ended': RefusalCause.REQUEST,
     }
 
     def __init__(self, reason: str, message: str):
@@ -5384,15 +6453,11 @@ class AlreadyStartedError(Refusal, RuntimeError):
 
 
 class OperationSettleRefusedError(Refusal, RuntimeError):
-    """An operation's ``set_result`` or ``set_exception`` was called by code holding it.
+    """Code holding an operation tried to settle it: to set its result or its exception.
 
-    Only its producer settles an operation: a holder's settle would forge
-    the outcome every other holder reads, and make the producer's own settle
-    fail where it is made -- on a run's delivery, a recording's finish, a
-    move's monitor. It refuses the accident and the casual forge, not a
-    determined caller: code in the same process can settle through the base
-    class, as the producers do. Still a ``RuntimeError``, as a Future's own
-    refusal of a second settle is.
+    Only the work behind an operation settles it, so every holder reads the
+    outcome the work had. A ``RuntimeError``, as a Future's own refusal of
+    a second settle is.
 
     Attributes:
         reason: ``'settled_by_its_producer'``.
@@ -5411,6 +6476,35 @@ class OperationSettleRefusedError(Refusal, RuntimeError):
         self.member = member
 
 
+class OperationWaitExpiredError(Quiet, TimeoutError):
+    """A wait on an operation ran out of its ``timeout`` with the operation still going: nothing failed.
+
+    Raised by ``Operation.result`` and ``Operation.exception``, and by a
+    ``ProtocolRunner`` ``run_*`` member, whose ``operation`` is then the
+    run. A ``TimeoutError``, as a caller's own wait expiring always is, and
+    quiet: the operation goes on, to be waited on again or stopped. An operation
+    that ended in a ``TimeoutError`` of its own raises that one instead.
+    ``TimeoutError`` is the last base, so its ``OSError`` constructor never
+    reads the words as an errno.
+
+    Attributes:
+        reason: ``'still_running'``.
+        operation: The ``Operation`` waited on, still running when this was raised.
+        timeout_s: The wait that ran out, in seconds.
+    """
+
+    title = 'Still Going'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'still_running': RefusalCause.STATE}
+
+    def __init__(self, operation, timeout_s: float):
+        super().__init__(
+            f'the operation was still going when the wait ran out after {_figures(timeout_s)} s; '
+            "it goes on, held by this error's operation"
+        )
+        self.operation = operation
+        self.timeout_s = timeout_s
+
+
 class BlockingCallRefusedError(Refusal, RuntimeError):
     """A blocking call was made on a thread it could end up waiting on.
 
@@ -5424,8 +6518,8 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
             a wait on the UI thread for an operation not yet done, which
             would hold the window until the operation ends; a done-callback
             is the UI thread's form. ``'blocking_inline'`` -- made inside
-            the GUI's inline boundary, whose thread draws the window;
-            ``submit_reported`` is that call's form. ``'swap_in_delivery'`` --
+            the GUI's inline boundary, whose thread draws the window; that
+            call is sent to its lane instead. ``'swap_in_delivery'`` --
             a UI dispatcher swap from a callback that dispatcher is
             delivering, which the swap would wait on.
         member: The member that was called.
@@ -5483,7 +6577,7 @@ class ClaimStillLentError(Fault, RuntimeError):
 
     def __init__(self, timeout_s: float):
         super().__init__(
-            f'A run the diagnostic started was still running {timeout_s:g} s after the '
+            f'A run the diagnostic started was still running {_figures(timeout_s)} s after the '
             'diagnostic ended. The microscope is released when that run ends.'
         )
         self.timeout_s = timeout_s

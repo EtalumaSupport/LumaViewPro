@@ -17,6 +17,7 @@ ends, and only a socket lets a client stop reading one.
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import datetime
 import threading
@@ -26,6 +27,7 @@ import httpx
 import numpy as np
 import pytest
 import uvicorn
+from fastapi.testclient import TestClient
 from starlette.requests import ClientDisconnect
 
 from _lumascope.modules.scope_session import ScopeSession
@@ -151,6 +153,61 @@ def test_a_snapshot_with_no_frame_is_refused_until_one_comes(session):
     assert watchers == 0
 
 
+def test_a_second_client_on_one_application_gets_frames_as_the_first_did(session):
+    """Each ``with TestClient(app)`` serves the application on a loop of its
+    own, as the guide's way to test a client does; a snapshot is one
+    response, so no socket is needed to stop reading it."""
+    app = build_app(session)
+    shots = []
+    for _client in range(2):
+        with TestClient(app) as client:
+            shots.append(client.get('/api/v1/live.jpg'))
+
+    assert [(s.status_code, s.headers['content-type']) for s in shots] == [
+        (200, 'image/jpeg'),
+        (200, 'image/jpeg'),
+    ], [s.text[:200] for s in shots]
+    _decoded(shots[1].content)
+
+
+def test_a_watcher_joining_while_the_last_one_leaves_gets_frames(session, monkeypatch):
+    """A stream joining on the same loop while the last snapshot's leave
+    removes the listener waits for that leave, then attaches it again."""
+    removing, removed = threading.Event(), threading.Event()
+    real_remove = session.scope.imaging.remove_frame_listener
+
+    def held_remove(listener):
+        removing.set()
+        assert removed.wait(10)
+        return real_remove(listener)
+
+    # a stand-in by design: holds the listener's removal open so a watcher
+    # can join during it; the simulator's removal returns at once.
+    monkeypatch.setattr(session.scope.imaging, 'remove_frame_listener', held_remove)
+    view = LiveView(session)
+
+    async def join_during_the_leave() -> list[bytes]:
+        snapshot = asyncio.ensure_future(view.snapshot(None))
+        assert await asyncio.to_thread(removing.wait, 10)
+        joining = asyncio.ensure_future(view.watch())
+        await asyncio.sleep(0)  # the joiner reaches the attach lock the leave holds
+        removed.set()
+        await snapshot
+        await joining
+        # Two parts: a frame already held is sent at once, and only the
+        # second needs the listener's wake.
+        stream = view.parts(None)
+        try:
+            return [await asyncio.wait_for(anext(stream), 5) for _part in range(2)]
+        finally:
+            await stream.aclose()
+            await view.leave()
+
+    parts = asyncio.run(join_during_the_leave())
+
+    assert [part[: len(b'--frame')] for part in parts] == [b'--frame'] * 2
+
+
 @pytest.mark.parametrize(
     'query', [{'max_width': '0'}, {'max_width': 'wide'}, {'width': '64'}], ids=str
 )
@@ -213,6 +270,46 @@ def test_a_client_ready_for_a_frame_gets_the_newest_skipping_the_rest(session):
     assert then >= first + skipped_by
 
 
+def test_watchers_of_one_frame_at_one_width_share_one_encode(session, monkeypatch):
+    # Driven through the view's own streams, as above. A spy on the real
+    # encode, by design: how many encodes a frame costs is the contract.
+    from _lumascope.rest import live as live_module
+
+    real_encode = live_module.encode
+    encodes: list[tuple[int, int | None]] = []
+    counting = threading.Lock()
+
+    def counted_encode(frame, max_width):
+        with counting:
+            encodes.append((frame.ordinal, max_width))
+        return real_encode(frame, max_width)
+
+    monkeypatch.setattr(live_module, 'encode', counted_encode)
+
+    async def watch() -> list[tuple[int, int | None]]:
+        live = LiveView(session)
+        streams = {'browser': None, 'script': None, 'thumbnail': 64}
+        for _ in streams:
+            await live.watch()
+        parts = {name: live.parts(width) for name, width in streams.items()}
+        shown = []
+        for _ in range(3):
+            sent = await asyncio.gather(*(anext(p) for p in parts.values()))
+            shown += [
+                (_ordinal(part), width) for part, width in zip(sent, streams.values(), strict=True)
+            ]
+        for p in parts.values():
+            await p.aclose()
+        for _ in streams:
+            await live.leave()
+        return shown
+
+    shown = asyncio.run(watch())
+
+    assert len(set(shown)) < len(shown), 'no two watchers were shown one frame at one width'
+    assert collections.Counter(encodes) == collections.Counter(set(shown))
+
+
 def _ordinal(part: bytes) -> int:
     head = part.split(b'\r\n\r\n', 1)[0].decode().split('\r\n')
     return int(dict(line.split(': ', 1) for line in head[1:])['X-Frame-Ordinal'])
@@ -249,7 +346,7 @@ def test_the_close_refuses_a_new_watch_and_ends_the_open_ones(session):
         let_go = app.state.live.wait_unwatched(_LET_GO_S)
 
     assert let_go, 'never let go of the listener'
-    assert [(r.status_code, r.json()['reason']) for r in refused] == [(503, 'server_closing')] * 2
+    assert [(r.status_code, r.json()['reason']) for r in refused] == [(503, 'session_closing')] * 2
 
 
 def test_a_client_gone_before_its_first_byte_leaves_no_watcher(session):

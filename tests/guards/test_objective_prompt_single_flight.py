@@ -257,7 +257,7 @@ class TestSingleFlight:
 
         _install_ctx(monkeypatch, session)
         stand = _Stand()
-        catalogue = session.scope.objective_helper.get_objectives_list
+        catalog = session.scope.objective_helper.get_objectives_list
 
         def fails():
             raise ConfigurationDefectError('scope_not_composed', 'no session has bound this scope')
@@ -269,7 +269,7 @@ class TestSingleFlight:
         assert popups == []
         assert len(centre_posts) == 1
 
-        monkeypatch.setattr(session.scope.objective_helper, 'get_objectives_list', catalogue)
+        monkeypatch.setattr(session.scope.objective_helper, 'get_objectives_list', catalog)
         stand.prompt_if_objective_unknown()
         assert len(popups) == 1
 
@@ -428,11 +428,10 @@ class TestProvisionalSettings:
         # The factory builds the session's helpers from this root and refuses
         # to configure the scope without them.
         copy_installation_files(data)
-        monkeypatch.setattr(settings_init, 'settings', None)
         monkeypatch.setattr(settings_init, 'rejected_current_json', None)
         session = ScopeSession.create(
             ScopeSession.load_user_settings(str(tmp_path)),
-            source_path=str(tmp_path),
+            installation_path=str(tmp_path),
             simulate=True,
             settings_file=str(data / 'current.json'),
         )
@@ -443,7 +442,7 @@ class TestProvisionalSettings:
         session.shutdown()
 
         with open(data / 'current.json', encoding='utf-8') as f:
-            assert json.load(f)['objective_confirmed'] == 'turretless'
+            assert json.load(f)['objective_confirmed'] == session.settings['objective_id']
 
 
 # ---------------------------------------------------------------------------

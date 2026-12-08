@@ -20,7 +20,10 @@ quarto render docs/manual --to typst
 ```
 
 The PDF is written to `docs/manual/_book/LumaViewPro-Manual.pdf`, which git
-ignores. It is distributed as a separate download, not committed.
+ignores. It is never committed: the Windows release build renders it from the
+commit it builds and ships it in the install folder's `docs\`, with a
+LumaViewPro Manual shortcut on the desktop
+(`scripts/appBuild/config/manual_bundle.py`).
 
 ## Layout
 
@@ -30,5 +33,5 @@ ignores. It is distributed as a separate download, not committed.
 - `fonts/`: TeX Gyre Heros, under the GUST Font License (`fonts/GUST-FONT-LICENSE.txt`).
 
 Mark a control `[Image Mode]{.guilabel}`, a channel drawer `[488 nm Excitation]{.channel}`
-and a setting `[protocol.autogain.target_brightness]{.setting}`.
+and a setting `[auto_gain.target_brightness]{.setting}`.
 `tests/guards/test_the_manual_names_what_the_code_has.py` checks each against the code.

@@ -17,7 +17,7 @@ from _lumascope.modules.tech_support_report import TechSupportReport
 from tests.scope_fakes import session_on_a_simulated_scope
 
 WRITING_STEPS = ('_step_firmware_tests', '_step_led_checks', '_step_fan_test', '_step_homing_test')
-BOARD_QUERY_STEPS = ('_step_configbackup', '_step_tmc_registers', '_step_serial_latency')
+BOARD_QUERY_STEPS = ('_step_configbackup', '_step_motor_driver_registers', '_step_serial_latency')
 ALWAYS_STEPS = ('_step_firmware_info', '_step_camera_diagnostics')
 READING_STEPS = BOARD_QUERY_STEPS + ALWAYS_STEPS
 SKIPPED_FILES = (
@@ -26,7 +26,7 @@ SKIPPED_FILES = (
     'hardware_checks/fan_test.txt',
     'motion_tests/homing_test.txt',
     'firmware_configs/config_backup.txt',
-    'hardware_checks/tmc5072_registers.txt',
+    'hardware_checks/motor_driver_registers.txt',
     'hardware_checks/serial_latency.txt',
 )
 
@@ -53,7 +53,7 @@ def report_and_calls(monkeypatch):
     for name in WRITING_STEPS + READING_STEPS:
 
         def _spy(tmp, *_args, _name=name):
-            calls.append((_name, session.activity_claim.owner))
+            calls.append((_name, session._activity_claim.owner))
             return 'SN0000' if _name == '_step_firmware_info' else None
 
         monkeypatch.setattr(report, name, _spy)
@@ -69,12 +69,12 @@ def test_the_writing_steps_run_while_the_report_holds_the_scope(report_and_calls
     held_during = dict(calls)
     for name in WRITING_STEPS:
         assert held_during[name] == 'diagnostic', f'{name} ran without the scope held'
-    assert session.activity_claim.owner is None, 'the report left the scope held'
+    assert session._activity_claim.owner is None, 'the report left the scope held'
 
 
 def test_during_a_recording_the_board_steps_are_skipped_and_say_so(report_and_calls, tmp_path):
     session, report, calls = report_and_calls
-    recording = session.activity_claim.try_claim('recording')
+    recording = session._activity_claim.try_claim('recording')
     try:
         report._run_scope_steps(tmp_path, lambda pct, msg: None, include_bw=False)
     finally:
@@ -101,11 +101,11 @@ def test_under_a_held_control_session_the_board_steps_are_skipped_and_say_so(
     report goes on to save."""
     session, report, calls = report_and_calls
     with calling(Caller.REST):
-        controller = session.activity_claim.take_control('plate reader', finishing=lambda: False)
+        controller = session._activity_claim.take_control('plate reader', finishing=lambda: None)
     try:
         report._run_scope_steps(tmp_path, lambda pct, msg: None, include_bw=False)
     finally:
-        session.activity_claim.end_control(controller.id)
+        session._activity_claim.end_control(controller.id)
 
     ran = {name for name, _ in calls}
     board_steps = set(WRITING_STEPS) | set(BOARD_QUERY_STEPS)
@@ -156,15 +156,17 @@ def test_under_another_hold_the_bandwidth_test_is_skipped_and_the_report_saved(
     holder.start()
     try:
         assert held.wait(10.0)
-        saved = session.make_support_report(
-            output_dir=tmp_path / 'reports', include_bandwidth_test=True
+        # The report itself: the bandwidth test is no published member's
+        # argument, so the session's report never asks for it.
+        saved = tech_support_report.TechSupportReport(session=session).generate(
+            include_bandwidth_test=True, output_dir=tmp_path / 'reports'
         )
     finally:
         done.set()
         holder.join(10.0)
         session.shutdown()
 
-    with zipfile.ZipFile(saved.path) as report:
+    with zipfile.ZipFile(saved) as report:
         summary = next(n for n in report.namelist() if n.endswith('bandwidth_test/summary.txt'))
         text = report.read(summary).decode()
     assert 'SKIPPED' in text and 'diagnostic' in text, text

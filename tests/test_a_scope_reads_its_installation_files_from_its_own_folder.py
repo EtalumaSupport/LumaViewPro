@@ -23,10 +23,9 @@ import pytest
 import _lumascope.modules.lumascope_api._lumascope as lumascope_module
 from _lumascope.drivers.null_ledboard import NullLEDBoard
 from _lumascope.drivers.null_motorboard import NullMotionBoard
-from _lumascope.modules import layer_record
-from _lumascope.modules.exceptions import InstallationFileError, ScopeModelUnknownError
-from _lumascope.modules.lumascope_api import Lumascope
-from tests.scope_fakes import build_scope, simulated_camera_on_a_real_scope
+from _lumascope.modules import channel_record
+from _lumascope.modules.exceptions import CatalogNameRefusedError, InstallationFileError
+from tests.scope_fakes import build_scope, construct_scope, simulated_camera_on_a_real_scope
 from tests.settings_fixtures import installation_of_its_own
 
 REPO_DATA = pathlib.Path(__file__).resolve().parents[1] / 'data'
@@ -89,7 +88,7 @@ def test_a_simulated_scope_takes_its_models_from_its_folder():
     root = _folder(_only_ls620)
 
     scope = build_scope(
-        simulate=True, sim_model='LS620', source_path=str(root), warn_pre_release=False
+        simulate=True, sim_model='LS620', installation_path=str(root), warn_pre_release=False
     )
 
     assert sorted(scope.scope_models) == ['LS620']
@@ -102,7 +101,7 @@ def test_a_real_scope_takes_its_models_from_its_folder(monkeypatch):
     scope = build_scope(
         simulate=False,
         configured_model='LS620',
-        source_path=str(root),
+        installation_path=str(root),
         warn_pre_release=False,
         register_atexit=False,
     )
@@ -115,8 +114,14 @@ def test_a_model_the_folder_does_not_list_is_refused_before_a_lane_starts():
     before = set(threading.enumerate())
 
     # The setting names a model the folder lacks: the settings' fault, not the file's.
-    with pytest.raises(ScopeModelUnknownError, match="'LS850T' is not a scope model"):
-        Lumascope(simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False)
+    with pytest.raises(CatalogNameRefusedError) as refused:
+        construct_scope(
+            simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
+        )
+    assert refused.value.reason == 'model_unknown'
+    # The model came from the simulated scope asked for, not from the settings.
+    assert refused.value.argument == 'simulated_scope'
+    assert refused.value.offered == ('LS620',)
 
     assert set(threading.enumerate()) <= before
 
@@ -126,7 +131,7 @@ def test_a_model_the_folder_does_not_list_is_refused_before_a_lane_starts():
     [
         (_no_models, 'scopes.json', 'no usable Models section'),
         (_no_motor_defaults, 'motorconfig_defaults.json', 'is missing'),
-        (_template_without_frame, 'settings.json', 'lacks the keys the app needs'),
+        (_template_without_frame, 'settings.json', 'lacks the keys LumaViewPro needs'),
     ],
     ids=['scopes-json-without-models', 'motor-defaults-missing', 'template-without-frame'],
 )
@@ -136,8 +141,11 @@ class TestABadFileInTheScopesFolder:
         before = set(threading.enumerate())
 
         with pytest.raises(InstallationFileError, match=says) as refused:
-            Lumascope(
-                simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False
+            construct_scope(
+                simulate=True,
+                sim_model='LS850T',
+                installation_path=str(root),
+                warn_pre_release=False,
             )
 
         assert refused.value.file_path == root / 'data' / name
@@ -150,10 +158,10 @@ class TestABadFileInTheScopesFolder:
         root = _folder(mutate)
 
         with pytest.raises(InstallationFileError, match=says) as refused:
-            Lumascope(
+            construct_scope(
                 simulate=False,
                 configured_model='LS850T',
-                source_path=str(root),
+                installation_path=str(root),
                 warn_pre_release=False,
                 register_atexit=False,
             )
@@ -171,10 +179,10 @@ def test_the_identity_resolves_against_the_release_vocabulary():
 
     root = _folder(reversed_order)
     scope = build_scope(
-        simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False
+        simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
     )
 
-    vocabulary = layer_record.release_catalogue()
+    vocabulary = channel_record.release_catalog()
     assert scope.channel_identity.channels
     for record in scope.channel_identity.channels:
         assert record.id == vocabulary.index(record.key_name)
@@ -196,22 +204,22 @@ def test_a_bad_installation_scopes_json_stops_the_settings_check(
     path = tmp_path / 'scopes.json'
     if contents is not None:
         path.write_text(contents, encoding='utf-8')
-    monkeypatch.setattr(layer_record, 'resolve_data_file', lambda *parts, **kw: path)
-    monkeypatch.setattr(layer_record, '_CATALOGUE_CACHE', None)
+    monkeypatch.setattr(channel_record, 'resolve_data_file', lambda *parts, **kw: path)
+    monkeypatch.setattr(channel_record, '_CATALOG_CACHE', None)
 
     with pytest.raises(InstallationFileError, match=says) as refused:
-        layer_record.release_catalogue()
+        channel_record.release_catalog()
 
     assert refused.value.file_path == path
     # Nothing is cached, so the settings check never runs on an empty vocabulary.
-    assert layer_record._CATALOGUE_CACHE is None
+    assert channel_record._CATALOG_CACHE is None
 
 
 def _broken_vocabulary(tmp_path, monkeypatch):
     path = tmp_path / 'installation_scopes.json'
     path.write_text(json.dumps({'Models': {}}), encoding='utf-8')
-    monkeypatch.setattr(layer_record, 'resolve_data_file', lambda *parts, **kw: path)
-    monkeypatch.setattr(layer_record, '_CATALOGUE_CACHE', None)
+    monkeypatch.setattr(channel_record, 'resolve_data_file', lambda *parts, **kw: path)
+    monkeypatch.setattr(channel_record, '_CATALOG_CACHE', None)
     return path
 
 
@@ -223,7 +231,7 @@ def test_a_broken_vocabulary_stops_a_scope_before_a_lane_starts(tmp_path, monkey
     before = set(threading.enumerate())
 
     with pytest.raises(InstallationFileError, match='LayerOrder') as refused:
-        Lumascope(simulate=True, sim_model='LS850T', warn_pre_release=False)
+        construct_scope(simulate=True, sim_model='LS850T', warn_pre_release=False)
 
     assert refused.value.file_path == path
     assert set(threading.enumerate()) <= before
@@ -238,7 +246,9 @@ def test_a_model_entry_that_is_not_an_object_is_refused_by_name():
     root = _folder(text_entry)
 
     with pytest.raises(InstallationFileError, match="model 'LS850T'") as refused:
-        Lumascope(simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False)
+        construct_scope(
+            simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
+        )
 
     assert refused.value.file_path == root / 'data' / 'scopes.json'
 
@@ -254,7 +264,7 @@ def test_the_motor_driver_takes_the_folders_defaults():
     shipped = json.loads((REPO_DATA / 'motorconfig_defaults.json').read_text(encoding='utf-8'))
 
     scope = build_scope(
-        simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False
+        simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
     )
 
     assert (

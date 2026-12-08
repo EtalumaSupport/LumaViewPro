@@ -7,8 +7,12 @@ and scope objects without any Kivy/GUI dependencies. They can be
 used by LumaViewPro, the REST API, or standalone scripts.
 """
 
-import pathlib
-import time
+import collections
+import dataclasses
+import decimal
+import gc
+import sys
+import threading
 import typing
 
 import psutil
@@ -17,11 +21,17 @@ import _lumascope.modules.binning as binning
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 import _lumascope.modules.wall_time as wall_time
+from _lumascope.drivers.camera import AutoGainProfile
+from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.lvp_logger import logger, metrics_logger
 from _lumascope.modules.acquire_mode import AcquireMode
-from _lumascope.modules.api_surface import api
 from _lumascope.modules.coord_transformations import PlateLocation
-from _lumascope.modules.layer_record import ChannelSliderMaxima, Modality, release_layer
+from _lumascope.modules.channel_record import (
+    ChannelSliders,
+    Modality,
+    SliderSpan,
+    release_channel,
+)
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.objectives_loader import ObjectiveLoader
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
@@ -34,7 +44,8 @@ if typing.TYPE_CHECKING:
     from _lumascope.modules.executor_registry import ExecutorBundle
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
     from _lumascope.modules.protocol import Protocol
-    from _lumascope.modules.scope_capabilities import CameraLimits, ScopeCapabilities
+    from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraSettingLimits
+    from _lumascope.modules.scope_capabilities import ScopeCapabilities
 
 # ---------------------------------------------------------------------------
 # Protocol / Step helpers
@@ -47,7 +58,7 @@ def find_nearest_step(x: float, y: float, protocol: 'Protocol | None') -> int:
     A step with no X/Y is at no place on the plate, so it is never the
     nearest; -1 when no step has one.
     """
-    if protocol is None or protocol.num_steps() <= 0:
+    if protocol is None or protocol.num_steps <= 0:
         return -1
 
     placed = protocol.steps()[['X', 'Y']].dropna()
@@ -61,77 +72,73 @@ def find_nearest_step(x: float, y: float, protocol: 'Protocol | None') -> int:
 
 
 # ---------------------------------------------------------------------------
-# Layer / channel configuration
+# Channel configuration
 # ---------------------------------------------------------------------------
 
 
-def get_layer_configs(settings: dict, specific_layers: list | None = None) -> dict:
-    """Build config dicts for each layer from settings.
+def get_channel_configs(settings: dict, specific_channels: list | None = None) -> dict:
+    """Each channel's settings block in ``settings``, as a run or a protocol build takes it.
+
+    One dict per channel of the release, or per channel named in
+    ``specific_channels``; a name there that is no channel is skipped, not
+    refused (``ScopeSession.get_channel_configs`` refuses it).
+    Illumination, gain and exposure are rounded to their stated precision
+    and ``auto_gain`` is read as a bool.
+
+    The channels come in the drawers' order (``common_utils.get_channels``):
+    every build takes its channels from here, so a place's steps run in that
+    one order however the protocol was built.
 
     Returns:
-        dict of layer_name -> config dict with keys:
-        acquire, video_config, stim_config, autofocus, false_color,
-        illumination_ma, gain_db, auto_gain, exposure_ms, sum, focus
+        dict of channel key -> config dict with keys:
+        acquire, video_duration_s, autofocus, false_color,
+        illumination_ma, gain_db, auto_gain, exposure_ms, frames_summed,
+        focus_z_um: each its ``ChannelSettings`` field's name
     """
-    layer_configs = {}
-    for layer in common_utils.get_layers():
-        if (specific_layers is not None) and (layer not in specific_layers):
+    channel_configs = {}
+    for channel in common_utils.get_channels():
+        if (specific_channels is not None) and (channel not in specific_channels):
             continue
 
-        layer_settings = settings[layer]
+        channel_config = settings[channel]
 
-        acquire = layer_settings['acquire']
-        video_config = layer_settings['video_config']
+        acquire = channel_config['acquire']
+        video_duration_s = channel_config['video_duration_s']
 
-        if 'stim_config' in layer_settings:
-            # Copy stim_config so we don't mutate the input settings dict
-            stim_config = dict(layer_settings['stim_config'])
-        else:
-            stim_config = None
-
-        autofocus = layer_settings['autofocus']
-        false_color = layer_settings['false_color']
+        autofocus = channel_config['autofocus']
+        false_color = channel_config['false_color']
         illumination = round(
-            layer_settings['illumination_ma'], common_utils.max_decimal_precision('illumination')
+            channel_config['illumination_ma'], common_utils.max_decimal_precision('illumination')
         )
-        sum_count = layer_settings['sum']
-        gain = round(layer_settings['gain_db'], common_utils.max_decimal_precision('gain'))
-        auto_gain = common_utils.to_bool(layer_settings['auto_gain'])
+        frames_summed = channel_config['frames_summed']
+        gain = round(channel_config['gain_db'], common_utils.max_decimal_precision('gain'))
+        auto_gain = common_utils.to_bool(channel_config['auto_gain'])
         exposure = round(
-            layer_settings['exposure_ms'], common_utils.max_decimal_precision('exposure')
+            channel_config['exposure_ms'], common_utils.max_decimal_precision('exposure')
         )
-        focus = layer_settings['focus']
+        focus_z_um = channel_config['focus_z_um']
 
-        layer_configs[layer] = {
+        channel_configs[channel] = {
             'acquire': acquire,
-            'video_config': video_config,
-            'stim_config': stim_config,
+            'video_duration_s': video_duration_s,
             'autofocus': autofocus,
             'false_color': false_color,
             'illumination_ma': illumination,
             'gain_db': gain,
             'auto_gain': auto_gain,
             'exposure_ms': exposure,
-            'sum': sum_count,
-            'focus': focus,
+            'frames_summed': frames_summed,
+            'focus_z_um': focus_z_um,
         }
 
-    return layer_configs
+    return channel_configs
 
 
-def get_stim_configs(settings: dict) -> dict:
-    """Build per-layer stim configs from settings."""
-    stim_configs = {}
-    layer_configs = get_layer_configs(settings)
-    for layer in layer_configs:
-        if layer_configs[layer]['stim_config'] is not None:
-            stim_configs[layer] = layer_configs[layer]['stim_config']
-    return stim_configs
+def get_auto_gain_settings(settings: dict) -> 'AutoGainSettings':
+    """The stored auto-gain settings, as the camera's auto-gain takes them, with no exposure bound."""
+    from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
-
-def get_auto_gain_settings(settings: dict) -> dict:
-    """A copy of the stored auto-gain settings, the dictionary the camera's auto-gain takes."""
-    return settings['protocol']['autogain'].copy()
+    return AutoGainSettings.of_stored(settings['auto_gain'])
 
 
 def get_sequenced_run_settings(settings: dict, *, run_mode: SequencedCaptureRunMode) -> dict:
@@ -164,8 +171,9 @@ def get_sequenced_run_settings(settings: dict, *, run_mode: SequencedCaptureRunM
     excitation LED across focus moves (photobleaching the sample) and saves
     nothing, so it never keeps the LED between steps and never makes
     per-channel folders, whatever the settings say. A composite's merge
-    reads its inputs back as 8-bit, so its image config is the composite
-    one. Both guarantees live here, once, rather than at each call site.
+    reads only some sequenced formats back, so its image config is the
+    composite one, which departs from a scan's in that format alone. Both
+    guarantees live here, once, rather than at each call site.
     """
     autofocus_scan = run_mode.is_autofocus
     if run_mode == SequencedCaptureRunMode.SINGLE_COMPOSITE:
@@ -175,7 +183,7 @@ def get_sequenced_run_settings(settings: dict, *, run_mode: SequencedCaptureRunM
     return {
         'image_capture_config': image_capture_config,
         'keep_led_between_steps': (False if autofocus_scan else settings['keep_led_between_steps']),
-        'video_as_frames': settings['video_as_frames'],
+        'recording_format': image_mode.RecordingFormat(settings['video_recording_format']),
         'separate_folder_per_channel': (
             False if autofocus_scan else settings['separate_folder_per_channel']
         ),
@@ -193,23 +201,23 @@ def get_manual_video_max_duration(settings: dict) -> float:
     return settings['video']['max_duration_s']
 
 
-def get_ag_ae_max_exposure_ms(layer: str, ceilings: dict) -> float:
-    """Return the AG/AE exposure upper bound (ms) for a layer's channel class.
+def get_ag_ae_max_exposure_ms(channel: str, ceilings: dict) -> float:
+    """Return the AG/AE exposure upper bound (ms) for a channel's class.
 
     AG/AE is capped per channel class so auto-exposure cannot drive the
     sensor toward its native max on dim scenes (especially with the
     MinimizeGain profile), washing out brightfield and making the live-view
     auto loop hunt. Distinct from the manual exposure-slider limits.
     Transmitted light is bright (short exposures); fluorescence needs more;
-    luminescence integrates long. Resolves the layer to its class and
-    returns that class's ceiling. Unknown layers take the fluorescence cap.
+    luminescence integrates long. Resolves the channel to its class and
+    returns that class's ceiling. Unknown channels take the fluorescence cap.
 
     ``ceilings`` is the per-class map the settings hold under
-    ``ag_ae_max_exposure_ms`` (``{'fluorescence': 200.0, ...}``), handed in
+    ``auto_gain.max_exposure_ms`` (``{'fluorescence': 200.0, ...}``), handed in
     by the caller that owns the settings -- a run reads it at its prepare,
     the live view off the session. It is NOT the whole settings dict.
     """
-    return float(ceilings[_ag_ae_channel_class(layer)])
+    return float(ceilings[_ag_ae_channel_class(channel)])
 
 
 def log_resolved_optics(
@@ -239,7 +247,7 @@ def log_resolved_optics(
     images it is meant to explain.
     """
     tube_focal_length = None if capabilities is None else capabilities.lens_focal_length_mm
-    pixel_width = None if capabilities is None else capabilities.pixel_size_um
+    pixel_width = None if capabilities is None else capabilities.sensor_pitch_um
 
     um_per_pixel = (
         None
@@ -274,26 +282,36 @@ def log_resolved_optics(
     )
 
 
-def get_ag_ae_min_exposure_ms(layer: str) -> float:
-    """Return the usable exposure floor (ms) for a layer's channel class.
+def get_ag_ae_min_exposure_ms(channel: str) -> float:
+    """Return the usable exposure floor (ms) for a channel's class.
 
     Auto-exposure may drive the sensor below this on a bright scene (Pylon
     bottoms out near 0.03 ms); the floor is the lowest exposure the class
     treats as usable: a setting written below it produces near-black
     protocol steps on ordinary scenes, and fluorescence / luminescence
     sliders cannot show sub-millisecond values at all. An auto-gain lock
-    at or below this floor reports AT_MINIMUM, and the exposure a caller
-    leaving auto-gain stores is floored to it (``stored_exposure_ms``).
-    Unknown layers fall back to the
+    at or below this floor with gain at its minimum reports AT_MINIMUM,
+    and the exposure a caller leaving auto-gain stores is floored to it
+    (``stored_exposure_ms``).
+    Unknown channels fall back to the
     fluorescence floor, as the ceiling sibling does.
     """
-    return DEFAULT_AG_AE_MIN_EXPOSURE_MS[_ag_ae_channel_class(layer)]
+    return DEFAULT_AG_AE_MIN_EXPOSURE_MS[_ag_ae_channel_class(channel)]
 
 
-def _ag_ae_channel_class(layer: str) -> Modality:
-    if layer in common_utils.get_transmitted_layers():
+def get_ag_ae_profile(channel: str) -> AutoGainProfile:
+    """Return the axis auto-gain moves first for a channel's class.
+
+    Unknown channels fall back to the fluorescence profile, as the floor
+    and the ceiling do.
+    """
+    return AG_AE_PROFILE[_ag_ae_channel_class(channel)]
+
+
+def _ag_ae_channel_class(channel: str) -> Modality:
+    if channel in common_utils.get_transmitted_channels():
         return Modality.TRANSMITTED
-    if layer in common_utils.get_luminescence_layers():
+    if channel in common_utils.get_luminescence_channels():
         return Modality.LUMINESCENCE
     return Modality.FLUORESCENCE
 
@@ -330,12 +348,12 @@ def get_current_plate_position(
             position would image the wrong place under the right name.
         AxisMovingError: ``'axis_moving'``, an axis it reads is moving, so
             its number is a place it is passing through.
-        CatalogueNameRefusedError: ``'labware_unknown'``, ``labware_id``
-            is not a plate the catalogue has. Converting through a different
+        CatalogNameRefusedError: ``'labware_unknown'``, ``labware_id``
+            is not a plate the catalog has. Converting through a different
             plate would put every position
             in the wrong frame.
     """
-    scope.motion.refuse_controller_not_connected('get_current_plate_position')
+    scope.motion.refuse_controller_not_connected('plate_position')
     labware_id = scope.wellplate_loader.resolve_plate_key(labware_id)
     pos = scope.motion.settled_positions(_plate_axes(scope, axes))
     return _on_plate(scope, labware_id, pos)
@@ -346,7 +364,7 @@ def kept_plate_position(
 ) -> PlateLocation:
     """The current plate position, as a position to keep: every axis read at rest and known.
 
-    ``get_current_plate_position`` for a caller that keeps the position
+    ``plate_position`` for a caller that keeps the position
     itself and has no owner to refuse an unknown axis after the read: the
     states and the numbers are one snapshot (``positions_to_keep``), so a
     home that starts between a separate state question and the read cannot
@@ -354,13 +372,13 @@ def kept_plate_position(
 
     Args:
         labware_id: The plate the position is stated on.
-        axes: The stage axes the caller keeps, as ``get_current_plate_position``
+        axes: The stage axes the caller keeps, as ``plate_position``
             takes them.
         then: What the user does once the scope knows its position, ending
             the refusal (e.g. ``'save the bookmark'``).
 
     Returns:
-        The position on the plate, as ``get_current_plate_position`` answers.
+        The position on the plate, as ``plate_position`` answers.
 
     Raises:
         HardwareCommandRefusedError: ``'not_connected'`` -- this scope's
@@ -368,12 +386,12 @@ def kept_plate_position(
         AxisMovingError: ``'axis_moving'``, an axis it reads is moving.
         AxisStateUnknownError: ``'position_unknown'``, an axis it reads is
             homing or lost its reference.
-        CatalogueNameRefusedError: ``'labware_unknown'``, ``labware_id``
-            is not a plate the catalogue has.
+        CatalogNameRefusedError: ``'labware_unknown'``, ``labware_id``
+            is not a plate the catalog has.
     """
     # The cable before the reference: with the controller gone every axis
     # is unknown, and the remedy is the cable, not a home.
-    scope.motion.refuse_controller_not_connected('get_current_plate_position')
+    scope.motion.refuse_controller_not_connected('plate_position')
     labware_id = scope.wellplate_loader.resolve_plate_key(labware_id)
     pos = scope.motion.positions_to_keep(_plate_axes(scope, axes), then=then)
     return _on_plate(scope, labware_id, pos)
@@ -420,13 +438,8 @@ def log_environment_once() -> None:
     """
     import platform as _platform
 
-    try:
-        boot_ts = psutil.boot_time()
-        boot_dt = wall_time.local_time(round(boot_ts * 1e9)).isoformat(timespec='seconds')
-        uptime_hr = (time.time() - boot_ts) / 3600.0
-    except Exception:
-        boot_dt = 'NA'
-        uptime_hr = -1
+    boot = common_utils.host_boot()
+    boot_dt = wall_time.local_time(round(boot.boot_epoch_s * 1e9)).isoformat(timespec='seconds')
 
     try:
         os_release = _platform.platform()
@@ -473,7 +486,7 @@ def log_environment_once() -> None:
             pass
 
     metrics_logger.info(
-        f'[ENV METRICS] boot={boot_dt} | uptime_hr={uptime_hr:.1f} | '
+        f'[ENV METRICS] boot={boot_dt} | uptime_hr={boot.uptime_hr:.1f} | '
         f'os={os_release} | cores={ncores} | pylon={pylon_ver} | '
         f'defender={defender_state}',
     )
@@ -487,7 +500,6 @@ class DisplayRates(typing.Protocol):
     a module never reaches up to it.
     """
 
-    @api(in_process=True)
     def display_fps(self) -> float:
         """The frames drawn in the last second.
 
@@ -496,7 +508,6 @@ class DisplayRates(typing.Protocol):
         """
         ...
 
-    @api(in_process=True)
     def frame_interval_percentiles_ms(self) -> dict[str, float]:
         """``p50``, ``p95``, ``p99`` and ``max`` intervals between drawn
         frames, in ms, and ``n`` the samples; empty before the first.
@@ -505,6 +516,458 @@ class DisplayRates(typing.Protocol):
             Nothing.
         """
         ...
+
+
+class _Tick(typing.NamedTuple):
+    """What one metrics tick reads besides the host itself."""
+
+    live_folder: str
+    collect_open_files: bool
+    scope: 'Lumascope'
+    executors: 'ExecutorBundle'
+    display: DisplayRates | None
+
+
+class _Warned(str):
+    """A line one of whose fields failed its probe: written at WARNING, so
+    it reaches the errors log as a line that failed whole does."""
+
+
+_MIB = 1024 * 1024
+
+
+def _named(error: BaseException) -> str:
+    """The error's type, qualified by its module unless it is a builtin."""
+    kind = type(error)
+    if kind.__module__ == 'builtins':
+        return kind.__qualname__
+    return f'{kind.__module__}.{kind.__qualname__}'
+
+
+def _failed(value) -> bool:
+    return isinstance(value, (BaseException, common_utils.CounterFailed))
+
+
+def _field(value, spec: str, unit: str = '') -> str:
+    """One field of a line: its reading, ``NA`` where there is none yet or
+    this host lacks its counter, or ``unavailable`` where its probe failed."""
+    if value is None:
+        return f'NA{unit}'
+    if isinstance(value, common_utils.CounterFailed):
+        return f'unavailable: 0x{value.status:08x}'
+    if isinstance(value, BaseException):
+        return f'unavailable: {_named(value)}'
+    return f'{value:{spec}}{unit}'
+
+
+def _per(value, unit: float):
+    """A reading in ``unit``; anything but a number passes through."""
+    return value / unit if is_finite_number(value) else value
+
+
+def _read(probe: typing.Callable[[], object]) -> object:
+    """The probe's reading, or the error it raised: for a field whose
+    failure must not take its line's other fields with it."""
+    try:
+        return probe()
+    except Exception as failed:
+        return failed
+
+
+def _leveled(text: str, *values) -> str:
+    return _Warned(text) if any(_failed(v) for v in values) else text
+
+
+# Each line below answers its text, or None where its group does not apply
+# on this host or this tick; a raise is the line's failure.
+
+
+def _system_line(tick: _Tick) -> str:
+    # System uptime per-tick -- pairs with [ENV METRICS] boot timestamp
+    # logged once at startup. Lets post-hoc log analysis tag each tick
+    # with "system has been up for N hours" to filter out runs
+    # contaminated by long-uptime memory exhaustion.
+    cpu = common_utils.system_cpu_percent()
+    vmem = psutil.virtual_memory()
+    uptime_hr = common_utils.host_boot().uptime_hr
+    return (
+        f'CPU Usage: {_field(cpu, ".1f", "%")} | '
+        f'RAM Available: {vmem.available / 1e9:.1f} GB | '
+        f'RAM Usage: {vmem.percent:.1f}% | uptime_hr={uptime_hr:.1f}'
+    )
+
+
+def _disk_line(tick: _Tick) -> str:
+    # The live folder as stored: the tick never creates it, and a folder it
+    # cannot read fails this line rather than reporting another volume. It
+    # reports and judges nothing: whether there is room is the disk judges'
+    # (common_utils.room_to_start, room_to_write), told where work starts
+    # or writes.
+    disk = psutil.disk_usage(tick.live_folder)
+    return f'Disk Free: {disk.free / 1024**3:.1f} GB | Disk Usage: {disk.percent:.1f}%'
+
+
+def _process_line(tick: _Tick) -> str:
+    proc = common_utils.self_process()
+    cpu = common_utils.process_cpu_percent()
+    mem = proc.memory_info()
+    # Private memory bytes (Windows-specific; falls back to RSS).
+    # Working Set / RSS underreports because Windows can trim it while the
+    # process still holds committed virtual memory. Private bytes is what
+    # Task Manager calls "Memory (private working set)" and is the actual
+    # leak indicator.
+    private = getattr(mem, 'private', mem.rss)
+    return (
+        f'Process CPU Usage: {_field(cpu, ".1f", "%")} | '
+        f'Process RAM Usage: {mem.rss / 1e6:.1f} MB, '
+        f'{proc.memory_percent():.1f}% | '
+        f'Private: {private / 1e6:.1f} MB'
+    )
+
+
+def _extra_disks_line(tick: _Tick) -> str | None:
+    return common_utils.get_extra_disks_info(exclude_path=tick.live_folder)
+
+
+# --- Long-run stability metrics ---
+# Each line is grep-able and routed through metrics_logger to
+# metrics.log so errors.log stays signal-only. Each count levels off
+# in the first minutes of a run (threads within 30 s); a leak is a
+# steady climb across successive hourly lines.
+
+
+def _gdi_line(tick: _Tick) -> str | None:
+    # GDI / USER objects (Windows only). The #1 cause of "Windows feels
+    # slow after 24 hours" -- process limit is 10k, desktop degrades at ~5k.
+    counts = common_utils.gui_resources()
+    if counts is None:
+        return None
+    gdi, user = counts
+    return f'gdi={gdi} | user={user}'
+
+
+def _handle_line(tick: _Tick) -> str:
+    # OS handles (Windows) / file descriptors (POSIX), and the open files.
+    # Windows caps process handles around 16M but typical apps run
+    # 500-2000. A steady climb of a few handles per minute is a leak
+    # of file/socket/thread handles. POSIX fds equivalent.
+    #
+    # The open-files count is opt-in, off unless a bench operator asks.
+    # It tells you which files are leaked when handles climb, but it costs
+    # one os.stat per open handle -- so it scales with the very quantity
+    # it exists to watch, and is most expensive during the leak it is
+    # meant to catch. On Windows it also enumerates through a
+    # C-extension call that holds the GIL, stalling every thread in the
+    # process, and a handle whose name query times out is silently
+    # skipped -- so the count reads LOW exactly when it matters. The
+    # flat-cost handle count is the trend indicator; this is the
+    # follow-up you switch on deliberately.
+    #
+    # Three states, three renderings: a count, unavailable for a probe that
+    # ran and failed, and "off" for one nobody asked to run. Each field
+    # fails alone, so neither reading hides the other.
+    proc = common_utils.self_process()
+    count = proc.num_handles if hasattr(proc, 'num_handles') else proc.num_fds
+    handles = _read(count)
+    if tick.collect_open_files:
+        open_files = _read(lambda: len(proc.open_files()))
+        open_files_field = _field(open_files, 'd')
+    else:
+        open_files = None
+        open_files_field = 'off'
+    return _leveled(
+        f'handles={_field(handles, "d")} | open_files={open_files_field}', handles, open_files
+    )
+
+
+def _thread_line(tick: _Tick) -> str:
+    # Thread count. Should plateau ~20-25 (8 executors * 2 threads +
+    # camera + main + a few Kivy); growth means an executor/handler is
+    # spawning without joining.
+    count = threading.active_count()
+    # Compact name summary: dedupe by stem (e.g. "ThreadPoolExecutor-3_4")
+    # so 8 executor pool threads collapse to one entry with count.
+    name_summary = collections.Counter(
+        t.name.split('-')[0] if '-' in t.name else t.name for t in threading.enumerate()
+    )
+    names_str = ', '.join(f'{k}={v}' for k, v in sorted(name_summary.items()))
+    return f'count={count} | {names_str}'
+
+
+def _thread_cpu_line(tick: _Tick) -> str | None:
+    # Per-thread CPU over the interval -- which thread is hot (protocol vs
+    # scope_display vs camera). Pairs with [THREAD METRICS] counts above; same
+    # names. Absent until there is a baseline, and on a tick where no thread
+    # had one. Percentages are per-core (100 = one full core) so total tracks
+    # [PROCESS METRICS] CPU.
+    thread_cpu = common_utils.thread_cpu_percentages()
+    if not thread_cpu:
+        return None
+    ranked = sorted(thread_cpu.items(), key=lambda kv: kv[1], reverse=True)
+    hot = ' '.join(f'{name}={pct:.1f}%' for name, pct in ranked if pct >= 0.1)
+    total = sum(thread_cpu.values())
+    return f'total={total:.1f}% | {hot if hot else "(all idle)"}'
+
+
+def _gpu_line(tick: _Tick) -> str | None:
+    # GPU utilization + memory (Windows, vendor-agnostic via PDH GPU Engine
+    # counters -- AMD / Intel / NVIDIA alike). 3D is the OpenGL/Kivy render
+    # engine; shared memory is the meaningful figure on an integrated GPU
+    # (no dedicated VRAM).
+    gpu = common_utils.query_gpu_metrics()
+    if gpu is None:
+        return None
+    return _leveled(
+        f'util={_field(gpu.util_total_percent, ".1f", "%")} '
+        f'(3d={_field(gpu.util_3d_percent, ".1f", "%")}) | '
+        f'shared_mem={_field(gpu.shared_mem_mb, ".0f", " MB")} | '
+        f'dedicated_mem={_field(gpu.dedicated_mem_mb, ".0f", " MB")}',
+        *gpu,
+    )
+
+
+def _gc_line(tick: _Tick) -> str:
+    # Python heap (catches reference-cycle / closure-capture leaks).
+    # The count is of the memory blocks Python's allocator holds, which it
+    # keeps as a running total. Not len(gc.get_objects()): that list hands
+    # this thread every object the collector tracks, a tuple another thread
+    # is still building among them, and that thread's tuple() then raises
+    # SystemError -- a protocol run ended that way.
+    # Steady linear growth indicates accumulation, typically from
+    # observers/callbacks holding refs; the growth-rate thresholds are
+    # the allocated_blocks_growth_per_hr row in PERFORMANCE_BUDGETS.md.
+    blocks = sys.getallocatedblocks()
+    stats = gc.get_stats()
+    return (
+        f'blocks={blocks} | '
+        f'gen0={stats[0]["collections"]} '
+        f'gen1={stats[1]["collections"]} '
+        f'gen2={stats[2]["collections"]}'
+    )
+
+
+def _swap_line(tick: _Tick) -> str:
+    # Swap pressure. "RAM looks low" doesn't catch page-file thrashing.
+    swap = psutil.swap_memory()
+    return f'used={swap.used / 1e9:.1f} GB ({swap.percent:.1f}%)'
+
+
+def _process_io_line(tick: _Tick) -> str | None:
+    # Per-process I/O bytes (cumulative + per-second rates).
+    # Cumulative distinguishes "we wrote 50 GB this hour" from "Windows
+    # Defender did"; both counters reset only when the process restarts.
+    # Rates give the steady-state save rate to compare against
+    # camera_data_rate in [BUFFER METRICS] and Defender's read rate.
+    # The rates are averages over the gap since the previous tick, so they
+    # mean different things at different cadences: at the 60 s engineering
+    # interval they read as MB/sec of TIFF writes; at the hourly production
+    # interval they are hour-averages and will flatten any burst.
+    proc = common_utils.self_process()
+    if not hasattr(proc, 'io_counters'):  # psutil has none on macOS
+        return None
+    io = proc.io_counters()
+    read_rate = _per(common_utils.delta_rate('proc_io_read', io.read_bytes), 1e6)
+    write_rate = _per(common_utils.delta_rate('proc_io_write', io.write_bytes), 1e6)
+    return (
+        f'read={io.read_bytes / 1e6:.1f} MB | write={io.write_bytes / 1e6:.1f} MB | '
+        f'read_rate={_field(read_rate, ".2f", " MB/s")} | '
+        f'write_rate={_field(write_rate, ".2f", " MB/s")}'
+    )
+
+
+# The memory record's page-fault count, by its name on each platform:
+# Windows, then macOS. Linux's record has none.
+_PAGE_FAULT_FIELDS = ('num_page_faults', 'pfaults')
+
+
+def _page_fault_line(tick: _Tick) -> str | None:
+    # Page-fault rate.
+    # Sustained > 1000 pf/sec on a desktop = real memory pressure (paging
+    # working set in/out). If pf/sec stays low while standby grows, the
+    # slowdown is allocator/standby-cache, not real paging. If pf/sec
+    # spikes during slow state, real paging.
+    # That threshold only means anything at the sub-minute engineering
+    # cadence: averaged over an hour, a paging storm lasting minutes
+    # disappears into the mean.
+    mem = common_utils.self_process().memory_info()
+    field = next((f for f in _PAGE_FAULT_FIELDS if f in mem._fields), None)
+    if field is None:
+        return None
+    total = getattr(mem, field)
+    rate = common_utils.delta_rate('page_faults', total)
+    return f'total={total} | rate={_field(rate, ".1f", "/s")}'
+
+
+def _summed(parts: list):
+    """The parts' sum: a part's failure where one failed, None where one
+    has no reading."""
+    failed = next((p for p in parts if _failed(p)), None)
+    if failed is not None:
+        return failed
+    if any(p is None for p in parts):
+        return None
+    return sum(parts)
+
+
+def _pdh_line(tick: _Tick) -> str | None:
+    # --- Windows PDH counters ---
+    # Standby cache + nonpaged pool are the specific signals for
+    # diagnosing buffer-churn / slow-onset memory growth on Windows.
+    #
+    # Standby split: Normal + Reserve + Core = total standby cache.
+    #   - Standby growing while RAM available stays high -> mapped-file
+    #     accumulation (the slowdown signal).
+    #   - Nonpaged pool growing -> kernel-side leak (Pylon DMA, drivers).
+    #   - System cache (\Memory\Cache Bytes) is the file-system cache --
+    #     overlaps with standby on Windows; track both for cross-check.
+    pdh = common_utils.query_windows_perf_counters()
+    if pdh is None:
+        return None
+
+    def mb(key: str, unit: str = '') -> str:
+        return _field(_per(pdh.get(key), _MIB), '.0f', unit)
+
+    standby_total = _summed(
+        [
+            pdh.get(k)
+            for k in ('standby_normal_bytes', 'standby_reserve_bytes', 'standby_core_bytes')
+        ]
+    )
+    return _leveled(
+        f'standby_total={_field(_per(standby_total, _MIB), ".0f", " MB")} '
+        f'(normal={mb("standby_normal_bytes")} '
+        f'reserve={mb("standby_reserve_bytes")} '
+        f'core={mb("standby_core_bytes")}) | '
+        f'nonpaged_pool={mb("pool_nonpaged_bytes", " MB")} | '
+        f'paged_pool={mb("pool_paged_bytes", " MB")} | '
+        f'sys_cache={mb("system_cache_bytes", " MB")} | '
+        f'modified={mb("modified_page_bytes", " MB")} | '
+        f'free_zero={mb("free_zero_bytes", " MB")} | '
+        f'available={mb("available_bytes", " MB")} | '
+        f'commit={mb("commit_bytes")}/{mb("commit_limit_bytes", " MB")}',
+        *pdh.values(),
+    )
+
+
+def _buffer_line(tick: _Tick) -> str:
+    # --- Buffer-churn signals from the live capture path ---
+    # What the camera delivered over the last second and the bytes it put on
+    # the link, from the imaging API in every host. Each frame currently
+    # allocates ~3 fresh OS-level buffers (camera copy, 12->8 LUT, tobytes()).
+    # The standby-cache growth in [PDH METRICS] should track the data rate
+    # roughly. The display's rate is the GUI's, logged only where one exists.
+    delivered = tick.scope.imaging.delivered_rate
+    wire_frame_bytes = (
+        delivered.bytes_per_s / delivered.frame_rate_fps if delivered.frame_rate_fps else 0.0
+    )
+    display_field = (
+        f'display_fps={tick.display.display_fps():.1f} | ' if tick.display is not None else ''
+    )
+    return (
+        f'capture_fps={delivered.frame_rate_fps:.1f} | '
+        f'{display_field}'
+        f'camera_data_rate={delivered.megabytes_per_s:.1f} MB/s | '
+        f'frame_size={wire_frame_bytes / 1000:.0f} KB'
+    )
+
+
+def _frame_interval_line(tick: _Tick) -> str | None:
+    # Frame-interval percentiles -- consumer-stall detection.
+    # Spikes in p99/max correlate with main-thread congestion
+    # or worker-thread blocks; tracking these surfaces UI lock
+    # contention and IO scheduling issues.
+    if tick.display is None:
+        return None
+    pcts = tick.display.frame_interval_percentiles_ms()
+    if not pcts:
+        return None
+    return (
+        f'p50={pcts["p50"]:.1f} ms | '
+        f'p95={pcts["p95"]:.1f} ms | '
+        f'p99={pcts["p99"]:.1f} ms | '
+        f'max={pcts["max"]:.1f} ms | '
+        f'n={pcts["n"]}'
+    )
+
+
+def _defender_line(tick: _Tick) -> str | None:
+    # --- Defender (MsMpEng.exe) metrics ---
+    # Direct signal for the "Defender memory-maps every TIFF write"
+    # interaction. If Defender's io_read_rate tracks our [PROCESS IO]
+    # write_rate x ~1, Defender is the slowdown source. Its private
+    # memory growing alongside [PDH METRICS] standby_total is also
+    # implicating.
+    defender = common_utils.query_defender_metrics()
+    if defender is None:
+        return None
+    return _leveled(
+        f'private={defender.private_mb:.0f} MB | '
+        f'rss={defender.rss_mb:.0f} MB | '
+        f'io_read_total={_field(defender.io_read_total_mb, ".0f", " MB")} | '
+        f'io_read_rate={_field(defender.io_read_mbps, ".2f", " MB/s")}',
+        defender.io_read_total_mb,
+        defender.io_read_mbps,
+    )
+
+
+def _gc_pressure_line(tick: _Tick) -> str:
+    # --- GC pressure ---
+    # gc.get_count() = current uncollected objects per generation (depth).
+    # [GC METRICS]' genN = collections-since-start (rate). Both together
+    # separate "lots of churn but clean steady state" from "real
+    # generation-2 leak."
+    g0, g1, g2 = gc.get_count()
+    return f'gen0_depth={g0} | gen1_depth={g1} | gen2_depth={g2}'
+
+
+def _queue_line(tick: _Tick) -> str:
+    # --- Queue depth ---
+    # Monotonic queue growth = save can't keep up, frames pile up
+    # retaining 16-48 MB each. Direct mechanism for slow-onset
+    # multi-hour memory growth on the save path. The session's own
+    # executors, so every host logs it.
+    states = {**tick.executors.snapshot(), **tick.executors.thread_states()}
+    return ' | '.join(f'{name}={value}' for name, value in states.items())
+
+
+def _futures_line(tick: _Tick) -> str:
+    # Per-executor caller_futures alloc/pop/live counters. Sustained
+    # drift between allocs and pops means Future entries are
+    # accumulating in caller_futures; on Windows each orphan Future
+    # leaves a Lock/Semaphore kernel handle open. Steady-state
+    # invariant: alloc == pop within a few per cadence (each
+    # in-flight task is one of the few "live" entries).
+    parts = []
+    for name, executor in tick.executors.queued_executors():
+        allocs, pops, live = executor.caller_futures_stats()
+        parts.append(f'{name}: alloc={allocs} pop={pops} live={live}')
+    return ' | '.join(parts)
+
+
+# The tick's lines, in the order they are written, each under the tag a
+# reader greps.
+_METRICS_LINES: tuple[tuple[str, typing.Callable[[_Tick], str | None]], ...] = (
+    ('SYSTEM METRICS', _system_line),
+    ('DISK METRICS', _disk_line),
+    ('PROCESS METRICS', _process_line),
+    ('EXTRA DISKS', _extra_disks_line),
+    ('GDI METRICS', _gdi_line),
+    ('HANDLE METRICS', _handle_line),
+    ('THREAD METRICS', _thread_line),
+    ('THREAD CPU', _thread_cpu_line),
+    ('GPU METRICS', _gpu_line),
+    ('GC METRICS', _gc_line),
+    ('SWAP METRICS', _swap_line),
+    ('PROCESS IO', _process_io_line),
+    ('PAGE FAULTS', _page_fault_line),
+    ('PDH METRICS', _pdh_line),
+    ('BUFFER METRICS', _buffer_line),
+    ('FRAME INTERVAL', _frame_interval_line),
+    ('DEFENDER METRICS', _defender_line),
+    ('GC PRESSURE', _gc_pressure_line),
+    ('QUEUE METRICS', _queue_line),
+    ('FUTURES METRICS', _futures_line),
+)
 
 
 def log_system_metrics(
@@ -516,318 +979,37 @@ def log_system_metrics(
 ) -> None:
     """Log CPU, RAM, and disk metrics, the scope's camera delivery, the
     session's executor queues and futures, and the display's rates when
-    the host has a display."""
-    path = settings['live_folder']
-    # Resolve relative paths and handle missing directories gracefully.
-    # On installed apps, live_folder may still be './capture' before
-    # microscope_settings resolves it to Documents.
+    the host has a display.
 
-    resolved = pathlib.Path(path).resolve()
-    if not resolved.exists():
-        try:
-            resolved.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            resolved = pathlib.Path.home()  # Fallback to home dir for metrics
-    path = str(resolved)
+    Each line is written on its own: a line whose probe fails is written
+    as ``[<TAG>] unavailable: <type>: <message>`` at WARNING, and every
+    other line is still written. A line whose group does not apply on
+    this host is left out.
+    """
     # `is True`, not truthiness: nothing validates the settings files, so a
     # hand-edited value of the STRING "false" would otherwise read truthy and
     # switch on a probe that can stall the process for hundreds of ms a tick.
     # Any non-boolean reads as off, which is the safe direction.
-    collect_open_files = settings['profiling']['open_files_enabled'] is True
-    metrics = common_utils.system_metrics(path=path, collect_open_files=collect_open_files)
-    free_space = common_utils.check_disk_space(path=path)
-
-    if free_space < 1024:  # Less than 1 GB
-        logger.error(
-            f'Low disk space: {free_space:.1f} MB remaining',
-        )
-
-    # System uptime per-tick -- pairs with [ENV METRICS] boot timestamp
-    # logged once at startup. Lets post-hoc log analysis tag each tick
-    # with "system has been up for N hours" to filter out runs
-    # contaminated by long-uptime memory exhaustion.
-    try:
-        import time as _time
-
-        uptime_hr = (_time.time() - psutil.boot_time()) / 3600.0
-        uptime_str = f' | uptime_hr={uptime_hr:.1f}'
-    except Exception:
-        uptime_str = ''
-
-    metrics_logger.info(
-        f'[SYSTEM METRICS] CPU Usage: {metrics["cpu_percent_total"]:.1f}% | '
-        f'RAM Available: {metrics["ram_available_gb"]:.1f} GB | '
-        f'RAM Usage: {metrics["ram_percent_total"]:.1f}%{uptime_str}',
+    tick = _Tick(
+        live_folder=settings['live_folder'],
+        collect_open_files=settings['profiling']['open_files_enabled'] is True,
+        scope=scope,
+        executors=executors,
+        display=display,
     )
-    metrics_logger.info(
-        f'[DISK METRICS] Disk Free: {metrics["disk_free_gb"]:.1f} GB | '
-        f'Disk Usage: {metrics["disk_used_percent"]:.1f}%',
-    )
-    metrics_logger.info(
-        f'[PROCESS METRICS] Process CPU Usage: {metrics["cpu_percent_python"]:.1f}% | '
-        f'Process RAM Usage: {metrics["ram_used_python_mb"]:.1f} MB, '
-        f'{metrics["ram_used_python_percent"]:.1f}% | '
-        f'Private: {metrics.get("ram_private_mb", -1):.1f} MB',
-    )
-
-    extra_disks = common_utils.get_extra_disks_info(exclude_path=path)
-    if extra_disks:
-        metrics_logger.info(f'[EXTRA DISKS] {extra_disks}')
-
-    # --- Long-run stability metrics ---
-    # Each block is grep-able and routed through metrics_logger to
-    # metrics.log so errors.log stays signal-only. Each count levels off
-    # in the first minutes of a run (threads within 30 s); a leak is a
-    # steady climb across successive hourly blocks.
-
-    # GDI / USER objects (Windows only). The #1 cause of "Windows feels
-    # slow after 24 hours" -- process limit is 10k, desktop degrades at ~5k.
-    gdi = metrics.get('gdi_objects', -1)
-    if gdi >= 0:
-        metrics_logger.info(
-            f'[GDI METRICS] gdi={gdi} | user={metrics.get("user_objects", -1)}',
-        )
-
-    # OS handles + open files count. Watch for steady upward trend.
-    # Three states, three renderings: a count, -1 for a probe that ran and
-    # failed, and "off" for one nobody asked to run. Collapsing the last two
-    # onto -1 would make a deliberate configuration read as a malfunction in
-    # every log a reader ever opens.
-    handles = metrics.get('os_handles', -1)
-    open_files_measured = 'open_files_count' in metrics
-    open_files = metrics['open_files_count'] if open_files_measured else -1
-    if handles >= 0 or open_files >= 0:
-        metrics_logger.info(
-            f'[HANDLE METRICS] handles={handles} | '
-            f'open_files={open_files if open_files_measured else "off"}',
-        )
-
-    # Thread count. Should plateau ~20-25; growth means executor leak.
-    thread_count = metrics.get('thread_count', -1)
-    if thread_count >= 0:
-        thread_names = metrics.get('thread_names', [])
-        # Compact name summary: dedupe by stem (e.g. "ThreadPoolExecutor-3_4")
-        # so 8 executor pool threads collapse to one entry with count.
-        from collections import Counter
-
-        name_summary = Counter()
-        for n in thread_names:
-            stem = n.split('-')[0] if '-' in n else n
-            name_summary[stem] += 1
-        names_str = ', '.join(f'{k}={v}' for k, v in sorted(name_summary.items()))
-        metrics_logger.info(
-            f'[THREAD METRICS] count={thread_count} | {names_str}',
-        )
-
-    # Per-thread CPU over the interval -- which thread is hot (protocol vs
-    # scope_display vs camera). Pairs with [THREAD METRICS] counts above; same
-    # names. Empty on the first tick (needs a baseline). Percentages are
-    # per-core (100 = one full core) so total tracks [PROCESS METRICS] CPU.
-    try:
-        thread_cpu = common_utils.thread_cpu_percentages()
-    except Exception:
-        thread_cpu = {}
-    if thread_cpu:
-        ranked = sorted(thread_cpu.items(), key=lambda kv: kv[1], reverse=True)
-        hot = ' '.join(f'{name}={pct:.1f}%' for name, pct in ranked if pct >= 0.1)
-        total = sum(thread_cpu.values())
-        metrics_logger.info(
-            f'[THREAD CPU] total={total:.1f}% | {hot if hot else "(all idle)"}',
-        )
-
-    # GPU utilization + memory (Windows, vendor-agnostic via PDH GPU Engine
-    # counters -- AMD / Intel / NVIDIA alike). Empty on non-Windows or if the
-    # counters are unavailable. 3D is the OpenGL/Kivy render engine; shared
-    # memory is the meaningful figure on an integrated GPU (no dedicated VRAM).
-    try:
-        gpu = common_utils.query_gpu_metrics()
-    except Exception:
-        gpu = {}
-    if gpu:
-        metrics_logger.info(
-            f'[GPU METRICS] util={gpu.get("gpu_util_total_percent", 0.0):.1f}% '
-            f'(3d={gpu.get("gpu_util_3d_percent", 0.0):.1f}%) | '
-            f'shared_mem={gpu.get("gpu_shared_mem_mb", 0.0):.0f} MB | '
-            f'dedicated_mem={gpu.get("gpu_dedicated_mem_mb", 0.0):.0f} MB',
-        )
-
-    # Python heap blocks. Steady growth = closures or observers holding refs.
-    allocated_blocks = metrics.get('allocated_blocks', -1)
-    if allocated_blocks >= 0:
-        metrics_logger.info(
-            f'[GC METRICS] blocks={allocated_blocks} | '
-            f'gen0={metrics.get("gc_gen0_collections", -1)} '
-            f'gen1={metrics.get("gc_gen1_collections", -1)} '
-            f'gen2={metrics.get("gc_gen2_collections", -1)}',
-        )
-
-    # Swap pressure. "RAM looks low" doesn't catch page-file thrashing.
-    swap_pct = metrics.get('swap_percent', -1)
-    if swap_pct >= 0:
-        metrics_logger.info(
-            f'[SWAP METRICS] used={metrics.get("swap_used_gb", -1):.1f} GB ({swap_pct:.1f}%)',
-        )
-
-    # Per-process I/O bytes (cumulative + per-second rates).
-    # Cumulative distinguishes "we wrote 50 GB this hour" from "Windows Defender did".
-    # Rates give the steady-state save rate to compare against
-    # camera_data_rate in [BUFFER METRICS] and Defender's read rate.
-    io_read = metrics.get('io_read_mb', -1)
-    io_write = metrics.get('io_write_mb', -1)
-    io_read_rate = metrics.get('io_read_mbps', -1)
-    io_write_rate = metrics.get('io_write_mbps', -1)
-    if io_read >= 0 or io_write >= 0:
-        rate_str = ''
-        if io_read_rate >= 0 or io_write_rate >= 0:
-            rate_str = f' | read_rate={io_read_rate:.2f} MB/s | write_rate={io_write_rate:.2f} MB/s'
-        metrics_logger.info(
-            f'[PROCESS IO] read={io_read:.1f} MB | write={io_write:.1f} MB{rate_str}',
-        )
-
-    # Page-fault rate.
-    # Sustained > 1000 pf/sec on a desktop = real memory pressure (paging).
-    # If pf/sec stays low while standby grows, slowdown is not real paging.
-    pf_total = metrics.get('page_faults_total')
-    pf_rate = metrics.get('page_faults_per_sec')
-    if pf_total is not None or pf_rate is not None:
-        metrics_logger.info(
-            f'[PAGE FAULTS] total={pf_total} | rate={pf_rate:.1f}/s',
-        )
-
-    # --- Windows PDH counters ---
-    # Standby cache + nonpaged pool are the specific signals for
-    # diagnosing buffer-churn / slow-onset memory growth on Windows.
-    #
-    # Standby split: Normal + Reserve + Core = total standby cache.
-    #   - Standby growing while RAM available stays high -> mapped-file
-    #     accumulation (the slowdown signal).
-    #   - Nonpaged pool growing -> kernel-side leak (Pylon DMA, drivers).
-    #   - System cache (\Memory\Cache Bytes) is the file-system cache --
-    #     overlaps with standby on Windows; track both for cross-check.
-    pdh_keys = [
-        'pdh_standby_normal_bytes',
-        'pdh_standby_reserve_bytes',
-        'pdh_standby_core_bytes',
-        'pdh_pool_nonpaged_bytes',
-        'pdh_pool_paged_bytes',
-        'pdh_system_cache_bytes',
-        'pdh_modified_page_bytes',
-        'pdh_free_zero_bytes',
-        'pdh_available_bytes',
-        'pdh_commit_bytes',
-        'pdh_commit_limit_bytes',
-    ]
-    if any(k in metrics for k in pdh_keys):
-
-        def _mb(key):
-            v = metrics.get(key)
-            return f'{v / (1024 * 1024):.0f}' if v is not None else 'NA'
-
-        standby_total_mb = (
-            metrics.get('pdh_standby_normal_bytes', 0)
-            + metrics.get('pdh_standby_reserve_bytes', 0)
-            + metrics.get('pdh_standby_core_bytes', 0)
-        ) / (1024 * 1024)
-        metrics_logger.info(
-            f'[PDH METRICS] standby_total={standby_total_mb:.0f} MB '
-            f'(normal={_mb("pdh_standby_normal_bytes")} '
-            f'reserve={_mb("pdh_standby_reserve_bytes")} '
-            f'core={_mb("pdh_standby_core_bytes")}) | '
-            f'nonpaged_pool={_mb("pdh_pool_nonpaged_bytes")} MB | '
-            f'paged_pool={_mb("pdh_pool_paged_bytes")} MB | '
-            f'sys_cache={_mb("pdh_system_cache_bytes")} MB | '
-            f'modified={_mb("pdh_modified_page_bytes")} MB | '
-            f'free_zero={_mb("pdh_free_zero_bytes")} MB | '
-            f'available={_mb("pdh_available_bytes")} MB | '
-            f'commit={_mb("pdh_commit_bytes")}/{_mb("pdh_commit_limit_bytes")} MB',
-        )
-
-    # --- Buffer-churn signals from the live capture path ---
-    # What the camera delivered over the last second and the bytes it put on
-    # the link, from the imaging API in every host. Each frame currently
-    # allocates ~3 fresh OS-level buffers (camera copy, 12->8 LUT, tobytes()).
-    # The standby-cache growth in [PDH METRICS] should track the data rate
-    # roughly. The display's rate is the GUI's, logged only where one exists.
-    delivered = scope.imaging.get_delivered_rate()
-    wire_frame_bytes = (
-        delivered.bytes_per_s / delivered.frame_rate_fps if delivered.frame_rate_fps else 0.0
-    )
-    display_field = f'display_fps={display.display_fps():.1f} | ' if display is not None else ''
-    metrics_logger.info(
-        f'[BUFFER METRICS] capture_fps={delivered.frame_rate_fps:.1f} | '
-        f'{display_field}'
-        f'camera_data_rate={delivered.megabytes_per_s:.1f} MB/s | '
-        f'frame_size={wire_frame_bytes / 1000:.0f} KB',
-    )
-    if display is not None:
-        # Frame-interval percentiles -- consumer-stall detection.
-        # Spikes in p99/max correlate with main-thread congestion
-        # or worker-thread blocks; tracking these surfaces UI lock
-        # contention and IO scheduling issues.
-        pcts = display.frame_interval_percentiles_ms()
-        if pcts:
-            metrics_logger.info(
-                f'[FRAME INTERVAL] '
-                f'p50={pcts["p50"]:.1f} ms | '
-                f'p95={pcts["p95"]:.1f} ms | '
-                f'p99={pcts["p99"]:.1f} ms | '
-                f'max={pcts["max"]:.1f} ms | '
-                f'n={pcts["n"]}',
+    for tag, line in _METRICS_LINES:
+        try:
+            text = line(tick)
+        except Exception as failed:
+            message = str(failed)
+            metrics_logger.warning(
+                f'[{tag}] unavailable: {_named(failed)}' + (f': {message}' if message else '')
             )
-
-    # --- Defender (MsMpEng.exe) metrics ---
-    # Direct signal for the "Defender memory-maps every TIFF write"
-    # interaction. If defender_io_read_mbps tracks our io_write_mbps
-    # x ~1, Defender is the slowdown source. defender_private_mb
-    # growing alongside standby_total_mb is also implicating.
-    defender_private = metrics.get('defender_private_mb')
-    if defender_private is not None:
-        defender_rss = metrics.get('defender_rss_mb', -1)
-        defender_read = metrics.get('defender_io_read_mb_total', -1)
-        defender_read_rate = metrics.get('defender_io_read_mbps', -1)
-        metrics_logger.info(
-            f'[DEFENDER METRICS] private={defender_private:.0f} MB | '
-            f'rss={defender_rss:.0f} MB | '
-            f'io_read_total={defender_read:.0f} MB | '
-            f'io_read_rate={defender_read_rate:.2f} MB/s',
-        )
-
-    # --- GC pressure ---
-    # gc_count = current uncollected objects per generation (depth).
-    # gc_genN_collections (existing [GC METRICS] block) = collections-since-start
-    # (rate). Both together separate "lots of churn but clean steady state"
-    # from "real generation-2 leak."
-    g0 = metrics.get('gc_count_gen0')
-    g1 = metrics.get('gc_count_gen1')
-    g2 = metrics.get('gc_count_gen2')
-    if g0 is not None and g1 is not None and g2 is not None:
-        metrics_logger.info(
-            f'[GC PRESSURE] gen0_depth={g0} | gen1_depth={g1} | gen2_depth={g2}',
-        )
-
-    # --- Queue depth ---
-    # Monotonic queue growth = save can't keep up, frames pile up
-    # retaining 16-48 MB each. Direct mechanism for slow-onset
-    # multi-hour memory growth on the save path. The session's own
-    # executors, so every host logs it.
-    states = {**executors.snapshot(), **executors.thread_states()}
-    metrics_logger.info(
-        f'[QUEUE METRICS] {" | ".join(f"{name}={value}" for name, value in states.items())}',
-    )
-
-    # Per-executor caller_futures alloc/pop/live counters. Sustained
-    # drift between allocs and pops means Future entries are
-    # accumulating in caller_futures; on Windows each orphan Future
-    # leaves a Lock/Semaphore kernel handle open. Steady-state
-    # invariant: alloc == pop within a few per cadence (each
-    # in-flight task is one of the few "live" entries).
-    futures_parts = []
-    for name, executor in executors.queued_executors():
-        allocs, pops, live = executor.caller_futures_stats()
-        futures_parts.append(f'{name}: alloc={allocs} pop={pops} live={live}')
-    metrics_logger.info(
-        f'[FUTURES METRICS] {" | ".join(futures_parts)}',
-    )
+            continue
+        if text is None:
+            continue
+        write = metrics_logger.warning if isinstance(text, _Warned) else metrics_logger.info
+        write(f'[{tag}] {text}')
 
 
 # ---------------------------------------------------------------------------
@@ -847,45 +1029,48 @@ DEFAULT_AG_AE_MIN_EXPOSURE_MS = {
     Modality.LUMINESCENCE: 1.0,
 }
 
-# Fallback gain slider upper bound used when no camera is connected.
-# Matches the legacy kv default (48 dB); the actual per-camera cap is
-# derived from profile.gain.total_max_db and flows through
-# capabilities.camera_limits at connect time.
-DEFAULT_MAX_GAIN_DB = 48.0
+# The axis auto-gain moves first per channel class, by the light it images.
+# Transmitted light is bright and steady: exposure first keeps gain at its
+# floor, where it does not track noise and bounce (gain-first made a red
+# brightfield's brightness hunt). Emitted light bleaches: gain first keeps
+# the LED on for the shortest time, exposure growing past the class floor
+# only once gain is at its limit.
+AG_AE_PROFILE = {
+    Modality.TRANSMITTED: AutoGainProfile.MINIMIZE_GAIN,
+    Modality.FLUORESCENCE: AutoGainProfile.MINIMIZE_EXPOSURE,
+    Modality.LUMINESCENCE: AutoGainProfile.MINIMIZE_EXPOSURE,
+}
 
 
-def camera_max_gain_for_ui(limits: 'CameraLimits | None') -> float:
-    """The gain-slider upper bound from the camera's limits, or the no-camera
-    default (``DEFAULT_MAX_GAIN_DB``; the limits are None by design when no
-    camera is connected, so a caller can tell "missing" from a real value).
+def camera_max_gain_for_ui(limits: 'CameraSettingLimits | None') -> float | None:
+    """The gain-slider upper bound from the camera's limits; None with no
+    maximum known (no camera, its range unread, or none declared), where a
+    slider keeps its own.
 
-    Normalised to the same precision every other gain number in the app
+    Normalized to the same precision every other gain number in the app
     carries. A GenICam float node reports its maximum in continuous units and
     that value can carry a float tail past the last real step -- a 48 dB gain
     node reports 48.00000004350822 -- which the driver publishes raw whenever
     the node declares no fixed increment, deliberately, because inventing a
     step would narrow a range the camera did not narrow. Raw, it becomes the
     slider maximum, the ceiling a typed entry is clamped to, and the value
-    written into the store when a layer is reconciled down to the cap, so the
+    written into the store when a channel is reconciled down to the cap, so the
     tail reaches current.json and the gain box. This resolver is the one point
-    the whole chain passes through, so it is the one place to normalise it.
+    the whole chain passes through, so it is the one place to normalize it.
 
     The precision comes from the existing owner rather than a number chosen
     here: a second authority on the same quantity could disagree with the
     first. Rounding rather than flooring matches how every other gain value is
-    normalised, and the overshoot it can introduce is orders below the
+    normalized, and the overshoot it can introduce is orders below the
     driver's own short-circuit tolerance, so it cannot produce a request the
     camera treats as a change.
     """
-    cap = (
-        limits.gain_max_db
-        if limits is not None and limits.gain_max_db is not None
-        else DEFAULT_MAX_GAIN_DB
-    )
-    return round(cap, common_utils.max_decimal_precision('gain'))
+    if limits is None or limits.max_gain_db is None:
+        return None
+    return round(limits.max_gain_db, common_utils.max_decimal_precision('gain'))
 
 
-# The manual ceilings are each layer's catalogue record's
+# The manual ceilings are each channel's catalogue record's
 # (`manual_max_exposure_ms`, `manual_max_illumination_ma` in scopes.json).
 #
 # Illumination: the transmitted LEDs (BF / PC / DF) are far brighter per mA
@@ -903,36 +1088,81 @@ def camera_max_gain_for_ui(limits: 'CameraLimits | None') -> float:
 # as the sensor allows is that channel's purpose, so its slider goes to the
 # camera's own cap (Eric, 2026-09-12).
 #
-# Deliberately NOT settings['ag_ae_max_exposure_ms']: that bounds what the AUTO
+# Deliberately NOT settings['auto_gain']['max_exposure_ms']: that bounds what the AUTO
 # loop may drive to and is set per install, so reusing it would let auto-exposure
 # tuning silently resize the manual slider.
 
 
 def _narrowed(cap: float | None, ceiling: float | None) -> float | None:
-    """A connected part's cap narrowed to a layer's manual ceiling: None with
-    no part to cap it, the cap where the layer has no ceiling."""
+    """A connected part's cap narrowed to a channel's manual ceiling: None with
+    no part to cap it, the cap where the channel has no ceiling."""
     if cap is None or ceiling is None:
         return cap
     return min(ceiling, cap)
 
 
-def layer_slider_maxima(
-    layer: str, *, exposure_cap_ms: float | None, illumination_cap_ma: int | None
-) -> ChannelSliderMaxima:
-    """One layer's manual slider maxima: the connected camera's exposure cap
-    and the current cap of the layer's LED, each narrowed to the layer's
-    manual ceiling where it has one; None where there is no cap (no camera;
-    no LED board, or no LED for the layer).
+GAIN_SLIDER_STEP_DB = 0.1
+ILLUMINATION_SLIDER_STEP_MA = 1.0
+# The video duration slider's span. Its top is a useful drag range, not the
+# writer's bound: a typed duration reaches VIDEO_STEP_DURATION_S_MAX.
+VIDEO_DURATION_SLIDER_S = SliderSpan(min=0.1, max=60.0, step=0.1)
+
+
+def _up_onto_grid(value: float, step: float) -> float:
+    """``value`` rounded up to the next multiple of ``step``, ``value`` itself
+    when it lies on one. Decimal, so a floor already on the grid (0.1 at
+    0.01) is not pushed a step up by a binary float's tail."""
+    grid = decimal.Decimal(repr(step))
+    steps = (decimal.Decimal(repr(value)) / grid).to_integral_value(decimal.ROUND_CEILING)
+    return float(steps * grid)
+
+
+def _exposure_slider(channel: str, limits: 'CameraSettingLimits | None', top: float | None):
+    """The exposure slider's span: from the larger of the camera's shortest
+    exposure and the channel's usable floor (``get_ag_ae_min_exposure_ms``),
+    rounded up onto the step so a drag from the floor lands on round values;
+    1 ms steps on a 1 ms floor, where sub-millisecond values are never used,
+    else 0.01 ms. The floor is None while the camera's is not known."""
+    usable_floor = get_ag_ae_min_exposure_ms(channel)
+    step = 1.0 if usable_floor >= 1.0 else 0.01
+    camera_floor = None if limits is None else limits.min_exposure_ms
+    floor = None if camera_floor is None else _up_onto_grid(max(camera_floor, usable_floor), step)
+    return SliderSpan(min=floor, max=top, step=step)
+
+
+def channel_sliders(
+    channel: str,
+    *,
+    camera_limits: 'CameraSettingLimits | None',
+    illumination_cap_ma: int | None,
+) -> ChannelSliders:
+    """One channel's manual slider spans. Each maximum is the connected
+    part's cap, the camera's exposure cap and the channel's LED cap narrowed
+    to the channel's manual ceiling where it has one; None where there is no
+    cap (no camera, or its range not known; no LED board, or no LED for the
+    channel). The gain slider's is the camera's gain maximum
+    (``camera_max_gain_for_ui``).
 
     Raises:
-        ArgumentRefusedError: ``layer`` is not a layer of this release.
+        ArgumentRefusedError: ``channel`` is not a channel of this release.
     """
-    catalogue = release_layer(layer)
-    return ChannelSliderMaxima(
-        slider_max_exposure_ms=_narrowed(exposure_cap_ms, catalogue.manual_max_exposure_ms),
-        slider_max_illumination_ma=_narrowed(
-            illumination_cap_ma, catalogue.manual_max_illumination_ma
+    catalog = release_channel(channel)
+    exposure_cap_ms = None if camera_limits is None else camera_limits.max_exposure_ms
+    return ChannelSliders(
+        exposure_ms=_exposure_slider(
+            channel, camera_limits, _narrowed(exposure_cap_ms, catalog.manual_max_exposure_ms)
         ),
+        gain_db=SliderSpan(
+            min=None if camera_limits is None else camera_limits.min_gain_db,
+            max=camera_max_gain_for_ui(camera_limits),
+            step=GAIN_SLIDER_STEP_DB,
+        ),
+        illumination_ma=SliderSpan(
+            min=0.0,
+            max=_narrowed(illumination_cap_ma, catalog.manual_max_illumination_ma),
+            step=ILLUMINATION_SLIDER_STEP_MA,
+        ),
+        video_duration_s=VIDEO_DURATION_SLIDER_S,
     )
 
 
@@ -974,7 +1204,10 @@ def get_protocol_time_params_from_settings(settings: dict) -> dict:
     from _lumascope.modules.protocol import schedule_from_units
 
     protocol = settings['protocol']
-    return {key: schedule_from_units(key, protocol[key]) for key in ('period', 'duration')}
+    return {
+        'period': schedule_from_units('period', protocol['period_minutes']),
+        'duration': schedule_from_units('duration', protocol['duration_hours']),
+    }
 
 
 def get_image_capture_config_from_settings(settings: dict) -> image_mode.ImageCaptureConfig:
@@ -989,7 +1222,7 @@ def get_image_capture_config_from_settings(settings: dict) -> image_mode.ImageCa
     return image_mode.ImageCaptureConfig.from_image_mode(
         mode,
         output_format_live=output_format['live'],
-        output_format_sequenced=output_format['sequenced'],
+        output_format_run=output_format['run'],
         jpg_quality=settings['jpg_quality'],
     )
 
@@ -1000,16 +1233,16 @@ def get_selected_labware_from_settings(
 ) -> tuple[str, object]:
     """The selected plate, as ``(labware_id, wellplate_object)``; never None.
 
-    The id is the catalogue's key for the stored name, so a plate renamed
+    The id is the catalog's key for the stored name, so a plate renamed
     since the settings named it is found under its old spelling.
 
     Raises:
-        CatalogueNameRefusedError: ``'labware_unknown'``, the settings name
-            a plate the catalogue does not have; ``offered`` carries the
+        CatalogNameRefusedError: ``'labware_unknown'``, the settings name
+            a plate the catalog does not have; ``offered`` carries the
             plates it has. No other plate is substituted: a different plate's geometry puts
             every well position in the wrong place while the protocol reads
-            as if it ran normally. Bring-up (``ScopeSession.configure_scope``)
-            replaces a stored plate the catalogue cannot resolve; this
+            as if it ran normally. Bring-up (``ScopeSession.create``)
+            replaces a stored plate the catalog cannot resolve; this
             reader still refuses one in settings no bring-up has read.
     """
     labware_id = wellplate_loader.resolve_plate_key(settings['protocol']['labware'])
@@ -1026,14 +1259,14 @@ def get_zstack_params_from_settings(settings: dict) -> dict:
     instead of failing.
 
     The store is prepared, so every key is read, and each holds what its
-    writer and the load allow: ``range`` and ``step_size`` a finite number,
-    ``position`` a ``ZStackReference`` value. The shipped ``step_size`` is 0,
-    so an unconfigured store reports no stack.
+    writer and the load allow: ``range_um`` and ``step_size_um`` a finite
+    number, ``position`` a ``ZStackReference`` value. The shipped
+    ``step_size_um`` is 0, so an unconfigured store reports no stack.
     """
     zstack = settings['zstack']
     return {
-        'range': float(zstack['range']),
-        'step_size': float(zstack['step_size']),
+        'range_um': float(zstack['range_um']),
+        'step_size_um': float(zstack['step_size_um']),
         'z_reference': ZStackReference(zstack['position']),
     }
 
@@ -1044,7 +1277,7 @@ def build_sequenced_capture_config(values: dict) -> dict:
 
     Single source for the key set Protocol.from_config consumes. Every source
     lane (UI / settings / zstack) routes its values through here, so no lane can
-    silently omit a key -- in particular tiling_overlap_percent, whose omission
+    silently omit a key -- in particular tiling_overlap_pct, whose omission
     used to force the settings/headless lane to a silent 0% overlap. The key is
     always present here (defaulting to 0.0) rather than relying on each lane to
     remember it. `positions` is included only when a lane supplies explicit
@@ -1057,13 +1290,12 @@ def build_sequenced_capture_config(values: dict) -> dict:
         'zstack_params': values['zstack_params'],
         'use_zstacking': values['use_zstacking'],
         'tiling': values['tiling'],
-        'tiling_overlap_percent': values.get('tiling_overlap_percent', 0.0),
-        'layer_configs': values['layer_configs'],
+        'tiling_overlap_pct': values.get('tiling_overlap_pct', 0.0),
+        'channel_configs': values['channel_configs'],
         'period': values['period'],
         'duration': values['duration'],
         'frame_dimensions': values['frame_dimensions'],
-        'binning_size': values['binning_size'],
-        'stim_config': values['stim_config'],
+        'binning': values['binning'],
         'current_z': values['current_z'],
     }
     if 'positions' in values:
@@ -1084,38 +1316,30 @@ COMPOSITE_MIN_CHANNELS = 2
 def get_composite_channels(settings: dict) -> list:
     """The channels a composite run captures, in capture order.
 
-    Every layer set to acquire an image contributes one step, except that
-    at most ONE transmitted channel is carried: brightfield, phase and
-    darkfield all occupy the same slot in the merged image, so a second
-    one has nowhere to go. The first acquiring transmitted layer wins,
-    matching the order the layer catalogue presents them in.
+    Every channel set to capture contributes one step, an image or a video,
+    in the drawers' order, the order every build takes its channels in
+    (``get_channel_configs``). None is dropped here: a composite has one
+    transmitted plane and takes no video, and the run engine refuses a
+    second transmitted channel and a Video channel in prepare(), where every
+    refusal a run can meet is raised, so the user is told rather than given
+    a composite without them.
 
     Read from the settings snapshot rather than the open accordion: a
-    composite must assemble with every layer collapsed, and a headless
+    composite must assemble with every channel collapsed, and a headless
     caller has no accordion at all.
 
-    Fewer than COMPOSITE_MIN_CHANNELS is returned as it is: the run engine
-    refuses that composite in prepare(), where every refusal a run can meet
-    is raised.
+    Fewer than COMPOSITE_MIN_CHANNELS is returned as it is, for prepare()
+    to refuse the same way.
     """
-    transmitted = [
-        layer
-        for layer in common_utils.get_transmitted_layers()
-        if settings[layer]['acquire'] == AcquireMode.IMAGE
+    return [
+        channel
+        for channel in common_utils.get_channels()
+        if settings[channel]['acquire'] is not None
     ]
-    others = [
-        layer
-        for layer in (
-            *common_utils.get_fluorescence_layers(),
-            *common_utils.get_luminescence_layers(),
-        )
-        if settings[layer]['acquire'] == AcquireMode.IMAGE
-    ]
-    return transmitted[:1] + others
 
 
 def get_composite_blend_thresholds(settings: dict) -> dict:
-    """Per-layer blend thresholds the post-run merge needs, as percentages.
+    """Per-channel blend thresholds the post-run merge needs, as percentages.
 
     Snapshotted from settings by the caller that has them, because the
     merge runs on a worker thread after the run: reading settings there is
@@ -1123,30 +1347,29 @@ def get_composite_blend_thresholds(settings: dict) -> dict:
     run was configured with.
     """
     return {
-        layer: settings[layer]['composite_brightness_threshold']
-        for layer in common_utils.get_layers()
-        if 'composite_brightness_threshold' in settings[layer]
+        channel: settings[channel]['composite_brightness_threshold_pct']
+        for channel in common_utils.get_channels()
+        if 'composite_brightness_threshold_pct' in settings[channel]
     }
 
 
 def get_composite_image_capture_config_from_settings(
     settings: dict,
 ) -> image_mode.ImageCaptureConfig:
-    """The capture/save intent for a composite run.
+    """The capture/save intent for a composite run: a scan's, but for the format.
 
-    Two departures from the user's sequenced settings, both forced by what
-    the merge consumes:
+    The per-channel captures are taken and saved in the user's image mode,
+    as a scan's are: they are the data the user keeps, and the merge reads
+    each at its own depth; only the merged image is 8-bit RGB.
 
-    - The format follows the user's sequenced preference whenever the merge
-      can read it back, and is otherwise overridden to OME-TIFF with the
-      substitution logged -- a silent one leaves a user wondering why their
-      composite is not the format they picked.
-    - Capture is 8-bit: the merge downconverts to 8-bit regardless, so a
-      12-bit acquisition would spend exposure time on depth the merged
-      artifact discards.
+    The one departure is forced by what the merge consumes: the format
+    follows the user's sequenced preference whenever the merge can read it
+    back, and is otherwise overridden to OME-TIFF with the substitution
+    logged -- a silent one leaves a user wondering why their composite is
+    not the format they picked.
     """
     output_format = settings['image_output_format']
-    requested = output_format['sequenced']
+    requested = output_format['run']
     if requested in image_mode.MERGEABLE_SEQUENCED_FORMATS:
         resolved = requested
     else:
@@ -1156,11 +1379,8 @@ def get_composite_image_capture_config_from_settings(
             f'this run saves {resolved!r} instead.'
         )
 
-    return image_mode.ImageCaptureConfig.from_image_mode(
-        image_mode.ImageMode.EIGHT_BIT,
-        output_format_live=output_format['live'],
-        output_format_sequenced=resolved,
-        jpg_quality=settings['jpg_quality'],
+    return dataclasses.replace(
+        get_image_capture_config_from_settings(settings), output_format_run=resolved
     )
 
 
@@ -1176,7 +1396,7 @@ def get_composite_capture_config_from_settings(
     steps and leave the merge several frames per channel to choose between.
 
     The position's z is deliberately None. Protocol.from_config falls
-    through a missing z to each layer's own stored focus, which is what puts
+    through a missing z to each channel's own stored focus, which is what puts
     every channel in ITS focal plane; a numeric z would pin all of them to
     whatever plane the stage happened to be at and silently discard the
     per-channel focus the user set. The stage's z rides along as the
@@ -1205,17 +1425,12 @@ def get_composite_capture_config_from_settings(
             'zstack_params': {},
             'use_zstacking': False,
             'tiling': TilingGrids.no_tiling_label(),
-            'tiling_overlap_percent': 0.0,
-            'layer_configs': get_layer_configs(settings, specific_layers=channels),
+            'tiling_overlap_pct': 0.0,
+            'channel_configs': get_channel_configs(settings, specific_channels=channels),
             'period': None,
             'duration': None,
             'frame_dimensions': get_frame_dimensions_from_settings(settings),
-            'binning_size': get_binning_from_settings(settings),
-            # No stimulation. Protocol.from_config stamps this one value onto
-            # every step, so a non-empty dict here would fire the stim
-            # hardware at the sample during a composite -- which capturing a
-            # multi-channel image has never done and nobody asked it to.
-            'stim_config': {},
+            'binning': get_binning_from_settings(settings),
             'current_z': position.z_um,
             'positions': [composite_position],
         }
@@ -1227,24 +1442,23 @@ def get_standalone_capture_config_from_settings(
     objective_helper: ObjectiveLoader,
     wellplate_loader: WellPlateLoader,
     *,
-    layer: str,
+    channel: str,
     position: PlateLocation,
     position_name: str,
     autofocus: bool,
     use_zstacking: bool,
-    stim_config: dict,
 ) -> dict:
-    """Build the input_config for a one-position, one-layer run at *position*.
+    """Build the input_config for a one-position, one-channel run at *position*.
 
     The third settings lane into the canonical builder, beside the
     plate-wide and composite ones. It serves the degenerate case both
-    standalone buttons drive -- a single field, a single layer, with
+    standalone buttons drive -- a single field, a single channel, with
     autofocus or z-stacking turned on -- which until now had no named
     selector, so each starter chose the same thirteen values inline.
 
     Not expressed as the plate-wide selector plus arguments on purpose:
     this case does not subset that one. It forces tiling off, period and
-    duration to nothing, names its position, and overrides the layer's
+    duration to nothing, names its position, and overrides the channel's
     stored autofocus flag -- arguments the plate-wide callers could not
     use, in combinations that would mean nothing to them.
 
@@ -1254,25 +1468,23 @@ def get_standalone_capture_config_from_settings(
     around.
 
     Args:
-        layer: Which layer to capture. Named by the caller because a GUI
+        channel: Which channel to capture. Named by the caller because a GUI
             reads it from the open drawer and a script has none.
         position: Plate coordinates for the single step, from
             get_current_plate_position.
         position_name: What the step is called in the saved data.
-        autofocus: Whether the step runs autofocus. Overrides the layer's
+        autofocus: Whether the step runs autofocus. Overrides the channel's
             stored flag either way, so a caller gets what it asked for
             rather than what the user last left switched on.
         use_zstacking: Whether the step expands into a z-stack. The
             z-stack parameters are read from settings only when this is
             set; a caller that is not stacking gets none rather than
             stale ones.
-        stim_config: Per-layer stimulation to stamp onto the step. An
-            empty dict keeps the run stim-free.
 
-    *layer* is a layer of this release: the members that build this
+    *channel* is a channel of this release: the members that build this
     (``ProtocolRunner.start_autofocus``, ``start_zstack``) judge it at their
     door, before they read the scope. Unjudged, an unknown name would not
-    fail here -- the layer selector below skips what the catalogue lacks
+    fail here -- the channel selector below skips what the catalog lacks
     -- and the run would be refused several steps later as "Protocol has
     no steps", naming a cause that has nothing to do with the mistake.
     """
@@ -1280,14 +1492,14 @@ def get_standalone_capture_config_from_settings(
     objective_helper.get_objective_info(objective_id=objective_id)
     labware_id, _ = get_selected_labware_from_settings(settings, wellplate_loader)
 
-    layer_configs = get_layer_configs(settings, specific_layers=[layer])
-    layer_config = layer_configs[layer]
+    channel_configs = get_channel_configs(settings, specific_channels=[channel])
+    channel_config = channel_configs[channel]
     # Both starters do exactly this: the step captures an image, and the
-    # caller's intent decides autofocus rather than the layer's stored
+    # caller's intent decides autofocus rather than the channel's stored
     # flag. Assembling a config is not the place to honour a leftover
     # switch the caller said nothing about.
-    layer_config['acquire'] = AcquireMode.IMAGE
-    layer_config['autofocus'] = autofocus
+    channel_config['acquire'] = AcquireMode.IMAGE
+    channel_config['autofocus'] = autofocus
 
     step_position = {
         'x': position.x_mm,
@@ -1303,13 +1515,12 @@ def get_standalone_capture_config_from_settings(
             'zstack_params': get_zstack_params_from_settings(settings) if use_zstacking else {},
             'use_zstacking': use_zstacking,
             'tiling': TilingGrids.no_tiling_label(),
-            'tiling_overlap_percent': 0.0,
-            'layer_configs': {layer: layer_config},
+            'tiling_overlap_pct': 0.0,
+            'channel_configs': {channel: channel_config},
             'period': None,
             'duration': None,
             'frame_dimensions': get_frame_dimensions_from_settings(settings),
-            'binning_size': get_binning_from_settings(settings),
-            'stim_config': stim_config,
+            'binning': get_binning_from_settings(settings),
             'current_z': position.z_um,
             'positions': [step_position],
         }
@@ -1333,7 +1544,7 @@ def get_empty_protocol_config_from_settings(
         'period': time_params['period'],
         'duration': time_params['duration'],
         'frame_dimensions': get_frame_dimensions_from_settings(settings),
-        'binning_size': get_binning_from_settings(settings),
+        'binning': get_binning_from_settings(settings),
     }
 
 
@@ -1380,13 +1591,12 @@ def get_sequenced_capture_config_from_settings(
             # Overlap is stored top-level, not under protocol. Reading it from
             # under protocol found nothing and silently gave every headless
             # run 0% overlap regardless of what the user had configured.
-            'tiling_overlap_percent': settings['tiling_overlap_percent'],
-            'layer_configs': get_layer_configs(settings),
+            'tiling_overlap_pct': settings['tiling_overlap_pct'],
+            'channel_configs': get_channel_configs(settings),
             'period': time_params['period'],
             'duration': time_params['duration'],
             'frame_dimensions': get_frame_dimensions_from_settings(settings),
-            'binning_size': get_binning_from_settings(settings),
-            'stim_config': get_stim_configs(settings),
+            'binning': get_binning_from_settings(settings),
             'current_z': current_z,
         }
     )

@@ -3,7 +3,7 @@
 
 An unplug sends the FX2 driver no error: the bytes just stop. Before, nothing
 measured the silence, so the camera and the LED -- one USB device -- both
-went on answering "connected", a run could start, get_image() handed back the
+went on answering "connected", a run could start, capture_image() handed back the
 last frame, and only the GUI's live-view stall notice ever fired. Now the
 driver notices (the bytes stop and the device is gone from the bus, or a
 transfer reports the device gone), marks the camera removed and tears it down
@@ -29,6 +29,7 @@ from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     MissingPart,
 )
+from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.lumascope_api.illumination import LedState, LedTransition, LedTransitionCtx
 from _lumascope.modules.scope_session import ScopeSession
 from tests.camera_fakes import fx2_stream
@@ -59,7 +60,7 @@ def session():
 def _delivers(scope) -> bool:
     """Whether a grab now returns a frame; one that got none raises."""
     try:
-        scope.imaging.get_image()
+        scope.imaging.capture_image()
     except CaptureFailedError:
         return False
     return True
@@ -80,7 +81,7 @@ def test_an_unplug_while_streaming_disconnects_the_camera_and_the_led(session):
     assert scope.led_connected is False
     assert scope.are_all_connected() is False
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        scope.imaging.get_image()
+        scope.imaging.capture_image()
     assert refused.value.reason == 'not_connected'
     assert _wait_until(lambda: not grab_thread.is_alive(), 6.0)
     assert _wait_until(lambda: scope._camera_driver.active is None, 6.0)
@@ -121,7 +122,7 @@ def test_a_gain_written_after_the_removal_is_refused_and_reads_unknown(session):
     with pytest.raises(HardwareCommandRefusedError) as exc:
         scope.camera.set_gain_db(before + 6.0)
 
-    assert exc.value.missing == MissingPart.CAMERA
+    assert exc.value.missing == MissingPart(Part.CAMERA)
     assert scope.camera.gain_db is None
 
 
@@ -135,7 +136,7 @@ def test_a_write_to_a_camera_removed_while_it_is_not_streaming_is_refused_not_co
     scope = session.scope
     try:
         scope.imaging.disable_streaming()
-        assert scope.imaging.is_streaming() is False
+        assert scope.imaging.read_streaming() is False
         before = scope.camera.gain_db
         scope.simulation.remove_camera()
 
@@ -143,7 +144,7 @@ def test_a_write_to_a_camera_removed_while_it_is_not_streaming_is_refused_not_co
             scope.camera.set_gain_db(before + 6.0)
 
         assert refused.value.reason == 'not_connected'
-        assert refused.value.missing == MissingPart.CAMERA
+        assert refused.value.missing == MissingPart(Part.CAMERA)
         assert scope.camera_connected is False
         assert scope.led_connected is False
         assert scope.camera.gain_db is None
@@ -157,7 +158,7 @@ def _ls620_not_streaming_then_unplugged():
     settings['simulator_tier'] = 'fast'
     session = ScopeSession.create(settings, simulate=True)
     session.scope.imaging.disable_streaming()
-    assert session.scope.imaging.is_streaming() is False
+    assert session.scope.imaging.read_streaming() is False
     session.scope.simulation.remove_camera()
     return session
 
@@ -172,7 +173,7 @@ def test_a_stream_start_on_a_camera_removed_while_it_is_not_streaming_is_refused
             scope.imaging.enable_streaming()
 
         assert refused.value.reason == 'not_connected'
-        assert refused.value.missing == MissingPart.CAMERA
+        assert refused.value.missing == MissingPart(Part.CAMERA)
         assert scope.camera_connected is False
     finally:
         session.shutdown()
@@ -188,7 +189,7 @@ def test_the_grab_benchmark_on_a_camera_removed_under_it_is_refused_not_connecte
             scope.diagnostics.run_grab_lifecycle_benchmark(num_cycles=2)
 
         assert refused.value.reason == 'not_connected'
-        assert refused.value.missing == MissingPart.CAMERA
+        assert refused.value.missing == MissingPart(Part.CAMERA)
     finally:
         session.shutdown()
 
@@ -220,7 +221,7 @@ def test_an_led_on_that_finds_the_device_unplugged_is_refused_not_connected():
             scope.illumination.led_on('BF', 10.0)
 
         assert refused.value.reason == 'not_connected'
-        assert refused.value.missing == MissingPart.LED_CONTROLLER
+        assert refused.value.missing == MissingPart(Part.LED)
         assert scope.led_connected is False
     finally:
         session.shutdown()
@@ -267,10 +268,10 @@ def test_a_lease_release_that_finds_the_device_unplugged_is_refused_and_its_led_
     try:
         scope.imaging.disable_streaming()
         lease = scope.illumination.acquire_led_lease('protocol', claim=held_run_claim())
-        channel = scope.illumination.color2ch(color='BF')
+        address = scope.illumination.led_address_of('BF')
         lease.apply(
             LedTransition.MANUAL_STEP,
-            LedTransitionCtx(channel=channel, illumination_ma=10.0, preview_on=True),
+            LedTransitionCtx(led_address=address, illumination_ma=10.0, preview_on=True),
         )
         assert channel_reading(scope.illumination, 'BF').state is LedState.LIT
         scope.simulation.remove_camera()
@@ -279,7 +280,7 @@ def test_a_lease_release_that_finds_the_device_unplugged_is_refused_and_its_led_
             lease.release()
 
         assert refused.value.reason == 'not_connected'
-        assert refused.value.missing == MissingPart.LED_CONTROLLER
+        assert refused.value.missing == MissingPart(Part.LED)
         assert channel_reading(scope.illumination, 'BF').state is LedState.LIT
     finally:
         session.shutdown()
@@ -310,7 +311,7 @@ def test_a_gain_written_before_the_teardown_ends_is_refused_and_reads_unknown(se
     with pytest.raises(HardwareCommandRefusedError) as exc:
         scope.camera.set_gain_db(before + 6.0)
 
-    assert exc.value.missing == MissingPart.CAMERA
+    assert exc.value.missing == MissingPart(Part.CAMERA)
     assert scope.camera.gain_db is None
 
 

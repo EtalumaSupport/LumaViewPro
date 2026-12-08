@@ -14,7 +14,7 @@ Fix
 The protection is structural, not a UI guard. Autofocus holds the LED
 ownership lease for the duration of a scan, and led_on/led_off refuse any
 write not made by the lease holder. A bare UI led_off (holding no lease)
-arriving mid-scan is therefore refused at the API (exclusive_activity_running)
+arriving mid-scan is therefore refused at the API (scope_held)
 and the AF channel stays lit. The former update_led_state is_focusing early-return duplicated this
 refusal and has been retired -- the lease is the single structural guard.
 
@@ -58,5 +58,5 @@ def test_live_ui_off_cannot_dark_an_af_owned_channel(scope):
     # refused, so the AF channel stays lit and the scan does not go dark.
     with pytest.raises(HardwareCommandRefusedError) as refused:
         scope.illumination.led_off_by_address(3)
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert _lit(scope, 3), 'live UI off darkened an AF-owned channel (#695 regression)'

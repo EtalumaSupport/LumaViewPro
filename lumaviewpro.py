@@ -2,30 +2,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 
 import os
-
-# Python version check -- must run before any imports that require 3.12+
 import sys
-
-if sys.version_info < (3, 12):  # noqa: UP036 -- runtime check is load-bearing UX (friendly error before a deeper SyntaxError from a dependency on an unsupported Python).
-    _ver = f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}'
-    _msg = (
-        f'LumaViewPro requires Python 3.12 or later.\n'
-        f'You are running Python {_ver}.\n\n'
-        f'Supported versions: 3.12, 3.13'
-    )
-    try:
-        # Try GUI dialog first
-        import tkinter
-        from tkinter import messagebox
-
-        root = tkinter.Tk()
-        root.withdraw()
-        messagebox.showerror('Unsupported Python Version', _msg)
-        root.destroy()
-    except Exception:  # grain: ignore NAKED_EXCEPT
-        pass
-    print(f'ERROR: {_msg}', file=sys.stderr)
-    sys.exit(1)
 
 # This checkout's own API, whatever lumascope.pth the interpreter holds; the
 # link is not followed, so a link farm stays its own launch folder.
@@ -35,121 +12,65 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src
 # empty: its image-processing DLL fails initialization once the full DLL
 # population (matplotlib->numpy, Kivy/SDL, cv2, pylon) is resident, so the
 # preload precedes every heavy import.
-from _lumascope.modules.app_environment import preload_camera_sdks
+# The first import of the API refuses a Python older than its floor and a
+# run whose packages are not as pinned; the startup window shows either and
+# exits, and anything else from the import goes up unchanged.
+try:
+    from _lumascope.modules.app_environment import preload_camera_sdks
+except Exception as _first_import_error:
+    from ui.startup_window import refuse_an_import_refusal
+
+    refuse_an_import_refusal(_first_import_error)
+    raise
 
 preload_camera_sdks()
 
 import concurrent.futures
+import enum
 import pathlib
 import threading
+import typing
+
+if typing.TYPE_CHECKING:
+    # For the annotation only: build() imports it where it makes the window's.
+    from _lumascope.rest.server import ServedBeside
 
 import matplotlib
 
 matplotlib.use('Agg')  # Must be set before pyplot import to avoid Tk/macOS conflict
 
 if __name__ == '__main__':
-    disable_homing = False
+    # LumaViewPro owns this process, so it starts the logging first, the
+    # bundle on the root logger and the crash hooks with it, before anything
+    # below can write a record or raise.
+    from _lumascope.lvp_logger import start_program_logging
+
+    start_program_logging()
+
     simulate_mode = '--simulate' in sys.argv
     if simulate_mode:
         sys.argv.remove('--simulate')
     no_engineering = '--no-engineering' in sys.argv
     if no_engineering:
         sys.argv.remove('--no-engineering')
-    from _lumascope.modules.app_environment import take_sim_launch_value
-
-    def _take_stall(flag):
-        try:
-            value = take_sim_launch_value(sys.argv, flag, simulate=simulate_mode)
-            if value is None:
-                return None
-            from _lumascope.drivers.simulated_camera import SimulatedStall
-
-            _after, _for = value.split(',')
-            return SimulatedStall(after_s=float(_after), for_s=float(_for))
-        except ValueError as _stall_error:
-            sys.exit(f'--{flag}=AFTER,FOR (seconds): {_stall_error}')
-
-    # Each simulator flag is read here, beside --simulate, so a malformed
-    # value stops the launch before anything starts.
-    # --sim-camera-stall=AFTER,FOR stops the simulated camera's frames AFTER
-    # seconds into the session, for FOR seconds, the camera staying connected
-    # and grabbing: a stalled stream, shown without hardware.
-    sim_camera_stall = _take_stall('sim-camera-stall')
-    # --sim-file-stall=AFTER,FOR holds the file lane's worker AFTER seconds
-    # into the session, for FOR seconds: a save drive that stops answering,
-    # so a stalled file writer is shown without one.
-    sim_file_stall = _take_stall('sim-file-stall')
-    # --sim-focal-spread=UM draws the simulated sample's focus once within UM
-    # of where bring-up leaves the stage, so the session needs a real
-    # autofocus; without it the sample is in focus there. The simulated
-    # camera's alone: a model simulated with an FX2 refuses it.
-    sim_focal_spread_um = 0.0
-    try:
-        _spread = take_sim_launch_value(sys.argv, 'sim-focal-spread', simulate=simulate_mode)
-        if _spread is not None:
-            sim_focal_spread_um = float(_spread)
-            if not 0 < sim_focal_spread_um < float('inf'):
-                raise ValueError(f'{_spread!r} is not a distance above 0')
-    except ValueError as _spread_error:
-        sys.exit(f'--sim-focal-spread=UM: {_spread_error}')
-    # --sim-refused-camera-write=NODE,ANSWER[,COUNT] has the simulated camera
-    # refuse its next COUNT writes of NODE (1 when not given) from bring-up
-    # on, so a camera that does not take a setting at bring-up is shown
-    # without hardware. The simulated camera's alone: an FX2 refuses it.
-    sim_refused_camera_writes = ()
-    try:
-        _refused = take_sim_launch_value(
-            sys.argv, 'sim-refused-camera-write', simulate=simulate_mode
-        )
-        if _refused is not None:
-            from _lumascope.modules.lumascope_api.simulation import (
-                CameraWriteAnswer,
-                CameraWriteNode,
-                SimulatedCameraWriteRefusal,
-            )
-
-            _node, _answer, *_count = _refused.split(',')
-            if len(_count) > 1:
-                raise ValueError(f'{_refused!r} is not NODE,ANSWER[,COUNT]')
-            sim_refused_camera_writes = (
-                SimulatedCameraWriteRefusal(
-                    CameraWriteNode(_node),
-                    CameraWriteAnswer(_answer),
-                    int(_count[0]) if _count else 1,
-                ),
-            )
-    except ValueError as _refused_error:
-        sys.exit(f'--sim-refused-camera-write=NODE,ANSWER[,COUNT]: {_refused_error}')
-    # --sim-camera=absent brings the simulated scope up with its camera
-    # unplugged, so a launch with no camera is shown without hardware.
-    try:
-        _camera = take_sim_launch_value(sys.argv, 'sim-camera', simulate=simulate_mode)
-        if _camera not in (None, 'absent'):
-            raise ValueError(f'{_camera!r} is not absent')
-    except ValueError as _camera_error:
-        sys.exit(f'--sim-camera=absent: {_camera_error}')
-    # The flags above are the simulated scope the session is built as; a
-    # real scope is given none.
-    simulated_scope = None
-    if simulate_mode:
-        from _lumascope.modules.lumascope_api.simulation import SimulatedScope
-
-        simulated_scope = SimulatedScope(
-            refused_camera_writes=sim_refused_camera_writes,
-            camera_stall=sim_camera_stall,
-            focal_spread_um=sim_focal_spread_um,
-            file_stall=sim_file_stall,
-            camera_present=_camera is None,
-        )
-    # --sim-walk=<file> performs a sim walk's steps on the GUI once bring-up
-    # has finished (ui/sim_walk.py; what it waits on is _bring_up_owes
-    # below). Simulator only: a walk on hardware would move a real stage.
-    from ui.sim_walk_file import take_walk_flag
+    # The --sim-* flags are the simulated scope the session is built as, read
+    # here, beside --simulate, so a malformed value stops the launch before
+    # anything starts; a real scope is given none.
+    from _lumascope.modules.sim_launch import SimLaunchFlagError, take_simulated_scope
 
     try:
-        sim_walk = take_walk_flag(sys.argv, simulate=simulate_mode)
+        simulated_scope = take_simulated_scope(sys.argv, simulate=simulate_mode)
+    except SimLaunchFlagError as _sim_error:
+        sys.exit(str(_sim_error))
+    # --walk=<file> performs a walk's steps on the GUI once bring-up
+    # has finished (ui/walk.py; what it waits on is _bring_up_owes
+    # below), on the simulator or a real scope.
+    from _lumascope.modules.walk_file import take_walk_flag
+
+    try:
+        walk = take_walk_flag(sys.argv, simulate=simulate_mode)
     except (OSError, ValueError) as _walk_error:
-        sys.exit(f'--sim-walk=<file>: {_walk_error}')
+        sys.exit(f'--walk=<file>: {_walk_error}')
 
     ############################################################################
     # ---------------------Directory Initialization-----------------------------#
@@ -161,7 +82,7 @@ if __name__ == '__main__':
     from _lumascope.modules.app_environment import init_environment
 
     _env = init_environment()
-    source_path = _env.source_path
+    installation_path = _env.installation_path
     version = _env.version
     windows_machine = _env.windows_machine
     num_cores = _env.num_cores
@@ -172,11 +93,7 @@ if __name__ == '__main__':
     # ---------------------Module Imports---------------------------------------#
     ############################################################################
 
-    from _lumascope.lvp_logger import debug, install_crash_hooks, log_dir, logger
-
-    # LumaViewPro's crash policy: an uncaught exception is recorded in the
-    # log, before settings, Kivy, the plugins or the app can raise one.
-    install_crash_hooks()
+    from _lumascope.lvp_logger import debug, log_dir, logger
 
     DEBUG_MODE = debug
 
@@ -198,19 +115,13 @@ if __name__ == '__main__':
     # as a deliberate stop and shows nothing for.
     from _lumascope.modules.settings_init import load_lvp_settings
 
-    load_lvp_settings(logger, source_path)
-
-    from _lumascope.modules.settings_init import settings
+    settings = load_lvp_settings(logger, installation_path)
 
     import _lumascope.modules.app_context as app_context
     import _lumascope.modules.common_utils as common_utils
     import _lumascope.modules.lvp_lock as lvp_lock
-    import _lumascope.modules.profiling_utils as profiling_utils
     from _lumascope.modules.app_context import AppContext
     from _lumascope.modules.scope_session import ScopeSession
-
-    global profiling_helper
-    profiling_helper = None
 
     from _lumascope.modules.path_utils import app_runtime
 
@@ -219,13 +130,9 @@ if __name__ == '__main__':
 
         pyi_splash.update_text('')
 
-    # Disable Kivy's own file logging (LVP has its own RotatingFileHandler)
-    os.environ['KIVY_NO_CONSOLELOG'] = '1'
-    os.environ['KIVY_NO_FILELOG'] = '1'
-    # Kivy reads no command line: its parser exits on an argument it does not
-    # know, and a packaged build's bootloader shows nothing for that exit.
-    # LumaViewPro's own flags are read above, before Kivy loads.
-    os.environ['KIVY_NO_ARGS'] = '1'
+    from _lumascope.modules.app_environment import set_kivy_environment
+
+    set_kivy_environment()
 
     # Single-instance lock check BEFORE any Kivy import.
     # When the check lived inside App.build(), Kivy had already
@@ -233,48 +140,24 @@ if __name__ == '__main__':
     # loser reached sys.exit, producing duplicate visible Kivy
     # windows on double-launch. Run the check now while only
     # tkinter is alive (used above for the Python-version dialog).
-    _lvp_lock_singleton = lvp_lock.take_instance_lock(source_path)
+    _lvp_lock_singleton = lvp_lock.take_instance_lock(installation_path)
     if _lvp_lock_singleton is None:
         _msg = 'Another instance of LVP may already be running. Exiting.'
         logger.error(f'[LVP Lock ] {_msg}')
         # Previously also printed to stderr; on a windowed PyInstaller
         # build (console=False) that print is dropped silently and the
-        # tkinter messagebox below is the user-facing signal. The
+        # startup window below is the user-facing signal. The
         # log line above is the file-side record. Issue #559.
-        try:
-            import tkinter as _tk
-            from tkinter import messagebox as _mb
+        from ui.startup_window import show_refusal
 
-            _root = _tk.Tk()
-            # The dialog's parent is an invisible 1 px window centred across
-            # the screen, a third of the way down, not a withdrawn one: macOS
-            # attaches the alert to its parent, and a withdrawn root sits at
-            # (0, 0), so the alert opened in the corner, half off screen.
-            # Moving a withdrawn root does not move it, and no parent at all
-            # lets the alert open behind the existing LVP window.
-            _root.overrideredirect(True)
-            _root.geometry(
-                f'1x1+{_root.winfo_screenwidth() // 2}+{_root.winfo_screenheight() // 3}'
-            )
-            _root.attributes('-alpha', 0.0)
-            # Force the dialog to the foreground. Without this the messagebox
-            # can open behind the existing LVP window and get buried, so the
-            # user never sees why the second launch silently did nothing.
-            _root.attributes('-topmost', True)
-            _root.update()
-            _root.lift()
-            _root.focus_force()
-            _mb.showerror(
-                'LumaViewPro: already running',
-                'Another copy of LumaViewPro is already running.\n\n'
-                'This copy will now close. Switch to the existing '
-                'window, or close the other instance first before '
-                'launching again.',
-                parent=_root,
-            )
-            _root.destroy()
-        except Exception as popup_err:  # grain: ignore NAKED_EXCEPT
-            logger.warning(f'[LVP Lock ] Could not display already-running popup: {popup_err}')
+        _popup_failure = show_refusal(
+            'LumaViewPro: already running',
+            'Another copy of LumaViewPro is already running.\n\n'
+            'This copy will now close. Switch to the existing window,\n'
+            'or close the other instance first before launching again.',
+        )
+        if _popup_failure is not None:
+            logger.warning(f'[LVP Lock ] Could not display already-running popup: {_popup_failure}')
         # After the popup dismiss, if our parent process is a console
         # shell (cmd.exe / PowerShell), post WM_CLOSE to its window so
         # the user's shell doesn't stay orphaned next to a popup they
@@ -341,10 +224,6 @@ if __name__ == '__main__':
     # load dropped from ~55% to ~35% with this off, no visible quality loss.
     # Line/vector UI edges lose a little smoothing in exchange.
     Config.set('graphics', 'multisamples', '0')
-
-    import kivy
-
-    kivy.require('2.1.0')
 
     from kivy.app import App
     from kivy.base import stopTouchApp
@@ -471,10 +350,10 @@ from _lumascope.modules.app_config import (
     load_mode as _load_mode,
 )
 from _lumascope.modules.exceptions import (
-    CatalogueNameRefusedError,
+    CatalogNameRefusedError,
     ObjectiveUnknownError,
-    ScopeModelUnknownError,
 )
+from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.settings_init import fall_back_to_template
 
 # Kivy Factory imports: the classes below are referenced from ui/lumaviewpro.kv
@@ -491,7 +370,7 @@ from ui.image_settings import (
     ChannelDrawer,
     ImageSettings,
 )
-from ui.layer_control import LayerControl
+from ui.channel_control import ChannelControl
 from ui.main_display import MainDisplay
 from ui.microscope_settings import MicroscopeSettings
 from ui.mod_slider import ModSlider
@@ -510,16 +389,17 @@ from ui.post_processing import (
 from ui.protocol_settings import ProtocolSettings
 from ui.scope_display import ScopeDisplay
 from ui.shader import ShaderViewer
+from ui.bring_up_view import BringUpView
 from ui.stage import Stage
 from ui.tooltip import Tooltip, TooltipMixin
+from _lumascope.modules.gui_request import report_unasked, run_reported, run_unasked
 from ui.ui_helpers import (
     UI_HOLD_TICK_S,
     LoggedAccordionItem,
     _handle_ui_update_for_axis,
     draw_shared_run_displays,
     report_ui_thread_hold,
-    run_reported,
-    run_unasked,
+    schedule_ui_interval,
     work_item_text,
 )
 
@@ -527,6 +407,44 @@ from ui.ui_helpers import (
 from ui.homing_banner import HomingBanner
 from ui.vertical_control import VerticalControl
 from ui.zstack import ZStack
+
+
+class _Phase(enum.Enum):
+    """Where the window is in its bring-up; written only on the Kivy thread."""
+
+    # The scope is coming up on the bring-up thread; no session exists here.
+    BRINGING_UP = 'bringing up'
+    # A close landed during bring-up: the session went to the close, never to the window.
+    HANDED_TO_THE_CLOSE = 'handed to the close'
+    # The control surface is built over the session.
+    FITTED = 'fitted'
+
+
+def _the_drawing_gpu() -> DrawingGpu:
+    """The GPU the window draws on, as its GL context names it; on the thread that owns the context."""
+    from kivy.graphics.opengl import GL_RENDERER, GL_VENDOR, glGetString
+
+    # The driver's strings are bytes; a byte that is not UTF-8 is shown, not refused.
+    return DrawingGpu(
+        vendor=glGetString(GL_VENDOR).decode('utf-8', 'replace'),
+        renderer=glGetString(GL_RENDERER).decode('utf-8', 'replace'),
+    )
+
+
+def _log_the_gl_context() -> None:
+    """Log the window's OpenGL version and Kivy's GL backend; on the thread that owns the context.
+
+    Kivy's own lines for them are INFO, below its level; the version string
+    carries the graphics driver's build, and the backend names an ANGLE
+    window, which the startup reading leaves unjudged.
+    """
+    from kivy.graphics.cgl import cgl_get_initialized_backend_name
+    from kivy.graphics.opengl import GL_VERSION, glGetString
+
+    version = glGetString(GL_VERSION).decode('utf-8', 'replace')
+    logger.info(
+        f'[LVP Main  ] OpenGL: {version} | Kivy GL backend: {cgl_get_initialized_backend_name()}'
+    )
 
 
 class LumaViewProApp(TooltipMixin, App):
@@ -563,15 +481,32 @@ class LumaViewProApp(TooltipMixin, App):
     # forgets.
     _close_thread = None
 
-    # The REST server served beside the window (``_lumascope.rest.server.Server``), or
-    # None while none has been started; every close ends the session
+    # The REST server beside the window (``_lumascope.rest.server.ServedBeside``),
+    # made in build() so every close finds it; every close ends the session
     # through it.
-    _rest_server = None
+    rest: 'ServedBeside'
+
+    # The fit's 1 Hz labware and XY-readout schedules, each the one handle
+    # that stops it; the close stops both before the scope is torn down.
+    _labware_tick = None
+    _xy_readout_tick = None
 
     # Set first in every close, on the Kivy thread: what follows the startup
     # motion is refused once it is. The session's own closing is set later,
     # on the close's thread, so it cannot answer a tick that runs between.
     _closing_begun = False
+
+    # Bring-up's one outcome: the session the bring-up thread brought up, or
+    # what it raised. Set once, on that thread; the hand-over, the close and
+    # a bring-up popup's remedy all take the session from it, so nothing else
+    # holds it before the window's context does.
+    _bring_up: concurrent.futures.Future | None = None
+    _phase = _Phase.BRINGING_UP
+    # What the window shows until the fit, written from bring-up's steps.
+    _bring_up_view: BringUpView | None = None
+    # The close's popup (popup, set_message, set_discard_shown) while a close
+    # that landed during bring-up waits for it; None otherwise.
+    _bring_up_close = None
 
     def _on_run_state(self) -> None:
         """The window's one run-state listener: draw the edge on the UI thread.
@@ -582,9 +517,10 @@ class LumaViewProApp(TooltipMixin, App):
         keeps one draw waiting. Level-read at
         fire time means out-of-order delivery degrades to bounded staleness,
         never a permanently wrong publish; registration itself level-syncs
-        the records to current truth. The draw is contained: a raise out of a
-        clock callback closes the application. A member, not a lambda, so the
-        close can remove it.
+        the records to current truth. The draw is contained, as an unasked
+        edge's is: an edge comes during the start too (the startup motion
+        holds the scope), when a raise reaching the loop ends the
+        application. A member, not a lambda, so the close can remove it.
         """
         schedule_ui_latest(
             (self, 'run_state'), lambda dt: run_unasked(self.publish_run_state, 'RUN_STATE')
@@ -607,6 +543,7 @@ class LumaViewProApp(TooltipMixin, App):
         )
         gui_logger.display('HOMING_BANNER', self.live_work.has(live_work.WorkKind.HOME))
         self._draw_run_controls()
+        ctx.lumaview.draw_stop_button()
         # The objective question is withheld while an activity holds the
         # scope; this edge is the one that fires when the hold ends, so the
         # question is asked again here rather than at the next turret move.
@@ -625,182 +562,27 @@ class LumaViewProApp(TooltipMixin, App):
         ctx.lumaview.draw_record_button()
         ctx.motion_settings.ids['protocol_settings_id'].draw_protocol_buttons()
         ctx.motion_settings.ids['verticalcontrol_id'].ids['zstack_id'].draw_zstack_button()
-        ctx.motion_settings.ids['verticalcontrol_id'].draw_autofocus_button()
+        ctx.motion_settings.ids['verticalcontrol_id'].draw_focus_buttons()
         draw_shared_run_displays(self.lock, self.live_work)
 
     def on_start(self) -> None:
-        """Kivy lifecycle hook: fires after build() and before the main loop runs."""
-        # A window that opens at its final size sends no resize, so its
-        # geometry is recorded from here.
-        self._geometry_changed()
-        # Read scope through ctx so widget rebuilds (LS850 <-> LS620) don't strand it.
-        lumaview = ctx.lumaview
+        """Kivy lifecycle hook: fires after build() and before the main loop runs; starts bring-up.
 
-        # The bridge subscribes the GUI to the scope's state events. It
-        # lives in ui/ because every one of its handlers ends in a widget
-        # write; a non-GUI host subscribes to the same events itself.
-        from ui.listener_bridge import UIListenerBridge
-
-        ctx.ui_listener_bridge = UIListenerBridge(
-            scope=lumaview.scope,
-            ctx=ctx,
-            stage=ctx.stage,
-        )
-        ctx.ui_listener_bridge.register_all()
-
-        ctx.session.add_run_state_listener(self._on_run_state)
-
-        # Slow idle refresh (1Hz) for display elements that may change without motion
-        # (e.g., labware selection, stage offset changes)
-        Clock.schedule_interval(ctx.stage.draw_labware, 1.0)
-        Clock.schedule_interval(ctx.motion_settings.update_xy_stage_control_gui, 1.0)
-
-        # Publish the shown channel to scope_display_thread at 30Hz, in
-        # engineering mode, for the image stats. The Session's shown channel
-        # follows a run's steps as they light, so the stats follow the firing
-        # LED. The thread reads it under _config_lock at each frame start;
-        # staleness is bounded by 33ms (one tick).
-        def _publish_layer_config(dt):
-            if ctx is None or ctx.scope_display_thread is None:
-                return
-            ctx.scope_display_thread.update_layer_config(
-                ctx.session.shown_channel.channel if ctx.session.engineering_mode else None,
-            )
-
-        Clock.schedule_interval(_publish_layer_config, 1.0 / 30)
-        Clock.schedule_interval(report_ui_thread_hold, UI_HOLD_TICK_S)
-
-        # Clear app initialization flag and apply settings for the default opened layer
-        def complete_initialization(dt):
-            if ctx is not None:
-                ctx.ready = True
-
-                # Sync Z slider to actual motor position. Without this the
-                # .kv hardcodes obj_position.value=0 and the first user
-                # click snaps Z to 0 regardless of where the motor is.
-                try:
-                    _handle_ui_update_for_axis('Z')
-                except Exception as e:  # grain: ignore NAKED_EXCEPT
-                    logger.warning(f'[INIT      ] Z slider sync failed: {e}')
-
-                settings = ctx.settings
-                for layer in common_utils.get_layers():
-                    ls = settings[layer]
-                    logger.info(
-                        f'[INIT      ] {layer:6s}: gain={ls["gain_db"]:>6}, '
-                        f'exp={ls["exposure_ms"]:>8}ms, ill={ls["illumination_ma"]:>6}mA, '
-                        f'af={ls["autofocus"]}, acquire={ls["acquire"]}'
-                    )
-
-            # Hide the composite-threshold and false-colour controls on the
-            # transmitted channels, which have no colour to composite.
-            #
-            # This does NOT bound illumination, whatever its name suggests:
-            # the transmitted slider cap is applied by the capability sync,
-            # which the settings panel already runs at startup.
-            try:
-                ctx.image_settings.update_transmitted()
-            except Exception as e:  # grain: ignore NAKED_EXCEPT
-                logger.warning(f'[INIT      ] update_transmitted skipped: {e}')
-
-            # On startup stay where homing left the stage -- do NOT drive to
-            # protocol step 1. A loaded protocol's steps stay available (the
-            # steps table is rendered by load_protocol) and the user navigates
-            # to them explicitly. Nothing is shown here either: bring-up has
-            # already shown BF and put its settings on the camera, skipping a
-            # missing camera it has already reported, so showing it again here
-            # writes nothing and repeats that report.
-
-        if sim_walk is not None:
-            from ui.sim_walk import SimWalk
-
-            _walk_path, _walk_steps = sim_walk
-            # Held on the app: the Clock keeps only weak references to the
-            # walk's bound methods. A shot lands where it names, under the walk file's
-            # folder; the picture of a stop goes beside the log.
-            self._sim_walk = SimWalk(
-                _walk_steps,
-                source=str(_walk_path),
-                bring_up_owes=self._bring_up_owes,
-                in_flight=ctx.session.in_flight_named,
-                simulation=ctx.scope.simulation,
-                shot_dir=_walk_path.parent,
-                stop_dir=pathlib.Path(log_dir),
-            )
-            self._sim_walk.start()
-
-        # MetricsLogger owns the executor watchdog, system metrics, and camera-temp
-        # logging so adding a new periodic metric only requires editing one module.
+        The scope is brought up on a daemon thread, so the window draws and
+        stays live meanwhile: daemon, so a crash on this thread is not held
+        open until bring-up returns, with the instance lock still bound;
+        every exit that must wait for it waits on ``_bring_up``.
+        """
+        schedule_ui_interval(report_ui_thread_hold, UI_HOLD_TICK_S, 'UI_HOLD')
+        # The window's GL context is this thread's, so the GPU it draws on is
+        # read here, before bring-up's thread hands it to the session.
+        self._drawing_gpu = _the_drawing_gpu()
+        _log_the_gl_context()
+        self._bring_up = concurrent.futures.Future()
+        threading.Thread(target=self._bring_up_on_its_thread, name='bring-up', daemon=True).start()
+        self._bring_up.add_done_callback(lambda done: schedule_ui(lambda dt: self._hand_over(done)))
 
         logger.info('[LVP Main  ] LumaViewProApp.on_start()')
-
-        def after_the_startup_motion() -> None:
-            # Everything here followed the startup motion when it blocked
-            # this thread, and still does, in the same order, with the scope
-            # free: several of these do nothing while the scope is held.
-            move_home_cb('ALL')
-            ctx.image_settings.draw_shown_channel()
-            complete_initialization(None)
-            ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state(prompt=False)
-
-            # Both startup questions may only fire once the session is up and
-            # the frame has rendered; each helper owns its own deferral. The
-            # settings question comes first -- while it is unresolved, every
-            # save is refused and the objective prompt suppresses itself.
-            self._ask_about_rejected_settings()
-            self._prompt_objective_if_needed()
-
-            # Objective and LEDs are set by scope.initialize() during load_settings();
-            # the shown channel's settings are applied by the Session's bring-up.
-
-            # The session owns the metrics lifecycle (it owns the session
-            # scheduler, and logs the environment fingerprint ahead of the
-            # first tick). Cadence is hourly in production and 60 s in
-            # engineering mode; settings.profiling.metrics_interval_s
-            # overrides both (gen2_depth + handle/thread counts are the
-            # signals worth sub-minute granularity on a short leak hunt).
-            ctx.session.enable_metrics(display=ctx.scope_display)
-
-            # Served after the metrics, as the headless launcher serves after
-            # its own. A port already taken is reported, and the window runs
-            # on without a server.
-            run_unasked(self._start_the_rest_server, 'START_REST_SERVER')
-
-            # The atexit emergency-shutdown hook is registered in Lumascope.__init__
-            # so every Lumascope user gets the same safety net automatically.
-
-        def startup_motion_settled(done: concurrent.futures.Future) -> None:
-            from _lumascope.modules.exceptions import LaneCallStillRunningError, SessionClosingError
-
-            # The window's close began, in this tick or an earlier one.
-            if self._closing_begun:
-                return
-            # The app is closing: the close found the motion unstarted, began
-            # before it took the scope, or closed its lane while it ran.
-            exception = done.exception()
-            if isinstance(exception, SessionClosingError) or (
-                isinstance(exception, LaneCallStillRunningError)
-                and exception.reason == 'lane_closed'
-            ):
-                return
-            live = ctx.session.live_work
-            if live.closing or live.closed:
-                return
-            # Raised here, on this thread, where the app's one exception
-            # handler takes it, as it took it from on_start when the motion
-            # blocked; a reported failed home settles with None.
-            done.result()
-            after_the_startup_motion()
-
-        # ScopeSession owns startup orchestration so REST API, headless tools and
-        # the GUI all hit the same path. The window draws and stays live while
-        # the startup motion runs; the scope is the motion's until it ends.
-        from ui.ui_helpers import move_home_cb, set_title_event_text
-
-        started = ctx.session.start_application_session(disable_homing=disable_homing)
-        if not started.done():
-            set_title_event_text('Homing, please wait...')
-        started.add_done_callback(lambda done: schedule_ui(lambda dt: startup_motion_settled(done)))
 
         if app_runtime().frozen:
             pyi_splash.close()
@@ -830,28 +612,27 @@ class LumaViewProApp(TooltipMixin, App):
         )
 
     def _bring_up_owes(self) -> list[str]:
-        """What bring-up has not finished, for a sim walk waiting to start.
+        """What bring-up has not finished after the startup motion, for a walk waiting to start.
 
-        ``ctx.ready`` is a timer, 0.3 s after on_start, and nothing it names
-        has finished: the saved protocol loads once the objective question
-        resolves, and the display shows a frame once the display thread
-        delivers one. A walk started on the timer pressed a control
-        mid-layout and shot the black placeholder. A scope with no camera
-        connected has no frame to show, so none is owed.
+        The walk is started at the startup motion's end, once ``ctx.ready``
+        is set; what that end does not settle is owed here: the saved
+        protocol loads once the objective question resolves, and the
+        display shows a frame once the display thread delivers one. A walk
+        started before them pressed a control mid-layout and shot the black
+        placeholder. A scope with no camera connected has no frame to show,
+        so none is owed.
 
         While the objective question is showing, the load is owed by the
         walk's answer, not by bring-up: a walk of that question is the
         one that answers it, so a popup up is bring-up waiting on the walk.
         """
-        from _lumascope.modules.lumascope_api.bring_up import Part
-        from ui.sim_walk import open_popups
+        from _lumascope.modules.scope_parts import Board
+        from ui.walk import open_popups
 
         owed = []
-        if not ctx.ready:
-            owed.append('initialization')
         if not self._persisted_protocol_loaded and not open_popups():
             owed.append('the saved protocol load')
-        if Part.CAMERA not in ctx.scope.unconnected_parts() and ctx.scope_display.frames_shown == 0:
+        if Board.CAMERA not in ctx.scope.unconnected_parts and ctx.scope_display.frames_shown == 0:
             owed.append('a displayed frame')
         return owed
 
@@ -894,10 +675,11 @@ class LumaViewProApp(TooltipMixin, App):
         mean running with saves silently disabled -- the user changes settings
         all session and loses every one of them at exit, with nothing said.
         """
-        if not ctx.session.settings_are_provisional():
+        set_aside = ctx.session.bring_up_record.settings_set_aside
+        if set_aside is None:
             return
 
-        reason = ctx.session.bring_up_record().settings_set_aside.reason
+        reason = set_aside.message
 
         def _after_revert():
             # The retire is a file rename that can fail under a Windows
@@ -906,13 +688,13 @@ class LumaViewProApp(TooltipMixin, App):
             # resolved. Otherwise settings can be kept again, so the
             # objective question suppressed while they were provisional is
             # asked now.
-            if ctx.session.settings_are_provisional():
+            if ctx.session.bring_up_record.settings_set_aside is not None:
                 self._ask_about_rejected_settings()
             else:
                 self._prompt_objective_if_needed()
 
         def _revert():
-            run_reported(ctx.session.retire_rejected_settings, _after_revert, 'USE_DEFAULTS')
+            run_reported(ctx.session.retire_set_aside_settings, _after_revert, 'USE_DEFAULTS')
 
         def _quit():
             logger.warning('[LVP Main  ] user chose to repair settings; exiting without saving')
@@ -948,8 +730,14 @@ class LumaViewProApp(TooltipMixin, App):
 
         Clock.schedule_once(_present, 0)
 
-    def build(self) -> 'MainDisplay':
-        """Kivy lifecycle hook: construct the widget tree and return the root widget."""
+    def build(self) -> 'BoxLayout':
+        """Kivy lifecycle hook: set the window up and return its one root, showing the bring-up view.
+
+        No session exists yet: ``on_start`` brings the scope up on a thread of
+        its own, and the fit step (``_fit``) puts the control surface in the
+        root once it is up. The root never changes, so a popup opened during
+        bring-up stays above the control surface too.
+        """
         logger.info('[LVP Main  ] LumaViewProApp.build()', extra={'force_error': True})
 
         # Lock was claimed in __main__ before any Kivy import (issue #559);
@@ -958,15 +746,11 @@ class LumaViewProApp(TooltipMixin, App):
         # take it onto self for symmetry with the rest of the app state.
         self._lvp_lock = _lvp_lock_singleton
 
-        # video_creation_controls, stitch_controls, zprojection_controls, and
-        # composite_gen_controls register themselves on ctx in their __init__.
-        global Window
-        global ctx
+        from _lumascope.rest.server import ServedBeside
 
-        # AppContext binds these two as kwargs below; declared as locals here
-        # so the kwargs don't NameError at runtime.
-        live_histo_setting = False
-        last_save_folder = None
+        self.rest = ServedBeside(self._shut_the_session_down)
+
+        global Window
 
         self.icon = build_file('data/icons/icon.png')
 
@@ -981,25 +765,11 @@ class LumaViewProApp(TooltipMixin, App):
         self.title = f'LumaViewPro {_title_version}'
         logger.info(f'[LVP Main  ] Window title: {self.title}')
 
-        # Load engineering mode early so _init_ui() methods see the correct value.
-        # ENGINEERING_MODE is build-only; intentionally a local, not a global.
-        ENGINEERING_MODE = _load_mode(settings)
-
-        stage = Stage()
-
-        # The popups are one subscriber to the session's outcomes, given to
-        # the factory below so it hears bring-up: the factory registers it
-        # before it builds the scope, whose boards and camera report what
-        # failed to come up while they connect. The bridge opens what the
-        # API says is shown and decides nothing more.
-        from ui.notification_popup import notification_popup_bridge
-
         from kivy.core.window import Window
 
         # Window min size uses SDL point coordinates -- do NOT use dp()
         Window.minimum_width = 1024
         Window.minimum_height = 600
-        Window.bind(on_resize=self._on_resize)
         Window.bind(on_request_close=self.on_request_close)
         # Window-level lifecycle bindings -- log every event the OS /
         # window manager / global keyboard shortcut can deliver
@@ -1008,6 +778,10 @@ class LumaViewProApp(TooltipMixin, App):
         # log silent and post-mortem cannot name the trigger.
         Window.bind(on_close=self._on_window_close)
         Window.bind(on_keyboard=self._on_window_keyboard)
+        # Whether the window is minimized: the window's own events are its
+        # one writer, from before the display exists, which reads it when it
+        # writes a slow frame (handed to it in the fit step).
+        self._window_minimized = False
         # SDL2-only events: minimize / maximize / restore. Bind under
         # try/except so non-SDL2 window providers (rare) don't crash.
         # Handler names are constructed dynamically here, so
@@ -1029,14 +803,63 @@ class LumaViewProApp(TooltipMixin, App):
 
         from _lumascope.modules.ui_queue import UiDispatcher
 
+        # Kivy commits a focused field and runs the button that took the
+        # focus in one frame of its Clock: the frame is the input.
         ScopeSession.set_ui_dispatcher(
-            UiDispatcher(schedule=Clock.schedule_once, thread=threading.main_thread())
+            UiDispatcher(
+                schedule=Clock.schedule_once,
+                thread=threading.main_thread(),
+                input_count=lambda: Clock.frames,
+            )
         )
         # Half a second after the last resize, move, zoom or pan
         # (``_geometry_changed``), so a drag records where it settled, not
-        # every step. Built before the main loop, the first that delivers one.
+        # every step. Built before the main loop, the first that delivers one; the
+        # moves, resizes and the viewer are bound to it in the fit step.
         self._geometry_settled = Clock.create_trigger(self._log_geometry, 0.5)
-        Window.bind(on_move=self._geometry_changed)
+
+        self._bring_up_view = BringUpView(splash=build_file('data/icons/etaluma_splash.png'))
+        root = BoxLayout()
+        root.add_widget(self._bring_up_view)
+        return root
+
+    def _bring_up_on_its_thread(self) -> None:
+        """The bring-up thread's one job: bring the session up as the GUI and set the outcome on ``_bring_up``.
+
+        The thread decides nothing: what it raised is the future's, raised
+        again by the hand-over on the Kivy thread.
+        """
+        from _lumascope.modules.caller import Caller, calling
+
+        try:
+            with calling(Caller.GUI):
+                session = self._bring_up_the_session()
+        except BaseException as raised:
+            self._bring_up.set_exception(raised)
+        else:
+            self._bring_up.set_result(session)
+
+    def _bring_up_the_session(self) -> 'ScopeSession':
+        """Compose the session, on the shipped template if the stored settings cannot configure the scope.
+
+        Runs on the bring-up thread. Each step bring-up reports is shown on
+        the bring-up view, the newest one only when the Kivy thread is late.
+        """
+        # Read before the factory, which a plugin may then turn on; the
+        # fallback's second compose starts from the same mode.
+        engineering_mode = _load_mode(settings)
+
+        # The popups are one subscriber to the session's outcomes, given to
+        # the factory below so it hears bring-up: the factory registers it
+        # before it builds the scope, whose boards and camera report what
+        # failed to come up while they connect. The bridge opens what the
+        # API says is shown and decides nothing more.
+        from ui.notification_popup import notification_popup_bridge
+
+        def on_progress(percent: float, step: str | None) -> None:
+            schedule_ui_latest(
+                (self, 'bring_up_step'), lambda dt: self._show_bring_up_step(percent, step)
+            )
 
         # The Session composes the instrument -- the scope (the camera
         # registry picks by priority, Pylon -> IDS -> FX2, reading the
@@ -1051,20 +874,21 @@ class LumaViewProApp(TooltipMixin, App):
         def _compose(from_settings: dict) -> ScopeSession:
             return ScopeSession.create(
                 settings=from_settings,
-                source_path=source_path,
+                installation_path=installation_path,
                 simulate=simulate_mode,
                 warn_pre_release=False,
-                engineering_mode=ENGINEERING_MODE,
-                no_engineering=no_engineering,
-                simulated=simulated_scope,
+                engineering_mode=engineering_mode,
+                simulated_scope=simulated_scope,
                 outcome_listener=notification_popup_bridge,
-                settings_file=ScopeSession.user_settings_file(source_path),
+                settings_file=ScopeSession.user_settings_file(installation_path),
+                on_progress=on_progress,
+                drawing_gpu=self._drawing_gpu,
             )
 
         # A stored value the scope refuses to be configured from -- a model
         # the installation's catalogue does not list, an objective it does
         # not hold -- reaches here as that refusal, and there is nothing
-        # above build() to catch it, so without this the app does not
+        # above the bring-up to catch it, so without this the app does not
         # launch at all. Come up on the shipped template instead, the same
         # recovery settings_init already runs for an unreadable
         # current.json. Only these: a program or installation defect is
@@ -1075,27 +899,85 @@ class LumaViewProApp(TooltipMixin, App):
         # raise out of here is the process's crash, recorded once by the
         # crash hook.
         try:
-            scope_session = _compose(settings)
+            return _compose(settings)
         except (
-            ScopeModelUnknownError,
-            CatalogueNameRefusedError,
+            CatalogNameRefusedError,
             ObjectiveUnknownError,
         ) as unusable:
-            # Republishes the store IN PLACE and marks the session
-            # provisional, so `settings` below is the template and every
-            # save raises until the user resolves it. Reassigning the name
-            # here instead would strand every other holder of this dict on
-            # the rejected values.
-            fall_back_to_template(logger, source_path, str(unusable))
-            scope_session = _compose(settings)
-        self.lock = scope_session.controls_lock
-        self.live_work = scope_session.live_work
-        self.control = scope_session.control
-        lumaview = MainDisplay(scope=scope_session.scope)
-        cell_count_method = scope_session.post_processing.default_cell_count_method()
+            # The template, with the session marked provisional, so every
+            # save raises until the user resolves it.
+            return _compose(fall_back_to_template(logger, installation_path, str(unusable)))
+
+    def _show_bring_up_step(self, percent: float, step: str | None) -> None:
+        """Show bring-up's step on the bring-up view, and in the close's popup while a close waits on it."""
+        self._bring_up_view.show_step(percent, step)
+        if self._bring_up_close is not None:
+            _popup, set_message, _set_discard_shown = self._bring_up_close
+            set_message(self._closing_once_up())
+
+    def _closing_once_up(self) -> str:
+        """The close's message while it waits for bring-up: what bring-up is doing."""
+        return f'Closing LumaViewPro once the scope is up.\n{self._bring_up_view.step}'
+
+    def _hand_over(self, done: concurrent.futures.Future) -> None:
+        """Hand the session bring-up made to the close, if one began while it ran, else to the fit; once, on the Kivy thread.
+
+        A raise from bring-up is raised here, so it ends the process through
+        the crash hook, as a raise from ``build()`` did. ``_closing_begun`` is
+        written and read only on this thread, so a close lands either before
+        this (it takes the session here) or after it (the fit has run, and
+        the window's own close runs).
+        """
+        session = done.result()
+        if self._closing_begun:
+            self._phase = _Phase.HANDED_TO_THE_CLOSE
+            popup, set_message, set_discard_shown = self._bring_up_close
+            self._run_the_close(session, popup, set_message, set_discard_shown)
+            return
+        self._phase = _Phase.FITTED
+        self._fit(session)
+
+    def with_the_session(self, use: typing.Callable[['ScopeSession'], None]) -> None:
+        """Hand ``use`` the session on the Kivy thread: once bring-up has brought it up, or at once if it has.
+
+        For what is offered before the window's context exists, a bring-up
+        popup's remedy. Never called when bring-up raised: that ends the
+        process (``_hand_over``).
+        """
+
+        def _brought_up(done: concurrent.futures.Future) -> None:
+            if done.exception() is None:
+                schedule_ui(lambda dt: use(done.result()))
+
+        self._bring_up.add_done_callback(_brought_up)
+
+    def _fit(self, session: 'ScopeSession') -> None:
+        """Build the control surface over the session and put it in the window's root; then start it.
+
+        On the Kivy thread, in one tick, once bring-up has handed the session
+        over: the widget tree, the window's context and its wiring, the
+        plugins, then what the window starts once the scope is up. The
+        widgets' first-tick ``_init_ui``s run in the next tick and find the
+        context set.
+        """
+        # video_creation_controls, stitch_controls, zprojection_controls, and
+        # composite_gen_controls register themselves on ctx in their __init__.
+        global ctx
+
+        # AppContext binds this as a kwarg below; declared as a local here
+        # so the kwarg does not NameError at runtime.
+        live_histo_setting = False
+        stage = Stage()
+
+        self.lock = session.controls_lock
+        self.live_work = session.live_work
+        self.control = session.control
+        lumaview = MainDisplay(scope=session.scope)
+        cell_count_method = session.post_processing.default_cell_count_method
         cell_count_content = CellCountControls(
             method=cell_count_method,
-            size_scale=scope_session.post_processing.cell_count_size_scale(cell_count_method),
+            size_scale=session.post_processing.cell_count_size_scale(cell_count_method),
+            limits=session.post_processing.cell_count_limits,
         )
         graphing_controls = GraphingControls()
 
@@ -1103,20 +985,19 @@ class LumaViewProApp(TooltipMixin, App):
         # scratch in the live folder; sweep it before anything records.
         from _lumascope.modules.manual_recording import sweep_recording_scratch
 
-        sweep_recording_scratch(settings['live_folder'])
+        sweep_recording_scratch(session.setting('live_folder'))
 
         # Create AppContext -- central service registry over the session.
         ctx = AppContext.over_session(
-            scope_session,
+            session,
             lumaview=lumaview,
             version=version,
-            source_path=source_path,
+            installation_path=installation_path,
             stage=stage,
             cell_count_content=cell_count_content,
             graphing_controls=graphing_controls,
             show_tooltips=show_tooltips,
             live_histo_setting=live_histo_setting,
-            last_save_folder=last_save_folder,
             live_view_fps=live_view_fps,
         )
         app_context.ctx = ctx  # Publish to module-level singleton for extracted modules
@@ -1125,6 +1006,7 @@ class LumaViewProApp(TooltipMixin, App):
         # Wire UI components now that widget tree exists
         ctx.viewer = lumaview.ids['viewer_id']
         ctx.scope_display = ctx.viewer.ids['scope_display_id']
+        ctx.scope_display.window_minimized = self.window_minimized
         # A zoom, a pan, Fit and 1:1 all change the viewer's transform; a
         # frame of another shape changes the image's place inside the view.
         ctx.viewer.bind(transform=self._geometry_changed)
@@ -1147,31 +1029,43 @@ class LumaViewProApp(TooltipMixin, App):
         # The session's plugins: the installed ones (the engineering plugin,
         # dev/bench-only; customer installs find nothing in the group), then
         # the built-ins. Each is handed the session.
-        ctx.session.load_plugins()
+        ctx.session.load_plugins(no_engineering=no_engineering)
 
-        # A plugin exception reaching the Kivy event loop must not take
-        # down the host: plugins are separately versioned (and may not be
-        # written by us), and one bad button handler in one crashed the
-        # whole app at the bench. Exceptions whose traceback enters a
-        # loaded plugin's package are contained -- logged, recorded in
-        # the plugin's health ledger, surfaced as a popup -- and the app
-        # continues. Anything NOT attributable to plugin code re-raises,
-        # so core defects keep their full crash post-mortem.
+        # The Kivy event loop's one exception handler: what no call caught.
+        # A plugin exception must not take down the host: plugins are
+        # separately versioned (and may not be written by us), and one bad
+        # button handler in one crashed the whole app at the bench.
+        # Exceptions whose traceback enters a loaded plugin's package are
+        # contained -- logged, recorded in the plugin's health ledger,
+        # surfaced as a popup -- and the app continues. LVP's own raise is
+        # reported unasked once the start has finished, and the app
+        # continues: the one policy run_unasked, schedule_ui_interval and
+        # the headless host's queue hold. Before then a raise is a start
+        # that failed, and it ends the app through the crash hook, since a
+        # half-started window that looks up is the worse outcome. An exit
+        # request (anything not an Exception) always ends it.
         from kivy.base import ExceptionHandler, ExceptionManager
 
         class _PluginCrashGuard(ExceptionHandler):
+            # Set as the last step of the start (after_the_startup_motion).
+            started = False
+
             def handle_exception(self, inst):
                 plugin_name = None
                 try:
                     plugin_name = ctx.session.plugins.attribute_exception(sys.exc_info()[2])
                 except Exception as e:
                     logger.debug(f'[Plugins ] crash attribution failed: {e}')
-                if plugin_name is None:
-                    return ExceptionManager.RAISE
-                ctx.session.plugins.record_runtime_error(plugin_name, 'ui_event', inst)
-                return ExceptionManager.PASS
+                if plugin_name is not None:
+                    ctx.session.plugins.record_runtime_error(plugin_name, 'ui_event', inst)
+                    return ExceptionManager.PASS
+                if self.started and isinstance(inst, Exception):
+                    report_unasked(inst, 'UNCAUGHT')
+                    return ExceptionManager.PASS
+                return ExceptionManager.RAISE
 
-        ExceptionManager.add_handler(_PluginCrashGuard())
+        crash_guard = _PluginCrashGuard()
+        ExceptionManager.add_handler(crash_guard)
 
         # Attach UI-namespace plugin mounts now that the widget tree
         # exists. Each registered (name, mount, builder) tuple is
@@ -1200,19 +1094,183 @@ class LumaViewProApp(TooltipMixin, App):
         # hardware init, so any early hardware errors surface as popups
         # instead of being logged-only.
 
-        # CPU profiling -- enabled via cprofile_enabled in settings.json,
-        # independent of debug_mode (which otherwise silently started a
-        # whole-app profiler). On exit, dumps a .profile file to logs/cprofile/
-        # viewable with: pip install snakeviz && snakeviz <file>.profile
-        if settings['cprofile_enabled']:
-            global profiling_helper
-            profiling_helper = profiling_utils.ProfilingHelper()
-            profiling_helper.enable()
-            logger.info(
-                '[LVP Main  ] cProfile enabled (cprofile_enabled=true) -- will dump on exit'
+        # The bring-up view goes; the root stays, so the popups stay above.
+        # Laid out now, in this tick, as the Window sized the surface when it
+        # was the root: its accordions lay themselves out on their first
+        # frame, and at the widget's default size they find no room.
+        self.root.clear_widgets()
+        self.root.add_widget(lumaview)
+        self.root.do_layout()
+
+        # Bound now that the widgets they read exist.
+        from kivy.core.window import Window
+
+        Window.bind(on_resize=self._on_resize)
+        Window.bind(on_move=self._geometry_changed)
+
+        # A window that opens at its final size sends no resize, so its
+        # geometry is recorded from here.
+        self._geometry_changed()
+        # Read scope through ctx so widget rebuilds (LS850 <-> LS620) don't strand it.
+        lumaview = ctx.lumaview
+
+        # The bridge subscribes the GUI to the scope's state events. It
+        # lives in ui/ because every one of its handlers ends in a widget
+        # write; a non-GUI host subscribes to the same events itself.
+        from ui.listener_bridge import UIListenerBridge
+
+        ctx.ui_listener_bridge = UIListenerBridge(
+            scope=lumaview.scope,
+            ctx=ctx,
+            stage=ctx.stage,
+        )
+        ctx.ui_listener_bridge.register_all()
+
+        ctx.session.add_status_listener(self._on_run_state)
+
+        # Slow idle refresh (1Hz) for display elements that may change without motion
+        # (e.g., labware selection, stage offset changes)
+        self._labware_tick = schedule_ui_interval(ctx.stage.draw_labware, 1.0, 'LABWARE')
+        self._xy_readout_tick = schedule_ui_interval(
+            ctx.motion_settings.update_xy_stage_control_gui, 1.0, 'XY_READOUT'
+        )
+
+        # Publish the shown channel to scope_display_thread at 30Hz, in
+        # engineering mode, for the image stats. The Session's shown channel
+        # follows a run's steps as they light, so the stats follow the firing
+        # LED. The thread reads it under _config_lock at each frame start;
+        # staleness is bounded by 33ms (one tick).
+        def _publish_channel_config(dt):
+            if ctx is None or ctx.scope_display_thread is None:
+                return
+            ctx.scope_display_thread.update_channel_config(
+                ctx.session.shown_channel.channel if ctx.session.engineering_mode else None,
             )
 
-        return lumaview
+        schedule_ui_interval(_publish_channel_config, 1.0 / 30, 'CHANNEL_CONFIG')
+
+        # Clear app initialization flag and apply settings for the default opened channel
+        def complete_initialization(dt):
+            if ctx is not None:
+                ctx.ready = True
+
+                # Sync Z slider to actual motor position. Without this the
+                # .kv hardcodes obj_position.value=0 and the first user
+                # click snaps Z to 0 regardless of where the motor is.
+                try:
+                    _handle_ui_update_for_axis('Z')
+                except Exception as e:  # grain: ignore NAKED_EXCEPT
+                    logger.warning(f'[INIT      ] Z slider sync failed: {e}')
+
+                settings = ctx.settings
+                for channel in common_utils.get_channels():
+                    ls = settings[channel]
+                    logger.info(
+                        f'[INIT      ] {channel:6s}: gain={ls["gain_db"]:>6}, '
+                        f'exp={ls["exposure_ms"]:>8}ms, ill={ls["illumination_ma"]:>6}mA, '
+                        f'af={ls["autofocus"]}, acquire={ls["acquire"]}'
+                    )
+
+            # On startup stay where homing left the stage -- do NOT drive to
+            # protocol step 1. A loaded protocol's steps stay available (the
+            # steps table is rendered by load_protocol) and the user navigates
+            # to them explicitly. Nothing is shown here either: bring-up has
+            # already shown BF and put its settings on the camera, skipping a
+            # missing camera it has already reported, so showing it again here
+            # writes nothing and repeats that report.
+
+        if walk is not None:
+            # The walk starts at the startup motion's end (below), which a
+            # Classic's home puts a minute or more away.
+            logger.info(f'[WALK      ] {walk[0]}: waiting for the startup motion')
+
+        def start_the_walk() -> None:
+            from ui.walk import Walk
+
+            _walk_path, _walk_steps = walk
+            # Held on the app: the Clock keeps only weak references to the
+            # walk's bound methods. A shot lands where it names, under the walk file's
+            # folder; the picture of a stop goes beside the log.
+            self._walk = Walk(
+                _walk_steps,
+                source=str(_walk_path),
+                bring_up_owes=self._bring_up_owes,
+                in_flight=ctx.session.in_flight_named,
+                simulation=ctx.scope.simulation,
+                shot_dir=_walk_path.parent,
+                stop_dir=pathlib.Path(log_dir),
+            )
+            self._walk.start()
+
+        # MetricsLogger owns the executor watchdog, system metrics, and camera-temp
+        # logging so adding a new periodic metric only requires editing one module.
+
+        def after_the_startup_motion() -> None:
+            # Everything here followed the startup motion when it blocked
+            # this thread, and still does, in the same order, with the scope
+            # free: several of these do nothing while the scope is held.
+            move_home_cb('ALL')
+            ctx.image_settings.draw_shown_channel()
+            complete_initialization(None)
+            # The walk's own bound covers only what bring-up owes after the
+            # motion; the motion is bounded by its drivers. Before the start
+            # finishes, so a raise here is a start that failed.
+            if walk is not None:
+                start_the_walk()
+            ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state(prompt=False)
+
+            # Both startup questions may only fire once the session is up and
+            # the frame has rendered; each helper owns its own deferral. The
+            # settings question comes first -- while it is unresolved, every
+            # save is refused and the objective prompt suppresses itself.
+            self._ask_about_rejected_settings()
+            self._prompt_objective_if_needed()
+
+            # Objective and LEDs are set by scope.initialize() during load_settings();
+            # the shown channel's settings are applied by the Session's bring-up.
+
+            # The session owns the metrics lifecycle (it owns the session
+            # scheduler, and logs the environment fingerprint ahead of the
+            # first tick). Cadence is hourly in production and 60 s in
+            # engineering mode; settings.profiling.metrics_interval_s
+            # overrides both (gen2_depth + handle/thread counts are the
+            # signals worth sub-minute granularity on a short leak hunt).
+            ctx.session.enable_metrics(display=ctx.scope_display)
+
+            # Served after the metrics, as the headless launcher serves after
+            # its own. A port already taken is reported, and the window runs
+            # on without a server.
+            run_unasked(lambda: self.rest.start(ctx.session), 'START_REST_SERVER')
+
+            # The atexit emergency-shutdown hook is registered in Lumascope.__init__
+            # so every Lumascope user gets the same safety net automatically.
+
+            # The start has finished: from here the loop's handler reports
+            # LVP's own raise and the app stays up. Last, so a raise in any
+            # step above is still a start that failed.
+            crash_guard.started = True
+
+        def startup_motion_settled(done: concurrent.futures.Future) -> None:
+            # The window's close began, in this tick or an earlier one.
+            if self._closing_begun:
+                return
+            # The app is closing: the close found the motion unstarted, began
+            # before it took the scope, or closed its lane while it ran.
+            if ctx.session.startup_motion_ended_by_the_close(done):
+                return
+            # Raised here, on this thread, where the app's one exception
+            # handler takes it, as it took it from on_start when the motion
+            # blocked; a reported failed home settles with None.
+            done.result()
+            after_the_startup_motion()
+
+        # ScopeSession owns startup orchestration so REST API, headless tools and
+        # the GUI all hit the same path. The window draws and stays live while
+        # the startup motion runs; the scope is the motion's until it ends.
+        from ui.ui_helpers import move_home_cb
+
+        started = ctx.session.start_startup_motion()
+        started.add_done_callback(lambda done: schedule_ui(lambda dt: startup_motion_settled(done)))
 
     def _on_resize(self, window, w: int, h: int) -> None:
         """Kivy on_resize hook: re-evaluate motion / image settings layout."""
@@ -1279,13 +1337,20 @@ class LumaViewProApp(TooltipMixin, App):
             gui_logger.window_event('keyboard', f'key=Ctrl-Q mods={mods}')
         return False
 
+    def window_minimized(self) -> bool:
+        """Whether the window is minimized, as a slow frame's line names it."""
+        return self._window_minimized
+
     def _on_window_minimize(self, *args) -> None:
+        self._window_minimized = True
         gui_logger.window_event('minimize')
 
     def _on_window_maximize(self, *args) -> None:
+        self._window_minimized = False
         gui_logger.window_event('maximize')
 
     def _on_window_restore(self, *args) -> None:
+        self._window_minimized = False
         gui_logger.window_event('restore')
 
     def _on_window_focus(self, window, focused: bool) -> None:
@@ -1294,18 +1359,33 @@ class LumaViewProApp(TooltipMixin, App):
         Focus changes are routine (clicking between LVP and another
         app); the value comes from knowing whether the user moved
         attention elsewhere just before a shutdown / freeze.
+
+        A focus gain is also the window back from a minimize: a minimized
+        window cannot hold focus, and on the Mac Kivy sends no restore.
         """
+        if focused:
+            self._window_minimized = False
         gui_logger.window_event('focus', f'focused={focused}')
 
     def on_request_close(self, *args) -> bool:
-        """Kivy on_request_close hook: ask, naming what the session is still doing, then close.
+        """Kivy on_request_close hook: ask, naming what the session is still doing and an unsaved protocol, then close.
 
         Always True: the window never closes by itself. The close runs on
         its own thread (``_close_the_session``) and the app stops when it
         returns.
         """
-        work = ctx.session.live_work.work
-        locked_by = ctx.session.controls_lock.named
+        if self._phase is not _Phase.FITTED:
+            logger.info(
+                f'[LVP Main  ] on_request_close fired during bring-up; '
+                f'step={self._bring_up_view.step!r}'
+            )
+            gui_logger.window_event('close-requested', 'bringing up')
+            self._close_during_bring_up()
+            return True
+
+        session = ctx.session
+        work = session.live_work.work
+        locked_by = session.controls_lock.named
         # Crash-forensics: log the close request to BOTH the main log
         # (so post-mortem can correlate against the shutdown sequence)
         # and the GUI interactions log (so the gui-log timeline names
@@ -1326,29 +1406,66 @@ class LumaViewProApp(TooltipMixin, App):
             logger.info('[LVP Main  ] close already in progress; ignoring the request')
             return True
 
-        if not work:
-            Clock.schedule_once(lambda dt: self._close_the_session())
+        # A period, duration, root or step name typed and not yet committed
+        # is an edit, so it is committed before the protocol is asked; one the
+        # protocol refuses stops the close, its refusal shown, so nothing
+        # closes on a value the person did not get.
+        panel = ctx.motion_settings.ids['protocol_settings_id']
+        if not panel.commit_typed_edits():
+            logger.info('[LVP Main  ] close stopped: a typed protocol edit was refused')
+            return True
+        unsaved = panel.unsaved_changes_text()
+        if unsaved is not None:
+            logger.info(f'[LVP Main  ] close requested with unsaved changes: {unsaved}')
+
+        if not work and unsaved is None:
+            Clock.schedule_once(lambda dt: self._close_the_session(session))
             return True
 
+        told = []
+        if work:
+            told.append(
+                'LumaViewPro is still doing:\n'
+                + '\n'.join(f'- {work_item_text(item)}' for item in work)
+                + '\n\nExiting stops a running protocol or recording, keeping what it '
+                'captured, and lets the rest finish before LumaViewPro closes.'
+            )
+        if unsaved is not None:
+            told.append(f'{unsaved} Exiting discards them.')
         Clock.schedule_once(
             lambda dt: show_confirmation_popup(
                 title='Confirm Exit',
-                message=(
-                    'LumaViewPro is still doing:\n'
-                    + '\n'.join(f'- {work_item_text(item)}' for item in work)
-                    + '\n\nExiting stops a running protocol or recording, keeping what it '
-                    'captured, and lets the rest finish before LumaViewPro closes.'
-                    '\n\nAre you sure you want to exit?'
-                ),
+                message='\n\n'.join(told) + '\n\nAre you sure you want to exit?',
                 confirm_text='Confirm Exit',
                 cancel_text='Cancel',
-                on_confirm=self._close_the_session,
+                on_confirm=lambda: self._close_the_session(session),
             )
         )
         return True
 
-    def _close_the_session(self) -> None:
-        """Close the session on a thread of its own, showing what it waits for; then stop.
+    def _close_during_bring_up(self) -> None:
+        """Begin a close while the scope comes up: the window's part now, the session's once bring-up hands it over.
+
+        The popup says what bring-up is doing; the hand-over runs the
+        session's close on it (``_hand_over``). Its Discard is shown only by
+        the close's watch, once the session exists.
+        """
+        if self._closing_begun:
+            logger.info('[LVP Main  ] close already in progress; ignoring the request')
+            return
+        from ui.notification_popup import show_blocking_progress_popup
+
+        self._prepare_the_close()
+        self._bring_up_close = show_blocking_progress_popup(
+            title='Closing',
+            message=self._closing_once_up(),
+            action_text='Discard Remaining Video Frames',
+            on_action=lambda: self._bring_up.result().discard_pending_video(),
+            action_shown=False,
+        )
+
+    def _close_the_session(self, session: 'ScopeSession') -> None:
+        """Close ``session`` on a thread of its own, showing what it waits for; then stop.
 
         The host's part runs first, here on the Kivy thread
         (``_prepare_the_close``). The session's close then runs on its own
@@ -1365,17 +1482,23 @@ class LumaViewProApp(TooltipMixin, App):
             title='Closing',
             message='Closing LumaViewPro...',
             action_text='Discard Remaining Video Frames',
-            on_action=ctx.session.discard_close_drain,
-            action_shown=any(item.discardable for item in ctx.session.live_work.work),
+            on_action=session.discard_pending_video,
+            action_shown=any(item.discardable for item in session.live_work.work),
         )
+        self._run_the_close(session, popup, set_message, set_discard_shown)
+
+    def _run_the_close(
+        self, session: 'ScopeSession', popup, set_message, set_discard_shown
+    ) -> None:
+        """Run ``session``'s close on its own thread, keeping the close's popup current; stop the app when it returns."""
         self._close_thread = threading.Thread(
-            target=self._end_the_session, name='session-close', daemon=True
+            target=self.rest.end_session, args=(session,), name='session-close', daemon=True
         )
         self._close_thread.start()
 
         def _watch(dt):
             if self._close_thread.is_alive():
-                work = ctx.session.live_work.work
+                work = session.live_work.work
                 message = (
                     'Finishing before LumaViewPro closes:\n'
                     + '\n'.join(work_item_text(item) for item in work)
@@ -1392,12 +1515,14 @@ class LumaViewProApp(TooltipMixin, App):
                     stage=', '.join(item.name for item in work) or 'Closing LumaViewPro...',
                 )
                 return True
-            # Returning False is what stops a Kivy interval.
-            popup.dismiss()
+            # The app stops whatever the dismiss does: a raise in it is
+            # reported, and a tick that raised would run again, every 0.2 s,
+            # with the close done. Returning False ends the schedule.
+            run_unasked(popup.dismiss, 'CLOSE_POPUP_DISMISS')
             self.stop()
             return False
 
-        Clock.schedule_interval(_watch, 0.2)
+        schedule_ui_interval(_watch, 0.2, 'CLOSE_WATCH')
 
     def stop(self, *largs) -> None:
         """End the event loop; ``run()`` then dispatches ``on_stop``, once.
@@ -1411,20 +1536,47 @@ class LumaViewProApp(TooltipMixin, App):
         stopTouchApp()
 
     def _prepare_the_close(self) -> None:
-        """The host's part of a close, on the Kivy thread, before the session's own."""
+        """The host's part of a close, on the Kivy thread, before the session's own.
+
+        Before the fit there is no window surface, server or plugin to
+        release: a close during bring-up mutes the notifications, as every
+        close does, and nothing more.
+        """
         self._closing_begun = True
+        if self._phase is not _Phase.FITTED:
+            self._mute_notifications()
+            return
 
         # A client's take_control landing after the take-back below would
         # hold the scope again and refuse the popup's Discard, so the server
         # refuses every call first.
-        if self._rest_server is not None:
-            self._rest_server.refuse_calls()
+        self.rest.refuse_calls()
 
         # A held control session is taken back first: the close's popup
         # offers its Discard before the session's own close has begun, and
         # the session would refuse a Discard that is not its holder's.
         run_unasked(ctx.session.take_back_control, 'CLOSE_TAKE_BACK_CONTROL')
 
+        self._mute_notifications()
+
+        # The window stops listening to the scope and redrawing its position
+        # before the scope is torn down: the teardown's own events would
+        # schedule redraws that read a scope that is going. Here and not in
+        # on_stop, which a crash skips.
+        ctx.ui_listener_bridge.unregister_all()
+        ctx.session.remove_status_listener(self._on_run_state)
+        self._labware_tick.cancel()
+        self._xy_readout_tick.cancel()
+
+        # Plugins released first, here on the Kivy thread their widgets live
+        # on: an unregister stops its own work, and their listener
+        # subscriptions and file handles need to drop before hardware
+        # tear-down. A plugin's own failure is logged inside, and the rest
+        # still unload. The session's close finds them unloaded.
+        ctx.session.unload_plugins()
+
+    def _mute_notifications(self) -> None:
+        """Stop the notification popups for the rest of the process; the log still has every outcome."""
         # Suppress notification-listener dispatch during shutdown so the user
         # doesn't see 30+ error toasts as queued IO tasks fail against
         # disconnecting hardware. Log lines still fire for post-mortem.
@@ -1435,70 +1587,18 @@ class LumaViewProApp(TooltipMixin, App):
         except Exception as e:  # grain: ignore NAKED_EXCEPT
             logger.warning(f'[LVP Main  ] Failed to suppress notifications on shutdown: {e}')
 
-        # The window stops listening to the scope and redrawing its position
-        # before the scope is torn down: the teardown's own events would
-        # schedule redraws that read a scope that is going. Here and not in
-        # on_stop, which a crash skips.
-        ctx.ui_listener_bridge.unregister_all()
-        ctx.session.remove_run_state_listener(self._on_run_state)
-        Clock.unschedule(ctx.stage.draw_labware)
-        Clock.unschedule(ctx.motion_settings.update_xy_stage_control_gui)
-
-        # Plugins released first, here on the Kivy thread their widgets live
-        # on: an unregister stops its own work, and their listener
-        # subscriptions and file handles need to drop before hardware
-        # tear-down. A plugin's own failure is logged inside, and the rest
-        # still unload. The session's close finds them unloaded.
-        ctx.session.unload_plugins()
-
-    def _start_the_rest_server(self) -> None:
-        """Serve the API beside the window, on its own session, unless ``rest_api.enabled`` is false.
-
-        On ``rest_api.address`` and ``rest_api.port`` (shipped this computer
-        only), on a thread and loop of its own; ``python -m lumascope.rest`` is the
-        headless way. Where it serves is logged, and shown in Advanced
-        Settings.
-        Only false leaves it off: any other value is the server's to judge,
-        so a mistyped one is reported rather than read as off.
-        """
-        if ctx.session.get_setting('rest_api.enabled') is False:
-            return
-        from _lumascope.rest.server import serve_beside
-
-        self._rest_server = serve_beside(ctx.session, shut_down=self._shut_the_session_down)
-        logger.info(f'[LVP Main  ] REST server serving {self._rest_server.reach}')
-
-    def rest_reach(self) -> str:
-        """What the window shows of the REST server: where it serves and whom it admits, or that it does not serve."""
-        if self._rest_server is not None:
-            return f'Serving {self._rest_server.reach}'
-        if ctx.session.get_setting('rest_api.enabled') is False:
-            return 'Off'
-        # Its start was refused, and reported then.
-        return 'Not started: see the log'
-
-    def _end_the_session(self) -> None:
-        """The session's close: inside the REST server's close while one serves, else directly.
-
-        Inside the server's, its clients are answered and its stream carries
-        what the close reports; the server runs ``_shut_the_session_down``.
-        """
-        server = self._rest_server
-        if server is None or not server.close():
-            self._shut_the_session_down()
-
-    def _shut_the_session_down(self) -> None:
+    def _shut_the_session_down(self, session: 'ScopeSession') -> None:
         """The session's close: it stops a live run and recording, finishes the rest, then tears down."""
-        logger.info('[LVP Main  ] ctx.session.shutdown()')
+        logger.info('[LVP Main  ] session.shutdown()')
         from _lumascope.modules.caller import Caller, calling
-        from _lumascope.modules.exceptions import ScopeDisconnectError
+        from _lumascope.modules.exceptions import ScopeDisconnectFailedError
         from _lumascope.modules.notification_center import notifications
 
         try:
             # On the close's own thread, or the Kivy thread from on_stop: the GUI's close.
             with calling(Caller.GUI):
-                ctx.session.shutdown()
-        except ScopeDisconnectError as e:
+                session.shutdown()
+        except ScopeDisconnectFailedError as e:
             # Every teardown step has run; the window is closing, so the
             # record is the log (notifications are muted).
             notifications.report_outcome(e, solicited=False, category='Hardware')
@@ -1507,16 +1607,16 @@ class LumaViewProApp(TooltipMixin, App):
         """Kivy lifecycle hook: close the session if no close did."""
         logger.info('[LVP Main  ] LumaViewProApp.on_stop()')
 
-        if profiling_helper is not None:
-            profiling_helper.stop()
-
-        if not ctx.session.live_work.closed:
+        # A bring-up still running is waited for: a platform quit during
+        # bring-up closes the session it brings up, once it exists.
+        session = self._bring_up.result()
+        if session.live_work.lifecycle != live_work.SessionLifecycle.CLOSED:
             # Reached without the window's close -- a platform quit -- or
             # after a close that raised part-way: the close runs here, on
             # this thread, and nothing draws while it waits. A close still
             # running on its own thread is waited for by this call.
             self._prepare_the_close()
-            self._end_the_session()
+            self.rest.end_session(session)
 
         logger.info('[LVP Main  ] LumaViewProApp exiting.', extra={'force_error': True})
 

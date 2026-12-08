@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from _lumascope.modules import image_utils
-import _lumascope.modules.layer_record as layer_record
+import _lumascope.modules.channel_record as channel_record
 from _lumascope.modules.composite_builder import CompositeChannel, build_composite
 from _lumascope.modules.zproject_method import ZProjectMethod
 from _lumascope.modules.zprojection import zproject
@@ -22,7 +22,7 @@ from tests.stock_channels import LED0, LED1, LED2
 def _in_release_colours(images):
     """Each image as an 8-bit composite channel in its layer's release colour."""
     return {
-        key: CompositeChannel(image, layer_record.release_color(key), 8, None)
+        key: CompositeChannel(image, channel_record.release_color(key), 8, None)
         for key, image in images.items()
     }
 
@@ -57,11 +57,11 @@ def test_build_composite_rejects_mismatched_channels():
 def test_zproject_rejects_mismatched_slices():
     slices = [np.zeros((8, 8), np.uint8), np.zeros((8, 9), np.uint8)]
     with pytest.raises(ValueError, match=r'not stitched to one geometry'):
-        zproject(images_data=slices, method=ZProjectMethod.Max)
+        zproject(images_data=slices, method=ZProjectMethod.MAX)
 
 
 def test_zproject_accepts_uniform_slices():
     slices = [np.full((8, 8), 10, np.uint8), np.full((8, 8), 200, np.uint8)]
-    out = zproject(images_data=slices, method=ZProjectMethod.Max)
+    out = zproject(images_data=slices, method=ZProjectMethod.MAX)
     assert out.shape == (8, 8)
     assert out.max() == 200

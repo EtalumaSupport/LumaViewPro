@@ -9,20 +9,14 @@ from kivy.uix.boxlayout import BoxLayout
 import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.binning as binning
 import _lumascope.modules.common_utils as common_utils
-import _lumascope.modules.layer_record as layer_record
 from _lumascope.modules import gui_logger, path_utils
-from _lumascope.modules.config_helpers import camera_max_gain_for_ui
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from _lumascope.modules.notification_center import notifications
 import _lumascope.modules.image_mode as image_mode
-from _lumascope.modules.image_mode import LIVE_OUTPUT_FORMATS, ImageMode, OutputFormat
-from ui.ui_helpers import (
-    refused_in_this_input,
-    run_reported,
-    show_on_slider,
-    submit_reported,
-    typed_number,
-)
+from _lumascope.modules.image_mode import ImageMode
+from ui.setting_controls import MICROSCOPE_SETTINGS
+from _lumascope.modules.gui_request import refused_in_this_input, run_reported, submit_reported
+from ui.ui_helpers import SettingControls, show_on_slider, typed_number
 
 if TYPE_CHECKING:
     from ui.advanced_settings import AdvancedSettings
@@ -56,20 +50,6 @@ IMAGE_MODE_LABELS = {
 }
 
 LABEL_TO_IMAGE_MODE = {label: mode for mode, label in IMAGE_MODE_LABELS.items()}
-
-# The output-format selectors' labels, in selector order. A label is display:
-# the settings, the run and REST keep the OutputFormat values, so a label is
-# renamed with no migration. The hyperstack's stored spelling is too wide for
-# the closed selector, which would shorten it mid-word. The labels must stay
-# distinct, because LABEL_TO_OUTPUT_FORMAT inverts this map.
-OUTPUT_FORMAT_LABELS = {
-    OutputFormat.TIFF: 'TIFF',
-    OutputFormat.OME_TIFF: 'OME-TIFF',
-    OutputFormat.HYPERSTACK: 'Hyperstack',
-    OutputFormat.JPG: 'JPG',
-}
-
-LABEL_TO_OUTPUT_FORMAT = {label: fmt for fmt, label in OUTPUT_FORMAT_LABELS.items()}
 
 
 class _CoalescingApplier:
@@ -142,12 +122,14 @@ class _CoalescingApplier:
             raise failure
 
 
-class MicroscopeSettings(BoxLayout):
+class MicroscopeSettings(BoxLayout, SettingControls):
     # The model the scope runs as, and a model saved for the next start,
     # shown read-only in the panel. The selector lives in Advanced Settings;
     # both are the API's answers, set in show_scope_model.
     current_scope_model = StringProperty('')
     next_start_model = StringProperty('')
+
+    setting_controls = MICROSCOPE_SETTINGS
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -172,7 +154,6 @@ class MicroscopeSettings(BoxLayout):
         logger.info('[LVP Main  ] MicroscopeSettings.load_settings()')
         ctx = _app_ctx.ctx
 
-        lumaview = ctx.lumaview
         settings = ctx.settings
 
         # Settings are imported at the very beginning of file
@@ -193,13 +174,6 @@ class MicroscopeSettings(BoxLayout):
         self.ids['image_mode_spinner'].text = IMAGE_MODE_LABELS[mode]
 
         self.show_capture_settings()
-
-        # The gain slider cap from the live camera (the resolver applies the
-        # documented no-camera fallback). The gain cap keeps the slider
-        # honest per-camera -- a universal 48 dB let LS620 users overdrive
-        # past the usable range and black out the image.
-        max_gain = camera_max_gain_for_ui(lumaview.scope.capabilities.camera_limits)
-        ctx.max_gain = max_gain
 
         ctx.live_view_fps = settings['live_view_fps']
 
@@ -240,31 +214,27 @@ class MicroscopeSettings(BoxLayout):
 
         ctx.motion_settings.ids['verticalcontrol_id'].ids['zstack_id'].show_settings()
 
+        ctx.quick_enhance_controls.show_controls()
+
         # Stimulation is firmware-gated. The enable toggle lives in
         # Advanced Settings now; startup just establishes the setting and
-        # pushes the persisted state down to every layer via the single
+        # pushes the persisted state down to every channel via the single
         # owner (which forces it off on unsupported firmware).
         self.apply_stimulation_support()
 
-        # Size the sliders to the camera caps BEFORE the values land (the
-        # Kivy slider clamps the displayed value to its max). A stored value
-        # above the cap stays in the store and is pinned on the slider; the
-        # box keeps the real number.
-        for layer in common_utils.get_layers():
-            ctx.image_settings.layer_lookup(layer=layer).ids['gain_slider'].max = max_gain
-        ctx.image_settings.set_layer_exposure_ranges()
+        # Set every channel's camera controls BEFORE the values land: the
+        # sliders sized to the session's maxima (the Kivy slider clamps the
+        # displayed value to its max), the camera, LED and auto-gain gates,
+        # and each channel the camera cannot fully reach rendered, so the
+        # pinned slider and the stored value agree the first time they are
+        # drawn. A stored value above the cap stays in the store and is
+        # pinned on the slider; the box keeps the real number. Nothing goes
+        # to the camera here: the startup push is bring-up's
+        # (ScopeSession.create's bring-up applies BF).
+        ctx.image_settings.sync_camera_capability_ranges()
 
-        # Render and re-apply any layer the camera cannot fully reach --
-        # the single owner, shared with the capability resync. Ordering:
-        # this runs BEFORE the widgets are filled, so the pinned slider and
-        # the stored value agree the first time they are drawn. Its
-        # explicit apply is a no-op here (the layers are still initializing
-        # from construction); the startup push to the camera is bring-up's
-        # (ScopeSession.configure_scope applies BF).
-        ctx.image_settings.reconcile_layers_to_camera_caps()
-
-        for layer in common_utils.get_layers():
-            ctx.image_settings.layer_lookup(layer=layer).sync_widgets_from_settings()
+        for channel in common_utils.get_channels():
+            ctx.image_settings.channel_control_lookup(channel=channel).sync_widgets_from_settings()
 
         self.set_ui_features_for_scope()
 
@@ -276,31 +246,16 @@ class MicroscopeSettings(BoxLayout):
         """
         ctx = _app_ctx.ctx
         settings = ctx.settings
-        self.ids['live_image_output_format_spinner'].values = [
-            label for fmt, label in OUTPUT_FORMAT_LABELS.items() if fmt in LIVE_OUTPUT_FORMATS
-        ]
-        self.ids['sequenced_image_output_format_spinner'].values = list(
-            OUTPUT_FORMAT_LABELS.values()
-        )
-        self.ids['live_image_output_format_spinner'].text = OUTPUT_FORMAT_LABELS[
-            settings['image_output_format']['live']
-        ]
+        self.show_controls()
         # JPG quality slider reflects the saved preference; its row shows
         # and enables with the live format declaratively in the kv.
         jpg_quality = int(settings['jpg_quality'])
         show_on_slider(self.ids['jpg_quality_slider'], jpg_quality)
         self.ids['jpg_quality_value_label'].text = str(jpg_quality)
-        self.ids['sequenced_image_output_format_spinner'].text = OUTPUT_FORMAT_LABELS[
-            settings['image_output_format']['sequenced']
-        ]
-        self.ids['video_recording_format_spinner'].text = (
-            'Frames' if settings['video_as_frames'] else 'mp4'
-        )
-        # A toggle's state is not a press: these run their handlers on release only.
+        # A toggle's state is not a press: it runs its handler on release only.
         self.ids['enable_scale_bar_btn'].state = (
             'down' if settings['scale_bar']['enabled'] else 'normal'
         )
-        self.ids['show_tooltips_btn'].state = 'down' if settings['show_tooltips'] else 'normal'
         ctx.show_tooltips = settings['show_tooltips']
         self._refresh_jpg_depth_hint()
 
@@ -311,13 +266,10 @@ class MicroscopeSettings(BoxLayout):
 
     def update_bullseye_state(self):
         gui_logger.toggle('BULLSEYE', self.ids['enable_bullseye_btn_id'].state == 'down')
-        if self.ids['enable_bullseye_btn_id'].state == 'down':
-            _app_ctx.ctx.viewer.update_shader(layer_record.GREY)
-            _app_ctx.ctx.scope_display.use_bullseye = True
-        else:
-            layer = _app_ctx.ctx.session.shown_channel.channel
-            _app_ctx.ctx.image_settings.layer_lookup(layer=layer).update_shader(dt=0)
-            _app_ctx.ctx.scope_display.use_bullseye = False
+        # The bullseye's frames are RGB, which the view draws untinted
+        # (ShaderViewer.show_drawn); the next live frame after it is drawn
+        # in the live colour again.
+        _app_ctx.ctx.scope_display.use_bullseye = self.ids['enable_bullseye_btn_id'].state == 'down'
 
     def load_image_modes(self):
         """Populate the image-mode spinner: every mode, on every camera."""
@@ -358,7 +310,7 @@ class MicroscopeSettings(BoxLayout):
             settings['image_mode'],
             (
                 settings['image_output_format']['live'],
-                settings['image_output_format']['sequenced'],
+                settings['image_output_format']['run'],
             ),
         )
         gui_logger.display('JPG_DEPTH_HINT', self.jpg_depth_hint_active)
@@ -401,22 +353,6 @@ class MicroscopeSettings(BoxLayout):
         self._refresh_binning_depth_hint()
         self._refresh_jpg_depth_hint()
 
-    def select_live_image_output_format(self):
-        fmt = LABEL_TO_OUTPUT_FORMAT[self.ids['live_image_output_format_spinner'].text]
-        # The settings load sets the spinner from the store, which fires this
-        # too; that is not a pick, so nothing is written.
-        if fmt == _app_ctx.ctx.settings['image_output_format']['live']:
-            return
-        run_reported(
-            lambda: _app_ctx.ctx.update_settings('image_output_format.live', fmt),
-            self.show_capture_settings,
-            'LIVE_IMAGE_OUTPUT_FORMAT',
-        )
-        self._refresh_jpg_depth_hint()
-        # The JPG-quality row's visibility (and disabled state) follows the
-        # selected format declaratively in lumaviewpro.kv (jpg_quality_row binds
-        # to live_image_output_format_spinner.text), so no toggle is needed here.
-
     def update_jpg_quality(self, value):
         quality = int(value)
         # The label follows the slider first, so a refused value's redraw
@@ -426,7 +362,7 @@ class MicroscopeSettings(BoxLayout):
         # The slider set from the store fires this too; that is not a pick.
         if quality != _app_ctx.ctx.settings['jpg_quality']:
             run_reported(
-                lambda: _app_ctx.ctx.update_settings('jpg_quality', quality),
+                lambda: _app_ctx.ctx.set_setting('jpg_quality', quality),
                 self.show_capture_settings,
                 'JPG_QUALITY',
             )
@@ -441,35 +377,12 @@ class MicroscopeSettings(BoxLayout):
         """
         gui_logger.slider('JPG_QUALITY', int(value))
 
-    def select_sequenced_image_output_format(self):
-        fmt = LABEL_TO_OUTPUT_FORMAT[self.ids['sequenced_image_output_format_spinner'].text]
-        # As the live format: a spinner set from the store writes nothing.
-        if fmt == _app_ctx.ctx.settings['image_output_format']['sequenced']:
-            return
-        run_reported(
-            lambda: _app_ctx.ctx.update_settings('image_output_format.sequenced', fmt),
-            self.show_capture_settings,
-            'SEQUENCED_IMAGE_OUTPUT_FORMAT',
-        )
-        self._refresh_jpg_depth_hint()
-
-    def select_video_recording_format(self) -> None:
-        as_frames = self.ids['video_recording_format_spinner'].text != 'mp4'
-        # The spinner set from the store fires this too; that is not a pick.
-        if as_frames == _app_ctx.ctx.settings['video_as_frames']:
-            return
-        run_reported(
-            lambda: _app_ctx.ctx.update_settings('video_as_frames', as_frames),
-            self.show_capture_settings,
-            'VIDEO_RECORDING_FORMAT',
-        )
-
     def update_scale_bar_state(self):
         enabled = self.ids['enable_scale_bar_btn'].state == 'down'
         gui_logger.toggle('SCALE_BAR', enabled)
         session = _app_ctx.ctx.session
         run_reported(
-            lambda: session.set_scale_bar(enabled), self.show_capture_settings, 'SCALE_BAR'
+            lambda: session.set_scale_bar_enabled(enabled), self.show_capture_settings, 'SCALE_BAR'
         )
 
     def update_crosshairs_state(self):
@@ -490,17 +403,10 @@ class MicroscopeSettings(BoxLayout):
         ctx.scope_display.use_live_image_histogram_equalization = enabled
         ctx.live_histo_setting = enabled
 
-    def update_show_tooltips(self):
-        ctx = _app_ctx.ctx
-        enabled = self.ids['show_tooltips_btn'].state == 'down'
-        gui_logger.toggle('SHOW_TOOLTIPS', enabled)
-        ctx.show_tooltips = enabled
-        ctx.update_settings('show_tooltips', enabled)
-
     def apply_stimulation_support(self):
         """Show or hide every channel's stimulation controls.
 
-        Single owner of the per-layer stimulation display. Reads
+        Single owner of the per-channel stimulation display. Reads
         ``settings['stimulation_enabled']`` (populated by the settings load)
         rather than a widget, so the startup load and the Advanced Settings
         toggle both drive the same path. Firmware without stim support never
@@ -512,23 +418,25 @@ class MicroscopeSettings(BoxLayout):
             _app_ctx.ctx.scope.capabilities.has_firmware_stim and settings['stimulation_enabled']
         )
 
-        # Update all layer controls
-        for layer in common_utils.get_layers():
-            if layer in common_utils.get_fluorescence_layers():
-                layer_obj = _app_ctx.ctx.image_settings.layer_lookup(layer=layer)
-                if layer_obj:
+        # Update all channel controls
+        for channel in common_utils.get_channels():
+            if channel in common_utils.get_fluorescence_channels():
+                channel_control = _app_ctx.ctx.image_settings.channel_control_lookup(
+                    channel=channel
+                )
+                if channel_control:
                     if stimulation_enabled:
                         # Enable stimulation features
-                        layer_obj.stimulation_support = True
+                        channel_control.stimulation_support = True
                         # Don't automatically show stim controls, just enable support
                     else:
                         # Disable stimulation features
-                        layer_obj.stimulation_support = False
-                        layer_obj.show_stim_controls = False
-                        layer_obj.show_camera_controls = True
+                        channel_control.stimulation_support = False
+                        channel_control.show_stim_controls = False
+                        channel_control.show_camera_controls = True
                         # Set stim to disabled
-                        if 'stim_disable_btn' in layer_obj.ids:
-                            layer_obj.ids['stim_disable_btn'].active = True
+                        if 'stim_disable_btn' in channel_control.ids:
+                            channel_control.ids['stim_disable_btn'].active = True
 
     def load_binning_sizes(self):
         sizes = _app_ctx.ctx.lumaview.scope.capabilities.camera_binning_sizes
@@ -555,11 +463,16 @@ class MicroscopeSettings(BoxLayout):
 
         size = binning.binning_size_str_to_int(label)
         camera = ctx.scope.camera
+
         # The boxes show the frame the new binning will give while the apply
         # runs, so an edit typed meanwhile is read against the binning the
         # spinner shows; the redraw then shows what the camera delivered.
+        def show_the_frame_at_the_new_binning() -> None:
+            frame = camera.frame_at_binning(size)
+            self._write_frame_text(frame.width, frame.height)
+
         run_reported(
-            lambda: self._write_frame_text(**camera.frame_at_binning(size)),
+            show_the_frame_at_the_new_binning,
             None,
             'BINNING',
         )
@@ -636,35 +549,31 @@ class MicroscopeSettings(BoxLayout):
         ctx.lumaview.stage_has_motors = caps.has_xy_stage or caps.has_focus or caps.has_turret
 
         image_settings = ctx.image_settings
-        # Which layers exist comes from the scope's resolved identity --
+        # Which channels exist comes from the scope's resolved identity --
         # the one path that also serves headless callers -- refreshed by
         # reconfigure_for_scope before this runs.
         identity = ctx.lumaview.scope.channel_identity
         image_settings.show_drawers(identity)
-        image_settings.set_layer_focus_visibility(visible=caps.has_focus)
+        image_settings.set_channel_focus_visibility(visible=caps.has_focus)
 
         protocol_settings = ctx.motion_settings.ids['protocol_settings_id']
         protocol_settings.set_labware_selection_visibility(visible=caps.has_xy_stage)
         protocol_settings.set_focus_control_visibility(visible=caps.has_focus)
 
-        ctx.motion_settings.ids['post_processing_id'].ids[
-            'stitch_controls_id'
-        ].set_button_enabled_state(state=caps.has_xy_stage)
         gui_logger.display(
             'SCOPE_FEATURES',
             f'model={microscope_settings.current_scope_model} '
             f'next_start={microscope_settings.next_start_model or None} '
             f'turret={caps.has_turret} xy_stage={caps.has_xy_stage} focus={caps.has_focus} '
-            f'channels={",".join(layer.key_name for layer in identity.channels)}',
+            f'channels={",".join(channel.key_name for channel in identity.channels)}',
         )
 
-        if not caps.has_xy_stage:
-            # Stage-less scopes (Lumi, LS820) keep a single-plate
-            # ("Center Plate") graphic in the protocol tab so the crosshair
-            # position is visible; bring-up has already put the scope on it.
-            # Only XY motion is withheld, read from the capability at each
-            # gesture. Stitch is hidden -- it needs tiling.
-            ctx.motion_settings.ids['post_processing_id'].hide_stitch()
+        # Stage-less scopes (Lumi, LS820) keep a single-plate
+        # ("Center Plate") graphic in the protocol tab so the crosshair
+        # position is visible; bring-up has already put the scope on it.
+        # Only XY motion is withheld, read from the capability at each
+        # gesture. Stitch is offered on every scope: it stitches tiles
+        # another scope took.
 
         # Size the protocol-tab stage holder to its width-based aspect for
         # every scope. The plate graphic now renders on XYStage=False scopes
@@ -682,15 +591,6 @@ class MicroscopeSettings(BoxLayout):
                     width=lambda inst, w: setattr(inst, 'height', max(1, int(w * 2 / 3)))
                 )
                 protocol_stage_holder._lvp_height_bound = True
-
-        # UI-1 follow-up (2026-05-03): cheap "reset on switch" -- explicit
-        # resort of both accordions after any scope-config change so
-        # successive LS850 <-> LS820 <-> LS620 transitions can't leave the
-        # children list in a non-canonical state. Eric 2026-05-03:
-        # "maybe it could do a fully reset when you switch" -- this is
-        # that approach.
-        ctx.motion_settings._resort_accordion()
-        image_settings._resort_accordion()
 
     def _typed_frame_dimensions(self) -> dict:
         """The text currently TYPED into the frame fields, unparsed.
@@ -769,7 +669,7 @@ class MicroscopeSettings(BoxLayout):
 
     def refresh_fov_labels(self) -> None:
         """Show the scope's field of view; 'unknown' when it cannot say one."""
-        fov = _app_ctx.ctx.scope.runtime_state.get_field_of_view()
+        fov = _app_ctx.ctx.scope.runtime_state.optics_status.field_of_view
         fov_w_text, fov_h_text = common_utils.format_field_of_view(fov)
         self.ids['field_of_view_width_id'].text = fov_w_text
         self.ids['field_of_view_height_id'].text = fov_h_text

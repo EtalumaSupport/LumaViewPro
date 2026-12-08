@@ -19,16 +19,18 @@ import threading
 import time
 
 import pytest
+from fastapi.testclient import TestClient
 
 from _lumascope.modules import settings_init
 from _lumascope.modules.exceptions import (
-    CatalogueNameRefusedError,
+    CatalogNameRefusedError,
     ConfigError,
     PositionOutOfRangeError,
 )
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.objectives_loader import DEFAULT_PROPOSED_OBJECTIVE_ID
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.rest.app import build_app
 from tests.ast_seams import (
     REPO_ROOT,
     Words,
@@ -104,18 +106,18 @@ def _at_slot(session, slot):
 def _lines(caplog):
     """Every message the Session and its helpers put on the main log, at the
     level the session's settings set from its bring-up on (INFO here)."""
-    return [r.getMessage() for r in caplog.records if r.name == 'lvp_logger']
+    return [r.getMessage() for r in caplog.records if r.name == 'LVP']
 
 
 # ---------------------------------------------------------------------------
-# T8 -- objective_question()
+# T8 -- objective_question
 # ---------------------------------------------------------------------------
 
 
 class TestT8ObjectiveQuestion:
     def test_fresh_install_on_a_turret_model_asks_for_position_1(self, sessions):
         session = _at_slot(sessions(**_turret_settings()), 1)
-        question = session.objective_question()
+        question = session.objective_question
         assert question is not None
         assert question.turret_slot == 1
         assert question.proposed == '4x Oly'
@@ -123,7 +125,7 @@ class TestT8ObjectiveQuestion:
 
     def test_a_non_turret_model_asks_without_a_position(self, sessions):
         session = sessions(**_turret_settings(microscope=NON_TURRET_MODEL, objective_id='10x Oly'))
-        question = session.objective_question()
+        question = session.objective_question
         assert question is not None
         assert question.turret_slot is None
         # Owed only before anyone confirmed one, so the stored id is the
@@ -132,7 +134,7 @@ class TestT8ObjectiveQuestion:
 
     def test_confirmed_and_assigned_asks_nothing(self, sessions):
         session = _at_slot(sessions(**_turret_settings(objective_confirmed=True)), 1)
-        assert session.objective_question() is None
+        assert session.objective_question is None
 
     def test_confirmed_but_the_current_slot_is_empty_asks_for_that_slot(self, sessions):
         session = sessions(
@@ -143,7 +145,7 @@ class TestT8ObjectiveQuestion:
             )
         )
         _at_slot(session, 2)
-        question = session.objective_question()
+        question = session.objective_question
         assert question is not None
         assert question.turret_slot == 2
 
@@ -158,7 +160,7 @@ class TestT8ObjectiveQuestion:
             )
         )
         _at_slot(session, 2)
-        question = session.objective_question()
+        question = session.objective_question
         assert question is not None
         assert question.turret_slot == 2
 
@@ -168,7 +170,7 @@ class TestT8ObjectiveQuestion:
 
         session = sessions(**_turret_settings())
         with pytest.raises(ObjectiveUnknownError) as excinfo:
-            session.objective_question()
+            _ = session.objective_question
         assert excinfo.value.reason == 'slot_unknown'
         assert 'home the scope' in str(excinfo.value)
 
@@ -217,9 +219,9 @@ class TestT8ObjectiveQuestion:
             while motion.get_axis_state('T') != AxisState.MOVING:
                 assert time.monotonic() < deadline, 'the turret move never started'
                 time.sleep(0.005)
-            assert motion.turret_status().slot is None
+            assert motion.turret_status.slot is None
 
-            assert session.objective_question() is None
+            assert session.objective_question is None
             with pytest.raises(ObjectiveUnknownError) as excinfo:
                 session.scope.runtime_state.resolve_current_objective()
             assert excinfo.value.reason == 'slot_unknown'
@@ -229,20 +231,20 @@ class TestT8ObjectiveQuestion:
 
         assert outcome == {'returned': True}
         assert session.scope.runtime_state.get_current_objective_id() == '10x Oly'
-        assert session.objective_question() is None
+        assert session.objective_question is None
 
     def test_no_hardware_withholds_the_owed_question_and_says_so(self, caplog, sessions):
         session = sessions(**_turret_settings())
         session.scope._no_hardware = True
         assert session.scope.no_hardware is True  # the lever works
-        assert session.objective_question() is None
+        assert session.objective_question is None
         assert any('no hardware' in line for line in _lines(caplog)), _lines(caplog)
 
     def test_no_hardware_with_nothing_owed_says_nothing(self, caplog, sessions):
         session = _at_slot(sessions(**_turret_settings(objective_confirmed=True)), 1)
         session.scope._no_hardware = True
         assert session.scope.no_hardware is True  # the lever works
-        assert session.objective_question() is None
+        assert session.objective_question is None
         assert not any('no hardware' in line for line in _lines(caplog)), _lines(caplog)
 
     def test_provisional_settings_defer_the_question_and_say_so(
@@ -252,7 +254,7 @@ class TestT8ObjectiveQuestion:
         monkeypatch.setattr(
             settings_init, 'rejected_current_json', ('/data/current.json', 'invalid JSON')
         )
-        assert session.objective_question() is None
+        assert session.objective_question is None
         assert any('provisional' in line for line in _lines(caplog)), _lines(caplog)
 
     def test_a_proposal_outside_the_catalogue_falls_back_to_the_default(self, sessions):
@@ -269,7 +271,7 @@ class TestT8ObjectiveQuestion:
         _at_slot(session, 2)
         assert session.settings['turret_objectives'][2] == 'banana'
         assert 'banana' not in session.scope.objective_helper.get_objectives_list()
-        question = session.objective_question()
+        question = session.objective_question
         assert question is not None
         assert question.turret_slot == 2
         assert question.proposed == DEFAULT_PROPOSED_OBJECTIVE_ID
@@ -298,13 +300,13 @@ class TestT8ObjectiveQuestion:
             session.scope.objective_helper, 'get_objectives_list', lambda: [], raising=False
         )
         with pytest.raises(ConfigError):
-            session.objective_question()
+            _ = session.objective_question
 
     def test_the_stored_position_is_not_consulted(self, sessions):
         # A hand-edited, unparseable stored position no longer matters: the
         # slot is the one motion reports.
         session = _at_slot(sessions(**_turret_settings(turret_position='three')), 1)
-        question = session.objective_question()
+        question = session.objective_question
         assert question is not None
         assert question.turret_slot == 1
 
@@ -319,7 +321,7 @@ class TestT8ObjectiveQuestion:
             )
         )
         _at_slot(session, 1)
-        question = session.objective_question()
+        question = session.objective_question
         assert question is not None
         assert question.proposed == DEFAULT_PROPOSED_OBJECTIVE_ID
         assert question.proposed != '20x Oly'
@@ -328,7 +330,7 @@ class TestT8ObjectiveQuestion:
         # The renderer logs its own show; a polled read must not log per poll.
         session = _at_slot(sessions(**_turret_settings()), 1)
         caplog.clear()
-        assert session.objective_question() is not None
+        assert session.objective_question is not None
         assert not any('objective question' in line for line in _lines(caplog)), _lines(caplog)
 
 
@@ -384,12 +386,13 @@ class TestT9ConfirmObjective:
         before = dict(session.settings['turret_objectives'])
         session.confirm_objective('4x Oly')
         assert dict(session.settings['turret_objectives']) == before
-        assert session.settings['objective_confirmed'] == 'turretless'
+        # Without a turret the confirmation names the objective confirmed.
+        assert session.settings['objective_confirmed'] == '4x Oly'
 
     def test_after_a_confirm_the_question_is_answered(self, sessions):
         session = _at_slot(sessions(**_turret_settings(turret_position=2)), 2)
         session.confirm_objective('4x Oly', slot=2)
-        assert session.objective_question() is None
+        assert session.objective_question is None
 
 
 # ---------------------------------------------------------------------------
@@ -419,7 +422,7 @@ class TestT10SelectObjective:
         assert session.scope.runtime_state.get_current_objective_id() == '4x Oly'
         caplog.clear()
         assert session.select_objective('10x Oly') is True
-        assert session.scope.motion.turret_status().slot == 2
+        assert session.scope.motion.turret_status.slot == 2
         assert session.settings['turret_objectives'][1] == '4x Oly'
         assert session.scope.runtime_state.get_current_objective_id() == '10x Oly'
         optics = [line for line in _lines(caplog) if line.startswith('[Optics')]
@@ -446,15 +449,10 @@ class TestT10SelectObjective:
         ) == before
 
     def test_the_held_id_is_always_a_key(self, sessions):
-        # This used to construct a session holding the prefix id '4' and
-        # assert that re-selecting it was refused rather than read as "no
-        # change". That state is no longer constructible: bring-up replaces a
-        # stored id that is not an exact key with the shipped objective, so
+        # A stored id that is not an exact key is replaced at bring-up and
+        # then answers unknown, nobody having confirmed the replacement
+        # (tests/test_an_unconfirmed_turretless_objective_is_unknown.py), so
         # the "no change" branch can only ever compare a key against a key.
-        plain = sessions(**_turret_settings(microscope=NON_TURRET_MODEL, objective_id='4'))
-        assert plain.scope.runtime_state.get_current_objective_id() in (
-            plain.scope.objective_helper.get_objectives_list()
-        )
         session = _at_slot(sessions(**_turret_settings()), 1)
         held = session.scope.runtime_state.get_current_objective_id()
         assert held in session.scope.objective_helper.get_objectives_list()
@@ -482,7 +480,7 @@ class TestT10TurretWriters:
         session = sessions(**_turret_settings())
         session.assign_turret_objective(2, '10x Oly')
         assert session.settings['turret_objectives'][2] == '10x Oly'
-        assert session.scope.runtime_state.get_turret_config()[2] == '10x Oly'
+        assert session.scope.runtime_state.turret_config()[2] == '10x Oly'
 
     @pytest.mark.parametrize('position', [5])
     def test_a_bad_position_is_refused_as_out_of_range(self, sessions, position):
@@ -497,16 +495,35 @@ class TestT10TurretWriters:
     def test_a_bad_id_raises_and_leaves_the_slot(self, sessions):
         session = sessions(**_turret_settings())
         before = dict(session.settings['turret_objectives'])
-        with pytest.raises(CatalogueNameRefusedError) as refused:
+        with pytest.raises(CatalogNameRefusedError) as refused:
             session.assign_turret_objective(2, 'banana')
-        assert refused.value.reason == 'objective_not_in_catalogue'
+        assert refused.value.reason == 'objective_not_in_catalog'
         assert dict(session.settings['turret_objectives']) == before
+
+    @pytest.mark.parametrize(
+        ('slot', 'objective_id'),
+        [(2, '10x Oly'), (1, '4x Oly')],
+        ids=['binds_another_slot', 'rebinds_the_light_paths_own'],
+    )
+    def test_a_wire_assignment_leaves_no_question_owed(self, sessions, slot, objective_id):
+        """``PUT turret_objective`` is a person saying which glass a slot
+        holds, so it records the confirmation as ``confirm_objective`` does:
+        whichever slot it binds, and when it re-binds the slot in the light
+        path to the assignment the question proposes."""
+        session = _at_slot(sessions(**_turret_settings()), 1)
+        assert session.objective_question is not None
+        with TestClient(build_app(session)) as client:
+            answer = client.put(
+                '/api/v1/turret_objective', json={'slot': slot, 'objective_id': objective_id}
+            )
+        assert answer.status_code == 200, answer.text
+        assert session.objective_question is None
 
     def test_clear_empties_the_slot(self, sessions):
         session = sessions(**_turret_settings())
         session.clear_turret_objective(1)
         assert session.settings['turret_objectives'][1] is None
-        assert session.scope.runtime_state.get_turret_config()[1] is None
+        assert session.scope.runtime_state.turret_config()[1] is None
 
 
 class TestT10TurretPosition:
@@ -537,7 +554,10 @@ class TestT10TurretPosition:
 class TestT14OpticsRecord:
     def test_the_bring_up_record_carries_a_real_scale(self, caplog):
         session = ScopeSession.create(
-            complete_settings(**_turret_settings(microscope=NON_TURRET_MODEL)), simulate=True
+            complete_settings(
+                **_turret_settings(microscope=NON_TURRET_MODEL, objective_confirmed='20x Oly')
+            ),
+            simulate=True,
         )
         try:
             optics = [line for line in _lines(caplog) if line.startswith('[Optics')]
@@ -603,7 +623,7 @@ class TestPopulatedSlotsSurviveTheLoad:
         data = tmp_path / 'data'
         data.mkdir()
         shutil.copy(REPO_ROOT / 'data' / 'settings.json', data / 'settings.json')
-        template = settings_init.read_settings_json(str(data / 'settings.json'))
+        template, _duplicates = settings_init.read_settings_json(str(data / 'settings.json'))
         assert all(value is None for value in template['turret_objectives'].values())
         user = dict(template)
         user['turret_objectives'] = {'1': '4x Oly', '2': '10x Oly', '3': None, '4': '20x Oly'}
@@ -628,10 +648,11 @@ _OBJECTIVE_FACTS = Words(
 # Each writer is the one home of its fact for every host; a write anywhere
 # else is a second store the API cannot see.
 _ALLOWED_WRITERS = {
-    ('src/_lumascope/modules/scope_session.py', 'ScopeSession.select_objective'),
+    # A pick without a turret, for ``select_objective`` and
+    # ``start_select_objective`` alike.
+    ('src/_lumascope/modules/scope_session.py', 'ScopeSession._store_selected_objective'),
     ('src/_lumascope/modules/scope_session.py', 'ScopeSession.assign_turret_objective'),
     ('src/_lumascope/modules/scope_session.py', 'ScopeSession.clear_turret_objective'),
-    ('src/_lumascope/modules/scope_session.py', 'ScopeSession.confirm_objective'),
     # Bring-up's replacement of a stored id the catalogue lacks, before the
     # scope is initialized: there is no runtime state yet to write beside
     # the store, and initialize reads the stored id.
@@ -639,10 +660,6 @@ _ALLOWED_WRITERS = {
         'src/_lumascope/modules/scope_session.py',
         'ScopeSession._replace_an_unknown_stored_objective',
     ),
-    # These two write a snapshot copy, not the store; the census matches the
-    # subscript shape and cannot tell a copy from the live dict.
-    ('src/_lumascope/modules/scope_session.py', 'ScopeSession.capture_settings_snapshot'),
-    ('src/_lumascope/modules/scope_session.py', 'ScopeSession.get_settings_snapshot'),
     # A confirmation stored before it recorded its light path, dated at
     # bring-up, the one place the light path is known.
     (

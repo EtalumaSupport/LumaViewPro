@@ -3,7 +3,7 @@
 
 A client that subscribed at creation hears each bring-up outcome once,
 typed; a client that connects later reads the same facts from
-``ScopeSession.bring_up_record()``: which parts came up, the cause for each
+``ScopeSession.bring_up_record``: which parts came up, the cause for each
 that did not, what bring-up substituted for a saved setting the camera
 could not take, and the settings file set aside. Nothing came up is one
 notice. A camera's heading is its own, not doubled with its category.
@@ -17,27 +17,41 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
 import _lumascope.modules.lumascope_api._lumascope as lumascope_module
 import _lumascope.modules.settings_init as settings_init
-from _lumascope.drivers.exceptions import BoardNoReplyError
+from _lumascope.drivers import fx2driver
+from _lumascope.drivers.exceptions import (
+    BoardNoReplyError,
+    CameraRunningLumaViewFirmwareError,
+    CameraUsbDriverUnusableError,
+)
 from _lumascope.drivers.null_ledboard import NullLEDBoard
 from _lumascope.drivers.null_motorboard import NullMotionBoard
-from _lumascope.drivers.registry import DeclinedDriver, DriverFallback, NoLiveDriverError
+from _lumascope.drivers.registry import DeclinedDriver, DriverFallback, _NoLiveDriverError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
+from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
+from _lumascope.drivers.usb_driver_binding import FX2_FIRMWARE
+from _lumascope.modules.channel_record import entry_axes, load_scope_models
 from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
     BinningSubstitutedNotice,
     CameraNotAvailableError,
+    ConfigurationDefectError,
+    FrameRefittedNotice,
     LedBoardUnavailableError,
     LedSafetyOffNotTakenError,
     MotorBoardUnavailableError,
 )
 from _lumascope.modules.lumascope_api.bring_up import (
-    CAUSE_PHRASES,
-    Part,
+    REASON_PHRASES,
     PartStatus,
     SettingsSetAside,
 )
+from _lumascope.modules.lumascope_api.simulation import SimulatedScope, SimulatedUsbBinding
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.notification_center import OutcomeKind
 from _lumascope.modules.scope_session import ScopeSession
 from tests.ast_seams import find_def
@@ -45,10 +59,20 @@ from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 
-class _SafetyOffFailedBoard(NullLEDBoard):
-    """A board that connected and reported its connect-time LEDS_OFF did not complete."""
+class _FirstAllOffUnanswered(SimulatedLEDBoard):
+    """A simulated LED board that does not answer its first all-off, and answers every command after."""
 
-    last_safety_off_error = 'TimeoutError: no reply'
+    # a stand-in by design: a fault the simulator cannot yet produce;
+    # ``fail_on`` leaves every LEDS_OFF unanswered, the shutdown's own included
+    def __init__(self):
+        super().__init__(timing='instant')
+        self._first_off_missed = False
+
+    def leds_off(self) -> None:
+        if self._first_off_missed:
+            return super().leds_off()
+        self._first_off_missed = True
+        raise BoardNoReplyError('LEDS_OFF: no reply from the board')
 
 
 def _bring_up(monkeypatch, tmp_path, *, motor=None, led=None, camera=None, **settings):
@@ -87,14 +111,14 @@ def _bring_up(monkeypatch, tmp_path, *, motor=None, led=None, camera=None, **set
     # On an installation of its own: a real scope takes its lock.
     return ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), **settings),
-        source_path=str(installation_of_its_own()),
+        installation_path=str(installation_of_its_own()),
         warn_pre_release=False,
     )
 
 
 def _status(record, part):
     """``part``'s status, read from the record's ``parts``."""
-    (status,) = [status for status in record.parts if status.part == part]
+    (status,) = [status for status in record.parts if status.board == part]
     return status
 
 
@@ -111,11 +135,29 @@ class TestEachPartNamesItsCause:
     def test_every_camera_cause_has_its_words_in_a_list_of_parts(self):
         # A part's label reads its cause's phrase; a camera reason without
         # one would raise where bring-up reports the camera that failed.
-        missing = sorted(set(CameraNotAvailableError._WORDS) - set(CAUSE_PHRASES))
+        missing = sorted(set(CameraNotAvailableError._WORDS) - set(REASON_PHRASES))
         assert missing == []
-        assert PartStatus(Part.CAMERA, up=False, cause='camera_firmware_missing').describe() == (
+        assert PartStatus(Board.CAMERA, up=False, reason='camera_firmware_missing').describe() == (
             'Camera (firmware file missing)'
         )
+
+    def test_a_cause_is_a_member_of_the_published_set_and_any_other_word_is_refused(self):
+        # A client branches on a part's cause, so it is one closed set the
+        # reference lists, judged as the record is built.
+        status = PartStatus(Board.CAMERA, up=False, reason='camera_firmware_missing')
+        with pytest.raises(ArgumentRefusedError) as refused:
+            PartStatus(Board.CAMERA, up=False, reason='camera_usb_driver_unusable')
+        assert refused.value.reason == 'not_offered'
+        from lumascope import PartReason
+
+        assert status.reason is PartReason.CAMERA_FIRMWARE_MISSING
+
+    def test_a_part_that_is_not_up_is_refused_without_its_cause(self):
+        # The notice a missing board raises is worded by its cause, so a
+        # record that names none is refused where it is built.
+        with pytest.raises(TypeError, match='Motor Controller is not up and names no reason'):
+            PartStatus(Board.MOTOR, up=False)
+        assert PartStatus(Board.MOTOR, up=True).reason is None
 
     def test_a_motor_board_whose_port_is_held_is_on_the_record_and_told_once_with_its_remedy(
         self, monkeypatch, tmp_path, centre_posts
@@ -127,14 +169,14 @@ class TestEachPartNamesItsCause:
             microscope='LS850T',
         )
         try:
-            motor = _status(s.bring_up_record(), Part.MOTOR)
-            assert (motor.up, motor.expected, motor.cause) == (False, True, 'port_in_use')
+            motor = _status(s.bring_up_record, Board.MOTOR)
+            assert (motor.up, motor.expected, motor.reason) == (False, True, 'port_in_use')
             assert motor.missing
             faults = _outcomes(centre_posts, OutcomeKind.FAULT)
             assert [(n.title, n.reason, n.category) for n in faults] == [
-                (MotorBoardUnavailableError.title, 'port_in_use', 'Motion')
+                (MotorBoardUnavailableError.titles['port_in_use'], 'port_in_use', 'Motion')
             ]
-            assert 'Close other programs holding the port' in faults[0].message
+            assert 'Close other programs holding the port' in faults[0].detail
             assert faults[0].shown
         finally:
             s.shutdown()
@@ -162,13 +204,13 @@ class TestEachPartNamesItsCause:
                 )
                 try:
                     told = [
-                        (n.title, n.reason, n.message)
+                        (n.title, n.reason, n.detail)
                         for n in _outcomes(centre_posts, OutcomeKind.FAULT)
                     ]
                 finally:
                     s.shutdown()
                     s.scope.disconnect()
-                if told != [(notice.title, cause, str(notice(cause)))]:
+                if told != [(notice.titles[cause], cause, str(notice(cause)))]:
                     offenders.append((part, cause, told))
         assert offenders == []
 
@@ -184,8 +226,8 @@ class TestEachPartNamesItsCause:
             faults = _outcomes(centre_posts, OutcomeKind.FAULT)
             assert sorted((n.title, n.category) for n in faults) == sorted(
                 [
-                    (LedBoardUnavailableError.title, 'Illumination'),
-                    (MotorBoardUnavailableError.title, 'Motion'),
+                    (LedBoardUnavailableError.titles['port_in_use'], 'Illumination'),
+                    (MotorBoardUnavailableError.titles['port_in_use'], 'Motion'),
                 ]
             )
         finally:
@@ -202,10 +244,10 @@ class TestEachPartNamesItsCause:
             microscope='LS620',
         )
         try:
-            motor = _status(s.bring_up_record(), Part.MOTOR)
-            assert (motor.up, motor.expected, motor.cause) == (False, False, 'not_detected')
+            motor = _status(s.bring_up_record, Board.MOTOR)
+            assert (motor.up, motor.expected, motor.reason) == (False, False, 'not_detected')
             assert not motor.missing
-            assert s.bring_up_record().missing == ()
+            assert s.bring_up_record.missing == ()
             assert _outcomes(centre_posts, OutcomeKind.FAULT) == []
         finally:
             s.shutdown()
@@ -214,9 +256,9 @@ class TestEachPartNamesItsCause:
     def test_a_scope_whose_model_the_catalogue_lacks_is_missing_its_led_board(
         self, monkeypatch, tmp_path, centre_posts
     ):
-        # Only a resolved identity can say a scope has no LED board: one
-        # whose board reports a model this release does not list has no
-        # layers to read, and its held LED board is missing, not unexpected.
+        # A board reporting a model this release does not list is an OEM
+        # unit's: its layers are the stock optics module's, which drive
+        # LEDs, so its held LED board is missing, not unexpected.
         # A stand-in by design: no simulated board reports an unlisted model.
         monkeypatch.setattr(NullMotionBoard, 'get_microscope_model', lambda self: 'LS999X')
         s = _bring_up(
@@ -226,13 +268,13 @@ class TestEachPartNamesItsCause:
             microscope='LS850T',
         )
         try:
-            assert s.scope.channel_identity.channels == ()
-            led = _status(s.bring_up_record(), Part.LED)
-            assert (led.up, led.expected, led.cause) == (False, True, 'port_in_use')
-            assert led in s.bring_up_record().missing
+            assert s.scope.channel_identity.source == 'stock'
+            led = _status(s.bring_up_record, Board.LED)
+            assert (led.up, led.expected, led.reason) == (False, True, 'port_in_use')
+            assert led in s.bring_up_record.missing
             faults = _outcomes(centre_posts, OutcomeKind.FAULT)
             assert [(n.title, n.reason) for n in faults] == [
-                (LedBoardUnavailableError.title, 'port_in_use')
+                (LedBoardUnavailableError.titles['port_in_use'], 'port_in_use')
             ]
         finally:
             s.shutdown()
@@ -248,13 +290,13 @@ class TestEachPartNamesItsCause:
             microscope='LS850T',
         )
         try:
-            led = _status(s.bring_up_record(), Part.LED)
-            assert (led.up, led.cause) == (False, 'not_responding')
+            led = _status(s.bring_up_record, Board.LED)
+            assert (led.up, led.reason) == (False, 'not_responding')
             faults = _outcomes(centre_posts, OutcomeKind.FAULT)
             assert [(n.title, n.reason) for n in faults] == [
-                (LedBoardUnavailableError.title, 'not_responding')
+                (LedBoardUnavailableError.titles['not_responding'], 'not_responding')
             ]
-            assert 'Power-cycle' in faults[0].message
+            assert 'Power-cycle' in faults[0].detail
         finally:
             s.shutdown()
             s.scope.disconnect()
@@ -269,12 +311,12 @@ class TestEachPartNamesItsCause:
             microscope='LS850T',
         )
         try:
-            camera = _status(s.bring_up_record(), Part.CAMERA)
-            assert (camera.up, camera.cause) == (False, 'port_in_use')
+            camera = _status(s.bring_up_record, Board.CAMERA)
+            assert (camera.up, camera.reason) == (False, 'port_in_use')
             assert 'PermissionError' in camera.detail
             faults = _outcomes(centre_posts, OutcomeKind.FAULT)
             assert [(n.title, n.reason, n.category) for n in faults] == [
-                ('Camera port in use', 'port_in_use', 'Camera')
+                ('Port in Use', 'port_in_use', 'Camera')
             ]
         finally:
             s.shutdown()
@@ -287,7 +329,7 @@ class TestEachPartNamesItsCause:
             'report_outcome',
             lambda exc, **kw: reported.append(exc),
         )
-        backend_error = NoLiveDriverError(
+        backend_error = _NoLiveDriverError(
             'camera', DriverFallback('not_detected', ('PylonCamera', 'IDSCamera'))
         )
         s = _bring_up(monkeypatch, tmp_path, camera=backend_error, microscope='LS850T')
@@ -309,7 +351,7 @@ class TestASimulatedScopeReportsNothing:
             complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
         )
         try:
-            record = s.bring_up_record()
+            record = s.bring_up_record
             assert [p.up for p in record.parts] == [True, True, True]
             assert record.missing == ()
             assert centre_posts == []
@@ -318,19 +360,170 @@ class TestASimulatedScopeReportsNothing:
 
 
 class TestASimulatedManualScope:
-    def test_its_motor_board_is_neither_up_nor_missing(self, tmp_path, centre_posts):
+    def test_its_motor_board_is_not_detected_and_not_missing(self, tmp_path, centre_posts):
+        # As on the bench (``test_a_manual_scope_is_not_missing_the_motor_board_it_never_had``).
         s = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path), microscope='LS620'),
             simulate=True,
             warn_pre_release=False,
         )
         try:
-            motor = _status(s.bring_up_record(), Part.MOTOR)
-            assert (motor.up, motor.expected, motor.cause) == (False, False, None)
-            assert s.bring_up_record().missing == ()
+            motor = _status(s.bring_up_record, Board.MOTOR)
+            assert (motor.up, motor.expected, motor.reason) == (False, False, 'not_detected')
+            assert s.bring_up_record.missing == ()
             assert centre_posts == []
         finally:
             s.shutdown()
+
+    def test_under_a_motorised_model_s_settings_it_runs_as_that_model_told_its_motor_missing(
+        self, tmp_path, centre_posts
+    ):
+        # A manual model names no model of its own, so it comes up as a real
+        # one plugged in under these settings does: as the settings' model,
+        # its motor controller told not found, once. One walk over every
+        # model the catalogue gives no axes; an offender is a model that
+        # came up otherwise.
+        models = load_scope_models()
+        manual = sorted(model for model in models if not entry_axes(models[model]))
+        settings = complete_settings(live_folder=str(tmp_path))
+        assert entry_axes(models[settings['microscope']])
+        offenders = []
+        for model in manual:
+            centre_posts.clear()
+            s = ScopeSession.create(
+                settings,
+                simulate=True,
+                simulated_scope=SimulatedScope(model=model),
+                warn_pre_release=False,
+            )
+            try:
+                motor = _status(s.bring_up_record, Board.MOTOR)
+                came_up = (
+                    s.scope.channel_identity.model,
+                    (motor.up, motor.expected, motor.reason),
+                    [(n.title, n.reason) for n in _outcomes(centre_posts, OutcomeKind.FAULT)],
+                )
+            finally:
+                s.shutdown()
+            if came_up != (
+                settings['microscope'],
+                (False, True, 'not_detected'),
+                [(MotorBoardUnavailableError.titles['not_detected'], 'not_detected')],
+            ):
+                offenders.append((model, came_up))
+        assert manual
+        assert offenders == []
+
+
+class TestAClassicRefusedItsDriver:
+    """A Classic's FX2 is the camera and the LED board: one failure, one
+    notice, the camera's with Repair's cause, never "No Hardware Detected"."""
+
+    def test_the_simulated_classic_is_told_by_the_camera_alone(self, tmp_path, centre_posts):
+        s = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path), microscope='LS620'),
+            simulate=True,
+            simulated_scope=SimulatedScope(
+                camera_usb_bindings=(SimulatedUsbBinding(FX2_FIRMWARE, 'WinUSB', 31),)
+            ),
+            warn_pre_release=False,
+        )
+        try:
+            record = s.bring_up_record
+            assert s.scope.no_hardware
+            assert _status(record, Board.CAMERA).reason == 'camera_driver_unusable'
+            assert _status(record, Board.LED).reason == 'fx2_failed'
+            assert [n.reason for n in centre_posts] == ['camera_driver_unusable']
+            # Which driver, and Windows' own sentence for its code, never the log.
+            said = centre_posts[0].detail
+            assert (
+                "Windows has the Lumascope Classic on LumaViewPro's driver, which Windows did "
+                'not start (This device is not working properly because Windows cannot load'
+            ) in said, said
+            assert 'log' not in said, said
+        finally:
+            s.shutdown()
+
+    def test_the_record_keeps_the_repair_its_notice_offered(
+        self, monkeypatch, tmp_path, centre_posts
+    ):
+        """A client that reads bring-up late reads the remedy from the
+        camera's part: the Repair the notice offered where this installation
+        can run it, and none where it cannot."""
+        offered = {}
+        for installed_windows in (False, True):
+            if installed_windows:
+                # a stand-in by design: this host is a Mac running from
+                # source; Repair needs Windows and an installed build.
+                monkeypatch.setattr(lumascope_module, 'repair_refusal', lambda: None)
+            centre_posts.clear()
+            s = ScopeSession.create(
+                complete_settings(live_folder=str(tmp_path), microscope='LS620'),
+                simulate=True,
+                simulated_scope=SimulatedScope(
+                    camera_usb_bindings=(SimulatedUsbBinding(FX2_FIRMWARE, 'WinUSB', 31),)
+                ),
+                warn_pre_release=False,
+            )
+            try:
+                kept = _status(s.bring_up_record, Board.CAMERA).remedy
+                (told,) = centre_posts
+                offered[installed_windows] = (kept, told.remedy)
+            finally:
+                s.shutdown()
+
+        assert offered[False] == (None, None)
+        assert offered[True] == (CameraNotAvailableError.repair(),) * 2
+
+    def test_a_real_classic_is_told_by_the_camera_alone(self, monkeypatch, tmp_path, centre_posts):
+        refused = CameraUsbDriverUnusableError(
+            "Lumascope Classic USB\\VID_04B4&PID_EA17\\1 (present): libusbK, not LumaViewPro's",
+            refused_words="Windows has the Lumascope Classic on a driver from libusbK, not LumaViewPro's",
+        )
+        # a stand-in by design: the FX2's one attempt on a real scope, which
+        # this host has not; the LED registry and the camera met it.
+        monkeypatch.setattr(fx2driver._FX2Connection, '_failure', refused)
+        s = _bring_up(
+            monkeypatch,
+            tmp_path,
+            # An LS620's motor board is none: nothing came up.
+            motor=DriverFallback('not_detected', ('MotorBoard',)),
+            led=DriverFallback(
+                'connect_failed', ('FX2LEDController',), f'CameraUsbDriverUnusableError: {refused}'
+            ),
+            camera=refused,
+            microscope='LS620',
+        )
+        try:
+            assert _status(s.bring_up_record, Board.LED).reason == 'fx2_failed'
+            assert [n.reason for n in centre_posts] == ['camera_driver_unusable']
+        finally:
+            s.shutdown()
+            s.scope.disconnect()
+
+
+def test_a_classic_still_running_lumaview_firmware_is_told_so_by_the_camera_alone(
+    tmp_path, centre_posts
+):
+    """A Classic LumaView ran last answers under LumaView's firmware until it
+    is power-cycled: one notice says so and how to free it, never "Camera
+    not found" beside the LED board's cable-and-24V notice."""
+    s = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path), microscope='LS620'),
+        simulate=True,
+        simulated_scope=SimulatedScope(classic_running_lumaview_firmware=True),
+        warn_pre_release=False,
+    )
+    try:
+        record = s.bring_up_record
+        assert _status(record, Board.CAMERA).reason == 'camera_running_lumaview_firmware'
+        assert _status(record, Board.LED).reason == 'fx2_failed'
+        (told,) = centre_posts
+        assert told.reason == 'camera_running_lumaview_firmware'
+        assert told.detail == CameraRunningLumaViewFirmwareError.person_words
+        assert 'Close LumaView' in told.detail and 'power' in told.detail
+    finally:
+        s.shutdown()
 
 
 class TestNothingCameUp:
@@ -340,12 +533,12 @@ class TestNothingCameUp:
             tmp_path,
             motor=DriverFallback('not_detected', ('MotorBoard',)),
             led=DriverFallback('not_detected', ('LEDBoard',)),
-            camera=NoLiveDriverError('camera', DriverFallback('not_detected', ('PylonCamera',))),
+            camera=_NoLiveDriverError('camera', DriverFallback('not_detected', ('PylonCamera',))),
             microscope='LS850T',
         )
         try:
             assert s.scope.no_hardware
-            record = s.bring_up_record()
+            record = s.bring_up_record
             assert [p.up for p in record.parts] == [False, False, False]
             assert [n.reason for n in centre_posts] == ['no_hardware']
             assert centre_posts[0].kind == OutcomeKind.NOTICE
@@ -356,11 +549,17 @@ class TestNothingCameUp:
 
 
 # The FX2 driver this installation did not load, as both registries carry it.
-_FX2_DECLINED = (DeclinedDriver('fx2', 'pyusb is not installed'),)
+_FX2_DECLINED = (
+    DeclinedDriver(
+        'fx2',
+        'bundled libusb not in use: libusb-package is not installed',
+        fx2driver._LIBRARY_NOT_LOADED,
+    ),
+)
 
 
 def _no_camera_with_the_fx2_declined():
-    return NoLiveDriverError(
+    return _NoLiveDriverError(
         'camera', DriverFallback('not_detected', ('PylonCamera',), declined=_FX2_DECLINED)
     )
 
@@ -382,10 +581,12 @@ class TestADeclinedFx2IsToldOnlyWhereItCouldBeTheBoard:
             monkeypatch, tmp_path, camera=_no_camera_with_the_fx2_declined(), microscope='LS850T'
         )
         try:
-            camera = _status(s.bring_up_record(), Part.CAMERA)
-            assert camera.cause == 'not_detected'
+            camera = _status(s.bring_up_record, Board.CAMERA)
+            assert camera.reason == 'not_detected'
             # The record still names the driver that did not load.
-            assert 'fx2: pyusb is not installed' in camera.detail
+            assert (
+                'fx2: bundled libusb not in use: libusb-package is not installed' in camera.detail
+            )
             assert _told(centre_posts) == [('Camera', 'not_detected')]
         finally:
             s.shutdown()
@@ -405,7 +606,9 @@ class TestADeclinedFx2IsToldOnlyWhereItCouldBeTheBoard:
         )
         try:
             assert [n.reason for n in centre_posts] == ['no_hardware_driver_unavailable']
-            assert 'A driver did not load on this installation' in centre_posts[0].message
+            # Why the driver did not load, in the person's words; nothing left to the log.
+            said = centre_posts[0].detail
+            assert fx2driver._LIBRARY_NOT_LOADED in said and 'log' not in said, said
         finally:
             s.shutdown()
             s.scope.disconnect()
@@ -422,13 +625,16 @@ class TestADeclinedFx2IsToldOnlyWhereItCouldBeTheBoard:
             microscope='LS720',
         )
         try:
-            record = s.bring_up_record()
-            assert _status(record, Part.CAMERA).cause == 'camera_driver_unavailable'
-            assert _status(record, Part.LED).cause == 'led_driver_unavailable'
+            record = s.bring_up_record
+            assert _status(record, Board.CAMERA).reason == 'camera_driver_unavailable'
+            assert _status(record, Board.LED).reason == 'led_driver_unavailable'
             assert _told(centre_posts) == [
                 ('Camera', 'camera_driver_unavailable'),
                 ('Illumination', 'led_driver_unavailable'),
             ]
+            for told in _outcomes(centre_posts, OutcomeKind.FAULT):
+                said = told.detail
+                assert fx2driver._LIBRARY_NOT_LOADED in said and 'log' not in said, said
         finally:
             s.shutdown()
             s.scope.disconnect()
@@ -444,7 +650,7 @@ class TestADeclinedFx2IsToldOnlyWhereItCouldBeTheBoard:
             microscope='LS850T',
         )
         try:
-            assert _status(s.bring_up_record(), Part.LED).cause == 'not_detected'
+            assert _status(s.bring_up_record, Board.LED).reason == 'not_detected'
             assert _told(centre_posts) == [('Illumination', 'not_detected')]
         finally:
             s.shutdown()
@@ -463,9 +669,9 @@ class TestADeclinedFx2IsToldOnlyWhereItCouldBeTheBoard:
             microscope='LS850T',
         )
         try:
-            record = s.bring_up_record()
-            assert _status(record, Part.LED).cause == 'port_in_use'
-            assert _status(record, Part.CAMERA).cause == 'not_detected'
+            record = s.bring_up_record
+            assert _status(record, Board.LED).reason == 'port_in_use'
+            assert _status(record, Board.CAMERA).reason == 'not_detected'
             assert _told(centre_posts) == [
                 ('Camera', 'not_detected'),
                 ('Illumination', 'port_in_use'),
@@ -479,16 +685,16 @@ class TestAProblemOnAPartThatCameUp:
     def test_a_refused_led_safety_off_is_recorded_and_reported_once(
         self, monkeypatch, tmp_path, centre_posts
     ):
-        s = _bring_up(monkeypatch, tmp_path, led=_SafetyOffFailedBoard(), microscope='LS850T')
+        s = _bring_up(monkeypatch, tmp_path, led=_FirstAllOffUnanswered(), microscope='LS850T')
         try:
-            led = _status(s.bring_up_record(), Part.LED)
-            assert (led.up, led.cause) == (True, 'safety_off_failed')
-            assert led.detail == 'TimeoutError: no reply'
+            led = _status(s.bring_up_record, Board.LED)
+            assert (led.up, led.reason) == (True, 'safety_off_failed')
+            assert led.detail == 'BoardNoReplyError: LEDS_OFF: no reply from the board'
             assert not led.missing
             safety = [n for n in centre_posts if n.reason == 'safety_off_failed']
             assert len(safety) == 1
             assert safety[0].title == LedSafetyOffNotTakenError.title
-            assert 'TimeoutError: no reply' in safety[0].message
+            assert 'LEDS_OFF: no reply from the board' in safety[0].detail
         finally:
             s.shutdown()
             s.scope.disconnect()
@@ -501,8 +707,8 @@ class TestAProblemOnAPartThatCameUp:
         )
         s = _bring_up(monkeypatch, tmp_path, motor=board, microscope='LS850T')
         try:
-            motor = _status(s.bring_up_record(), Part.MOTOR)
-            assert (motor.up, motor.cause) == (True, 'acceleration_not_set')
+            motor = _status(s.bring_up_record, Board.MOTOR)
+            assert (motor.up, motor.reason) == (True, 'acceleration_not_set')
             assert motor.detail == 'BoardNoReplyError: AMAXX: no reply from the board'
             assert not motor.missing
             told = [n for n in centre_posts if n.reason == BoardNoReplyError.reason]
@@ -520,15 +726,15 @@ class TestSubstitutions:
     ):
         s = _bring_up(monkeypatch, tmp_path, microscope='LS850T', binning={'size': '8x8'})
         try:
-            sub = _substitution(s.bring_up_record(), 'binning')
+            sub = _substitution(s.bring_up_record, 'binning')
             assert (sub.saved, sub.used) == (8, 1)
             notices = [n for n in centre_posts if n.reason == BinningSubstitutedNotice.reason]
             assert len(notices) == 1
             assert notices[0].kind == OutcomeKind.NOTICE
-            assert '8x8' in notices[0].message and '1x1' in notices[0].message
+            assert '8x8' in notices[0].detail and '1x1' in notices[0].detail
             # The notice tells the person what became of the saved value,
             # and what it says is what the store did.
-            assert 'now the saved binning' in notices[0].message
+            assert 'now the saved binning' in notices[0].detail
             assert s.settings['binning']['size'] == '1x1', 'the delivered binning is stored'
         finally:
             s.shutdown()
@@ -542,7 +748,7 @@ class TestSubstitutions:
         monkeypatch.setattr(SimulatedCamera, 'get_supported_pixel_formats', lambda self: ('Mono8',))
         s = _bring_up(monkeypatch, tmp_path, microscope='LS850T', image_mode='12bit_scientific')
         try:
-            assert _substitution(s.bring_up_record(), 'image_mode') is None
+            assert _substitution(s.bring_up_record, 'image_mode') is None
             assert _outcomes(centre_posts, OutcomeKind.NOTICE) == []
             assert s.settings['image_mode'] == '12bit_scientific'
         finally:
@@ -561,64 +767,90 @@ class TestSubstitutions:
             frame={'width': 900, 'height': 600},
         )
         try:
-            assert s.bring_up_record().substitutions == ()
+            assert s.bring_up_record.substitutions == ()
             assert _outcomes(centre_posts, OutcomeKind.NOTICE) == []
         finally:
             s.shutdown()
             s.scope.disconnect()
 
-    def test_a_saved_frame_larger_than_the_scope_delivers_is_refitted_and_reported_once(
-        self, monkeypatch, tmp_path, centre_posts
+    # parametrize-justified: each row is a different rule of the fit, each on a
+    # session of its own, and every row is asked again at a second bring-up.
+    @pytest.mark.parametrize(
+        ('microscope', 'saved', 'ran'),
+        [
+            # The LS560's lens images 1700 of the sensor (data/scopes.json
+            # MaxFrame); the simulated sensor is 3840 x 2160.
+            ('LS560', (1900, 1100), (1700, 1100)),
+            # The smallest frame delivered is 2 x 2 and the sides even.
+            ('LS850', (0, 0), (2, 2)),
+            ('LS850', (1, 1), (2, 2)),
+            ('LS850', (101, 101), (100, 100)),
+        ],
+        ids=['above the maximum', 'zero', 'below the minimum', 'odd sides'],
+    )
+    def test_a_saved_frame_the_camera_cannot_run_runs_as_the_api_fits_it_told_once(
+        self, monkeypatch, tmp_path, centre_posts, microscope, saved, ran
     ):
-        # The LS560's lens images 1700 of the sensor (data/scopes.json
-        # MaxFrame); the simulated sensor is 3840 x 2160.
-        s = _bring_up(
-            monkeypatch,
-            tmp_path,
-            microscope='LS560',
-            binning={'size': '1x1'},
-            frame={'width': 1900, 'height': 1100},
+        frame = {'width': saved[0], 'height': saved[1]}
+        first = _bring_up(
+            monkeypatch, tmp_path, microscope=microscope, binning={'size': '1x1'}, frame=frame
         )
         try:
-            sub = _substitution(s.bring_up_record(), 'frame')
-            assert (sub.saved, sub.used) == ((1900, 1100), (1700, 1100))
-            assert s.scope.camera.frame_size.to_dict() == {'width': 1700, 'height': 1100}
-            assert s.settings['frame']['width'] == 1700, 'the frame that ran is stored'
+            sub = _substitution(first.bring_up_record, 'frame')
+            assert (sub.saved, sub.used) == (saved, ran)
+            assert first.scope.camera.frame_size.to_dict() == {'width': ran[0], 'height': ran[1]}
+            stored = {k: dict(first.settings[k]) for k in ('binning', 'frame')}
+            assert (stored['frame']['width'], stored['frame']['height']) == ran, (
+                'the frame that ran is stored'
+            )
             notices = [n for n in centre_posts if n.reason == 'frame_refitted']
             assert len(notices) == 1
             assert notices[0].kind == OutcomeKind.NOTICE
-            assert notices[0].title == 'Saved frame too large'
-            assert '1900x1100' in notices[0].message and '1700x1100' in notices[0].message
+            assert notices[0].title == FrameRefittedNotice.title
+            assert f'{saved[0]}x{saved[1]} frame' in notices[0].detail
+            assert f'runs at {ran[0]}x{ran[1]}' in notices[0].detail
             # What the notice says became of the saved frame is what the
             # store did.
-            assert 'now the saved frame' in notices[0].message
-        finally:
-            s.shutdown()
-            s.scope.disconnect()
-
-    def test_the_refitted_frame_is_not_reported_again_at_the_next_bring_up(
-        self, monkeypatch, tmp_path, centre_posts
-    ):
-        first = _bring_up(
-            monkeypatch,
-            tmp_path,
-            microscope='LS560',
-            binning={'size': '1x1'},
-            frame={'width': 1900, 'height': 1100},
-        )
-        try:
-            stored = {k: dict(first.settings[k]) for k in ('binning', 'frame')}
+            assert 'now the saved frame' in notices[0].detail
         finally:
             first.shutdown()
             first.scope.disconnect()
         centre_posts.clear()
-        again = _bring_up(monkeypatch, tmp_path, microscope='LS560', **stored)
+        again = _bring_up(monkeypatch, tmp_path, microscope=microscope, **stored)
         try:
-            assert again.bring_up_record().substitutions == ()
+            assert again.bring_up_record.substitutions == ()
             assert [n for n in centre_posts if n.reason == 'frame_refitted'] == []
         finally:
             again.shutdown()
             again.scope.disconnect()
+
+    def test_a_saved_binning_the_camera_lacks_rescales_the_frame_told_once(
+        self, monkeypatch, tmp_path, centre_posts
+    ):
+        # The simulated camera offers 1, 2 and 4: a 0 x 0 frame saved at 3x3
+        # rescales to the 2 x 2 the alignment floors to at 1x1, the smallest
+        # frame the camera delivers, so it runs as rescaled. The binning's
+        # notice tells the change of scale, and no frame refit is told: the
+        # rescale and the fit are the one arithmetic.
+        s = _bring_up(
+            monkeypatch,
+            tmp_path,
+            microscope='LS850',
+            binning={'size': '3x3'},
+            frame={'width': 0, 'height': 0},
+        )
+        try:
+            record = s.bring_up_record
+            binned = _substitution(record, 'binning')
+            assert (binned.saved, binned.used) == (3, 1)
+            assert _substitution(record, 'frame') is None
+            assert s.scope.camera.frame_size.to_dict() == {'width': 2, 'height': 2}
+            notices = _outcomes(centre_posts, OutcomeKind.NOTICE)
+            assert [n.reason for n in notices].count(BinningSubstitutedNotice.reason) == 1
+            assert [n for n in notices if n.reason == 'frame_refitted'] == []
+        finally:
+            s.shutdown()
+            s.scope.disconnect()
 
 
 class TestTheSettingsFileSetAside:
@@ -628,28 +860,70 @@ class TestTheSettingsFileSetAside:
             complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
         )
         try:
-            assert session.bring_up_record().settings_set_aside is None
+            assert session.bring_up_record.settings_set_aside is None
 
             monkeypatch.setattr(
                 settings_init, 'rejected_current_json', ('/x/data/current.json', 'not valid JSON')
             )
-            assert session.bring_up_record().settings_set_aside == SettingsSetAside(
+            assert session.bring_up_record.settings_set_aside == SettingsSetAside(
                 pathlib.Path('/x/data/current.json'), 'not valid JSON'
             )
         finally:
             session.shutdown()
 
+    def test_the_scope_s_record_is_the_session_s_through_a_start_over(self, tmp_path, monkeypatch):
+        """The scope's own record names the file set aside, and stops naming it once retired.
+
+        One holder for the fact: the scope reads it from its session's
+        settings when asked, so the person's choice to start over clears it
+        on both records at once, with nothing handed over to fall behind.
+        """
+        current = tmp_path / 'current.json'
+        current.write_text('{not json')
+        monkeypatch.setattr(
+            settings_init, 'rejected_current_json', (str(current), 'not valid JSON')
+        )
+        session = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
+        )
+        try:
+            set_aside = SettingsSetAside(current, 'not valid JSON')
+            assert session.scope.bring_up_record.settings_set_aside == set_aside
+            assert session.scope.bring_up_record == session.bring_up_record
+
+            session.retire_set_aside_settings()
+
+            assert session.scope.bring_up_record.settings_set_aside is None
+            assert session.bring_up_record.settings_set_aside is None
+        finally:
+            session.shutdown()
+
+    def test_a_scope_no_session_composed_refuses_its_record(self, no_hardware_scope):
+        """Unbound, whether a settings file was set aside is unknown, so no record is answered."""
+        with pytest.raises(ConfigurationDefectError) as refused:
+            _ = no_hardware_scope.bring_up_record
+
+        assert refused.value.reason == 'scope_not_composed'
+
     def test_the_host_s_question_reads_the_reason_from_the_record(self):
         fn = find_def('lumaviewpro.py', '_ask_about_rejected_settings', class_name='LumaViewProApp')
         source = ast.unparse(fn)
-        assert 'bring_up_record().settings_set_aside.reason' in source
+        assert 'set_aside = ctx.session.bring_up_record.settings_set_aside' in source
+        assert 'reason = set_aside.message' in source
         assert 'rejected_current_json' not in source
 
 
 class TestAFailedStartIsRecordedOnce:
     def test_the_host_does_not_log_a_composition_failure_the_crash_hook_records(self):
-        fn = find_def('lumaviewpro.py', 'build', class_name='LumaViewProApp')
-        handlers = [node for node in ast.walk(fn) if isinstance(node, ast.ExceptHandler)]
+        # The bring-up thread and the compose it runs: what either raises is
+        # raised again by the hand-over on the Kivy thread.
+        handlers = [
+            node
+            for name in ('_bring_up_on_its_thread', '_bring_up_the_session')
+            for node in ast.walk(find_def('lumaviewpro.py', name, class_name='LumaViewProApp'))
+            if isinstance(node, ast.ExceptHandler)
+        ]
+        assert len(handlers) == 2, 'the bring-up thread and the template fallback each have one'
         logging_handlers = [
             h
             for h in handlers
@@ -661,13 +935,13 @@ class TestAFailedStartIsRecordedOnce:
             )
         ]
         assert logging_handlers == [], (
-            'a handler in build() that logs and re-raises writes a second record of a '
+            'a handler in the bring-up that logs and re-raises writes a second record of a '
             'failure the crash hook already records; the late settings rejection is '
             'logged once, by the fallback, with its cause'
         )
 
     def test_no_hardware_is_the_api_s_notice_not_a_popup_the_host_opens(self):
-        fn = find_def('lumaviewpro.py', 'on_start', class_name='LumaViewProApp')
+        fn = find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
         source = ast.unparse(fn)
         assert 'no_hardware' not in source
-        assert 'No hardware detected' not in source
+        assert 'No Hardware Detected' not in source

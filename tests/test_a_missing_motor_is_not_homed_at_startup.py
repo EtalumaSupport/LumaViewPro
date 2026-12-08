@@ -13,14 +13,15 @@ from __future__ import annotations
 
 import pytest
 
-from _lumascope.drivers.registry import DriverFallback
+from _lumascope.drivers.registry import DriverFallback, _NoLiveDriverError
 from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     MotorBoardUnavailableError,
     NoHardwareDetectedNotice,
 )
-from _lumascope.modules.lumascope_api.motion import HomeTarget
+from _lumascope.modules.axes import HomeTarget
 from _lumascope.modules.notification_center import OutcomeKind
+from tests.scope_fakes import stand_in_startup_motion
 from tests.test_bring_up_is_a_record import _bring_up
 
 
@@ -31,12 +32,16 @@ _NOT_DETECTED = DriverFallback('not_detected', ('MotorBoard',))
     ('others', 'report'),
     [
         pytest.param(
-            {}, (OutcomeKind.FAULT, MotorBoardUnavailableError.title), id='only-the-motor'
+            {},
+            (OutcomeKind.FAULT, MotorBoardUnavailableError.titles['not_detected']),
+            id='only-the-motor',
         ),
         pytest.param(
             {
                 'led': DriverFallback('not_detected', ('LEDBoard',)),
-                'camera': FileNotFoundError('no camera'),
+                'camera': _NoLiveDriverError(
+                    'camera', DriverFallback('not_detected', ('PylonCamera',))
+                ),
             },
             (OutcomeKind.NOTICE, NoHardwareDetectedNotice.title),
             id='no-hardware',
@@ -54,8 +59,9 @@ def test_a_missing_motor_is_reported_once_and_never_homed(
         homed.append(axis)
         raise HardwareCommandRefusedError('not_connected', 'home')
 
+    stand_in_startup_motion(monkeypatch, session, home=_home, turret=turret.append)
     try:
-        session.run_application_session(home_fn=_home, turret_fn=turret.append)
+        session.startup_motion()
     finally:
         session.shutdown()
         session.scope.disconnect()
@@ -67,8 +73,9 @@ def test_a_missing_motor_is_reported_once_and_never_homed(
 def test_a_motor_that_came_up_is_homed(monkeypatch, tmp_path, centre_posts):
     session = _bring_up(monkeypatch, tmp_path, microscope='LS850T')
     homed = []
+    stand_in_startup_motion(monkeypatch, session, home=homed.append, turret=lambda slot: None)
     try:
-        session.run_application_session(home_fn=homed.append, turret_fn=lambda slot: None)
+        session.startup_motion()
     finally:
         session.shutdown()
         session.scope.disconnect()

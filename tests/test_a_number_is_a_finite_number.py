@@ -18,11 +18,11 @@ import math
 import numpy as np
 import pytest
 
-from _lumascope.modules.finite_number import is_finite_number
+from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.modules.exceptions import ArgumentRefusedError, RefusalCause
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.lumascope_api.illumination import LedState
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import channel_reading, home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -133,9 +133,9 @@ def test_a_camera_diagnostic_refuses_a_time(session, value):
 @pytest.mark.parametrize('value', NOT_FINITE)
 def test_a_capture_refuses_a_time(session, value):
     imaging = session.scope.imaging
-    _refused(lambda: imaging.get_image(timeout_s=value), 'timeout_s')
-    _refused(lambda: imaging.get_image(sum_delay_s=value), 'sum_delay_s')
-    _refused(lambda: imaging.get_image(new_capture_timeout_s=value), 'new_capture_timeout_s')
+    _refused(lambda: imaging.capture_image(timeout_s=value), 'timeout_s')
+    _refused(lambda: imaging.capture_image(sum_delay_s=value), 'sum_delay_s')
+    _refused(lambda: imaging.capture_image(new_capture_timeout_s=value), 'new_capture_timeout_s')
     _refused(lambda: imaging.capture_still(timeout_s=value), 'timeout_s')
     _refused(lambda: imaging.capture_still(sum_delay_s=value), 'sum_delay_s')
 
@@ -147,24 +147,31 @@ def test_plate_coordinates_and_a_well_are_refused(session, value):
 
     _refused(lambda: runtime_state.plate_to_stage(value, 10.0), 'x_mm')
     _refused(lambda: runtime_state.stage_to_plate(10.0, value), 'y_um')
-    _refused(lambda: plate.get_well_index(value, 10.0), 'x_mm')
+    _refused(lambda: plate.well_index(value, 10.0), 'x_mm')
 
 
 @pytest.mark.parametrize('value', NOT_FINITE)
 def test_a_zstack_extent_is_refused_and_the_protocol_unchanged(session, value):
+    """The protocols API, which takes the stack's numbers, refuses one that is not finite.
+
+    The Session's ``apply_zstacking`` reads the stored stack, whose writer
+    refuses such a number (``wrong_kind``), so the protocols API is where a
+    caller can still hand one in.
+    """
     protocol = session.create_empty_protocol()
     before = protocol.steps().copy()
+    protocols = session.scope.protocols
 
     _refused(
-        lambda: session.apply_zstacking(
+        lambda: protocols.apply_zstacking(
             protocol, range_um=value, step_size_um=5.0, z_reference='center'
         ),
-        'z-stack range',
+        'z-stack range_um',
     )
     _refused(
-        lambda: session.apply_zstacking(
+        lambda: protocols.apply_zstacking(
             protocol, range_um=20.0, step_size_um=value, z_reference='center'
         ),
-        'z-stack step_size',
+        'z-stack step_size_um',
     )
     assert protocol.steps().equals(before)

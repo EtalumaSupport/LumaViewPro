@@ -62,11 +62,11 @@ class TestFX2(unittest.TestCase):
         self.assertTrue(self.camera.is_connected())
 
     def test_set_frame_size_returns_delivered_geometry(self):
-        # 638/482 are deliberately off the 4-px step grid: the driver rounds
-        # down and must return what it actually applied, matching what
-        # get_frame_size() then reports -- the no-read-back caching contract.
+        # 638/482 are deliberately off the 4-px step grid: the sensor acquires
+        # the next window up (640x484) and every frame is cropped back, so the
+        # request is delivered exactly, and get_frame_size() reports the same.
         delivered = self.camera.set_frame_size(638, 482)
-        self.assertEqual(delivered, {'width': 636, 'height': 480})
+        self.assertEqual(delivered, {'width': 638, 'height': 482})
         self.assertEqual(self.camera.get_frame_size(), delivered)
 
     def test_grab_frame_matches_window(self):
@@ -76,11 +76,9 @@ class TestFX2(unittest.TestCase):
         self.assertEqual(delivered, {'width': 800, 'height': 600})
         self.camera.start_grabbing()
         time.sleep(1.0)  # let the ISO stream + frame parser resync
-        result, _timestamp, _seq = self.camera.grab()
-        self.assertTrue(result)
-        self.assertIsNotNone(self.camera.array)
-        self.assertEqual(self.camera.array.shape[0], 600)
-        self.assertEqual(self.camera.array.shape[1], 800)
+        frame = self.camera.grab()
+        self.assertIsNotNone(frame)
+        self.assertEqual(frame.image.shape[:2], (600, 800))
 
 
 # ---------------------------------------------------------------------------
@@ -547,7 +545,7 @@ _REG_TEST_PATTERN_CONTROL = 0xA0
 _REG_TEST_PATTERN_GREEN = 0xA1
 _REG_TEST_PATTERN_RED = 0xA2
 _REG_TEST_PATTERN_BLUE = 0xA3
-_READ_MODE2_TODAY = 0x8040  # Mirror_Row, Row_BLC, Mirror_Column clear, as _init_sensor writes it
+_READ_MODE2_TODAY = 0x0040  # Row_BLC, Mirror_Row and Mirror_Column clear, as _init_sensor writes it
 _READ_MODE2_NO_ROW_BLC = 0x0000  # DS p37: BLC off while a test pattern runs
 _ROW_BLACK_TODAY = 0x0000
 _REG_BLC = 0x62

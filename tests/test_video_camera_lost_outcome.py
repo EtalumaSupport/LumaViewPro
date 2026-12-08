@@ -13,6 +13,7 @@ import pytest
 
 import _lumascope.modules.protocol_recording as protocol_recording
 from _lumascope.modules.run_events import RunEvents, VideoPhase
+from _lumascope.modules.image_mode import RecordingFormat
 from tests.stock_channels import LED0
 from tests.video_step_drives import video_step_on
 
@@ -21,8 +22,8 @@ def _make_recorder(scope, tmp_path, clock, **overrides):
     return video_step_on(
         scope,
         tmp_path,
-        step={'Video Config': {'duration': 10}, 'Color': 'BF'},
-        video_as_frames=False,
+        step={'Video Config': {'duration': 10}, 'channel': 'BF'},
+        recording_format=RecordingFormat.MP4,
         clock=lambda: clock['t'],
         elapsed_clock=lambda: clock['t'],
         **overrides,
@@ -46,7 +47,7 @@ class TestWaitForRecordingOutcome:
         recorder._aborted.set()
         engine = MagicMock(is_recording=True)
         outcome, _ = recorder._wait_for_recording(engine, 10.0, stall_threshold=5.0)
-        assert outcome == protocol_recording.CANCELLED
+        assert outcome == protocol_recording.CANCELED
 
     def test_a_step_its_frames_never_end_completes_one_stall_bound_past_its_duration(
         self, tmp_path, sim_scope
@@ -94,7 +95,7 @@ class TestZeroFrameOutcomeMapping:
     def _run_with_outcome(self, scope, tmp_path, outcome):
         clock = {'t': 1000.0}
         recorder = _make_recorder(scope, tmp_path, clock)
-        recorder._video_as_frames = True
+        recorder._recording_format = RecordingFormat.FRAMES
         with (
             patch.object(protocol_recording, 'VideoRecordingEngine', MagicMock()),
             patch.object(recorder, '_prologue', return_value=None),
@@ -103,8 +104,8 @@ class TestZeroFrameOutcomeMapping:
             return recorder.run_blocking()
 
     def test_user_stop_with_zero_frames_stays_cancelled(self, tmp_path, sim_scope):
-        result = self._run_with_outcome(sim_scope, tmp_path, protocol_recording.CANCELLED)
-        assert result == protocol_recording.CANCELLED
+        result = self._run_with_outcome(sim_scope, tmp_path, protocol_recording.CANCELED)
+        assert result == protocol_recording.CANCELED
 
     def test_run_abort_with_zero_frames_stays_aborted(self, tmp_path, sim_scope):
         result = self._run_with_outcome(sim_scope, tmp_path, protocol_recording.ABORTED)
@@ -143,7 +144,7 @@ class TestStartFailureEndsTheStep:
         # open its container at construction; with it off the encoder init
         # defers and there is no artifact to leave behind, so the unlink
         # would go unexercised.
-        recorder._step['Color'] = LED0
+        recorder._step['channel'] = LED0
         recorder._step['False_Color'] = True
 
         # a stand-in by design: no simulated fault makes the registration
@@ -210,7 +211,7 @@ class TestPrologueFeedDeath:
         result = self._prologue_result(
             sim_scope, tmp_path, monkeypatch, stop_at_s=0.0, frame_arrives=False
         )
-        assert result == protocol_recording.CANCELLED
+        assert result == protocol_recording.CANCELED
 
     def test_arriving_frames_suppress_the_death_verdict(self, tmp_path, sim_scope, monkeypatch):
         # A change never in force while frames arrive is a settle fault, not
@@ -219,7 +220,7 @@ class TestPrologueFeedDeath:
         result = self._prologue_result(
             sim_scope, tmp_path, monkeypatch, stop_at_s=60.0, frame_arrives=True
         )
-        assert result == protocol_recording.CANCELLED
+        assert result == protocol_recording.CANCELED
 
 
 class TestWaitLoopFeedStall:
@@ -270,9 +271,9 @@ class TestWaitLoopFeedStall:
 
     def test_stop_beats_the_stall_verdict(self, tmp_path, sim_scope):
         # Stop is checked first: even with the watch past threshold, a
-        # stop requested in the same tick returns CANCELLED.
+        # stop requested in the same tick returns CANCELED.
         recorder = self._advancing_recorder(sim_scope, tmp_path)
         recorder._aborted.set()
         engine = MagicMock(is_recording=True)
         outcome, _ = recorder._wait_for_recording(engine, 60.0, stall_threshold=5.0)
-        assert outcome == protocol_recording.CANCELLED
+        assert outcome == protocol_recording.CANCELED

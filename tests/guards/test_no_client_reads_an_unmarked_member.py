@@ -64,26 +64,26 @@ _FORWARDERS = (app_context.AppContext,)
 # the surface for. The four single builds are the GUI's until its builds
 # move onto ``build`` (NEXT_DOCS "A combined post-processing option").
 _PINNED: dict[str, int] = {
-    'CameraAPI.active': 1,
+    'CameraAPI.known_setting_limits': 1,
     'DeliveredRate.megabytes_per_s': 1,
-    # tools/pylon_probe_sweep.py, which does not run (fw TODO
-    # "tools/pylon_probe_sweep.py does not run"); its rebuild reads the API.
-    'ImagingAPI._set_grab_strategy': 1,
-    'ImagingAPI._set_max_num_buffer': 1,
-    'ImagingAPI._set_max_transfer_size': 1,
-    'ImagingAPI._set_num_max_queued_urbs': 1,
+    'ImagingAPI.buffered_image': 2,
     'Labware.get_well_label': 1,
     'LiveWork.has': 2,
     'Lumascope.camera_connected': 2,
-    'MotionAPI.get_current_position': 2,
-    'MotionAPI.one_command': 1,
     'PostProcessingAPI.composite': 1,
+    'PostProcessingAPI.draw_graph': 1,
     'PostProcessingAPI.stitch': 1,
     'PostProcessingAPI.video': 1,
     'PostProcessingAPI.zproject': 1,
     'Protocol.copy_for_execution': 2,
     'Protocol.step_row': 6,
-    'RuntimeState.get_labware': 4,
+    'RuntimeState.plate_transform': 2,
+    'RuntimeState.turret_config': 2,
+    'ScopeSession.clear_current_turret_objective': 1,
+    'ScopeSession.save_all_bookmarks': 1,
+    'ScopeSession.save_focus': 1,
+    'ScopeSession.set_acceleration_limit_pct': 1,
+    'ScopeSession.set_protocol_filepath': 2,
 }
 
 
@@ -725,7 +725,7 @@ def test_the_walk_counts_nothing_marked_or_host_wired():
         def f():
             session = _app_ctx.ctx.session
             session.executor_bundle.diagnostics_executor
-            session.scope.motion.get_axis_limits('Z')
+            session.scope.motion.axis_limits('Z')
             session.capture_still()
         """
         )

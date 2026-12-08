@@ -13,37 +13,27 @@ goes back to what settings hold.
 
 from __future__ import annotations
 
-import threading
 from types import SimpleNamespace
 
 import pytest
 
-import _lumascope.modules.app_context as _app_ctx
 import ui.zstack as zstack_module
 from _lumascope.modules.exceptions import SettingRefusedError
 from _lumascope.modules.notification_center import notifications
 from ui.zstack import ZStack
-from tests.settings_fixtures import settings_writer
 
 
 @pytest.fixture
-def panel(monkeypatch):
-    settings = {'zstack': {'step_size': 5.0, 'range': 50.0, 'position': 'center'}}
-    monkeypatch.setattr(
-        _app_ctx,
-        'ctx',
-        SimpleNamespace(
-            settings=settings,
-            settings_lock=threading.Lock(),
-            update_settings=settings_writer(settings),
-        ),
-    )
+def panel(gui_ctx, monkeypatch):
+    gui_ctx.set_setting('zstack.step_size_um', 5.0)
+    gui_ctx.set_setting('zstack.range_um', 50.0)
+    gui_ctx.set_setting('zstack.position', 'center')
+    settings = gui_ctx.settings
     monkeypatch.setattr(zstack_module.gui_logger, 'text_input', lambda *a: None)
     zstack = ZStack.__new__(ZStack)
     zstack.ids = {
         'zstack_stepsize_id': SimpleNamespace(text='5'),
         'zstack_range_id': SimpleNamespace(text='50'),
-        'zstack_spinner': SimpleNamespace(text='Current Position at Center'),
         'zstack_steps_id': SimpleNamespace(text=''),
     }
     return zstack, settings
@@ -60,9 +50,9 @@ def test_a_negative_step_is_refused_by_the_writer_and_the_box_shows_the_stored_o
     zstack.ids['zstack_stepsize_id'].text = '-5'
     zstack.set_steps()
     assert [(type(e), e.reason, e.path) for e in reported] == [
-        (SettingRefusedError, 'out_of_range', 'zstack.step_size')
+        (SettingRefusedError, 'out_of_range', 'zstack.step_size_um')
     ]
-    assert settings['zstack']['step_size'] == 5.0
+    assert settings['zstack']['step_size_um'] == 5.0
     assert zstack.ids['zstack_stepsize_id'].text == '5.0'
     assert zstack.ids['zstack_steps_id'].text == '11'
 
@@ -71,7 +61,7 @@ def test_an_emptied_range_stores_nothing_and_the_box_goes_back(panel):
     zstack, settings = panel
     zstack.ids['zstack_range_id'].text = ''
     zstack.set_steps()
-    assert settings['zstack']['range'] == 50.0
+    assert settings['zstack']['range_um'] == 50.0
     assert zstack.ids['zstack_range_id'].text == '50.0'
 
 
@@ -79,7 +69,7 @@ def test_a_number_is_stored_and_counted(panel):
     zstack, settings = panel
     zstack.ids['zstack_stepsize_id'].text = '2.5'
     zstack.set_steps()
-    assert settings['zstack']['step_size'] == 2.5
+    assert settings['zstack']['step_size_um'] == 2.5
     assert zstack.ids['zstack_steps_id'].text == '21'
 
 
@@ -94,29 +84,3 @@ def test_a_number_taken_stays_as_typed_and_records_no_put_back(panel, monkeypatc
     assert zstack.ids['zstack_stepsize_id'].text == '5'
     assert zstack.ids['zstack_range_id'].text == '50'
     assert recorded == []
-
-
-def test_a_reference_picked_is_stored_as_its_value_not_its_label(panel):
-    zstack, settings = panel
-    zstack.ids['zstack_spinner'].text = 'Current Position at Top'
-    zstack.set_position()
-    assert settings['zstack']['position'] == 'top'
-
-
-def test_the_placeholder_before_the_first_redraw_stores_nothing(panel):
-    zstack, settings = panel
-    zstack.ids['zstack_spinner'].text = 'Z Stack'
-    zstack.set_position()
-    assert settings['zstack']['position'] == 'center'
-
-
-def test_the_redraw_offers_every_reference_and_shows_the_stored_ones_label(panel):
-    zstack, settings = panel
-    settings['zstack']['position'] = 'bottom'
-    zstack.show_settings()
-    assert zstack.ids['zstack_spinner'].values == [
-        'Current Position at Top',
-        'Current Position at Center',
-        'Current Position at Bottom',
-    ]
-    assert zstack.ids['zstack_spinner'].text == 'Current Position at Bottom'

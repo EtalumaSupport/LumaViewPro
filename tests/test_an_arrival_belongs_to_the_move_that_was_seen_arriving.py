@@ -23,10 +23,9 @@ import time
 
 import pytest
 
-import _lumascope.modules.lumascope_api.motion as motion_module
 from _lumascope.drivers.exceptions import BoardNoReplyError
 from _lumascope.modules.exceptions import MoveNotCompletedError
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -166,9 +165,9 @@ def test_the_previous_targets_bit_read_during_the_send_is_no_arrival(session, mo
 
     # A stands part of the way until B is inside its driver call, so A
     # arrives only then, however late any thread runs.
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     a = motion.start_move_xy(x_um=10200.0)
-    assert held.wait(_HOLD_WAIT_S), 'A never got part of the way'
+    held.result(_HOLD_WAIT_S)
 
     def start_b():
         b['h'] = motion.start_move_xy(x_um=13000.0)
@@ -188,10 +187,10 @@ def test_the_previous_targets_bit_read_during_the_send_is_no_arrival(session, mo
 
 def test_the_overshoot_legs_arrival_is_nobodys(session, monkeypatch):
     """Move 1 (Z up) is in flight when move 2 (Z down, with overshoot)
-    starts. The lane's leg loop, on seeing the leg arrive, holds the final
-    target write until the monitor has read that arrival, so the monitor
-    reads reached at the overshoot point with move 1 still owning the
-    axis. Move 1 is not arrived there; move 2 arrives at its own target."""
+    starts. The monitor reads reached at the overshoot point, the leg's
+    bit: it writes move 2's final target and judges nothing there. Move 1
+    is superseded, never arrived at the overshoot point; move 2 arrives at
+    its own target."""
     motion = session.scope.motion
     driver = motion._driver
     real_status = driver.target_status
@@ -205,30 +204,26 @@ def test_the_overshoot_legs_arrival_is_nobodys(session, monkeypatch):
             last_z_target['um'] = pos
         return real_write(axis, pos, *args, **kwargs)
 
-    def the_lane_waits_for_the_monitors_read(axis):
+    def noted_when_the_monitor_reads_the_leg(axis):
         reached = real_status(axis)
-        if axis == 'Z' and reached and last_z_target.get('um') == leg_um:
-            if _on_monitor():
-                monitor_read_the_leg.set()
-            else:
-                # The lane's leg loop saw the leg arrive: it holds the final
-                # target write until the monitor has read that arrival.
-                monitor_read_the_leg.wait(5.0)
+        if axis == 'Z' and reached and last_z_target.get('um') == leg_um and _on_monitor():
+            monitor_read_the_leg.set()
         return reached
 
     monkeypatch.setattr(driver, 'move_abs_pos', recorded_write)
-    monkeypatch.setattr(driver, 'target_status', the_lane_waits_for_the_monitors_read)
+    monkeypatch.setattr(driver, 'target_status', noted_when_the_monitor_reads_the_leg)
     motion.move_z(4000.0)
     # Move 1 stands part of the way until move 2's first target ends it.
-    held = session.scope.simulation.hold_axis('Z')
+    held = session.scope.simulation.start_hold_axis('Z')
     m1 = motion.start_move_z(6000.0)
-    assert held.wait(_HOLD_WAIT_S), 'move 1 never got part of the way'
+    held.result(_HOLD_WAIT_S)
     m2 = {}
-    t = _start_in_thread(lambda: m2.update(h=motion.start_move_z(3000.0, overshoot_enabled=True)))
+    t = _start_in_thread(lambda: m2.update(h=motion.start_move_z(3000.0, approach_from_below=True)))
     m1_out = _outcome(m1)
     t.join()
     m2_out = _outcome(m2['h'])
 
+    assert monitor_read_the_leg.is_set(), 'the monitor never read the leg reached'
     assert m2_out == 'arrived'
     assert abs(driver.current_pos('Z') - 3000.0) <= _MICROSTEP_UM
     assert m1_out == 'superseded'
@@ -311,16 +306,15 @@ def test_a_driver_raise_leaves_the_axis_unknown_never_moving(session, monkeypatc
     assert motion.get_axis_state('Z') == AxisState.UNKNOWN
 
 
-def test_a_leg_that_never_arrives_fails_the_move_within_the_lanes_bound(session, monkeypatch):
+def test_a_leg_whose_board_is_lost_ends_the_move_at_the_lost_board_bound(session, monkeypatch):
     """The simulated board dies the instant the overshoot leg's target is
-    written, so the leg never arrives and, on the simulator, its status
-    read never raises. The move fails at the leg's bound, inside the
-    lane's, naming the lost board; with the board back, a home and a move
-    run."""
+    written, so the leg never arrives. The start has already returned; the
+    monitor gives the move up 'board_lost' at its disconnect bound, through
+    the move's ``Operation``, and the axis is UNKNOWN. With the board back,
+    a home and a move run."""
     motion = session.scope.motion
     driver = motion._driver
-    monkeypatch.setattr(motion_module, 'OVERSHOOT_LEG_TIMEOUT_S', 0.5)
-    monkeypatch.setattr(motion, '_MOTION_WAIT_BASE_S', 3.0)
+    monkeypatch.setattr(motion, '_DISCONNECT_FAULT_S', 0.5)
     motion.move_z(6000.0)
     real_write = driver.move_abs_pos
     leg_um = 3000.0 - driver.backlash_um()
@@ -332,11 +326,13 @@ def test_a_leg_that_never_arrives_fails_the_move_within_the_lanes_bound(session,
 
     monkeypatch.setattr(driver, 'move_abs_pos', the_board_dies_after_the_legs_write)
     t0 = time.monotonic()
-    with pytest.raises(MoveNotCompletedError) as exc:
-        motion.move_z(3000.0, overshoot_enabled=True)
+    handle = motion.start_move_z(3000.0, approach_from_below=True)
+    started_after = time.monotonic() - t0
+    out = _outcome(handle)
     failed_after = time.monotonic() - t0
 
-    assert exc.value.reason == 'board_lost'
+    assert started_after < 0.25, started_after
+    assert out == 'board_lost'
     assert failed_after < 2.0, failed_after
     assert motion.get_axis_state('Z') == AxisState.UNKNOWN
 
@@ -344,5 +340,37 @@ def test_a_leg_that_never_arrives_fails_the_move_within_the_lanes_bound(session,
     session.scope.simulation.replug('motor')
     driver.connect()
     home_sim_scope(session.scope)
-    motion.move_z(3000.0, overshoot_enabled=True)
+    motion.move_z(3000.0, approach_from_below=True)
     assert abs(driver.current_pos('Z') - 3000.0) <= _MICROSTEP_UM
+
+
+def test_a_leg_that_stops_progressing_is_given_up_stalled(session, monkeypatch):
+    """The board stays connected but reports the leg never reached while
+    Z's reading holds still: the monitor's stall clock, which watches the
+    leg as it watches every move, gives the move up 'stalled' at the stall
+    window, through the move's ``Operation``, and the final target is
+    never written."""
+    motion = session.scope.motion
+    driver = motion._driver
+    monkeypatch.setattr(motion, '_MOVE_STALL_WINDOW_S', 0.5)
+    motion.move_z(6000.0)
+    leg_um = 3000.0 - driver.backlash_um()
+    real_status = motion._read_target_status
+    real_write = driver.move_abs_pos
+    z_targets = []
+
+    def recorded_write(axis, pos, *args, **kwargs):
+        if axis == 'Z':
+            z_targets.append(pos)
+        return real_write(axis, pos, *args, **kwargs)
+
+    monkeypatch.setattr(driver, 'move_abs_pos', recorded_write)
+    monkeypatch.setattr(
+        motion, '_read_target_status', lambda ax: False if ax == 'Z' else real_status(ax)
+    )
+    handle = motion.start_move_z(3000.0, approach_from_below=True)
+    out = _outcome(handle)
+
+    assert out == 'stalled'
+    assert z_targets == [leg_um], 'the final target was written after a leg that never arrived'
+    assert motion.get_axis_state('Z') == AxisState.UNKNOWN

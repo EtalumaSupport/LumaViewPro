@@ -24,7 +24,7 @@ from _lumascope.modules.exceptions import CaptureError, ImageSaveError
 from _lumascope.modules.lumascope_api.runtime_state import RuntimeState
 from tests.test_jpg_export import _bright_mono, _scope_with_depth
 from tests.frame_records import frame_record, plate
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 
 
 def _save(tmp_path):
@@ -89,12 +89,9 @@ class TestSaveImage:
 
 # Each bench-tool SDK setter, the driver method it calls and its arguments.
 SDK_SETTERS = [
-    ('_set_acquisition_stop_mode', 'set_acquisition_stop_mode', ('Complete',)),
     ('_set_bandwidth_reserve_mode', 'set_bandwidth_reserve_mode', ('Performance',)),
     ('_set_device_link_throughput_limit', 'set_device_link_throughput_limit', ('Off',)),
-    ('_set_max_transfer_size', 'set_max_transfer_size', (1048576,)),
     ('_set_num_max_queued_urbs', 'set_num_max_queued_urbs', (64,)),
-    ('_set_max_num_buffer', 'set_max_num_buffer', (10,)),
     ('_set_gev_packet_size', 'set_gev_packet_size', (8192,)),
     ('_set_gev_inter_packet_delay', 'set_gev_inter_packet_delay', (1000,)),
 ]

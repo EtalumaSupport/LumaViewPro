@@ -1,7 +1,7 @@
 """P13: a still's name, its exposure and gain, and the layer the camera held are one layer's.
 
 Asked of the API alone, as a script or REST would, and read back from each
-saved file: `manual_capture.capture` names the still for the lit LED, else
+saved file: `manual_capture.start_save_still` names the still for the lit LED, else
 the shown layer, and the camera holds that layer's stored settings for the
 frame, whatever ran before it.
 
@@ -9,7 +9,7 @@ frame, whatever ran before it.
    stored settings (the run's end shows it again);
 2. a go-to, then a still: named for the step's layer, at its settings;
 3. a typed value, then a still: the shown layer's exposure written through
-   `update_settings`, and the still taken at the new value;
+   `set_setting`, and the still taken at the new value;
 4. a still asked while a go-to to another layer's step, elsewhere on the
    plate, is under way, at three delays: whichever layer it is named for,
    its exposure, gain and held layer are that layer's.
@@ -27,6 +27,7 @@ import time
 import traceback
 
 import harness
+from _lumascope.modules.scope_parts import Board
 from harness import HARDWARE, check, figure, hardware_session, report, void
 from _lumascope.modules.image_utils import read_file_record
 from tests.stock_channels import LED0
@@ -41,7 +42,7 @@ TRAVEL_DELAYS_S = (0.0, 0.05, 0.15)
 
 
 def _still(session):
-    stills = session.manual_capture.capture(false_color_on=False).result(timeout=60)
+    stills = session.manual_capture.start_save_still().result(timeout=60)
     return stills[0].file
 
 
@@ -52,9 +53,9 @@ def judge(session, label, path, expect=None):
         check(f'{label}: the file carries its record', False, str(path))
         return None
     channel = meta.get('channel')
-    held = meta.get('camera_held_channel')
-    got = (meta.get('exposure_time_ms'), meta.get('gain_db'))
-    stored = session.get_settings_snapshot()[channel]
+    held = meta.get('held_channel')
+    got = (meta.get('exposure_ms'), meta.get('gain_db'))
+    stored = session.settings_snapshot[channel]
     figure(f'{label}: file', {'name': path.name, 'channel': channel, 'held': held, 'file': got})
     figure(f'{label}: {channel} stored', (stored['exposure_ms'], stored['gain_db']))
     check(f'{label}: the name is the channel', channel in path.name, path.name)
@@ -81,29 +82,29 @@ def judge(session, label, path, expect=None):
 
 def _steps(session, protocol, colors):
     return {
-        protocol.step_row(step_index=i)['Color']: i
-        for i in range(protocol.num_steps())
-        if protocol.step_row(step_index=i)['Color'] in colors
+        protocol.step_row(step_index=i)['channel']: i
+        for i in range(protocol.num_steps)
+        if protocol.step_row(step_index=i)['channel'] in colors
     }
 
 
 def body(session, runner):
     scope = session.scope
-    layers = list(session.get_layer_configs())
+    layers = list(session.get_channel_configs())
     fluor = LED0 if LED0 in layers else next(layer for layer in layers if layer != 'BF')
     pair = ('BF', fluor)
     figure('layers compared', pair)
-    snapshot = session.get_settings_snapshot()
+    snapshot = session.settings_snapshot
     acquire_before = {layer: snapshot[layer]['acquire'] for layer in layers}
     exposure_before = snapshot['BF']['exposure_ms']
-    x0 = scope.motion.get_target_positions()['X']
+    x0 = scope.motion.target_positions['X']
     try:
         for layer in layers:
-            session.set_channel_acquire(layer, 'image' if layer in pair else None)
-        here = scope.protocols.create_protocol(empty_config=session.get_sequenced_capture_config())
+            session.set_channel_settings(layer, acquire='image' if layer in pair else None)
+        here = session.create_empty_protocol()
         session.add_step(here, before_step_index=0)
         scope.motion.move_xy(x_um=x0 + TRAVEL_UM)
-        there = scope.protocols.create_protocol(empty_config=session.get_sequenced_capture_config())
+        there = session.create_empty_protocol()
         session.add_step(there, before_step_index=0)
         scope.motion.move_xy(x_um=x0)
         at_here = _steps(session, here, pair)
@@ -120,10 +121,10 @@ def body(session, runner):
         # 1. A run, then a still.
         session.show_channel(fluor)
         session.light_shown_channel(False)
-        outcome = runner.run_single_scan(here, sequence_name='p13_run', timeout_s=300)
+        outcome = runner.run_single_scan(here, timeout_s=300)
         figure('run outcome', (outcome.status, outcome.reason))
-        deadline = time.time() + 90
-        while time.time() < deadline and session.controls_lock.run_lockout:
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline and session.controls_lock.run_lockout:
             time.sleep(0.25)
         judge(session, 'run then still', _still(session), expect=fluor)
 
@@ -134,14 +135,14 @@ def body(session, runner):
         # 3. A typed value, then a still.
         session.show_channel('BF')
         typed = round(exposure_before + 5.0, 2)
-        session.update_settings('BF.exposure_ms', typed)
+        session.set_channel_settings('BF', exposure_ms=typed)
         check(
             'typed value stored',
-            session.get_settings_snapshot()['BF']['exposure_ms'] == typed,
+            session.settings_snapshot['BF']['exposure_ms'] == typed,
             str(typed),
         )
         judge(session, 'typed value then still', _still(session), expect='BF')
-        session.update_settings('BF.exposure_ms', exposure_before)
+        session.set_channel_settings('BF', exposure_ms=exposure_before)
 
         # 4. A still while a go-to to the other layer's step is under way.
         named = []
@@ -174,14 +175,14 @@ def body(session, runner):
     finally:
         scope.illumination.leds_off()
         for layer, mode in acquire_before.items():
-            session.set_channel_acquire(layer, mode)
-        session.update_settings('BF.exposure_ms', exposure_before)
+            session.set_channel_settings(layer, acquire=mode)
+        session.set_channel_settings('BF', exposure_ms=exposure_before)
         scope.motion.move_xy(x_um=x0)
 
 
 def main():
     if HARDWARE:
-        with hardware_session() as (session, runner):
+        with hardware_session(needs=(Board.CAMERA,)) as (session, runner):
             body(session, runner)
         sys.exit(report())
     from tests.scope_fakes import TEST_TURRET_OBJECTIVES
@@ -190,7 +191,7 @@ def main():
         'layer_p13', home=True, microscope='LS850T', turret_objectives=dict(TEST_TURRET_OBJECTIVES)
     )
     try:
-        body(session, session.protocol_runner())
+        body(session, session.protocol_runner)
     except BaseException:
         traceback.print_exc()
         check('probe completed without an unexpected raise', False)

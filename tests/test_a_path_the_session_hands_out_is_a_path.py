@@ -30,8 +30,8 @@ def session(tmp_path):
 
 
 def test_the_data_folder_is_a_path(session):
-    assert isinstance(session.source_path, pathlib.Path)
-    assert session.source_path == session.scope.source_path
+    assert isinstance(session.installation_path, pathlib.Path)
+    assert session.installation_path == session.scope.installation_path
 
 
 def test_the_settings_file_set_aside_and_its_retired_name_are_paths(session, monkeypatch, tmp_path):
@@ -39,10 +39,10 @@ def test_the_settings_file_set_aside_and_its_retired_name_are_paths(session, mon
     current.write_text('{not json', encoding='utf-8')
     monkeypatch.setattr(settings_init, 'rejected_current_json', (str(current), 'unparseable'))
 
-    set_aside = session.bring_up_record().settings_set_aside
+    set_aside = session.bring_up_record.settings_set_aside
     assert set_aside.path == current
     assert isinstance(set_aside.path, pathlib.Path)
 
-    retired = session.retire_rejected_settings()
+    retired = session.retire_set_aside_settings()
     assert isinstance(retired, pathlib.Path)
     assert retired.is_file() and retired.parent == tmp_path

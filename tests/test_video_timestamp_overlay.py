@@ -15,7 +15,9 @@ from typing import ClassVar
 import pytest
 
 import _lumascope.modules.protocol_recording as protocol_recording
-from _lumascope.modules.layer_record import GREY, release_color
+from _lumascope.modules.channel_record import GRAY, release_color
+from _lumascope.modules.image_mode import RecordingFormat
+from tests.disk_fakes import PLENTY_MB, free_space_is
 from tests.stock_channels import LED0
 from tests.video_step_drives import ElapsedClock, video_step_on
 
@@ -35,7 +37,6 @@ def test_shipped_default_is_overlay_on():
 class _OverlayCapturingWriter:
     captured: ClassVar[dict] = {}
     on_frame: ClassVar = None
-    dropped_frames = 0
 
     def __init__(self, **kwargs):
         _OverlayCapturingWriter.captured = kwargs
@@ -56,13 +57,13 @@ def _video_step(scope, monkeypatch, tmp_path, *, timestamp_overlay, false_color=
     elapsed = ElapsedClock()
     monkeypatch.setattr(_OverlayCapturingWriter, 'on_frame', elapsed.pass_duration)
     monkeypatch.setattr(protocol_recording, 'VideoWriter', _OverlayCapturingWriter)
-    monkeypatch.setattr(protocol_recording, 'check_disk_space_ok', lambda *a, **k: (True, 999999))
+    free_space_is(monkeypatch, PLENTY_MB)
 
     recorder = video_step_on(
         scope,
         tmp_path,
         step={'False_Color': false_color},
-        video_as_frames=False,
+        recording_format=RecordingFormat.MP4,
         timestamp_overlay=timestamp_overlay,
         elapsed_clock=elapsed,
     )
@@ -78,12 +79,12 @@ def test_protocol_video_hands_the_choice_to_the_writer(tmp_path, monkeypatch, ov
 
 
 def test_grayscale_stream_encodes_grey(tmp_path, monkeypatch, sim_scope):
-    """False-color off must encode true grayscale (GREY), the same
+    """False-color off must encode true grayscale (GRAY), the same
     contract the manual leg uses."""
     captured = _video_step(
         sim_scope, monkeypatch, tmp_path, timestamp_overlay=True, false_color=False
     )
-    assert captured['color'] == GREY
+    assert captured['color'] == GRAY
 
 
 def test_false_color_stream_carries_the_layer(tmp_path, monkeypatch, sim_scope):

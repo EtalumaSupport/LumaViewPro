@@ -13,7 +13,7 @@ import pathlib
 import pandas as pd
 
 from _lumascope.modules.stack_builder import StackBuilder
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED0, LED1
 
 
@@ -27,7 +27,7 @@ def _rows(*, well=None):
                 'Filepath': f'f_{t}_{color}.tiff',
                 'Scan Count': t,
                 'Z-Slice': 0,
-                'Color': color,
+                'channel': color,
                 'X': 1.0,
                 'Y': 2.0,
                 'Z': 3.0,

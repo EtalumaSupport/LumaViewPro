@@ -38,8 +38,8 @@ from tests.test_adding_a_step_is_an_api_capability import (  # noqa: F401 -- pyt
 )
 from tests.test_issue_524_extra_z_step_on_objective_change import _empty_protocol_for_add
 from tests.test_protocol_execution import scope  # noqa: F401 -- pytest fixture
-from _lumascope.modules.layer_record import release_color
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.coord_transformations import PlateLocation
 from tests.stock_channels import LED0, LED1, LED2
 from tests.installation_fixtures import shipped_grids
@@ -53,9 +53,9 @@ THRESHOLDS = {LED0: 25, LED1: 25, LED2: 25}
 
 def _layer_configs(acquiring):
     settings = complete_settings()
-    for layer in config_helpers.get_layer_configs(settings):
+    for layer in config_helpers.get_channel_configs(settings):
         settings[layer]['acquire'] = 'image' if layer in acquiring else None
-    return config_helpers.get_layer_configs(settings)
+    return config_helpers.get_channel_configs(settings)
 
 
 def _added(scope, adds=ADDS):
@@ -63,8 +63,7 @@ def _added(scope, adds=ADDS):
     for acquiring in adds:
         scope.protocols.add_step(
             protocol,
-            layer_configs=_layer_configs(acquiring),
-            stim_configs={},
+            channel_configs=_layer_configs(acquiring),
             plate_position=AT,
             channel_order=list(acquiring),
         )
@@ -79,10 +78,10 @@ def _write_tiff(path, color):
             'pixel_size_um': 0.5,
             'channel': color,
             'objective': {'id': '4x'},
-            'exposure_time_ms': 2.0,
+            'exposure_ms': 2.0,
             'gain_db': 1.0,
             'illumination_ma': 5.0,
-            'z_pos_um': 5000.0,
+            'z_um': 5000.0,
             'plate_pos_mm': {'x': AT.x_mm, 'y': AT.y_mm},
             'datetime': datetime.datetime(2026, 10, 13, 12, 0, 0),
             'significant_bits': 8,
@@ -123,10 +122,10 @@ def _run_folder(tmp_path, protocol, *, without_groups=False):
         protocol_file_loc=pathlib.Path('run.tsv'),
         outfile=folder / ProtocolExecutionRecord.DEFAULT_FILENAME,
     )
-    for idx in range(protocol.num_steps()):
+    for idx in range(protocol.num_steps):
         step = protocol.step_row(step_index=idx)
         filename = f'{step["Name"]}_0000.tiff'
-        _write_tiff(folder / filename, step['Color'])
+        _write_tiff(folder / filename, step['channel'])
         record.add_step(
             capture_result_file_name=pathlib.Path(filename),
             step_name=step['Name'],
@@ -150,7 +149,7 @@ def _composite(folder):
 class TestEachAddIsItsOwnComposite:
     def test_the_reporters_four_adds_make_three_composites_from_every_image(self, scope, tmp_path):
         protocol = _added(scope)
-        assert protocol.num_steps() == 11
+        assert protocol.num_steps == 11
 
         result = _composite(_run_folder(tmp_path, protocol))
 
@@ -186,7 +185,7 @@ class TestTheCompositeRefusesADoubledPlane:
         rows = []
         for i, color in enumerate(colors):
             _write_tiff(tmp_path / f'{i}_{color}.tiff', color)
-            rows.append({'Color': color, 'Filepath': f'{i}_{color}.tiff'})
+            rows.append({'channel': color, 'Filepath': f'{i}_{color}.tiff'})
         return pd.DataFrame(rows)
 
     @pytest.mark.usefixtures('turret_in_a_known_slot')
@@ -232,7 +231,7 @@ def _raw_frame(rows):
                 'Filepath': f'{i}.tiff',
                 'Scan Count': scan,
                 'Well': '',
-                'Color': color,
+                'channel': color,
                 'Objective': OBJECTIVE,
                 'X': x,
                 'Y': AT.y_mm,
@@ -339,13 +338,14 @@ class TestAnUpdateCannotDoubleAChannelInItsAdd:
             scope.protocols.update_step(
                 protocol,
                 1,
-                layer='BF',
-                layer_configs=_layer_configs(('BF', LED1)),
-                stim_configs={},
+                channel='BF',
+                channel_configs=_layer_configs(('BF', LED1)),
                 plate_position=AT,
             )
 
         assert refused.value.reason == 'channel_already_in_add'
+        # The words tell a caller with no window what to do instead.
+        assert str(refused.value).endswith('Add BF as a new step.')
         pd.testing.assert_frame_equal(protocol.steps(), before)
 
     def test_a_step_from_before_the_column_has_no_add_to_check(self, scope):
@@ -355,23 +355,20 @@ class TestAnUpdateCannotDoubleAChannelInItsAdd:
         scope.protocols.update_step(
             protocol,
             1,
-            layer='BF',
-            layer_configs=_layer_configs(('BF', LED1)),
-            stim_configs={},
+            channel='BF',
+            channel_configs=_layer_configs(('BF', LED1)),
             plate_position=AT,
         )
 
-        assert list(protocol.steps()['Color']) == ['BF', 'BF']
+        assert list(protocol.steps()['channel']) == ['BF', 'BF']
 
 
 class TestAGeneratedProtocolKeepsAPositionTogether:
     def test_every_channel_and_tile_of_one_well_shares_its_group_and_each_well_has_its_own(
         self, session
     ):
-        for layer in config_helpers.get_layer_configs(session.settings):
-            session.settings[layer]['acquire'] = None
-        for layer in ('BF', LED1):
-            session.set_channel_acquire(layer, 'image')
+        for layer in config_helpers.get_channel_configs(session.settings):
+            session.set_channel_settings(layer, acquire='image' if layer in ('BF', LED1) else None)
         protocol = session.new_protocol(tiling='2x2')
         steps = protocol.steps()
 
@@ -387,7 +384,7 @@ def _frame_of(steps):
     """The raw-image frame post-processing builds from these protocol steps."""
 
     frame = steps[
-        ['Well', 'Color', 'Objective', 'X', 'Y', 'Z-Slice', 'Tile', 'Tile Group ID',
+        ['Well', 'channel', 'Objective', 'X', 'Y', 'Z-Slice', 'Tile', 'Tile Group ID',
          'Custom Step', 'Channel Group ID']
     ].copy()  # fmt: skip
     frame['Filepath'] = [f'{i}.tiff' for i in range(len(frame))]
@@ -402,10 +399,8 @@ class TestAHyperstackAfterApplyTiling:
         # Apply Tiling gives every channel of a position its own tile group,
         # and the stack grouped by tile group, so every stack held one image
         # and was skipped: a tiled-at-New protocol built them, this built none.
-        for layer in config_helpers.get_layer_configs(session.settings):
-            session.settings[layer]['acquire'] = None
-        session.settings['BF']['acquire'] = 'image'
-        session.settings[LED1]['acquire'] = 'image'
+        for layer in config_helpers.get_channel_configs(session.settings):
+            session.set_channel_settings(layer, acquire='image' if layer in ('BF', LED1) else None)
         session.scope.motion.move_xy(x_um=20000)
         session.scope.motion.move_xy(y_um=40000)
         session.scope.motion.move_z(5000.0)
@@ -415,4 +410,4 @@ class TestAHyperstackAfterApplyTiling:
         session.apply_tiling(protocol, '2x2')
 
         stacks = list(StackBuilder._get_groups(_frame_of(protocol.steps())))
-        assert sorted(sorted(g['Color']) for _, g in stacks) == [['BF', LED1]] * 4
+        assert sorted(sorted(g['channel']) for _, g in stacks) == [['BF', LED1]] * 4

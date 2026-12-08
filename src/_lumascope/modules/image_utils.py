@@ -7,24 +7,31 @@ import enum
 import functools
 import io
 import json
-import os
 import pathlib
 import re
 import struct
 from collections.abc import Iterable, Iterator
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 import xml.etree.ElementTree as ET
 
 import cv2
 import numpy as np
 import tifffile as tf
 
-from _lumascope.modules.api_surface import api_fields, fields_of
-from _lumascope.modules.exceptions import FrameDepthError, InputFramesUnusableError
-from _lumascope.modules.layer_record import GREY, Color, stored_key
+from _lumascope.modules.api_surface import FilePath, api, api_fields, fields_of
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    FrameDepthError,
+    InputFramesUnusableError,
+    Limits,
+    a_type_named,
+    system_words,
+)
+from _lumascope.modules.channel_record import GRAY, Color, stored_key
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 import _lumascope.modules.objectives_loader as objectives_loader
+import _lumascope.modules.path_utils as path_utils
 import _lumascope.modules.wall_time as wall_time
 import _lumascope.modules.image_utils as image_utils
 
@@ -140,7 +147,7 @@ def fit_frame_to_shape(image: np.ndarray, target_shape: tuple[int, ...]) -> np.n
 class ImageStatistics:
     """What an image's pixel values are, in its own counts.
 
-    Over every sample of the array, each colour channel's included, at the
+    Over every sample of the array, each color channel's included, at the
     depth it holds: a 12-bit frame's counts run to 4095, a sum's to what it
     reached. Saturation and darkness are the frame record's, measured
     against the frame's full scale by the capture.
@@ -150,9 +157,12 @@ class ImageStatistics:
         maximum: The highest value.
         mean: The mean value.
         standard_deviation: The population standard deviation.
-        percentile_1: The lowest value at or above 1% of the samples.
-        median: The lowest value at or above half of the samples.
-        percentile_99: The lowest value at or above 99% of the samples.
+        percentile_1: The lowest value that at least 1% of the samples are
+            at or below.
+        median: The lowest value that at least half of the samples are at
+            or below.
+        percentile_99: The lowest value that at least 99% of the samples
+            are at or below.
     """
 
     minimum: int
@@ -236,8 +246,9 @@ def decimate_for_preview(
     paths take the full-resolution image through other code and are untouched.
 
     Args:
-        image: 2-D ``uint8`` grayscale or 3-D ``(H, W, C)`` ``uint8`` RGB
-            preview frame (already downconverted).
+        image: 2-D grayscale or 3-D ``(H, W, C)`` RGB preview frame: the
+            live view's ``uint8`` (already downconverted), or the raw
+            ``uint16`` frame ``preview_jpeg`` shrinks before converting.
         target_wh: ``(width, height)`` of the display widget in pixels, or None
             when the widget has not been laid out yet -- in which case the
             image is returned unchanged (full-resolution blit, the prior
@@ -313,30 +324,8 @@ def scaled_preview_target(base_wh: tuple[int, int] | None, scale: float) -> tupl
     return (round(base_wh[0] * s), round(base_wh[1] * s))
 
 
-def click_offset_to_um(
-    norm_offset: float, norm_extent: float, frame_extent: float, pixel_size_um: float
-) -> float:
-    """Physical (micron) distance from the frame center for a click landing
-    ``norm_offset`` widget-pixels from the displayed image's edge, where the
-    displayed image spans ``norm_extent`` widget-pixels and the full-resolution
-    sensor frame is ``frame_extent`` pixels. Used by click-to-center to drive
-    the stage so the clicked feature moves to the optical axis.
-
-    ``frame_extent`` MUST be the full-resolution sensor frame, never the
-    preview-display texture: the live preview is downscaled to ~widget size
-    before the blit, but ``pixel_size_um`` is the size of one SENSOR pixel, so
-    feeding the downscaled texture size under-reports the distance by the
-    downscale factor and the stage stops short of the clicked point. Returns
-    0.0 when the displayed extent is degenerate (no division possible).
-    """
-    if norm_extent <= 0:
-        return 0.0
-    frame_pos = norm_offset * frame_extent / norm_extent
-    return (frame_pos - frame_extent / 2.0) * pixel_size_um
-
-
-# The caller resolves a colour (``layer_record.Color``); nothing here maps a
-# channel to one. A writer keeps a ``GREY`` frame mono rather than storing
+# The caller resolves a colour (``channel_record.Color``); nothing here maps a
+# channel to one. A writer keeps a ``GRAY`` frame mono rather than storing
 # three equal planes.
 
 
@@ -348,15 +337,16 @@ def mono_to_rgb_falsecolor(
     The single Phase-1 boundary helper for mono -> RGB widening. Use at
     encode boundaries (live preview Kivy texture, MP4 / AVI encode) and
     legacy-display paths -- NOT in the save pipeline (mono-native save
-    keeps 2D + layer metadata; widening to RGB at save bakes the false
+    keeps 2D + channel metadata; widening to RGB at save bakes the false
     color into the file).
 
     Args:
         mono: 2D ndarray of uint8 / uint16 dtype.
-        color: Each plane is ``mono`` times its weight, rounded; ``GREY``
+        color: Each plane is ``mono`` times its weight, rounded; ``GRAY``
             tiles the mono into all three planes.
-        output: An ``(H, W, 3)`` array of ``mono``'s dtype to write into,
-            reused across frames; another shape or dtype is not used.
+        output: A C-contiguous ``(H, W, 3)`` array of ``mono``'s dtype to
+            write into, reused across frames; another shape, dtype or
+            layout is not used.
 
     Returns:
         ``(H, W, 3)`` ndarray with the same dtype as ``mono``. Source
@@ -369,19 +359,24 @@ def mono_to_rgb_falsecolor(
         raise ValueError(f'mono_to_rgb_falsecolor expects 2D input, got shape {mono.shape}')
 
     shape = (mono.shape[0], mono.shape[1], 3)
-    if output is not None and output.shape == shape and output.dtype == mono.dtype:
+    if (
+        output is not None
+        and output.shape == shape
+        and output.dtype == mono.dtype
+        and output.flags.c_contiguous
+    ):
         rgb = output
     else:
         rgb = np.empty(shape, dtype=mono.dtype)
+    if all(weight in (0, 1) for weight in color):
+        # Whole weights are the mono or zeros, interleaved in one pass: the
+        # same pixels as three strided plane writes at about a sixth of the
+        # cost, on every frame of a fluorescence recording and every
+        # composite channel.
+        zeros = np.zeros_like(mono)
+        return cv2.merge([mono if weight == 1 else zeros for weight in color], dst=rgb)
     for plane, weight in enumerate(color):
-        # A whole weight is copied rather than multiplied: the same pixels,
-        # without a float pass per plane on every live and video frame.
-        if weight == 1:
-            rgb[:, :, plane] = mono
-        elif weight == 0:
-            rgb[:, :, plane] = 0
-        else:
-            rgb[:, :, plane] = np.rint(mono * weight)
+        rgb[:, :, plane] = np.rint(mono * weight)
     return rgb
 
 
@@ -442,6 +437,48 @@ def _collapse_legacy_false_color(img: np.ndarray, path: pathlib.Path) -> np.ndar
     return img
 
 
+# The depths, in bits, a frame has: every frame LVP takes, sums or saves fits a
+# 16-bit container. A depth past them sizes convert_to_8bit's table at 2**depth
+# entries -- 40 bits kills the process, 32 builds a 32 GB table -- and 17 to
+# about 30 render dark with no error, so a depth is judged against them where
+# it enters: a file's at its read, a caller's at the member that takes it.
+FRAME_DEPTH_BITS = (1, 16)
+
+
+def _is_frame_depth(bits: int) -> bool:
+    low, high = FRAME_DEPTH_BITS
+    return low <= bits <= high
+
+
+def refuse_unusable_depth(significant_bits: int) -> None:
+    """Refuse a payload depth no frame has: outside FRAME_DEPTH_BITS.
+
+    A negative depth raised from the shift that builds full scale, and 0
+    made full scale 0, so every pixel read as saturated. A depth that is
+    not an int is the API door's to refuse.
+
+    Raises:
+        ArgumentRefusedError: ``'out_of_range'``, with FRAME_DEPTH_BITS as
+            its limits.
+    """
+    if not _is_frame_depth(significant_bits):
+        raise ArgumentRefusedError(
+            'out_of_range',
+            argument='significant_bits',
+            value=significant_bits,
+            limits=Limits(*FRAME_DEPTH_BITS),
+        )
+
+
+def white_fits_depth(white_bits: int, significant_bits: int) -> bool:
+    """Whether a white lies within the depth it renders: 1 to that depth.
+
+    A white above the depth names a full scale the payload cannot hold, and
+    a white of 0 puts full scale at 0, so every value divides by zero.
+    """
+    return 1 <= white_bits <= significant_bits
+
+
 # Private TIFF tag carrying the payload's significant-bit count on outputs that
 # have no OME-XML to hold it (plain + ImageJ TIFFs). In the TIFF private-tag
 # range (32768-65535); FIJI / ImageJ / Windows Preview ignore unknown tags.
@@ -486,19 +523,53 @@ _TIFF_DATETIME = '%Y:%m:%d %H:%M:%S'
 
 class FactKind(enum.Enum):
     """What a fact of a saved file's record describes, which decides whether a
-    file derived from it states it."""
+    file derived from it states it.
 
-    # The one frame: its time, its id, how it was judged. A derived file was
-    # not captured, so it states none of them.
-    CAPTURE = 'capture'
-    # A layer's settings and light: stated only by a derived file on the
-    # channel of its inputs.
-    CHANNEL = 'channel'
-    # The scope, the objective, the plate and the place: stated by a derived
-    # file as its inputs state them.
-    SHARED = 'shared'
-    # The file itself: set by whoever writes it, never read from an input.
-    FILE = 'file'
+    Each kind carries ``meaning``, what a reader is told it is: the
+    published facts table's one statement of it.
+    """
+
+    meaning: str
+
+    def __new__(cls, value: str, meaning: str) -> 'FactKind':
+        member = object.__new__(cls)
+        member._value_ = value
+        member.meaning = meaning
+        return member
+
+    CAPTURE = (
+        'capture',
+        'the one frame: its time, its id, how it was judged; a derived file states none',
+    )
+    CHANNEL = (
+        'channel',
+        "a channel's settings and light; a derived file states it only on its inputs' channel",
+    )
+    SHARED = (
+        'shared',
+        'the scope, the objective, the plate and the place; a derived file states it as all '
+        'its inputs state it',
+    )
+    FILE = ('file', 'the file itself, set by whoever writes it, never read from an input')
+
+
+@dataclasses.dataclass(frozen=True)
+class FormerKey:
+    """A key a shipped build wrote a fact's record under before its own, and
+    the last build that wrote it.
+
+    ``through``: a release, never a commit, since a file names its build and
+    no commit; a file that build saved can state either key when the change
+    landed during it.
+
+    ``fields``: each field of a structured fact that build wrote under
+    another name, as ``(then, today)``, so a value read under the former
+    key carries today's fields.
+    """
+
+    key: str
+    through: str
+    fields: tuple[tuple[str, str], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -509,10 +580,17 @@ class FileFact:
     lives elsewhere in the file; ``unit`` is written beside it as
     ``<plane>Unit``. ``dropped_by_a_sum``: a derivation that adds frames
     no longer states it. A structured fact names ``fields``, each its own
-    pair in a file's view (``plate.well_label``), for the published facts
+    pair in a file's view (``labware.well_label``), for the published facts
     table; ``keyed_by`` is what a fact holding one entry per something is
-    keyed by (``frame_validity.0.source``). Declared for the table only:
+    keyed by (``judgments.0.source``). Both declared for the table only:
     the producer and the readers name the fields themselves.
+    ``formerly``: every key a shipped file states this fact under other
+    than its own, with the fields it renamed, so a file any build wrote
+    reads into today's record and the published table names each word a
+    person's own reader meets.
+    ``means``: what the fact is, for the published table, on a fact
+    ``FrameRecord`` has no field of the same key to describe; the table
+    links that field for every other fact.
     """
 
     kind: FactKind
@@ -521,6 +599,8 @@ class FileFact:
     dropped_by_a_sum: bool = False
     fields: tuple[str, ...] = ()
     keyed_by: str | None = None
+    formerly: tuple[FormerKey, ...] = ()
+    means: str | None = None
 
 
 # Every fact a saved file's record can state, by its key in the record: the
@@ -528,23 +608,49 @@ class FileFact:
 # added here is written, read back and carried, and a fact with no row is
 # none of them. Plane facts in the order the writer writes them.
 FILE_FACTS: dict[str, FileFact] = {
-    # The objective as the catalogue publishes it.
     'objective': FileFact(
-        FactKind.SHARED, 'Objective', fields=fields_of(objectives_loader.Objective)
+        FactKind.SHARED,
+        'Objective',
+        fields=fields_of(objectives_loader.Objective),
+        means='The objective the frame was taken through, as the objective catalog publishes it.',
     ),
     # PositionX and PositionY, in mm: a pair, because half a plate coordinate
     # is not one.
-    'plate_pos_mm': FileFact(FactKind.SHARED, fields=('x', 'y')),
-    'z_pos_um': FileFact(FactKind.SHARED, 'PositionZ', 'um'),
-    'illumination_ma': FileFact(FactKind.CHANNEL, 'Illumination', 'mA'),
-    # Every LED lit for the grab, by layer; Illumination is the named
+    'plate_pos_mm': FileFact(
+        FactKind.SHARED,
+        fields=('x', 'y'),
+        means="The stage's position in plate coordinates when the frame was taken, in mm.",
+    ),
+    'z_um': FileFact(
+        FactKind.SHARED,
+        'PositionZ',
+        'um',
+        formerly=(FormerKey('z_pos_um', '4.0.0-beta48'),),
+        means="The Z axis's position when the frame was taken.",
+    ),
+    'illumination_ma': FileFact(
+        FactKind.CHANNEL,
+        'Illumination',
+        'mA',
+        means="The current the named channel's LED was driven at for the grab; absent when it was off.",
+    ),
+    # Every LED lit for the grab, by channel; Illumination is the named
     # channel's alone, and the one older files carry.
     'illumination_by_channel_ma': FileFact(
-        FactKind.CHANNEL, 'IlluminationByChannel', 'mA', keyed_by='layer name'
+        FactKind.CHANNEL,
+        'IlluminationByChannel',
+        'mA',
+        keyed_by='channel name',
+        means='Every LED lit for the grab, its current by the channel it lights; a lit LED no channel names is left out.',
     ),
     # When those currents were read (frame_record.LightTiming).
     'illumination_timing': FileFact(FactKind.CHANNEL, 'IlluminationTiming'),
-    'exposure_time_ms': FileFact(FactKind.CHANNEL, 'ExposureTime', 'ms'),
+    'exposure_ms': FileFact(
+        FactKind.CHANNEL,
+        'ExposureTime',
+        'ms',
+        formerly=(FormerKey('exposure_time_ms', '4.0.0-beta48'),),
+    ),
     'gain_db': FileFact(FactKind.CHANNEL, 'Gain', 'dB'),
     # The camera's own black level parameter, in the camera's own units: no
     # unit is written because none is common to every camera.
@@ -555,27 +661,51 @@ FILE_FACTS: dict[str, FileFact] = {
     'frames_summed': FileFact(FactKind.CHANNEL, 'FramesSummed', dropped_by_a_sum=True),
     # The pixel size already folds the binning in, so without it a reader
     # cannot tell a binned frame from a finer objective.
-    'binning_size': FileFact(FactKind.SHARED, 'Binning'),
+    'binning': FileFact(
+        FactKind.SHARED, 'Binning', formerly=(FormerKey('binning_size', '4.0.0-beta49'),)
+    ),
     # The frame's time, and what that time is (frame_record.TimestampSource):
     # a time is written only with its source, which the producer states -- a
     # still and a recorded frame take their time from different clocks, and a
     # defaulted source would name the wrong one.
-    'timestamp_iso': FileFact(FactKind.CAPTURE, 'Timestamp'),
-    'timestamp_source': FileFact(FactKind.CAPTURE, 'TimestampSource'),
+    'timestamp_iso': FileFact(
+        FactKind.CAPTURE,
+        'Timestamp',
+        means='When the frame was taken, an ISO 8601 time to the microsecond, on the clock `timestamp_source` names.',
+    ),
+    'timestamp_source': FileFact(
+        FactKind.CAPTURE,
+        'TimestampSource',
+        means='The clock `timestamp_iso` was read from, a `TimestampSource` value.',
+    ),
     # The camera-side ChunkTimestamp, and its tick frequency for converting
     # ticks to seconds (1 GHz on Basler USB3, GevTimestampTickFrequency on
-    # GigE); the ChunkFrameID / Framecounter integer.
-    'timestamp_camera_ticks': FileFact(FactKind.CAPTURE, 'TimestampCameraTicks'),
-    'timestamp_camera_tick_hz': FileFact(FactKind.CAPTURE, 'TimestampCameraTickHz'),
+    # GigE); the ChunkFrameID / Framecounter integer. Their keys are the
+    # capabilities' and FrameRecord's words; the Plane names are kept for the
+    # readers that parse the block.
+    'camera_timestamp_ticks': FileFact(
+        FactKind.CAPTURE,
+        'TimestampCameraTicks',
+        formerly=(FormerKey('timestamp_camera_ticks', '4.0.0-beta48'),),
+    ),
+    'camera_timestamp_tick_hz': FileFact(
+        FactKind.CAPTURE,
+        'TimestampCameraTickHz',
+        formerly=(FormerKey('timestamp_camera_tick_hz', '4.0.0-beta48'),),
+    ),
     'frame_id': FileFact(FactKind.CAPTURE, 'FrameID'),
     # Each change the frame was judged against: whether it counts, how many
     # frames and milliseconds after the change it came, and who counted the
     # frames that met the change's count: one judgment per change, its fields
-    # as Judgment.fields() states them, the last only where it has one.
-    'frame_validity': FileFact(
+    # as Judgment.fields() states them, the last two only where it has one
+    # (an in-force time; an end, for a change met by its end rather than its
+    # count). The key is FrameRecord's word; the Plane name is kept for the
+    # readers that parse the block.
+    'judgments': FileFact(
         FactKind.CAPTURE,
         'FrameValidity',
         keyed_by='judgment index',
+        formerly=(FormerKey('frame_validity', '4.0.0-beta48'),),
         fields=(
             'source',
             'counts',
@@ -584,40 +714,106 @@ FILE_FACTS: dict[str, FileFact] = {
             'skip',
             'counted_by',
             'after_in_force_ms',
+            'ended_after',
         ),
     ),
     # What the capture found the frame to be: the fraction of its pixels at
     # full scale, and whether it was kept dark under a lit LED.
     'saturated_fraction': FileFact(FactKind.CAPTURE, 'SaturatedFraction'),
     'dark': FileFact(FactKind.CAPTURE, 'Dark'),
-    # Whether the camera held a layer's stored settings for the frame, and
+    # Whether the camera held a channel's stored settings for the frame, and
     # which: a frame taken after a script's raw gain or exposure write says
-    # it held none.
-    'camera_held_a_channel': FileFact(FactKind.CAPTURE, 'CameraHeldAChannel'),
-    'camera_held_channel': FileFact(FactKind.CAPTURE, 'CameraHeldChannel'),
+    # it held none, where an absent key would read as a file from before the
+    # fact. The keys are FrameRecord's word; the Plane names are kept for the
+    # readers that parse the block.
+    'held_a_channel': FileFact(
+        FactKind.CAPTURE,
+        'CameraHeldAChannel',
+        formerly=(FormerKey('camera_held_a_channel', '4.0.0-beta48'),),
+        means="Whether the camera held a channel's stored settings for the frame: false after a raw gain or exposure write; which channel is `held_channel`.",
+    ),
+    'held_channel': FileFact(
+        FactKind.CAPTURE,
+        'CameraHeldChannel',
+        formerly=(FormerKey('camera_held_channel', '4.0.0-beta48'),),
+    ),
     # Taken where a failed autofocus left the stage, and why it failed.
-    'fallback_focus': FileFact(FactKind.CAPTURE, 'FallbackFocus'),
+    'fallback_focus': FileFact(
+        FactKind.CAPTURE,
+        'FallbackFocus',
+        means="Why the step's autofocus did not focus, in its failure's words, on a frame taken where the failed autofocus left the stage; absent on a focused frame.",
+    ),
     # A recorded frame's number in its recording, and whether an axis was
     # moving or homing as it arrived: delivery follows the exposure, so this
     # is the state at delivery.
-    'recording_frame': FileFact(FactKind.CAPTURE, 'RecordingFrame'),
-    'stage_moving': FileFact(FactKind.CAPTURE, 'StageMoving'),
-    'channel': FileFact(FactKind.FILE),
-    'channel_display': FileFact(FactKind.CHANNEL),
-    'excitation_nm': FileFact(FactKind.CHANNEL),
-    'filterset': FileFact(FactKind.SHARED),
-    'pixel_size_um': FileFact(FactKind.SHARED),
+    'recording_frame': FileFact(
+        FactKind.CAPTURE,
+        'RecordingFrame',
+        formerly=(FormerKey('frame_num', '4.0.0-beta38'),),
+        means="A recorded frame's number in its recording.",
+    ),
+    'stage_moving': FileFact(
+        FactKind.CAPTURE,
+        'StageMoving',
+        means='Whether an axis was moving or homing as a recorded frame arrived, after its exposure.',
+    ),
+    'channel': FileFact(
+        FactKind.FILE,
+        means='The channel the frame was taken on, by its name; on a derived file the channel it was built for, or `Composite`.',
+    ),
+    # The channel as a person reads it: a capture by a build before fd8e0a2d4
+    # (beta38 as shipped, and earlier) wrote the unit's name ('Green'), every
+    # capture since the channel's label ('488 nm'). A derived file states its
+    # inputs' value, so one built today from such captures states the name:
+    # a file's value is its capture's meaning, not its own build's.
+    'channel_display': FileFact(
+        FactKind.CHANNEL,
+        means="The channel as a person reads it: a fluorescence channel's excitation (`488 nm`), any other channel's name on the unit.",
+    ),
+    'excitation_nm': FileFact(
+        FactKind.CHANNEL,
+        means="The channel's excitation wavelength, in nm; absent for a channel with none.",
+    ),
+    'filterset': FileFact(
+        FactKind.SHARED,
+        means="The unit's filter set, `ChannelIdentity.filterset`.",
+    ),
+    'pixel_size_um': FileFact(
+        FactKind.SHARED,
+        means="The size of one pixel at the sample, in um, with the binning folded in; None when a derived file's inputs agree on no scale.",
+    ),
+    # serial_number is the motor board's, as the board reports it; the
+    # camera's serial is a recording manifest's camera.serial.
     'instrument': FileFact(
-        FactKind.SHARED, fields=('manufacturer', 'model', 'serial_number', 'camera_model')
+        FactKind.SHARED,
+        fields=('manufacturer', 'model', 'serial_number', 'camera_model'),
+        means="The scope: its manufacturer, its model, its motor board's serial number and its camera's model.",
     ),
-    # The plate, and the well on it when the frame was taken over one: a
-    # well is a place on a plate, so a record cannot name one without it.
-    'plate': FileFact(
-        FactKind.SHARED, fields=('name', 'rows', 'columns', 'standard', 'well_label')
+    # The labware, by its catalogue id, and the well on it when the frame was
+    # taken over one: a well is a place on the labware, so a record cannot
+    # name one without it. The key and the id are the API's words
+    # (Labware.id); a file before them states the same fact as plate.name.
+    'labware': FileFact(
+        FactKind.SHARED,
+        fields=('id', 'rows', 'columns', 'standard', 'well_label'),
+        formerly=(FormerKey('plate', '4.0.0-beta48', fields=(('name', 'id'),)),),
+        means='The labware the frame was taken on, by its catalog id, with the well it was taken over when there was one; labware with no wells states none.',
     ),
-    'datetime': FileFact(FactKind.FILE),
-    'significant_bits': FileFact(FactKind.FILE),
-    'algorithm': FileFact(FactKind.FILE),
+    # The TIFF DateTime tag's fact, for the tag's readers: on a still the
+    # capture's instant, the same as timestamp_iso; on a derived file, which
+    # states no timestamp_iso, when it was built.
+    'datetime': FileFact(
+        FactKind.FILE,
+        means="The TIFF DateTime tag's time: a capture's instant, as `timestamp_iso`; a derived file's build time.",
+    ),
+    'significant_bits': FileFact(
+        FactKind.FILE,
+        means="How many of each pixel's bits carry data, in a container that may hold more; a derived file states its inputs'.",
+    ),
+    'algorithm': FileFact(
+        FactKind.FILE,
+        means='The algorithm a derived file was made by, so a reader can tell a fallback montage from a registered stitch.',
+    ),
 }
 
 _PLANE_FACTS = {key: fact for key, fact in FILE_FACTS.items() if fact.plane is not None}
@@ -634,16 +830,43 @@ def read_tiff_significant_bits(path: pathlib.Path) -> int:
     (itemsize * 8) for files that carry neither -- including older files whose
     stored values were left-justified to fill the container, for which
     container-width scaling is the correct interpretation.
+
+    Raises:
+        InputFramesUnusableError: ``'image_unreadable'``, the file cannot be
+            decoded, or the depth it resolves to lies outside
+            FRAME_DEPTH_BITS.
     """
     with _open_saved_tiff(path) as tif:
-        return _significant_bits_from_open(tif)
+        return _significant_bits_from_open(tif, path)
 
 
 def _unreadable(path: pathlib.Path, detail: str = '') -> InputFramesUnusableError:
     """The one refusal for a pixel file that is missing or will not decode, naming it."""
     return InputFramesUnusableError(
-        f'Could not read image {path}{": " + detail if detail else ""}.', 'unreadable'
+        f'Could not read image {path}{": " + detail if detail else ""}.',
+        'image_unreadable',
+        detail=detail or 'it will not decode as an image',
     )
+
+
+def _refused_by_the_system(path: pathlib.Path, ex: OSError) -> InputFramesUnusableError:
+    """The unreadable refusal for a file the system would not read, in the system's words."""
+    return _unreadable(
+        path, 'no such file' if isinstance(ex, FileNotFoundError) else system_words(ex)
+    )
+
+
+def _refuse_unless_present(path: pathlib.Path) -> None:
+    """Refuse a non-TIFF file the system cannot reach, as a TIFF's open does.
+
+    Its decoder answers a missing or locked file with no reason, and a file
+    in a folder the system will not search makes ``Path.exists`` itself
+    raise, so the file is asked after once, here.
+    """
+    try:
+        path.stat()
+    except OSError as ex:
+        raise _refused_by_the_system(path, ex) from ex
 
 
 @contextlib.contextmanager
@@ -654,55 +877,90 @@ def _open_saved_tiff(path: pathlib.Path):
     tifffile with whatever its parser hit first: a short header raises
     struct.error, a header with no page yet IndexError, and a page whose header
     tifffile has reserved but not yet filled in has no pixel type at all. The
-    readers promise ``InputFramesUnusableError('unreadable')`` for an
+    readers promise ``InputFramesUnusableError('image_unreadable')`` for an
     undecodable file -- a ValueError, which is what their callers catch to
     skip it -- so every such state is raised as that, naming the file, with
     tifffile's own error chained.
+
+    A file the system will not read is the same refusal, in the system's
+    words: one that is not there, one it will not open (a permission, or a
+    folder it will not search), and a read through the open file that fails
+    (a disk error). Every read of a saved TIFF comes through here, so an
+    OSError that leaves a reader is never its input's.
     """
     try:
         tif = tf.TiffFile(str(path))
+    except OSError as ex:
+        raise _refused_by_the_system(path, ex) from ex
     except struct.error as ex:
         raise _unreadable(path) from ex
     except ValueError as ex:
         raise _unreadable(path, str(ex)) from ex
-    with tif:
-        try:
-            page = tif.pages[0]
-        except IndexError as ex:
-            raise _unreadable(path, 'it has no page') from ex
-        if page.dtype is None:
-            raise _unreadable(path, 'its first page has no pixel type')
-        yield tif
+    try:
+        with tif:
+            try:
+                page = tif.pages[0]
+            except IndexError as ex:
+                raise _unreadable(path, 'it has no page') from ex
+            if page.dtype is None:
+                raise _unreadable(path, 'its first page has no pixel type')
+            yield tif
+    except OSError as ex:
+        raise _refused_by_the_system(path, ex) from ex
 
 
-def _significant_bits_from_open(tif: 'tf.TiffFile') -> int:
+def _significant_bits_from_open(tif: 'tf.TiffFile', path: pathlib.Path) -> int:
     """Resolve significant bits from an already-open TiffFile handle.
 
     Split out from read_tiff_significant_bits so load_pixels can read the depth
     from the same handle it decodes the pixels with, instead of opening the
     file a second time just for the tag. See read_tiff_significant_bits for the
     OME -> private-tag -> container-width resolution order and rationale.
+
+    Whatever its source, the depth is judged against FRAME_DEPTH_BITS: a file
+    another program wrote, or a damaged one, can state any number, and a float
+    or 32-bit image that states none resolves to 32 or 64. A present tag is
+    judged whatever its value, so a tag of 0 is refused rather than read as no
+    tag.
     """
+    depth = _stated_significant_bits(tif)
+    if not _is_frame_depth(depth):
+        low, high = FRAME_DEPTH_BITS
+        raise _unreadable(path, f'its depth of {depth} bits lies outside {low} to {high}')
+    return depth
+
+
+def _stated_significant_bits(tif: 'tf.TiffFile') -> int:
     ome = tif.ome_metadata
     if ome:
         match = re.search(r'SignificantBits="(\d+)"', ome)
         if match:
             return int(match.group(1))
     tag = tif.pages[0].tags.get(_TIFF_TAG_SIGNIFICANT_BITS)
-    if tag is not None and tag.value:
+    if tag is not None:
         return int(tag.value)
     return tif.pages[0].dtype.itemsize * 8
 
 
-def _white_bits_from_open(tif: 'tf.TiffFile') -> int | None:
+def _white_bits_from_open(
+    tif: 'tf.TiffFile', path: pathlib.Path, significant_bits: int
+) -> int | None:
     """The white a file states for its stored pixels, or None when it states none.
 
     None is a file written before the white was recorded, or one whose values
     were remapped; either renders at its payload depth, as convert_to_8bit
-    does by default.
+    does by default. A stated white outside 1 to the file's depth is refused,
+    as the depth is.
     """
     tag = tif.pages[0].tags.get(_TIFF_TAG_WHITE_BITS)
-    return int(tag.value) if tag is not None else None
+    if tag is None:
+        return None
+    white = int(tag.value)
+    if not white_fits_depth(white, significant_bits):
+        raise _unreadable(
+            path, f'its white of {white} bits lies outside 1 to its {significant_bits}-bit depth'
+        )
+    return white
 
 
 def load_pixels(
@@ -743,15 +1001,20 @@ def load_pixels(
 
     Returns:
         (image, significant_bits, white_bits). image is the stored array with
-        values verbatim (right-aligned, dtype preserved); significant_bits is
+        values verbatim (right-aligned, dtype preserved). A color image
+        (three or four planes) is red-green-blue, or red-green-blue-alpha,
+        whatever its format: a TIFF's planes are read in the order it
+        stores them, and a PNG or JPEG is turned from cv2's blue-green-red
+        as it is read. significant_bits is
         the payload depth to hand to convert_to_8bit and the display path;
         white_bits is the depth whose full scale is white, for
         convert_to_8bit's ``white_bits``, or None when the file states none
         and renders at its depth.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, the path does not exist
-            or the file cannot be decoded as an image (a ValueError).
+        InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,
+            the system will not read it, or the file cannot be decoded as an
+            image (a ValueError).
     """
     image, sig, white, _ = _load_pixels_and_timestamp(
         path,
@@ -782,7 +1045,11 @@ def load_pixels_with_timestamp(
 
     Returns:
         (image, significant_bits, white_bits, timestamp). timestamp is None
-        when the file carries no readable per-frame capture time.
+        when the file states no per-frame capture time.
+
+    Raises:
+        InputFramesUnusableError: ``'image_unreadable'``, as load_pixels, and for a
+            record that does not parse, as read_file_record.
     """
     return _load_pixels_and_timestamp(
         path,
@@ -802,12 +1069,10 @@ def _load_pixels_and_timestamp(
     Keeps a single source of truth for the pixel + depth read so the two public
     entry points cannot drift. When read_timestamp is True the per-frame capture
     time is recovered from the same open TIFF handle, so no caller opens a file
-    twice. A timestamp read that fails leaves the pixels intact: the frame still
-    loads, the overlay just falls back to its caller-supplied time.
+    twice. A file whose record does not parse is refused as unreadable, as
+    read_file_record refuses it: a broken record is one answer, whoever reads it.
     """
     path = pathlib.Path(path)
-    if not path.exists():
-        raise _unreadable(path, 'no such file')
 
     if is_tiff(path):
         # One open serves every read: the pixel array, the significant-bit depth,
@@ -824,10 +1089,10 @@ def _load_pixels_and_timestamp(
                 # RuntimeError subclass, and tifffile a TiffFileError (a
                 # ValueError) for an LZW strip that cannot be reshaped.
                 raise _unreadable(path, str(ex)) from ex
-            sig = _significant_bits_from_open(tif)
-            white = _white_bits_from_open(tif)
+            sig = _significant_bits_from_open(tif, path)
+            white = _white_bits_from_open(tif, path, sig)
             if read_timestamp:
-                timestamp = stated_frame_time(_record_from_open(tif))
+                timestamp = stated_frame_time(_record_from_open(tif, path))
         if collapse_legacy_false_color:
             image = _collapse_legacy_false_color(image, path)
         # Debug (not info): load_pixels runs per-tile in stitch/zproject, so this
@@ -841,13 +1106,21 @@ def _load_pixels_and_timestamp(
         return image, sig, white, timestamp
 
     # Non-TIFF (PNG / JPEG): no depth carrier, so the container width is the
-    # depth, and no per-frame timestamp metadata to recover. cv2 returns color
-    # files in BGR channel order; the depth-sensitive payloads are mono, where
-    # channel order is moot.
+    # depth, and no per-frame timestamp metadata to recover. cv2 decodes a
+    # colour file blue-green-red; it is turned red-green-blue here, so a colour
+    # image in memory has one order whatever file it came from.
+    _refuse_unless_present(path)
     image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     if image is None:
         raise _unreadable(path)
+    if image.ndim == 3 and image.shape[2] in (3, 4):
+        image = cv2.cvtColor(
+            image, cv2.COLOR_BGR2RGB if image.shape[2] == 3 else cv2.COLOR_BGRA2RGBA
+        )
     sig = image.dtype.itemsize * 8
+    if not _is_frame_depth(sig):
+        low, high = FRAME_DEPTH_BITS
+        raise _unreadable(path, f'its {image.dtype} pixels lie outside {low} to {high} bits')
     logger.debug(
         f'[ImageLoad cv2] {path.name} dtype={image.dtype} shape={image.shape} '
         f'color={is_color_image(image)} significant_bits={sig} '
@@ -877,12 +1150,11 @@ def read_image_geometry(path: pathlib.Path) -> tuple[tuple[int, ...], np.dtype]:
         (shape, dtype) of the stored array.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, the path does not exist
-            or the file cannot be decoded as an image (a ValueError).
+        InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,
+            the system will not read it, or the file cannot be decoded as an
+            image (a ValueError).
     """
     path = pathlib.Path(path)
-    if not path.exists():
-        raise _unreadable(path, 'no such file')
     if is_tiff(path):
         with _open_saved_tiff(path) as tif:
             page = tif.pages[0]
@@ -1053,9 +1325,14 @@ def _read_ome_input_metadata(ome_xml: str) -> dict | None:
     # The scale is a hard key whose None the writer reads as no PhysicalSize.
     flat: dict = {'pixel_size_um': _stated_scale(_float(pixels.attrib, 'PhysicalSizeX'))}
     # A record key is lower-case and a Plane name capitalized, so the two
-    # cannot collide; what is not a record key is the Plane's to read.
-    flat |= _plane_facts({key: value for key, value in annotated.items() if key not in FILE_FACTS})
-    flat |= {key: value for key, value in annotated.items() if key in FILE_FACTS}
+    # cannot collide; what is not a record key, today's or a former one, is
+    # the Plane's to read.
+    flat |= _plane_facts(
+        {key: value for key, value in annotated.items() if key not in _FACT_SPELLED}
+    )
+    flat |= dict(
+        _read_under(key, value) for key, value in annotated.items() if key in _FACT_SPELLED
+    )
     if 'datetime' in flat:
         flat['datetime'] = datetime.datetime.fromisoformat(flat['datetime'])
     if len(channels) == 1 and channels[0].attrib.get('Name'):
@@ -1168,33 +1445,40 @@ def _structured_metadata(tif: 'tf.TiffFile') -> dict | None:
     return None
 
 
-def read_file_record(path: pathlib.Path) -> dict | None:
+@api(in_process=True)
+def read_file_record(path: FilePath) -> dict | None:
     """A saved frame's record, read from its file whatever container holds it.
 
     The one reader of a saved file's record, for every consumer: a shaped
-    (8-bit, colour) or ImageJ (16-bit mono) TIFF's structured block, an OME
+    (8-bit, color) or ImageJ (16-bit mono) TIFF's structured block, an OME
     TIFF's schema attributes with its LVP MapAnnotation, and every recorded
     frame LVP has shipped (v2.3 to v4.0.0-beta30 wrote a flat dict), each
-    read into the record's keys (``FILE_FACTS``), so a fact a file states is
-    found whichever container it landed in. A PNG or JPEG carries no record.
+    read into the record's keys, so a fact a file states is found whichever
+    container it landed in. A PNG or JPEG carries no record.
+
+    Args:
+        path: The saved file: a TIFF any build of LumaViewPro wrote, or any
+            other image, which carries no record.
 
     Returns:
-        The record, as ``write_tiff``'s ``metadata`` names its facts, or
-        None when the file opens and carries no LVP record (a bare
-        ``tifffile.imwrite``, another producer's file, a PNG). A scale the
-        file does not state reads back as ``pixel_size_um`` None.
+        The record, a dict keyed by the facts the reference's Saved-file
+        facts table names, each with its value typed, or None when the file
+        opens and carries no LVP record (a bare ``tifffile.imwrite``,
+        another producer's file, a PNG). A scale the file does not state
+        reads back as ``pixel_size_um`` None.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, the path does not exist
-            or the file cannot be opened or decoded (a ValueError).
+        InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,
+            the file cannot be opened or decoded (a ValueError), or its
+            record states a fact that does not parse (a time that is no
+            time, a scale that is no number).
     """
     path = pathlib.Path(path)
-    if not path.exists():
-        raise _unreadable(path, 'no such file')
     if not is_tiff(path):
+        _refuse_unless_present(path)
         return None
     with _open_saved_tiff(path) as tif:
-        return _record_from_open(tif)
+        return _record_from_open(tif, path)
 
 
 def is_ome_tiff(path: pathlib.Path | str) -> bool:
@@ -1208,6 +1492,18 @@ def is_ome_tiff(path: pathlib.Path | str) -> bool:
         ['.ome', '.tif'],
         ['.ome', '.tiff'],
     )
+
+
+def name_without_format(path: pathlib.Path | str) -> str:
+    """*path*'s name without its format's suffix: ``.ome.tiff`` taken off whole, else the last suffix.
+
+    Never every suffix: a dot inside the name (an objective's ``2.5x``) is
+    the name's, so ``B2_2.5x_BF_000001.tiff`` is ``B2_2.5x_BF_000001``.
+    """
+    path = pathlib.Path(path)
+    if is_ome_tiff(path):
+        return path.name[: -len(''.join(path.suffixes[-2:]))]
+    return path.stem
 
 
 def derived_file_suffix(output_format: image_mode.OutputFormat) -> str:
@@ -1229,21 +1525,29 @@ def derived_file_format(paths: Iterable[pathlib.Path | str]) -> image_mode.Outpu
     return image_mode.OutputFormat.TIFF
 
 
-def _record_from_open(tif: 'tf.TiffFile') -> dict | None:
+def _record_from_open(tif: 'tf.TiffFile', path: pathlib.Path) -> dict | None:
     """The record one open TIFF states, or None when it states none.
 
     Split out from read_file_record so a reader that decodes the pixels reads
     the record from the same handle instead of opening the file twice.
+
+    A record stating a fact that does not parse is broken, not silent: it is
+    refused as unreadable, so a record this returns is one whose time
+    ``stated_frame_time`` can read.
     """
-    structured = _structured_metadata(tif)
-    if structured is not None and 'Plane' in structured:
-        record = _structured_record(structured)
-    elif structured is not None:
-        record = _legacy_frame_record(structured)
-    elif tif.ome_metadata:
-        record = _read_ome_input_metadata(tif.ome_metadata)
-    else:
-        record = None
+    try:
+        structured = _structured_metadata(tif)
+        if structured is not None and 'Plane' in structured:
+            record = _structured_record(structured)
+        elif structured is not None:
+            record = _legacy_frame_record(structured)
+        elif tif.ome_metadata:
+            record = _read_ome_input_metadata(tif.ome_metadata)
+        else:
+            record = None
+        stated_frame_time(record)
+    except ValueError as ex:
+        raise _unreadable(path, f'its record does not parse: {ex}') from ex
     tag = tif.pages[0].tags.get('DateTime')
     if record is not None and 'datetime' not in record and tag is not None:
         stated = _parsed_tiff_datetime(tag.value)
@@ -1313,8 +1617,8 @@ def _structured_record(structured: dict) -> dict | None:
 
     if 'Plate' in structured:
         p = structured['Plate']
-        flat['plate'] = stated_fields(
-            name=p.get('Name'),
+        flat['labware'] = stated_fields(
+            id=p.get('Name'),
             rows=p.get('Rows'),
             columns=p.get('Columns'),
             standard=p.get('Standard'),
@@ -1327,26 +1631,85 @@ def _structured_record(structured: dict) -> dict | None:
 # A recorded frame's flat dict before a recorded frame was written as a still
 # is: v2.3 and v3.0.0 wrote ``timestamp`` (with microseconds) and
 # ``frame_num``; v4.0.0-beta29 and beta30 added ``timestamp_iso``, the scale
-# and the camera's ticks and frame id. Each key as the record names it.
-_LEGACY_FRAME_KEYS = {
-    'frame_num': 'recording_frame',
-    'timestamp_iso': 'timestamp_iso',
-    'timestamp_camera_ticks': 'timestamp_camera_ticks',
-    'timestamp_camera_tick_hz': 'timestamp_camera_tick_hz',
-    'frame_id': 'frame_id',
-}
+# and the camera's ticks and frame id. Each key as it was written then, a
+# fact's key or one of its ``formerly``. Its ``datetime`` is left out: it is
+# the TIFF tag's text, and the record takes its time from the tag.
+_LEGACY_FRAME_KEYS = (
+    'frame_num',
+    'timestamp_iso',
+    'timestamp_camera_ticks',
+    'timestamp_camera_tick_hz',
+    'frame_id',
+)
 _LEGACY_FRAME_TIMESTAMP = '%Y:%m:%d %H:%M:%S.%f'
+
+
+def _spellings(facts: dict[str, FileFact], read_back: Iterable[str]) -> dict[str, str]:
+    """Each key a record has been written under, today's or a former one, to
+    the key of the fact it states.
+
+    Raises:
+        ValueError: a spelling two facts claim, which would read one file's
+            key as either; a key read back from a shipped container that
+            names no fact, which would be read as nothing; or a former
+            field renamed to a field its fact does not have, which would
+            read a file's value into a field no reader names.
+    """
+    spelled: dict[str, str] = {}
+    for key, fact in facts.items():
+        for spelling in (key, *(former.key for former in fact.formerly)):
+            if spelling in spelled:
+                raise ValueError(f'{spelling!r} spells both {spelled[spelling]!r} and {key!r}')
+            spelled[spelling] = key
+        for former in fact.formerly:
+            for then, today in former.fields:
+                if today not in fact.fields:
+                    raise ValueError(
+                        f'{former.key!r}.{then} is read as {key!r}.{today}, a field it does not have'
+                    )
+    unknown = [key for key in read_back if key not in spelled]
+    if unknown:
+        raise ValueError(f'{unknown} are read back but name no fact')
+    return spelled
+
+
+_FACT_SPELLED = _spellings(FILE_FACTS, _LEGACY_FRAME_KEYS)
+
+# Each former key LVP reads back into today's record, for the published
+# table: a recorded frame's flat dict states its keys as written then
+# (_LEGACY_FRAME_KEYS), and an OME file's annotation states a non-Plane fact
+# under its record key. Every other former key is a Plane fact's, which a
+# file states under its Plane name, so it appears only in the file's view.
+_FORMER_KEYS_READ_BACK = frozenset(
+    former.key
+    for fact in FILE_FACTS.values()
+    for former in fact.formerly
+    if fact.plane is None or former.key in _LEGACY_FRAME_KEYS
+)
+
+
+def _read_under(written: str, value) -> tuple[str, object]:
+    """A value a file states under the key *written*, today's or a former
+    one, as today's record holds it: under its fact's key, with the fields
+    a former key's build named otherwise under today's names."""
+    key = _FACT_SPELLED[written]
+    renamed = dict(
+        next((former.fields for former in FILE_FACTS[key].formerly if former.key == written), ())
+    )
+    if renamed:
+        value = {renamed.get(field, field): item for field, item in value.items()}
+    return key, value
 
 
 def _legacy_frame_record(flat: dict) -> dict | None:
     """The record a recorded frame written before v4.0.0-beta31 states, or None
     when the flat dict is no recorded frame's (a bare tifffile.imwrite's
     ``{'shape': ...}``)."""
-    record = {
-        key: flat[legacy]
-        for legacy, key in _LEGACY_FRAME_KEYS.items()
-        if flat.get(legacy) is not None
-    }
+    record = dict(
+        _read_under(written, flat[written])
+        for written in _LEGACY_FRAME_KEYS
+        if flat.get(written) is not None
+    )
     if 'timestamp_iso' not in record and flat.get('timestamp'):
         record['timestamp_iso'] = datetime.datetime.strptime(
             flat['timestamp'], _LEGACY_FRAME_TIMESTAMP
@@ -1365,9 +1728,13 @@ def read_pixel_size_um(path: pathlib.Path) -> float | None:
     derived encoding of it for external readers.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, as read_file_record.
+        InputFramesUnusableError: ``'image_unreadable'``, as read_file_record.
     """
-    record = read_file_record(path)
+    return stated_pixel_size_um(read_file_record(path))
+
+
+def stated_pixel_size_um(record: dict | None) -> float | None:
+    """The scale a record states, in um/pixel, or None when it states none."""
     return record.get('pixel_size_um') if record is not None else None
 
 
@@ -1375,6 +1742,22 @@ def stated_frame_time(record: dict | None) -> datetime.datetime | None:
     """The time a record states its frame was taken, or None when it states none."""
     stated = record.get('timestamp_iso') if record is not None else None
     return datetime.datetime.fromisoformat(stated) if stated else None
+
+
+def frame_time(stated: datetime.datetime | None, recorded: object) -> datetime.datetime | None:
+    """The time a frame was taken: the one its file states, else its run record's.
+
+    `recorded` is the run record's Timestamp cell as the record loader gives
+    it: a time, or the empty string the loader fills a missing one with (a
+    record-less recording's frames, a row whose run stated none). A derived
+    image states no time of its own, so a projection's time is its scan's,
+    from the record. A time is a datetime whether pandas kept the cell as its
+    own Timestamp (one offset through the run) or as the record's datetime
+    (offsets that differ).
+    """
+    if stated is not None:
+        return stated
+    return recorded if isinstance(recorded, datetime.datetime) else None
 
 
 def comparable_times(
@@ -1422,7 +1805,7 @@ def read_tiff_depth_and_record(path: pathlib.Path) -> tuple[int, dict | None]:
     stated_frame_time gives the record's capture time.
     """
     with _open_saved_tiff(path) as tif:
-        return _significant_bits_from_open(tif), _record_from_open(tif)
+        return _significant_bits_from_open(tif, path), _record_from_open(tif, path)
 
 
 def agreed_facts(records: Iterable[dict | None]) -> dict:
@@ -1464,7 +1847,7 @@ def build_postproc_output_metadata(
     Takes every input's record (read_file_record) and states what they agree
     on (agreed_facts), as each fact's kind (``FILE_FACTS``) lets a derived
     file: the shared facts (objective, scale, position, instrument, and the
-    plate with its well), and a layer's settings only when the output is on
+    labware with its well), and a channel's settings only when the output is on
     its inputs' channel. A capture's own facts (its time, its id, how it was
     judged) describe the original capture, not the derived image, and a
     file's own facts are the output's writer's to set.
@@ -1488,7 +1871,7 @@ def build_postproc_output_metadata(
 
     Args:
         input_records: Every input's record, as read_file_record read it.
-        channel: Layer key for the derived output (Ex405 / Ex488 / Ex589
+        channel: Channel key for the derived output (Ex405 / Ex488 / Ex589
             / Lumi / BF / PC / DF), or 'Composite'.
         adds_frames: Whether each output pixel adds its inputs' (a Sum), so
             it integrates more frames than any input states.
@@ -1532,9 +1915,9 @@ def _derived_facts(agreed: dict, *, on_its_inputs_channel: bool, adds_frames: bo
     """The facts a file derived from its inputs states of what they agree on.
 
     The one rule for every derived file, a post-processing output and a
-    hyperstack alike: the shared facts always; a layer's settings only while
-    the layer travels, since a derived output on another channel (a
-    composite) must not pair another layer's exposure, light or display name
+    hyperstack alike: the shared facts always; a channel's settings only while
+    the channel travels, since a derived output on another channel (a
+    composite) must not pair another channel's exposure, light or display name
     with its own channel, and a sum integrates more frames than an input
     states; no capture's own fact, since the derived file was not captured;
     no file's own fact, which is the output's writer's to set.
@@ -1565,7 +1948,7 @@ def require_uniform_geometry(
         operation: Verb phrase for the message, e.g. 'composite this well'.
 
     Raises:
-        InputFramesUnusableError: ``'geometry'``, the inputs do not all
+        InputFramesUnusableError: ``'images_not_one_shape'``, the inputs do not all
             share one (H, W).
     """
     shapes = [(label, tuple(array.shape[:2])) for label, array in labeled_arrays]
@@ -1573,15 +1956,15 @@ def require_uniform_geometry(
         detail = ', '.join(f'{label} {h}x{w}' for label, (h, w) in shapes)
         raise InputFramesUnusableError(
             f'Cannot {operation}: inputs were not stitched to one geometry '
-            f'({detail}). Every layer / slice of a tile-group must be stitched '
+            f'({detail}). Every channel / slice of a tile-group must be stitched '
             f'to the same canvas before it can be combined.',
-            'geometry',
+            'images_not_one_shape',
         )
 
 
 def stated_fields(**fields) -> dict:
-    """The fields that hold a value: a fact the catalogue or the instrument
-    did not give is absent, never a stand-in. ``''`` is a catalogue's empty
+    """The fields that hold a value: a fact the catalog or the instrument
+    did not give is absent, never a stand-in. ``''`` is a catalog's empty
     entry and states nothing either; a stand-in written into a file reads
     downstream as the instrument's own report."""
     return {key: value for key, value in fields.items() if value is not None and value != ''}
@@ -1598,21 +1981,22 @@ def _instrument_and_plate_blocks(record: dict) -> dict:
 
     The one writer of the two, for a still, a derived file and a
     hyperstack. Each is a rendering for Bio-Formats and Fiji, drawn from the
-    record's ``objective``, ``instrument`` and ``plate``, not a second
+    record's ``objective``, ``instrument`` and ``labware``, not a second
     store: the objective's home is ``Plane.Objective``, and in an OME file
     every other fact's is the LVP annotation. Its keys are the OME schema's
     attribute names, so the OME splice writes the Instrument as it stands.
-    A block that states nothing is absent. Whether there is a plate is the
+    A block that states nothing is absent. Whether there is labware is the
     record's to say, where it is made; a Plate is rendered exactly when the
-    record holds one. The OME container takes the Instrument alone: a schema
-    Plate in each file would import into OMERO as a plate per file. Not yet
+    record holds it, its Name the labware's id. The OME container takes the
+    Instrument alone: a schema Plate in each file would import into OMERO
+    as a plate per file. Not yet
     rendered: an OME LightSource (LED wavelength and power are not tracked
-    per colour), the Detector's gain and zoom, an OME FilterSet (filter
+    per color), the Detector's gain and zoom, an OME FilterSet (filter
     wheel and dichroic are not tracked).
     """
     objective = record.get('objective') or {}
     instrument = record.get('instrument') or {}
-    plate = record.get('plate') or {}
+    labware = record.get('labware') or {}
     working_distance = stated_fields(
         WorkingDistance=objective.get('working_distance_mm'),
     )
@@ -1633,11 +2017,11 @@ def _instrument_and_plate_blocks(record: dict) -> dict:
             Detector=stated_fields(Model=instrument.get('camera_model')),
         ),
         'Plate': stated_fields(
-            Name=plate.get('name'),
-            Rows=plate.get('rows'),
-            Columns=plate.get('columns'),
-            WellLabel=plate.get('well_label'),
-            Standard=plate.get('standard'),
+            Name=labware.get('id'),
+            Rows=labware.get('rows'),
+            Columns=labware.get('columns'),
+            WellLabel=labware.get('well_label'),
+            Standard=labware.get('standard'),
         ),
     }
     return _stated_blocks(**blocks)
@@ -1655,9 +2039,9 @@ def build_hyperstack_output_metadata(
     """Build a TZCYX hyperstack OME metadata dict for ``write_hyperstack_tiff``.
 
     States what its input frames agree on (agreed_facts) as any derived file
-    does (``_derived_facts``): the scope, the objective, and the plate with
-    its well always, a layer's settings only on a one-channel stack of that
-    layer, no capture's own fact. Per-plane positions arrive as parallel
+    does (``_derived_facts``): the scope, the objective, and the labware with
+    its well always, a channel's settings only on a one-channel stack of that
+    channel, no capture's own fact. Per-plane positions arrive as parallel
     lists (one entry per T*Z*C plane in scan order); they land in the
     OME-XML ``<Plane>`` elements via tifffile's per-axis list convention.
     Every stated fact no schema attribute holds rides in the LVP
@@ -1674,7 +2058,7 @@ def build_hyperstack_output_metadata(
         input_records: Every input frame's record, as read_file_record
             read it.
         channel_names: One channel name per C-axis position.
-        channel_colors: Each channel's colour, in ``channel_names``' order.
+        channel_colors: Each channel's color, in ``channel_names``' order.
         plane_positions: Dict with PositionX / PositionY / PositionZ
             lists, one entry per T*Z*C plane in scan order, plus a
             required DeltaT entry: the per-plane seconds from the
@@ -1778,7 +2162,7 @@ def build_hyperstack_output_metadata(
     return metadata
 
 
-def imread_color(path, *, is_color_native: bool = False) -> 'np.ndarray':
+def imread_color(path: str | pathlib.Path, *, is_color_native: bool = False) -> 'np.ndarray':
     """Color-camera-aware image read. Phase 2 activation pending.
 
     Stub helper that exists so Phase 2 (color-native camera path) can
@@ -1790,7 +2174,7 @@ def imread_color(path, *, is_color_native: bool = False) -> 'np.ndarray':
     Args:
         path: TIFF / PNG file path.
         is_color_native: Camera-capability flag from
-            ``scope.capabilities.is_color_native``.
+            ``scope.capabilities.camera_is_color``.
 
     Raises:
         NotImplementedError: Phase 2 activation pending.
@@ -1805,11 +2189,17 @@ def imread_color(path, *, is_color_native: bool = False) -> 'np.ndarray':
     raise NotImplementedError('Phase 2 activation pending')
 
 
-def imwrite_color(path, data, *, is_color_native: bool = False, color: str | None = None) -> None:
+def imwrite_color(
+    path: str | pathlib.Path,
+    data: np.ndarray,
+    *,
+    is_color_native: bool = False,
+    color: str | None = None,
+) -> None:
     """Color-camera-aware image write. Phase 2 activation pending.
 
     Stub helper for the color-native save path. Mono fluorescence saves
-    go through ``write_tiff`` with layer metadata; color-camera frames
+    go through ``write_tiff`` with channel metadata; color-camera frames
     will route through this wrapper to keep BGR / RGB / channel-order
     decisions in one place.
 
@@ -1827,12 +2217,12 @@ def imwrite_color(path, data, *, is_color_native: bool = False, color: str | Non
     if not is_color_native:
         raise NotImplementedError(
             'imwrite_color is only meaningful with a color-native camera. '
-            'Use write_tiff for the mono fluorescence + layer-metadata path.'
+            'Use write_tiff for the mono fluorescence + channel-metadata path.'
         )
     raise NotImplementedError('Phase 2 activation pending')
 
 
-def videowriter_color(*, is_color_native: bool = False, **kwargs):
+def videowriter_color(*, is_color_native: bool = False, **kwargs: object) -> NoReturn:
     """Color-camera-aware VideoWriter constructor. Phase 2 activation pending.
 
     Stub factory that returns a VideoWriter configured for the camera's
@@ -1856,34 +2246,16 @@ def videowriter_color(*, is_color_native: bool = False, **kwargs):
 
 
 def add_false_color(array: np.ndarray, color: Color) -> np.ndarray:
-    """Bake ``color`` into a mono frame at a save boundary; a colour frame,
-    or a grey colour, is returned as it is.
+    """Bake ``color`` into a mono frame at a save boundary; a color frame,
+    or a gray color, is returned as it is.
 
     RGB ordering: index 0=Red, 1=Green, 2=Blue. Matches the canonical
     save-path convention shared with composite_builder. OpenCV consumers
     (cv2.VideoWriter) convert RGB->BGR at their own boundary.
     """
-    if image_utils.is_color_image(array) or color == GREY:
+    if image_utils.is_color_image(array) or color == GRAY:
         return array
     return mono_to_rgb_falsecolor(array, color)
-
-
-def image_file_to_image(image_file):
-    logger.info(f'[LVP image_utils  ] Loading: {image_file}')
-    if not cv2.haveImageReader(image_file):
-        logger.error('[LVP image_utils  ] - Image not supported by OpenCV')
-        return
-
-    num_images = cv2.imcount(image_file)
-    logger.info(f'[LVP image_utils  ] - {num_images} images detected')
-
-    image = cv2.imread(image_file, cv2.IMREAD_UNCHANGED)
-
-    if image is None:
-        logger.error('[LVP image_utils  ] - Unable to load file')
-        return
-
-    return image
 
 
 def get_used_color_planes(image) -> list:
@@ -1901,14 +2273,14 @@ def get_used_color_planes(image) -> list:
 
 def rgb_image_to_gray(image: np.ndarray, baked: bool = False) -> np.ndarray:
     """The mono an image holds: a mono image as it is; an image ``baked``
-    in a channel's colour by its brightest plane; any other colour image by
+    in a channel's color by its brightest plane; any other color image by
     its one populated plane, else by luminance.
 
-    A baked plane is the mono times its weight, and every stored colour has
-    a full weight on its brightest plane (``layer_record.parse_display_color``),
-    so that plane is the mono whatever the colour was: a magenta image
+    A baked plane is the mono times its weight, and every stored color has
+    a full weight on its brightest plane (``channel_record.parse_display_color``),
+    so that plane is the mono whatever the color was: a magenta image
     reads back at full intensity, where luminance reads it about 58% dim,
-    and a build needs no record of the colour a file was baked in.
+    and a build needs no record of the color a file was baked in.
     """
 
     def _is_grayscale(image):
@@ -1926,7 +2298,7 @@ def rgb_image_to_gray(image: np.ndarray, baked: bool = False) -> np.ndarray:
     if baked or _values_in_one_plane(image=image):
         return np.amax(image, axis=2)
 
-    return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    return cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
 
 
 def preview_jpeg(
@@ -1936,19 +2308,28 @@ def preview_jpeg(
     *,
     white_bits: int | None = None,
 ) -> bytes:
-    """An image as it is shown, for display only: 8-bit grey JPEG, no wider than *max_width*.
+    """An image as it is shown, for display only: 8-bit gray JPEG, no wider than *max_width*.
 
     Half the image's width when *max_width* is None; never wider than the
     image. ``white_bits`` puts white at one frame's full scale for a sum,
-    as ``convert_to_8bit`` does. A colour image is shown as the mean of its
+    as ``convert_to_8bit`` does. A color image is shown as the mean of its
     channels, which reads the same whichever order the channels came in.
+
+    Shrunk before it is converted, so the conversion touches only the pixels
+    shown. Raises ``FrameDepthError`` for a value above ``significant_bits``
+    anywhere in the image: the depth is read off the whole image first, since
+    the shrink averages such a value into range before the conversion sees it.
     """
+    if image.dtype != np.uint8:
+        peak = int(image.max())
+        if peak >= 1 << int(significant_bits):
+            raise FrameDepthError(peak, significant_bits)
+    height, width = image.shape[:2]
+    target = max(1, width // 2) if max_width is None else max_width
+    image = decimate_for_preview(image, (target, max(1, round(height * target / width))))
     if image.ndim == 3:
         image = image.mean(axis=2).astype(image.dtype)
     image = convert_to_8bit(image, significant_bits, white_bits=white_bits)
-    height, width = image.shape
-    target = max(1, width // 2) if max_width is None else max_width
-    image = decimate_for_preview(image, (target, max(1, round(height * target / width))))
     return encode_image(image, fmt='jpeg')
 
 
@@ -1957,7 +2338,7 @@ def encode_image(image: np.ndarray, fmt: str = 'png', jpeg_quality: int = 80) ->
 
     Args:
         image: 2D (grayscale) or 3D (color) numpy array.
-        fmt: Output format -- 'png', 'jpeg', or 'tiff'.
+        fmt: Output format -- 'png' or 'jpeg'.
         jpeg_quality: JPEG quality (1-100), only used for JPEG format.
 
     Returns:
@@ -1973,9 +2354,6 @@ def encode_image(image: np.ndarray, fmt: str = 'png', jpeg_quality: int = 80) ->
     elif fmt == 'png':
         params = [cv2.IMWRITE_PNG_COMPRESSION, 1]  # fast compression
         ext = '.png'
-    elif fmt in ('tiff', 'tif'):
-        params = []
-        ext = '.tiff'
     else:
         raise ValueError(f'Unsupported image format: {fmt}')
 
@@ -2005,7 +2383,7 @@ def encode_display_jpg(
 
     Args:
         array: Source image (2D mono, 8/12/16-bit) for one channel.
-        color: The colour the channel is shown in; ``GREY`` for grey.
+        color: The color the channel is shown in; ``GRAY`` for gray.
         significant_bits: Payload depth of ``array`` so the 8-bit downconvert
             scales against the real range -- a summed frame is not indexed as
             12-bit (out of range) and a 10-bit frame is not crushed.
@@ -2021,7 +2399,7 @@ def encode_display_jpg(
     if img8.ndim == 3:
         # Already a display RGB image (e.g. a crosshairs / bullseye
         # overlay). These share the false-color RGB convention, so take
-        # it as RGB rather than re-applying the layer color.
+        # it as RGB rather than re-applying the channel color.
         rgb = img8
     else:
         # Bake the channel's displayed color at this encode boundary
@@ -2088,9 +2466,10 @@ def convert_to_8bit(
         return image
     significant_bits = int(significant_bits)
     white_bits = significant_bits if white_bits is None else int(white_bits)
-    if white_bits > significant_bits:
+    if not white_fits_depth(white_bits, significant_bits):
         raise ValueError(
-            f'white at {white_bits} bits lies above the {significant_bits}-bit range it renders'
+            f'white at {white_bits} bits lies outside 1 to the {significant_bits}-bit range it '
+            'renders'
         )
     lut = _lut_to_8bit(significant_bits, white_bits)
     # The LUT has exactly one entry per in-range value, so a payload above the
@@ -2202,36 +2581,42 @@ def maybe_apply_false_color(
     at 1x file size, so it needs no widening. 16-bit cannot use PALETTE
     (Windows Preview rejects uint16 palette), so default OFF it saves mono +
     an ImageJ LUT -- color in FIJI, grayscale in Windows Preview. Turning the
-    setting ON bakes the layer false color into 3-channel RGB so 12/16-bit
+    setting ON bakes the channel false color into 3-channel RGB so 12/16-bit
     fluorescence also renders in color in Windows Preview / Explorer, at ~3x
     the file size.
 
     use_false_color_16bit is the resolved decision (the caller passed write_tiff
     a save_encoding; widening is save_encoding == 'rgb'). Already-RGB inputs,
-    8-bit inputs and a grey colour always pass through.
+    8-bit inputs and a gray color always pass through.
     """
     if data.dtype == np.uint16 and use_false_color_16bit:
         return add_false_color(data, color)
     return data
 
 
-@contextlib.contextmanager
-def _written_whole(file_loc: pathlib.Path | str) -> Iterator[pathlib.Path]:
-    """Yield a name beside ``file_loc`` to write to, moved onto it once whole.
+def _tiff_codec(shape: tuple, dtype: np.dtype) -> dict:
+    """The one way every TIFF LVP writes is compressed, by the two writers below.
 
-    A writer opened on the target itself leaves a truncated file under the
-    real name when the write stops part-way (a full disk, a crash), and a
-    later build reads it as an unreadable frame. A write that raises leaves
-    nothing at the target and no temporary behind; a crash leaves only the
-    temporary. A '.tmp' name is one no image search picks up.
+    No caller chooses it, and a caller's options that name any of these keys
+    are refused by the duplicate keyword (TypeError). Deflate at level 1 with
+    the horizontal predictor: on 2400x2400 bench frames it was the smallest
+    codec at deflate 1's speed (12-bit 0.68 of raw against LZW's 0.96), and
+    with four writer threads within noise of uncompressed on a fast Windows
+    PC. The cost: on dark, low-content frames the predictor makes a file up to
+    about a third larger than LZW. 'adobe_deflate' stamps the standard Deflate
+    code (8); tifffile's 'deflate' stamps the obsolete pre-standard one (32946)
+    on the same stream.
+
+    A 16-bit RGB image is written without the predictor: ImageJ's File > Open
+    refuses it ("ImageJ cannot open 48-bit compressed TIFFs with predictors")
+    and opens the same pixels without it.
     """
-    file_loc = pathlib.Path(file_loc)
-    tmp_loc = file_loc.with_name(file_loc.name + '.tmp')
-    try:
-        yield tmp_loc
-        os.replace(tmp_loc, file_loc)
-    finally:
-        tmp_loc.unlink(missing_ok=True)
+    predictor = not (is_color_shape(shape) and np.dtype(dtype).itemsize == 2)
+    return {
+        'compression': 'adobe_deflate',
+        'compressionargs': {'level': 1},
+        'predictor': predictor,
+    }
 
 
 def write_hyperstack_tiff(
@@ -2264,7 +2649,9 @@ def write_hyperstack_tiff(
     color travels solely as OME Channel.Color (FIJI applies it via the
     Bio-Formats Importer in Composite mode; plain File>Open shows default
     LUTs). The caller (stack_builder) supplies the full OME dict + write
-    options + resolution and they pass through verbatim. Keeping these
+    options + resolution and they pass through verbatim; the compression
+    is this writer's, and options that name one are refused by tifffile's
+    duplicate keyword (``TypeError``). Keeping these
     apart lets write_tiff demand significant_bits as a required argument,
     which this path carries inside its OME dict rather than as a scalar.
 
@@ -2287,7 +2674,7 @@ def write_hyperstack_tiff(
         if key not in ('Instrument', 'record')
     }
     # The planes stream from the caller, which can refuse one mid-write.
-    with _written_whole(file_loc) as tmp_loc:
+    with path_utils.written_whole(file_loc) as tmp_loc:
         with tf.TiffWriter(str(tmp_loc), ome=True, bigtiff=use_bigtiff) as tif:
             tif.write(
                 planes,
@@ -2297,6 +2684,7 @@ def write_hyperstack_tiff(
                 metadata=tiff_metadata,
                 software=f'LumaViewPro {version}',
                 datetime=record['datetime'].strftime(_TIFF_DATETIME),
+                **_tiff_codec(shape, dtype),
                 **hyperstack_options,
             )
         _splice_ome_additions(
@@ -2369,9 +2757,10 @@ def write_tiff(
     # that drops the white reopens about N times dimmer than it was taken.
     # Required, None for a file whose values were remapped (a composite, an
     # enhanced image) and so are shown at their depth.
-    if white_bits is not None and white_bits > significant_bits:
+    if white_bits is not None and not white_fits_depth(white_bits, significant_bits):
         raise ValueError(
-            f'white at {white_bits} bits lies above the {significant_bits}-bit payload it describes'
+            f'white at {white_bits} bits lies outside 1 to the {significant_bits}-bit payload it '
+            'describes'
         )
 
     # Depth travels with the pixels. A uint16 frame stored right-aligned
@@ -2451,7 +2840,10 @@ def write_tiff(
     )
     tiff_datetime = metadata['datetime'].strftime(_TIFF_DATETIME)
 
-    with _written_whole(file_loc) as tmp_loc:
+    # tifffile encodes each write's strips on its own thread pool (maxworkers
+    # left at its auto default). A Windows handle soak measured that executor
+    # as a minor share of the save path's handle growth, not its source.
+    with path_utils.written_whole(file_loc) as tmp_loc:
         with tf.TiffWriter(str(tmp_loc), **kwargs) as tif:
             if (image_type is None) and is_color_image(image=data):
                 # Handles case where an actual color image is provided (such as the bullseye in engineering mode)
@@ -2462,6 +2854,7 @@ def write_tiff(
                     datetime=tiff_datetime,
                     software=f'LumaViewPro {version}',
                     extratags=support_data['extratags'],
+                    **_tiff_codec(data.shape, data.dtype),
                     **support_data['options'],
                 )
 
@@ -2473,6 +2866,7 @@ def write_tiff(
                     datetime=tiff_datetime,
                     software=f'LumaViewPro {version}',
                     extratags=support_data['extratags'],
+                    **_tiff_codec(data.shape, data.dtype),
                     **support_data['options'],
                 )
 
@@ -2484,7 +2878,7 @@ def write_tiff(
                 # (imagej type) or OME Channel metadata (ome type).
                 # Grey: always MINISBLACK, no colormap needed.
                 colormap_array = None
-                if data.dtype == np.uint8 and color != GREY:
+                if data.dtype == np.uint8 and color != GRAY:
                     colormap_array = get_tiff_colormap(color=color, dtype=data.dtype)
 
                 tif.write(
@@ -2495,6 +2889,7 @@ def write_tiff(
                     software=f'LumaViewPro {version}',
                     colormap=colormap_array,
                     extratags=support_data['extratags'],
+                    **_tiff_codec(data.shape, data.dtype),
                     **support_data['options'],
                 )
         if image_type == 'ome':
@@ -2515,7 +2910,7 @@ def generate_tiff_data(
     if is_color_image(data):
         photometric = tf.PHOTOMETRIC.RGB
         axes = 'YXS'  # 3rd dimension is samples (RGB channels)
-    elif color != GREY and data.dtype == np.uint8:
+    elif color != GRAY and data.dtype == np.uint8:
         # 8-bit: PALETTE with colormap -- works in Windows Preview and ImageJ.
         photometric = tf.PHOTOMETRIC.PALETTE
     else:
@@ -2564,7 +2959,7 @@ def generate_tiff_data(
     # fact of the record rides in the image's LVP MapAnnotation: without it a
     # summed frame states its per-frame exposure and no count, a dark or
     # unsettled frame reads as a good one, and the file loses its scope and
-    # plate. Set in this arm only: tifffile would also serialize the key into
+    # labware. Set in this arm only: tifffile would also serialize the key into
     # the ImageJ and shaped descriptions.
     if image_type == 'ome':
         # The schema's own statement of the payload depth, rendered from the
@@ -2623,9 +3018,9 @@ def generate_tiff_data(
         # stored old name is its stock key's kind.
         identity_channel = metadata['channel']
         identity_key = stored_key(identity_channel)
-        if identity_key in common_utils.get_transmitted_layers():
+        if identity_key in common_utils.get_transmitted_channels():
             modality = identity_channel
-        elif identity_key in common_utils.get_image_layers():
+        elif identity_key in common_utils.get_image_channels():
             modality = 'MIF'
         elif identity_channel == 'Unknown':
             # A derived output whose source channel could not be determined
@@ -2641,22 +3036,14 @@ def generate_tiff_data(
         # ImageJ reads its own metadata -> auto-applies color LUT -> shows color.
         # mode='color' tells FIJI to apply the LUT (otherwise defaults to grayscale).
         tiff_metadata['LUTs'] = [get_imagej_lut(color)]
-        if color != GREY:
+        if color != GRAY:
             tiff_metadata['mode'] = 'color'
         # The record as a person reads it: ImageJ's Info, which Show Info and
         # Bio-Formats list line by line. ImageJ consumes its own description,
         # so the record there is shown to no one.
         tiff_metadata['Info'] = _view_lines(_readable_view(metadata), ascii_only=False)
-        # imagej path mirrors the default/ome maxworkers=0 below for the
-        # same Windows kernel-handle-leak reason; this path triggers on
-        # 16-bit fluorescence + non-color + image_layer, which the
-        # bench-witnessed 8-bit Bug E soak did not exercise. Adjacent
-        # symmetry: same tifffile.write() ThreadPoolExecutor pattern,
-        # same leak risk; deflate single-threaded cost is negligible.
         options = {
             'photometric': photometric,
-            'compression': 'deflate',
-            'maxworkers': 0,
         }
         # Resolution for ImageJ types is in pixels/pixel
         resolution = (
@@ -2665,22 +3052,14 @@ def generate_tiff_data(
             else None
         )
     else:
-        # ome and default use same options. maxworkers=0 disables tifffile's
-        # per-write ThreadPoolExecutor; the executor's internal queue holds
-        # a Windows kernel Event handle that intermittently outlives cleanup,
-        # giving ~1 leaked handle per save (instrumentation confirmed via
-        # src/_lumascope/lib/handle_trace.py over a 28-min bench run: mean +0.967/call).
-        # LZW compression now runs single-threaded -- +~10ms per 5MP save,
-        # negligible vs typical 1-2 saves/sec protocol cadence.
+        # ome and default use same options.
         options = {
             'photometric': photometric,
-            'compression': 'lzw',
             # tifffile always emits an XResolution tag, defaulting to 1/1. Under
             # CENTIMETER that reads as one pixel per centimetre -- a concrete and
             # wildly wrong scale claim. NONE is the TIFF convention for "ratio
             # only, no absolute unit", which is what an unknown scale means.
             'resolutionunit': 'CENTIMETER' if pixel_size_um is not None else 'NONE',
-            'maxworkers': 0,
         }
         resolution = resolution_for_pixel_size(pixel_size_um) if pixel_size_um is not None else None
         if image_type is None:
@@ -2780,8 +3159,8 @@ def _readable_view(record: dict) -> list[tuple[str, str]]:
     attribute or a tag also states among them, so the view is the record,
     not a remainder; only ``FILE_FACTS`` keys, since the dict a writer is
     handed also holds the save path. A structured fact's fields are joined
-    to its key with ``.`` (``plate.well_label``), a list's items by index
-    (``frame_validity.0.source``); a flag is ``true``/``false``, a time ISO
+    to its key with ``.`` (``labware.well_label``), a list's items by index
+    (``judgments.0.source``); a flag is ``true``/``false``, a time ISO
     8601, and a None states nothing (``pixel_size_um`` None is no scale).
     """
     return [pair for key in FILE_FACTS if key in record for pair in _flattened(key, record[key])]
@@ -2808,7 +3187,7 @@ def _flattened(key: str, value) -> list[tuple[str, str]]:
         return [(key, str(value))]
     # The annotation's own refusal (_annotated_value): a text made of an
     # unknown type's repr would read as a fact.
-    raise TypeError(f'a saved file cannot state a {type(value).__name__}')
+    raise TypeError(f'a saved file cannot state {a_type_named(value)}')
 
 
 def _view_lines(view: list[tuple[str, str]], *, ascii_only: bool) -> str:
@@ -2918,7 +3297,7 @@ def _annotated_value(value):
         return value.item()
     if isinstance(value, datetime.datetime):
         return value.isoformat()
-    raise TypeError(f'a saved file cannot state a {type(value).__name__}')
+    raise TypeError(f'a saved file cannot state {a_type_named(value)}')
 
 
 def _depth_extratags(significant_bits: int, white_bits: int | None) -> list[tuple]:
@@ -2930,19 +3309,6 @@ def _depth_extratags(significant_bits: int, white_bits: int | None) -> list[tupl
     if white_bits is not None:
         tags.append((_TIFF_TAG_WHITE_BITS, 3, 1, int(white_bits), True))
     return tags
-
-
-def ms_exposure_to_rational(ms_exposure):
-    exposure_seconds = ms_exposure / 1000
-    fraction = Fraction(exposure_seconds).limit_denominator(1_000_000)
-    # Metadata uses rational number of seconds
-    return fraction.numerator, fraction.denominator
-
-
-def subject_dist_to_rational(distance):
-    distance_meters = distance / 1_000_000  # Convert um to m
-    fraction = Fraction(distance_meters).limit_denominator(1_000_000)
-    return fraction.numerator, fraction.denominator
 
 
 # A TIFF resolution tag is an unsigned RATIONAL (two uint32), but Bioformats
@@ -2992,7 +3358,7 @@ def _compute_scale_bar_overlay(
 
     Returns:
         ``(mask, box)``: the bar's and its text's pixels, and the row and column
-        slices of their bounding box, the region the bar's colour is chosen from.
+        slices of their bounding box, the region the bar's color is chosen from.
     """
     # Scale bar should be 1/8 to 1/4 the image length
     min_px = int(width / 8)
@@ -3049,10 +3415,11 @@ def _compute_scale_bar_overlay(
     scale_bar_bottom_offset = int(height / 40)
     scale_bar_right_offset = int(width / 40)
 
+    # In the bottom rows: a frame's row 0 is the top of the picture.
     x_end = width - scale_bar_right_offset
     x_start = x_end - scale_bar_length_pixels
-    y_start = scale_bar_bottom_offset
-    y_end = y_start + scale_bar_thickness_pixels
+    y_end = height - 1 - scale_bar_bottom_offset
+    y_start = y_end - scale_bar_thickness_pixels
 
     # Render the bar+text geometry with a NONZERO sentinel, not the bar's real
     # value. The mask below is built from nonzero canvas pixels; a black bar
@@ -3068,8 +3435,9 @@ def _compute_scale_bar_overlay(
         canvas = np.zeros((height, width), dtype=dtype)
         canvas[y_start : y_end + 1, x_start : x_end + 1] = sentinel
 
+    # The text's baseline, above the bar.
     text_x_pos = x_start
-    text_y_pos = y_end + 5
+    text_y_pos = y_start - 5
     font_scale = max(0.75, width / 2000)
     font_face = cv2.FONT_HERSHEY_SIMPLEX
     font_thickness = 1
@@ -3093,7 +3461,7 @@ def _compute_scale_bar_overlay(
         color=(sentinel, sentinel, sentinel),
         thickness=font_thickness,
         lineType=cv2.LINE_AA,
-        bottomLeftOrigin=True,
+        bottomLeftOrigin=False,
     )
 
     # Mask marks the bar+text geometry (nonzero sentinel pixels), so the value
@@ -3250,8 +3618,8 @@ def add_timestamp(image: np.ndarray, timestamp_str: str) -> np.ndarray:
     else:  # 16-bit
         text_intensity = 2**16 - 1
 
-    # A C-contiguous copy: np.flip() produces non-contiguous views that
-    # OpenCV rejects with "Layout incompatible with cv::Mat".
+    # A C-contiguous copy: the frame passed in is never written, and OpenCV
+    # rejects a non-contiguous view with "Layout incompatible with cv::Mat".
     image = np.array(image, order='C', copy=True)
     cv2.rectangle(
         image,

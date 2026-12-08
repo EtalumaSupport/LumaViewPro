@@ -31,9 +31,10 @@ from _lumascope.modules.exceptions import (
     AutofocusRunEnded,
     AutofocusStopped,
     AutofocusZNotRestoredError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CaptureFailedError,
     FileWriterReplacedError,
+    MoveStoppedError,
     SessionClosingError,
 )
 from _lumascope.modules.lumascope_api.illumination import (
@@ -46,7 +47,9 @@ from _lumascope.modules.exceptions import RunWriteRefusedError
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.illumination import LedLease
+    from _lumascope.modules.operation import Operation
     from _lumascope.modules.protocol_image_writer import RunWriteBatch
+    from _lumascope.modules.run_outcome import EndingLatch
 
 _af_log = logging.getLogger('LVP.autofocus')
 
@@ -58,26 +61,45 @@ _af_log = logging.getLogger('LVP.autofocus')
 AF_DATA_WRITE_WAIT_S = 5.0
 
 
-class FocusPick(NamedTuple):
-    """Where a pass's curve puts the focus, and why it is not trusted when it is not.
-
-    ``untrusted`` is None when the curve has a peak -- a Gaussian fit it
-    trusts, or a curve with contrast (a point below half its maximum) whose
-    raw maximum is the focus -- and otherwise says why ``position`` is the
-    raw maximum of a curve with no peak. A raw
-    maximum stands in while the passes narrow the window; on the final
-    pass it is no focus.
-    """
-
-    position: float
-    untrusted: str | None
-
-
 # The final pass sweeps this many of its steps either side of the earlier
 # passes' best: 7 points, enough for the four-parameter fit that places the
 # focus. Whether each objective needs that many is a parameter to tune on
 # real images, not a property of the step table.
 FINAL_PASS_STEPS_EACH_SIDE = 3
+
+
+def _is_usable(score: float) -> bool:
+    """Whether a focus score says anything about where the focus is.
+
+    A NaN is a frame with nothing in it; a zero is a frame with no
+    detail at all. Neither can aim a pass, and a final pass with only
+    those has no focus to give.
+    """
+    return bool(np.isfinite(score)) and score > 0
+
+
+def _steps_in(span_um: float, step_um: float) -> int:
+    """How many targets ``step_um`` apart fit in ``span_um``, both ends counted.
+
+    ``floor``, not ``round``: a window that is not a whole number of
+    steps (2x's first, 2000 / 350) would otherwise ask a target past the
+    window its travel was checked for. The tolerance keeps a window that
+    is a whole number of steps from losing its last target to float
+    division.
+    """
+    return math.floor(span_um / step_um + 1e-6) + 1
+
+
+class SweepBounds(NamedTuple):
+    """The heights a Find focus run's moves stay between, in um.
+
+    The floor is where the optics focus on the stage floor: nothing to
+    focus on lies below it. The ceiling is the objective's safe maximum Z,
+    the highest LVP drives it on its own.
+    """
+
+    floor_um: float
+    ceiling_um: float
 
 
 class SweepPass(NamedTuple):
@@ -88,15 +110,36 @@ class SweepPass(NamedTuple):
 
     @property
     def targets(self) -> int:
-        """The targets the pass asks for, counted from its start.
+        """The targets the pass asks for in a window no bound cuts."""
+        return _steps_in(2 * self.half_window_um, self.step_um)
 
-        ``floor``, not ``round``: a window that is not a whole number of
-        steps (2x's first, 2000 / 350) would otherwise ask a target past the
-        window its travel was checked for. The tolerance keeps a window that
-        is a whole number of steps from losing its last target to float
-        division.
+    def targets_about(self, center_um: float, bounds: SweepBounds | None) -> list[float]:
+        """The Z of each target of the pass, its window centered on ``center_um``.
+
+        Each target is counted from the window's start, never added to the
+        last one: the stage's target carries the motor's microstep
+        rounding, and a sum of them drifted past the window's top and lost
+        the pass's last point.
+
+        Within ``bounds``, a window reaching past the floor or the ceiling
+        is cut there, the floor its first target or the ceiling its last,
+        so a cut window sweeps up to the ceiling itself, never stops a
+        part-step below it.
         """
-        return math.floor(2 * self.half_window_um / self.step_um + 1e-6) + 1
+        low = center_um - self.half_window_um
+        high = center_um + self.half_window_um
+        if bounds is None:
+            return [low + i * self.step_um for i in range(self.targets)]
+        low = max(low, bounds.floor_um)
+        cut_at_the_ceiling = high >= bounds.ceiling_um
+        high = min(high, bounds.ceiling_um)
+        targets = [low + i * self.step_um for i in range(_steps_in(high - low, self.step_um))]
+        if cut_at_the_ceiling:
+            if bounds.ceiling_um - targets[-1] > 1e-6:
+                targets.append(bounds.ceiling_um)
+            else:
+                targets[-1] = bounds.ceiling_um
+        return targets
 
 
 def sweep_passes(
@@ -132,6 +175,24 @@ def sweep_passes(
         passes.append(SweepPass(previous, step))
 
 
+def find_focus_passes(
+    bounds: SweepBounds, half_range_um: float, step_max_um: float, step_min_um: float
+) -> tuple[SweepPass, ...]:
+    """Every pass a Find focus run makes, in order.
+
+    The first sweeps the whole of ``bounds``, floor to ceiling, at the
+    objective's half-range, centered halfway between them; the rest are the
+    usual autofocus's passes (``sweep_passes``), the first of them centered
+    on the best of that sweep, so a focus no more than half a step from a
+    target lies inside it.
+
+    Raises:
+        ValueError: as ``sweep_passes``.
+    """
+    usual = sweep_passes(half_range_um, step_max_um, step_min_um)
+    return (SweepPass((bounds.ceiling_um - bounds.floor_um) / 2, half_range_um), *usual)
+
+
 def _floor_gaussian(z, floor, height, mu, sigma):
     return floor + height * np.exp(-((z - mu) ** 2) / (2 * sigma**2))
 
@@ -141,7 +202,7 @@ def focus_of_the_final_pass(
 ) -> float:
     """Where the final pass's own points put the focus.
 
-    The centre of a Gaussian on a floor fitted to that pass alone: points
+    The center of a Gaussian on a floor fitted to that pass alone: points
     at one Z in different passes disagree by a few percent of the peak, and
     a curve's tails sit on a floor, so one model across every pass wanders
     from run to run on the same field where this one holds. A fit that
@@ -222,6 +283,10 @@ class AutofocusRunner:
         # Whether the sweep ended on a person's stop, read where it is
         # aborted: the restore then leaves Z where the stop left it.
         self._ended_by_a_stop = False
+        # Set by run(): the sweep's last move, and its run's ending, which
+        # together say whether a STOP that cut the move was the run's own.
+        self._last_move: Operation[None] | None = None
+        self._run_ending: EndingLatch | None = None
 
         self._af_in_progress = threading.Event()
 
@@ -253,21 +318,31 @@ class AutofocusRunner:
             )
         self._reset_state()
 
-    def _calculate_params(self, center: float):
+    def _calculate_params(self, objective_id: str, center: float, from_the_floor: bool):
         # Where the run found the stage, which a sweep that chooses no focus
         # puts it back to. Not the centre: a z-stack sweeps from its first
         # slice, centred on its reference slice.
         found_z = self._scope.motion.get_current_position('Z')
 
-        self._passes = sweep_passes(
+        numbers = (
             self._objective.autofocus_half_range_um,
-            self._objective.autofocus_step_max_um,
-            self._objective.autofocus_step_min_um,
+            self._objective.max_autofocus_step_um,
+            self._objective.min_autofocus_step_um,
         )
+        if from_the_floor:
+            # A Find focus run sweeps from the floor to the objective's safe
+            # maximum, whatever Z the stage stands at; the run's start
+            # refused an objective with no room between them.
+            motion = self._scope.motion
+            self._bounds = SweepBounds(motion.floor_focus_z_um, motion.max_safe_z_um(objective_id))
+            self._passes = find_focus_passes(self._bounds, *numbers)
+            center = (self._bounds.floor_um + self._bounds.ceiling_um) / 2
+        else:
+            self._bounds = None
+            self._passes = sweep_passes(*numbers)
         first = self._passes[0]
-        z_min = center - first.half_window_um
-        z_max = center + first.half_window_um
-        if self._past_travel(z_min, z_max, 'the first window'):
+        targets = first.targets_about(center, self._bounds)
+        if self._past_travel(targets[0], targets[-1], 'the first window'):
             raise AutofocusOutOfTravelError()
         exposure = self._scope.camera.exposure_ms
 
@@ -275,10 +350,10 @@ class AutofocusRunner:
             'center': center,
             'found_z': found_z,
             'range': first.half_window_um,
-            'z_min': z_min,
-            'z_max': z_max,
+            'z_min': targets[0],
+            'z_max': targets[-1],
             'resolution': first.step_um,
-            'targets': first.targets,
+            'targets': targets,
             'exposure': exposure,
         }
         # Which of the pass's targets the stage was last sent to.
@@ -295,7 +370,7 @@ class AutofocusRunner:
         window is refused before the stage has moved, any later one fails a
         sweep that has.
         """
-        limits = self._scope.motion.get_axis_limits('Z')
+        limits = self._scope.motion.axis_limits('Z')
         if limits is None or (limits.min_um <= low and high <= limits.max_um):
             return False
         _af_log.warning(
@@ -315,12 +390,14 @@ class AutofocusRunner:
         keep_led_on: bool = False,
         *,
         center_um: float,
+        from_the_floor: bool,
         stay_put: threading.Event | None = None,
         led_color: str | None,
         led_illumination: float,
         led_lease: 'LedLease',
         write_batch: 'RunWriteBatch | None' = None,
         ends_its_run: bool = False,
+        run_ending: 'EndingLatch',
     ) -> float | None:
         """Run autofocus to completion synchronously on the caller's thread.
 
@@ -329,11 +406,16 @@ class AutofocusRunner:
 
         Args:
             objective_id: which objective profile to use.
-            center_um: the Z the first pass is centred on: the Z of the
+            center_um: the Z the first pass is centered on: the Z of the
                 step whose light the sweep runs in, which for a z-stack is
                 its reference slice, the slice built at the user's focus,
                 not the first slice, where the stage stands when the sweep
-                starts.
+                starts. Unused when ``from_the_floor``.
+            from_the_floor: True for a Find focus run: its first pass sweeps
+                from the floor focus to the objective's safe maximum Z at
+                the objective's autofocus half-range, the usual passes
+                follow centered on its best, and every move the sweep
+                chooses stays between those two heights.
             save_results_to_file: if True, save the AF results to
                 results_dir at AF end, as one of the run's writes.
             results_dir: required when save_results_to_file=True.
@@ -342,7 +424,7 @@ class AutofocusRunner:
                 a live-view auto-gain arm the sweep scans at the values
                 the lock read from the camera instead of camera_gain /
                 camera_exposure (see _apply_sweep_camera_targets).
-            abort_event: signalled by caller to abort the run. Required.
+            abort_event: signaled by caller to abort the run. Required.
             stay_put: set with an abort that is a person's stop; the sweep
                 then leaves Z where the stop left it.
             led_lease: the LED lease of the run AF executes inside -- AF
@@ -355,16 +437,29 @@ class AutofocusRunner:
                 Autofocus button's run, so its failure is how that run ended
                 and is reported as the run's ending. A scan step's sweep
                 failing is a step's failure; the run goes on.
+            run_ending: the ending of the run the sweep acts in. A STOP
+                that cuts a move of the sweep before it is recorded ends the
+                sweep as a person's stop does; one after it is the run's own
+                halt.
 
         Returns:
-            best_focus_position (float): the focus the sweep chose.
+            best_focus_position (float): the focus the sweep chose, where the
+                final pass's own points put it; the earlier passes only aim
+                that pass. A field with nothing to focus on focuses where its
+                final pass scored highest: no curve's shape is refused.
 
         Raises:
-            AutofocusFailedError: the sweep chose no focus -- a flat or
-                invalid curve ('flat_focus_curve'), a window past Z's travel
-                after the stage moved ('travel_exhausted'), or an unexpected
-                error ('unexpected_error', its cause chained).
+            AutofocusFailedError: the sweep chose no focus -- no usable focus
+                score, none at a pass's end so far or none in the final pass
+                ('no_focus_scores'), a window past Z's travel
+                after the stage moved ('travel_exhausted'), a Find focus
+                run's final pass scoring highest at its safe maximum Z
+                ('best_at_safe_max'), or an unexpected error
+                ('unexpected_error', its cause chained).
             AutofocusStopped: abort_event was set during the run.
+            MoveStoppedError: a STOP or the lid cut a move of the sweep
+                before its run's ending was recorded; not reported here,
+                since the run ends on it and tells it.
             AutofocusRunEnded: the run it belongs to had ended before it
                 took its LEDs.
             AutofocusLedsHeldError: another lease on top of the run's holds
@@ -396,6 +491,7 @@ class AutofocusRunner:
         self._reset_state()
         self._abort_event = abort_event
         self._stay_put = stay_put
+        self._run_ending = run_ending
         self._led_color = led_color
         self._led_illumination = led_illumination
         self._camera_gain = camera_gain
@@ -428,7 +524,6 @@ class AutofocusRunner:
         # camera-state restore).
         self._scope.imaging.is_focusing = True
 
-        last_gc_time = time.monotonic()
         completed_successfully = False
         auto_gain_lock = None
         try:
@@ -443,11 +538,12 @@ class AutofocusRunner:
                 objective_id=objective_id
             )
 
-            self._calculate_params(center_um)
+            self._calculate_params(objective_id, center_um, from_the_floor)
             self._af_start_time = time.monotonic()
             self._af_pass_num = 0
             _af_log.info(
                 f'--- AF START objective={objective_id} '
+                f'{"find focus " if from_the_floor else ""}'
                 f'center={self._params["center"]:.1f} '
                 f'range={self._params["range"]:.1f} '
                 f'step={self._params["resolution"]:.1f} '
@@ -456,7 +552,7 @@ class AutofocusRunner:
             # The camera snapshot must precede the auto-gain lock below: it
             # records a live-view arm BEFORE the lock consumes it, and the
             # restore in the finally is what puts that arm back.
-            self._saved_led_state = self._scope.illumination.get_led_states()
+            self._saved_led_state = self._scope.illumination.led_states
             self._saved_camera_state = self._scope.camera.save_camera_state('autofocus')
             # A live-view auto-gain arm is locked ONCE for the whole sweep
             # and resumed in the finally below. Left standing, every sweep
@@ -502,15 +598,15 @@ class AutofocusRunner:
             # every channel. Pre-AF state was snapshotted into
             # self._saved_led_state above; the exit restores it via
             # AF_TO_CAPTURE.
-            af_channel = (
-                self._scope.illumination.color2ch(self._led_color)
+            af_address = (
+                self._scope.illumination.led_address_of(self._led_color)
                 if self._led_color is not None
                 else None
             )
-            if af_channel is None and self._led_color is not None and self._scope.led_connected:
-                # A named AF colour that resolves to no channel on a
+            if af_address is None and self._led_color is not None and self._scope.led_connected:
+                # A named AF channel that resolves to no LED address on a
                 # connected board means this unit's identity has no such
-                # layer: the metric would scan an ambient field and focus
+                # channel: the metric would scan an ambient field and focus
                 # on the wrong thing. Loud, then proceed ambient -- an
                 # in-flight run gets logs, not popups.
                 logger.error(
@@ -519,7 +615,7 @@ class AutofocusRunner:
                 )
             self._led_lease.apply(
                 LedTransition.AF_ENTER,
-                LedTransitionCtx(channel=af_channel, illumination_ma=self._led_illumination),
+                LedTransitionCtx(led_address=af_address, illumination_ma=self._led_illumination),
             )
             # Drop Z precision for the coarse passes; the fine pass restores
             # precision ON, and all exit paths (success, abort, exception)
@@ -535,13 +631,6 @@ class AutofocusRunner:
                 and self._is_focusing_event.is_set()
                 and not abort_event.is_set()
             ):
-                # Periodic maintenance: GC every 60 seconds
-                if time.monotonic() - last_gc_time > 60:
-                    import gc
-
-                    gc.collect()
-                    last_gc_time = time.monotonic()
-
                 self._iterate()
 
                 # Small inter-iteration delay; wake early on abort.
@@ -553,6 +642,10 @@ class AutofocusRunner:
                 self._ended_by_a_stop = self._stay_put is not None and self._stay_put.is_set()
                 raise AutofocusStopped()
 
+            # The final move to the focus is started, not waited, in the
+            # sweep's last iteration; it is judged here, where the sweep
+            # returns the focus the step captures at.
+            self._raise_if_cut_by_a_stop()
             completed_successfully = True
             return self._best_focus_position
 
@@ -596,13 +689,26 @@ class AutofocusRunner:
             # the run on it, sending the user to home. An unattended run's
             # mute keeps the rest off the screen; the run captures at its
             # fallback Z and the report is the record.
-            if 'Z' in self._scope.motion.axes_without_position():
+            if 'Z' in self._scope.motion.axes_without_position:
                 _af_log.info(f'[AF] {failed} -- on a lost Z, which was told, so not reported')
+            elif self._scope.unconnected_parts:
+                # A part gone under the sweep: its run ends on the loss and
+                # tells it there, once, naming the part. Asked of the scope,
+                # not of the failure: the sweep's capture meets a removed
+                # camera as a refusal, a feed not delivering or a frame not
+                # read, depending on when it looked.
+                _af_log.info(
+                    f'[AF] {failed} -- a part is lost; its run ends on it, so not reported here'
+                )
+            elif isinstance(failed, MoveStoppedError):
+                # A STOP cut the sweep's move: its run ends on it, as a
+                # person's Stop ends it, and tells it there, once.
+                _af_log.info(f'[AF] {failed} -- its run ends on it, so not reported here')
             elif _its_run_has_ended():
                 logger.warning(f'[AF] {failed} -- after its run ended, so not reported')
             else:
                 notifications.report_outcome(
-                    failed, solicited=False, category='Autofocus', ends_a_run=ends_its_run
+                    failed, solicited=False, category='Autofocus', once_per_run=ends_its_run
                 )
             # The object reported is the object raised, so whoever reads the
             # future holds what the one report named.
@@ -690,24 +796,34 @@ class AutofocusRunner:
                         # a home, and the run's position check ends the run on
                         # it, sending the user to home. A refused target left
                         # Z known, where the sweep parked it, and only this
-                        # tells that. Chained, so the one report logs the
-                        # restore's traceback.
-                        if 'Z' in self._scope.motion.axes_without_position():
+                        # tells that. A part gone under the sweep ends its run,
+                        # which tells the loss, and the run's halt then cuts
+                        # this move when it is already driving: Z stays known,
+                        # and the loss is the news. A STOP that cut it while
+                        # nothing is lost and the run is live is still told,
+                        # since the step would then capture at the wrong Z.
+                        # Chained, so the one report logs the restore's
+                        # traceback.
+                        not_restored = AutofocusZNotRestoredError()
+                        not_restored.__cause__ = restore_ex
+                        if 'Z' in self._scope.motion.axes_without_position:
                             _af_log.info(
                                 f'[AF DIAG] Non-success exit: Z not restored, its position '
                                 f'is lost ({type(restore_ex).__name__}: {restore_ex})'
                             )
+                        elif self._scope.unconnected_parts:
+                            _af_log.info(
+                                f'[AF] {not_restored} -- a part is lost; its run ends on it, '
+                                f'so not reported here ({type(restore_ex).__name__}: {restore_ex})'
+                            )
+                        elif _its_run_has_ended():
+                            logger.warning(
+                                f'[AF] {not_restored} -- after its run ended, so not reported'
+                            )
                         else:
-                            not_restored = AutofocusZNotRestoredError()
-                            not_restored.__cause__ = restore_ex
-                            if _its_run_has_ended():
-                                logger.warning(
-                                    f'[AF] {not_restored} -- after its run ended, so not reported'
-                                )
-                            else:
-                                notifications.report_outcome(
-                                    not_restored, solicited=False, category='Autofocus'
-                                )
+                            notifications.report_outcome(
+                                not_restored, solicited=False, category='Autofocus'
+                            )
                 # The AF-end LED state is the authority's AF_TO_CAPTURE decision:
                 # hold the AF channel for the following capture, or restore the
                 # pre-AF snapshot. Hold only on success -- after an abort or error
@@ -729,8 +845,8 @@ class AutofocusRunner:
                     # sweep left it; the run-end diff in protocol cleanup is
                     # unconditional and darkens whatever is still lit.
                     try:
-                        af_channel = (
-                            illumination.color2ch(self._led_color)
+                        af_address = (
+                            illumination.led_address_of(self._led_color)
                             if self._led_color is not None
                             else None
                         )
@@ -738,7 +854,7 @@ class AutofocusRunner:
                         self._led_lease.apply(
                             LedTransition.AF_TO_CAPTURE,
                             LedTransitionCtx(
-                                channel=af_channel,
+                                led_address=af_address,
                                 illumination_ma=self._led_illumination,
                                 keep_led_on=keep_for_capture,
                                 snapshot_lit=snapshot_lit,
@@ -804,7 +920,7 @@ class AutofocusRunner:
 
         A live-view arm's stored gain and exposure are stale by
         construction: the slider poll reads a cache the arm invalidates,
-        so the layer keeps whatever it held before auto-gain was switched
+        so the channel keeps whatever it held before auto-gain was switched
         on. When the lock consumed an arm and read usable values it has
         already written them through the setters; the sweep keeps them
         (and the end-of-run trim keeps them on the camera, as it keeps a
@@ -831,14 +947,14 @@ class AutofocusRunner:
                 continue
             try:
                 setter(value)
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 notifications.report_outcome(rejected, solicited=False, category='Camera')
         return 'step'
 
     def _camera_state_to_restore(self) -> dict:
         """Pre-AF snapshot minus the fields this run explicitly targeted.
 
-        The gain/exposure targets handed to AF are the committed layer or
+        The gain/exposure targets handed to AF are the committed channel or
         step values; the camera must keep them after AF ends. Reverting
         them to the pre-AF snapshot silently undid an exposure the user
         committed by clicking away from the text box just before starting
@@ -891,19 +1007,22 @@ class AutofocusRunner:
             self._is_focusing_event.clear()
             return
 
+        self._raise_if_cut_by_a_stop()
+
         num_retries = 5
         for attempt in range(1, num_retries + 1):
             # accept_dark: AF consumes focus scores, not saved truth,
-            # and a hard dark-reject mid-sweep would stall the scan; the
-            # mean-intensity retry below handles dark frames. The Z move is
+            # and a hard dark-reject mid-sweep would stall the scan; a dark
+            # frame is scored as it is, below. The Z move is
             # waited out like any other change: a frame already on its way
             # when the move went out shows the previous step's Z, and its
             # score would be recorded at this one. A capture that got no
             # frame is tried again; the last failure is the sweep's, raised
             # as itself. A camera that is gone is refused, and stops the
-            # sweep at once.
+            # sweep at once. measure_saturation: every point logs the frame's
+            # saturated share, since a clipped frame scores differently.
             try:
-                image = self._scope.imaging.capture_still(accept_dark=True).image
+                still = self._scope.imaging.capture_still(accept_dark=True, measure_saturation=True)
                 break
             except CaptureFailedError as failed:
                 if attempt == num_retries:
@@ -914,20 +1033,15 @@ class AutofocusRunner:
             self._is_focusing_event.clear()
             return
 
-        # Detect dark/blank frames -- would score 0, corrupting the curve.
-        # Retry once; if still dark, accept (may be genuinely dark sample).
-        # accept_dark here for the same reason as the grab loop above:
-        # AF must accept a genuinely dark sample rather than reject the
-        # frame.
-        mean_intensity = float(np.mean(image))
+        # A dark frame is the sample's: the capture waited out the light's
+        # change (frame_validity), so it is no frame taken before the light
+        # came up. It is scored as it is; one with nothing in it scores NaN,
+        # no point.
+        mean_intensity = float(np.mean(still.image))
         if mean_intensity < 1.0:
-            _af_log.warning(f'  DARK FRAME: mean={mean_intensity:.2f}, retrying')
-            try:
-                image = self._scope.imaging.capture_still(accept_dark=True).image
-            except CaptureFailedError as failed:
-                _af_log.warning(f'  DARK FRAME kept: its retry failed ({failed.reason})')
+            _af_log.warning(f'  DARK FRAME: mean={mean_intensity:.2f}, scored as it is')
 
-        focus_score = autofocus_functions.autofocus_score(image=image)
+        focus_score = autofocus_functions.autofocus_score(image=still.image)
         current_pos = round(
             self._scope.motion.get_current_position('Z'), common_utils.max_decimal_precision('z')
         )
@@ -938,62 +1052,70 @@ class AutofocusRunner:
                 'score': focus_score,
             }
         )
-        _af_log.info(f'  Z={current_pos:.2f} score={focus_score:.1f}')
+        _af_log.info(
+            f'  Z={current_pos:.2f} score={focus_score:.1f} '
+            f'sat={still.record.saturated_fraction * 100.0:.1f}% '
+            f'masked={autofocus_functions.masked_fraction(still.image) * 100.0:.1f}%'
+        )
 
         if self._abort_event is not None and self._abort_event.is_set():
             self._is_focusing_event.clear()
             return
 
         resolution = self._params['resolution']
-        # Each target is counted from the pass's start, never added to the
-        # last one: the stage's target carries the motor's microstep
-        # rounding, and a sum of them drifted past the window's top and
-        # lost the pass's last point.
+        targets = self._params['targets']
         next_index = self._target_index + 1
-        next_target = self._params['z_min'] + next_index * resolution
 
         # INTENTIONAL: No early termination on the coarse pass. Real
         # samples have multiple focal planes (cells + debris, thick
         # tissue). Early stop could miss the global peak. The full
         # range must always be swept.
 
-        # Extend scan if peak is at the edge -- we need both sides
-        # of the peak for a reliable Gaussian fit. Keep going until
-        # we see 2 consecutive drops below 50% of peak.
-        if next_index >= self._params['targets'] and len(self._af_data_pass) >= 3:
-            pass_scores = [d['score'] for d in self._af_data_pass if np.isfinite(d['score'])]
-            if pass_scores:
-                pass_max = max(pass_scores)
-                peak_idx = pass_scores.index(pass_max)
-                # Peak is in the last 2 positions -- extend the scan
-                if peak_idx >= len(pass_scores) - 2 and pass_max > 0:
-                    recent = pass_scores[-2:]
-                    if not all(s < pass_max * 0.5 for s in recent):
-                        if self._past_travel(
-                            self._params['z_min'],
-                            next_target,
-                            'the extended window',
-                        ):
-                            raise AutofocusFailedError('travel_exhausted')
-                        self._params['targets'] += 1
-                        self._params['z_max'] = next_target
-                        _af_log.info(
-                            f'  EXTEND: peak at edge, extending z_max to {self._params["z_max"]:.1f}'
-                        )
-                        self._target_index = next_index
-                        self._move_absolute_position(position=next_target)
-                        return
+        # A peak at the top of the window extends the sweep upward, one
+        # step at a time, until two points lie past it: the fit needs
+        # both sides of the peak. Nothing extends downward: the sample
+        # lies on the glass, and below the glass there is no sample to find.
+        # The pass holds one point per target, so a point's place in it is
+        # its target: the peak is placed by its target, never by its place
+        # among the finite scores, which NaN frames shorten. A Find focus
+        # run never extends: its windows stop at the objective's safe
+        # maximum, and a final peak there fails the run below.
+        if self._bounds is None and next_index >= len(targets) and len(self._af_data_pass) >= 3:
+            finite = [
+                (target, d['score'])
+                for target, d in enumerate(self._af_data_pass)
+                if np.isfinite(d['score'])
+            ]
+            if finite:
+                peak_target, pass_max = max(finite, key=lambda point: point[1])
+                if peak_target >= len(targets) - 2 and pass_max > 0:
+                    # Counted from the window's start, as its targets are.
+                    next_target = self._params['z_min'] + next_index * resolution
+                    if self._past_travel(
+                        self._params['z_min'],
+                        next_target,
+                        'the extended window',
+                    ):
+                        raise AutofocusFailedError('travel_exhausted')
+                    targets.append(next_target)
+                    self._params['z_max'] = next_target
+                    _af_log.info(
+                        f'  EXTEND: peak at edge, extending z_max to {self._params["z_max"]:.1f}'
+                    )
+                    self._target_index = next_index
+                    self._move_absolute_position(position=next_target)
+                    return
 
         # Measure next step?
-        if next_index < self._params['targets']:
+        if next_index < len(targets):
             self._target_index = next_index
-            self._move_absolute_position(position=next_target)
+            self._move_absolute_position(position=targets[next_index])
             return
 
         # Pass is complete
         self._af_pass_num += 1
         n_pts = len(self._af_data_pass)
-        pass_scores = [d['score'] for d in self._af_data_pass]
+        pass_scores = [d['score'] for d in self._af_data_pass if np.isfinite(d['score'])]
         peak = max(pass_scores) if pass_scores else 0
         _af_log.info(
             f'  PASS {self._af_pass_num} complete: {n_pts} pts, '
@@ -1007,27 +1129,33 @@ class AutofocusRunner:
         self._af_data_full.extend(self._af_data_pass)
         self._af_data_pass = []
 
-        df = pd.DataFrame(self._af_data_full)
-
-        # Detect degenerate focus curve (all zeros, all NaN, or flat)
-        scores = df['score']
-        if scores.max() == 0 or scores.isna().all():
-            _af_log.warning('--- AF ABORT: degenerate curve (all scores zero/NaN) ---')
-            # A failure like every other: run()'s failure path reports it
-            # once and takes the stage back to where the sweep started.
-            raise AutofocusFailedError('flat_focus_curve')
-
-        best_focus_position, untrusted = self._find_best(df=df)
-
         if last_pass:
-            # The final pass is the dense one: a curve that still gives no
-            # peak the fit trusts has no focus, and its raw maximum is a
-            # made-up one. Before the final approach moves the stage.
-            if untrusted is not None:
-                _af_log.warning(f'--- AF ABORT: no peak the fit trusts ({untrusted}) ---')
-                raise AutofocusFailedError('flat_focus_curve')
-            # Whether the curve has a peak is every point's question; where
-            # the peak is, the final pass's alone.
+            # The focus is the final pass's alone: the coarse passes only
+            # aimed it, their points taken while Z may still move, and no
+            # shape a curve has tells reliably that it has no focus. A final
+            # pass with no usable score of its own has none to give, whatever
+            # the earlier passes scored. A failure like every other: run()'s
+            # failure path reports it once and takes the stage back to where
+            # the sweep started.
+            if not any(_is_usable(d['score']) for d in final_pass_points):
+                _af_log.warning('--- AF ABORT: the final pass has no usable focus score ---')
+                raise AutofocusFailedError('no_focus_scores')
+            # A Find focus run's final pass scoring highest at the safe
+            # maximum is a focus above it, a curve still climbing or an empty
+            # field's noise, and nothing tells them apart; answered as a focus
+            # it would be a plausible wrong one. Judged by the target, not the
+            # stage's read-back, which carries the motor's microstep rounding.
+            if self._bounds is not None and targets[-1] == self._bounds.ceiling_um:
+                peak_target = max(
+                    (t for t, d in enumerate(final_pass_points) if _is_usable(d['score'])),
+                    key=lambda t: final_pass_points[t]['score'],
+                )
+                if peak_target == len(targets) - 1:
+                    _af_log.warning(
+                        f'--- AF ABORT: the final pass scored highest at the safe maximum '
+                        f'Z {self._bounds.ceiling_um:.1f}um ---'
+                    )
+                    raise AutofocusFailedError('best_at_safe_max')
             best_focus_position = focus_of_the_final_pass(
                 [d['position'] for d in final_pass_points],
                 [d['score'] for d in final_pass_points],
@@ -1037,6 +1165,8 @@ class AutofocusRunner:
             # is upward; this side of the curve is the one the fine
             # pass measured most densely.
             approach = best_focus_position - self._params['resolution']
+            if self._bounds is not None:
+                approach = max(approach, self._bounds.floor_um)
             if self._past_travel(approach, best_focus_position, 'the final approach'):
                 raise AutofocusFailedError('travel_exhausted')
             self._move_absolute_position(position=approach)
@@ -1076,17 +1206,27 @@ class AutofocusRunner:
             self._best_focus_position = float(best_focus_position)
             return
 
+        # The next window is centred on the highest usable score so far, a
+        # tie going to the earliest point swept. A pass that ends with no
+        # usable score anywhere has nothing to aim the next one with.
+        usable = [d for d in self._af_data_full if _is_usable(d['score'])]
+        if not usable:
+            _af_log.warning('--- AF ABORT: no usable focus score to aim the next pass ---')
+            raise AutofocusFailedError('no_focus_scores')
+        best_focus_position = float(max(usable, key=lambda d: d['score'])['position'])
+        _af_log.info(
+            f'  NEXT WINDOW: centered on {best_focus_position:.2f}um, '
+            f'the raw maximum of the usable points so far'
+        )
+
         following = self._passes[self._af_pass_num]
-        if self._past_travel(
-            best_focus_position - following.half_window_um,
-            best_focus_position + following.half_window_um,
-            'the refined window',
-        ):
+        following_targets = following.targets_about(best_focus_position, self._bounds)
+        if self._past_travel(following_targets[0], following_targets[-1], 'the refined window'):
             raise AutofocusFailedError('travel_exhausted')
-        self._params['z_min'] = best_focus_position - following.half_window_um
-        self._params['z_max'] = best_focus_position + following.half_window_um
+        self._params['z_min'] = following_targets[0]
+        self._params['z_max'] = following_targets[-1]
         self._params['resolution'] = following.step_um
-        self._params['targets'] = following.targets
+        self._params['targets'] = following_targets
         self._target_index = 0
 
         self._move_absolute_position(position=self._params['z_min'])
@@ -1134,8 +1274,34 @@ class AutofocusRunner:
 
     def _move_absolute_position(self, position):
         # Started, not waited: _iterate holds the next frame while the
-        # scope reports motion.
-        self._scope.motion.start_move_z(position)
+        # scope reports motion, then judges the move (_raise_if_cut_by_a_stop).
+        self._last_move = self._scope.motion.start_move_z(position)
+
+    def _raise_if_cut_by_a_stop(self) -> None:
+        """Raise the error of the sweep's last move when a STOP or the lid cut it and its run had not ended.
+
+        A move a STOP cut stands still with its position known, so the motion
+        gate cannot tell it from one that arrived: a cut final move framed
+        the step a few microns off the focus the sweep found. The STOP may
+        be one the run never heard (a client's stop of its own move, a press
+        whose tell found no run yet), or the stage's own when the lid opened,
+        so the sweep ends as a person's stop ends it, Z left where the stop
+        left it, and its run ends on the raise, naming the lid when it was
+        the lid. Once the run's ending is recorded, the STOP is the run's own
+        halt, and the abort that follows unwinds the sweep. Waited, not
+        polled: the move's operation settles after its axis reads idle.
+        """
+        move = self._last_move
+        if move is None:
+            return
+        failure = move.exception()
+        if (
+            isinstance(failure, MoveStoppedError)
+            and failure.reason != 'superseded'
+            and self._run_ending.get() is None
+        ):
+            self._ended_by_a_stop = True
+            raise failure
 
     def in_progress(self) -> bool:
         # Use _af_in_progress, not _is_focusing_event. _is_focusing_event
@@ -1196,86 +1362,10 @@ class AutofocusRunner:
             fig.clear()
             del fig
 
-    @staticmethod
-    def _find_best(df: pd.DataFrame) -> FocusPick:
-        """The focus the curve gives, and whether its peak is trusted (``FocusPick``)."""
-        # Drop NaN/infinite scores before finding best
-        valid = df[df['score'].apply(lambda x: np.isfinite(x))]
-        if valid.empty:
-            logger.warning(
-                'Autofocus: all focus scores are NaN/infinite -- returning first position'
-            )
-            return FocusPick(float(df['position'].iloc[0]), 'no finite score')
-        max_score_idx = valid['score'].idxmax()
-        raw_best = float(valid['position'].loc[max_score_idx])
-
-        # Gaussian peak fitting for sub-step interpolation.
-        # Fit ln(score) = a*z^2 + b*z + c to points above 50% of peak.
-        # Peak of the Gaussian is at z = -b/(2a), giving sub-step resolution.
-        try:
-            z_vals = valid['position'].values.astype(float)
-            scores = valid['score'].values.astype(float)
-            peak_score = scores.max()
-            if peak_score <= 0:
-                return FocusPick(raw_best, 'no positive peak')
-
-            threshold = peak_score * 0.5
-            mask = scores > threshold
-            # What tells a curve from no curve is contrast: an empty field's
-            # scores all sit near their maximum, and a peak's fall below half
-            # of it. A fit the checks below do not trust leaves a curve with
-            # contrast its raw maximum as the focus (a flat-topped peak fits
-            # no Gaussian); only a curve with none is left with no focus.
-            no_contrast = bool(np.all(mask))
-
-            def untrusted(reason: str) -> FocusPick:
-                return FocusPick(raw_best, reason if no_contrast else None)
-
-            if np.sum(mask) < 5:
-                # A peak narrower than the fit needs: a flat curve has
-                # nearly every point above half its maximum, so few points
-                # there is a sharp peak, and its raw maximum is the focus.
-                return FocusPick(raw_best, None)
-            z_fit = z_vals[mask]
-            s_fit = scores[mask]
-            s_fit_safe = np.clip(s_fit, 1.0, None)
-            log_s = np.log(s_fit_safe)
-            coeffs = np.polyfit(z_fit, log_s, 2)
-            a, b, _c = coeffs
-            if a >= 0:  # only concave-down (a < 0) is a Gaussian peak
-                _af_log.info('  FIT: not concave, using raw max')
-                return untrusted('fit not concave')
-            fit_z = -b / (2 * a)
-            # Sanity: fit peak must be within the measured range
-            z_min, z_max = z_vals.min(), z_vals.max()
-            if not z_min <= fit_z <= z_max:
-                _af_log.info(
-                    f'  FIT: {fit_z:.2f}um outside range [{z_min:.2f}, {z_max:.2f}], using raw max'
-                )
-                return untrusted('fit peak outside the measured range')
-            shift = abs(fit_z - raw_best)
-            # Sanity: fit shift must be less than the step
-            # spacing between measured points. A larger shift
-            # means the fit is extrapolating beyond the data
-            # -- likely an asymmetric curve fooling the Gaussian.
-            z_diffs = np.diff(np.sort(z_vals))
-            max_shift = np.median(z_diffs) * 2 if len(z_diffs) > 0 else float('inf')
-            if shift > max_shift:
-                _af_log.info(
-                    f'  FIT: {fit_z:.2f}um shift {shift:.2f}um '
-                    f'exceeds max {max_shift:.2f}um, using raw max'
-                )
-                return untrusted('fit shifted past twice the step spacing')
-            _af_log.info(f'  FIT: {fit_z:.2f}um (raw max: {raw_best:.2f}, shift: {shift:.2f}um)')
-            return FocusPick(float(fit_z), None)
-        except Exception as ex:
-            # Before the contrast is known, or with it: no fit is no peak.
-            _af_log.info(f'  FIT: failed ({ex}), using raw max')
-            return FocusPick(raw_best, f'fit failed ({ex})')
-
     def _reset_state(self):
         self._objective = None
         self._ended_by_a_stop = False
+        self._last_move = None
         # Events are recreated each reset so a fresh AF run starts from
         # a known-clear state regardless of how the prior run exited.
         self._is_focusing_event = threading.Event()
@@ -1294,6 +1384,9 @@ class AutofocusRunner:
         self._data_write_future = None
         self._write_batch = None
         self._passes = ()
+        # The floor and ceiling a Find focus run's moves stay between; None
+        # for the usual autofocus, bounded by Z's travel alone.
+        self._bounds = None
         self._target_index = 0
         self._params = {}
         self._led_color = None

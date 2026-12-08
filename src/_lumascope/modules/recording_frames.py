@@ -21,7 +21,7 @@ import numpy as np
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_save as image_save
 import _lumascope.modules.image_utils as image_utils
-from _lumascope.modules.lumascope_api._constants import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.lumascope_api.frame_record import (
     FrameRecord,
     FrameTime,
@@ -30,10 +30,10 @@ from _lumascope.modules.lumascope_api.frame_record import (
 
 if TYPE_CHECKING:
     from _lumascope.drivers.camera import Frame
-    from _lumascope.modules.coord_transformations import PlatePosition
+    from _lumascope.modules.coord_transformations import PlateLocation
     from _lumascope.modules.image_mode import OutputFormat
     from _lumascope.modules.labware import Labware
-    from _lumascope.modules.layer_record import ChannelColors
+    from _lumascope.modules.channel_record import ChannelColors
     from _lumascope.modules.lumascope_api import Lumascope
 
 # --- Frame filename contract ------------------------------------------------
@@ -103,13 +103,18 @@ def frame_number(filename: str | pathlib.Path) -> int:
 
 
 def is_manual_video_frame(filename: str) -> bool:
-    """True for a manual recording's frame file (not its hyperstack)."""
-    return _MANUAL_FRAME_RE.match(filename) is not None
+    """True for a manual recording's frame file (not its hyperstack).
+
+    A frame is a TIFF named like one: a PNG dropped in under a frame's name
+    counted as a frame became a row of the recording, and every build of its
+    run refused for that PNG.
+    """
+    return _MANUAL_FRAME_RE.match(filename) is not None and image_utils.is_tiff(filename)
 
 
 def is_protocol_video_frame(filename: str | pathlib.Path) -> bool:
-    """True for a frame file written by a protocol video step."""
-    return _PROTOCOL_FRAME_TOKEN in str(filename)
+    """True for a frame file written by a protocol video step: a TIFF named like a frame."""
+    return _PROTOCOL_FRAME_TOKEN in str(filename) and image_utils.is_tiff(filename)
 
 
 def is_video_frame(filename: str | pathlib.Path) -> bool:
@@ -143,18 +148,16 @@ def is_video_recording_dir(path: str | pathlib.Path) -> bool:
     return path.is_dir() and any(is_protocol_video_frame(p.name) for p in path.iterdir())
 
 
-def orient_and_fit(image: np.ndarray, width: int, height: int) -> np.ndarray:
-    """Flip a raw camera frame to display orientation and fit the geometry.
+def fit_to_recording(image: np.ndarray, width: int, height: int) -> np.ndarray:
+    """Fit a camera frame to the recording's geometry.
 
-    Orientation and contiguity are paid here at the write edge, never in
-    the per-frame ingest callback.
+    Paid here at the write edge, never in the per-frame ingest callback.
 
     Raises:
         ValueError: The frame cannot fit the recording geometry. Costs
             exactly that frame -- the engine counts it as a write
             failure and the recording continues.
     """
-    image = np.flip(image, 0)
     target_shape = (height, width)
     if image.shape != target_shape:
         fitted = image_utils.fit_frame_to_shape(image, target_shape)
@@ -172,8 +175,8 @@ class FrameFact(NamedTuple):
     Read on the camera callback and carried with the frame to its write,
     because the write runs later, behind the backlog, and a read then
     would describe a different moment. Positions are None where the scope
-    did not know them: X and Y as a pair in plate millimetres, Z alone in
-    micrometres. ``moving`` says an axis was MOVING or HOMING when the
+    did not know them: X and Y as a pair in plate millimeters, Z alone in
+    micrometers. ``moving`` says an axis was MOVING or HOMING when the
     frame was delivered -- delivery follows exposure and readout, so this
     is the state at delivery, not during the exposure. What lit a recorded
     frame is read beside it (``arrival_facts``); a still's own record says
@@ -202,7 +205,7 @@ class FrameFact(NamedTuple):
 def frame_fact(
     scope: 'Lumascope',
     *,
-    to_plate: Callable[[float, float], 'PlatePosition'] | None,
+    to_plate: Callable[[float, float], 'PlateLocation'] | None,
 ) -> FrameFact:
     """The fact for the frame arriving now; called on the camera callback.
 
@@ -220,8 +223,8 @@ def frame_fact(
             (``runtime_state.plate_transform()``), or None when the caller
             states no plate position; X and Y are then unknown.
     """
-    positions = scope.motion.axis_positions()
-    turret = scope.motion.turret_status()
+    positions = scope.motion.axis_positions
+    turret = scope.motion.turret_status
     states = [p.state for p in positions.values()] + ([turret.state] if turret else [])
     moving = any(state in (AxisState.MOVING, AxisState.HOMING) for state in states)
     x = positions.get('X')
@@ -249,9 +252,9 @@ class RecordingCamera(NamedTuple):
     """The camera facts every frame of one recording shares, read as it
     starts: the binning cannot change while a recording runs."""
 
-    binning_size: int
+    binning: int
     camera_model: str | None
-    camera_tick_hz: int | None
+    camera_timestamp_tick_hz: int | None
 
 
 def recording_camera(scope: 'Lumascope') -> RecordingCamera:
@@ -263,9 +266,9 @@ def recording_camera(scope: 'Lumascope') -> RecordingCamera:
     """
     camera = scope.capabilities
     return RecordingCamera(
-        binning_size=scope.camera.binning or scope.camera.read_binning(),
+        binning=scope.camera.binning or scope.camera.read_binning(),
         camera_model=camera.camera_model,
-        camera_tick_hz=camera.camera_timestamp_tick_hz,
+        camera_timestamp_tick_hz=camera.camera_timestamp_tick_hz,
     )
 
 
@@ -285,7 +288,7 @@ def arrival(
     *,
     frame_time: FrameTime,
     channel_tiebreak: str,
-    to_plate: Callable[[float, float], 'PlatePosition'] | None,
+    to_plate: Callable[[float, float], 'PlateLocation'] | None,
     camera: RecordingCamera,
 ) -> Arrival:
     """What a recorded frame states, read as it arrives.
@@ -293,7 +296,7 @@ def arrival(
     The light is one read of the LEDs, so the channel a frame is named for
     and the currents its record states cannot disagree. Called on the camera
     callback, under ``frame_fact``'s rule that nothing here raises: the LED
-    states and the held layer are memory reads.
+    states and the held channel are memory reads.
 
     Args:
         scope: The scope the recording runs against.
@@ -306,7 +309,7 @@ def arrival(
     """
     from _lumascope.modules.lumascope_api.illumination import snapshot_lit_pairs
 
-    readings = scope.illumination.get_led_states()
+    readings = scope.illumination.led_states
     return Arrival(
         fact=frame_fact(scope, to_plate=to_plate),
         light=common_utils.light_of(readings, channel_tiebreak),
@@ -315,10 +318,10 @@ def arrival(
             chunks=frame.chunks,
             frame_significant_bits=frame.significant_bits,
             lit=dict(snapshot_lit_pairs(readings)),
-            held_channel=scope.camera.get_held_layer(),
-            binning_size=camera.binning_size,
+            held_channel=scope.camera.get_held_channel(),
+            binning=camera.binning,
             camera_model=camera.camera_model,
-            camera_tick_hz=camera.camera_tick_hz,
+            camera_timestamp_tick_hz=camera.camera_timestamp_tick_hz,
         ),
     )
 
@@ -342,7 +345,7 @@ def write_frame(
 
     Args:
         scope: The scope the recording runs against.
-        image: The frame, oriented and fitted (``orient_and_fit``).
+        image: The frame, fitted (``fit_to_recording``).
         file_loc: Output path, from the recording's template: its suffix
             names the container.
         arrived: What the frame states, read as it arrived (``arrival``).
@@ -352,7 +355,7 @@ def write_frame(
         fallback_focus: Why the step's autofocus did not focus, for a video
             step recorded at its fallback focus; None otherwise.
         false_color_on: Whether the channel's false-color toggle was on.
-        channel_colors: Every layer's colour as the recording began.
+        channel_colors: Every channel's color as the recording began.
         save_encoding: The resolved image-mode save encoding.
     """
     fact, light, record = arrived

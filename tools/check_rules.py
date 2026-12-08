@@ -50,10 +50,9 @@ LumaViewPro-only (kv_ascii + cv2_channel + rule_37 families):
     cv2_channel_io          -- bare cv2.imread/imwrite/VideoWriter
     cv2_channel_false_color -- add_false_color outside the display/encode
                                boundary
-    cv2_channel_tiff_write  -- bare tifffile.imwrite in post-processors
-                               without a paired false-color helper
-    cv2_channel_tiff_read   -- bare tifffile.imread outside
-                               image_utils.load_pixels
+    tifffile_one_importer   -- tifffile imported outside image_utils, whose
+                               writers own the codec and record and whose
+                               load_pixels owns the depth
 
 Firmware-only (doc_status family):
     rule_45  -- plan/audit docs (AUDIT_*.md, *_PLAN*.md in docs/) carry a
@@ -72,6 +71,11 @@ Firmware-only (doc_status family):
                 (WARN, diff-aware)
     handover_length -- a live docs/SESSION_HANDOVER_*.md a commit grows is
                 at most 150 words (WARN, diff-aware)
+    next_file_tiers -- every row of a docs/NEXT_*.md a commit touches
+                starts with its tier, (before 4.0), (after 4.0) or
+                (internal), and the rows run in that order (BLOCK)
+    next_row_length -- every row of a docs/NEXT_*.md a commit touches is
+                at most 150 words (BLOCK)
 
 Severities: 'block' fails the commit (exit 1); 'warn' prints to stderr
 but does not affect exit code.
@@ -467,32 +471,44 @@ def _check_rule_27b(source: str, path: str) -> list[Violation]:
     return violations
 
 
-def _iter_docstrings(tree: ast.AST):
-    """Yield (lineno, col, text) for each module / class / function
-    docstring in the AST.
+def _iter_docstring_lines(tree: ast.AST, lines: list[str]):
+    """Yield (lineno, col, text) for each source line of each module /
+    class / function docstring in the AST.
 
     Docstrings are string-literal expression statements, not COMMENT
     tokens, so the tokenize-based `_iter_comments` walk misses them.
     Rule 27 applies to docstrings too -- they end up in `help()`,
     `__doc__`, and IDE tooltips, so audit-doc IDs in docstrings are
     just as much chronology-leaking as comment refs.
+
+    Line by line, as comments are read: the patterns' whitespace would
+    otherwise match across a line break (a list item's number under a
+    line ending in "session" read as a session reference), and a match is
+    reported on its own line, the one the diff-only mode compares with
+    the lines a commit added.
     """
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            doc = ast.get_docstring(node, clean=False)
-            if not doc:
-                continue
-            if node.body and isinstance(node.body[0], ast.Expr):
-                first = node.body[0]
-                yield first.lineno, first.col_offset, doc
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if ast.get_docstring(node, clean=False) is None:
+            continue
+        first = node.body[0]
+        for lineno in range(first.lineno, first.end_lineno + 1):
+            start = first.col_offset if lineno == first.lineno else 0
+            end = first.end_col_offset if lineno == first.end_lineno else None
+            yield lineno, start, lines[lineno - 1][start:end]
 
 
-def _check_rule_27d(tree: ast.AST, path: str) -> list[Violation]:
+def _check_rule_27d(tree: ast.AST, content: str, path: str) -> list[Violation]:
     """Same patterns as 27b (comments) but applied to docstrings."""
     if _is_test_path(path) or _is_self_meta_path(path):
         return []
     violations: list[Violation] = []
-    for lineno, col, text in _iter_docstrings(tree):
+    # Python's own line breaks: str.splitlines also breaks at a form feed
+    # and other separators the parser reads within a line, which would
+    # number the lines unlike the AST's.
+    lines = re.split(r'\r\n|\r|\n', content)
+    for lineno, start, text in _iter_docstring_lines(tree, lines):
         for pat, label in _COMMENT_ID_PATTERNS:
             m = pat.search(text)
             if not m:
@@ -501,7 +517,7 @@ def _check_rule_27d(tree: ast.AST, path: str) -> list[Violation]:
                 Violation(
                     path,
                     lineno,
-                    col,
+                    start + m.start(),
                     'rule_27d',
                     f'{label} {m.group(0)!r} in docstring; record decisions, not chronology',
                 )
@@ -510,33 +526,19 @@ def _check_rule_27d(tree: ast.AST, path: str) -> list[Violation]:
     return violations
 
 
-_POST_PROCESSOR_WRITE_PATHS = frozenset(
-    {
-        'src/_lumascope/modules/zprojector.py',
-        'src/_lumascope/modules/stitcher.py',
-        'src/_lumascope/modules/composite_generation.py',
-        'src/_lumascope/modules/stack_builder.py',
-    }
-)
+_TIFFFILE_OWNER = 'src/_lumascope/modules/image_utils.py'
 
-_TIFFFILE_NAMES = frozenset({'tf', 'tifffile'})
-
-_FALSE_COLOR_HELPER_NAMES = frozenset(
-    {
-        'maybe_apply_false_color',
-        'write_tiff',
-        'write_hyperstack_tiff',
-    }
-)
-
-_CV2_CHANNEL_IO_PATH_SCOPE = ('src/_lumascope/modules/', 'ui/')
+_CV2_CHANNEL_IO_PATH_SCOPE = ('src/_lumascope/', 'ui/')
 _CV2_CHANNEL_IO_FILE_EXEMPT = frozenset(
     {
-        # image_utils.py owns image_file_to_image (multi-format L1 file
-        # loader called from the post-processing UI + Kivy display path)
-        # plus the imread_color / imwrite_color / videowriter_color
-        # capability-flag wrappers. cv2 use is by definition boundary code.
+        # image_utils.py owns load_pixels, the one read of a saved picture,
+        # which turns a decoded colour file red-green-blue, plus the
+        # imread_color / imwrite_color / videowriter_color capability-flag
+        # wrappers. cv2 use is by definition boundary code.
         'src/_lumascope/modules/image_utils.py',
+        # The simulated specimen keeps only a picture's brightest plane,
+        # which no channel order changes.
+        'src/_lumascope/drivers/simulated_specimen.py',
         # video_writer.py owns the cv2.VideoWriter XVID fallback for the
         # canonical VideoWriter class -- the wrapper that surrounding
         # callers consume; direct cv2.VideoWriter outside this class swaps
@@ -544,18 +546,7 @@ _CV2_CHANNEL_IO_FILE_EXEMPT = frozenset(
         'src/_lumascope/modules/video_writer.py',
     }
 )
-_CV2_CHANNEL_IO_BANNED_ATTRS = frozenset({'imread', 'imwrite', 'VideoWriter'})
-
-_CV2_CHANNEL_TIFF_READ_PATH_SCOPE = ('src/_lumascope/modules/', 'ui/')
-_CV2_CHANNEL_TIFF_READ_FILE_EXEMPT = frozenset(
-    {
-        # image_utils.py owns load_pixels -- the one reader that returns the
-        # pixels AND their significant-bit depth together -- plus the
-        # read_tiff_with_legacy_collapse helper it calls. tifffile.imread here
-        # is the boundary implementation, so the depth cannot be dropped.
-        'src/_lumascope/modules/image_utils.py',
-    }
-)
+_CV2_CHANNEL_IO_BANNED_ATTRS = frozenset({'imread', 'imdecode', 'imwrite', 'VideoWriter'})
 
 _CV2_CHANNEL_FALSE_COLOR_BOUNDARY_PATHS = frozenset(
     {
@@ -577,86 +568,71 @@ _CV2_CHANNEL_FALSE_COLOR_BOUNDARY_PATHS = frozenset(
 )
 
 
-def _check_cv2_channel_tiff_write(tree: ast.AST, path: str) -> list[Violation]:
-    """Block bare ``tf.imwrite`` / ``tifffile.imwrite`` in post-processor
-    modules whose canonical save path is the false-color-aware
-    ``image_utils.write_tiff`` (or its extracted helper
-    ``image_utils.maybe_apply_false_color`` called before a bare
-    imwrite).
+def _check_tifffile_one_importer(tree: ast.AST, path: str) -> list[Violation]:
+    """Block any import of tifffile in production code outside
+    ``src/_lumascope/modules/image_utils.py``.
 
-    Bug shape this prevents: post-processor functions that compute a
-    fluorescence-shaped output and save via bare tifffile.imwrite
-    bypass the false-color RGB widening. Symptom: greyscale projection
-    / stitched / composite outputs even with the false-color image
-    mode selected.
+    Bug shape this prevents: a module that reaches tifffile itself can
+    write a TIFF that bypasses ``write_tiff`` / ``write_hyperstack_tiff``
+    (another codec or none, no false-color gate, none of the record the
+    reader expects), or read one through a bare ``imread`` that hands back
+    pixels with no significant-bit depth, so a right-aligned 12-bit frame
+    scales ~16x dark. ``image_utils`` owns both sides: the two writers and
+    ``load_pixels``, which returns the pixels and their depth together.
+    Without the import, neither bypass can be written.
 
-    Per-function pairing rule: a function may call tifffile.imwrite IF
-    the same function also calls one of the false-color helpers. A
-    function with bare imwrite and no paired helper call fires.
-
-    Path scope: only fires on the modules listed in
-    ``_POST_PROCESSOR_WRITE_PATHS`` -- the sinks where the canonical
-    route is established. Expand the set as other post-processors
-    migrate.
+    Every import form is seen at any nesting depth. Test files are exempt
+    via ``_is_test_path``: fixtures write their inputs directly.
     """
+    if _is_test_path(path):
+        return []
     norm = path.replace('\\', '/')
-    if not any(norm.endswith(p) for p in _POST_PROCESSOR_WRITE_PATHS):
+    if norm == _TIFFFILE_OWNER:
         return []
     violations: list[Violation] = []
     for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if isinstance(node, ast.ImportFrom):
+            names = [node.module] if node.level == 0 and node.module else []
+        elif isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        else:
             continue
-        bare_imwrite_calls: list[ast.Call] = []
-        helper_seen = False
-        for sub in ast.walk(node):
-            if not isinstance(sub, ast.Call):
-                continue
-            f = sub.func
-            if isinstance(f, ast.Attribute):
-                if (
-                    f.attr == 'imwrite'
-                    and isinstance(f.value, ast.Name)
-                    and f.value.id in _TIFFFILE_NAMES
-                ):
-                    bare_imwrite_calls.append(sub)
-                elif f.attr in _FALSE_COLOR_HELPER_NAMES:
-                    helper_seen = True
-        if bare_imwrite_calls and not helper_seen:
-            for c in bare_imwrite_calls:
+        for name in names:
+            if name == 'tifffile' or name.startswith('tifffile.'):
                 violations.append(
                     Violation(
                         path,
-                        c.lineno,
-                        c.col_offset,
-                        'cv2_channel_tiff_write',
-                        'bare tifffile.imwrite without a paired '
-                        'image_utils.maybe_apply_false_color (or '
-                        'image_utils.write_tiff) call in the same '
-                        'function. Post-processor outputs must apply '
-                        'the false-color gate before the bare imwrite, '
-                        'or fluorescence saves grayscale.',
+                        node.lineno,
+                        node.col_offset,
+                        'tifffile_one_importer',
+                        f'imports {name}; only {_TIFFFILE_OWNER} may import '
+                        f'tifffile. Write through image_utils.write_tiff / '
+                        f'write_hyperstack_tiff and read through '
+                        f'image_utils.load_pixels, which own the codec, the '
+                        f'record and the depth.',
                     )
                 )
     return violations
 
 
 def _check_cv2_channel_io(tree: ast.AST, path: str) -> list[Violation]:
-    """Block bare ``cv2.imread`` / ``cv2.imwrite`` / ``cv2.VideoWriter``
-    in production ``src/_lumascope/modules/`` and ``ui/`` outside the canonical owner
-    files.
+    """Block bare ``cv2.imread`` / ``cv2.imdecode`` / ``cv2.imwrite`` /
+    ``cv2.VideoWriter`` in production ``src/_lumascope/`` and ``ui/``
+    outside the canonical owner files.
 
     Bug shape this prevents: callers reach for ``cv2.imread`` /
     ``cv2.imwrite`` directly to read or write image files. cv2 is
     BGR-native; viewers (tifffile, FIJI, OS preview) and the rest of
     the pipeline are RGB-native, so a bare cv2 call swaps channels at
     the file boundary and silently corrupts color order. The canonical
-    routes are the ``image_utils.imread_color`` /
-    ``image_utils.imwrite_color`` / ``image_utils.videowriter_color``
-    capability-flag wrappers (which live in ``src/_lumascope/modules/image_utils.py``)
-    plus the ``_lumascope.modules.video_writer.VideoWriter`` wrapper class
+    routes are ``image_utils.load_pixels``, the
+    ``image_utils.imread_color`` / ``image_utils.imwrite_color`` /
+    ``image_utils.videowriter_color`` capability-flag wrappers (which
+    live in ``src/_lumascope/modules/image_utils.py``) and the
+    ``_lumascope.modules.video_writer.VideoWriter`` wrapper class
     (which owns the cv2.VideoWriter XVID fallback).
 
-    Path scope: only fires on ``src/_lumascope/modules/`` and ``ui/`` sources. File-
+    Path scope: only fires on ``src/_lumascope/`` and ``ui/`` sources. File-
     level exempt for the canonical owner files in
     ``_CV2_CHANNEL_IO_FILE_EXEMPT``. Test files exempt via
     ``_is_test_path``.
@@ -686,64 +662,12 @@ def _check_cv2_channel_io(tree: ast.AST, path: str) -> list[Violation]:
                     node.lineno,
                     node.col_offset,
                     'cv2_channel_io',
-                    f'bare cv2.{f.attr} in src/_lumascope/modules/ or ui/; route through '
+                    f'bare cv2.{f.attr} in src/_lumascope/ or ui/; route through '
                     f'image_utils.imread_color / imwrite_color / '
                     f'videowriter_color (capability-flag wrappers) or the '
                     f'canonical _lumascope.modules.video_writer.VideoWriter class. '
                     f'cv2 is BGR-native and bare calls swap channels at '
                     f'the file boundary.',
-                )
-            )
-    return violations
-
-
-def _check_cv2_channel_tiff_read(tree: ast.AST, path: str) -> list[Violation]:
-    """Block bare ``tf.imread`` / ``tifffile.imread`` in production
-    ``src/_lumascope/modules/`` and ``ui/`` outside the canonical depth-carrying reader.
-
-    Bug shape this prevents: a caller reads saved pixels via
-    ``tifffile.imread`` and gets the array with no significant-bit depth.
-    The depth then has to be read separately (a second open) and threaded
-    by hand -- and a caller who forgets scales a right-aligned 12-bit frame
-    as a full 16-bit value, reading it back ~16x dark. The canonical route
-    is ``image_utils.load_pixels``, which returns ``(image,
-    significant_bits)`` in one call so the pixels and their depth cannot be
-    obtained apart.
-
-    Path scope: only fires on ``src/_lumascope/modules/`` and ``ui/`` sources. File-level
-    exempt for the reader owner in ``_CV2_CHANNEL_TIFF_READ_FILE_EXEMPT``.
-    Test files exempt via ``_is_test_path``. The write side (depth-less
-    ``write_tiff``) is already impossible by signature --
-    ``significant_bits`` is a required positional -- so this guard covers
-    the read side; cv2_channel_io covers the cv2 read side;
-    cv2_channel_tiff_write covers the false-color-aware write side.
-    """
-    if _is_test_path(path):
-        return []
-    norm = path.replace('\\', '/')
-    if not any(norm.startswith(scope) for scope in _CV2_CHANNEL_TIFF_READ_PATH_SCOPE):
-        return []
-    if norm in _CV2_CHANNEL_TIFF_READ_FILE_EXEMPT:
-        return []
-    violations: list[Violation] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        f = node.func
-        if not isinstance(f, ast.Attribute):
-            continue
-        if isinstance(f.value, ast.Name) and f.value.id in _TIFFFILE_NAMES and f.attr == 'imread':
-            violations.append(
-                Violation(
-                    path,
-                    node.lineno,
-                    node.col_offset,
-                    'cv2_channel_tiff_read',
-                    f'bare {f.value.id}.imread in src/_lumascope/modules/ or ui/; route '
-                    f'through image_utils.load_pixels, which returns '
-                    f'(image, significant_bits) together. A bare read hands '
-                    f'back pixels with no depth; a right-aligned 12-bit frame '
-                    f'read without its depth scales ~16x dark.',
                 )
             )
     return violations
@@ -1176,6 +1100,95 @@ def _check_handover_length(content: str, path: str, added: set[int] | None) -> l
     ]
 
 
+_NEXT_FILE_RE = re.compile(r'(?:^|/)docs/NEXT_[^/]+\.md$')
+_NEXT_ROW_RE = re.compile(r'^- \[[ x]\] ')
+# A row's tier, in the order a Next file ranks them: the user-facing rows
+# needed before 4.0, the other user-facing rows, then the internal ones.
+_NEXT_TIERS = ('before 4.0', 'after 4.0', 'internal')
+_NEXT_TIER_RE = re.compile(r'^- \[[ x]\] \((' + '|'.join(map(re.escape, _NEXT_TIERS)) + r')\) ')
+
+
+def _check_next_file_tiers(content: str, path: str, added: set[int] | None) -> list[Violation]:
+    """BLOCK a commit to a track's Next file whose rows are untagged or out of tier order.
+
+    Each row starts ``- [ ] (<tier>) `` with a tier from ``_NEXT_TIERS``,
+    and no row sits above a row of an earlier tier, so a catchup reading
+    the file top to bottom never reaches an after-4.0 row while a
+    before-4.0 row remains. The order within a tier is the writer's
+    judgment and is not checked. Checked whole on any commit that touches
+    the file, since a row moved or added anywhere can break the order;
+    an untouched file stays silent.
+    """
+    if not _NEXT_FILE_RE.search(path.replace('\\', '/')) or not added:
+        return []
+    violations: list[Violation] = []
+    highest = 0
+    for ln, line in enumerate(content.splitlines(), start=1):
+        if not _NEXT_ROW_RE.match(line):
+            continue
+        m = _NEXT_TIER_RE.match(line)
+        if m is None:
+            violations.append(
+                Violation(
+                    path,
+                    ln,
+                    0,
+                    'next_file_tiers',
+                    'Next row has no tier: it starts `- [ ] (<tier>) ` with one of '
+                    f'{", ".join(_NEXT_TIERS)}',
+                )
+            )
+            continue
+        tier = _NEXT_TIERS.index(m.group(1))
+        if tier < highest:
+            violations.append(
+                Violation(
+                    path,
+                    ln,
+                    0,
+                    'next_file_tiers',
+                    f'`({m.group(1)})` row sits below a `({_NEXT_TIERS[highest]})` row; '
+                    f'a Next file ranks {" > ".join(_NEXT_TIERS)}',
+                )
+            )
+        highest = max(highest, tier)
+    return violations
+
+
+# A catchup reads the whole Next file, so a row is its open step and the
+# pointers to where its facts live; a step done, a ruling or the history
+# belongs in the plan's Status or the DAILY_LOG.
+_NEXT_ROW_MAX_WORDS = 150
+
+
+def _check_next_row_length(content: str, path: str, added: set[int] | None) -> list[Violation]:
+    """BLOCK a commit to a track's Next file holding a row over ``_NEXT_ROW_MAX_WORDS`` words.
+
+    Checked whole on any commit that touches the file, as the tiers are, so
+    a row grown at an earlier close is trimmed by the next one; an untouched
+    file stays silent.
+    """
+    if not _NEXT_FILE_RE.search(path.replace('\\', '/')) or not added:
+        return []
+    violations: list[Violation] = []
+    for ln, line in enumerate(content.splitlines(), start=1):
+        if not _NEXT_ROW_RE.match(line):
+            continue
+        words = len(line.split())
+        if words > _NEXT_ROW_MAX_WORDS:
+            violations.append(
+                Violation(
+                    path,
+                    ln,
+                    0,
+                    'next_row_length',
+                    f'Next row is {words} words, over {_NEXT_ROW_MAX_WORDS}: keep its open step and '
+                    'pointers; move done steps, rulings and history to the plan or the DAILY_LOG',
+                )
+            )
+    return violations
+
+
 def _check_daily_log_ordering(content: str, path: str) -> list[Violation]:
     """BLOCK a DAILY_LOG or RETROSPECTIVES shard whose entry dates are not newest-first.
 
@@ -1380,12 +1393,11 @@ def check_source(content: str, path: str, *, cv2_channel: bool = True) -> list[V
         )
     else:
         violations.extend(_check_rule_28(tree, path))
-        violations.extend(_check_rule_27d(tree, path))
+        violations.extend(_check_rule_27d(tree, content, path))
         if cv2_channel:
             violations.extend(_check_cv2_channel_io(tree, path))
             violations.extend(_check_cv2_channel_false_color(tree, path))
-            violations.extend(_check_cv2_channel_tiff_write(tree, path))
-            violations.extend(_check_cv2_channel_tiff_read(tree, path))
+            violations.extend(_check_tifffile_one_importer(tree, path))
         violations.extend(_check_rule_35d(tree, path))
     violations.extend(_check_rule_27a(content, path))
     violations.extend(_check_rule_27b(content, path))
@@ -1408,25 +1420,51 @@ def check_doc(
     violations.extend(_check_daily_log_entries_kept(content, path, previous))
     violations.extend(_check_handover_shape(content, path, added))
     violations.extend(_check_handover_length(content, path, added))
+    violations.extend(_check_next_file_tiers(content, path, added))
+    violations.extend(_check_next_row_length(content, path, added))
     return violations
 
 
-def _staged_files(suffix: str) -> list[str]:
-    out = subprocess.check_output(
-        ['git', 'diff', '--cached', '--name-only', '--diff-filter=AM'],
-        text=True,
-    )
-    return [p for p in out.splitlines() if p.endswith(suffix)]
+@dataclass(frozen=True)
+class _StagedEntry:
+    """A path the commit adds, changes or renames into, with the path HEAD
+    holds it at: itself when changed, the source when renamed, None when
+    added. A renamed file's added lines and committed copy are read from
+    that pair, so the lines it carried from the old path are not new."""
+
+    path: str
+    head_path: str | None
+    pure_rename: bool
 
 
-def _staged_paths_entering() -> list[str]:
-    """Every path a commit would add, change or rename INTO; deletions and
-    rename sources are not entries."""
+def _staged_entries() -> list[_StagedEntry]:
+    """Every path entering the commit; deletions and rename sources are not
+    entries. `-M` makes rename detection independent of the user's
+    `diff.renames`, and `-z` keeps a non-ASCII path unquoted, so it still
+    matches its suffix."""
     out = subprocess.check_output(
-        ['git', 'diff', '--cached', '--name-only', '--diff-filter=AMR'],
+        ['git', 'diff', '--cached', '--name-status', '-M', '-z', '--diff-filter=AMR'],
         text=True,
     )
-    return out.splitlines()
+    fields = out.split('\0')[:-1]
+    entries: list[_StagedEntry] = []
+    i = 0
+    while i < len(fields):
+        status = fields[i]
+        if status.startswith('R'):
+            entries.append(_StagedEntry(fields[i + 2], fields[i + 1], status == 'R100'))
+            i += 3
+        else:
+            path = fields[i + 1]
+            entries.append(_StagedEntry(path, path if status == 'M' else None, False))
+            i += 2
+    return entries
+
+
+def _staged_files(entries: list[_StagedEntry], suffix: str) -> list[_StagedEntry]:
+    """The entries whose content the checks read: a pure rename changes no
+    line, so it is checked as an in-place commit that changes nothing."""
+    return [e for e in entries if e.path.endswith(suffix) and not e.pure_rename]
 
 
 def _check_build_untracked(paths: list[str]) -> list[Violation]:
@@ -1513,18 +1551,22 @@ def _check_sibling_copy(staged: str, sibling: Path) -> list[Violation]:
     ]
 
 
-def _staged_doc_files() -> list[str]:
-    docs = _staged_files('.md')
-    return [p for p in docs if _is_rule_45_doc(p) or _is_daily_log(p) or _is_handover(p)]
+def _staged_doc_files(entries: list[_StagedEntry]) -> list[_StagedEntry]:
+    docs = _staged_files(entries, '.md')
+    return [
+        e for e in docs if _is_rule_45_doc(e.path) or _is_daily_log(e.path) or _is_handover(e.path)
+    ]
 
 
 def _read_staged_content(path: str) -> str:
     return subprocess.check_output(['git', 'show', f':{path}'], text=True)
 
 
-def _read_head_content(path: str) -> str | None:
+def _read_head_content(path: str | None) -> str | None:
     """The committed copy the staged one replaces; None when HEAD has no
     such file (a new file, or an unborn branch)."""
+    if path is None:
+        return None
     try:
         return subprocess.check_output(
             ['git', 'show', f'HEAD:{path}'], text=True, stderr=subprocess.DEVNULL
@@ -1536,14 +1578,16 @@ def _read_head_content(path: str) -> str | None:
 _HUNK_HEADER = re.compile(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@')
 
 
-def _added_lines(path: str) -> set[int]:
-    """Return the set of line numbers added (or modified) in path's staged diff.
+def _added_lines(entry: _StagedEntry) -> set[int]:
+    """Return the set of line numbers added (or modified) in the entry's staged diff.
 
     Uses --unified=0 so the diff has no context lines; every '+' in the diff
-    body corresponds to a line in the new file.
+    body corresponds to a line in the new file. Both paths of a rename are
+    named: given the destination alone, git shows the whole file as added.
     """
+    paths = [entry.path] if entry.head_path in (None, entry.path) else [entry.head_path, entry.path]
     out = subprocess.check_output(
-        ['git', 'diff', '--cached', '--unified=0', '--', path],
+        ['git', 'diff', '--cached', '--unified=0', '-M', '--', *paths],
         text=True,
     )
     added: set[int] = set()
@@ -1587,7 +1631,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.staged:
         merging = _merge_in_progress()
-        entering = _staged_paths_entering()
+        entries = _staged_entries()
+        entering = [e.path for e in entries]
         violations.extend(_check_build_untracked(entering))
         if _CHECKER_PATH in entering:
             violations.extend(
@@ -1595,33 +1640,36 @@ def main(argv: list[str] | None = None) -> int:
                     _read_staged_content(_CHECKER_PATH), _sibling_checker(config['sibling'])
                 )
             )
-        for p in _staged_files('.py'):
+        for e in _staged_files(entries, '.py'):
+            p = e.path
             try:
                 content = _read_staged_content(p)
             except subprocess.CalledProcessError:
                 continue
             file_violations = check_source(content, p, cv2_channel=config['cv2_channel'])
             if not args.all:
-                added = _added_lines(p)
+                added = _added_lines(e)
                 file_violations = _filter_to_added(file_violations, added)
             violations.extend(file_violations)
             if config.get('rule_37') and not merging:
                 # Diff-aware by design (backlog never demanded), so it does
                 # its own line-range logic like the doc checks.
-                violations.extend(_check_rule_37(content, p, _added_lines(p)))
+                violations.extend(_check_rule_37(content, p, _added_lines(e)))
         if config['kv_ascii']:
-            for p in _staged_files('.kv'):
+            for e in _staged_files(entries, '.kv'):
+                p = e.path
                 try:
                     content = _read_staged_content(p)
                 except subprocess.CalledProcessError:
                     continue
                 file_violations = _check_rule_24_kv(content, p)
                 if not args.all:
-                    added = _added_lines(p)
+                    added = _added_lines(e)
                     file_violations = _filter_to_added(file_violations, added)
                 violations.extend(file_violations)
         if config['doc_status']:
-            for p in _staged_doc_files():
+            for e in _staged_doc_files(entries):
+                p = e.path
                 try:
                     content = _read_staged_content(p)
                 except subprocess.CalledProcessError:
@@ -1629,7 +1677,9 @@ def main(argv: list[str] | None = None) -> int:
                 # The doc checks are diff-aware (freshness) and content-aware
                 # (structure); they do their own line-range filtering, so they
                 # are not subject to the --all / added-line filter above.
-                violations.extend(check_doc(content, p, _added_lines(p), _read_head_content(p)))
+                violations.extend(
+                    check_doc(content, p, _added_lines(e), _read_head_content(e.head_path))
+                )
     else:
         for p in args.paths or []:
             try:

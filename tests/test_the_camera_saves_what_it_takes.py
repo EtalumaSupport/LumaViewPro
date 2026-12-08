@@ -18,9 +18,8 @@ from __future__ import annotations
 import pytest
 
 from _lumascope.modules import image_mode, sequential_io_executor
-from _lumascope.drivers.exceptions import CameraReadFailedError
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     ConfigurationDefectError,
     HardwareCommandRefusedError,
     SettingRefusedError,
@@ -136,14 +135,14 @@ def test_every_saving_setter_saves_on_the_camera_lane_inside_its_own_task(sessio
     """
     camera = session.scope.camera
     saves: list[tuple[str, object]] = []
-    store = session.scope.store_settings
+    store = session.scope._store_settings
     calling: list[str] = []
 
     def spying(updates):
         saves.append((calling[-1], getattr(sequential_io_executor._lane_worker, 'executor', None)))
         store(updates)
 
-    monkeypatch.setattr(session.scope, 'store_settings', spying)
+    monkeypatch.setattr(session.scope, '_store_settings', spying)
     for name, call in (
         ('set_image_mode', lambda: camera.set_image_mode('12bit_scientific')),
         ('set_binning', lambda: camera.set_binning(2)),
@@ -166,14 +165,14 @@ def test_the_frame_already_held_is_refused_while_an_activity_holds_the_scope(ses
     camera = session.scope.camera
     held_frame = camera.frame_size.to_dict()
     before = _saved_geometry(session)
-    claim = session.activity_claim.try_claim('diagnostic')
+    claim = session._activity_claim.try_claim('diagnostic')
     try:
         with pytest.raises(HardwareCommandRefusedError) as refused:
             camera.set_frame_size(held_frame['width'], held_frame['height'])
     finally:
         claim.release()
 
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert _saved_geometry(session) == before
 
 
@@ -182,16 +181,16 @@ def test_a_restore_that_changed_nothing_saves_nothing(session, monkeypatch):
     camera = session.scope.camera
     snapshot = camera.save_camera_state('test')
     saved = []
-    monkeypatch.setattr(session.scope, 'store_settings', saved.append)
+    monkeypatch.setattr(session.scope, '_store_settings', saved.append)
 
     camera.restore_camera_state(snapshot)
 
     assert saved == []
 
 
-def test_a_saved_camera_setting_written_through_update_settings_names_the_cameras_member(session):
+def test_a_saved_camera_setting_written_through_set_setting_names_the_cameras_member(session):
     with pytest.raises(SettingRefusedError) as refused:
-        session.update_settings('binning.size', '2x2')
+        session.set_setting('binning.size', '2x2')
 
     assert refused.value.reason == 'has_member'
     assert refused.value.member == 'scope.camera.set_binning'
@@ -236,7 +235,7 @@ def test_a_format_the_camera_refuses_at_bring_up_leaves_the_saved_mode_and_is_to
 ):
     """A mode is a save policy every camera honours, so nothing is substituted for it."""
     scope, saved = _bring_up(
-        prepare=lambda s: s.simulation.refuse_camera_write('pixel_format', 'false'),
+        prepare=lambda s: s.simulation.refuse_camera_write('pixel_format', 'raise'),
         image_mode='12bit_scientific',
     )
 
@@ -255,7 +254,7 @@ def test_a_feature_saved_on_for_a_camera_without_it_is_saved_off_and_told_once(c
     assert saved['camera']['line_noise_reduction'] is False
     told = [p for p in centre_posts if p.reason == 'camera_feature_absent']
     assert len(told) == 2
-    substituted = {s.setting for s in scope.bring_up_record().substitutions}
+    substituted = {s.setting for s in scope.bring_up_record.substitutions}
     assert {'camera.high_conversion_gain', 'camera.line_noise_reduction'} <= substituted
 
 
@@ -344,9 +343,9 @@ def test_a_restore_the_camera_refuses_part_way_saves_what_the_camera_holds(sessi
     snapshot = camera.save_camera_state('test')
     camera.set_binning(2)
     camera.set_frame_size(400, 300)
-    session.scope.simulation.refuse_camera_write(node, 'false')
+    session.scope.simulation.refuse_camera_write(node, 'raise')
 
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         camera.restore_camera_state(snapshot)
 
     _the_camera_holds_what_is_saved(session)
@@ -364,9 +363,10 @@ def test_a_restore_whose_compare_read_fails_saves_the_binning_the_camera_took(se
     camera.set_binning(2)
     session.scope.simulation.refuse_camera_read('frame_size', 'failed', count=5)
 
-    with pytest.raises(CameraReadFailedError):
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.restore_camera_state(snapshot)
 
+    assert (refused.value.reason, refused.value.setting) == ('camera_read_failed', 'frame_size')
     assert camera.frame_size is None
     factor = camera.read_binning()
     assert factor == 1

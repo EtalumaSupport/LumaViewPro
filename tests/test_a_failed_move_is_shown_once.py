@@ -23,7 +23,7 @@ import pytest
 
 from _lumascope.drivers.exceptions import BoardNoReplyError
 from _lumascope.modules.exceptions import MoveNotCompletedError
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.notification_center import Severity, notifications
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
@@ -105,7 +105,7 @@ def test_a_driver_failure_is_one_popup_chained_to_the_drivers_error(
     assert raised.reason == 'driver_failed'
     assert raised.__cause__ is cause
     assert [(n.severity, n.title) for n in _shown(centre_posts)] == [
-        (Severity.ERROR, 'Move Did Not Complete')
+        (Severity.ERROR, 'Motor Command Failed')
     ]
     assert motion.get_axis_state('Z') == AxisState.UNKNOWN
 
@@ -119,7 +119,7 @@ def test_a_stall_during_a_waited_move_is_one_popup_the_monitors(session, centre_
 
     assert raised.reason == 'stalled'
     assert [n.title for n in _shown(centre_posts)] == ['Motor Axis Stalled']
-    assert _shown(centre_posts)[0].message == str(raised)
+    assert _shown(centre_posts)[0].detail == str(raised)
 
 
 def test_a_second_stall_inside_the_dedup_window_is_still_shown_once(

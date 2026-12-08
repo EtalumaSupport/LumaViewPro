@@ -58,7 +58,7 @@ def _writer_base(step, scan_count=0) -> str:
 
 
 def _step_row(label, color='BF', well=''):
-    return {'Well': well, 'Label': label, 'Color': color, 'Tile': '', 'Z-Slice': -1}
+    return {'Well': well, 'Label': label, 'channel': color, 'Tile': '', 'Z-Slice': -1}
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +159,7 @@ def test_v7_load_recovers_labels_and_saves_at_the_current_version(tmp_path):
     # Save -> the file is stamped Version 8; reload -> byte-identical Names
     # and Labels (the migration is a fixed point).
     dst = tmp_path / 'proto_v8.tsv'
-    assert proto.to_file(file_path=dst) is None
+    proto.to_file(file_path=dst)
     lines = dst.read_text().splitlines()
     assert lines[1] == f'Version\t{Protocol.CURRENT_VERSION}', lines[1]
 
@@ -211,7 +211,7 @@ def test_pre_v7_compose_and_compare_recovers_flag_per_row(tmp_path):
 # T5: tiling / z-stack expansion children inherit the parent label.
 # ---------------------------------------------------------------------------
 
-_ZSTACK = {'range': 100.0, 'step_size': 20.0, 'z_reference': 'center'}
+_ZSTACK = {'range_um': 100.0, 'step_size_um': 20.0, 'z_reference': 'center'}
 _WIDE_Z = {'Z': AxisLimits(min_um=0.0, max_um=10000.0)}
 
 
@@ -299,7 +299,7 @@ def test_token_shaped_label_survives_protocol_roundtrip(tmp_path):
         ]
     )
     path = tmp_path / 'p.tsv'
-    assert proto.to_file(file_path=path) is None
+    proto.to_file(file_path=path)
     reloaded = protocol_from_file(
         file_path=path,
     )
@@ -310,8 +310,9 @@ def test_token_shaped_label_survives_protocol_roundtrip(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Post-record: a v1 file loads, back-fills Label, and is rewritten in place
-# as v2 so appended rows cannot misalign under the old header.
+# Post-record: a v1 file loads and back-fills Label, and is rewritten in place
+# as the current version when its first output is recorded, so appended rows
+# cannot misalign under the old header.
 # ---------------------------------------------------------------------------
 
 _POST_V1_HEADER = (
@@ -343,19 +344,11 @@ def test_post_record_v1_upgrades_in_place_and_appends_aligned(tmp_path):
     assert list(df['Label']) == ['', 'Treatment_10x']
     assert list(df['Name']) == ['A2_BF', 'Treatment_10x']
 
-    # The on-disk file was rewritten as v2 with the Label column, rows intact.
-    lines = record_path.read_text().splitlines()
-    assert lines[1] == f'Version\t{ProtocolPostRecord.CURRENT_VERSION}', lines[1]
-    header_idx = lines.index('Images') + 1
-    columns = lines[header_idx].split('\t')
-    assert columns == list(ProtocolPostRecord.COLUMNS)
-    label_idx = columns.index('Label')
-    rows = [line.split('\t') for line in lines[header_idx + 1 :] if line]
-    assert len(rows) == 2
-    assert [row[0] for row in rows] == ['img1.tiff', 'img2.tiff']
-    assert [row[label_idx] for row in rows] == ['', 'Treatment_10x']
+    # Loading writes nothing: a build that records no output leaves the file as it was.
+    assert record_path.read_text() == _POST_V1_HEADER + _POST_V1_ROWS
 
-    # add_record on the upgraded instance appends a correctly-aligned row.
+    # The first output recorded rewrites the file as the current version, the
+    # old rows intact and the new row aligned under the current header.
     record.add_record(
         root_path=tmp_path,
         file_path=pathlib.Path('stitched.tiff'),
@@ -379,8 +372,15 @@ def test_post_record_v1_upgrades_in_place_and_appends_aligned(tmp_path):
     record.complete()
 
     lines = record_path.read_text().splitlines()
+    assert lines[1] == f'Version\t{ProtocolPostRecord.CURRENT_VERSION}', lines[1]
+    header_idx = lines.index('Images') + 1
+    columns = lines[header_idx].split('\t')
+    assert columns == list(ProtocolPostRecord.COLUMNS)
+    label_idx = columns.index('Label')
     rows = [line.split('\t') for line in lines[header_idx + 1 :] if line]
     assert len(rows) == 3
+    assert [row[0] for row in rows[:2]] == ['img1.tiff', 'img2.tiff']
+    assert [row[label_idx] for row in rows[:2]] == ['', 'Treatment_10x']
     appended = rows[2]
     assert len(appended) == len(columns), (
         f'appended row has {len(appended)} cells for {len(columns)} columns'
@@ -415,7 +415,7 @@ def test_recover_label_stale_token_name_is_machine_and_cleaned():
     # Old releases appended a channel token instead of replacing it; the row
     # must classify machine so the re-render CLEANS the stale token rather
     # than freezing the doubled name as a user label.
-    row = {'Name': 'A2_BF_Green', 'Well': 'A2', 'Color': 'Green', 'Tile': '', 'Z-Slice': -1}
+    row = {'Name': 'A2_BF_Green', 'Well': 'A2', 'channel': 'Green', 'Tile': '', 'Z-Slice': -1}
     assert recover_step_label(row) == ('', True)
     cleaned = {**row, 'Label': ''}
     assert build_step_name(step_components(cleaned)) == 'A2_Green'
@@ -424,12 +424,12 @@ def test_recover_label_stale_token_name_is_machine_and_cleaned():
 def test_recover_label_user_text_embedding_anchor_survives():
     # User text that happens to start with the well anchor is NOT machine --
     # 'treated' does not classify as a token, so the text is kept verbatim.
-    row = {'Name': 'A2_treated', 'Well': 'A2', 'Color': 'BF', 'Tile': '', 'Z-Slice': -1}
+    row = {'Name': 'A2_treated', 'Well': 'A2', 'channel': 'BF', 'Tile': '', 'Z-Slice': -1}
     assert recover_step_label(row) == ('A2_treated', False)
 
 
 def test_recover_label_stale_token_custom_name_keeps_machine_prefix():
-    row = {'Name': 'custom0001_BF_Green', 'Well': '', 'Color': 'Green', 'Tile': '', 'Z-Slice': -1}
+    row = {'Name': 'custom0001_BF_Green', 'Well': '', 'channel': 'Green', 'Tile': '', 'Z-Slice': -1}
     assert recover_step_label(row) == ('custom0001', True)
 
 
@@ -439,9 +439,9 @@ def test_recover_label_post_record_output_adjusted_rows_stay_machine():
     # channel. Both must classify machine (anchor + tokens), or chained
     # post-processing would treat the old name as a user label and double
     # its tokens on the next render.
-    stitched = {'Name': 'B4_Green_TA1', 'Well': 'B4', 'Color': 'Green', 'Tile': '', 'Z-Slice': -1}
+    stitched = {'Name': 'B4_Green_TA1', 'Well': 'B4', 'channel': 'Green', 'Tile': '', 'Z-Slice': -1}
     assert recover_step_label(stitched) == ('', True)
-    composite = {'Name': 'A2_BF', 'Well': 'A2', 'Color': 'Composite', 'Tile': '', 'Z-Slice': -1}
+    composite = {'Name': 'A2_BF', 'Well': 'A2', 'channel': 'Composite', 'Tile': '', 'Z-Slice': -1}
     assert recover_step_label(composite) == ('', True)
 
 
@@ -496,7 +496,7 @@ def test_zslice_reads_as_a_whole_number_and_names_render_from_it(tmp_path):
 
 # ---------------------------------------------------------------------------
 # Fix 3: the oldest files name the channel column 'Channel'; the loader must
-# normalize it to 'Color' instead of KeyError-ing in name derivation. And
+# read it as the in-memory 'channel' column instead of KeyError-ing in name derivation. And
 # Well / Tile / Z-Slice are load-time REQUIREMENTS now that names derive
 # from them -- a missing column fails loud at validation, not as a KeyError
 # deep in the migration.
@@ -517,7 +517,7 @@ _V2_CHANNEL = (
 )
 
 
-def test_legacy_channel_column_loads_and_normalizes_to_color(tmp_path):
+def test_legacy_channel_column_loads_as_the_channel_column(tmp_path):
     src = tmp_path / 'v2_channel.tsv'
     src.write_text(_V2_CHANNEL)
     proto = protocol_from_file(
@@ -525,8 +525,8 @@ def test_legacy_channel_column_loads_and_normalizes_to_color(tmp_path):
     )
     steps = proto.steps()
     assert list(steps['Name']) == ['A2_BF']
-    assert 'Color' in steps.columns
-    assert steps.iloc[0]['Color'] == 'BF'
+    assert 'channel' in steps.columns
+    assert steps.iloc[0]['channel'] == 'BF'
     assert steps.iloc[0]['Label'] == ''
 
 
@@ -557,7 +557,7 @@ def test_numeric_looking_label_survives_protocol_roundtrip(tmp_path):
     assert proto.step_row(step_index=0)['Label'] == '0600'
 
     dst = tmp_path / 'v8.tsv'
-    assert proto.to_file(file_path=dst) is None
+    proto.to_file(file_path=dst)
     proto2 = protocol_from_file(
         file_path=dst,
     )
@@ -624,67 +624,65 @@ def test_modify_name_refuses_name_that_sanitizes_to_empty():
 
 def test_modify_step_refuses_label_that_sanitizes_to_empty():
     proto = _labeled_single_step_protocol()
-    layer_config = {
+    channel_config = {
         'autofocus': False,
         'false_color': False,
         'illumination_ma': 100.0,
         'gain_db': 10.0,
         'auto_gain': False,
         'exposure_ms': 5.0,
-        'sum': 1,
+        'frames_summed': 1,
         'acquire': 'image',
-        'video_config': {'duration': 5},
+        'video_duration_s': 5,
     }
     with pytest.raises(ProtocolError):
         proto.modify_step(
             turret_slot=-1,
             step_index=0,
             label='###',
-            layer=LED1,
-            layer_config=layer_config,
+            channel=LED1,
+            channel_config=channel_config,
             plate_position=PlateLocation(x_mm=0.0, y_mm=0.0, z_um=5000.0),
             objective_id='4x Oly',
-            stim_configs={},
         )
     step = proto.step_row(step_index=0)
     assert step['Label'] == 'MySpot'
     assert step['Name'] == 'MySpot_BF'
-    assert step['Color'] == 'BF', 'refused rename must leave the step unmodified'
+    assert step['channel'] == 'BF', 'refused rename must leave the step unmodified'
 
 
 def test_insert_step_refuses_name_that_sanitizes_to_empty():
     proto = _labeled_single_step_protocol()
-    layer_config = {
+    channel_config = {
         'autofocus': False,
         'false_color': False,
         'illumination_ma': 100.0,
         'gain_db': 10.0,
         'auto_gain': False,
         'exposure_ms': 5.0,
-        'sum': 1,
+        'frames_summed': 1,
         'acquire': 'image',
-        'video_config': {'duration': 5},
+        'video_duration_s': 5,
     }
     with pytest.raises(ProtocolError):
         proto.insert_step(
             channel_group_id=proto.new_channel_group_id(),
             turret_slot=-1,
             step_name='###',
-            layer='BF',
-            layer_config=layer_config,
+            channel='BF',
+            channel_config=channel_config,
             plate_position=PlateLocation(x_mm=0.0, y_mm=0.0, z_um=5000.0),
             objective_id='4x Oly',
-            stim_configs={},
             before_step_index=0,
             after_step_index=None,
         )
-    assert proto.num_steps() == 1, 'refused insert must not add a step'
+    assert proto.num_steps == 1, 'refused insert must not add a step'
 
 
 # ---------------------------------------------------------------------------
 # Fix 6: a header-only (zero-row) v1 post-record is a legitimate state --
-# it loads, upgrades in place to v2 with the Label column, and stays
-# appendable.
+# it loads, and its first recorded output upgrades it in place to the
+# current version with the Label column.
 # ---------------------------------------------------------------------------
 
 _POST_V1_EMPTY = (
@@ -704,14 +702,6 @@ def test_header_only_v1_post_record_loads_and_upgrades(tmp_path):
     record = ProtocolPostRecord.from_file(file_path=record_path)
     assert len(record.records()) == 0
 
-    lines = record_path.read_text().splitlines()
-    assert lines[1] == f'Version\t{ProtocolPostRecord.CURRENT_VERSION}', lines[1]
-    header_idx = lines.index('Images') + 1
-    columns = lines[header_idx].split('\t')
-    assert columns == list(ProtocolPostRecord.COLUMNS)
-    assert 'Label' in columns
-
-    # The upgraded empty record accepts an aligned append.
     record.add_record(
         root_path=tmp_path,
         file_path=pathlib.Path('out.tiff'),
@@ -734,6 +724,11 @@ def test_header_only_v1_post_record_loads_and_upgrades(tmp_path):
     )
     record.complete()
 
+    lines = record_path.read_text().splitlines()
+    assert lines[1] == f'Version\t{ProtocolPostRecord.CURRENT_VERSION}', lines[1]
+    header_idx = lines.index('Images') + 1
+    assert lines[header_idx].split('\t') == list(ProtocolPostRecord.COLUMNS)
+
     record2 = ProtocolPostRecord.from_file(file_path=record_path)
     df = record2.records()
     assert len(df) == 1
@@ -744,8 +739,9 @@ def test_header_only_v1_post_record_loads_and_upgrades(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Fix 7: the v1 -> v2 rewrite is atomic -- an exception mid-rewrite leaves
-# the original file byte-identical and removes the temp file.
+# Fix 7: the upgrade rewrite, run when the first output is recorded, is
+# atomic -- an exception mid-rewrite leaves the original file byte-identical
+# and removes the temp file.
 # ---------------------------------------------------------------------------
 
 
@@ -754,18 +750,38 @@ def test_rewrite_failure_preserves_original_and_removes_tmp(tmp_path, monkeypatc
     original_text = _POST_V1_HEADER + _POST_V1_ROWS
     record_path.write_text(original_text)
 
-    def _boom(self, **kwargs):
+    def _boom(**kwargs):
         raise RuntimeError('disk full mid-rewrite')
 
-    monkeypatch.setattr(ProtocolPostRecord, '_add_record_to_file', _boom)
+    record = ProtocolPostRecord.from_file(file_path=record_path)
+    monkeypatch.setattr(ProtocolPostRecord, '_add_record_to_file', staticmethod(_boom))
     with pytest.raises(RuntimeError, match='disk full mid-rewrite'):
-        ProtocolPostRecord.from_file(file_path=record_path)
+        record.add_record(
+            root_path=tmp_path,
+            file_path=pathlib.Path('stitched.tiff'),
+            timestamp=datetime.datetime(2026, 6, 1, 10, 5, 0),
+            name='A2_BF_stitched',
+            label='',
+            scan_count=0,
+            x=1.0,
+            y=2.0,
+            z=3.0,
+            z_slice=-1,
+            well='A2',
+            color='BF',
+            objective='4x',
+            tile_group_id=-1,
+            tile='',
+            custom_step=False,
+            channel_group_id=-1,
+            derivation=_STITCHED,
+        )
 
     assert record_path.read_text() == original_text, (
         'a failed rewrite must leave the original v1 file untouched'
     )
-    tmp_file = record_path.with_name(record_path.name + '.tmp')
-    assert not tmp_file.exists(), 'the aborted rewrite must remove its temp file'
+    beside = [p.name for p in record_path.parent.iterdir() if p.name.startswith(record_path.name)]
+    assert beside == [record_path.name], 'the aborted rewrite must remove its temp file'
 
 
 # ---------------------------------------------------------------------------
@@ -811,17 +827,42 @@ def test_unreadable_post_record_moved_aside_and_fresh_record_started(tmp_path, m
     assert preserved.exists()
     assert preserved.read_text() == corrupt_text
 
-    # A fresh current-version record replaced it at the default location.
+    # A fresh record replaced it at the default location: nothing is written
+    # there until an output is recorded, then it is a current-version file.
+    fresh = result['protocol_post_record']
+    assert not corrupt_path.exists()
+    fresh.add_record(
+        root_path=tmp_path,
+        file_path=pathlib.Path('stitched.tiff'),
+        timestamp=datetime.datetime(2026, 6, 1, 10, 5, 0),
+        name='A2_BF_stitched',
+        label='',
+        scan_count=0,
+        x=1.0,
+        y=2.0,
+        z=3.0,
+        z_slice=-1,
+        well='A2',
+        color='BF',
+        objective='4x',
+        tile_group_id=-1,
+        tile='',
+        custom_step=False,
+        channel_group_id=-1,
+        derivation=_STITCHED,
+    )
+    fresh.complete()
     fresh_lines = corrupt_path.read_text().splitlines()
     assert fresh_lines[0] == ProtocolPostRecord.FILE_HEADER
     assert fresh_lines[1] == f'Version\t{ProtocolPostRecord.CURRENT_VERSION}'
     header_idx = fresh_lines.index('Images') + 1
     assert fresh_lines[header_idx].split('\t') == list(ProtocolPostRecord.COLUMNS)
 
-    # No images in the folder, so the load reports that -- but it did NOT
-    # fail on (or append to) the unreadable record.
-    assert result['status'] is False
-    assert 'No image files' in result['message']
+    # No images in the folder, so the load returns an empty table, which the
+    # processor refuses as no images -- but it did NOT fail on (or append
+    # to) the unreadable record.
+    assert result['status'] is True
+    assert result['images_df'].empty
 
 
 # ---------------------------------------------------------------------------

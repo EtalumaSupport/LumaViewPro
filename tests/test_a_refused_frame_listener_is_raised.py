@@ -11,7 +11,7 @@ and each registrant unwinds before letting it go on.
 
 Beside it, the rest of the listener surface: a handler that raises on every
 frame is bounded like a slow one (it logged a traceback per frame, 80 in
-2 s on the simulator), a removal is reported once as a warning, and a
+2 s on the simulator), a removal is reported once as a notice, and a
 removal stops new calls whatever the driver does.
 """
 
@@ -34,6 +34,7 @@ from _lumascope.modules.lumascope_api.imaging import (
 )
 from _lumascope.modules.notification_center import OutcomeKind, Severity
 from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.image_mode import RecordingFormat
 from tests.test_manual_recording_controller import make_controller
 from tests.scope_fakes import bind_settings_like_a_session
 from tests.protocol_drives import run_identity
@@ -104,12 +105,12 @@ class TestTheRegistrantHearsTheFailure:
         assert 'refused_plugin' in registry.live_processing.names()
         registry.live_processing.unregister('refused_plugin')
 
-    @pytest.mark.parametrize('video_as_frames', [True, False])
+    @pytest.mark.parametrize('recording_format', [RecordingFormat.FRAMES, RecordingFormat.MP4])
     def test_a_record_press_whose_registration_raised_leaves_nothing(
-        self, tmp_path, video_as_frames, post_processing
+        self, tmp_path, recording_format, post_processing
     ):
         controller, scope, _ = make_controller(
-            tmp_path, video_as_frames=video_as_frames, post_processing=post_processing
+            tmp_path, recording_format=recording_format, post_processing=post_processing
         )
         scope.imaging.add_frame_listener = MagicMock(side_effect=_refuse)
 
@@ -124,7 +125,7 @@ class TestTheRegistrantHearsTheFailure:
     def test_a_video_step_whose_registration_raised_unwinds_and_lets_it_go_on(
         self, sim_scope, tmp_path, monkeypatch
     ):
-        recorder = video_step_on(sim_scope, tmp_path, video_as_frames=False)
+        recorder = video_step_on(sim_scope, tmp_path, recording_format=RecordingFormat.MP4)
         monkeypatch.setattr(sim_scope._camera_driver, 'register_frame_callback', _refuse)
         reported = []
         monkeypatch.setattr(
@@ -171,7 +172,7 @@ class TestAFailingHandlerIsBounded:
         assert len(_tracebacks(caplog)) == 1, 'the first failure is logged; the rest counted'
         imaging._remove_wrapper.assert_called_once_with(w)
         assert [(n.kind, n.title, n.reason) for n in centre_posts] == [
-            (OutcomeKind.REFUSAL, 'Plugin Removed', 'raised')
+            (OutcomeKind.NOTICE, 'Plugin Removed', 'handler_raised')
         ]
 
     def test_a_handler_that_recovers_before_k_is_kept(self, centre_posts):
@@ -226,12 +227,12 @@ class TestAFailingHandlerIsBounded:
         assert len(logged) == 1, f'one traceback, not one per frame: {len(logged)}'
         assert bad not in sim_scope.imaging._frame_listener_wrappers
         assert [(n.severity, n.title) for n in centre_posts] == [
-            (Severity.WARNING, 'Plugin Removed')
+            (Severity.NOTICE, 'Plugin Removed')
         ]
 
 
 class TestARemovalIsReportedAndStopsCalls:
-    def test_an_over_budget_removal_is_one_warning_and_no_traceback(self, centre_posts, caplog):
+    def test_an_over_budget_removal_is_one_notice_and_no_traceback(self, centre_posts, caplog):
         imaging = MagicMock()
         calls = []
 
@@ -245,15 +246,15 @@ class TestARemovalIsReportedAndStopsCalls:
 
         assert len(calls) == HANDLER_DROP_K
         assert [(n.severity, n.title) for n in centre_posts] == [
-            (Severity.WARNING, 'Plugin Removed')
+            (Severity.NOTICE, 'Plugin Removed')
         ]
-        assert 'slow_plugin' in centre_posts[0].message
+        assert 'slow_plugin' in centre_posts[0].detail
         errors = [
             r.getMessage()
             for r in caplog.records
             if r.name == notification_center._outcome_logger.name and r.levelno == logging.ERROR
         ]
-        assert errors == [], 'a removal is a refusal: no ERROR, no traceback'
+        assert errors == [], 'a removal is a notice: no ERROR, no traceback'
 
     def test_a_removal_the_driver_fails_to_unregister_still_stops_calls(
         self, sim_scope, monkeypatch, caplog
@@ -325,7 +326,7 @@ class TestTheUnwindAndRemovalEdges:
         from _lumascope.modules.exceptions import RecordingRefusedError
 
         controller, _, _ = make_controller(
-            tmp_path, video_as_frames=True, post_processing=post_processing
+            tmp_path, recording_format=RecordingFormat.FRAMES, post_processing=post_processing
         )
         controller._claim.try_claim('protocol', run=run_identity())
         with pytest.raises(RecordingRefusedError):
@@ -336,7 +337,7 @@ class TestTheUnwindAndRemovalEdges:
 
     def test_a_frames_folder_with_something_in_it_is_kept(self, tmp_path, post_processing):
         controller, scope, _ = make_controller(
-            tmp_path, video_as_frames=True, post_processing=post_processing
+            tmp_path, recording_format=RecordingFormat.FRAMES, post_processing=post_processing
         )
 
         def write_then_refuse(*_a, **_kw):
@@ -359,7 +360,7 @@ class TestTheUnwindAndRemovalEdges:
         recorder = video_step_on(
             sim_scope,
             tmp_path,
-            video_as_frames=False,
+            recording_format=RecordingFormat.MP4,
             events=RunEvents(video_progress=progress),
         )
         monkeypatch.setattr(sim_scope._camera_driver, 'register_frame_callback', _refuse)

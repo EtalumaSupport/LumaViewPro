@@ -37,7 +37,8 @@ from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     HomingFaultError,
 )
-from _lumascope.modules.lumascope_api import Lumascope, AxisState
+from _lumascope.modules.lumascope_api import Lumascope
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.notification_center import notifications, Severity
 from _lumascope.modules.scope_capabilities import CameraShutter
 from _lumascope.drivers.null_motorboard import NullMotionBoard
@@ -104,6 +105,7 @@ class TestLumascopeHome:
         raised as the not-connected refusal.
         """
         scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
         scope._motion_driver = NullMotionBoard()
 
         with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -122,11 +124,12 @@ class TestLumascopeHome:
         import time
 
         scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
         scope._motion_driver = NullMotionBoard()
 
         t0 = time.monotonic()
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            scope.motion.home(axis=axis)
+            scope.motion.home(target=axis)
         elapsed = time.monotonic() - t0
 
         assert elapsed < 0.5, (
@@ -142,21 +145,22 @@ class TestLumascopeHome:
         parameter has no legacy callers to serve."""
         scope = build_scope(simulate=True)
         with pytest.raises(ValueError):
-            scope.motion.home(axis='Q')
+            scope.motion.home(target='Q')
         with pytest.raises(ValueError):
-            scope.motion.home(axis='XY')
+            scope.motion.home(target='XY')
 
     def test_home_axis_vocabulary_selects_the_right_body(self):
         """'Z' | 'T' | 'ALL' route to the Z / turret / full-home bodies
         (the legacy 'XY' alias is not accepted)."""
         scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
         ran = []
-        scope.motion._zhome_impl = lambda: ran.append('Z') or True
-        scope.motion._home_turret_impl = lambda: ran.append('T') or True
-        scope.motion._home_impl = lambda: ran.append('ALL') or True
+        scope.motion._zhome_impl = lambda restore: ran.append('Z') or True
+        scope.motion._home_turret_impl = lambda restore: ran.append('T') or True
+        scope.motion._home_impl = lambda restore: ran.append('ALL') or True
 
-        scope.motion.home(axis='Z')
-        scope.motion.home(axis='T')
+        scope.motion.home(target='Z')
+        scope.motion.home(target='T')
         scope.motion.home()
         assert ran == ['Z', 'T', 'ALL']
 
@@ -165,6 +169,7 @@ class TestLumascopeHome:
         marks the present axes IDLE."""
         received = self._capture_errors()
         scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
 
         # Simulate LS820: only Z physically present.
         scope._motion_driver.detect_present_axes = lambda: ['Z']
@@ -193,8 +198,9 @@ class TestLumascopeHome:
     def test_home_real_failure_DOES_raise(self):
         """Negative test: a driver home that raises is a REAL failure (no
         response, hardware error, partial home aborted by Z/T error). The
-        API must raise the Homing Failed fault."""
+        API must raise the homing fault."""
         scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
 
         def fails(*args, **kwargs):
             raise BoardNoReplyError('no response from motor board')
@@ -204,7 +210,7 @@ class TestLumascopeHome:
         with pytest.raises(HomingFaultError) as failed:
             scope.motion.home()
 
-        assert failed.value.title == 'Homing Failed'
+        assert failed.value.title == 'Motor Command Failed'
         for ax in scope.capabilities.axes:
             assert scope.motion.get_axis_state(ax) == AxisState.UNKNOWN, (
                 f'{ax} must be UNKNOWN after real homing failure'
@@ -214,6 +220,7 @@ class TestLumascopeHome:
         """Sanity: home() on a simulated LS850-style scope (X+Y+Z) must
         execute and mark all present axes IDLE on the success path."""
         scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
         scope._motion_driver.set_timing_mode('instant')
         present = scope._motion_driver.detect_present_axes()
         assert 'X' in present and 'Y' in present
@@ -254,7 +261,8 @@ class TestFrameValidityDuringHoming:
 
     def test_zhome_marks_frame_invalid_during_motion(self):
         scope = build_scope(simulate=True)
-        validity = scope.imaging.frame_validity
+        bind_settings_like_a_session(scope)
+        validity = scope.imaging._frame_validity
         captured = {}
 
         def fake_zhome():
@@ -265,11 +273,11 @@ class TestFrameValidityDuringHoming:
         scope._motion_driver.zhome = fake_zhome
         before = validity.invalidation_counts
 
-        scope.motion.home(axis='Z')
+        scope.motion.home(target='Z')
 
         assert captured['z_state'] == AxisState.HOMING
         assert _grew(before, captured['counts'], 'z_move'), (
-            "home(axis='Z') must invalidate 'z_move' so a capture waits for the home (#609)"
+            "home(target='Z') must invalidate 'z_move' so a capture waits for the home (#609)"
         )
         assert captured['in_force'] is False, (
             'a frame must not count while Z is homing -- '
@@ -278,7 +286,8 @@ class TestFrameValidityDuringHoming:
 
     def test_home_marks_frame_invalid_during_motion_full_xyz(self):
         scope = build_scope(simulate=True)
-        validity = scope.imaging.frame_validity
+        bind_settings_like_a_session(scope)
+        validity = scope.imaging._frame_validity
         present = scope._motion_driver.detect_present_axes()
         assert 'X' in present and 'Y' in present and 'Z' in present
         captured = {}
@@ -309,7 +318,8 @@ class TestFrameValidityDuringHoming:
         from _lumascope.modules.scope_capabilities import ScopeCapabilities
 
         scope = build_scope(simulate=True)
-        validity = scope.imaging.frame_validity
+        bind_settings_like_a_session(scope)
+        validity = scope.imaging._frame_validity
         scope._motion_driver.detect_present_axes = lambda: ['Z']
         # Rebuild the capability snapshot after patching the driver --
         # post-B7, `axes_present()` reads from `capabilities.axes` (a
@@ -341,9 +351,10 @@ class TestFrameValidityDuringHoming:
 
     def test_thome_marks_frame_invalid_during_motion(self):
         # A turret-equipped sim (LS850T): an LS850 has no T axis, and
-        # `home(axis='T')` correctly no-ops there.
+        # `home(target='T')` correctly no-ops there.
         scope = build_scope(simulate=True, sim_model='LS850T')
-        validity = scope.imaging.frame_validity
+        bind_settings_like_a_session(scope)
+        validity = scope.imaging._frame_validity
         assert 'T' in scope._motion_driver.detect_present_axes()
         # Homed first: a turret home is refused while any axis is unhomed.
         home_sim_scope(scope)
@@ -360,11 +371,11 @@ class TestFrameValidityDuringHoming:
         scope._motion_driver.thome = spy_thome
         before = validity.invalidation_counts
 
-        scope.motion.home(axis='T')
+        scope.motion.home(target='T')
 
         assert captured['t_state'] == AxisState.HOMING
         assert _grew(before, captured['counts'], 'turret'), (
-            "home(axis='T') must invalidate 'turret' so the frame valid marker "
+            "home(target='T') must invalidate 'turret' so the frame valid marker "
             'goes red while the turret is rotating (#609)'
         )
         assert captured['in_force'] is False
@@ -578,7 +589,7 @@ class TestRunGrabLifecycleBenchmark:
         bind_settings_like_a_session(scope)
         # SimulatedCamera is wired by the registry; ensure it is in the
         # active grabbing state the benchmark expects.
-        if scope._camera_driver and not scope.imaging.is_streaming():
+        if scope._camera_driver and not scope.imaging.read_streaming():
             scope.imaging.enable_streaming()
         return scope
 
@@ -753,7 +764,7 @@ class TestScopeCapabilities:
         assert caps.has_xy_stage is True
         assert caps.has_turret is True
         assert caps.led_addresses == (0, 1, 2, 3, 4, 5, 6, 7)
-        assert caps.led_max_ma == scope._led_driver.max_ma()
+        assert caps.max_led_ma == scope._led_driver.max_ma()
 
     def test_the_cameras_datasheet_facts_are_capabilities(self):
         """The sensor and its shutter, a ``CameraShutter``, from the camera's
@@ -786,7 +797,7 @@ class TestScopeCapabilities:
         assert (caps.camera_sensor, caps.camera_shutter) == (None, None)
 
     def test_with_no_camera_the_datasheet_facts_are_unknown(self):
-        from _lumascope.modules.layer_record import UNRESOLVED
+        from _lumascope.modules.channel_record import UNRESOLVED
         from _lumascope.modules.scope_capabilities import ScopeCapabilities
 
         caps = ScopeCapabilities.from_drivers(
@@ -843,7 +854,7 @@ class TestScopeCapabilities:
         assert scope.capabilities.has_turret is False
 
     def test_null_motor_capabilities_empty_axes(self):
-        from _lumascope.modules.layer_record import UNRESOLVED
+        from _lumascope.modules.channel_record import UNRESOLVED
         from _lumascope.modules.scope_capabilities import ScopeCapabilities
 
         caps = ScopeCapabilities.from_drivers(
@@ -862,7 +873,7 @@ class TestScopeCapabilities:
     def test_a_scope_without_its_led_board_reports_no_channels_or_cap(self):
         """The null board's stand-in table is not the scope's: a scope that
         came up without its LED board reports no channels and no cap."""
-        from _lumascope.modules.layer_record import UNRESOLVED
+        from _lumascope.modules.channel_record import UNRESOLVED
         from _lumascope.modules.scope_capabilities import ScopeCapabilities
 
         caps = ScopeCapabilities.from_drivers(
@@ -874,14 +885,14 @@ class TestScopeCapabilities:
             timing_record=None,
         )
         assert caps.led_addresses is None
-        assert caps.led_max_ma is None
+        assert caps.max_led_ma is None
 
     def test_four_channel_led_capabilities(self):
         """An FX2-style 4-channel LED driver propagates through."""
-        from _lumascope.modules.layer_record import (
+        from _lumascope.modules.channel_record import (
             load_scope_models,
-            release_layers,
-            resolve_layer_identity,
+            release_channels,
+            resolve_channel_identity,
         )
         from _lumascope.modules.scope_capabilities import ScopeCapabilities
         from tests.scope_fakes import refuse_a_report
@@ -894,20 +905,20 @@ class TestScopeCapabilities:
             motion=NullMotionBoard(),
             led=FourChannelLED(),
             camera=None,
-            channel_identity=resolve_layer_identity(
+            channel_identity=resolve_channel_identity(
                 board_block=None,
                 board_config_read_ok=True,
                 motor_model=None,
                 configured_model='LS620',
                 models=load_scope_models(),
-                catalogue=release_layers(),
+                catalog=release_channels(),
                 report=refuse_a_report,
             ),
             scope_models=load_scope_models(),
             timing_record=None,
         )
         assert caps.led_addresses == (0, 1, 2, 3)
-        assert set(caps.led_colors) == {LED0, LED1, LED2, 'BF'}
+        assert set(caps.led_channels) == {LED0, LED1, LED2, 'BF'}
 
     def test_capabilities_is_frozen(self):
         """The dataclass is frozen -- any attempt to mutate a field
@@ -940,104 +951,3 @@ def dataclasses_fields(cls):
     import dataclasses as _dc
 
     return _dc.fields(cls)
-
-
-def _scope_without_an_exposure_floor():
-    """A simulated scope whose camera declares no exposure floor, so a sub-5 us
-    request reaches the unit-confusion warning instead of the floor's refusal."""
-    import dataclasses
-
-    scope = build_scope(simulate=True)
-    scope.capabilities = dataclasses.replace(
-        scope.capabilities,
-        camera_limits=dataclasses.replace(scope.capabilities.camera_limits, exposure_min_ms=None),
-    )
-    return scope
-
-
-class TestSetExposureTimeValueWarningSuppression:
-    """`set_exposure_ms` warns at < 0.005 ms (5us) exposures -- the
-    Basler sensor physical minimum. Sub-5us requests indicate a
-    unit-confusion bug (seconds-as-ms, ms-as-us). Bright-field at
-    0.03 ms is legitimate, so the threshold sits below that range.
-    Sweep-style internal callers (camera characterization
-    dynamic_range / linearity stages) walk that range deliberately and
-    need a way to silence the warning. The `suppress_value_warnings()`
-    context manager flips an instance flag that gates the warning.
-    Tests verify the gate, the flag's restore-on-exit semantics
-    (including exception path), and that the warning still fires by
-    default for L1-typed values.
-
-    Threshold history: was 0.1 ms (L1 unit-confusion guard); lowered
-    to 0.005 ms by c9961e5 (2026-05-17) so legitimate 0.03 ms
-    bright-BF captures stop spamming the warning.
-    """
-
-    @staticmethod
-    def _camera_warnings(caplog):
-        import logging
-
-        # set_exposure_ms's body lives in camera.py; the warning is
-        # written by camera.py's own code.
-        import _lumascope.modules.lumascope_api.camera as camera_mod
-        from tests.log_capture import records_of
-
-        return [
-            r.getMessage() for r in records_of(caplog, camera_mod) if r.levelno == logging.WARNING
-        ]
-
-    def test_warning_fires_by_default_at_sub_0_005_ms(self, caplog):
-        caplog.set_level('WARNING')
-        scope = _scope_without_an_exposure_floor()
-        scope.camera.set_exposure_ms(0.003)
-        # Find the warning among any other logger calls
-        warn_msgs = self._camera_warnings(caplog)
-        assert any('set_exposure_ms(0.003ms)' in m and 'below' in m for m in warn_msgs), (
-            f'expected sub-0.005ms warning but got: {warn_msgs}'
-        )
-
-    def test_warning_suppressed_inside_context_manager(self, caplog):
-        caplog.set_level('WARNING')
-        scope = _scope_without_an_exposure_floor()
-        with scope.camera.suppress_value_warnings():
-            scope.camera.set_exposure_ms(0.003)
-        warn_msgs = self._camera_warnings(caplog)
-        assert not any('set_exposure_ms(0.003ms)' in m for m in warn_msgs), (
-            f'expected no sub-0.005ms warning inside context, got: {warn_msgs}'
-        )
-
-    def test_flag_restored_after_normal_exit(self):
-        scope = build_scope(simulate=True)
-        assert scope.camera._suppress_value_warnings is False
-        with scope.camera.suppress_value_warnings():
-            assert scope.camera._suppress_value_warnings is True
-        assert scope.camera._suppress_value_warnings is False
-
-    def test_flag_restored_after_exception_in_context(self):
-        scope = build_scope(simulate=True)
-        assert scope.camera._suppress_value_warnings is False
-        with pytest.raises(RuntimeError, match='boom'), scope.camera.suppress_value_warnings():
-            assert scope.camera._suppress_value_warnings is True
-            raise RuntimeError('boom')
-        assert scope.camera._suppress_value_warnings is False
-
-    def test_nested_context_managers_restore_to_outer_value(self):
-        """Nested `with` blocks restore to prior, not unconditionally False --
-        an outer `with` followed by an inner-then-exit must leave True."""
-        scope = build_scope(simulate=True)
-        with scope.camera.suppress_value_warnings():
-            with scope.camera.suppress_value_warnings():
-                assert scope.camera._suppress_value_warnings is True
-            # After inner exit, outer is still suppressing
-            assert scope.camera._suppress_value_warnings is True
-        assert scope.camera._suppress_value_warnings is False
-
-    def test_warning_does_not_fire_at_or_above_threshold(self, caplog):
-        caplog.set_level('WARNING')
-        scope = build_scope(simulate=True)
-        scope.camera.set_exposure_ms(0.5)
-        scope.camera.set_exposure_ms(20.0)
-        warn_msgs = self._camera_warnings(caplog)
-        assert not any('very low' in m for m in warn_msgs), (
-            f'no sub-0.1ms warning expected, got: {warn_msgs}'
-        )

@@ -7,17 +7,19 @@ answered one URN with two statuses, and nothing that read one class at a
 time could see it. Every outcome class declares its reasons as ``causes``,
 each mapped to its cause, and the root (``_lumascope.lib.lumascope_error``) checks the
 declaration against every outcome class Python holds when the class is
-defined: one kind and one cause per string, and a string another class
-carries is the same fact only when the class names that class in
-``same_fact_as``. An outcome built with a reason its class does not declare
-fails where it is built, whichever class builds it.
+defined: one kind, one cause and one title per string, and a string
+another class carries is the same fact only when the class names that class
+in ``same_fact_as``; a class that states no title has none to compare. An
+outcome built with a reason its class does not declare fails where it is
+built, whichever class builds it.
 
 Two record vocabularies carry reasons outside any class: the run's endings
-(``run_outcome.ENDINGS``, each with its kind) and the bring-up record's
-causes (``bring_up.CAUSE_PHRASES``, why a part is not up). A string in
+(``run_outcome.ENDING_KINDS``, each with its kind) and the bring-up record's
+reasons (``bring_up.REASON_PHRASES``, why a part is not up). A string in
 either that a class also carries is carried with the record's kind: a
-failed run's ending and a part's cause by a fault, a stopped run's ending by
-a notice or a quiet outcome, and a completed run's by no class.
+failed run's ending and a part's reason by a fault, a stopped run's ending by
+a notice or a quiet outcome, and a completed run's by no class; and a class
+carrying a run's ending states the ending's heading as its title.
 
 Each class a test defines lives until it is collected, and a live one is a
 carrier to every later definition; the fixture collects them after each test.
@@ -28,12 +30,17 @@ from typing import ClassVar
 
 import pytest
 
-from _lumascope.lib.lumascope_error import Fault, LumascopeError, RefusalCause, _Umbrella
+from _lumascope.lib.lumascope_error import (
+    Fault,
+    LumascopeError,
+    RefusalCause,
+    _title_of,
+    _Umbrella,
+)
 from _lumascope.modules.exceptions import (
-    CameraSettingOutOfRangeError,
     CellCountScaleDroppedNotice,
     CompositeFailedError,
-    FrameHandlerRemovedError,
+    FrameHandlerRemovedNotice,
     HardwareCommandRefusedError,
     HomingFaultError,
     MoveStoppedError,
@@ -44,10 +51,10 @@ from _lumascope.modules.exceptions import (
     SessionClosingError,
     SettingRefusedError,
 )
-from _lumascope.modules.lumascope_api.bring_up import CAUSE_PHRASES
+from _lumascope.modules.lumascope_api.bring_up import REASON_PHRASES
 from _lumascope.modules.path_utils import CaptureLocationError
 from _lumascope.modules.plugins import PluginRegistrationError
-from _lumascope.modules.run_outcome import ENDINGS, EndingKind
+from _lumascope.modules.run_outcome import ENDING_KINDS, ENDING_TITLES, EndingKind
 from _lumascope.rest.problems import outcome_classes
 from tests.case_walk import failing_cases
 from tests.guards.test_every_outcome_joins_the_root import RAISABLE
@@ -109,19 +116,17 @@ def test_a_reason_or_cause_stated_in_the_class_body_is_refused():
 
 
 def test_a_string_carried_with_a_second_kind_or_cause_is_refused():
-    # 'exclusive_activity_running' is a refusal for the scope's state.
+    # 'scope_held' is a refusal for the scope's state.
     with pytest.raises(TypeError, match='one string, one meaning'):
 
         class _BusyFaultError(Fault, Exception):
-            causes: ClassVar[dict[str, RefusalCause | None]] = {'exclusive_activity_running': None}
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': None}
             same_fact_as = (HardwareCommandRefusedError,)
 
     with pytest.raises(TypeError, match='one string, one meaning'):
 
         class _BusyRequestError(Refusal, Exception):
-            causes: ClassVar[dict[str, RefusalCause | None]] = {
-                'exclusive_activity_running': RefusalCause.REQUEST
-            }
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.REQUEST}
             same_fact_as = (HardwareCommandRefusedError,)
 
 
@@ -129,14 +134,10 @@ def test_a_string_another_class_carries_is_taken_only_as_the_same_fact():
     with pytest.raises(TypeError, match='same_fact_as'):
 
         class _UnmarkedBusyError(Refusal, Exception):
-            causes: ClassVar[dict[str, RefusalCause | None]] = {
-                'exclusive_activity_running': RefusalCause.STATE
-            }
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
 
     class _MarkedBusyError(Refusal, Exception):
-        causes: ClassVar[dict[str, RefusalCause | None]] = {
-            'exclusive_activity_running': RefusalCause.STATE
-        }
+        causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
         same_fact_as = (HardwareCommandRefusedError,)
 
     assert _MarkedBusyError().cause == RefusalCause.STATE
@@ -181,8 +182,66 @@ def test_a_subclass_extends_its_parents_reasons_whoever_else_carries_them():
             **ProtocolRunRefusedError.causes,
             'zz_extended': RefusalCause.STATE,
         }
+        titles: ClassVar[dict[str, str]] = {
+            **ProtocolRunRefusedError.titles,
+            'zz_extended': 'Extended',
+        }
 
-    assert _ExtendedRunRefusedError.causes['exclusive_activity_running'] == RefusalCause.STATE
+    assert _ExtendedRunRefusedError.causes['scope_held'] == RefusalCause.STATE
+
+
+def test_a_reason_another_class_carries_under_another_title_is_refused():
+    with pytest.raises(TypeError, match='one title'):
+
+        class _OtherTitleBusyError(Refusal, Exception):
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
+            same_fact_as = (HardwareCommandRefusedError,)
+            title = 'Another Activity Running'
+
+
+def test_a_class_reading_the_carriers_title_is_defined():
+    class _SameTitleBusyError(Refusal, Exception):
+        causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
+        same_fact_as = (HardwareCommandRefusedError,)
+        title = ProtocolRunRefusedError.titles['scope_held']
+
+    assert _SameTitleBusyError().title == HardwareCommandRefusedError.titles['scope_held']
+
+
+def test_a_subclass_that_inherits_its_parents_reason_under_another_title_is_refused():
+    class _TitledParentError(Refusal, Exception):
+        causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_inherited': RefusalCause.STATE}
+        title = 'Parent Title'
+
+    with pytest.raises(TypeError, match='one title'):
+
+        class _RetitledChildError(_TitledParentError):
+            title = 'Child Title'
+
+
+def test_a_subclass_that_restates_its_parents_reason_under_another_title_is_refused():
+    class _TitledParentError(Refusal, Exception):
+        causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_restated_title': RefusalCause.STATE}
+        title = 'Parent Title'
+
+    with pytest.raises(TypeError, match='one title'):
+
+        class _RestatingChildError(_TitledParentError):
+            causes: ClassVar[dict[str, RefusalCause | None]] = {
+                'zz_restated_title': RefusalCause.STATE
+            }
+            title = 'Child Title'
+
+
+def test_a_title_read_from_the_instance_is_refused():
+    with pytest.raises(TypeError, match='property'):
+
+        class _PropertyTitleError(Refusal, Exception):
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_property': RefusalCause.STATE}
+
+            @property
+            def title(self):
+                return 'Chosen Per Raise'
 
 
 def test_an_outcome_class_of_two_kinds_is_refused():
@@ -204,6 +263,69 @@ def test_a_subject_carries_no_reasons():
 
         class _SubjectWithReasonsError(_Umbrella, Exception):
             causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_subject': None}
+
+
+def test_a_subject_states_no_title():
+    """A subject is never raised, so a title on it is read only by a child
+    that lost its own, in front of the child's ``titles``."""
+    with pytest.raises(TypeError, match='states title'):
+
+        class _TitledSubjectError(_Umbrella, Exception):
+            title = 'Subject'
+
+
+def test_a_title_comes_from_the_class_s_own_titles_for_every_reason():
+    class _TitledError(Refusal, Exception):
+        causes: ClassVar[dict[str, RefusalCause | None]] = {
+            'zz_titled_a': RefusalCause.STATE,
+            'zz_titled_b': RefusalCause.REQUEST,
+        }
+        titles: ClassVar[dict[str, str]] = {'zz_titled_a': 'A', 'zz_titled_b': 'B'}
+
+        def __init__(self, reason):
+            super().__init__()
+            self.reason = reason
+
+    assert (_TitledError('zz_titled_a').title, _TitledError('zz_titled_b').title) == ('A', 'B')
+
+
+def test_titles_that_miss_a_reason_are_refused_where_the_class_is_defined():
+    with pytest.raises(TypeError, match='no row for zz_untitled'):
+
+        class _ShortTitlesError(Refusal, Exception):
+            causes: ClassVar[dict[str, RefusalCause | None]] = {
+                'zz_titled_c': RefusalCause.STATE,
+                'zz_untitled': RefusalCause.STATE,
+            }
+            titles: ClassVar[dict[str, str]] = {'zz_titled_c': 'C'}
+
+
+def test_a_class_with_titles_reads_no_other_title():
+    """A body title, or one inherited from a parent, stands in front of the
+    root's read of ``titles``, and every reason would show it."""
+    with pytest.raises(TypeError, match=r'its title is _BodyTitleError\.title'):
+
+        class _BodyTitleError(Fault, Exception):
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_body_title': None}
+            titles: ClassVar[dict[str, str]] = {'zz_body_title': 'Row'}
+            title = 'Body'
+
+    class _HeadedError(Fault, Exception):
+        causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_headed': None}
+        title = 'Parent'
+
+    with pytest.raises(TypeError, match=r'its title is _HeadedError\.title'):
+
+        class _HeadedChildError(_HeadedError):
+            titles: ClassVar[dict[str, str]] = {'zz_headed': 'Row'}
+
+
+def test_a_title_is_never_set_on_an_outcome():
+    """The title is the type's, so the place that raises cannot choose another."""
+    refusal = ProtocolRunRefusedError('already_running', 'A run is live.')
+    with pytest.raises(AttributeError, match="title is its type's"):
+        refusal.title = 'Chosen at the raise'
+    assert refusal.title == ProtocolRunRefusedError.titles['already_running']
 
 
 def test_a_class_nothing_holds_leaves_no_trace_once_collected():
@@ -231,15 +353,11 @@ def test_a_class_refused_where_it_is_defined_is_no_carrier():
         with pytest.raises(TypeError, match='one string, one meaning'):
 
             class _RefusedBusyError(Fault, Exception):
-                causes: ClassVar[dict[str, RefusalCause | None]] = {
-                    'exclusive_activity_running': None
-                }
+                causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': None}
                 same_fact_as = (HardwareCommandRefusedError,)
 
         class _BusyAfterError(Refusal, Exception):
-            causes: ClassVar[dict[str, RefusalCause | None]] = {
-                'exclusive_activity_running': RefusalCause.STATE
-            }
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
             same_fact_as = (HardwareCommandRefusedError,)
 
         assert _BusyAfterError().cause == RefusalCause.STATE
@@ -254,13 +372,14 @@ _BUILT_WITH = {
     'CaptureLocationError': lambda reason: CaptureLocationError(reason, 'm'),
     'PluginRegistrationError': lambda reason: PluginRegistrationError(reason, 'm'),
     'HomingFaultError': lambda reason: HomingFaultError('ALL', reason, ()),
-    'FrameHandlerRemovedError': lambda reason: FrameHandlerRemovedError(
-        'n', reason, budget_ms=1, drop_k=1
+    'FrameHandlerRemovedNotice': lambda reason: FrameHandlerRemovedNotice(
+        'n',
+        reason,
+        budget_ms=1,
+        drop_k=1,
+        first_error='ValueError: e' if reason == 'handler_raised' else None,
     ),
     'CompositeFailedError': lambda reason: CompositeFailedError('m', reason),
-    'CameraSettingOutOfRangeError': lambda reason: CameraSettingOutOfRangeError(
-        reason, 1.0, 0.0, 2.0, message='m'
-    ),
 }
 
 
@@ -311,15 +430,27 @@ def _carried_with_another_kind(kinds_of: dict[str, tuple[type, ...]], classes) -
 
 
 def _endings_kinds():
-    return {reason: _KINDS_OF_ENDING[kind] for reason, (_, kind) in ENDINGS.items()}
+    return {str(reason): _KINDS_OF_ENDING[kind] for reason, kind in ENDING_KINDS.items()}
 
 
 def _part_causes_kinds():
-    return dict.fromkeys(CAUSE_PHRASES, _KINDS_OF_PART_CAUSE)
+    return dict.fromkeys(map(str, REASON_PHRASES), _KINDS_OF_PART_CAUSE)
 
 
 def test_a_run_ending_a_class_carries_is_carried_with_the_ending_s_kind():
     assert _carried_with_another_kind(_endings_kinds(), RAISABLE) == []
+
+
+def test_a_class_carrying_a_run_ending_states_the_ending_s_heading():
+    """The record is no class, so the definition check cannot compare with it."""
+    wrong = [
+        f'{cls.__name__} titles {reason!r} {_title_of(cls, reason)!r}, '
+        f'the ending {ENDING_TITLES[reason]!r}'
+        for cls in RAISABLE
+        for reason in getattr(cls, 'causes', None) or {}
+        if reason in ENDING_TITLES and _title_of(cls, reason) not in (None, ENDING_TITLES[reason])
+    ]
+    assert wrong == []
 
 
 def test_a_bring_up_cause_a_class_carries_is_carried_as_a_fault():

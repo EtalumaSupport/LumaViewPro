@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import logging as _logging
+import textwrap
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -18,21 +19,33 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from _lumascope.modules.finite_number import refuse_unless_wait_s
+from _lumascope.modules.finite_number import (
+    SUM_COUNT_RANGE,
+    cap_stored_value,
+    refuse_outside,
+    refuse_unless_count,
+    refuse_unless_wait_s,
+)
 import _lumascope.modules.image_utils as image_utils
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import Frame
-from _lumascope.drivers.exceptions import CameraReadFailedError, HardwareError
+from _lumascope.drivers.exceptions import (
+    CameraReadFailedError,
+    CameraWriteFailedError,
+    HardwareError,
+)
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import logger
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.modules.activity_claim import a_guarded_write
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
+    CameraStopStalledNotice,
     CameraStreamStalledError,
     CaptureFailedError,
-    FrameHandlerRemovedError,
+    FrameHandlerRemovedNotice,
     HardwareCommandRefusedError,
+    ValueClampedNotice,
 )
 from _lumascope.modules.frame_validity import (
     Change,
@@ -44,10 +57,8 @@ from _lumascope.modules.frame_validity import (
 from _lumascope.modules.lumascope_api.camera import (
     AutoGainConvergence,
     AutoGainLock,
-    LayerCameraRequest,
-    LayerHold,
+    ChannelCameraRequest,
     _camera_not_connected,
-    _refuse_unless_auto_gain_settings,
 )
 from _lumascope.modules.lumascope_api.frame_record import (
     BLOWN_FRACTION,
@@ -55,6 +66,7 @@ from _lumascope.modules.lumascope_api.frame_record import (
     ClockMapping,
     FrameRecord,
     FrameTime,
+    SumProgress,
     arrival_time,
     camera_frame_time,
     grab_record,
@@ -139,9 +151,8 @@ class _FeedMark:
     stop apart: frames handed over stop when the feed stops, frames stored
     stop when the store stage wedges while the feed runs, and both rising
     with no frame taken is a wait that missed frames the store had. The last
-    stored frame is read at the give-up; a driver whose fresh-frame grab
-    empties the store as it starts (the FX2's) holds none after a wait in
-    which nothing arrived.
+    stored frame is read at the give-up; a fresh-frame wait leaves the store
+    as it was, so it is the last frame that arrived.
     """
 
     at_ns: int
@@ -168,10 +179,32 @@ class _FeedMark:
         )
 
 
-def _capture_line(grabbed: _Grabbed, record: FrameRecord) -> str:
+def _counted_by(change: Change) -> str:
+    """Who counted the change's frames, as runs of one counter in the order
+    counted: ``drain x3``, or ``delivery x1,drain x2``."""
+    runs: list[list] = []
+    for credit in change.credits:
+        if runs and runs[-1][0] is credit.by:
+            runs[-1][1] += 1
+        else:
+            runs.append([credit.by, 1])
+    return ','.join(f'{by.value} x{count}' for by, count in runs) or 'none'
+
+
+def _capture_line(grabbed: _Grabbed, record: FrameRecord, previous_seq: int | None) -> str:
     """The one line a successful capture leaves: the frame it returned, how
     well the camera's clock was mapped beside it, and how long after each
-    change it came, so a support bundle shows whether the rule held."""
+    change it came, so a support bundle shows whether the rule held.
+
+    A change is stated on the first capture line after it, not on every
+    line after: a judgment that counts is stated only for a change recorded
+    at or after ``previous_seq``, the last frame of the previous successful
+    capture (None before the first); a judgment that does not count is
+    always stated. A change recorded after that capture returned has an
+    ``at_seq`` at or past its last frame, since frames handed over only go
+    up; one recorded while that frame was still the newest is stated on
+    both lines. The saved file keeps every judgment whole
+    (``Judgment.fields``)."""
     frame = grabbed.earliest
     frame_id = (frame.chunks or {}).get('FrameID')
     parts = [
@@ -183,29 +216,37 @@ def _capture_line(grabbed: _Grabbed, record: FrameRecord) -> str:
     parts[0] += (
         ' clock=none' if mapping is None else f' clock=+-{mapping.uncertainty_ns / 1000:.0f}us'
     )
-    judgments = record.judgments
-    for judgment in judgments:
+    for judgment in record.judgments:
+        if judgment.counts and previous_seq is not None and judgment.change.at_seq < previous_seq:
+            continue
         f = judgment.fields()
         in_force = f' in_force+{f["after_in_force_ms"]}ms' if 'after_in_force_ms' in f else ''
+        ended = f' ended+{f["ended_after"]}fr' if 'ended_after' in f else ''
         parts.append(
             f'{f["source"]} {"counts" if f["counts"] else "DOES NOT COUNT"} '
             f'+{f["frames_after"]}fr +{f["after_write_ms"]}ms{in_force} '
-            f'skip={f["skip"]} by={",".join(f["counted_by"]) or "none"}'
+            f'skip={f["skip"]}{ended} by={_counted_by(judgment.change)}'
         )
     return ' | '.join(parts)
 
 
-def _refuse_unusable_depth(significant_bits: int) -> None:
-    """Refuse a payload depth no frame has: outside 1 to 16.
+@api_fields('stop_s', 'resets_at_connect')
+@dataclasses.dataclass(frozen=True)
+class SlowCameraStop:
+    """The camera's slowest stop this session, told because it outlasted every exposure the camera takes.
 
-    A negative depth raised from the shift that builds full scale, and 0
-    made full scale 0, so every pixel read as saturated. A depth that is
-    not an int is the API door's to refuse.
+    The stream check tells it once a session as ``'camera_stop_stalled'``,
+    the first time the driver's longest stop outlasts the camera's maximum
+    exposure by 5 s.
+
+    Attributes:
+        stop_s: How long the stop took.
+        resets_at_connect: Whether LumaViewPro resets the camera when it
+            connects to it, so a restart clears what a stall left.
     """
-    if not 1 <= significant_bits <= 16:
-        raise ArgumentRefusedError(
-            'out_of_range', argument='significant_bits', value=significant_bits, limits=(1, 16)
-        )
+
+    stop_s: float
+    resets_at_connect: bool
 
 
 @api_fields('bytes_per_s', 'frame_rate_fps')
@@ -213,12 +254,16 @@ def _refuse_unusable_depth(significant_bits: int) -> None:
 class DeliveredRate:
     """What the camera delivered to the host over the last second.
 
-    ``frame_rate_fps`` counts the frames stored, whatever any display does with
-    them. ``bytes_per_s`` is the bytes those same frames took on the link --
-    the payload the camera sent, not the transport's protocol overhead -- so
     ``bytes_per_s / frame_rate_fps`` is the bytes one frame takes on the link.
     Both are 0 when nothing was delivered in the last window: no camera, a
     camera not streaming, or no recent window measured.
+
+    Attributes:
+        frame_rate_fps: The frames stored per second, whatever any display
+            does with them.
+        bytes_per_s: The bytes per second those same frames took on the
+            link: the payload the camera sent, not the transport's protocol
+            overhead.
     """
 
     frame_rate_fps: float
@@ -234,6 +279,8 @@ NOT_DELIVERING = DeliveredRate(frame_rate_fps=0.0, bytes_per_s=0.0)
 
 
 if TYPE_CHECKING:
+    import concurrent.futures
+
     from _lumascope.drivers.camera import Camera
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
     from _lumascope.modules.lumascope_api.camera import CameraAPI
@@ -272,6 +319,7 @@ class _BudgetedHandler:
         '_budget_trace',
         '_consecutive_over',
         '_consecutive_raised',
+        '_first_error',
         '_handler',
         '_imaging',
         '_name',
@@ -284,6 +332,8 @@ class _BudgetedHandler:
         self._name = name
         self._consecutive_over = 0
         self._consecutive_raised = 0
+        # The first error of the current run of failures, for the removal's words.
+        self._first_error: str | None = None
         self._removed = False
         # Budget-consumption census. The over-budget branch below already
         # logs, but only once it is ALREADY over -- so a handler sitting just
@@ -316,8 +366,11 @@ class _BudgetedHandler:
             self._consecutive_raised += 1
             if self._consecutive_raised == 1:
                 logger.exception(f"[SCOPE API ] live_processing handler '{self._name}' raised: {e}")
+                self._first_error = textwrap.shorten(
+                    f'{type(e).__name__}: {e}', width=200, placeholder=' ...'
+                )
             if self._consecutive_raised >= HANDLER_DROP_K:
-                self._auto_remove('raised')
+                self._auto_remove('handler_raised')
             return
         self._consecutive_raised = 0
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -340,7 +393,7 @@ class _BudgetedHandler:
                 f'-- consecutive {self._consecutive_over}/{HANDLER_DROP_K}'
             )
             if self._consecutive_over >= HANDLER_DROP_K:
-                self._auto_remove('over_budget', elapsed_ms)
+                self._auto_remove('handler_over_budget', elapsed_ms)
         else:
             self._consecutive_over = 0
 
@@ -355,33 +408,23 @@ class _BudgetedHandler:
         self._removed = True
         self._imaging._remove_wrapper(self)
         notifications.report_outcome(
-            FrameHandlerRemovedError(
+            FrameHandlerRemovedNotice(
                 self._name,
                 reason,
                 budget_ms=HANDLER_BUDGET_MS,
                 drop_k=HANDLER_DROP_K,
                 last_ms=last_elapsed_ms,
+                first_error=self._first_error if reason == 'handler_raised' else None,
             ),
             solicited=False,
             category='Live Processing',
         )
 
 
-@api_fields('frame')
-@dataclasses.dataclass(frozen=True)
-class FrameDelivered:
-    """A frame the camera delivered: its ``Frame`` record -- the read-only
-    image, its arrival number and times, its depth, and its chunk data when
-    the camera sends any."""
-
-    frame: Frame
-
-
 class ImagingAPI:
-    """Imaging sub-API: the capture. Owns the grab, the capture's record,
-    the frame listeners, the stream check, the scale bar and the
-    capture/focus events. The camera's settings and state are
-    ``CameraAPI``'s, which this holds and calls.
+    """Live frames: frame listeners, streaming on and off, the delivered
+    rate, and whether a frame counts after a change. A still is
+    ``ScopeSession.capture_still``; the camera's settings are ``CameraAPI``'s.
     """
 
     def __init__(self, scope: Lumascope, camera: CameraAPI, frame_validity: FrameValidity) -> None:
@@ -391,7 +434,8 @@ class ImagingAPI:
         # hold and auto-gain lock run inside a capture's own lane task.
         self._camera = camera
 
-        # _state_lock guards _last_capture_info and _last_frame_summing.
+        # _state_lock guards _last_capture_info, _last_frame_summing and
+        # _last_line_seq.
         self._state_lock = threading.Lock()
 
         # Once-per-episode latch for the enabled-but-no-objective scale-bar
@@ -421,6 +465,12 @@ class ImagingAPI:
         # leaves frame or not. A frame's own facts are its record's, handed
         # back with it. Read via last_capture_info.
         self._last_capture_info = None
+        # The last frame of the last successful capture, written by that
+        # capture alone and read only by the next one's log line, which
+        # states only the changes recorded since; None before the first.
+        # Not in _last_capture_info: that slot is how a capture waited,
+        # nothing of its frame, and a failed capture replaces it.
+        self._last_line_seq: int | None = None
         # (frames summed, each frame's delivered depth) of the frame the last
         # capture produced, set by the reducer that summed it, or None before
         # the first. The one account of a capture's sum, read only by the
@@ -431,7 +481,7 @@ class ImagingAPI:
         # save?" The scope builds the one instance and hands it to the camera,
         # which invalidates it on every write, and to the capture, which
         # drains it.
-        self.frame_validity = frame_validity
+        self._frame_validity = frame_validity
         # The stream check's state (start_stream_check). The watch and its
         # bound are written only on the scheduler's thread, by _check_stream.
         self._stream_check_scheduler: Scheduler | None = None
@@ -439,6 +489,12 @@ class ImagingAPI:
         self._stream_watch: StallWatch | None = None
         self._stream_watch_bound_s: float | None = None
         self._stream_stall_reported = False
+        # The failed restart last told, so each is told once whatever the
+        # stall flag held when it came.
+        self._failed_restart_told: Exception | None = None
+        # The camera's slow stop, told once a session by _judge_stop on the
+        # scheduler's thread and never cleared (see slow_camera_stop).
+        self._slow_camera_stop: SlowCameraStop | None = None
         # The delivered rate (_sample_delivery), written only on the
         # scheduler's thread: the last (frames, wire bytes, time) reading, and
         # the published (rate, time) pair, replaced whole so a reader on any
@@ -473,7 +529,7 @@ class ImagingAPI:
         """
         if not chunks:
             return None
-        fv = self.frame_validity
+        fv = self._frame_validity
         for source in fv.CHUNK_VALIDATABLE_SOURCES:
             key = fv.CHUNK_KEY_FOR_SOURCE.get(source)
             value = chunks.get(key) if key else None
@@ -511,10 +567,9 @@ class ImagingAPI:
     # --- SDK-perf knobs (write-only by design) ---
     #
     # Considered get_X companions for the cluster below
-    # (set_acquisition_stop_mode, set_bandwidth_reserve_mode,
-    #  set_device_link_throughput_limit, set_max_transfer_size,
+    # (set_bandwidth_reserve_mode, set_device_link_throughput_limit,
     #  set_num_max_queued_urbs, set_gev_packet_size,
-    #  set_gev_inter_packet_delay, set_max_acquisition_frame_rate).
+    #  set_gev_inter_packet_delay).
     # Rejected because: these are Pylon / GEV / USB SDK perf knobs
     # the customer typically configures once at startup; the SDK
     # exposes them as nodemap writes and readback either returns a
@@ -525,83 +580,52 @@ class ImagingAPI:
     # capability tokens for "supports readback" would belong on
     # scope.capabilities.
 
-    def _set_acquisition_stop_mode(self, mode: str) -> bool:
-        """Set BslAcquisitionStopMode (Pylon-only; no-op on IDS).
+    def _write_bench_knob(self, knob: str, **kwargs) -> None:
+        """Call the driver's bench knob ``knob`` with ``kwargs``.
 
-        Controls camera behavior when StopGrabbing fires during an
-        in-flight exposure:
-
-          - ``'Complete'`` (Pylon default): waits for the current
-            exposure to finish before stopping.
-          - ``'CancelExposure'``: stops cleanly; partial frame
-            discarded.
-          - ``'AbortExposure'``: aborts immediately; partial frame
-            discarded.
-
-        Default ``'Complete'`` waits up to the full exposure on long
-        fluorescence captures (5-10 s) -- presents identically to a
-        multi-second app-side stall when the user toggles modes.
-        ``'AbortExposure'`` resolves the symptom but is bench-
-        unvalidated on Etaluma's cameras. Setter is provided for
-        bench characterization; default is unchanged.
-
-        Args:
-            mode: One of ``'Complete'``, ``'CancelExposure'``,
-                ``'AbortExposure'``.
-
-        Returns:
-            bool: True on success. False if the camera is absent /
-                inactive, mode is invalid, the driver doesn't
-                implement the setter (IDS), or
-                BslAcquisitionStopMode is not exposed.
+        A knob is offered by some drivers, bodies and transports and not
+        others, and the bench sweep calls every one on every camera: a
+        driver without it raises its refusal, as a camera without the node
+        does, and the sweep logs it and goes on. No camera ends the sweep:
+        the later cells would measure nothing.
 
         Raises:
-            HardwareError: Underlying SDK call failed in the driver.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                knob: no camera is active.
+            CameraWriteFailedError: The driver does not offer the knob.
+            HardwareError: What the driver's write raises.
         """
-        if not self._driver or not self._driver.active:
-            return False
-        if not hasattr(self._driver, 'set_acquisition_stop_mode'):
-            logger.warning(
-                f'[SCOPE API ] set_acquisition_stop_mode: '
-                f'{type(self._driver).__name__} does not implement this method'
+        if not self._scope.camera_connected:
+            raise _camera_not_connected(knob)
+        write = getattr(self._driver, knob, None)
+        if write is None:
+            raise CameraWriteFailedError(
+                f'{knob} was not written: {type(self._driver).__name__} does not offer it'
             )
-            return False
-        return bool(self._driver.set_acquisition_stop_mode(mode=mode))
+        write(**kwargs)
 
-    def _set_bandwidth_reserve_mode(self, mode: str) -> bool:
+    def _set_bandwidth_reserve_mode(self, mode: str) -> None:
         """Set BandwidthReserveMode (GigE-only Pylon node).
 
         ``'Default'`` reserves a portion of GigE bandwidth for
         retransmits; ``'Performance'`` dedicates all bandwidth to
         image transmit. Per dmA3536-9gm spec, ``'Performance'``
-        unlocks 9.5 fps vs the default 9.3 fps.
-
-        USB3 cameras do not expose the node; returns False so the
-        bench-probe sweep can call this method unconditionally per
-        cell.
+        unlocks 9.5 fps vs the default 9.3 fps. USB3 cameras do not
+        offer the node.
 
         Args:
             mode: ``'Default'`` or ``'Performance'``.
 
-        Returns:
-            bool: True on success. False if the camera is absent /
-                inactive, the driver doesn't implement the setter,
-                or the node is not exposed.
-
         Raises:
-            HardwareError: Underlying SDK call failed in the driver.
+            HardwareError: As ``_write_bench_knob``.
         """
-        if not self._driver or not self._driver.active:
-            return False
-        if not hasattr(self._driver, 'set_bandwidth_reserve_mode'):
-            return False
-        return bool(self._driver.set_bandwidth_reserve_mode(mode=mode))
+        self._write_bench_knob('set_bandwidth_reserve_mode', mode=mode)
 
     def _set_device_link_throughput_limit(
         self,
         mode: str,
         value_bps: int | None = None,
-    ) -> bool:
+    ) -> None:
         """Set the camera's DeviceLinkThroughputLimit mode and value.
 
         Both nodes are live-writable per the SDK lock-state table -- no
@@ -633,60 +657,12 @@ class ImagingAPI:
                 while ``mode='On'``, only the mode is changed and the
                 existing limit value is preserved.
 
-        Returns:
-            bool: True on success. False if the camera is absent /
-                inactive, the mode argument is invalid, or the driver
-                returned False (unsupported by this driver).
-
         Raises:
-            HardwareError: Underlying SDK call failed in the driver.
+            HardwareError: As ``_write_bench_knob``.
         """
-        if not self._driver or not self._driver.active:
-            return False
-        if not hasattr(self._driver, 'set_device_link_throughput_limit'):
-            logger.warning(
-                f'[SCOPE API ] set_device_link_throughput_limit: '
-                f'{type(self._driver).__name__} does not implement this method'
-            )
-            return False
-        return bool(
-            self._driver.set_device_link_throughput_limit(
-                mode=mode,
-                value_bps=value_bps,
-            )
-        )
+        self._write_bench_knob('set_device_link_throughput_limit', mode=mode, value_bps=value_bps)
 
-    def _set_max_transfer_size(self, value_bytes: int) -> bool:
-        """Set Pylon StreamGrabber MaxTransferSize (USB3 only).
-
-        Bytes-per-USB-transfer the SDK requests from the kernel. Per
-        Basler `stream-grabber-parameters.html` this is the named lever
-        for the symptom "fails to receive image stream" -- decreasing
-        the value works around kernel / driver USB-transfer-size
-        constraints on some Windows hosts.
-
-        USB3-only. The node is absent on GigE cameras and on the IDS
-        SDK; returns False so the bench-probe sweep can call this
-        method unconditionally per cell.
-
-        Args:
-            value_bytes: New MaxTransferSize in bytes.
-
-        Returns:
-            bool: True on success. False if the camera is absent /
-                inactive, the driver doesn't implement the setter, or
-                the node is not exposed.
-
-        Raises:
-            HardwareError: Underlying SDK call failed in the driver.
-        """
-        if not self._driver or not self._driver.active:
-            return False
-        if not hasattr(self._driver, 'set_max_transfer_size'):
-            return False
-        return bool(self._driver.set_max_transfer_size(value_bytes=value_bytes))
-
-    def _set_num_max_queued_urbs(self, value: int) -> bool:
+    def _set_num_max_queued_urbs(self, value: int) -> None:
         """Set Pylon StreamGrabber NumMaxQueuedUrbs (USB3 only).
 
         Number of USB Request Blocks the SDK keeps in flight to the
@@ -694,62 +670,17 @@ class ImagingAPI:
         the named lever for "insufficient system memory"
         (0xe2010130 / 0xe2100001) -- decreasing the value reduces
         kernel URB allocation pressure on memory-constrained hosts.
-
-        USB3-only. The node is absent on GigE cameras and on the IDS
-        SDK; returns False so the bench-probe sweep can call this
-        method unconditionally per cell.
+        The node is absent on GigE cameras.
 
         Args:
             value: New NumMaxQueuedUrbs (count).
 
-        Returns:
-            bool: True on success. False if the camera is absent /
-                inactive, the driver doesn't implement the setter, or
-                the node is not exposed.
-
         Raises:
-            HardwareError: Underlying SDK call failed in the driver.
+            HardwareError: As ``_write_bench_knob``.
         """
-        if not self._driver or not self._driver.active:
-            return False
-        if not hasattr(self._driver, 'set_num_max_queued_urbs'):
-            return False
-        return bool(self._driver.set_num_max_queued_urbs(value=value))
+        self._write_bench_knob('set_num_max_queued_urbs', value=value)
 
-    def _set_max_num_buffer(self, value: int) -> bool:
-        """Set Pylon InstantCamera MaxNumBuffer.
-
-        Per Basler `instant-camera-parameters.html`: count of buffers the
-        SDK allocates for grabbing. Default 10; Etaluma production caps
-        to 3 (Windows non-paged-pool bound). Bench characterization
-        uses 10 to match Pylon Viewer.
-
-        Pylon-only. The driver stores the value on `_max_num_buffer` so
-        the connect() lifecycle applies it post-Open() before the node
-        locks. An immediate SetValue is also attempted; pypylon 26.4.x
-        makes the node read-only once AcquireContinuousConfiguration
-        auto-starts grabbing inside Open(), so a live override needs
-        StopGrabbing first.
-
-        Args:
-            value: New MaxNumBuffer (positive int).
-
-        Returns:
-            bool: True on immediate SetValue success. False if camera is
-                absent / inactive, the driver doesn't implement the
-                setter, or the node is currently locked (the value is
-                still stored for the next connect).
-
-        Raises:
-            HardwareError: Underlying SDK call failed in the driver.
-        """
-        if not self._driver or not self._driver.active:
-            return False
-        if not hasattr(self._driver, 'set_max_num_buffer'):
-            return False
-        return bool(self._driver.set_max_num_buffer(value=int(value)))
-
-    def _set_grab_strategy(self, name: str) -> bool:
+    def _set_grab_strategy(self, name: str) -> None:
         """Set the Pylon GrabStrategy used by the next start_grabbing().
 
         Production default is LatestImageOnly (the contract for
@@ -765,75 +696,43 @@ class ImagingAPI:
         Args:
             name: 'LatestImageOnly' or 'OneByOne'.
 
-        Returns:
-            bool: True on accepted name. False if camera is absent or
-                the driver doesn't implement the setter.
-
         Raises:
+            HardwareError: As ``_write_bench_knob``.
             ValueError: name is not a recognized strategy.
         """
-        if not self._driver:
-            return False
-        if not hasattr(self._driver, 'set_grab_strategy'):
-            return False
-        return bool(self._driver.set_grab_strategy(name=name))
+        self._write_bench_knob('set_grab_strategy', name=name)
 
-    def _set_gev_packet_size(self, size_bytes: int) -> bool:
+    def _set_gev_packet_size(self, size_bytes: int) -> None:
         """Set GevSCPSPacketSize (GigE-only Pylon node).
 
         Packet size in bytes. 1500 = standard Ethernet MTU; 9000 =
         typical jumbo-frame size. Larger packets reduce per-camera
         CPU + packet rate but require OS-level jumbo-frame config.
-
-        USB3 cameras do not expose the node; returns False so the
-        bench-probe sweep can call this method unconditionally per
-        cell.
+        USB3 cameras do not offer the node.
 
         Args:
             size_bytes: Packet size in bytes (positive int).
 
-        Returns:
-            bool: True on success. False if the camera is absent /
-                inactive, size_bytes is non-positive, the driver
-                doesn't implement the setter, or the node is not
-                exposed.
-
         Raises:
-            HardwareError: Underlying SDK call failed in the driver.
+            HardwareError: As ``_write_bench_knob``.
         """
-        if not self._driver or not self._driver.active:
-            return False
-        if not hasattr(self._driver, 'set_gev_packet_size'):
-            return False
-        return bool(self._driver.set_gev_packet_size(size_bytes=size_bytes))
+        self._write_bench_knob('set_gev_packet_size', size_bytes=size_bytes)
 
-    def _set_gev_inter_packet_delay(self, delay_ticks: int) -> bool:
+    def _set_gev_inter_packet_delay(self, delay_ticks: int) -> None:
         """Set GevSCPD (GigE inter-packet delay, in clock ticks).
 
         Inserts a wait between successive packets to throttle the
         camera. Used when multiple cameras share a single GigE link
-        or when the host CPU can't keep up. 0 = no delay.
-
-        USB3 cameras do not expose the node; returns False so the
-        bench-probe sweep can call this method unconditionally per
-        cell.
+        or when the host CPU can't keep up. 0 = no delay. USB3 cameras
+        do not offer the node.
 
         Args:
             delay_ticks: Non-negative int; camera-specific tick rate.
 
-        Returns:
-            bool: True on success. False if the camera is absent /
-                inactive, delay_ticks is negative, the driver doesn't
-                implement the setter, or the node is not exposed.
-
         Raises:
-            HardwareError: Underlying SDK call failed in the driver.
+            HardwareError: As ``_write_bench_knob``.
         """
-        if not self._driver or not self._driver.active:
-            return False
-        if not hasattr(self._driver, 'set_gev_inter_packet_delay'):
-            return False
-        return bool(self._driver.set_gev_inter_packet_delay(delay_ticks=delay_ticks))
+        self._write_bench_knob('set_gev_inter_packet_delay', delay_ticks=delay_ticks)
 
     # --- Capture ---
     def _capture_still_impl(
@@ -843,11 +742,12 @@ class ImagingAPI:
         member: str,
         accept_dark: bool = False,
         exclude_sources: tuple[FrameValiditySource, ...] = (),
-        all_ones_check: bool = False,
+        measure_saturation: bool = False,
         timeout_s: float = 0.0,
         sum_count: int = 1,
         sum_delay_s: float = 0.0,
-        sum_iteration_callback: Callable[[], None] | None = None,
+        sum_iteration_callback: Callable[[SumProgress], None] | None = None,
+        exposed_after_call: bool = False,
     ) -> CapturedStill:
         """Capture a frame guaranteed to reflect the current hardware state.
 
@@ -867,7 +767,7 @@ class ImagingAPI:
             exclude_sources: Sources to ignore for validity, e.g. ``(FrameValiditySource.Z_MOVE,)``.
                 The frame returned can predate an excluded change, so a
                 frame that is measured or recorded never excludes one.
-            all_ones_check: Measure the frame's saturation. A blown frame
+            measure_saturation: Measure the frame's saturation. A blown frame
                 is grabbed again once and, blown again, kept; the record
                 carries the fraction either way (``FrameRecord``
                 ``saturated_fraction``, ``blown``). Without it both are None.
@@ -882,10 +782,14 @@ class ImagingAPI:
                 None -- for callers whose dark frames are legitimate while
                 lit: autofocus sweeps (an out-of-focus fluorescence plane can
                 carry no signal) and benchmark probes.
-            timeout_s: Timeout (seconds) for the final get_image call.
+            timeout_s: Timeout (seconds) for the final capture_image call.
             sum_count: Number of frames to sum for noise reduction.
             sum_delay_s: Delay between summed frames.
-            sum_iteration_callback: Called after each summed frame.
+            sum_iteration_callback: Called after each summed frame with how
+                far the sum has got (``SumProgress``).
+            exposed_after_call: Record the caller's change
+                (``FrameValiditySource.CALLER``) once the capture can run,
+                so only a frame exposed after it is kept.
 
         Returns:
             CapturedStill: The captured image with its record.
@@ -901,6 +805,8 @@ class ImagingAPI:
                 ``'record_read_failed'``, a frame came but the camera did not
                 answer a read its record needs, chained from the
                 ``CameraReadFailedError``.
+            CameraReadFailedError: The camera did not answer whether it is
+                grabbing, asked before the capture; nothing was captured.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, absent at the call or removed during the capture;
                 ``'camera_not_streaming'``, connected but not grabbing.
@@ -925,7 +831,7 @@ class ImagingAPI:
         """
         # A capture refused at its call records nothing; every capture past
         # it records its evidence in last_capture_info, frame or not.
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected(member)
 
         # active (connected) is necessary but not sufficient to deliver a
@@ -935,11 +841,22 @@ class ImagingAPI:
         # as that, distinctly, so a stopped or not-yet-started feed is not
         # misread as a grab timeout.
         if not self._driver.is_grabbing():
+            # A camera removed since the check above stops grabbing as its
+            # removal is marked: it is refused as the loss it is.
+            if not self._scope.camera_connected:
+                raise _camera_not_connected(member)
             logger.warning(
                 '[SCOPE API ] capture_still: no active grab (streaming not '
                 'started or stopped) -- refused until the feed is running.'
             )
             raise HardwareCommandRefusedError('camera_not_streaming', member)
+
+        # Past the refusals, so a refused capture records nothing, and
+        # before the deadline is frozen, so it budgets the change's frames.
+        if exposed_after_call:
+            self._frame_validity.invalidate(
+                FrameValiditySource.CALLER, began_ns=host_clock.steady_ns()
+            )
 
         hold_start = time.monotonic()
         hold_mark = _FeedMark.read(self._driver)
@@ -971,7 +888,7 @@ class ImagingAPI:
 
         def _deadline_expired() -> bool:
             now = time.monotonic()
-            if not self.frame_validity.owed(exclude_sources=exclude_sources).moving:
+            if not self._frame_validity.owed(exclude_sources=exclude_sources).moving:
                 _clock['active'] += now - _clock['last']
             _clock['last'] = now
             return _clock['active'] > deadline_s
@@ -1040,7 +957,7 @@ class ImagingAPI:
             # do this job).
             counts_before = {
                 s: c
-                for s, c in self.frame_validity.invalidation_counts.items()
+                for s, c in self._frame_validity.invalidation_counts.items()
                 if s not in exclude_sources
             }
 
@@ -1057,13 +974,13 @@ class ImagingAPI:
                 drain_mark = _FeedMark.read(self._driver)
                 drained = self._driver.grab_new_capture(timeout_s=grab_timeout_s)
                 if drained is not None:
-                    self.frame_validity.count_frame(drained.seq, by=Counter.DRAIN)
+                    self._frame_validity.count_frame(drained.seq, by=Counter.DRAIN)
                     drain_iterations += 1
                 else:
-                    owed = self.frame_validity.owed(exclude_sources=exclude_sources)
+                    owed = self._frame_validity.owed(exclude_sources=exclude_sources)
                     # The removal latch is set the moment a removal is seen;
                     # ``active`` is released later, off-thread.
-                    removed = self._camera.camera_removed or not self._driver.active
+                    removed = not self._scope.camera_connected
                     logger.warning(
                         f'[SCOPE API ] capture_still: frame drain failed -- '
                         f'grab_new_capture returned status=False after '
@@ -1105,13 +1022,12 @@ class ImagingAPI:
             judged = _Judged(exclude_sources=exclude_sources)
             grabbed = self._get_image_impl(
                 force_to_8bit=force_to_8bit,
-                all_ones_check=all_ones_check,
+                measure_saturation=measure_saturation,
                 dark_floor_check=expected_lit and not accept_dark,
                 timeout_s=timeout_s,
                 sum_count=sum_count,
                 sum_delay_s=sum_delay_s,
                 sum_iteration_callback=sum_iteration_callback,
-                force_new_capture=True,
                 new_capture_timeout_s=grab_timeout_s,
                 verify_chunk_targets=True,
                 judged=judged,
@@ -1127,7 +1043,7 @@ class ImagingAPI:
             # key the snapshot lacks.
             counts_after = {
                 s: c
-                for s, c in self.frame_validity.invalidation_counts.items()
+                for s, c in self._frame_validity.invalidation_counts.items()
                 if s not in exclude_sources
             }
             if counts_after != counts_before:
@@ -1157,7 +1073,7 @@ class ImagingAPI:
                 # that handles a failed capture handles this one; one that
                 # failed because the camera left between the grab and the
                 # read is that removal.
-                judgments = self.frame_validity.judgments(grabbed.earliest)
+                judgments = self._frame_validity.judgments(grabbed.earliest)
                 # Its time is the first frame's start on the camera's clock,
                 # through the mapping its cycle took before the drain, the one
                 # its record carries; a camera without a latch, or a
@@ -1176,7 +1092,7 @@ class ImagingAPI:
                         judgments=judgments,
                         saturated_fraction=grabbed.saturated_fraction,
                         dark=grabbed.dark,
-                        auto_gain=lock.state if lock is not None else None,
+                        auto_gain_convergence=lock.state if lock is not None else None,
                     )
                 except CameraReadFailedError as unread:
                     _record_capture_info()
@@ -1188,7 +1104,10 @@ class ImagingAPI:
                     removed = True
                     raise _camera_not_connected(member) from unread
             if failed is None:
-                _api_log.log(VERBOSE, _capture_line(grabbed, record))
+                with self._state_lock:
+                    previous_seq = self._last_line_seq
+                    self._last_line_seq = grabbed.frame.seq
+                _api_log.log(VERBOSE, _capture_line(grabbed, record, previous_seq))
             _record_capture_info()
         finally:
             if lock is not None and not removed:
@@ -1197,28 +1116,97 @@ class ImagingAPI:
             raise failed.error(member)
         return CapturedStill(image=grabbed.image, record=record)
 
-    def _capture_holding_layer_impl(
-        self, layer: str, request: LayerCameraRequest, member: str, **capture
-    ) -> CapturedStill:
-        """``_capture_still_impl``, with the camera holding ``layer``'s stored settings.
+    def submit_still(
+        self,
+        body: Callable[..., object],
+        member: str,
+        *,
+        args: tuple = (),
+        waiter: concurrent.futures.Future,
+        timeout_s: float,
+        frames_summed: int,
+        sum_delay_s: float,
+        write_bound_s: float,
+    ) -> concurrent.futures.Future:
+        """Put a still's whole body on the camera lane, bounded as its capture is.
 
+        For a module whose still is one camera-lane task from grab to save
+        (``ManualCaptureController``), so no camera write lands between the
+        grab and the record built about it; the body captures through
+        ``capture_holding_channel_on_lane``. Not part of the L2 surface: a
+        client takes a still through ``capture_still``. The task is admitted
+        or refused on the calling thread, under the caller's taking, and its
+        outcome settles ``waiter``, a Future the caller made and marked
+        running.
+
+        The caller is told within the capture's own bound for ``timeout_s``,
+        ``frames_summed`` and ``sum_delay_s`` (as ``capture_still`` bounds it),
+        plus the camera's hold of the shown channel, plus ``write_bound_s``,
+        the body's own work past the capture.
+
+        Returns:
+            The caller's outcome: ``waiter``'s, or ``LaneCallStillRunningError``
+            once the bound runs out first.
+
+        Raises:
+            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, a
+                ``frames_summed`` that is not a whole number of at least 1,
+                or one above ``SUM_COUNT_RANGE``'s 100; ``'not_a_number'`` or
+                ``'out_of_range'``, a ``timeout_s`` or ``sum_delay_s`` that is
+                no wait.
+            HardwareCommandRefusedError: the lane is closed, or a run, a
+                diagnostic or a home holds the scope and this call is not made
+                under its taking.
+        """
+        grab_s = self._capture_wait_s(
+            (), timeout_s, frames_summed, sum_delay_s, exposed_after_call=False
+        )
+        return self._camera._submit_camera(
+            body,
+            member,
+            args=args,
+            waiter=waiter,
+            bound_s=grab_s + self._camera._CAMERA_WRITE_TIMEOUT_S + write_bound_s,
+        )
+
+    def capture_holding_channel_on_lane(
+        self, channel: str, member: str, **capture
+    ) -> CapturedStill:
+        """``_capture_still_impl``, with the camera holding ``channel``'s stored settings.
+
+        Not part of the L2 surface: the capture a ``submit_still`` body takes.
         For a capture that is already its own camera-lane task (the still):
-        the camera's hold for a capture (``CameraAPI._hold_layer_for_capture``)
+        the camera's hold for a capture (``CameraAPI._hold_channel_for_capture``)
         runs inline, as the capture body does, so neither is admitted again
         against whatever holds the scope now. ``capture`` is the capture
-        body's keyword arguments. A frame named and set for ``layer`` is lit
-        by no other LED, so another one lit refuses it before the hold.
+        body's keyword arguments. The settings held are the channel's stored
+        ones (``CameraAPI._channel_request``), never a caller's.
+
+        Raises:
+            As ``CameraAPI._channel_request`` says, and as
+            ``_capture_holding`` says.
+        """
+        request = self._camera._channel_request(channel, member)
+        return self._capture_holding(channel, request, member, **capture)
+
+    def _capture_holding(
+        self, channel: str, request: ChannelCameraRequest, member: str, **capture
+    ) -> CapturedStill:
+        """The capture with the camera holding ``request``, built from ``channel``'s store.
+
+        A frame named and set for ``channel`` is lit by no other LED, so
+        another one lit refuses it before the hold.
 
         Raises:
             HardwareCommandRefusedError: ``'other_led_lit'``, an LED other
-                than ``layer``'s is lit; nothing was written or captured. As
-                ``_hold_layer_for_capture`` says, and whatever the capture
+                than ``channel``'s is lit; nothing was written or captured. As
+                ``_hold_channel_for_capture`` says, and whatever the capture
                 raises.
-            CameraSettingRejected: as ``_hold_layer_for_capture`` says.
+            CameraSettingFailedError: as ``_hold_channel_for_capture`` says.
         """
-        if lit_other_than(self._scope.illumination, layer):
+        if lit_other_than(self._scope.illumination, channel):
             raise HardwareCommandRefusedError('other_led_lit', member)
-        self._camera._hold_layer_for_capture(layer, request, member)
+        self._camera._hold_channel_for_capture(channel, request, member)
         return self._capture_still_impl(member=member, **capture)
 
     def _build_frame_record(
@@ -1231,7 +1219,7 @@ class ImagingAPI:
         judgments: tuple[Judgment, ...],
         saturated_fraction: float | None,
         dark: bool | None,
-        auto_gain: AutoGainConvergence | None,
+        auto_gain_convergence: AutoGainConvergence | None,
     ) -> FrameRecord:
         """The instrument's account of the frame just grabbed, on the grab's lane.
 
@@ -1258,18 +1246,17 @@ class ImagingAPI:
             lit=dict(lit),
             frames_summed=frames_summed,
             frame_significant_bits=frame_significant_bits,
-            binning_size=self._camera._held_or_read('binning'),
+            binning=self._camera._held_or_read('binning'),
             camera_model=camera.camera_model,
-            camera_tick_hz=camera.camera_timestamp_tick_hz,
+            camera_timestamp_tick_hz=camera.camera_timestamp_tick_hz,
             clock_mapping=clock_mapping,
             judgments=judgments,
             saturated_fraction=saturated_fraction,
             dark=dark,
-            held_channel=self._camera.get_held_layer(),
-            auto_gain=auto_gain,
+            held_channel=self._camera.get_held_channel(),
+            auto_gain_convergence=auto_gain_convergence,
         )
 
-    @api(in_process=True)
     def map_camera_clock(self) -> ClockMapping | None:
         """The camera's clock mapped onto the host's steady and wall clocks, now.
 
@@ -1280,12 +1267,13 @@ class ImagingAPI:
 
         Returns:
             ClockMapping | None: The mapping; None for a camera without a
-                latch (``capabilities.camera_has_clock_latch``).
+                latch (``capabilities.camera_has_clock_latch``), and when
+                the latch probe failed as the camera came up.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The latch or the read of what it latched
                 failed.
         """
@@ -1329,7 +1317,7 @@ class ImagingAPI:
         dispatcher's wait both read: the frames owed (``FrameValidity.owed``),
         each at ``frame_cost_s`` and the deadline's margin.
         """
-        owed = self.frame_validity.owed(exclude_sources=exclude_sources)
+        owed = self._frame_validity.owed(exclude_sources=exclude_sources)
         return owed.frames, owed.frames * frame_cost_s * self._CAPTURE_DEADLINE_MARGIN
 
     def _settle_limit(
@@ -1344,7 +1332,6 @@ class ImagingAPI:
         n, settle_s = self._settle_budget(exclude_sources, frame_cost_s)
         return n, self._CAPTURE_DEADLINE_FLOOR_S + settle_s
 
-    @api(in_process=True)
     def changes_in_force_limit_s(
         self, exclude_sources: tuple[FrameValiditySource, ...] = ()
     ) -> float:
@@ -1377,7 +1364,7 @@ class ImagingAPI:
         The one answer to whether a frame would count: a capture's drain
         ends on it, a recording waits on it before its first frame, and the
         live view, a REST client and a plugin ask it, so none waits on
-        anything else: no frame is owed (``FrameValidity.owed``). It is
+        anything else: no frame is owed. It is
         never a camera command.
 
         Args:
@@ -1389,7 +1376,7 @@ class ImagingAPI:
         Raises:
             Nothing.
         """
-        return self.frame_validity.owed(exclude_sources=exclude_sources).frames == 0
+        return self._frame_validity.owed(exclude_sources=exclude_sources).frames == 0
 
     def _black_level_for_record(self) -> float | None:
         """The black level a frame's record carries: a fresh read beside the
@@ -1403,16 +1390,17 @@ class ImagingAPI:
     @api(in_process=True, engineering=True)
     def capture_still(
         self,
-        hold: LayerHold | None = None,
+        channel: str | None = None,
         *,
         force_to_8bit: bool = True,
         accept_dark: bool = False,
         exclude_sources: tuple[FrameValiditySource, ...] = (),
-        all_ones_check: bool = False,
+        measure_saturation: bool = False,
         timeout_s: float = 0.0,
-        sum_count: int = 1,
+        frames_summed: int = 1,
         sum_delay_s: float = 0.0,
-        sum_iteration_callback: Callable[[], None] | None = None,
+        sum_iteration_callback: Callable[[SumProgress], None] | None = None,
+        exposed_after_call: bool = False,
     ) -> CapturedStill:
         """Capture a frame-valid image on the camera worker, and hand it back with its record.
 
@@ -1429,16 +1417,18 @@ class ImagingAPI:
         image (``CapturedStill``), so the record is the frame's and no later
         capture's; a caller that needs only the pixels reads ``.image``.
 
-        Given ``hold``, the camera holds that layer's stored settings for the
-        grab (``CameraAPI.hold_layer``), in the same camera-lane task; given
-        None, it captures with the camera as set. In-process only, as
-        ``hold_layer`` is: the Session reads the layer's store and hands it
-        in (``ScopeSession.capture_still``), so a still is held at no
-        settings but its layer's.
+        Given ``channel``, the camera holds that channel's stored settings for
+        the grab, read from its store (``CameraAPI.hold_channel``), in the same
+        camera-lane task, so a still is held at no settings but its channel's;
+        given None, it captures with the camera as set.
+
+        A ``frames_summed`` above 100 (``SUM_COUNT_RANGE``) sums 100 frames, the
+        record's ``frames_summed`` says 100, and the capture, once taken,
+        reports one ``'value_clamped'`` notice.
 
         Args:
-            hold: The layer whose stored settings the camera holds for the
-                grab, or None for the camera as set.
+            channel: The channel whose stored settings the camera holds for
+                the grab, or None for the camera as set.
             force_to_8bit: True for an 8-bit image; False for the camera's
                 own depth, in a uint16 array for a 12- or 16-bit camera.
             accept_dark: While a channel is lit (at a current above 0 mA), a
@@ -1450,26 +1440,39 @@ class ImagingAPI:
                 ``(FrameValiditySource.Z_MOVE,)``. The frame can then predate
                 such a change, so a frame that is measured or saved never
                 excludes one.
-            all_ones_check: Measure the frame's saturation: a blown frame is
+            measure_saturation: Measure the frame's saturation: a blown frame is
                 grabbed again once and, blown again, kept.
             timeout_s: Seconds the grab, and each summed frame, keeps taking
                 frames for one that passes its checks, once the stale ones are
                 passed over; 0, the default, gives each one try.
-            sum_count: Frames summed into the image, for noise reduction; a
+            frames_summed: Frames summed into the image, for noise reduction; a
                 sum's array is uint16.
             sum_delay_s: Seconds between summed frames.
-            sum_iteration_callback: Called after each summed frame, on the
-                camera's lane.
+            sum_iteration_callback: Called after each summed frame with how
+                far the sum has got (``SumProgress``), on the camera's lane.
+            exposed_after_call: True to keep only a frame exposed after this
+                call, for a caller that changed what the camera sees
+                outside LVP (a light or a shutter of its own) and has
+                waited for it to settle: the capture records a change
+                (``FrameValiditySource.CALLER``) as it starts on the
+                camera's lane, waited out by the LED's count, and a
+                capture refused before it starts records none. False, the
+                default, waits for the changes LVP
+                recorded only, so after a change made outside LVP the frame
+                kept can have been exposed before it.
 
         Returns:
             The frame's ``CapturedStill``: its image, (H, W) for a mono
             camera and (H, W, 3) for a color one, and its record.
 
         Raises:
-            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, a
-                time is not a wait from 0 to 30 days, or the wait for the
-                capture and every frame of its sum together is longer.
-                Nothing reached the camera.
+            ArgumentRefusedError: ``'out_of_range'``, ``frames_summed`` is not a
+                whole number of at least 1; ``'not_a_number'`` or
+                ``'out_of_range'``, a time is not a wait from 0 to 30 days, or
+                the wait for the capture and every frame of its sum together
+                is longer; given ``channel``, ``'channel_unknown'``,
+                ``channel`` is no channel, or its stored auto-gain bounds are
+                ones the arm cannot read. Nothing reached the camera.
             CaptureFailedError: ``'no_frame'``, the camera delivered none
                 within its grab window; ``'deadline_expired'``, changes kept
                 landing until the deadline passed; ``'no_fresh_frame'``,
@@ -1479,43 +1482,88 @@ class ImagingAPI:
                 frame came but the camera did not answer a read of the gain,
                 exposure or black level its record needs, so it was not kept,
                 chained from the ``CameraReadFailedError``.
+            CameraReadFailedError: The camera did not answer whether it is
+                grabbing, asked before the capture; nothing was captured.
             HardwareCommandRefusedError: ``'not_connected'``, naming this
                 member, with no camera at the call or removed during the
                 capture; ``'camera_not_streaming'``, connected but not
-                grabbing; or, given ``hold``, a run, a diagnostic or a home
-                holds the scope, or ``'other_led_lit'``, an LED other than its
-                layer's is lit.
-            CameraSettingRejected: given ``hold``, the camera refused one of
-                its settings; nothing was captured.
+                grabbing; or, given ``channel``, ``'not_on_this_scope'``, this
+                scope has no ``channel``, a run, a diagnostic or a home holds
+                the scope, or ``'other_led_lit'``, an LED other than its
+                channel's is lit.
+            ConfigurationDefectError: given ``channel``,
+                ``'channels_unresolved'``, this scope's channels could not be
+                resolved. Nothing reached the camera.
+            CameraSettingFailedError: given ``channel``, the camera did not take
+                one of its settings: ``'camera_rejected'``, it refused one or
+                its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; ``'camera_read_failed'``, the
+                camera's gain and exposure range could not be read, so none
+                was sent. Nothing was captured.
         """
-        wait_s = self._capture_wait_s(exclude_sources, timeout_s, sum_count, sum_delay_s)
+        refuse_unless_count(frames_summed, 'frames_summed')
+        asked_sum, sum_count = frames_summed, self._sum_held_to_range(frames_summed)
+        wait_s = self._capture_wait_s(
+            exclude_sources,
+            timeout_s,
+            sum_count,
+            sum_delay_s,
+            exposed_after_call=exposed_after_call,
+        )
         capture = {
             'force_to_8bit': force_to_8bit,
             'accept_dark': accept_dark,
             'exclude_sources': exclude_sources,
-            'all_ones_check': all_ones_check,
+            'measure_saturation': measure_saturation,
             'timeout_s': timeout_s,
             'sum_count': sum_count,
             'sum_delay_s': sum_delay_s,
             'sum_iteration_callback': sum_iteration_callback,
+            'exposed_after_call': exposed_after_call,
         }
-        if hold is None:
-            return self._camera._dispatch_camera(
+        if channel is None:
+            still = self._camera._dispatch_camera(
                 self._capture_still_impl,
                 'capture_still',
                 kwargs={'member': 'capture_still', **capture},
                 timeout_s=wait_s,
             )
-        if hold.request.auto_gain:
-            _refuse_unless_auto_gain_settings(hold.request.auto_gain_settings, 'hold')
-        # The hold's writes run in the same task, ahead of the capture.
-        return self._camera._dispatch_camera(
-            self._capture_holding_layer_impl,
-            'capture_still',
-            args=(hold.channel, hold.request, 'capture_still'),
-            kwargs=capture,
-            timeout_s=wait_s + self._camera._CAMERA_WRITE_TIMEOUT_S,
-        )
+        else:
+            request = self._camera._channel_request(channel, 'capture_still')
+            # The hold's writes run in the same task, ahead of the capture.
+            still = self._camera._dispatch_camera(
+                self._capture_holding,
+                'capture_still',
+                args=(channel, request, 'capture_still'),
+                kwargs=capture,
+                timeout_s=wait_s + self._camera._CAMERA_WRITE_TIMEOUT_S,
+            )
+        self._tell_clamped_sum(asked_sum, sum_count)
+        return still
+
+    @staticmethod
+    def _sum_held_to_range(sum_count: int) -> int:
+        """A caller's ``sum_count``, at most ``SUM_COUNT_RANGE``'s 100.
+
+        ``sum_count`` is judged by then (``refuse_unless_count``), so it is
+        a whole number of at least 1, and the 100 keeps it one.
+        """
+        return cap_stored_value(sum_count, None, SUM_COUNT_RANGE[1])[1]
+
+    @staticmethod
+    def _tell_clamped_sum(asked: int, summed: int) -> None:
+        """Report, once its capture is taken, a caller's sum held at 100.
+
+        Solicited: it answers the call that asked. A capture that raised
+        tells nothing, as a refused write does not.
+        """
+        if summed != asked:
+            notifications.report_outcome(
+                ValueClampedNotice([('camera', 'frames_summed', float(asked), float(summed))]),
+                solicited=True,
+                category='Camera',
+            )
 
     def _capture_wait_s(
         self,
@@ -1523,13 +1571,22 @@ class ImagingAPI:
         timeout_s: float,
         sum_count: int,
         sum_delay_s: float,
+        *,
+        exposed_after_call: bool,
     ) -> float:
         """How long a public capture waits for its camera-lane task.
 
+        Args:
+            exposed_after_call: The capture records the caller's change
+                (``FrameValiditySource.CALLER``) on the lane, so its frames
+                are budgeted here, before they are owed.
+
         Raises:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, as
-                ``capture_still`` says.
+                ``submit_still`` says.
         """
+        refuse_unless_count(sum_count, 'frames_summed')
+        refuse_outside(sum_count, 'frames_summed', SUM_COUNT_RANGE)
         for name, value in (('timeout_s', timeout_s), ('sum_delay_s', sum_delay_s)):
             refuse_unless_wait_s(value, name)
         # The executor wait is a liveness bound, not a budget, so it scales
@@ -1548,6 +1605,9 @@ class ImagingAPI:
             self._CAPTURE_DEADLINE_MIN_FRAME_PERIOD_S,
         )
         _, settle_s = self._settle_budget(exclude_sources, frame_cost_s)
+        if exposed_after_call:
+            caller = self._frame_validity.rules()[FrameValiditySource.CALLER].skip
+            settle_s += caller * frame_cost_s * self._CAPTURE_DEADLINE_MARGIN
         wait_s = (
             self._CAPTURE_WAIT_TIMEOUT_S
             + timeout_s
@@ -1586,10 +1646,10 @@ class ImagingAPI:
                 full scale is taken.
 
         Raises:
-            ArgumentRefusedError: ``'out_of_range'``, *significant_bits* is
+            ArgumentRefusedError: ``'out_of_range'``, ``significant_bits`` is
                 outside 1 to 16, the depths a frame's 16-bit container holds.
         """
-        _refuse_unusable_depth(significant_bits)
+        image_utils.refuse_unusable_depth(significant_bits)
         if arr is None or arr.size == 0:
             return 0.0
         full_scale = (1 << significant_bits) - 1
@@ -1614,7 +1674,7 @@ class ImagingAPI:
         dtype -- the same depth rule as ``saturated_fraction``, and the same
         refusal of a depth no frame has.
         """
-        _refuse_unusable_depth(significant_bits)
+        image_utils.refuse_unusable_depth(significant_bits)
         if arr is None or arr.size == 0:
             return 0.0
         full_scale = (1 << significant_bits) - 1
@@ -1625,21 +1685,19 @@ class ImagingAPI:
         self,
         force_to_8bit: bool = True,
         timeout_s: float = 5.0,
-        all_ones_check: bool = False,
+        measure_saturation: bool = False,
         dark_floor_check: bool = False,
         sum_count: int = 1,
         sum_delay_s: float = 0.0,
-        sum_iteration_callback: Callable[[], None] | None = None,
-        force_new_capture: bool = False,
+        sum_iteration_callback: Callable[[SumProgress], None] | None = None,
         new_capture_timeout_s: float = 5.0,
         verify_chunk_targets: bool = False,
         judged: _Judged | None = None,
     ) -> np.ndarray | _NoFrame:
         """Grab and return an image from the camera.
 
-        By default returns the last buffered frame. Set force_new_capture=True
-        to trigger a fresh capture. Multiple frames can be summed for noise
-        reduction via sum_count.
+        Waits for a frame the camera captures after the call. Multiple
+        frames can be summed for noise reduction via sum_count.
 
         This is the ungated primitive: it does NOT wait for frame validity,
         so the returned frame may not reflect a just-changed gain, exposure,
@@ -1650,19 +1708,19 @@ class ImagingAPI:
         Args:
             force_to_8bit: Convert 12-bit images to 8-bit output.
             timeout_s: Max seconds to wait for a valid frame.
-            all_ones_check: Measure each kept frame's saturation; a blown one
+            measure_saturation: Measure each kept frame's saturation; a blown one
                 is grabbed again once, then kept (``_Grabbed.saturated_fraction``).
             dark_floor_check: Pass over frames with essentially no pixel
                 above the dark floor until a lit frame arrives, and when
                 timeout_s expires keep the dark one (``_Grabbed.dark``).
                 Internal transport of the value
                 capture_still derives from commanded LED state; the
-                public get_image never sets it (probes and diagnostics
+                public capture_image never sets it (probes and diagnostics
                 must see what the camera sees, dark or not).
             sum_count: Number of frames to sum for noise reduction.
             sum_delay_s: Delay in seconds between summed frames.
-            sum_iteration_callback: Called after each summed frame.
-            force_new_capture: If True, wait for a new camera capture.
+            sum_iteration_callback: Called after each summed frame with how
+                far the sum has got (``SumProgress``).
             new_capture_timeout_s: Max seconds to wait for the new-capture
                 grab (passed positionally to driver.grab_new_capture). The
                 historical bare name `new_capture_timeout` claimed "ms" in
@@ -1690,8 +1748,8 @@ class ImagingAPI:
 
                 Shape is (H, W) 2D mono for mono-native cameras and
                 (H, W, 3) RGB for color-native cameras. Probe
-                `scope.capabilities.is_color_native` to disambiguate.
-                This method does NOT apply layer false-color -- apply
+                `scope.capabilities.camera_is_color` to disambiguate.
+                This method does NOT apply channel false-color -- apply
                 at the display / encode boundary via
                 `image_utils.mono_to_rgb_falsecolor(img, color)`.
 
@@ -1703,14 +1761,20 @@ class ImagingAPI:
                 frame carries (``CapturedStill.significant_bits``).
         """
 
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             return _NoFrame('removed', 'entry')
 
-        frames: list[Frame] = []
+        # The first and last frames kept, for the capture's record, and a
+        # sum's running total: each frame is added as it is kept, so a sum
+        # holds one total and two frames whatever its count, never every
+        # frame until the last.
+        first: Frame | None = None
+        last: Frame | None = None
+        combined: np.ndarray | None = None
         # What the kept frames were found to be, for the capture's record:
         # the most saturated of them, and whether any was kept dark. None
         # where the check was not asked.
-        kept_saturation = 0.0 if all_ones_check else None
+        kept_saturation = 0.0 if measure_saturation else None
         kept_dark = False if dark_floor_check else None
         # Arrival ordinal of the frame most recently taken into the sum; None
         # until the first one lands. Local by construction: a bound that
@@ -1726,53 +1790,47 @@ class ImagingAPI:
             stop_ns = mark.at_ns + timeout_ns
 
             while True:
-                frame = (
-                    self._driver.grab_new_capture(new_capture_timeout_s)
-                    if force_new_capture
-                    else self._driver.grab()
-                )
+                frame = self._driver.grab_new_capture(new_capture_timeout_s)
                 if frame is not None:
-                    self.frame_validity.count_frame(frame.seq, by=Counter.GRAB)
+                    self._frame_validity.count_frame(frame.seq, by=Counter.GRAB)
 
                 if frame is None:
                     # A camera that is gone will not deliver; don't retry for
                     # the whole timeout. The removal latch is set the moment a
                     # removal is seen; ``active`` is released later, off-thread,
                     # so it alone would miss a failure in between.
-                    if self._camera.camera_removed or not self._driver.active:
-                        logger.error('[SCOPE API ] get_image: camera disconnected')
+                    if not self._scope.camera_connected:
+                        logger.error('[SCOPE API ] capture_image: camera disconnected')
                         return _NoFrame('removed', leg)
                     if host_clock.steady_ns() > stop_ns:
                         logger.error(
-                            f'[SCOPE API ] get_image timeout ({timeout_s:.1f}s) exceeded; '
+                            f'[SCOPE API ] capture_image timeout ({timeout_s:.1f}s) exceeded; '
                             f'{mark.account(self._driver)}'
                         )
                         return _NoFrame('no_frame', leg)
-                    logger.debug('[SCOPE API ] get_image grab failed, retrying')
+                    logger.debug('[SCOPE API ] capture_image grab failed, retrying')
                     time.sleep(0.05)
                     continue
 
                 # A frame the one judgment does not count for some change was
                 # exposed before that change reached it: the next frame is
                 # taken, and every later check sees only a frame that counts.
-                unmet = judged.unmet(self.frame_validity, frame) if judged is not None else None
+                unmet = judged.unmet(self._frame_validity, frame) if judged is not None else None
                 if unmet is not None:
                     source = unmet.change.source
                     if host_clock.steady_ns() > stop_ns:
                         logger.warning(
-                            f'[SCOPE API ] get_image: no frame counted for the {source} '
+                            f'[SCOPE API ] capture_image: no frame counted for the {source} '
                             f'change within the grab bound (last frame seq={frame.seq}, '
                             f'{unmet.frames_after} frames after it, its count '
-                            f'{unmet.change.skip}) -- capture rejected. '
+                            f'{unmet.change.rule.skip}) -- capture rejected. '
                             f'{mark.account(self._driver)}'
                         )
                         return _NoFrame('no_fresh_frame', leg, source=source)
                     logger.debug(
-                        f'[SCOPE API ] get_image: frame seq={frame.seq} does not count '
+                        f'[SCOPE API ] capture_image: frame seq={frame.seq} does not count '
                         f'for the {source} change; waiting for the next'
                     )
-                    if not force_new_capture:
-                        time.sleep(0.05)
                     continue
 
                 # Saturation measures against the frame's own payload depth,
@@ -1780,7 +1838,7 @@ class ImagingAPI:
                 # container is blown at 4095, not 65535.
                 frame_saturation = (
                     self.saturated_fraction(frame.image, frame.significant_bits)
-                    if all_ones_check
+                    if measure_saturation
                     else None
                 )
                 frame_dark = False
@@ -1789,13 +1847,9 @@ class ImagingAPI:
                     # transient blip, then surface it. A blown frame is usually
                     # an over-exposure or stale-camera-gain symptom; accepting it
                     # silently (the prior behavior) hid real data corruption.
-                    retry = (
-                        self._driver.grab_new_capture(new_capture_timeout_s)
-                        if force_new_capture
-                        else self._driver.grab()
-                    )
+                    retry = self._driver.grab_new_capture(new_capture_timeout_s)
                     if retry is not None:
-                        self.frame_validity.count_frame(retry.seq, by=Counter.GRAB)
+                        self._frame_validity.count_frame(retry.seq, by=Counter.GRAB)
                     retry_saturation = (
                         self.saturated_fraction(retry.image, retry.significant_bits)
                         if retry is not None
@@ -1808,7 +1862,7 @@ class ImagingAPI:
                         # whoever took the capture tells it (a run once per
                         # step, a still once), so it is not told here.
                         logger.debug(
-                            f'[SCOPE API ] get_image: kept a frame '
+                            f'[SCOPE API ] capture_image: kept a frame '
                             f'{frame_saturation * 100.0:.0f}% saturated'
                         )
 
@@ -1832,7 +1886,7 @@ class ImagingAPI:
                             # told by whoever took the capture, as a blown
                             # frame is.
                             logger.debug(
-                                f'[SCOPE API ] get_image: frame is dark -- '
+                                f'[SCOPE API ] capture_image: frame is dark -- '
                                 f'{lit_fraction:.6f} of pixels above '
                                 f'{self._DARK_FLOOR_FRACTION:.0%} of full scale '
                                 f'(minimum {self._DARK_MIN_LIT_FRACTION}) with '
@@ -1851,13 +1905,8 @@ class ImagingAPI:
                             # exactly the path a lit frame takes.
                         else:
                             logger.debug(
-                                '[SCOPE API ] get_image: dark frame; waiting for a lit frame'
+                                '[SCOPE API ] capture_image: dark frame; waiting for a lit frame'
                             )
-                            if not force_new_capture:
-                                # Buffered grabs return the same frame until a
-                                # new one arrives; pace the retry instead of
-                                # spinning.
-                                time.sleep(0.05)
                             continue
 
                 if verify_chunk_targets:
@@ -1875,13 +1924,13 @@ class ImagingAPI:
                     if stale_source is not None:
                         if host_clock.steady_ns() > stop_ns:
                             chunks = frame.chunks or {}
-                            chunk_key = self.frame_validity.CHUNK_KEY_FOR_SOURCE.get(stale_source)
+                            chunk_key = self._frame_validity.CHUNK_KEY_FOR_SOURCE.get(stale_source)
                             logger.warning(
-                                f'[SCOPE API ] get_image: frame chunk for '
+                                f'[SCOPE API ] capture_image: frame chunk for '
                                 f'{stale_source} never matched the requested '
                                 f'target within {timeout_s:.1f}s '
                                 f'(chunk={chunks.get(chunk_key)}, '
-                                f'target={self.frame_validity.target(stale_source)}) -- '
+                                f'target={self._frame_validity.target(stale_source)}) -- '
                                 f'either the camera is still delivering frames '
                                 f'exposed under the previous settings, or it '
                                 f'clamped the requested value. Capture rejected. '
@@ -1889,14 +1938,10 @@ class ImagingAPI:
                             )
                             return _NoFrame('chunk_rejected', leg, source=stale_source)
                         logger.debug(
-                            f'[SCOPE API ] get_image: rejecting frame exposed '
+                            f'[SCOPE API ] capture_image: rejecting frame exposed '
                             f'under stale {stale_source}; waiting for a frame '
                             f'matching the requested value'
                         )
-                        if not force_new_capture:
-                            # Buffered grabs return the same frame until a new
-                            # one arrives; pace the retry instead of spinning.
-                            time.sleep(0.05)
                         continue
 
                 # Accept the frame. Each frame of a sum must be NEWER than the
@@ -1907,7 +1952,13 @@ class ImagingAPI:
                 # until it times out, losing the capture. The first frame of a
                 # sum has nothing to be newer than.
                 if earliest_seq is None or frame.seq > earliest_seq:
-                    frames.append(frame)
+                    if first is None:
+                        first = frame
+                    last = frame
+                    if sum_count > 1:
+                        if combined is None:
+                            combined = np.zeros_like(frame.image, dtype=np.uint32)
+                        combined += frame.image
                     if frame_saturation is not None:
                         kept_saturation = max(kept_saturation, frame_saturation)
                     if frame_dark:
@@ -1917,14 +1968,14 @@ class ImagingAPI:
                 # The expected path for a buffered camera, not a fault: the
                 # driver returned the frame we already summed, so poll again.
                 logger.debug(
-                    f'[SCOPE API ] get_image: frame {frame.seq} already summed '
+                    f'[SCOPE API ] capture_image: frame {frame.seq} already summed '
                     f'(need > {earliest_seq}); waiting for the next arrival'
                 )
 
                 # Timestamp not met -- check timeout then retry
                 if host_clock.steady_ns() > stop_ns:
                     logger.error(
-                        f'[SCOPE API ] get_image timeout ({timeout_s:.1f}s) exceeded; '
+                        f'[SCOPE API ] capture_image timeout ({timeout_s:.1f}s) exceeded; '
                         f'{mark.account(self._driver)}'
                     )
                     return _NoFrame('no_frame', leg)
@@ -1933,34 +1984,29 @@ class ImagingAPI:
             if sum_count > 1:
                 earliest_seq = frame.seq
                 if sum_iteration_callback is not None:
-                    sum_iteration_callback()
+                    sum_iteration_callback(SumProgress(kept=frame_index + 1, of=sum_count))
 
                 time.sleep(sum_delay_s)
 
         # Chain via a local variable instead of self.image_buffer. The old
-        # field was a permanent shadow copy of the latest get_image result,
-        # only ever read by get_image itself -- shadow state that pinned a
+        # field was a permanent shadow copy of the latest capture_image result,
+        # only ever read by capture_image itself -- shadow state that pinned a
         # frame indefinitely between calls. The _state_lock around per-write
-        # didn't actually serialize concurrent get_image calls anyway (chained
+        # didn't actually serialize concurrent capture_image calls anyway (chained
         # writes from different threads could still interleave).
         # The depth the frames were delivered at, carried by the frames
         # themselves: with the count, it is the sum's whole account.
-        frame_bits = frames[0].significant_bits
+        frame_bits = first.significant_bits
         with self._state_lock:
             self._last_frame_summing = (sum_count, frame_bits)
 
         if sum_count == 1:
-            image = frames[0].image
+            image = first.image
         else:
             # A sum is stored in a 16-bit container on every camera, an 8-bit
             # one included: its counts pass any one frame's range, and the
             # container is where they saturate.
             container_max = np.iinfo(np.uint16).max
-
-            combined = np.zeros_like(frames[0].image, dtype=np.uint32)
-            for summed in frames:
-                combined += summed.image
-
             image = np.minimum(combined, container_max).astype(np.uint16)
 
         objective = self._scope.runtime_state.get_current_objective()
@@ -1994,8 +2040,8 @@ class ImagingAPI:
         image.flags.writeable = False
         return _Grabbed(
             image=image,
-            frame=frames[-1],
-            earliest=frames[0],
+            frame=last,
+            earliest=first,
             saturated_fraction=kept_saturation,
             dark=kept_dark,
         )
@@ -2004,7 +2050,7 @@ class ImagingAPI:
     def judge_frame(self, frame: Frame) -> tuple[Judgment, ...]:
         """Whether ``frame`` counts for each source's last change, as a capture waits on it.
 
-        The one decision (``FrameValidity.judge``), asked of every change
+        The one decision, asked of every change
         recorded so far (gain, exposure, black level, LED, a move, ...), by
         each change's source's count (``capabilities.frame_rules``): a
         capture's record carries it for the frame it returns, and a frame
@@ -2020,7 +2066,7 @@ class ImagingAPI:
         Raises:
             Nothing.
         """
-        return self.frame_validity.judgments(frame)
+        return self._frame_validity.judgments(frame)
 
     @api(in_process=True)
     def recorded_changes(self) -> dict[FrameValiditySource, Change]:
@@ -2034,9 +2080,9 @@ class ImagingAPI:
         Raises:
             Nothing.
         """
-        return self.frame_validity.changes()
+        return self._frame_validity.changes()
 
-    @api(in_process=True)
+    @api(in_process=True, engineering=True)
     @contextlib.contextmanager
     def held_frame_rules(self, record: dict) -> Iterator[None]:
         """Judge the changes recorded inside the ``with`` block by counts not yet on disk.
@@ -2054,8 +2100,8 @@ class ImagingAPI:
         installation's.
 
         Args:
-            record: A camera timing record, schema 3, checked as a file is
-                (``FrameValidity.check_timing_record``).
+            record: A camera timing record, schema 3, checked as a timing
+                file is when the scope comes up.
 
         Raises:
             ArgumentRefusedError: ``'wrong_kind'``, a record this release
@@ -2076,22 +2122,21 @@ class ImagingAPI:
             ) from refused
         rules = FrameValidity.rules_from_record(record)
         with a_guarded_write(self._scope._activity_claim):
-            self.frame_validity.use_rules(rules)
+            self._frame_validity.use_rules(rules)
         try:
             yield
         finally:
-            self.frame_validity.use_rules(self._scope.capabilities.frame_rules)
+            self._frame_validity.use_rules(self._scope.capabilities.frame_rules)
 
-    @api(in_process=True)
-    def get_image(
+    @api(in_process=True, engineering=True)
+    def capture_image(
         self,
         force_to_8bit: bool = True,
         timeout_s: float = 5.0,
-        all_ones_check: bool = False,
-        sum_count: int = 1,
+        measure_saturation: bool = False,
+        frames_summed: int = 1,
         sum_delay_s: float = 0.0,
-        sum_iteration_callback: Callable[[], None] | None = None,
-        force_new_capture: bool = False,
+        sum_iteration_callback: Callable[[SumProgress], None] | None = None,
         new_capture_timeout_s: float = 5.0,
         verify_chunk_targets: bool = False,
     ) -> np.ndarray:
@@ -2107,25 +2152,27 @@ class ImagingAPI:
         pinned contract (introspected by tests), and a silent kwarg
         pass-through would re-open the door this split closed.
 
-        By default the last buffered frame is returned; ``force_new_capture``
-        waits for a fresh one. The grab is one command on the camera's lane,
-        waited for. It does not wait for frame validity, so the frame may not
-        reflect a just-changed gain, exposure, LED or stage position.
+        It waits for a frame the camera captures after the call; the last
+        buffered frame is ``buffered_image``'s. The grab is one command
+        on the camera's lane, waited for. It does not wait for frame validity,
+        so the frame may not reflect a just-changed gain, exposure, LED or
+        stage position.
+
+        A ``frames_summed`` above 100 (``SUM_COUNT_RANGE``) sums 100 frames, and
+        the grab, once taken, reports one ``'value_clamped'`` notice.
 
         Args:
             force_to_8bit: True for an 8-bit image; False for the camera's
                 own depth, in a uint16 array for a 12- or 16-bit camera.
             timeout_s: Seconds to wait for a frame.
-            all_ones_check: Measure each frame's saturation: a blown frame is
+            measure_saturation: Measure each frame's saturation: a blown frame is
                 grabbed again once, then kept.
-            sum_count: Frames summed into the image, for noise reduction; a
+            frames_summed: Frames summed into the image, for noise reduction; a
                 sum's array is uint16.
             sum_delay_s: Seconds between summed frames.
-            sum_iteration_callback: Called after each summed frame, on the
-                camera's lane.
-            force_new_capture: True to wait for a frame the camera captures
-                after the call, rather than take the last buffered one.
-            new_capture_timeout_s: Seconds to wait for that new frame.
+            sum_iteration_callback: Called after each summed frame with how
+                far the sum has got (``SumProgress``), on the camera's lane.
+            new_capture_timeout_s: Seconds to wait for the new frame.
             verify_chunk_targets: Pass over frames whose own record of
                 exposure and gain (the camera's chunk data) differs from the
                 last values asked for, until one matches or ``timeout_s``
@@ -2134,19 +2181,22 @@ class ImagingAPI:
 
         Returns:
             The image: (H, W) for a mono camera, (H, W, 3) for a color one,
-            with no channel's false colour applied.
+            with no channel's false color applied.
 
         Raises:
-            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, a
-                time is not a wait from 0 to 30 days, or the wait for every
-                frame of the sum together is longer. Nothing reached the
-                camera.
+            ArgumentRefusedError: ``'out_of_range'``, ``frames_summed`` is not a
+                whole number of at least 1; ``'not_a_number'`` or
+                ``'out_of_range'``, a time is not a wait from 0 to 30 days, or
+                the wait for every frame of the sum together is longer.
+                Nothing reached the camera.
             CaptureFailedError: ``'no_frame'``, no frame within the timeouts;
                 ``'chunk_rejected'``, frames came but none at the ``setting``
                 asked (``verify_chunk_targets``).
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, absent at the call or removed during the grab.
         """
+        refuse_unless_count(frames_summed, 'frames_summed')
+        asked_sum, sum_count = frames_summed, self._sum_held_to_range(frames_summed)
         for name, value in (
             ('timeout_s', timeout_s),
             ('sum_delay_s', sum_delay_s),
@@ -2162,27 +2212,30 @@ class ImagingAPI:
         refuse_unless_wait_s(wait_s, 'the wait for every frame of the sum')
         grabbed = self._camera._dispatch_camera(
             self._get_image_impl,
-            'get_image',
+            'capture_image',
             kwargs={
                 'force_to_8bit': force_to_8bit,
                 'timeout_s': timeout_s,
-                'all_ones_check': all_ones_check,
+                'measure_saturation': measure_saturation,
                 'sum_count': sum_count,
                 'sum_delay_s': sum_delay_s,
                 'sum_iteration_callback': sum_iteration_callback,
-                'force_new_capture': force_new_capture,
                 'new_capture_timeout_s': new_capture_timeout_s,
                 'verify_chunk_targets': verify_chunk_targets,
             },
             timeout_s=wait_s,
         )
         if isinstance(grabbed, _NoFrame):
-            raise grabbed.error('get_image')
+            raise grabbed.error('capture_image')
+        self._tell_clamped_sum(asked_sum, sum_count)
         return grabbed.image
 
-    @api(in_process=True)
-    def get_image_from_buffer(
-        self, force_to_8bit: bool = True, out_8bit: np.ndarray | None = None
+    def buffered_image(
+        self,
+        force_to_8bit: bool = True,
+        out_8bit: np.ndarray | None = None,
+        unless_seq: int | None = None,
+        stride: int = 1,
     ) -> tuple:
         """Grab the latest buffered frame from the camera without forcing a new capture.
 
@@ -2206,106 +2259,112 @@ class ImagingAPI:
                 allocation. The returned array is the buffer itself when used,
                 so the caller must copy (e.g. tobytes()) before the next call
                 overwrites it.
+            unless_seq: The ``seq`` of the frame the caller already has. When
+                the buffer still holds that frame, nothing is drawn or
+                converted: a poll faster than the camera delivers costs no
+                conversion.
+            stride: Take every ``stride``-th pixel of every ``stride``-th
+                row, 1 or more. A read with a stride above 1 samples the
+                raw frame and converts only the sample, and draws no scale
+                bar, whose size would be wrong on a sample: the pixels are
+                the image's own.
 
         Returns:
-            tuple: (image, seq) where image is numpy.ndarray and seq is the
-                   frame's hand-over ordinal (``Frame.seq``), the same for every
-                   read of one frame, or (None, None) if unavailable.
+            tuple: (image, frame) where image is numpy.ndarray and frame is
+                   the store's record of the frame it was read from
+                   (``Frame``: its ``seq``, ``stored`` count and
+                   ``arrived_ns`` among it), the same record for every read
+                   of one frame; (None, frame) when the buffered frame is
+                   ``unless_seq``'s; or (None, None) if unavailable.
                    Per the Sentinel-return contract: `if image is None: ...`.
 
         Raises:
-            ConfigurationDefectError: ``'scope_not_composed'``, no session has bound
-                this scope, so it has no scale-bar setting to read.
+            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
+                a ``stride`` that is not a whole number of at least 1, as
+                ``refuse_unless_count`` judges a count.
+            ConfigurationDefectError: ``'scope_not_composed'``, a read with
+                no stride when no session has bound this scope, so it has
+                no scale-bar setting to read.
         """
-        if not self._driver or not self._driver.active:
+        refuse_unless_count(stride, 'stride')
+        if not self._scope.camera_connected:
             return None, None
 
         frame = self._driver.grab()
         if frame is None:
             return None, None
-        # grab() returns the same buffered frame on every poll, and
-        # this preview path can poll faster than the camera delivers. The
-        # frame's arrival ordinal dedupes the count so validity skip counts
-        # retire against real frames, not poll rate -- counting polls let a
-        # capture accept a frame exposed under the previous gain/exposure/LED
-        # state. The ordinal also keeps a frame this path grabbed before a
-        # write from retiring any of that write's wait.
-        self.frame_validity.count_frame(frame.seq, by=Counter.PREVIEW)
+        if frame.seq == unless_seq:
+            return None, frame
         tmp = frame.image
 
-        objective = self._scope.runtime_state.get_current_objective()
-        use_scale_bar = self._resolve_use_scale_bar(
-            self._scope.read_setting('scale_bar.enabled'), objective
-        )
-
-        if use_scale_bar:
-            tmp = image_utils.add_scale_bar(
-                image=tmp,
-                objective=objective,
-                binning_size=self._camera.binning,
-                frames_summed=1,
-                frame_bits=frame.significant_bits,
-                capabilities=self._scope.capabilities,
+        if stride > 1:
+            tmp = tmp[::stride, ::stride]
+        else:
+            objective = self._scope.runtime_state.get_current_objective()
+            use_scale_bar = self._resolve_use_scale_bar(
+                self._scope.read_setting('scale_bar.enabled'), objective
             )
+            if use_scale_bar:
+                tmp = image_utils.add_scale_bar(
+                    image=tmp,
+                    objective=objective,
+                    binning_size=self._camera.binning,
+                    frames_summed=1,
+                    frame_bits=frame.significant_bits,
+                    capabilities=self._scope.capabilities,
+                )
 
         if force_to_8bit and tmp.dtype != np.uint8:
             tmp = image_utils.convert_to_8bit(tmp, frame.significant_bits, out=out_8bit)
 
-        return tmp, frame.seq
+        return tmp, frame
 
     @api
     @property
     def significant_bits(self) -> int:
-        """Meaningful payload bits of frames the current camera delivers.
+        """The depth of the frames the camera delivers now, in bits.
 
-        The depth a single captured frame should be scaled / tagged by (12 for a
-        Mono12 sensor, 8 for an 8-bit one); it follows ``set_image_mode``. A
-        summed frame carries the bits the sum can reach and is not described
-        by this -- ``CapturedStill.significant_bits`` answers for it. The deepest the
-        camera offers is ``capabilities.camera_max_significant_bits``.
-
-        Derived from the HELD pixel format (the one the camera last reported
-        or took)
-        via the driver's own depth rule (``significant_bits_for_format``, so
-        a constant-depth driver like FX2 stays authoritative), not a live
-        driver read: a transient format-read failure once made a 12-bit
-        camera report depth 16 here, so a fully blown frame passed the
-        saturation evidence check at 0.0% and files were stamped at the
-        wrong depth. A frame you are HOLDING carries its own depth
-        (``Frame.significant_bits``; ``CapturedStill.significant_bits`` for a capture).
+        12 for a 12-bit pixel format, 8 for an 8-bit one; it follows
+        ``set_image_mode``, answered from the pixel format the camera last
+        reported or took, with no camera read. A frame states its own
+        (``Frame.significant_bits``), and so does a summed still
+        (``CapturedStill.significant_bits``). The deepest the camera offers
+        is ``capabilities.max_camera_significant_bits``.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the scope has no
-                camera, so no frames have a depth.
+                camera connected, so no frames have a depth.
         """
-        driver = self._driver
-        if driver is None:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('significant_bits')
+        driver = self._driver
+        # The held format through the driver's own depth rule, never a live
+        # read: a transient format-read failure once made a 12-bit camera
+        # report 16 here, so a blown frame passed the saturation check at 0%
+        # and files were stamped at the wrong depth. The driver's rule keeps
+        # a constant-depth camera (the FX2) its own answer.
         return driver.significant_bits_for_format(self._camera.pixel_format)
 
     # --- Streaming control ---
     @api(admitted_by=(Admission.LANE_CALL,))
     def enable_streaming(self) -> None:
-        """Begin camera streaming -- the public way to start the live feed, and wait.
+        """Start the camera's live feed, and wait.
 
-        After ``connect()`` the camera is configured but NOT grabbing (the
-        camera-lifecycle split); ``Lumascope.initialize`` makes the one-time
-        bring-up start. This restarts a feed that was deliberately stopped,
-        and is idempotent on a feed already running. Refused, naming the camera,
-        when none is connected, or when the start finds it removed. A start
-        the FX2 does not take with the device still present raises its fault
-        (``CameraStreamStartFailedError`` for a START the device refused), the
-        camera left connected and not streaming; a later call tries again.
-        The start is one command on the camera's lane, waited for up to the
-        lane's geometry bound, since a start of the grab has been measured
-        near 11 s on a Pylon body.
+        The scope's bring-up starts the feed; this restarts one that was
+        stopped (``disable_streaming``) and leaves one already running as it
+        is. A start the camera does not take with the device still present
+        raises its fault (``CameraStreamStartFailedError``, with the camera
+        library's words), the camera left connected and not streaming; a
+        later call tries again. The start is one command on the camera's
+        lane, waited for up to 30 s, since a start has been measured near
+        11 s on a Pylon body.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one the start finds removed.
-            CameraStreamStartFailedError: the FX2 did not take the START with
-                the device still present; the camera is left connected and not
-                streaming.
+            CameraStreamStartFailedError: the camera did not take the start
+                with the device still present; the camera is left connected
+                and not streaming.
         """
         return self._camera._dispatch_camera(
             self._enable_streaming_impl,
@@ -2329,10 +2388,10 @@ class ImagingAPI:
     def disable_streaming(self) -> None:
         """Stop camera streaming, and wait.
 
-        After this, ``capture_still()`` fails until streaming resumes;
-        ``get_image()`` still returns the last frame the camera delivered.
-        Satisfied with no camera connected: nothing is streaming. Dispatched
-        as ``enable_streaming`` is.
+        After this, ``ScopeSession.capture_still`` is refused
+        ``'camera_not_streaming'`` until ``enable_streaming``. Satisfied with
+        no camera connected: nothing is streaming. Dispatched as
+        ``enable_streaming`` is.
 
         Raises:
             Nothing.
@@ -2351,21 +2410,25 @@ class ImagingAPI:
         driver.stop_grabbing()
 
     @api(reads=True)
-    def is_streaming(self) -> bool:
+    def read_streaming(self) -> bool:
         """Whether the camera is currently acquiring frames.
 
-        Queries the driver directly (unlike ``scope.camera.active``, which
-        reads the held connected-state). False when no camera is attached.
+        Queries the driver directly, unlike the scope's connected parts
+        (``unconnected_parts``), which read each driver's connection flag
+        and ask the camera nothing. False when no camera is attached, or
+        one its driver declared removed.
 
         Raises:
-            Nothing.
+            CameraReadFailedError: The camera did not answer its grab state,
+                a camera pulled during the read included; the next ask of a
+                pulled camera answers False.
         """
         driver = self._driver
         if driver is None:
             return False
         return driver.is_grabbing()
 
-    def is_streaming_once_settled(self) -> bool:
+    def read_streaming_once_settled(self) -> bool:
         """Whether the camera is acquiring once the camera commands queued ahead have run.
 
         A consult seam for a gate that must not refuse a camera mid-way
@@ -2379,15 +2442,16 @@ class ImagingAPI:
         is attached.
 
         Raises:
+            CameraReadFailedError: The camera did not answer its grab state.
             HardwareCommandRefusedError: ``'scope_disconnected'``, the lane
                 closed as the question was put.
             LaneCallStillRunningError: ``'call_overran'``, what is queued
                 ahead outlasted the restore's bound, 170 s.
         """
-        if self.is_streaming():
+        if self.read_streaming():
             return True
         return self._camera._read_on_lane(
-            self.is_streaming, 'is_streaming_once_settled', satisfied_when_absent=False
+            self.read_streaming, 'read_streaming_once_settled', satisfied_when_absent=False
         )
 
     # --- Operation flags ---
@@ -2472,14 +2536,14 @@ class ImagingAPI:
 
         No-op when no camera is connected. Called once on startup and
         periodically by ``start_camera_temp_logging``. Reads temperatures
-        through `scope.diagnostics.get_camera_temperatures_degc` -- the canonical
+        through `scope.diagnostics.read_camera_temperatures_degc` -- the canonical
         camera-temp probe (cold probes live on DiagnosticsAPI).
 
         Raises:
             HardwareError: The read failed. On the first sample and on each
                 tick the session's scheduler reports it and keeps the schedule.
         """
-        temps = self._scope.diagnostics.get_camera_temperatures_degc()
+        temps = self._scope.diagnostics.read_camera_temperatures_degc()
         if temps is None:
             return
         for source, temp in temps.items():
@@ -2496,7 +2560,7 @@ class ImagingAPI:
         """Own the periodic camera-temp logging schedule.
 
         Internal metrics scheduling -- not part of the L2 API surface
-        (clients read ``get_camera_temperatures_degc`` and schedule their
+        (clients read ``read_camera_temperatures_degc`` and schedule their
         own logging).
 
         Was previously a Clock.schedule_interval registered by the App
@@ -2567,6 +2631,11 @@ class ImagingAPI:
     # shortest stall bound (video_cadence.STALL_FLOOR_S), so a stall is seen
     # within a second of the bound passing.
     _STREAM_CHECK_INTERVAL_S = 1.0
+    # A camera stop is told as slow past the camera's maximum exposure by
+    # this much: the stalled stops of 1.1.0 daA3840s took 11.0-11.7 s at
+    # 15-134 ms exposure, and healthy stops at most 0.61 s
+    # (PERFORMANCE_BUDGETS.md, camera_stop_s).
+    _SLOW_STOP_MARGIN_S = 5.0
 
     def start_stream_check(self, scheduler: Scheduler) -> None:
         """Watch the camera stream, and report a stall when frames stop arriving.
@@ -2576,8 +2645,8 @@ class ImagingAPI:
         so the imaging API watches its own frame count on the session's
         scheduler, in every host, and reports ``CameraStreamStalledError``
         unsolicited once per stall. A stall is the count standing still
-        while the camera is connected and streaming, or its grab is wanted
-        and has stopped on its own (the driver's ``grab_wanted``), for ten
+        while the camera is connected and its grab is wanted (the driver's
+        ``grab_wanted``, which a grab that stopped on its own keeps), for ten
         times the longest exposure the camera may be using
         (``longest_exposure_ms``, the sensor's maximum while the exposure is
         unknown) and never less than 5 s (``prologue_stall_threshold_s``).
@@ -2611,8 +2680,9 @@ class ImagingAPI:
         if handle is not None:
             self._stream_check_scheduler.unschedule(handle)
 
-    @api(reads=True)
-    def get_delivered_rate(self) -> DeliveredRate:
+    @api
+    @property
+    def delivered_rate(self) -> DeliveredRate:
         """Read the rate the camera delivered frames, and their bytes on the link.
 
         Measured over the last second from the frames every driver stores,
@@ -2622,8 +2692,8 @@ class ImagingAPI:
         reads 0, never the last rate seen.
 
         Returns:
-            DeliveredRate: Frames and link bytes per second; ``NOT_DELIVERING``
-                (both 0) when nothing was delivered in the last window.
+            DeliveredRate: Frames and link bytes per second; both 0 when
+                nothing was delivered in the last window.
 
         Raises:
             Nothing.
@@ -2636,14 +2706,13 @@ class ImagingAPI:
             return NOT_DELIVERING
         return rate
 
-    @api(in_process=True, reads=True)
     def wait_for_delivered_rate(self, wait_s: float) -> DeliveredRate:
         """Read the delivered rate, waiting up to ``wait_s`` for one to be measured.
 
         A stream that has just started has no window measured yet: the rate
         is measured over the stream check's 1 s ticks, so the first one is
         published up to two ticks after the stream starts, and
-        ``get_delivered_rate`` reads 0 until then. A caller that needs the
+        ``delivered_rate`` reads 0 until then. A caller that needs the
         rate, not the absence of one, waits here for it.
 
         In-process: it blocks the caller's thread.
@@ -2652,7 +2721,7 @@ class ImagingAPI:
             wait_s: The longest to wait, in seconds.
 
         Returns:
-            DeliveredRate: The rate as ``get_delivered_rate`` answers it once
+            DeliveredRate: The rate as ``delivered_rate`` answers it once
                 one is measured; ``NOT_DELIVERING`` when none is measured
                 within ``wait_s``.
 
@@ -2664,7 +2733,7 @@ class ImagingAPI:
         deadline = time.monotonic() + wait_s
         with self._delivered_rate_published:
             while True:
-                rate = self.get_delivered_rate()
+                rate = self.delivered_rate
                 remaining = deadline - time.monotonic()
                 if rate.frame_rate_fps > 0 or remaining <= 0:
                     return rate
@@ -2707,12 +2776,15 @@ class ImagingAPI:
             self._delivered_rate_published.notify_all()
 
     def _check_stream(self) -> None:
-        # A grab that is wanted and not running stopped when nobody asked,
-        # and is watched as a stall like a grab that delivers nothing.
+        # The grab the driver wants, not the SDK's grab state: the watch asks
+        # the camera nothing, so it never waits out a grab stop that holds the
+        # SDK's lock, and a read that fails cannot blind it or report itself
+        # every second. A grab that is wanted and not running stopped when
+        # nobody asked, and is watched as a stall like a grab that delivers
+        # nothing; a stop someone asked for is not wanted.
         driver = self._driver
-        streaming = self._scope.camera_connected and (
-            self.is_streaming() or (driver is not None and driver.grab_wanted)
-        )
+        self._judge_stop(driver)
+        streaming = self._scope.camera_connected and driver is not None and driver.grab_wanted
         self._sample_delivery(streaming)
         if not streaming:
             # A camera that is not streaming delivers nothing by design; the
@@ -2720,6 +2792,19 @@ class ImagingAPI:
             self._stream_watch = None
             self._stream_watch_bound_s = None
             self._stream_stall_reported = False
+            return
+        failed_restart = driver.failed_restart
+        if failed_restart is not None:
+            # A restart after a configuration write that did not take: told
+            # once, in the start's own words, as this stream's report, so it is
+            # never told again as a stall; the watch starts again from the
+            # next start that takes.
+            self._stream_watch = None
+            self._stream_watch_bound_s = None
+            self._stream_stall_reported = True
+            if failed_restart is not self._failed_restart_told:
+                self._failed_restart_told = failed_restart
+                notifications.report_outcome(failed_restart, solicited=False, category='Camera')
             return
         exposure_s = max(0.0, self._camera.longest_exposure_ms or 0.0) / 1000.0
         bound_s = prologue_stall_threshold_s(exposure_s)
@@ -2739,8 +2824,8 @@ class ImagingAPI:
             # exposure for a while after the write, and frames counted only
             # from its end hold the longer bound over a stall that begins
             # after the old frames have all come.
-            change = self.frame_validity.changes().get(FrameValiditySource.EXPOSURE)
-            if change is not None and driver.frames_delivered - change.at_seq < change.skip:
+            change = self._frame_validity.changes().get(FrameValiditySource.EXPOSURE)
+            if change is not None and driver.frames_delivered - change.at_seq < change.rule.skip:
                 bound_s = held_s
         watch = self._stream_watch
         if watch is None or self._stream_watch_bound_s != bound_s:
@@ -2766,33 +2851,53 @@ class ImagingAPI:
             CameraStreamStalledError(seconds), solicited=False, category='Camera'
         )
 
-    @api(in_process=True, event=FrameDelivered)
+    def _judge_stop(self, driver: Camera | None) -> None:
+        """Tell, once a session, a camera stop that outlasted every exposure the camera takes by the margin.
+
+        Judged against the camera's maximum exposure, fixed for the body,
+        never the exposure in force now: the stop may have waited out a
+        longer exposure set before it. Read streaming or not, so a stall at
+        bring-up, before the first tick, is told at that tick.
+        """
+        if self._slow_camera_stop is not None or driver is None:
+            return
+        stop_s = driver.longest_stop_s
+        limits = self._camera.known_setting_limits
+        if stop_s is None or limits is None or limits.max_exposure_ms is None:
+            return
+        if stop_s <= limits.max_exposure_ms / 1000.0 + self._SLOW_STOP_MARGIN_S:
+            return
+        stop = SlowCameraStop(stop_s=stop_s, resets_at_connect=driver.resets_at_connect)
+        self._slow_camera_stop = stop
+        notifications.report_outcome(
+            CameraStopStalledNotice(stop), solicited=False, category='Camera'
+        )
+
+    @property
+    def slow_camera_stop(self) -> SlowCameraStop | None:
+        """The camera's slow stop the stream check told this session; None until one is told.
+
+        Read by ``ScopeSession.status`` (``Status.slow_camera_stop``), so a
+        client that was not listening when it was told still learns of it.
+
+        Raises:
+            Nothing.
+        """
+        return self._slow_camera_stop
+
+    @api(in_process=True, event=Frame)
     def add_frame_listener(
         self,
-        cb: Callable[[Frame], None],
+        listener: Callable[[Frame], None],
         name: str | None = None,
     ) -> None:
-        """Register a per-frame listener fired on every successful grab.
+        """Call ``listener(frame)`` with every frame the camera delivers.
 
-        The canonical entry point for live_processing plugins (see
-        ``ctx.plugins.live_processing``) and the manual-record path.
-        The supplied handler is wrapped in a budget enforcer
-        (``HANDLER_BUDGET_MS`` per call; ``HANDLER_DROP_K`` consecutive
-        over-budget or raising invocations remove it, reported once as a
-        ``FrameHandlerRemovedError`` warning). Callback
-        signature is ``cb(frame)``, the camera's ``Frame`` record
-        (``Frame``: ``image``, ``seq``,
-        ``timestamp``, ``arrived_ns``, ``significant_bits``, ``chunks``);
-        runs on the SDK
-        callback thread (Pylon ``PylonImageGrab`` / IDS grab loop /
-        simulated delivery thread). Listeners MUST NOT block -- heavy work belongs
-        on an executor.
-
-        Args:
-            cb: Per-frame handler. Signature ``cb(frame)``.
-            name: Display name for log + notification messages on
-                  over-budget / auto-removal. Defaults to the handler's
-                  qualname.
+        ``frame`` is the camera's ``Frame`` record. The listener runs on the
+        camera's delivery thread and must not block: hand heavy work to a
+        thread of your own. Each call has 24 ms. A listener that overruns
+        it 30 calls in a row, or raises 30 calls in a row, is removed and
+        reported once (``'handler_over_budget'`` or ``'handler_raised'``).
 
         The record is shared across all listeners, the preview and a
         capture, and is read-only: ``frame.image`` refuses a write
@@ -2801,9 +2906,12 @@ class ImagingAPI:
         change. Draw on your own copy. Keeping the record is safe: no later
         frame changes it.
 
-        Registration is idempotent for the same callable -- a second
-        call with the same ``cb`` is a no-op (the original wrapper +
-        name are kept).
+        Adding a listener already added is a no-op: its first name is kept.
+
+        Args:
+            listener: Called as ``listener(frame)``.
+            name: The listener's name in the log and in the report of its
+                removal; None, the default, names it by its qualified name.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2811,22 +2919,22 @@ class ImagingAPI:
         """
         self._camera.refuse_camera_not_connected('add_frame_listener')
         if name is None:
-            name = getattr(cb, '__qualname__', None) or repr(cb)
+            name = getattr(listener, '__qualname__', None) or repr(listener)
         with self._frame_listener_lock:
-            if cb in self._frame_listener_wrappers:
+            if listener in self._frame_listener_wrappers:
                 return  # idempotent
-            wrapper = _BudgetedHandler(self, cb, name)
-            self._frame_listener_wrappers[cb] = wrapper
+            wrapper = _BudgetedHandler(self, listener, name)
+            self._frame_listener_wrappers[listener] = wrapper
         try:
             self._driver.register_frame_callback(wrapper)
         except BaseException:
             # Rolled back so a later registration can retry.
             with self._frame_listener_lock:
-                self._frame_listener_wrappers.pop(cb, None)
+                self._frame_listener_wrappers.pop(listener, None)
             raise
 
     @api(in_process=True)
-    def remove_frame_listener(self, cb: Callable[[Frame], None]) -> None:
+    def remove_frame_listener(self, listener: Callable[[Frame], None]) -> None:
         """Remove a listener registered via ``add_frame_listener``.
 
         No new call reaches the handler once this returns (a call already
@@ -2836,13 +2944,13 @@ class ImagingAPI:
         No-op when the listener was never registered.
 
         Args:
-            cb: The callback given to ``add_frame_listener``.
+            listener: The listener given to ``add_frame_listener``.
 
         Raises:
             Nothing.
         """
         with self._frame_listener_lock:
-            wrapper = self._frame_listener_wrappers.pop(cb, None)
+            wrapper = self._frame_listener_wrappers.pop(listener, None)
         if wrapper is None:
             return
         wrapper._removed = True

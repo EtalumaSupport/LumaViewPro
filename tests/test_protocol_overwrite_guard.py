@@ -36,9 +36,10 @@ from tests.protocol_drives import lent_run_claim
 from tests.frame_records import frame_record, plate, unpositioned
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.run_outcome import EndingLatch
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
 from tests.log_capture import records_of
+from tests.protocol_drives import a_frame_sizing
 
 
 def test_generate_image_save_path_supports_if_collision_mode(tmp_path):
@@ -57,7 +58,7 @@ def test_generate_image_save_path_supports_if_collision_mode(tmp_path):
     assert first.name == 'step_BF.tiff', 'no collision -> the plain filename, unchanged'
     first.touch()
     second = image_save.generate_image_save_path(**kwargs)
-    assert second.name == 'step_BF_000001.tiff', (
+    assert second.name == 'step_BF_001.tiff', (
         'an existing file must produce a suffixed name, never an overwrite'
     )
 
@@ -80,7 +81,7 @@ def test_protocol_image_writer_uses_if_collision(monkeypatch, tmp_path):
         aborted=threading.Event(),
         write_batch=RunWriteBatch(MagicMock()),
         abort_fn=lambda: None,
-        end_run_fatally=lambda reason, message: None,
+        end_run_fatally=lambda ending: None,
         fatal_abort_event=threading.Event(),
         ending=EndingLatch(),
         execution_record=None,
@@ -90,6 +91,7 @@ def test_protocol_image_writer_uses_if_collision(monkeypatch, tmp_path):
         timestamp_overlay=True,
         video_max_fps=0,
         video_sizing_fps=None,
+        frame_sizing=a_frame_sizing(),
         engineering_mode=False,
         run_claim=lent_run_claim(),
         labware=plate(),
@@ -112,7 +114,16 @@ def test_protocol_image_writer_uses_if_collision(monkeypatch, tmp_path):
             position=unpositioned(),
             fallback_focus=None,
         ),
-        step={'Name': 's', 'Color': 'BF', 'False_Color': False, 'X': 0.0, 'Y': 0.0, 'Z': 0.0},
+        step={
+            'Name': 's',
+            'Acquire': 'image',
+            'channel': 'BF',
+            'False_Color': False,
+            'Sum': 1,
+            'X': 0.0,
+            'Y': 0.0,
+            'Z': 0.0,
+        },
         name='s_BF',
         save_folder=str(tmp_path),
         output_format='TIFF',
@@ -200,8 +211,8 @@ def test_load_warns_on_duplicate_filename_keys_and_loads(tmp_path, centre_posts)
     proto = protocol_from_file(
         file_path=tsv,
     )
-    assert proto.num_steps() == 2, 'the colliding file must load so the steps can be renamed'
-    captured = [n.message for n in centre_posts]
+    assert proto.num_steps == 2, 'the colliding file must load so the steps can be renamed'
+    captured = [n.detail for n in centre_posts]
     assert len(captured) == 1, captured
     assert 'refused' in captured[0].lower()
     assert 'rename' in captured[0].lower()
@@ -223,7 +234,7 @@ def test_load_accepts_same_name_in_different_tile_groups(tmp_path):
     proto = protocol_from_file(
         file_path=tsv,
     )
-    assert proto.num_steps() == 3
+    assert proto.num_steps == 3
 
 
 def test_load_warns_on_cross_tgid_filename_collision(tmp_path, centre_posts):
@@ -246,11 +257,11 @@ def test_load_warns_on_cross_tgid_filename_collision(tmp_path, centre_posts):
     proto = protocol_from_file(
         file_path=tsv,
     )
-    assert proto.num_steps() == 4, (
+    assert proto.num_steps == 4, (
         'Cross-TGID duplicates must NOT be rejected (the legitimate tiled-'
         'acquisition pattern still loads).'
     )
-    captured_notifications = [(n.category, n.title, n.message) for n in centre_posts]
+    captured_notifications = [(n.category, n.title, n.detail) for n in centre_posts]
     assert len(captured_notifications) == 1, (
         f'Cross-TGID duplicate filenames must fire exactly one '
         f'notifications.warning at load time. Captured: {captured_notifications}'
@@ -297,7 +308,7 @@ def test_load_accepts_unique_steps(tmp_path):
     proto = protocol_from_file(
         file_path=tsv,
     )
-    assert proto.num_steps() == 2
+    assert proto.num_steps == 2
 
 
 # ---------------------------------------------------------------------------
@@ -313,11 +324,10 @@ def _image_save_lines(caplog) -> list:
 
 
 def test_if_collision_emits_warning_on_rename(tmp_path, caplog):
-    """When a filename collides under if_collision mode, the user must
-    be told via a WARNING log. The duplicate-key class (#636 customer
-    case where TGIDs collide on filename) is silently data-preserving
-    via the rename suffix; without the warning the user has no signal
-    that their protocol Name format is producing collisions.
+    """When a filename collides under if_collision mode, a WARNING names
+    the file that was there and the name the new one took. The rename
+    keeps both files, so without the line nothing says the saved name is
+    not the one asked for.
     """
     from _lumascope.modules.image_save import generate_image_save_path
 
@@ -334,19 +344,13 @@ def test_if_collision_emits_warning_on_rename(tmp_path, caplog):
         )
     captured = _image_save_lines(caplog)
 
-    assert path.name == '_PC_TA1_000001.tiff', (
-        f'if_collision should append _000001 on first collision; got {path.name}'
+    assert path.name == '_PC_TA1_001.tiff', (
+        f'if_collision should move to _001 on first collision; got {path.name}'
     )
     assert any(
-        level == 'WARNING'
-        and 'filename collision' in msg
-        and ('fresh folder' in msg or 'rename' in msg)
+        level == 'WARNING' and '_PC_TA1.tiff' in msg and '_PC_TA1_001.tiff' in msg
         for level, msg in captured
-    ), (
-        'if_collision must emit a WARNING naming the rename and giving the '
-        'actionable remedies (fresh capture folder / rename the steps). '
-        f'Captured: {captured}'
-    )
+    ), f'if_collision must emit a WARNING naming both files. Captured: {captured}'
 
 
 def test_if_collision_no_warning_when_no_collision(tmp_path, caplog):

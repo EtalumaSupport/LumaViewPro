@@ -38,18 +38,18 @@ def reported(monkeypatch):
 
 def _three_bf_steps(session):
     """Three BF steps, at X = 10000, 20000 and 30000 um."""
-    for layer in config_helpers.get_layer_configs(session.settings):
-        session.settings[layer]['acquire'] = None
-    session.settings['BF']['acquire'] = 'image'
+    for layer in config_helpers.get_channel_configs(session.settings):
+        session.set_channel_settings(layer, acquire=None)
+    session.set_channel_settings('BF', acquire='image')
     protocol = session.create_empty_protocol()
     for x_um in (10000, 20000, 30000):
         session.scope.motion.move_xy(x_um=x_um)
-        session.add_step(protocol, after_step_index=protocol.num_steps() - 1)
+        session.add_step(protocol, after_step_index=protocol.num_steps - 1)
     return protocol
 
 
 def _names(protocol):
-    return [protocol.step_row(i)['Name'] for i in range(protocol.num_steps())]
+    return [protocol.step_row(i)['Name'] for i in range(protocol.num_steps)]
 
 
 class TestDeleteStep:

@@ -13,7 +13,10 @@ from __future__ import annotations
 import dataclasses
 import ipaddress
 import socket
+import urllib.parse
 
+from _lumascope.lib.real_numbers import is_integer_number
+from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.exceptions import RestServerNotStartedError
 
 _PORT_RANGE = (1024, 65535)
@@ -21,6 +24,16 @@ _PORT_RANGE = (1024, 65535)
 
 _Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 _Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+# The port a ``Host`` or an ``Origin`` that names none means: the server
+# speaks HTTP alone.
+_HTTP_PORT = 80
+
+
+def _named_in_a_url(address: object) -> str:
+    """*address* as a URL names it beside a port: an IPv6 address bracketed."""
+    text = str(address)
+    return f'[{text}]' if ':' in text else text
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,27 +63,80 @@ class Served:
             return False
         return any(client in entry for entry in self.allowed_clients)
 
+    @property
+    def authority(self) -> str:
+        """The address and port a client names the server by, an IPv6 address bracketed."""
+        return f'{_named_in_a_url(self.address)}:{self.port}'
 
+    def is_named_by_host(self, host: str | None) -> bool:
+        """Whether a request's ``Host`` names this server: its address and port, in any spelling of it.
+
+        ``localhost`` names it too when it serves on a loopback address. A
+        DNS name never does, since any site can point one at the address:
+        a page loaded from that name would then read and drive the scope.
+        None, a request with no ``Host``, names nothing.
+        """
+        if host is None:
+            return False
+        return self._names_this_server(urllib.parse.urlsplit(f'//{host}'))
+
+    def is_own_origin(self, origin: str) -> bool:
+        """Whether a request's ``Origin`` is this server's own, as ``is_named_by_host`` judges a ``Host``.
+
+        A page the server itself serves (``/docs``) sends its own; a page
+        from any other site, or one with no site (``null``), is not this
+        server's.
+        """
+        parts = urllib.parse.urlsplit(origin)
+        return parts.scheme == 'http' and parts.path == '' and self._names_this_server(parts)
+
+    def _names_this_server(self, parts: urllib.parse.SplitResult) -> bool:
+        """Whether *parts*' host and port are this server's."""
+        try:
+            port = parts.port
+        except ValueError:
+            return False
+        if (port or _HTTP_PORT) != self.port or parts.hostname is None:
+            return False
+        if parts.hostname == 'localhost':
+            return self.address.is_loopback
+        try:
+            return ipaddress.ip_address(parts.hostname) == self.address
+        except ValueError:
+            return False
+
+
+@api_fields('address', 'port', 'allowed_clients')
 @dataclasses.dataclass(frozen=True)
 class Reach:
-    """How a client reaches a server: what the scope PC shows while it serves."""
+    """How a client reaches a server: what the scope PC shows while it serves.
+
+    Attributes:
+        address: The address of this computer it is bound on.
+        port: The port it is bound on.
+        allowed_clients: How many entries the allowlist holds; 0 admits
+            every client.
+    """
 
     address: str
     port: int
     # 'http'.
     scheme: str
-    # How many entries the allowlist holds; 0 admits every client.
     allowed_clients: int
 
+    @api(in_process=True)
     @property
     def url(self) -> str:
-        """The API's address for a client, under ``/api/v1``."""
+        """The address a client calls the API at: it ends in the ``/api/v1/`` the routes are under, without the slash.
+
+        Raises:
+            Nothing.
+        """
         return f'{self.scheme}://{self._host}:{self.port}/api/v1'
 
     @property
     def _host(self) -> str:
-        # An IPv6 address is bracketed beside its port.
-        return f'[{self.address}]' if ':' in self.address else self.address
+        return _named_in_a_url(self.address)
 
     def __str__(self) -> str:
         if self.allowed_clients:
@@ -81,6 +147,27 @@ class Reach:
         else:
             guard = 'any client on the network'
         return f'{self._host}:{self.port}, {self.scheme.upper()}, {guard}'
+
+
+def turned_on(section: object) -> bool:
+    """Whether a host with a window serves the API beside it: only when ``enabled`` is true.
+
+    Off unless turned on: the shipped value is false, and nothing but true
+    serves, since a server answers whoever reaches it. A value neither true
+    nor false is refused rather than read as on or off, so a person who
+    mistyped the switch is told.
+
+    Raises:
+        RestServerNotStartedError: ``enabled`` is neither true nor false, or
+            the section is not a block of settings, naming each value that
+            cannot be used, as ``judged`` names them.
+    """
+    enabled = section.get('enabled') if type(section) is dict else None
+    if type(enabled) is not bool:
+        # Refuses every section whose enabled is not a bool, naming the
+        # section's other unusable values with it.
+        judged(section)
+    return enabled is True
 
 
 def judged(section: object) -> Served:
@@ -106,8 +193,8 @@ def judged(section: object) -> Served:
         refused.append(('rest_api.enabled', f'it must be true or false, not {enabled!r}'))
     port = section.get('port')
     low, high = _PORT_RANGE
-    # A socket takes a whole port; bool is excluded by name: True is an int.
-    if type(port) is not int or not low <= port <= high:
+    # A socket takes a whole port.
+    if not is_integer_number(port) or not low <= port <= high:
         refused.append(
             ('rest_api.port', f'it must be a whole number from {low} to {high}, not {port!r}')
         )

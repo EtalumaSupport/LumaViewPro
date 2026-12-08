@@ -58,7 +58,7 @@ def test_the_startup_motion_holds_the_scope_until_it_ends(session, monkeypatch):
     scope = session.scope
     held = _HeldHome(scope, monkeypatch)
 
-    started = session.start_application_session()
+    started = session.start_startup_motion()
     locked_when_settled = []
     told = threading.Event()
 
@@ -82,8 +82,8 @@ def test_the_startup_motion_holds_the_scope_until_it_ends(session, monkeypatch):
 
     assert locked_when_settled == [False]
     assert not session.controls_lock.controls_locked
-    assert not (scope.motion.axes_without_position().keys() - {'T'})
-    assert scope.motion.turret_status().slot == 1
+    assert not (scope.motion.axes_without_position.keys() - {'T'})
+    assert scope.motion.turret_status.slot == 1
 
 
 def test_a_blocking_startup_asked_from_a_lane_task_is_refused(session):
@@ -91,7 +91,7 @@ def test_a_blocking_startup_asked_from_a_lane_task_is_refused(session):
 
     def asked_on_the_lane():
         try:
-            session.run_application_session()
+            session.startup_motion()
         except BaseException as e:
             outcome.set_result(e)
         else:
@@ -101,7 +101,7 @@ def test_a_blocking_startup_asked_from_a_lane_task_is_refused(session):
     scope.io_lane().put(IOTask(action=asked_on_the_lane))
     refusal = outcome.result(timeout=ASKED_S)
     assert isinstance(refusal, BlockingCallRefusedError), refusal
-    assert (refusal.reason, refusal.member) == ('blocking_on_worker', 'run_application_session')
+    assert (refusal.reason, refusal.member) == ('blocking_on_worker', 'startup_motion')
     assert isinstance(refusal, RuntimeError), 'still what it was documented as'
 
 
@@ -110,7 +110,7 @@ def test_its_stop_is_the_stages_stop_refused_while_this_board_homes(session, mon
     LS850T's board, which cannot take a STOP while it homes, it is refused
     for the home in flight and the startup motion runs to its end."""
     held = _HeldHome(session.scope, monkeypatch)
-    started = session.start_application_session()
+    started = session.start_startup_motion()
     try:
         assert held.entered.wait(HOME_S)
         with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -121,7 +121,7 @@ def test_its_stop_is_the_stages_stop_refused_while_this_board_homes(session, mon
     assert (refused.value.reason, refused.value.member) == ('home_not_stoppable', 'stop_motion')
     assert str(refused.value) == ('This microscope cannot stop a home; the home runs to its end.')
     assert started.result(timeout=HOME_S) is None
-    assert session.scope.motion.turret_status().slot == 1
+    assert session.scope.motion.turret_status.slot == 1
 
 
 def test_a_stop_refused_during_its_home_cancels_the_legs_after_it(session, monkeypatch):
@@ -131,7 +131,7 @@ def test_a_stop_refused_during_its_home_cancels_the_legs_after_it(session, monke
     plane, a move the person had pressed STOP on."""
     motion = session.scope.motion
     held = _HeldHome(session.scope, monkeypatch)
-    started = session.start_application_session()
+    started = session.start_startup_motion()
     try:
         assert held.entered.wait(HOME_S)
         with pytest.raises(HardwareCommandRefusedError):
@@ -140,10 +140,52 @@ def test_a_stop_refused_during_its_home_cancels_the_legs_after_it(session, monke
         held.release.set()
 
     assert started.result(timeout=HOME_S) is None
-    assert not (motion.axes_without_position().keys() - {'T'})
+    assert not (motion.axes_without_position.keys() - {'T'})
     # Z stands where the home left it, the board's position after home, not
     # at the simulated sample plane the startup motion would have placed it.
     driver = session.scope._motion_driver
     homed_z = driver.steps_to_position('Z', driver.motorconfig.position_after_home_usteps('Z'))
     assert session.scope._camera_driver.get_nominal_focal_z() != pytest.approx(homed_z, abs=1.0)
     assert motion.get_current_position('Z') == pytest.approx(homed_z, abs=1.0)
+
+
+def _settled(*, result=None, raised: BaseException | None = None) -> concurrent.futures.Future:
+    done: concurrent.futures.Future = concurrent.futures.Future()
+    if raised is None:
+        done.set_result(result)
+    else:
+        done.set_exception(raised)
+    return done
+
+
+def test_a_startup_motion_the_close_ended_is_told_apart_from_one_that_ended(session):
+    """The close's own ends are the close's; a home, a skip and a defect are the motion's."""
+    from _lumascope.modules.exceptions import LaneCallStillRunningError, SessionClosingError
+
+    closed = {
+        'the close found it unstarted': _settled(raised=SessionClosingError('home')),
+        'its lane closed while it ran': _settled(
+            raised=LaneCallStillRunningError('lane_closed', 'start_startup_motion')
+        ),
+    }
+    ended = {
+        'homed': _settled(),
+        'a defect': _settled(raised=ValueError('a defect')),
+        'its own bound ran out': _settled(
+            raised=LaneCallStillRunningError('call_overran', 'start_startup_motion', 5.0)
+        ),
+    }
+
+    told = {name: session.startup_motion_ended_by_the_close(done) for name, done in closed.items()}
+    told |= {name: session.startup_motion_ended_by_the_close(done) for name, done in ended.items()}
+
+    assert told == dict.fromkeys(closed, True) | dict.fromkeys(ended, False)
+
+
+def test_a_startup_motion_that_settles_after_the_close_is_the_closes():
+    s = ScopeSession.create(
+        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
+    )
+    s.shutdown()
+
+    assert s.startup_motion_ended_by_the_close(_settled()) is True

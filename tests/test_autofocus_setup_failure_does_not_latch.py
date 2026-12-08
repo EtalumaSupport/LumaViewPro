@@ -31,8 +31,9 @@ import pytest
 from _lumascope.modules.exceptions import (
     AutofocusAborted,
     CameraReadFailedError,
+    CameraSettingFailedError,
     CaptureError,
-    CatalogueNameRefusedError,
+    CatalogNameRefusedError,
 )
 from _lumascope.modules.lumascope_api.camera import CameraAutoMode
 from _lumascope.modules.lumascope_api.illumination import LedLease, LedState, LedTransition
@@ -71,7 +72,7 @@ def _unknown_objective(scope, sweep_kwargs):
 
 def _z_at_the_floor(scope, sweep_kwargs):
     # The first window, centre +- AF_range, reaches below the floor.
-    park_z(scope, scope.motion.get_axis_limits('Z').min_um)
+    park_z(scope, scope.motion.axis_limits('Z').min_um)
 
 
 def _camera_setting_unreadable(scope, sweep_kwargs):
@@ -82,14 +83,14 @@ def _camera_setting_unreadable(scope, sweep_kwargs):
 # failure of it, the failure it raises, and whether the scan parameters
 # exist by the time it runs. The parameters are what the unwind's Z
 # restore reads, so they decide what the unwind is entitled to do. The LED
-# read raises nothing (``get_led_states``: Raises: Nothing), so it has
+# read raises nothing (``led_states``: Raises: Nothing), so it has
 # no case; the parameter calculation's raise is the first window past travel.
 SETUP_FAILURES = [
     (
         'objective load',
         _unknown_objective,
-        CatalogueNameRefusedError,
-        'objective_not_in_catalogue',
+        CatalogNameRefusedError,
+        'objective_not_in_catalog',
         False,
     ),
     ('parameter calculation', _z_at_the_floor, CaptureError, 'out_of_travel', False),
@@ -110,7 +111,7 @@ SETUP_CALLS_IN_SOURCE_ORDER = [
     'get_objective_info',
     '_calculate_params',
     'info',
-    'get_led_states',
+    'led_states',
     'save_camera_state',
 ]
 
@@ -126,7 +127,7 @@ def _fail_setup(scope, runner, breaker, raised_type, reason):
 
 def _live_view_arm(scope):
     """A standing live-view auto-gain arm: the one thing only the camera restore puts back."""
-    scope.camera.set_auto_gain(True, dict(AG_SETTINGS_TRANSMITTED), resume_after_capture=True)
+    scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS_TRANSMITTED)
     assert scope.camera.auto_gain is CameraAutoMode.CONTINUOUS
 
 
@@ -260,7 +261,7 @@ def test_a_failure_before_the_snapshot_restores_no_camera_state(scope, runner, m
     restores = _camera_restores(scope, monkeypatch)
 
     _fail_setup(
-        scope, runner, _unknown_objective, CatalogueNameRefusedError, 'objective_not_in_catalogue'
+        scope, runner, _unknown_objective, CatalogNameRefusedError, 'objective_not_in_catalog'
     )
 
     assert restores == [], (
@@ -290,17 +291,13 @@ def test_every_setup_statement_sits_inside_the_bracket():
     bracket = brackets[0]
 
     def _attrs_called(nodes):
-        return [
-            n.func.attr
-            for stmt in nodes
-            for n in ast.walk(stmt)
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-        ]
+        # A setup step is a call or a held read (`illumination.led_states`).
+        return [n.attr for stmt in nodes for n in ast.walk(stmt) if isinstance(n, ast.Attribute)]
 
     before_the_bracket = _attrs_called(run.body[: run.body.index(bracket)])
     for call in SETUP_CALLS_IN_SOURCE_ORDER:
         assert call not in before_the_bracket, (
-            f'{call}() can raise, so above the bracket it latches the '
+            f'{call} can raise, so above the bracket it latches the '
             'in-progress flag for the life of the process; it belongs inside'
         )
 
@@ -313,12 +310,16 @@ def test_every_setup_statement_sits_inside_the_bracket():
 
 def _camera_restore_refused(scope):
     # The restore reads the frame size to compare with the snapshot's: a
-    # read the camera fails raises from the restore.
+    # read the camera fails refuses the frame's write, and the restore stops.
     scope.simulation.refuse_camera_read('frame_size', 'failed')
 
 
 def _the_restore_raised(restores) -> bool:
-    return bool(restores) and isinstance(restores[-1], CameraReadFailedError)
+    return (
+        bool(restores)
+        and isinstance(restores[-1], CameraSettingFailedError)
+        and restores[-1].reason == 'camera_read_failed'
+    )
 
 
 def _af_end_light_refused(monkeypatch):
@@ -568,7 +569,7 @@ def test_a_clean_exit_still_runs_every_restore_step(scope, runner, monkeypatch):
     assert _focused(sweep(runner, scope, keep_led_on=True))
 
     assert precision[-1] is True, f'the precision restore must still run; {precision}'
-    lit = [r.name for r in scope.illumination.get_led_states() if r.state is LedState.LIT]
+    lit = [r.channel for r in scope.illumination.led_states if r.state is LedState.LIT]
     assert lit == ['BF'], f'the AF-end LED transition must still run; lit: {lit}'
     assert scope.camera.auto_gain is CameraAutoMode.CONTINUOUS, 'the camera restore must still run'
 

@@ -10,7 +10,7 @@ action. They disrupt cell membranes, dissolve lipids and denature proteins,
 and these processes need water, so the alcohol must be diluted to 60% to 90%
 in water to work (typically 70%, by volume). They act on lipid-containing
 viruses and a broad range of bacteria, but not on spore-forming bacteria.
-They evaporate fast, so a long contact time is hard to reach without
+They evaporate quickly, so a long contact time is hard to achieve without
 immersion. Alcohols are generally regarded as non-corrosive.
 
 ## Wiping down with bleach {#sec-bleach}
@@ -18,21 +18,21 @@ immersion. Alcohols are generally regarded as non-corrosive.
 Chlorine compounds are inexpensive, fast-acting disinfectants with a broad
 antimicrobial range. Hypochlorites, the most used, come as liquids (sodium
 hypochlorite, as in household bleach) and solids (calcium hypochlorite,
-sodium dichloroisocyanurate). Household bleach holds 5.25% available
-chlorine, 52,500 ppm. It is a strong oxidizer and loses strength quickly, so
-make it fresh and use it the day it is made.
+sodium dichloroisocyanurate). Household bleach contains 5.25% available
+chlorine, 52,500 ppm. It's a strong oxidizer and loses strength quickly, so
+mix it fresh and use it the day it's made.
 
-## Hydrogen peroxide vapor (HPV) {#sec-hpv}
+## Hydrogen peroxide vapor {#sec-hpv}
 
-Hydrogen peroxide vapor removes biological agents from equipment surfaces,
-including ones hard to sterilize otherwise. Because a vapor reaches every
-surface, it is used for pass-through chambers and for devices in hospitals
-and manufacturing.
+Hydrogen peroxide vapor kills microbes on contact, mainly by damaging their
+DNA and also by oxidizing their proteins and lipids. Given time, the vapor
+reaches places that are hard or impossible to clean any other way, so it
+decontaminates surfaces very efficiently.
 
-HPV decontaminates a CO~2~ incubator without heat, which spares a research
-lab costly down time. A seven-minute HPV fog circulated by the incubator's
-blower, followed by narrow-band ultraviolet light, disinfects effectively.
-It reaches every wall, shelf, reservoir, air plenum, sensor and other
-interior part, and leaves only a little sterile water behind.
+Etaluma recommends MycoFog for decontaminating a CO~2~ incubator this way,
+without heat. The Lumascope can stay in the incubator while it's fogged
+(@fig-mycofog).
+
+![A MycoFog unit fogging a CO~2~ incubator with an LS820 inside](images/mycofog-incubator-ls820.jpg){#fig-mycofog width=60%}
 
 For questions, contact Etaluma Technical Support at support@etaluma.com.

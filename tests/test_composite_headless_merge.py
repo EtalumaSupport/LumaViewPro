@@ -27,7 +27,7 @@ from _lumascope.modules.exceptions import ConfigError
 from tests import ast_seams
 
 import pandas as pd
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED1, LED2
 
 
@@ -36,7 +36,7 @@ def _channel_files(tmp_path, colors):
     for color in colors:
         arr = np.full((8, 8), 120, dtype=np.uint8)
         tf.imwrite(str(tmp_path / f'{color}.tiff'), arr, compression='lzw')
-        rows.append({'Color': color, 'Filepath': f'{color}.tiff'})
+        rows.append({'channel': color, 'Filepath': f'{color}.tiff'})
     return pd.DataFrame(rows)
 
 

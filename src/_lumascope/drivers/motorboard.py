@@ -1,16 +1,16 @@
 #!/usr/bin/python3
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 
-import math
-import logging
+import re
 import threading
 import time
 from typing import ClassVar
 from collections.abc import Mapping
 from _lumascope.lib.log_helpers import logger
+from _lumascope.lib.real_numbers import whole_number_in
 
 from _lumascope.drivers.serialboard import CONNECT_FAILURES, SerialBoard
-from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
@@ -19,29 +19,11 @@ from _lumascope.drivers.exceptions import (
     ConfigReadError,
     HardwareError,
     MotionNotCompletedError,
-    PartAbsentError,
+    _PartAbsentError,
 )
+from _lumascope.drivers import motion_units
 from _lumascope.drivers.motorconfig import MotorConfig, read_only_axes_config
 
-
-class _LegacyAccelProbeFilter(logging.Filter):
-    """Drop LVP.serial FIRMWARE ERROR records for the AMAX/DMAX probe
-    commands. acceleration_limit() probes per-axis accel/decel registers
-    that legacy motor firmware doesn't implement; the response is ERROR,
-    the driver catches it and falls back to DEFAULT_ACCELERATION_LIMIT.
-    The warning is noise, not a failure. All other FIRMWARE ERROR
-    records propagate unchanged."""
-
-    _PROBES = ('AMAXX', 'DMAXX', 'AMAXY', 'DMAXY')
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        msg = record.getMessage()
-        if 'FIRMWARE ERROR' not in msg:
-            return True
-        return not any(f'FIRMWARE ERROR: {p}' in msg for p in self._PROBES)
-
-
-logging.getLogger('LVP.serial').addFilter(_LegacyAccelProbeFilter())
 
 # Axis order the firmware reports and the driver answers in.
 _FIRMWARE_AXES = ('X', 'Y', 'Z', 'T')
@@ -142,6 +124,8 @@ def _parse_fullinfo(resp: str) -> dict:
 
 @motor_registry.register('rp2040', priority=100)
 class MotorBoard(SerialBoard):
+    _board_word = 'a motor board'
+
     # ----------------------------------------------------------
     # Initialize connection through microcontroller
     # ----------------------------------------------------------
@@ -165,8 +149,8 @@ class MotorBoard(SerialBoard):
         # Default timeout 5s for regular commands. Long-running commands
         # (HOME, CALIBRATE) pass explicit timeout overrides (H15).
         super().__init__(
-            vid=0x2E8A,
-            pid=0x0005,
+            vid=EL0940_MOTOR_USB_ID[0],
+            pid=EL0940_MOTOR_USB_ID[1],
             label='[XYZ Class ]',
             timeout=5,
             write_timeout=5,
@@ -202,28 +186,10 @@ class MotorBoard(SerialBoard):
         """
         self.axes_config = read_only_axes_config(
             {
-                'Z': {
-                    'limits': {
-                        'min': 0.0,
-                        'max': self.motorconfig.travel_limit_um('Z'),
-                    },
-                    'move_func': self.z_um2ustep,
-                },
-                'X': {
-                    'limits': {
-                        'min': 0.0,
-                        'max': self.motorconfig.travel_limit_um('X'),
-                    },
-                    'move_func': self.xy_um2ustep,
-                },
-                'Y': {
-                    'limits': {
-                        'min': 0.0,
-                        'max': self.motorconfig.travel_limit_um('Y'),
-                    },
-                    'move_func': self.xy_um2ustep,
-                },
-                'T': {'move_func': self.t_pos2ustep},
+                'Z': {'limits': self.motorconfig.limits_um('Z')},
+                'X': {'limits': self.motorconfig.limits_um('X')},
+                'Y': {'limits': self.motorconfig.limits_um('Y')},
+                'T': {},
             }
         )
 
@@ -319,6 +285,8 @@ class MotorBoard(SerialBoard):
                 logger.debug('[XYZ Class ] connect() port reopened after reset')
 
                 self._reset_firmware()
+                if self._passed_on_a_5_0_board():
+                    return
                 info = self.fullinfo()
                 with self._state_lock:
                     self._fullinfo = info
@@ -521,12 +489,21 @@ class MotorBoard(SerialBoard):
             ) from e
 
     def steps_to_position(self, axis: str, steps: int) -> float | int:
-        """Microsteps to microns for X/Y/Z, to the 1-based position for T."""
-        if axis == 'Z':
-            return self.z_ustep2um(steps)
-        if axis in ('X', 'Y'):
-            return self.xy_ustep2um(steps)
-        return self.t_ustep2pos(steps)
+        """Microsteps to microns for X/Y/Z, to the 1-based position for T.
+
+        Raises:
+            HardwareError: ``axis`` is no axis of a motor board.
+        """
+        return motion_units.steps_to_position(self.motorconfig, axis, steps)
+
+    def position_to_steps(self, axis: str, position: float) -> int:
+        """Microns for X/Y/Z, the 1-based position for T, to microsteps.
+
+        Raises:
+            HardwareError: ``axis`` is no axis of a motor board, or the
+                config lists no such turret slot.
+        """
+        return motion_units.position_to_steps(self.motorconfig, axis, position)
 
     # ----------------------------------------------------------
     # Acceleration control functions
@@ -574,12 +551,13 @@ class MotorBoard(SerialBoard):
         parameter_char = parameter_map[parameter]
         command = f'{parameter_char}MAX{axis}'
         DEFAULT_ACCELERATION_LIMIT = 30000
-        resp = self.exchange_command(command)
+        resp = self.exchange_command(command, expect_unsupported=True)
 
         # Firmware that does not implement the query answers ERROR or text
         # that is not a register value: that is the board saying it has no
         # limit to report, so the default is its answer, and it is cached.
-        if resp.startswith('ERROR') or not resp.isdigit():
+        limit = whole_number_in(resp)
+        if resp.startswith('ERROR') or limit is None:
             logger.debug(
                 f'[XYZ Class ] MotorBoard.acceleration_limit({command}): firmware does not support '
                 f'({resp!r}), using default {DEFAULT_ACCELERATION_LIMIT}'
@@ -587,7 +565,7 @@ class MotorBoard(SerialBoard):
             value = DEFAULT_ACCELERATION_LIMIT
         else:
             logger.info(f'[XYZ Class ] MotorBoard.acceleration_limit({command}): {resp}')
-            value = int(resp)
+            value = limit
 
         # Cache the result
         if self._accel_cache is None:
@@ -631,7 +609,7 @@ class MotorBoard(SerialBoard):
         return limits
 
     # Sets the percentage acceleration/deceleration limit (of max) for a single axis/parameter
-    def set_acceleration_limit(self, axis: str, parameter: str, val_pct: int) -> None:
+    def set_acceleration_limit_pct(self, axis: str, parameter: str, val_pct: int) -> None:
         """Set acceleration or deceleration as a percentage of the max.
 
         Resolves the per-axis SPI register address, scales the firmware's
@@ -667,7 +645,7 @@ class MotorBoard(SerialBoard):
 
         self.spi_write(axis=axis, addr=SPI_ADDRS[axis][parameter], payload=setpoint)
         logger.info(
-            f'[XYZ Class ] MotorBoard.set_acceleration_limit({axis}, {parameter}, {val_pct}%)'
+            f'[XYZ Class ] MotorBoard.set_acceleration_limit_pct({axis}, {parameter}, {val_pct}%)'
         )
 
     # Sets the percentage acceleration/deceleration (of max) for all supported axes/parameters
@@ -675,12 +653,12 @@ class MotorBoard(SerialBoard):
         """Apply ``val_pct`` to acceleration + deceleration on every axis.
 
         Args:
-            val_pct: Percentage of the maximum, as ``set_acceleration_limit``.
+            val_pct: Percentage of the maximum, as ``set_acceleration_limit_pct``.
         """
         config = self._acceleration_supported_info()
         for axis in config['axes']:
             for parameter in config['parameters']:
-                self.set_acceleration_limit(axis=axis, parameter=parameter, val_pct=val_pct)
+                self.set_acceleration_limit_pct(axis=axis, parameter=parameter, val_pct=val_pct)
 
     # ----------------------------------------------------------
     # SPI-direct related functions
@@ -789,32 +767,6 @@ class MotorBoard(SerialBoard):
     # Z (Focus) Functions
     # Stock actuator = 0.30 mm pitch.  (1 rev/0.30 mm) x (200 steps/rev) x (256 usteps/step) = 170667 ustep/mm
     # ----------------------------------------------------------
-    def z_ustep2um(self, ustep: int) -> float:
-        """Convert Z-axis microsteps to micrometers.
-
-        Args:
-            ustep: Microstep count.
-
-        Returns:
-            float: Position in micrometers.
-        """
-        usteps_per_mm = self.motorconfig.usteps_per_mm('Z')
-        um = ustep * 1000 / usteps_per_mm
-        return um
-
-    def z_um2ustep(self, um: float) -> int:
-        """Convert Z-axis micrometers to microsteps.
-
-        Args:
-            um: Position in micrometers.
-
-        Returns:
-            int: Microstep count, rounded to the nearest microstep.
-        """
-        usteps_per_mm = self.motorconfig.usteps_per_mm('Z')
-        ustep = math.floor((usteps_per_mm * um) / 1000 + 0.5)
-        return ustep
-
     def zhome(self) -> None:
         """Home the objective; returns once it is homed.
 
@@ -832,32 +784,6 @@ class MotorBoard(SerialBoard):
     # XY Stage Functions
     # Stock actuator = 2.54mm pitch.  (1 rev/2.540 mm) x (200 steps/rev) x (256 usteps/step) = 20157 ustep/mm
     # ----------------------------------------------------------
-
-    def xy_ustep2um(self, ustep: int) -> float:
-        """Convert XY microsteps to micrometers.
-
-        Args:
-            ustep: Microstep count.
-
-        Returns:
-            float: Position in micrometers.
-        """
-        usteps_per_mm = self.motorconfig.usteps_per_mm('X')
-        um = ustep * 1000 / usteps_per_mm
-        return um
-
-    def xy_um2ustep(self, um: float) -> int:
-        """Convert XY micrometers to microsteps.
-
-        Args:
-            um: Position in micrometers.
-
-        Returns:
-            int: Microstep count, rounded to the nearest microstep.
-        """
-        usteps_per_mm = self.motorconfig.usteps_per_mm('X')
-        ustep = math.floor((usteps_per_mm * um) / 1000 + 0.5)
-        return ustep
 
     def home(self) -> None:
         """Home every axis the board has; returns once they are homed.
@@ -929,7 +855,7 @@ class MotorBoard(SerialBoard):
     def _wait_for_arrival(self, axes, what: str) -> None:
         """Return once every axis has reached its target.
 
-        The field firmware answers HOME before its move to the centre of
+        The field firmware answers HOME before its move to the center of
         travel ends and THOME before its Z restore ends, so the reply says
         the home is done, not that the stage has stopped. The 3.0 firmware
         waits before it answers, and there the first poll returns.
@@ -958,62 +884,6 @@ class MotorBoard(SerialBoard):
     # ----------------------------------------------------------
     # T (Turret) Functions
     # ----------------------------------------------------------
-    def t_ustep2deg(self, ustep: int) -> float:
-        """Convert turret microsteps to degrees.
-
-        Args:
-            ustep: Microstep count.
-
-        Returns:
-            float: Rotation in degrees.
-        """
-        # T config value is usteps per 90 degrees (one turret position)
-        usteps_per_90deg = self.motorconfig.usteps_per_mm('T')
-        degrees = 90.0 / usteps_per_90deg * ustep
-        return degrees
-
-    def t_ustep2pos(self, ustep: int) -> int:
-        """Convert turret microsteps to a 1-based position number.
-
-        Args:
-            ustep: Microstep count.
-
-        Returns:
-            int: Turret position (1, 2, 3, 4 ...).
-        """
-        return int(self.t_ustep2deg(ustep=ustep) / 90) + 1
-
-    def t_deg2ustep(self, degrees: float) -> int:
-        """Convert turret degrees to microsteps.
-
-        Args:
-            degrees: Rotation in degrees.
-
-        Returns:
-            int: Microstep count (truncated toward zero).
-        """
-        usteps_per_90deg = self.motorconfig.usteps_per_mm('T')
-        ustep = int(degrees * usteps_per_90deg / 90.0)
-        return ustep
-
-    def t_pos2ustep(self, position: int) -> int:
-        """Convert turret position (1-based) to microsteps.
-
-        Uses motorconfig turret positions if available, falls back to
-        90-degree spacing.
-
-        Args:
-            position: Turret position (1-based).
-
-        Returns:
-            int: Microstep count for that position.
-        """
-        usteps = self.motorconfig.turret_position_usteps(position)
-        if usteps == 0 and position > 1:
-            # Fallback: evenly-spaced positions
-            return self.t_deg2ustep(degrees=90 * (position - 1))
-        return usteps
-
     def thome(self) -> None:
         """Home the turret.
 
@@ -1143,8 +1013,9 @@ class MotorBoard(SerialBoard):
     def move_abs_pos(self, axis: str, pos: float) -> None:
         """Move an axis to an absolute position in user units, in one leg.
 
-        The Z backlash approach is the motion API's (``MotionAPI._drive_to``),
-        which drives each of its legs through here.
+        The Z backlash approach is the motion API's (``MotionAPI._drive``
+        writes the leg, ``MotionAPI._finish_leg`` the final target), which
+        drives each of its legs through here.
 
         Args:
             axis: Axis letter ('X', 'Y', 'Z', 'T').
@@ -1160,8 +1031,8 @@ class MotorBoard(SerialBoard):
                 did not answer the target write.
         """
         if axis not in self.axes_config:
-            raise PartAbsentError(f'Unsupported axis ({axis})')
-        self.move(axis, self.axes_config[axis]['move_func'](pos))
+            raise _PartAbsentError(f'Unsupported axis ({axis})')
+        self.move(axis, self.position_to_steps(axis, pos))
 
     # ----------------------------------------------------------
     # Ramp and Reference Switch Status Register
@@ -1475,33 +1346,6 @@ class MotorBoard(SerialBoard):
             results.append(entry)
         return results
 
-    def get_current(self) -> list:
-        """Send CURRENT and return parsed motor current info.
-
-        Returns:
-            list: One dict per axis with keys ``axis``, ``CS_ACTUAL``,
-                ``IRUN``, ``IHOLD``, ``SG_RESULT`` (all int), and
-                ``raw_line``.
-
-        Raises:
-            HardwareError: the board did not answer, or its port failed.
-        """
-        resp = self.exchange_multiline('CURRENT', timeout=5, end_markers=['T:'])
-        import re as _re
-
-        lines = [ln.strip() for ln in resp.split('\n') if ln.strip()]
-        results = []
-        for line in lines:
-            entry = {'raw_line': line}
-            if ':' in line:
-                entry['axis'] = line.split(':')[0].strip()
-            for key in ('CS_ACTUAL', 'IRUN', 'IHOLD', 'SG_RESULT'):
-                m = _re.search(rf'{key}=(\d+)', line)
-                if m:
-                    entry[key] = int(m.group(1))
-            results.append(entry)
-        return results
-
     def wait_for_position(self, axis: str, timeout: float = 5.0) -> bool:
         """Wait until an axis reaches its target position.
 
@@ -1556,16 +1400,12 @@ class MotorBoard(SerialBoard):
         return self.exchange_command('INFO')
 
     def get_axes_config(self) -> Mapping:
-        """Return the per-axis config (limits + unit-conversion func).
-
-        Returns:
-            dict: Axis-letter-keyed configuration. Each value contains
-                ``limits`` (when applicable) and ``move_func`` (the
-                user-units-to-microsteps conversion).
+        """Return the per-axis config: each axis the board drives, keyed
+        by its letter, with its ``limits`` where it has them.
         """
         return self.axes_config
 
-    def get_axis_limits(self, axis: str) -> Mapping[str, float] | None:
+    def axis_limits(self, axis: str) -> Mapping[str, float] | None:
         """Return the configured min/max travel limits for an axis.
 
         Args:
@@ -1583,8 +1423,8 @@ class MotorBoard(SerialBoard):
         """
         AXES_CONFIG = self.axes_config
         if axis not in AXES_CONFIG:
-            logger.error(f'[XYZ Class ] MotorBoard.get_axis_limits(): Unsupported axis ({axis})')
-            raise PartAbsentError(f'Unsupported axis ({axis})')
+            logger.error(f'[XYZ Class ] MotorBoard.axis_limits(): Unsupported axis ({axis})')
+            raise _PartAbsentError(f'Unsupported axis ({axis})')
 
         axis_config = AXES_CONFIG[axis]
         if 'limits' not in axis_config:
@@ -1593,6 +1433,10 @@ class MotorBoard(SerialBoard):
             return None
 
         return axis_config['limits']
+
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor."""
+        return self.motorconfig.floor_focus_z_um()
 
     # ------------------------------------------------------------------
     # Diagnostic queries -- firmware-version-gated
@@ -1639,15 +1483,23 @@ class MotorBoard(SerialBoard):
         bits), or None if firmware does not support DRVSTAT_<axis>.
         ``axis`` is one of 'X', 'Y', 'Z', 'T', which the diagnostics API
         has checked.
+
+        The firmware answers with the word and its decode,
+        ``Z: raw=0x8104003F SG=63 CS=4 STANDSTILL STALL``.
+
+        Raises:
+            BoardReplyUnreadableError: the reply does not carry this
+                axis's word.
         """
         raw = self._diagnostic_query(f'DRVSTAT_{axis}')
         if raw is None:
             return None
-        try:
-            return int(raw.strip().split()[0], 0)
-        except (ValueError, IndexError):
-            logger.warning(f'[XYZ Class ] DRVSTAT_{axis} unparseable: {raw!r}')
-            return None
+        word = re.match(rf'{axis}: raw=0x([0-9A-Fa-f]{{8}})(?: |$)', raw.strip())
+        if word is None:
+            raise BoardReplyUnreadableError(
+                f'DRVSTAT_{axis}: the board did not report the driver status (reply {raw!r})'
+            )
+        return int(word.group(1), 16)
 
     def read_fanspeed(self) -> int | None:
         """Read fan tachometer RPM.

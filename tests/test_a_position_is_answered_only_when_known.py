@@ -20,13 +20,14 @@ driver's real error handling runs.
 import pytest
 
 from _lumascope.modules.exceptions import HomingFailedError
-from _lumascope.modules.lumascope_api import AxisState
-from tests.scope_fakes import build_scope
+from _lumascope.modules.axes import AxisState
+from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
 
 @pytest.fixture
 def scope():
     scope = build_scope(simulate=True)
+    bind_settings_like_a_session(scope)
     yield scope
     scope.motion._disconnect()
 
@@ -40,7 +41,7 @@ def _home_and_park_x(scope, x_um=1500.0):
 class TestTheSnapshot:
     def test_an_idle_axis_answers_its_position(self, scope):
         _home_and_park_x(scope)
-        x = scope.motion.axis_positions()['X']
+        x = scope.motion.axis_positions['X']
         assert x.state == AxisState.IDLE
         assert x.position_um == pytest.approx(scope.motion.get_current_position('X'))
 
@@ -49,7 +50,7 @@ class TestTheSnapshot:
         scope.simulation.drop_replies('motor', count=None, command='HOME')
         with pytest.raises(HomingFailedError):
             scope.motion.home()
-        x = scope.motion.axis_positions()['X']
+        x = scope.motion.axis_positions['X']
         assert x.state == AxisState.UNKNOWN
         assert x.position_um is None
         # The cache still holds the pre-loss number; the snapshot does not hand it out.
@@ -57,7 +58,7 @@ class TestTheSnapshot:
 
     def test_every_present_stage_axis_is_answered(self, scope):
         # The turret has a slot, not a position: turret_status answers it.
-        assert set(scope.motion.axis_positions()) == set(scope.capabilities.axes) - {'T'}
+        assert set(scope.motion.axis_positions) == set(scope.capabilities.axes) - {'T'}
 
 
 class TestAHomeReadsBeforeItSaysKnown:
@@ -90,7 +91,7 @@ class TestAHomeReadsBeforeItSaysKnown:
             return real_target_pos(axis)
 
         driver.target_pos = spy
-        scope.motion.home(axis='Z')
+        scope.motion.home(target='Z')
         assert ('Z', AxisState.HOMING) in seen
         assert scope.motion.get_axis_state('Z') == AxisState.IDLE
 
@@ -105,7 +106,7 @@ class TestAFailedReadLeavesTheAxisUnknown:
             scope.motion.home()
 
         assert scope.motion.get_axis_state('X') == AxisState.UNKNOWN
-        assert scope.motion.axis_positions()['X'].position_um is None
+        assert scope.motion.axis_positions['X'].position_um is None
         # The cache entry is untouched: neither 0.0 nor the board's answer.
         assert scope.motion.get_current_position('X') == pytest.approx(1500.0, abs=1.0)
         assert scope.motion.get_axis_state('Y') == AxisState.IDLE
@@ -117,7 +118,7 @@ class TestAFailedReadLeavesTheAxisUnknown:
         scope.simulation.drop_replies('motor', count=None, command='TARGET_RZ')
 
         with pytest.raises(HomingFailedError):
-            scope.motion.home(axis='Z')
+            scope.motion.home(target='Z')
 
         assert scope.motion.get_axis_state('Z') == AxisState.UNKNOWN
         assert scope.motion.get_axis_state('X') == AxisState.IDLE
@@ -128,7 +129,7 @@ class TestAFailedReadLeavesTheAxisUnknown:
         scope.simulation.drop_replies('motor', count=None, command='TARGET_RT')
 
         with pytest.raises(HomingFailedError):
-            scope.motion.home(axis='T')
+            scope.motion.home(target='T')
 
         assert scope.motion.get_axis_state('T') == AxisState.UNKNOWN
         assert scope.motion._last_turret_position is None

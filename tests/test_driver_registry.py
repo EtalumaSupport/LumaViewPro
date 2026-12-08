@@ -15,8 +15,6 @@ import logging
 import sys
 import threading
 
-# Heavy deps (lvp_logger, ...) are mocked by tests/conftest.py at
-# module-import time.
 
 import pytest
 
@@ -25,7 +23,7 @@ from _lumascope.drivers.registry import (
     DriverFallback,
     DriverNotLiveError,
     DriverRegistry,
-    NoLiveDriverError,
+    _NoLiveDriverError,
     motor_registry,
     led_registry,
     camera_registry,
@@ -693,7 +691,7 @@ class TestAKindWithNoNullDriverThatFindsNothing:
         class Beta:
             found = False
 
-        with pytest.raises(NoLiveDriverError) as caught:
+        with pytest.raises(_NoLiveDriverError) as caught:
             reg.create('auto')
 
         assert caught.value.fallback == DriverFallback('not_detected', ('Alpha', 'Beta'))
@@ -705,16 +703,16 @@ class TestAKindWithNoNullDriverThatFindsNothing:
         class Alpha:
             found = False
 
-        @reg.decline('gamma', 'pyusb is not installed')
+        @reg.decline('gamma', 'pyusb is not installed', person_words='Reinstall LumaViewPro.')
         class Gamma:
             pass
 
-        with pytest.raises(NoLiveDriverError) as caught:
+        with pytest.raises(_NoLiveDriverError) as caught:
             reg.create('auto')
 
         assert caught.value.fallback.cause == 'not_detected'
         assert caught.value.fallback.declined == (
-            DeclinedDriver('gamma', 'pyusb is not installed'),
+            DeclinedDriver('gamma', 'pyusb is not installed', 'Reinstall LumaViewPro.'),
         )
         assert 'gamma' not in reg.registered_names()
 

@@ -55,6 +55,7 @@ _DOOR_NAMES = MemberNames(
         'drop_next_reply',
         'garble_next_reply',
         'delay_next_reply',
+        'split_next_reply',
         'disarm_reply',
         'inject',
         'silent',
@@ -82,6 +83,10 @@ _OWN_DOORS: dict[str, str] = {
     'tests/test_tmcm6110.py': 'the TMCM-6110 driver over its simulated board, no scope',
     'tests/test_no_reply_is_no_reply.py': "the EL-0940 drivers' reading of a dropped reply, at the wire",
     'tests/test_sim_wire_port.py': 'the emulated port itself',
+    'tests/test_board_link.py': "the 5.0 link over the firmware tree's own image, no scope",
+    'tests/test_el0940_motorboard.py': (
+        "the 5.0 motor driver over the motor build's own image, no scope"
+    ),
     'tests/test_sim_wire_link.py': "the motor board's USB link over the emulated port, no scope",
     'tests/test_sim_wire_led.py': 'the LED firmware behind its own emulated port, no scope',
     'tests/test_sim_wire_faults.py': "the firmware simulator's hardware faults and write oracle",
@@ -96,6 +101,9 @@ _OWN_DOORS: dict[str, str] = {
     'tests/test_motorboard_fullinfo_legacy_firmware.py': (
         "the motor driver's FULLINFO parse on the firmware simulator, no scope"
     ),
+    'tests/test_the_driver_status_is_read_from_the_firmwares_reply.py': (
+        "the motor driver's DRVSTAT parse on the 3.0 firmware simulator, which no scope runs"
+    ),
     'tests/test_motorconfig_provenance.py': (
         "the motor driver's CONFIG read on the firmware simulator, no scope"
     ),
@@ -107,6 +115,10 @@ _OWN_DOORS: dict[str, str] = {
     ),
     'tests/test_serial_safety.py': (
         "the EL-0940 drivers' exchange, lock and acks on the firmware simulator, no scope"
+    ),
+    'tests/wire_boards.py': (
+        'the one builder of the EL-0940 drivers on the firmware simulator, no scope; '
+        "it holds the board's first reply for a board still booting at the open"
     ),
 }
 

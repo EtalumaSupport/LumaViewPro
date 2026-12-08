@@ -23,7 +23,7 @@ import pytest
 import _lumascope.modules.protocol_run_loop as protocol_run_loop
 from _lumascope.drivers.exceptions import BoardNoReplyError
 from _lumascope.modules.exceptions import MoveFaultError, ProtocolRunRefusedError
-from _lumascope.modules.lumascope_api import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_session import ScopeSession
@@ -36,7 +36,7 @@ COMPLETION_TIMEOUT = 60
 
 def _settings(tmp_path, **extra):
     settings = {
-        'stage_offset': {'x': 0.0, 'y': 0.0},
+        'stage_offset': {'x': 5500.0, 'y': 4000.0},
         'live_folder': str(tmp_path),
         # The objective this file's protocols name: a scope with no turret
         # refuses a protocol for any glass other than the selected one.
@@ -65,7 +65,7 @@ def session_factory(tmp_path):
 def _notices(centre_posts):
     """Every notification posted at a level the user is told at, as (title, message)."""
     told = {Severity.INFO, Severity.WARNING, Severity.ERROR, Severity.CRITICAL}
-    return [(n.title, n.message) for n in centre_posts if n.severity in told]
+    return [(n.title, n.detail) for n in centre_posts if n.severity in told]
 
 
 def _drop_board_writes(session, prefix, which):
@@ -100,11 +100,10 @@ def _record_moves(session):
 
 
 def _run(session, tmp_path, protocol=None, scans=1):
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     done = threading.Event()
     kwargs = {
         'protocol': protocol or _make_single_step_protocol(),
-        'sequence_name': 'position',
         'parent_dir': str(tmp_path),
         'events': RunEvents(run_ended=lambda *ended: done.set()),
     }
@@ -130,7 +129,7 @@ def _images(tmp_path):
 class TestTheQuestion:
     def test_every_axis_of_an_unhomed_scope_is_unknown(self, session_factory):
         motion = session_factory().scope.motion
-        assert motion.axes_without_position() == {
+        assert motion.axes_without_position == {
             'X': AxisState.UNKNOWN,
             'Y': AxisState.UNKNOWN,
             'Z': AxisState.UNKNOWN,
@@ -139,12 +138,31 @@ class TestTheQuestion:
     def test_a_homed_scope_has_nothing_unknown(self, session_factory):
         session = session_factory()
         home_sim_scope(session.scope)
-        assert session.scope.motion.axes_without_position() == {}
+        assert session.scope.motion.axes_without_position == {}
 
     def test_a_scope_with_no_axes_has_nothing_unknown(self, session_factory):
         motion = session_factory().scope.motion
         motion._init_axes([], [])
-        assert motion.axes_without_position() == {}
+        assert motion.axes_without_position == {}
+
+
+def test_only_a_position_refusal_names_axes():
+    """A run or a step refused for an unknown position says which axes; no other refusal names one."""
+    lost = {'Z': AxisState.HOMING}
+    assert (
+        ProtocolRunRefusedError(
+            'position_unknown', 'Z is still homing.', axes_without_position=lost
+        ).axes_without_position
+        == lost
+    )
+    for wrong in (
+        lambda: ProtocolRunRefusedError('position_unknown', 'A position is unknown.'),
+        lambda: ProtocolRunRefusedError(
+            'already_running', 'A run is running.', axes_without_position=lost
+        ),
+    ):
+        with pytest.raises(TypeError):
+            wrong()
 
 
 class TestARunCannotStartWithoutEveryPosition:
@@ -158,6 +176,7 @@ class TestARunCannotStartWithoutEveryPosition:
             _run(session, tmp_path)
 
         assert excinfo.value.reason == 'position_unknown'
+        assert excinfo.value.axes_without_position == dict.fromkeys('XYZ', AxisState.UNKNOWN)
         assert 'The X, Y and Z positions are unknown' in excinfo.value.message
         assert 'Home the scope' in excinfo.value.message
         assert moves == [], 'a refused run must not move the stage'
@@ -221,6 +240,7 @@ class TestALostPositionEndsTheRunOnce:
         outcome = _run(session, tmp_path)
 
         assert (outcome.status, outcome.reason) == ('failed', 'position_lost')
+        assert outcome.axes_without_position == {'X': AxisState.UNKNOWN}
         assert 'the X position is unknown' in outcome.message
         assert 'Home the scope' in outcome.message
         endings = [title for title, _ in _notices(centre_posts) if title == outcome.title]
@@ -257,12 +277,24 @@ class TestALostPositionEndsTheRunOnce:
     ):
         session = session_factory()
         home_sim_scope(session.scope)
-        # The first X write is scan 1's own move; the second is the return to
-        # the first step between scans.
-        _drop_board_writes(session, 'TARGET_WX', which=2)
+        # Two steps at different X, so the return between scans moves X: an
+        # axis already where a step asks is sent nothing. The first two X
+        # writes are scan 1's own steps; the third is the return to the first
+        # step between scans.
+        _drop_board_writes(session, 'TARGET_WX', which=3)
         period_min = 1.0
+        first = _make_single_step_protocol().step_row(step_index=0)
         protocol = _build_real_protocol(
-            [dict(_make_single_step_protocol().step_row(step_index=0))],
+            [
+                dict(first),
+                dict(
+                    first,
+                    X=first['X'] + 1.0,
+                    Name='A1_second',
+                    Label='A1_second',
+                    **{'Step Index': 1},
+                ),
+            ],
             period_min=period_min,
             duration_hrs=3 * period_min / 60,
         )

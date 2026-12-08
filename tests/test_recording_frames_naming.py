@@ -19,7 +19,7 @@ from _lumascope.modules import recording_frames
 from _lumascope.modules.image_mode import OutputFormat
 from _lumascope.modules.protocol_post_processing_helper import ProtocolPostProcessingHelper
 from _lumascope.modules.video_builder import VideoBuilder
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import GRAY
 from tests.stock_channels import LED1
 
 
@@ -77,6 +77,21 @@ class TestFramePredicates:
     def test_still_capture_names_are_not_frames(self):
         assert not recording_frames.is_video_frame('A1_BF_0003.tiff')
         assert not recording_frames.is_video_frame(f'B2_{LED1}_0001_stitched.tiff')
+
+    def test_an_image_named_like_a_frame_is_a_frame_only_as_a_tiff(self):
+        # A frame is a TIFF named like one; a PNG under a frame's name,
+        # counted as a frame, became a row of the recording and every
+        # build of its run refused for it.
+        names = {
+            'A1_BF_0003_video_Frame_0001': recording_frames.is_protocol_video_frame,
+            'ManualVideo_Frame_0001_2026-08-09_12-00-00-000': recording_frames.is_manual_video_frame,
+        }
+        for stem, is_frame in names.items():
+            assert is_frame(f'{stem}.tiff')
+            assert is_frame(f'{stem}.ome.tiff')
+            assert not is_frame(f'{stem}.png')
+            assert not is_frame(f'{stem}.jpg')
+            assert not recording_frames.is_video_frame(f'{stem}.png')
 
     def test_recording_dir_name_tests_the_final_component_only(self):
         assert recording_frames.is_video_recording_dir_name('A1_BF_0003_video')
@@ -136,6 +151,9 @@ class TestManualFramesTakeTheNumericSortBranch:
                     f'ManualVideo_Frame_{n:04}_2026-08-09_12-00-00-000.tiff' for n in frames
                 ],
                 'Scan Count': range(len(frames)),
+                # Every record row carries its time; a manual recording's is
+                # the empty string the loader fills a missing one with.
+                'Timestamp': '',
             }
         )
 
@@ -143,10 +161,9 @@ class TestManualFramesTakeTheNumericSortBranch:
 
         def _record_frame(self, writer, image_path, **kwargs):
             consumed.append(recording_frames.frame_number(image_path.name))
-            return True
+            return True, None, None
 
         writer = MagicMock()
-        writer.dropped_frames = 0
         with (
             patch.object(VideoBuilder, '_add_source_frame', _record_frame),
             patch('_lumascope.modules.video_builder.VideoWriter', return_value=writer),
@@ -156,9 +173,10 @@ class TestManualFramesTakeTheNumericSortBranch:
                 path=tmp_path,
                 df=df,
                 frame_rate_fps=10,
+                vfr=False,
                 enable_timestamp_overlay=False,
                 output_file_loc=pathlib.Path('out.mp4'),
-                channel_colors=release_colors(),
+                color=GRAY,
             )
 
         assert consumed == sorted(frames)

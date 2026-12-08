@@ -40,6 +40,7 @@ from _lumascope.modules.objectives_loader import ObjectiveLoader
 from _lumascope.modules.protocol import StepEditRefusedError
 from _lumascope.modules.protocol_time_estimator import ProtocolTimeEstimator
 from _lumascope.modules.scope_session import ScopeSession
+from tests.af_drives import FOCUS_TARGET_BF_MA
 from tests.protocol_fixtures import protocol_from_file
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -67,7 +68,7 @@ def _built(reference: str, range_um: float, auto_focus: bool):
         [_make_step(z=LAYER_FOCUS_UM, z_slice=-1, zstack_group_id=-1, auto_focus=auto_focus)]
     )
     protocol.apply_zstacking(
-        zstack_params={'range': range_um, 'step_size': STEP_UM, 'z_reference': reference},
+        zstack_params={'range_um': range_um, 'step_size_um': STEP_UM, 'z_reference': reference},
         axis_limits=_WIDE_Z,
     )
     return protocol
@@ -106,23 +107,23 @@ def focusing_session():
     session.scope._camera_driver.set_test_pattern(True, 'focus_target')
     session.scope.imaging.enable_streaming()
     session.scope._camera_driver.set_focal_z(FOCAL_Z_UM)
-    session.set_channel_acquire('BF', 'image')
-    session.save_channel_focus('BF', LAYER_FOCUS_UM)
-    session.update_settings('BF.autofocus', True)
-    session.update_settings('zstack.step_size', STEP_UM)
+    session.set_channel_settings('BF', acquire='image', illumination_ma=FOCUS_TARGET_BF_MA)
+    session.set_channel_settings('BF', focus_z_um=LAYER_FOCUS_UM)
+    session.set_channel_settings('BF', autofocus=True)
+    session.set_setting('zstack.step_size_um', STEP_UM)
     yield session
     session.shutdown()
 
 
 def _stack(session, *, reference='center', range_um=100.0):
-    session.update_settings('zstack.position', reference)
-    session.update_settings('zstack.range', range_um)
+    session.set_setting('zstack.position', reference)
+    session.set_setting('zstack.range_um', range_um)
     return session.new_protocol(use_zstacking=True)
 
 
 def _captured_z(session, protocol, run_dir: pathlib.Path) -> list[float]:
     """Each slice's Z, lowest first, as the files a scan of ``protocol`` saved state it."""
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol, parent_dir=run_dir, enable_image_saving=True
     )
     outcome = run.result(timeout=WAIT_S)
@@ -131,7 +132,7 @@ def _captured_z(session, protocol, run_dir: pathlib.Path) -> list[float]:
     # they are written.
     run.files.result(timeout=WAIT_S)
     return sorted(
-        read_file_record(path)['z_pos_um'] for path in run_dir.rglob('*.tif*') if path.is_file()
+        read_file_record(path)['z_um'] for path in run_dir.rglob('*.tif*') if path.is_file()
     )
 
 
@@ -170,12 +171,10 @@ def test_a_scan_places_the_found_focus_on_the_reference_slice(
 @pytest.mark.slow
 def test_autofocus_all_steps_writes_the_ladder_into_the_callers_protocol(focusing_session):
     """The field case: the scan turns every slice's autofocus on in its own copy."""
-    focusing_session.update_settings('BF.autofocus', False)
+    focusing_session.set_channel_settings('BF', autofocus=False)
     protocol = _stack(focusing_session)
-    outcome = (
-        focusing_session.protocol_runner()
-        .start_autofocus_all_steps(protocol)
-        .result(timeout=WAIT_S)
+    outcome = focusing_session.protocol_runner.start_autofocus_all_steps(protocol).result(
+        timeout=WAIT_S
     )
     assert outcome.status == 'completed', outcome
     assert outcome.focus_written is True, outcome
@@ -193,7 +192,14 @@ def _the_floor_on(session, protocol):
 
 
 def _the_top_moved_by_hand(session, protocol):
-    session.scope.protocols.set_step_z(protocol, 2, LAYER_FOCUS_UM + 7.0)
+    # Change, the one hand writer of a step: it rewrites the slice from the
+    # live stage, so the stage stands on the top slice and is moved in Z.
+    top = protocol.step_row(step_index=2)
+    session.go_to_step(protocol, 2)
+    session.scope.motion.move_z(top['Z'] + 7.0)
+    session.update_step(protocol, 2, channel=top['channel'])
+    # The slice takes where the motor stopped, a step's fraction from the ask.
+    assert protocol.step_row(step_index=2)['Z'] == pytest.approx(top['Z'] + 7.0, abs=0.01)
 
 
 @pytest.mark.slow
@@ -233,7 +239,7 @@ def test_a_slice_of_a_stack_keeps_its_channel(focusing_session):
     protocol = _stack(focusing_session)
     before = protocol.steps()
     session = focusing_session
-    session.set_channel_acquire(LED0, 'image')
+    session.set_channel_settings(LED0, acquire='image')
     session.scope.motion.move_z(protocol.step_row(step_index=0)['Z'])
     with pytest.raises(StepEditRefusedError, match='slice of a z-stack of BF'):
         session.update_step(protocol, 0, channel=LED0)
@@ -253,34 +259,35 @@ def test_focusing_a_channel_places_its_stacks_with_their_reference_at_the_focus(
 
 @pytest.mark.slow
 def test_a_groups_sweep_runs_in_its_reference_slices_light(focusing_session, tmp_path):
-    """A group holds every channel at its position in Z order, so its first
-    slice -- the one that fires the sweep -- can be another channel's. The
-    sweep runs in the reference slice's light all the same: LED 0 saved 10 um
-    below BF sorts first here, and BF is the channel that autofocuses."""
+    """A group holds every channel at its position, each slice's channels in
+    the drawers' order, so its first slice -- the one that fires the sweep --
+    can be another channel's. The sweep runs in the reference slice's light
+    all the same: BF comes first in that order and does not autofocus here, and LED 0,
+    saved 10 um below it, is the channel that does."""
     session = focusing_session
-    session.set_channel_acquire(LED0, 'image')
-    session.save_channel_focus(LED0, LAYER_FOCUS_UM - 10.0)
+    session.set_channel_settings('BF', autofocus=False)
+    session.set_channel_settings(LED0, acquire='image')
+    session.set_channel_settings(LED0, focus_z_um=LAYER_FOCUS_UM - 10.0)
+    session.set_channel_settings(LED0, autofocus=True)
     protocol = _stack(session)
     first = protocol.step_row(step_index=0)
     reference = protocol.step_row(step_index=protocol.focus_sweep_step(step_index=0))
-    assert (first['Color'], reference['Color']) == (LED0, 'BF')
+    assert (first['channel'], reference['channel']) == ('BF', LED0)
 
     lit = []
 
-    def on_led(address, name, state, illumination_ma):
-        if state is LedState.LIT:
-            lit.append((name, illumination_ma))
+    def on_led(reading):
+        if reading.state is LedState.LIT:
+            lit.append((reading.channel, reading.illumination_ma))
 
     session.scope.illumination.add_led_listener(on_led)
-    outcome = (
-        session.protocol_runner()
-        .start_single_scan(protocol, parent_dir=tmp_path, enable_image_saving=False)
-        .result(timeout=WAIT_S)
-    )
+    outcome = session.protocol_runner.start_single_scan(
+        protocol, parent_dir=tmp_path, enable_image_saving=False
+    ).result(timeout=WAIT_S)
 
     assert outcome.status == 'completed', outcome
     # Nothing is lit before the first slice's sweep, so the first light is the sweep's.
-    assert lit[0] == ('BF', reference['Illumination'])
+    assert lit[0] == (LED0, reference['Illumination'])
 
 
 # --- A file from before the offset was recorded --------------------------

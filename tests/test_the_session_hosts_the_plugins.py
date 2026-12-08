@@ -18,6 +18,7 @@ hyperstack build are done.
 from __future__ import annotations
 
 import datetime
+import os
 import threading
 import types
 from unittest.mock import patch
@@ -83,12 +84,20 @@ def _load(session, *modules):
 
 
 def _recording_processor():
-    """A processor that records each call and the thread it ran on."""
+    """A processor that records each call, the thread it ran on and whether its output folder was there."""
     calls = []
     called = threading.Event()
 
     def processor(input_dir, manifest, output_dir):
-        calls.append((input_dir, dict(manifest), threading.current_thread().name))
+        calls.append(
+            (
+                input_dir,
+                dict(manifest),
+                threading.current_thread().name,
+                output_dir,
+                os.path.isdir(output_dir),
+            )
+        )
         called.set()
         return ProcessorResult(success=True, message='done')
 
@@ -106,7 +115,7 @@ def _one_scan_protocol(name='P1'):
             'period': datetime.timedelta(minutes=1.0),
             'duration': datetime.timedelta(seconds=1.0),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )
@@ -120,7 +129,7 @@ def _drain_lane(session):
 
 
 def _run_protocol(runner, tmp_path, *, sequenced_format='TIFF'):
-    runner.session.update_settings('image_output_format.sequenced', sequenced_format)
+    runner.session.set_setting('image_output_format.run', sequenced_format)
     run = runner.start_protocol(
         protocol=_one_scan_protocol(),
         parent_dir=str(tmp_path / 'runs'),
@@ -131,7 +140,7 @@ def _run_protocol(runner, tmp_path, *, sequenced_format='TIFF'):
 
 
 class TestAFullProtocolRunsTheOptedInProcessors:
-    def test_a_protocol_started_through_the_session_hands_its_folder_on_once(self, tmp_path):
+    def test_a_protocol_hands_its_folder_and_the_plugins_own_folder_on_once(self, tmp_path):
         opted_in = _recording_processor()
         not_opted_in = _recording_processor()
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
@@ -144,12 +153,15 @@ class TestAFullProtocolRunsTheOptedInProcessors:
             assert opted_in.called.wait(WAIT_S), 'the opted-in processor never ran'
             _drain_lane(session)
 
-        assert files.outcome == 'written'
+        assert files.status == 'written'
         assert len(opted_in.calls) == 1
-        input_dir, manifest, thread_name = opted_in.calls[0]
+        input_dir, manifest, thread_name, output_dir, output_made = opted_in.calls[0]
         assert input_dir == str(run.progress().run_dir)
+        # Its own folder inside the run's, made before the call: the run's
+        # folder was once handed over as the output folder too.
+        assert (output_dir, output_made) == (os.path.join(input_dir, 'opted_in'), True)
         assert manifest['trigger_source'] == Caller.API, "a run no host stamped is a script's"
-        assert manifest['protocol_name'] == 'protocol'
+        assert manifest['protocol_name'] == 'unsaved_protocol.tsv', 'a protocol with no file'
         assert thread_name.startswith('POSTPROC'), thread_name
         assert not_opted_in.calls == []
 
@@ -198,7 +210,7 @@ class TestAFullProtocolRunsTheOptedInProcessors:
             assert session.plugins is None
             _run, files = _run_protocol(runner, tmp_path)
 
-        assert files.outcome == 'written'
+        assert files.status == 'written'
 
     def test_a_processor_that_raises_is_reported_and_the_next_still_runs(self, tmp_path):
         def raises(*_args):
@@ -286,22 +298,23 @@ class TestOnlyALoadedPluginIsHandedTheFolder:
         with patch(
             'importlib.metadata.entry_points', return_value=[_EntryPoint(m) for m in modules]
         ):
-            host.plugins.load(host, '4.0.0')
+            host.plugins.load(host, '4.0.0', no_engineering=False)
         return host
 
-    def test_an_unloaded_plugins_processor_is_not_run(self):
+    def test_an_unloaded_plugins_processor_is_not_run(self, tmp_path):
         processor = _recording_processor()
         host = self._registry_with(_plugin('unloaded', processor=processor, auto_run=True))
+        first, second = str(tmp_path / '1'), str(tmp_path / '2')
         # The positive control: loaded, it is handed the folder.
-        host.plugins.run_protocol_complete_processors('/run/1', {}, '/run/1', 'written')
+        host.plugins.run_protocol_complete_processors(first, {}, 'written')
         assert len(processor.calls) == 1
 
         host.plugins.unload(host)
-        host.plugins.run_protocol_complete_processors('/run/2', {}, '/run/2', 'written')
+        host.plugins.run_protocol_complete_processors(second, {}, 'written')
 
-        assert [call[0] for call in processor.calls] == ['/run/1']
+        assert [call[0] for call in processor.calls] == [first]
 
-    def test_a_plugin_whose_register_failed_is_not_run(self):
+    def test_a_plugin_whose_register_failed_is_not_run(self, tmp_path):
         processor = _recording_processor()
 
         def fail_after_registering(ctx):
@@ -312,7 +325,7 @@ class TestOnlyALoadedPluginIsHandedTheFolder:
         )
         assert 'half' in [p.name for p in host.plugins.not_loaded()]
 
-        host.plugins.run_protocol_complete_processors('/run/1', {}, '/run/1', 'written')
+        host.plugins.run_protocol_complete_processors(str(tmp_path), {}, 'written')
 
         assert processor.calls == []
 
@@ -332,9 +345,9 @@ class TestOnlyALoadedPluginIsHandedTheFolder:
             _load(session, _plugin('opted_in', processor=processor, auto_run=True))
             real = session.plugins.run_protocol_complete_processors
 
-            def _spy(input_dir, manifest, output_dir, files):
+            def _spy(input_dir, manifest, files):
                 handed.append(files)
-                real(input_dir, manifest, output_dir, files)
+                real(input_dir, manifest, files)
                 handed_on.set()
 
             monkeypatch.setattr(session.plugins, 'run_protocol_complete_processors', _spy)
@@ -342,7 +355,7 @@ class TestOnlyALoadedPluginIsHandedTheFolder:
                 protocol=_one_scan_protocol(), parent_dir=str(tmp_path / 'runs')
             )
             files = run.files.result(timeout=WAIT_S)
-            assert files is not None and files.outcome == 'incomplete'
+            assert files is not None and files.status == 'incomplete'
             assert handed_on.wait(WAIT_S), 'the run was never handed on'
 
         assert handed == ['incomplete']
@@ -358,9 +371,9 @@ class TestTheSessionIsThePluginsHost:
 
     def test_health_is_the_registrys_once_plugins_load(self, tmp_path):
         with open_composite_session(headless_settings(tmp_path)) as (session, _runner):
-            assert session.plugin_health() is None
+            assert session.plugin_health is None
             _load(session, _plugin('healthy'))
-            loaded = [s.name for ns in session.plugin_health().namespaces for s in ns.loaded]
+            loaded = [s.name for ns in session.plugin_health.namespaces for s in ns.loaded]
             assert 'stitcher' in loaded
 
     def test_unload_tells_each_plugin_once_and_shutdown_unloads(self, tmp_path):
@@ -399,9 +412,9 @@ class TestOneEngineeringMode:
         with open_composite_session(settings) as (session, runner):
             assert session.engineering_mode is False
             _load(session, _plugin('engineering', on_register=turn_on))
-            runner.run_composite(sequence_name='eng', parent_dir=str(tmp_path / 'runs'))
-            token = f'Turret{session.scope.motion.turret_status().slot}'
-            still = session.manual_capture.capture(false_color_on=False).result(timeout=WAIT_S)
+            runner.run_composite(parent_dir=str(tmp_path / 'runs'))
+            token = f'Slot{session.scope.motion.turret_status.slot}'
+            still = session.manual_capture.start_save_still().result(timeout=WAIT_S)
 
         frames = sorted(p.name for p in single_run_dir(tmp_path / 'runs').glob('*.tiff'))
         assert frames, 'the run wrote no frames'
@@ -418,7 +431,7 @@ class TestOneEngineeringMode:
 
 class TestNoEngineering:
     def test_the_engineering_plugin_is_left_out_as_if_not_installed(self, tmp_path):
-        """A host started with no_engineering never imports the engineering
+        """A host that loads its plugins with no_engineering never imports the engineering
         plugin: no version check, no register, no report, nothing in health;
         another installed plugin still loads."""
         imported = []
@@ -436,14 +449,13 @@ class TestNoEngineering:
         session = ScopeSession.create(
             complete_settings(live_folder=str(live)),
             simulate=True,
-            no_engineering=True,
             outcome_listener=heard.append,
         )
         try:
             entry_points = [_Imported(engineering), _Imported(other)]
             with patch('importlib.metadata.entry_points', return_value=entry_points):
-                session.load_plugins()
-            health = session.plugin_health()
+                session.load_plugins(no_engineering=True)
+            health = session.plugin_health
             named = [s.name for ns in health.namespaces for s in ns.loaded]
             named += [p.name for p in session.plugins.not_loaded()]
             assert imported == ['other']
@@ -460,7 +472,7 @@ def test_a_session_loads_its_plugins_once(tmp_path):
     from _lumascope.modules.exceptions import AlreadyStartedError, RefusalCause
 
     plugin = _plugin('once')
-    session = ScopeSession.create(complete_settings(), simulate=True, no_engineering=True)
+    session = ScopeSession.create(complete_settings(), simulate=True)
     try:
         _load(session, plugin)
         with pytest.raises(AlreadyStartedError) as refused:
@@ -474,3 +486,27 @@ def test_a_session_loads_its_plugins_once(tmp_path):
     assert (refused.value.reason, refused.value.cause) == ('plugins_loaded', RefusalCause.REQUEST)
     assert isinstance(refused.value, RuntimeError), 'still what it was documented as'
     assert [call[0] for call in plugin.calls].count('register') == 1
+
+
+def test_the_registry_itself_refuses_a_second_load(tmp_path):
+    """``session.plugins`` is the ctx every plugin holds: its own ``load``,
+    called again, is refused as the session's is, and no plugin is
+    registered twice or reported as not loaded."""
+    from _lumascope.modules.exceptions import AlreadyStartedError
+
+    plugin = _plugin('once')
+    session = ScopeSession.create(complete_settings(), simulate=True)
+    try:
+        _load(session, plugin)
+        with (
+            patch('importlib.metadata.entry_points', return_value=[_EntryPoint(plugin)]),
+            pytest.raises(AlreadyStartedError) as refused,
+        ):
+            session.plugins.load(session, '4.0.0', no_engineering=False)
+        not_loaded = session.plugin_health.not_loaded
+    finally:
+        session.shutdown()
+
+    assert refused.value.reason == 'plugins_loaded'
+    assert [call[0] for call in plugin.calls].count('register') == 1
+    assert not_loaded == ()

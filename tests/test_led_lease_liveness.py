@@ -20,6 +20,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from _lumascope.modules.lumascope_api.illumination import LedState
+from _lumascope.modules.run_outcome import EndingLatch
 
 from tests.af_drives import park_z
 from tests.protocol_drives import held_run_claim
@@ -58,7 +59,7 @@ def _af_runner(scope):
     )
     scope.objective_helper = MagicMock()
     scope.objective_helper.get_objective_info.return_value = objective(
-        autofocus_half_range_um=50.0, autofocus_step_max_um=10.0, autofocus_step_min_um=5.0
+        autofocus_half_range_um=50.0, max_autofocus_step_um=10.0, min_autofocus_step_um=5.0
     )
     return r
 
@@ -135,7 +136,7 @@ def test_refused_af_acquire_aborts_the_af_run(scope, monkeypatch, centre_posts):
     ended_run.release(leave_on=False)
     holder = ill.acquire_led_lease('protocol', claim=held_run_claim())
     assert holder is not None
-    ill._led_on_impl(ill.color2ch(LED0), 120.0, member='led_on', _lease=holder)
+    ill._led_on_impl(ill.led_address_of(LED0), 120.0, member='led_on', _lease=holder)
 
     runner = _af_runner(scope)
     iterations = []
@@ -160,9 +161,11 @@ def test_refused_af_acquire_aborts_the_af_run(scope, monkeypatch, centre_posts):
         runner.run(
             objective_id='objective-under-test',
             center_um=scope.motion.get_current_position('Z'),
+            from_the_floor=False,
             abort_event=threading.Event(),
             led_color=LED1,
             led_illumination=250.0,
+            run_ending=EndingLatch(),
             led_lease=ended_run,
         )
 
@@ -225,9 +228,11 @@ def test_af_under_a_live_run_whose_leds_another_holds_is_refused_and_says_so(sco
             runner.run(
                 objective_id='objective-under-test',
                 center_um=scope.motion.get_current_position('Z'),
+                from_the_floor=False,
                 abort_event=threading.Event(),
                 led_color=LED1,
                 led_illumination=250.0,
+                run_ending=EndingLatch(),
                 led_lease=run,
             )
     finally:

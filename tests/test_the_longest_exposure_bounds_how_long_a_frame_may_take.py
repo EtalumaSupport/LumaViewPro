@@ -21,15 +21,21 @@ Run on the simulated LS850, whose sensor maximum is 1000 ms.
 
 from __future__ import annotations
 
+import dataclasses
 import time
 
 import pytest
 
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
-_AUTO_GAIN = {'target_brightness': 0.5, 'min_gain_db': 0.0, 'max_gain_db': 10.0}
+_AUTO_GAIN = AutoGainSettings(
+    target_brightness=0.5,
+    min_gain_db=0.0,
+    max_gain_db=10.0,
+)
 
 
 @pytest.fixture
@@ -42,7 +48,7 @@ def session(tmp_path):
 
 
 def _sensor_maximum(session):
-    return session.scope.capabilities.camera_limits.exposure_max_ms
+    return session.scope.camera.setting_limits.max_exposure_ms
 
 
 def test_it_is_the_held_exposure_with_no_auto_gain_armed(session):
@@ -64,16 +70,18 @@ def test_it_is_the_replaced_exposure_until_a_frame_begun_under_it_has_ended(sess
 def test_it_is_the_arms_ceiling_while_auto_gain_is_armed(session):
     camera = session.scope.camera
     camera.set_exposure_ms(40.0)
-    camera.set_auto_gain(True, {**_AUTO_GAIN, 'max_exposure_ms': 150.0})
+    camera.set_auto_gain(
+        CameraAutoMode.CONTINUOUS, dataclasses.replace(_AUTO_GAIN, max_exposure_ms=150.0)
+    )
     assert camera.longest_exposure_ms == 150.0
-    camera.set_auto_gain(False, dict(_AUTO_GAIN))
+    camera.set_auto_gain(CameraAutoMode.OFF)
     assert camera.longest_exposure_ms == camera.exposure_ms
 
 
 def test_it_is_the_sensor_maximum_while_auto_gain_is_armed_with_no_ceiling(session):
     camera = session.scope.camera
     camera.set_exposure_ms(40.0)
-    camera.set_auto_gain(True, dict(_AUTO_GAIN))
+    camera.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN)
     assert camera.longest_exposure_ms == _sensor_maximum(session) == 1000.0
 
 
@@ -82,7 +90,7 @@ def test_it_is_the_sensor_maximum_with_the_exposure_unknown(session):
     camera.set_exposure_ms(40.0)
     # Unanswered twice: the write and the API's one resend.
     session.scope.simulation.refuse_camera_write('exposure', 'no_answer', count=2)
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         camera.set_exposure_ms(20.0)
     assert camera.exposure_ms is None
     assert camera.longest_exposure_ms == _sensor_maximum(session) == 1000.0

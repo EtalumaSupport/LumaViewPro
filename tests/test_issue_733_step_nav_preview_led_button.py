@@ -24,7 +24,6 @@ from unittest.mock import MagicMock
 import pytest
 
 import ui.step_navigation as step_navigation
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.lumascope_api.illumination import LedState
 from _lumascope.modules.sequential_io_executor import ENQUEUED
@@ -52,7 +51,7 @@ def stepnav_env(gui_ctx, monkeypatch):
 
     pool.put.side_effect = _put
     monkeypatch.setattr(gui_ctx.session.executor_bundle, 'worker_pool', pool)
-    layer_obj = SimpleNamespace(
+    channel_control = SimpleNamespace(
         ids={'enable_led_btn': SimpleNamespace(state='normal')},
         set_step_state=MagicMock(),
         apply_settings=MagicMock(),
@@ -62,24 +61,22 @@ def stepnav_env(gui_ctx, monkeypatch):
         update_xy_stage_control_gui=MagicMock(),
     )
     gui_ctx.image_settings = SimpleNamespace(
-        layer_lookup=MagicMock(return_value=layer_obj),
+        channel_control_lookup=MagicMock(return_value=channel_control),
         ids={'toggle_imagesettings': SimpleNamespace(state='down')},
         place_settings=MagicMock(),
     )
     # No Kivy app runs, so no lock record locks the controls.
     monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     monkeypatch.setattr(step_navigation, '_schedule_ui', lambda fn: fn(0))
-    return SimpleNamespace(session=session, ctx=gui_ctx, layer_obj=layer_obj)
+    return SimpleNamespace(session=session, ctx=gui_ctx, channel_control=channel_control)
 
 
 def _run_manual_nav(env):
     """Click the one step of a protocol the Session built where the scope stands, in BF; return it."""
     session = env.session
-    session.set_channel_acquire('BF', AcquireMode.IMAGE)
-    protocol = session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
+    protocol = session.create_empty_protocol()
     session.add_step(protocol, before_step_index=0)
     # The panel shows this protocol: a completed move lands only on the
     # protocol and step list it was sent for.
@@ -94,11 +91,11 @@ def _shown(env) -> str:
     One layer widget stands for every layer, so the step's stimulation
     settings for the other layers land on it too.
     """
-    return env.layer_obj.set_step_state.call_args_list[0].args[0]['Color']
+    return env.channel_control.set_step_state.call_args_list[0].args[0]['channel']
 
 
 def _lit(env) -> list:
-    return [r for r in env.session.scope.illumination.get_led_states() if r.state is LedState.LIT]
+    return [r for r in env.session.scope.illumination.led_states if r.state is LedState.LIT]
 
 
 class TestStepNavPreviewRespectsLedEnable:
@@ -109,13 +106,13 @@ class TestStepNavPreviewRespectsLedEnable:
         _run_manual_nav(stepnav_env)
 
         assert _shown(stepnav_env) == 'BF'
-        assert stepnav_env.layer_obj.ids['enable_led_btn'].state == 'normal'
+        assert stepnav_env.channel_control.ids['enable_led_btn'].state == 'normal'
 
     def test_with_led_on_when_stepping_off_the_gui_lights_nothing(self, stepnav_env):
         """The preview is the Session's one LED command, inside its go-to:
         with 'LED On When Stepping' off it puts every channel dark, and the
         GUI lights nothing after it."""
-        stepnav_env.session.update_settings('protocol_led_on', False)
+        stepnav_env.session.set_setting('protocol_led_on', False)
 
         _run_manual_nav(stepnav_env)
 

@@ -10,6 +10,8 @@ Uses Lumascope(simulate=True) with real SimulatedLEDBoard, SimulatedMotorBoard,
 and SimulatedCamera -- no hardware or Kivy needed.
 """
 
+import _lumascope.modules.common_utils as common_utils
+from tests.disk_fakes import the_first_readings_find_room, the_start_finds_room
 from tests.protocol_drives import no_post_run_builds
 import dataclasses
 import datetime
@@ -17,17 +19,17 @@ import json
 import logging
 import threading
 import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
 from _lumascope.modules.lumascope_api.illumination import LedState
 
-# Heavy deps (lvp_logger, kivy, pypylon, ids_peak, ...) are mocked by
+# Heavy deps (kivy, pypylon, ids_peak, ...) are mocked by
 # tests/conftest.py at module-import time.
 
 
-from _lumascope.modules.activity_claim import ActivityClaim
+from tests.protocol_drives import a_claim_its_scope_asks
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.protocol_state_machine import ProtocolState
 from _lumascope.modules.run_events import RunEvents
@@ -51,9 +53,11 @@ from tests.scope_fakes import (
     configure_turret_like_bringup,
     swap_lanes,
 )
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
+from _lumascope.modules.image_mode import RecordingFormat
 from tests.stock_channels import LED0, LED1, LED2
 from tests.protocol_fixtures import protocol_of
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 # ---------------------------------------------------------------------------
 # Test constants
@@ -72,7 +76,7 @@ def _make_simulated_scope():
     """Create a Lumascope with simulated hardware in fast timing mode."""
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = build_scope(simulate=True, source_path='.')
+    s = build_scope(simulate=True, installation_path='.')
     s._led_driver.set_timing_mode('fast')
     s._motion_driver.set_timing_mode('fast')
     s._camera_driver.set_timing_mode('fast')
@@ -115,11 +119,7 @@ def _shutdown_executors(execs):
 
 
 def _make_autogain_settings():
-    return {
-        'target_brightness': 0.3,
-        'min_gain_db': 0.0,
-        'max_gain_db': 20.0,
-    }
+    return AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
 
 
 def _make_image_capture_config():
@@ -137,7 +137,7 @@ def _build_real_protocol(rows, period_min=1.0, duration_hrs=1.0):
         'period': datetime.timedelta(minutes=period_min),
         'duration': datetime.timedelta(hours=duration_hrs),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -154,13 +154,10 @@ def _make_single_step_protocol(
     false_color=False,
     sum_count=1,
     video_config=None,
-    stim_config=None,
 ):
     """Create a real Protocol with a single step."""
     if video_config is None:
         video_config = {'duration': 1}
-    if stim_config is None:
-        stim_config = {}
 
     step = {
         'Name': 'A1_test',
@@ -168,7 +165,7 @@ def _make_single_step_protocol(
         'Y': 20.0,
         'Z': 5000.0,
         'Auto_Focus': auto_focus,
-        'Color': color,
+        'channel': color,
         'False_Color': false_color,
         'Illumination': illumination,
         'Gain': gain,
@@ -188,7 +185,6 @@ def _make_single_step_protocol(
         'Z-Stack Group ID': -1,
         'Acquire': acquire,
         'Video Config': video_config,
-        'Stim_Config': stim_config,
         'Step Index': 0,
         'Label': '',
         'Channel Group ID': 0,
@@ -216,7 +212,6 @@ def _make_multi_step_protocol(steps_config):
         'false_color': False,
         'sum_count': 1,
         'video_config': {'duration': 1},
-        'stim_config': {},
         'x': 10.0,
         'y': 20.0,
         'z': 5000.0,
@@ -240,7 +235,7 @@ def _make_multi_step_protocol(steps_config):
                 'Y': merged['y'],
                 'Z': merged['z'],
                 'Auto_Focus': merged['auto_focus'],
-                'Color': merged['color'],
+                'channel': merged['color'],
                 'False_Color': merged['false_color'],
                 'Illumination': merged['illumination_ma'],
                 'Gain': merged['gain_db'],
@@ -256,7 +251,6 @@ def _make_multi_step_protocol(steps_config):
                 'Z-Stack Group ID': merged['zstack_group_id'],
                 'Acquire': merged['acquire'],
                 'Video Config': merged['video_config'],
-                'Stim_Config': merged['stim_config'],
                 'Step Index': i,
                 # Unique per-step label: steps that differ only in position
                 # or camera settings must still derive distinct capture
@@ -281,10 +275,10 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
 
     events = run_kwargs.pop('events', RunEvents())
 
-    def on_ended(outcome, run_dir, protocol):
-        result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
         if events.run_ended is not None:
-            events.run_ended(outcome, run_dir, protocol)
+            events.run_ended(ended)
         done.set()
 
     heartbeat = StepHeartbeat(events.step_started)
@@ -297,7 +291,6 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
     plan = executor.prepare(
         protocol=protocol,
         run_mode=run_kwargs.pop('run_mode', SequencedCaptureRunMode.SINGLE_SCAN),
-        sequence_name='test_run',
         image_capture_config=run_kwargs.pop('image_capture_config', _make_image_capture_config()),
         autogain_settings=run_kwargs.pop('autogain_settings', _make_autogain_settings()),
         parent_dir=tmp_path / 'output',
@@ -357,11 +350,13 @@ def executor(scope, executors):
 
     swap_lanes(scope, io=executors['io'], camera=executors['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=executors['protocol'],
         file_io_executor=executors['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         autofocus_runner=mock_af,
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
@@ -398,7 +393,7 @@ class TestSingleScanBasicImage:
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
         # A scan ends with every LED off
-        not_dark = [r for r in scope.illumination.get_led_states() if r.state is not LedState.DARK]
+        not_dark = [r for r in scope.illumination.led_states if r.state is not LedState.DARK]
         assert not_dark == [], f'LEDs not dark after protocol: {not_dark}'
 
     def test_auto_gain_disabled_in_step(self, executor, scope, tmp_path):
@@ -502,10 +497,11 @@ def _af_warnings(caplog) -> list[str]:
 
 class TestAutofocusFailureDoesNotHaltProtocol:
     """An autofocus failure mid-protocol must not stop the run or pop a modal --
-    an unattended scan keeps capturing at the fallback Z. The autofocus thread is
-    the sole owner of recording the fault with a traceback; the step runner adds
-    exactly one step-correlated warning so a possibly-out-of-focus fallback-Z
-    capture is traceable back to its step and well. That single line is
+    an unattended scan keeps capturing at the Z the run holds for the step (its
+    last found focus, else its saved Z). The autofocus thread is the sole owner
+    of recording the fault with a traceback; the step runner adds exactly one
+    step-correlated warning so a possibly-out-of-focus capture is traceable back
+    to its step and well. That single line is
     complementary to the AF thread's traceback (which it does not repeat) and the
     one-shot latch keeps it from flooding once per settle poll.
     """
@@ -543,7 +539,9 @@ class TestAutofocusFailureDoesNotHaltProtocol:
         assert 'RuntimeError' in w and 'camera fault during AF' in w, (
             f'warning is missing the AF exception type/message: {w!r}'
         )
-        assert 'fallback Z' in w, f'warning must say capture continues at fallback Z: {w!r}'
+        assert "capturing at the step's last found focus, else its saved Z" in w, (
+            f'warning must say the capture goes on at the Z the run holds: {w!r}'
+        )
 
     def test_af_failure_consumed_once_no_log_flood(self, executor, scope, monkeypatch, caplog):
         """Drive scan_iterate directly while the stage stays in motion -- the
@@ -561,6 +559,8 @@ class TestAutofocusFailureDoesNotHaltProtocol:
 
         protocol = _make_single_step_protocol(color='BF', auto_focus=True)
         executor._protocol = protocol
+        # The run's fields start() carries from its plan: a capturing run.
+        executor._disable_saving_artifacts = False
         executor._aborted = _threading.Event()
         executor._scan_in_progress.set()
         executor._set_state(ProtocolState.RUNNING)
@@ -679,13 +679,15 @@ class TestSingleScanVideo:
         mp4s = list(tmp_path.rglob('*.mp4'))
         assert mp4s and mp4s[0].stat().st_size > 0, 'the MP4 must land beside its manifest'
 
-    def test_video_as_frames(self, executor, scope, tmp_path):
+    def test_a_video_step_recorded_as_frames(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(
             color='BF',
             acquire='video',
             video_config={'duration': 0.5},
         )
-        completed, _ = _run_and_wait(executor, protocol, tmp_path, video_as_frames=True)
+        completed, _ = _run_and_wait(
+            executor, protocol, tmp_path, recording_format=RecordingFormat.FRAMES
+        )
         assert completed
         frames = list(tmp_path.rglob('*_Frame_*.tiff'))
         assert frames, 'the frames leg must write per-frame TIFF artifacts'
@@ -711,7 +713,9 @@ class TestSingleScanVideo:
             acquire='video',
             video_config={'duration': 0.5},
         )
-        completed, _ = _run_and_wait(executor, protocol, tmp_path, video_as_frames=True)
+        completed, _ = _run_and_wait(
+            executor, protocol, tmp_path, recording_format=RecordingFormat.FRAMES
+        )
         assert completed
         frames = list(tmp_path.rglob('*_Frame_*.tiff'))
         assert frames, 'the frames leg must write per-frame TIFF artifacts'
@@ -732,15 +736,16 @@ class TestARunsSlowVideoSaveIsToldAtItsEnd:
         self, executor, scope, tmp_path, monkeypatch, centre_posts
     ):
         import _lumascope.modules.protocol_cleanup as protocol_cleanup
+        from _lumascope.modules.image_save import RECORDED_FRAME_WRITERS
         from _lumascope.modules.protocol_recording import ProtocolVideoStep
 
         monkeypatch.setattr(protocol_cleanup, 'RECORDING_SAVE_WAIT_NOTICE_S', 0.2)
         real_write = ProtocolVideoStep._write_frame
 
         def _slow_write(self, *args):
-            # Slower than the simulated camera delivers, so saving runs on
-            # past the step's end.
-            time.sleep(0.1)
+            # Slower than the simulated camera delivers, on every one of the
+            # recording's writers, so saving runs on past the step's end.
+            time.sleep(0.1 * RECORDED_FRAME_WRITERS)
             return real_write(self, *args)
 
         monkeypatch.setattr(ProtocolVideoStep, '_write_frame', _slow_write)
@@ -748,14 +753,71 @@ class TestARunsSlowVideoSaveIsToldAtItsEnd:
             color='BF', acquire='video', video_config={'duration': 0.5}
         )
 
-        completed, ended = _run_and_wait(executor, protocol, tmp_path, video_as_frames=True)
+        completed, ended = _run_and_wait(
+            executor, protocol, tmp_path, recording_format=RecordingFormat.FRAMES
+        )
 
         assert completed
         waited_s = ended['outcome'].video_save_wait_s
         assert waited_s is not None and waited_s > 0.2
         (told,) = [n for n in centre_posts if n.title == 'Recording Saved Slowly']
-        assert told.message.startswith(
+        assert told.detail.startswith(
             f'Every frame was kept. The run waited {waited_s:.0f} s at its end'
+        )
+
+
+class TestARunsLostVideoFramesAreToldOnceAtItsEnd:
+    """A run whose video steps lost frames shows one report at its end, with
+    every step's losses together, though the run mutes each step's own
+    report while it runs.
+    """
+
+    def test_two_steps_writes_that_failed_are_told_once_in_the_runs_words(
+        self, executor, scope, tmp_path, monkeypatch, centre_posts
+    ):
+        import _lumascope.modules.protocol_recording as protocol_recording
+
+        real_write = protocol_recording.write_frame
+        lock = threading.Lock()
+        writes = {'n': 0, 'failed': 0}
+
+        def _every_third_write_fails(*args, **kwargs):
+            # A stand-in by design: the simulator has no disk fault to inject.
+            with lock:
+                writes['n'] += 1
+                fails = writes['n'] % 3 == 0
+                writes['failed'] += fails
+            if fails:
+                raise OSError('disk said no')
+            return real_write(*args, **kwargs)
+
+        monkeypatch.setattr(protocol_recording, 'write_frame', _every_third_write_fails)
+        # One writer lane, so the writes finish in the frames' order: a
+        # refusal is counted in a row in the order the lanes finish, and on
+        # several lanes a quick refusal can finish before the two good writes
+        # taken ahead of it, ending the step at its second refusal.
+        monkeypatch.setattr(protocol_recording, 'RECORDED_FRAME_WRITERS', 1)
+        protocol = _make_multi_step_protocol(
+            [
+                {'acquire': 'video', 'video_config': {'duration': 0.5}},
+                {'acquire': 'video', 'video_config': {'duration': 0.5}, 'x': 30.0},
+            ]
+        )
+
+        completed, _ = _run_and_wait(
+            executor, protocol, tmp_path, recording_format=RecordingFormat.FRAMES
+        )
+
+        assert completed
+        manifests = [json.loads(p.read_text()) for p in tmp_path.rglob('recording_manifest.json')]
+        assert len(manifests) == 2
+        assert all(m['write_failures'] > 0 for m in manifests), 'each step must lose a frame'
+        selected = sum(m['frames_selected'] for m in manifests)
+        told = [n for n in centre_posts if n.shown and n.title == 'Video Frames Dropped']
+        assert len(told) == 1, f'expected one report at the run end, shown: {told}'
+        assert told[0].detail.startswith(
+            f"{writes['failed']} of {selected} frame(s) in the run's video steps "
+            'could not be written'
         )
 
 
@@ -840,7 +902,7 @@ class TestLedStateAtEnd:
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
         # Verify all LEDs are off via simulator public API
-        not_dark = [r for r in scope.illumination.get_led_states() if r.state is not LedState.DARK]
+        not_dark = [r for r in scope.illumination.led_states if r.state is not LedState.DARK]
         assert not_dark == [], f'LEDs not dark: {not_dark}'
 
     def test_return_to_original_leds(self, executor, scope, tmp_path):
@@ -856,6 +918,54 @@ class TestLedStateAtEnd:
 
 class TestSumAveraging:
     """Protocol with sum/frame averaging > 1."""
+
+    def test_a_summed_step_spans_its_own_frames(self, executor, scope, tmp_path):
+        """A step summing four frames takes four of the camera's frames from
+        its first to its last: the camera paces a sum, so nothing waits
+        between its frames or after the last.
+
+        Counted in the camera's own frames from the first summed frame to
+        the capture's return, which leaves out the step's settle; one frame
+        of slack for the frame under way at the end. The step is unlit: the
+        simulated camera with no specimen gives a lit frame at full white,
+        and a blown frame is retried once, which would take a frame of its
+        own beside each summed one."""
+        sum_count = 4
+        protocol = _make_single_step_protocol(
+            color='BF', sum_count=sum_count, exposure=50.0, illumination=0.0
+        )
+        # The simulated camera's hand-over ordinal is the frame count the
+        # claim is made in.
+        camera = scope._camera_driver
+        seq_at_each_frame = []
+        spans = []
+        real_capture_still = scope.imaging.capture_still
+
+        # The real capture, observed: the span runs from the sum's first
+        # frame, which the sum's own per-frame callback marks, to the return.
+        def observed(*args, **kwargs):
+            each_frame = kwargs.get('sum_iteration_callback')
+
+            def marked(progress):
+                seq_at_each_frame.append(camera.grab().seq)
+                if each_frame is not None:
+                    each_frame(progress)
+
+            kwargs['sum_iteration_callback'] = marked
+            still = real_capture_still(*args, **kwargs)
+            spans.append(camera.grab().seq - seq_at_each_frame[0])
+            return still
+
+        scope.imaging.capture_still = observed
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+
+        assert completed
+        assert len(spans) == 1, f'the step took {len(spans)} stills, not one'
+        assert spans[0] <= sum_count, (
+            f"a step summing {sum_count} frames spanned {spans[0]} of the camera's "
+            'frames past its first: something waits between the frames of a sum '
+            f'(the camera at each summed frame: {seq_at_each_frame})'
+        )
 
     def test_sum_4_completes(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(color='BF', sum_count=4)
@@ -1024,7 +1134,7 @@ class TestTilingAsymmetric3x5:
         protocol = _make_multi_step_protocol(steps)
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
-        assert protocol.num_steps() == 15
+        assert protocol.num_steps == 15
 
 
 class TestTilingMultiChannel:
@@ -1038,7 +1148,7 @@ class TestTilingMultiChannel:
         protocol = _make_multi_step_protocol(steps)
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
-        assert protocol.num_steps() == 8
+        assert protocol.num_steps == 8
 
 
 # ---------------------------------------------------------------------------
@@ -1119,7 +1229,7 @@ class TestTilingWithZStack:
                         }
                     )
         protocol = _make_multi_step_protocol(steps)
-        assert protocol.num_steps() == 12  # 4 tiles * 3 slices
+        assert protocol.num_steps == 12  # 4 tiles * 3 slices
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
@@ -1157,7 +1267,7 @@ class TestMultiWell:
             steps.append({'color': 'BF', 'well': well, 'x': float(x), 'y': float(y)})
             steps.append({'color': LED2, 'well': well, 'x': float(x), 'y': float(y)})
         protocol = _make_multi_step_protocol(steps)
-        assert protocol.num_steps() == 12
+        assert protocol.num_steps == 12
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
@@ -1177,7 +1287,7 @@ class TestMultiWell:
                         }
                     )
         protocol = _make_multi_step_protocol(steps)
-        assert protocol.num_steps() == 8  # 2 wells * 4 tiles
+        assert protocol.num_steps == 8  # 2 wells * 4 tiles
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
@@ -1284,53 +1394,6 @@ class TestFullProtocolMultiScanMultiChannel:
 
 
 # ---------------------------------------------------------------------------
-# Stimulation during video
-# ---------------------------------------------------------------------------
-
-
-class TestVideoWithStimulation:
-    """Video capture with LED stimulation config."""
-
-    def test_completes_with_stim(self, executor, scope, tmp_path):
-        stim_config = {
-            LED0: {
-                'enabled': True,
-                'illumination_ma': 100,
-                'frequency': 5,
-                'pulse_width': 20,
-                'pulse_count': 3,
-            }
-        }
-        protocol = _make_single_step_protocol(
-            color='BF',
-            acquire='video',
-            video_config={'duration': 0.5},
-            stim_config=stim_config,
-        )
-        completed, _ = _run_and_wait(executor, protocol, tmp_path)
-        assert completed
-
-    def test_completes_with_disabled_stim(self, executor, scope, tmp_path):
-        stim_config = {
-            LED0: {
-                'enabled': False,
-                'illumination_ma': 100,
-                'frequency': 5,
-                'pulse_width': 20,
-                'pulse_count': 3,
-            }
-        }
-        protocol = _make_single_step_protocol(
-            color='BF',
-            acquire='video',
-            video_config={'duration': 0.5},
-            stim_config=stim_config,
-        )
-        completed, _ = _run_and_wait(executor, protocol, tmp_path)
-        assert completed
-
-
-# ---------------------------------------------------------------------------
 # Combined feature tests
 # ---------------------------------------------------------------------------
 
@@ -1398,9 +1461,7 @@ class TestOmeTiffHyperstackFormat:
 
     def test_completes_with_hyperstack_format(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(color='BF')
-        config = ImageCaptureConfig.from_image_mode(
-            '8bit', output_format_sequenced='OME-TIFF Hyperstack'
-        )
+        config = ImageCaptureConfig.from_image_mode('8bit', output_format_run='OME-TIFF Hyperstack')
         completed, _ = _run_and_wait(executor, protocol, tmp_path, image_capture_config=config)
         assert completed
 
@@ -1428,8 +1489,10 @@ class TestCancellationMidRun:
         done = threading.Event()
         result_holder = {}
 
-        def on_complete(outcome, run_dir, protocol):
-            result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+        def on_complete(ended):
+            result_holder.update(
+                outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol
+            )
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1437,7 +1500,6 @@ class TestCancellationMidRun:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.FULL_PROTOCOL,
-            sequence_name='test_cancel',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -1460,7 +1522,7 @@ class TestCancellationMidRun:
 
         done = threading.Event()
 
-        def on_complete(*_ended):
+        def on_complete(_ended):
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1468,7 +1530,6 @@ class TestCancellationMidRun:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_early_cancel',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -1533,7 +1594,7 @@ class TestDisconnectedScope:
 
         done = threading.Event()
 
-        def on_complete(*_ended):
+        def on_complete(_ended):
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1542,7 +1603,6 @@ class TestDisconnectedScope:
             executor.prepare(
                 protocol=protocol,
                 run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-                sequence_name='test_disconnected',
                 image_capture_config=_make_image_capture_config(),
                 autogain_settings=_make_autogain_settings(),
                 parent_dir=tmp_path / 'output',
@@ -1566,7 +1626,7 @@ class TestZeroExposure:
     its declared floor, stands in for it."""
 
     def test_zero_exposure_completes(self, executor, scope, tmp_path):
-        floor_ms = scope.capabilities.camera_limits.exposure_min_ms
+        floor_ms = scope.camera.setting_limits.min_exposure_ms
         protocol = _make_single_step_protocol(color='BF', exposure=floor_ms)
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
@@ -1666,7 +1726,7 @@ class TestAllFeaturesEnabled:
                         }
                     )
         protocol = _make_multi_step_protocol(steps)
-        assert protocol.num_steps() == 12
+        assert protocol.num_steps == 12
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
@@ -1688,7 +1748,7 @@ class TestAllFeaturesEnabled:
                         }
                     )
         protocol = _make_multi_step_protocol(steps)
-        assert protocol.num_steps() == 12  # 2 wells * 2 colors * 3 tiles
+        assert protocol.num_steps == 12  # 2 wells * 2 colors * 3 tiles
         completed, _ = _run_and_wait(executor, protocol, tmp_path, separate_folder_per_channel=True)
         assert completed
 
@@ -1707,8 +1767,10 @@ class TestSavingWithNoneParentDir:
         done = threading.Event()
         result_holder = {}
 
-        def on_complete(outcome, run_dir, protocol):
-            result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+        def on_complete(ended):
+            result_holder.update(
+                outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol
+            )
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1716,7 +1778,6 @@ class TestSavingWithNoneParentDir:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_no_parent',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=None,
@@ -1757,13 +1818,12 @@ class TestMinimalEvents:
 
         done = threading.Event()
 
-        def on_complete(*_ended):
+        def on_complete(_ended):
             done.set()
 
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_minimal_cb',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -1830,12 +1890,11 @@ class TestCleanupConcurrency:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_concurrent',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
             max_scans=1,
-            events=RunEvents(run_ended=lambda *_ended: done.set()),
+            events=RunEvents(run_ended=lambda _ended: done.set()),
         )
         run = executor.start(plan)
         # Let protocol start
@@ -1879,21 +1938,20 @@ class TestCleanupConcurrency:
 
 
 class TestDiskSpaceCheck:
-    """P0-2: Protocol aborts when disk space is below 2 GB.
+    """A run whose disk fills once it has started ends at its scan's check.
 
-    Rule-35 audit 2026-05-19 finding 3 consolidated the disk probe onto
-    common_utils.check_disk_space_ok; mocks target the imported alias in
-    protocol_run_loop's namespace and return the helper's (ok, free_mb)
-    tuple shape.
+    The arithmetic of the running rule is the judge's
+    (``tests/test_disk_space_helper.py``); these drive a run through it.
     """
 
-    @patch('_lumascope.modules.protocol_run_loop.check_disk_space_ok')
     def test_low_disk_aborts_image_protocol(
-        self, mock_check, executor, scope, tmp_path, centre_posts
+        self, executor, scope, tmp_path, centre_posts, monkeypatch
     ):
         """With very low disk space, image capture should abort without hanging,
         ending failed at the disk floor and shown once under its title."""
-        mock_check.return_value = (False, 500.0)  # 500 MB free, threshold exceeded
+        monkeypatch.setattr(
+            common_utils, 'check_disk_space_ok', the_start_finds_room(lambda *_: (False, 500.0))
+        )
 
         protocol = _make_single_step_protocol(color='BF')
         completed, ended = _run_and_wait(executor, protocol, tmp_path)
@@ -1903,37 +1961,57 @@ class TestDiskSpaceCheck:
         fatal = [(n.category, n.title) for n in centre_posts if n.shown and n.fatal]
         assert fatal == [('Protocol', 'Disk Space Critical')], fatal
 
-    @patch('_lumascope.modules.protocol_run_loop.check_disk_space_ok')
-    def test_large_protocol_needs_more_than_2gb(self, mock_check, executor, scope, tmp_path):
-        """300 image steps need 2400 MB (300 * 8 MB), so 2.0 GB free should abort."""
-        mock_check.return_value = (False, 2000.0)  # 2.0 GB free vs max(2048, 2400) MB
+    def test_disk_check_exception_does_not_crash(self, executor, scope, tmp_path, monkeypatch):
+        """A running check that cannot read the disk lets the run go on to complete."""
 
-        protocol = _make_multi_step_protocol([{'color': 'BF'} for _ in range(300)])
-        completed, _ = _run_and_wait(executor, protocol, tmp_path)
-        assert completed, (
-            'Protocol did not abort within timeout when disk space is low for large protocol'
-        )
+        def unreadable(path, required_mb):
+            raise OSError('disk error')
 
-    @patch('_lumascope.modules.protocol_run_loop.check_disk_space_ok')
-    def test_video_steps_need_500mb_each(self, mock_check, executor, scope, tmp_path):
-        """5 video steps need 2.5 GB (5 * 500 MB), so 2.2 GB free should abort."""
-        mock_check.return_value = (False, 2200.0)  # 2.2 GB free; 5*500=2500 MB required
-
-        protocol = _make_multi_step_protocol(
-            [{'color': 'BF', 'acquire': 'video', 'video_config': {'duration': 1}} for _ in range(5)]
-        )
-        completed, _ = _run_and_wait(executor, protocol, tmp_path)
-        assert completed, 'Protocol did not abort for video steps requiring more disk space'
-
-    @patch(
-        '_lumascope.modules.protocol_run_loop.check_disk_space_ok',
-        side_effect=OSError('disk error'),
-    )
-    def test_disk_check_exception_does_not_crash(self, mock_check, executor, scope, tmp_path):
-        """If the probe raises OSError, protocol continues (swallow in caller)."""
+        monkeypatch.setattr(common_utils, 'check_disk_space_ok', the_start_finds_room(unreadable))
         protocol = _make_single_step_protocol(color='BF')
-        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        completed, ended = _run_and_wait(executor, protocol, tmp_path)
         assert completed
+        assert ended['outcome'].status == 'completed', ended['outcome']
+
+    def test_a_video_step_short_of_disk_ends_the_run_before_it_records(
+        self, executor, scope, tmp_path, monkeypatch
+    ):
+        """The run's start and its scan's check find room; the step's own check
+        before it records meets a full disk, and the run ends there."""
+        monkeypatch.setattr(
+            common_utils,
+            'check_disk_space_ok',
+            the_first_readings_find_room(2, lambda *_: (False, 100.0)),
+        )
+        protocol = _make_multi_step_protocol(
+            [{'color': 'BF', 'acquire': 'video', 'video_config': {'duration': 1}}]
+        )
+        completed, ended = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+        outcome = ended['outcome']
+        assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
+        assert 'the video step needs' in outcome.message, outcome.message
+
+    def test_a_video_step_short_of_the_room_its_frames_keep_records_nothing(
+        self, executor, scope, tmp_path, monkeypatch
+    ):
+        """The step fits with its headroom, short of the 2.5 GB its frames keep
+        free on every check: its own check refuses it before a frame is written,
+        never after a one-frame video."""
+        monkeypatch.setattr(
+            common_utils,
+            'check_disk_space_ok',
+            the_first_readings_find_room(2, lambda _path, needs_mb: (needs_mb <= 1500.0, 1500.0)),
+        )
+        protocol = _make_multi_step_protocol(
+            [{'color': 'BF', 'acquire': 'video', 'video_config': {'duration': 1}}]
+        )
+        completed, ended = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+        outcome = ended['outcome']
+        assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
+        recorded = [p.name for p in tmp_path.rglob('*') if p.suffix in ('.mp4', '.tiff', '.tif')]
+        assert recorded == [], recorded
 
 
 # ---------------------------------------------------------------------------
@@ -2012,12 +2090,11 @@ class TestCameraStateRestoration:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_cancel_restore',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
             max_scans=1,
-            events=RunEvents(run_ended=lambda *_ended: done.set()),
+            events=RunEvents(run_ended=lambda _ended: done.set()),
         )
         run = executor.start(plan)
         time.sleep(0.2)
@@ -2067,19 +2144,18 @@ class TestCleanupCorrectness:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_abort_leds',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
             max_scans=1,
-            events=RunEvents(run_ended=lambda *_ended: done.set()),
+            events=RunEvents(run_ended=lambda _ended: done.set()),
         )
         run = executor.start(plan)
         time.sleep(0.2)
         run.stop()
         done.wait(timeout=COMPLETION_TIMEOUT)
 
-        not_dark = [r for r in scope.illumination.get_led_states() if r.state is not LedState.DARK]
+        not_dark = [r for r in scope.illumination.led_states if r.state is not LedState.DARK]
         assert not_dark == [], f'LEDs not dark after abort: {not_dark}'
 
     def test_back_to_back_runs_no_state_bleed(self, executor, scope, tmp_path):
@@ -2121,9 +2197,7 @@ class TestProtocolLedNoFlash:
 
         events = []
         scope.illumination.add_led_listener(
-            lambda address, name, state, illumination_ma: events.append(
-                (name, state is LedState.LIT)
-            )
+            lambda reading: events.append((reading.channel, reading.state is LedState.LIT))
         )
 
         protocol = _make_single_step_protocol(color=LED1, illumination=60.0)
@@ -2150,7 +2224,7 @@ class TestProtocolLedNoFlash:
 
         events = []
         scope.illumination.add_led_listener(
-            lambda address, name, state, m: events.append((name, state is LedState.LIT))
+            lambda reading: events.append((reading.channel, reading.state is LedState.LIT))
         )
 
         protocol = _make_single_step_protocol(color=color, illumination=illumination_ma)
@@ -2216,7 +2290,6 @@ class TestRunReturnValueContract:
         return executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='run_contract_test',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -2240,7 +2313,7 @@ class TestRunReturnValueContract:
             executor,
             protocol,
             tmp_path,
-            events=RunEvents(run_ended=lambda *_ended: done.set()),
+            events=RunEvents(run_ended=lambda _ended: done.set()),
         )
         assert isinstance(plan, RunPlan), 'prepare() must return the validated RunPlan'
         executor.start(plan)
@@ -2276,9 +2349,7 @@ class TestRunReturnValueContract:
             executor,
             protocol,
             tmp_path,
-            events=RunEvents(
-                run_ended=lambda outcome, run_dir, protocol: completions.append(outcome)
-            ),
+            events=RunEvents(run_ended=lambda ended: completions.append(ended.outcome)),
         )
         executor.start(plan)
         notified = [n for n in centre_posts[start:] if n.severity == Severity.ERROR]

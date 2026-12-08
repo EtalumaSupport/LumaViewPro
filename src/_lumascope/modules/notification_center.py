@@ -20,6 +20,7 @@ Usage::
 
 from __future__ import annotations
 
+import functools
 import itertools
 import logging
 import threading
@@ -27,16 +28,25 @@ import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import CancelledError
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 
+from av.error import FFmpegError
+
 from _lumascope.lib import profile_trace
+from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules.exceptions import (
+    INTERNAL_FAULT_SENTENCE,
+    InputFramesUnusableError,
     Notice,
+    PostProcessingRefusedError,
     Quiet,
     Refusal,
     RefusalCause,
     Remedy,
+    system_words,
 )
+from _lumascope.modules import wall_time
 from _lumascope.modules.api_surface import api, api_fields
 
 logger = logging.getLogger('LVP.notifications')
@@ -46,7 +56,6 @@ logger = logging.getLogger('LVP.notifications')
 # on the notifications logger, so an outcome is never read as two events.
 _outcome_logger = logging.getLogger('LVP.outcomes')
 
-_UNTYPED_FAULT_BODY = 'The operation did not complete. Check the main log for details.'
 # The heading of a fault whose type declares none, where no catch names one.
 UNTYPED_FAULT_TITLE = 'Operation failed'
 
@@ -125,7 +134,7 @@ class OutcomeKind(StrEnum):
     """What an outcome is, read from its type by the reporter.
 
     A string enum, so the value crosses a wire as itself. ``UNCLASSIFIED``
-    is a post made straight to the centre rather than through the
+    is a post made straight to the center rather than through the
     reporter: its kind was never declared, so the record says so rather
     than guessing from its severity. ``QUIET`` is never delivered to a
     listener, since a quiet outcome is never shown; it is the kind a caller
@@ -139,7 +148,17 @@ class OutcomeKind(StrEnum):
     UNCLASSIFIED = 'unclassified'
 
 
-@api_fields('kind', 'title', 'words', 'for_person', 'reason', 'remedy', 'fatal', 'cause')
+@api_fields(
+    'kind',
+    'title',
+    'words',
+    'for_person',
+    'shown_words',
+    'reason',
+    'remedy',
+    'fatal',
+    'cause',
+)
 @dataclass(frozen=True)
 class Outcome:
     """What an exception's type says it is, read once for every host that answers it.
@@ -152,6 +171,11 @@ class Outcome:
         for_person: Whether ``words`` are written for the person: a
             refusal's, a notice's, a quiet outcome's, and a fault's whose type
             writes them so. Any other fault's are a developer's.
+        shown_words: What a person reads, the words a REST problem's
+            ``detail`` carries: ``words`` when written for one; else its
+            type's one sentence of what failed and what to do; else, for an
+            exception whose type says neither, LumaViewPro's own fault: that
+            it hit an internal fault, and a request for a support report.
         reason: Its machine-readable code; empty when its type declares none.
         remedy: The one action that answers it, when it has one.
         fatal: A fault that ends what was running.
@@ -165,20 +189,16 @@ class Outcome:
     title: str | None
     words: str
     for_person: bool
+    shown_words: str
     reason: str
     remedy: Remedy | None
     fatal: bool
     cause: RefusalCause | None = None
 
-    @property
-    def shown_words(self) -> str:
-        """What a person reads: ``words`` when written for one, else the generic sentence."""
-        return self.words if self.for_person else _UNTYPED_FAULT_BODY
-
 
 @api(in_process=True)
 def outcome_of(exception: BaseException) -> Outcome:
-    """What *exception* is, as its type says: the one reading of an outcome's kind and words.
+    """The ``Outcome`` the API reports for ``exception``: its kind, title, words and remedy.
 
     Args:
         exception: The exception to read, raised or not: any exception, a
@@ -198,19 +218,43 @@ def outcome_of(exception: BaseException) -> Outcome:
         kind = OutcomeKind.FAULT
     words = _outcome_words(exception)
     fault = kind == OutcomeKind.FAULT
+    # A fault's words are a developer's -- a Python class name, a repr --
+    # unless its type says it writes them for the person; otherwise the
+    # person reads its type's sentence and the log carries the rest.
+    for_person = not fault or (getattr(exception, 'words_for_person', False) and bool(words))
     return Outcome(
         kind=kind,
         title=getattr(exception, 'title', None) or None,
         words=words,
-        # A fault's words are a developer's -- a Python class name, a repr --
-        # unless its type says it writes them for the person; otherwise the
-        # person reads a generic sentence and the log carries the rest.
-        for_person=not fault or (getattr(exception, 'words_for_person', False) and bool(words)),
+        for_person=for_person,
+        shown_words=(
+            words
+            if for_person
+            else getattr(type(exception), 'person_words', INTERNAL_FAULT_SENTENCE)
+        ),
         reason=getattr(exception, 'reason', None) or '',
-        remedy=getattr(exception, 'remedy', None),
+        # Every outcome the scope raises declares its remedy; anything
+        # else, a Python error or a cancellation, has none.
+        remedy=exception.remedy if isinstance(exception, LumascopeError) else None,
         fatal=fault and bool(getattr(exception, 'fatal', False)),
         cause=_cause_of(exception) if not fault else None,
     )
+
+
+def cause_in_words(error: BaseException) -> str:
+    """Why one item of a build failed, as a person reads it.
+
+    An OSError or an encoder's error is told in the system's words (a full
+    disk, a denied write); a refusal that states its detail apart from the
+    file it names, by that detail, since the build names the item itself;
+    anything else as ``outcome_of`` tells it, so a refusal keeps its own
+    words and a defect is told as our own fault.
+    """
+    if isinstance(error, (OSError, FFmpegError)):
+        return system_words(error)
+    if isinstance(error, (InputFramesUnusableError, PostProcessingRefusedError)) and error.detail:
+        return error.detail
+    return outcome_of(error).shown_words
 
 
 def _cause_of(exception: BaseException) -> RefusalCause | None:
@@ -231,12 +275,10 @@ def _next_outcome_id() -> int:
 
 
 @api_fields(
-    'severity',
     'category',
     'title',
-    'message',
+    'detail',
     'monotonic_s',
-    'source',
     'fatal',
     'solicited',
     'operation_key',
@@ -246,14 +288,14 @@ def _next_outcome_id() -> int:
     'reason',
     'cause',
     'shown',
-    'wall_time_epoch_s',
+    'wall_time',
 )
 @dataclass(frozen=True)
 class Notification:
     """Immutable notification payload delivered to listeners.
 
     Every listener receives every post, shown or not: ``shown`` is the
-    centre's decision whether this one is for display now (shutdown, an
+    center's decision whether this one is for display now (shutdown, an
     unattended run's mute, an attended run that already showed the same post,
     and the dedup window say no), so a listener that
     displays opens only the shown ones and a listener that records keeps
@@ -265,7 +307,8 @@ class Notification:
         category: The part of the instrument it is about, such as
             ``'Motor'``, ``'Camera'``, ``'FileIO'`` or ``'Protocol'``.
         title: The short heading a person reads.
-        message: The words a person reads.
+        detail: The words a person reads, as a REST problem's ``detail``
+            carries them.
         monotonic_s: When it was posted, on this process's monotonic clock,
             in seconds: the order of two notifications within one process.
         source: The module or function that posted it; empty when none was
@@ -287,21 +330,21 @@ class Notification:
             for every other.
         reason: The outcome's machine-readable code, read from its type;
             empty for a post that declares none.
-        cause: Whether the same request could succeed later: the outcome's
-            ``Outcome.cause``, None where its type declares none (a fault
+        cause: Whether the same request could succeed later: the outcome
+            type's cause for its reason, None where its type declares none (a fault
             among them), and None for a post made with no outcome behind it.
         shown: Whether it is for display now; False when shutdown, an
             unattended run's mute, a run that already showed it, or the
             repeat window holds it back. The window never holds back a
-            run's ending.
-        wall_time_epoch_s: When it was posted, in seconds since the epoch,
-            for a client in another process.
+            post a run tells once, such as its ending.
+        wall_time: When it was posted, the host's local time with its
+            offset, for a client in another process.
     """
 
     severity: Severity
     category: str  # e.g. "Motor", "Camera", "FileIO", "Protocol"
     title: str  # short summary shown in popup title
-    message: str  # detail shown in popup body
+    detail: str  # shown in popup body
     monotonic_s: float = field(default_factory=time.monotonic)
     source: str = ''  # optional originating module/function
     fatal: bool = False  # reaches listeners even while a protocol suppresses popups
@@ -332,14 +375,14 @@ class Notification:
     reason: str = ''
     cause: RefusalCause | None = None
     shown: bool = True
-    # Wall-clock seconds, for a client in another process; ``monotonic_s``
+    # The wall clock, for a client in another process; ``monotonic_s``
     # orders two notifications within this one.
-    wall_time_epoch_s: float = field(default_factory=time.time)
+    wall_time: datetime = field(default_factory=wall_time.now)
 
 
 @dataclass
 class _RunScope:
-    """A live run, as the centre judges the posts made during it."""
+    """A live run, as the center judges the posts made during it."""
 
     attended: bool
     # (category, title, message) of every post shown during the run: an
@@ -378,8 +421,9 @@ class NotificationCenter:
     Deduplication: a notification with the same ``(category, title)`` as
     one shown within ``dedup_window_s`` is not shown. Every listener still
     receives it, with ``shown`` False, and the full message still goes to
-    the log file. A run's ending is not held back by the window: each run
-    tells its ending once, so two same-titled endings are two runs.
+    the log file. What a run tells once -- its ending, its hyperstacks'
+    answer, its lost images -- is not held back by the window: two
+    same-titled ones are two runs.
     """
 
     def __init__(self, dedup_window_s: float = 10.0):
@@ -516,7 +560,7 @@ class NotificationCenter:
         fatal: bool = False,
         operation_key: str = '',
         solicited: bool = False,
-        ends_a_run: bool = False,
+        once_per_run: bool = False,
         reason: str = '',
         cause: RefusalCause | None = None,
         remedy: Remedy | None = None,
@@ -528,7 +572,7 @@ class NotificationCenter:
 
         ``notify()`` writes the display line first; ``report_outcome`` writes
         each outcome's one line itself, so an outcome is never logged twice.
-        ``ends_a_run`` is ``report_outcome``'s, and is described there.
+        ``once_per_run`` is ``report_outcome``'s, and is described there.
         """
         from _lumascope.modules import gui_logger
 
@@ -571,13 +615,12 @@ class NotificationCenter:
                 suppressed_reason = 'shown_this_run'
             else:
                 last = self._dedup.get(key, 0.0)
-                # The window still advances for a solicited notification or a
-                # run's ending, so a later ordinary repeat of the same
+                # The window still advances for a solicited notification or
+                # what a run tells once, so a later ordinary repeat of the same
                 # (category, title) is measured from the one the user saw.
                 # Neither repeats: a request asked twice is asked twice, and
-                # each run tells its ending once, so a second same-titled
-                # ending is another run's.
-                held_back_by_window = not solicited and not ends_a_run
+                # a second same-titled once-per-run post is another run's.
+                held_back_by_window = not solicited and not once_per_run
                 if held_back_by_window and (now - last) < self._dedup_window_s:
                     suppressed_reason = 'dedup'  # already shown recently
                 else:
@@ -628,7 +671,7 @@ class NotificationCenter:
             severity=severity,
             category=category,
             title=title,
-            message=message,
+            detail=message,
             monotonic_s=now,
             source=source,
             fatal=fatal,
@@ -664,10 +707,24 @@ class NotificationCenter:
         (``report_outcome``), and the listeners after it are still told.
         """
         for listener in listeners:
-            try:
-                listener(*args)
-            except Exception as ex:
-                self.report_outcome(ex, solicited=False, category=category)
+            self.reported(functools.partial(listener, *args), category=category)
+
+    def reported(self, fn: Callable[[], object], *, category: str, solicited: bool = False) -> bool:
+        """Run ``fn``; report what it raises, under ``category``. True when it returned.
+
+        The one routine for a call whose raise is reported where it
+        happened: a listener, a callback, a handler or a person's request
+        whose flight ends here. ``solicited`` says whether someone asked for
+        the call, as ``report_outcome`` takes it. The answer tells the caller
+        whether the call got through, so a step that must follow either way
+        runs without deciding what the outcome meant.
+        """
+        try:
+            fn()
+        except Exception as ex:
+            self.report_outcome(ex, solicited=solicited, category=category)
+            return False
+        return True
 
     def report_outcome(
         self,
@@ -678,7 +735,7 @@ class NotificationCenter:
         log_only: bool = False,
         untyped_title: str = UNTYPED_FAULT_TITLE,
         operation_key: str = '',
-        ends_a_run: bool = False,
+        once_per_run: bool = False,
     ) -> None:
         """Log an outcome once and show it at most once, as its type says.
 
@@ -716,12 +773,13 @@ class NotificationCenter:
         instead of opening beside it. A refusal given none replaces the last
         refusal shown.
 
-        ``ends_a_run`` says this outcome is how a run ended, which only the
-        report site knows: one type can be a step's failure in a scan and the
-        whole ending of another run. A run tells its ending once, so the
-        repeat window does not hold it back, and a second run ending the same
-        way inside the window is still shown; shutdown, an unattended run's
-        mute and an attended run's shown-once judge it as any other post.
+        ``once_per_run`` says a run (a protocol run, a recording) tells this
+        outcome once -- how it ended, its hyperstacks' answer, what its files
+        lost -- which only the report site knows: one type can be a step's
+        failure in a scan and the whole ending of another run. So the repeat
+        window does not hold it back, and a second run's same-titled one
+        inside the window is still shown; shutdown, an unattended run's mute
+        and an attended run's shown-once judge it as any other post.
 
         Each half happens once per exception object, whoever reports it and
         from whichever thread. Shown once means delivered once: a post that
@@ -776,7 +834,7 @@ class NotificationCenter:
                 exception.title,
                 words,
                 solicited=solicited,
-                ends_a_run=ends_a_run,
+                once_per_run=once_per_run,
                 operation_key=operation_key or REFUSAL_OPERATION_KEY,
                 reason=reason,
                 cause=outcome.cause,
@@ -792,7 +850,7 @@ class NotificationCenter:
                 exception.title,
                 words,
                 solicited=solicited,
-                ends_a_run=ends_a_run,
+                once_per_run=once_per_run,
                 operation_key=operation_key,
                 reason=reason,
                 cause=outcome.cause,
@@ -811,7 +869,7 @@ class NotificationCenter:
                 title,
                 body,
                 solicited=solicited,
-                ends_a_run=ends_a_run,
+                once_per_run=once_per_run,
                 operation_key=operation_key,
                 fatal=fatal,
                 reason=reason,

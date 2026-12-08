@@ -2,12 +2,13 @@
 
 from dataclasses import dataclass
 
+from _lumascope.modules.exceptions import ArgumentRefusedError
 from _lumascope.modules.finite_number import refuse_unless_finite_number
 from _lumascope.modules.api_surface import api, api_fields
 
 
 @api_fields(
-    'name',
+    'id',
     'rows',
     'columns',
     'spacing_x_mm',
@@ -21,16 +22,29 @@ from _lumascope.modules.api_surface import api, api_fields
 )
 @dataclass(frozen=True)
 class Labware:
-    """One multi-well plate of the installation's catalogue, read once at bring-up.
+    """One multi-well plate of the installation's catalog, read once at bring-up.
 
-    Plate positions are in mm. ``offset_*`` is the first well's centre and
-    ``spacing_*`` the pitch between well centres; ``width_mm`` and
-    ``height_mm`` the plate's outline. ``well_diameter_mm`` is None where
-    the catalogue states none. A plate with no wells (the Blank labware)
-    has ``rows`` and ``columns`` 0.
+    Plate positions are in mm from the plate's top-left corner.
+
+    Attributes:
+        id: The plate's catalog key.
+        rows: The number of rows of wells; 0 for a plate with no wells
+            (the Blank labware).
+        columns: The number of columns of wells; 0 for a plate with no
+            wells (the Blank labware).
+        spacing_x_mm: The pitch between well centers along X, in mm.
+        spacing_y_mm: The pitch between well centers along Y, in mm.
+        offset_x_mm: The X of the first well's center, in mm.
+        offset_y_mm: The Y of the first well's center, in mm.
+        width_mm: The plate's outline along X, in mm.
+        height_mm: The plate's outline along Y, in mm.
+        well_diameter_mm: A well's diameter, in mm; None where the
+            catalog states none.
+        standard: The plate standard the catalog says the plate follows
+            (``ANSI SLAS 2004``); '' where it states none.
     """
 
-    name: str
+    id: str
     rows: int
     columns: int
     spacing_x_mm: float
@@ -42,12 +56,12 @@ class Labware:
     well_diameter_mm: float | None
     standard: str
 
-    @api(in_process=True, reads=True)
+    @api(in_process=True)
     @property
     def well_size_mm(self) -> tuple[float, float]:
         """A well's width and height in mm.
 
-        Its diameter both ways, or, where the catalogue states none, its
+        Its diameter both ways, or, where the catalog states none, its
         spacing on each axis, so each well fills its place in the grid.
 
         Raises:
@@ -58,39 +72,46 @@ class Labware:
         return self.well_diameter_mm, self.well_diameter_mm
 
     def get_positions_with_labels(self) -> list[tuple[float, float, str]]:
-        """Every well's centre and label, row by row from the top, each row
+        """Every well's center and label, row by row from the top, each row
         the reverse of the one before so the stage snakes across the plate."""
         positions = []
         for j in range(self.rows):
             for i in range(self.columns):
                 if j % 2 == 1:
                     i = self.columns - i - 1
-                x, y = self.get_well_position(i, j)
+                x, y = self.well_position(i, j)
                 positions.append((x, y, self.get_well_label(x=x, y=y)))
         return positions
 
-    # Get center position of well on plate in mm given its index (i, j)
+    # Get center position of well on plate in mm given its index (column, row)
     @api(in_process=True, reads=True)
-    def get_well_position(self, i: int, j: int) -> tuple[float, float]:
-        """The centre of the well in column ``i`` and row ``j``, in mm from the plate's top-left.
+    def well_position(self, column: int, row: int) -> tuple[float, float]:
+        """The center of the well in ``column`` and ``row``, in mm from the plate's top-left.
 
         Args:
-            i: The well's column, counted from 0 at the left.
-            j: The well's row, counted from 0 at the top.
+            column: The well's column, counted from 0 at the left.
+            row: The well's row, counted from 0 at the top.
 
         Raises:
-            Nothing.
+            ArgumentRefusedError: ``'well_unknown'``, ``column`` is not a
+                column or ``row`` not a row of this plate (every index on a
+                plate with no wells, the Blank labware): a center computed
+                past the grid is a place no well is.
         """
-        x = self.offset_x_mm + i * self.spacing_x_mm
-        y = self.offset_y_mm + j * self.spacing_y_mm
+        if not (0 <= column < self.columns and 0 <= row < self.rows):
+            raise ArgumentRefusedError(
+                'well_unknown', argument='(column, row)', value=(column, row), labware_id=self.id
+            )
+        x = self.offset_x_mm + column * self.spacing_x_mm
+        y = self.offset_y_mm + row * self.spacing_y_mm
         return x, y
 
     @api(in_process=True, reads=True)
-    def get_well_index(self, x_mm: float, y_mm: float) -> tuple[int, int] | None:
-        """The (column, row) of the well centre nearest a plate position, each counted from 0.
+    def well_index(self, x_mm: float, y_mm: float) -> tuple[int, int] | None:
+        """The (column, row) of the well center nearest a plate position, each counted from 0.
 
-        None when that centre is outside the grid: the position is more
-        than half a pitch beyond the outer well centres, off the plate's
+        None when that center is outside the grid: the position is more
+        than half a pitch beyond the outer well centers, off the plate's
         wells, or the plate has no wells at all (the Blank labware).
         Within the grid a position names its nearest well whether or not
         it is inside it: the well is judged by the spacing, never the
@@ -120,7 +141,7 @@ class Labware:
         return i, j
 
     def get_well_label(self, x: float, y: float) -> str:
-        index = self.get_well_index(x_mm=x, y_mm=y)
+        index = self.well_index(x_mm=x, y_mm=y)
         if index is None:
             # Off the grid or a plate with none: empty, not a fabricated
             # token, so filename builders and metadata writers omit the well

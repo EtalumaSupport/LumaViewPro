@@ -20,7 +20,11 @@ import time
 
 import pytest
 
-from _lumascope.modules.exceptions import CaptureError, PostProcessingRefusedError
+from _lumascope.modules.exceptions import (
+    CaptureError,
+    PostProcessingOperation,
+    PostProcessingRefusedError,
+)
 from _lumascope.modules.notification_center import Severity, notifications
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 from tests.test_composite_run_failures import _fail_these_channels
@@ -39,7 +43,9 @@ def _bus_at_popup_threshold():
 
 
 def _about_the_composite(seen):
-    return [n for n in seen if 'omposite' in n.title]
+    # The merge's own failure names the composite in its title; a
+    # post-processing outcome names it at the head of its words.
+    return [n for n in seen if 'omposite' in n.title or n.message.startswith('Composite: ')]
 
 
 class TestASuccessfulCompositeIsSilent:
@@ -48,9 +54,7 @@ class TestASuccessfulCompositeIsSilent:
             open_composite_session(headless_settings(tmp_path)) as (_session, runner),
             _bus_at_popup_threshold() as seen,
         ):
-            artifact = runner.run_composite(
-                sequence_name='quiet', parent_dir=str(tmp_path)
-            ).artifact_path
+            artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
 
         assert pathlib.Path(artifact).exists()
         assert _about_the_composite(seen) == [], (
@@ -82,19 +86,18 @@ class TestAFailedMergeTellsTheUserOnce:
             pytest.raises(CaptureError) as excinfo,
         ):
             runner.run_composite(
-                sequence_name='one_of_two',
                 parent_dir=str(tmp_path),
                 events=_fail_these_channels(session.scope._camera_driver, ('BF', LED0), {LED0}),
             )
 
-        assert excinfo.value.reason == 'merge_error'
+        assert excinfo.value.reason == 'merge_raised'
         assert excinfo.value.merge_failure == 'post_processing_failed'
         told = [(n.title, n.severity) for n in seen if n.severity.level >= Severity.NOTICE.level]
         assert told == [
-            ('Composite Failed', Severity.ERROR),
+            ('Post-Processing Failed', Severity.ERROR),
             ('Run Incomplete', Severity.ERROR),
         ], told
-        assert all(LED0 in n.message for n in seen if n.severity.level >= Severity.NOTICE.level), (
+        assert all(LED0 in n.detail for n in seen if n.severity.level >= Severity.NOTICE.level), (
             'each notice must name the channel that failed'
         )
 
@@ -106,7 +109,9 @@ class TestAFailedMergeTellsTheUserOnce:
         # channel present builds, one missing fails), so the merge refuses here.
         def _refuse(self, path, **kwargs):
             raise PostProcessingRefusedError(
-                operation='Composite', reason='no_data', message='Nothing to merge.'
+                operation=PostProcessingOperation.COMPOSITE,
+                reason='no_data',
+                message='Nothing to merge.',
             )
 
         monkeypatch.setattr(CompositeGeneration, 'load_folder', _refuse)
@@ -115,13 +120,13 @@ class TestAFailedMergeTellsTheUserOnce:
             _bus_at_popup_threshold() as seen,
             pytest.raises(CaptureError) as excinfo,
         ):
-            runner.run_composite(sequence_name='refused', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         # A warning under its own title, never re-typed as a merge failure.
-        assert excinfo.value.reason == 'merge_error'
+        assert excinfo.value.reason == 'merge_raised'
         assert excinfo.value.merge_failure == 'no_data'
         told = [(n.title, n.severity) for n in seen if n.severity.level >= Severity.NOTICE.level]
-        assert told == [('Composite Not Possible', Severity.WARNING)], told
+        assert told == [('Needed Data Not Found', Severity.WARNING)], told
 
     def test_the_merge_raises(self, tmp_path, monkeypatch):
         from _lumascope.modules.composite_generation import CompositeGeneration
@@ -135,9 +140,9 @@ class TestAFailedMergeTellsTheUserOnce:
             _bus_at_popup_threshold() as seen,
             pytest.raises(CaptureError) as excinfo,
         ):
-            runner.run_composite(sequence_name='crash', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
-        assert excinfo.value.reason == 'merge_error'
+        assert excinfo.value.reason == 'merge_raised'
         self._assert_one_failure_notice(seen)
 
     @staticmethod
@@ -151,8 +156,7 @@ class TestAFailedMergeTellsTheUserOnce:
             return {
                 'status': True,
                 'message': 'Success.',
-                'new_count': 0,
-                'output_root': str(path),
+                'output_folder': str(path),
                 'artifact_paths': artifact_paths,
             }
 
@@ -166,9 +170,9 @@ class TestAFailedMergeTellsTheUserOnce:
             pytest.raises(CaptureError) as excinfo,
         ):
             # Bounded: a merge whose answer never settles the run waits forever.
-            runner.run_composite(sequence_name='empty', parent_dir=str(tmp_path), timeout_s=30)
+            runner.run_composite(parent_dir=str(tmp_path), timeout_s=30)
 
-        assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_failed', None)
+        assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_wrote_no_file', None)
         self._assert_one_failure_notice(seen)
 
     def test_a_defect_in_the_merges_answer_still_settles_the_run(self, tmp_path, monkeypatch):
@@ -179,9 +183,9 @@ class TestAFailedMergeTellsTheUserOnce:
             _bus_at_popup_threshold() as seen,
             pytest.raises(CaptureError) as excinfo,
         ):
-            runner.run_composite(sequence_name='defect', parent_dir=str(tmp_path), timeout_s=30)
+            runner.run_composite(parent_dir=str(tmp_path), timeout_s=30)
 
-        assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_error', None)
+        assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_raised', None)
         self._assert_one_failure_notice(seen)
 
     def test_the_merge_raise_is_logged_once_with_its_traceback(self, tmp_path, monkeypatch, caplog):
@@ -200,7 +204,7 @@ class TestAFailedMergeTellsTheUserOnce:
             open_composite_session(headless_settings(tmp_path)) as (_session, runner),
             pytest.raises(CaptureError),
         ):
-            runner.run_composite(sequence_name='crash', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         # The outcome's own record carries the crash's traceback ...
         outcome_records = [r for r in caplog.records if r.name == 'LVP.outcomes']
@@ -229,11 +233,11 @@ class TestAFailedMergeTellsTheUserOnce:
             _bus_at_popup_threshold() as seen,
             pytest.raises(CaptureError) as excinfo,
         ):
-            runner.run_composite(sequence_name='drain', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         # The wait's own outcome, told under its own title as the
         # hyperstack build tells it.
-        assert excinfo.value.reason == 'merge_error'
+        assert excinfo.value.reason == 'merge_raised'
         assert excinfo.value.merge_failure == 'write_batch_timeout'
         told = [(n.title, n.severity) for n in seen if n.severity.level >= Severity.NOTICE.level]
-        assert told == [('Run Images Not Written', Severity.ERROR)], told
+        assert told == [('Run Images Not Saved', Severity.ERROR)], told

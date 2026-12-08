@@ -24,9 +24,13 @@ import pytest
 import tifffile
 
 from _lumascope.modules import image_utils
-from _lumascope.modules.exceptions import PostProcessingFailedError
+from _lumascope.modules.exceptions import (
+    PostProcessingFailedError,
+    PostProcessingOperation,
+    PostProcessingRefusedError,
+)
 from _lumascope.modules.protocol_post_record import ProtocolPostRecord
-from _lumascope.modules.layer_record import release_color, stored_key
+from _lumascope.modules.channel_record import release_color, stored_key
 from tests.stock_channels import LED0
 
 _COLUMNS = [
@@ -98,7 +102,7 @@ def write_run_folder(
     ``plated`` records each frame's 96-well plate and its well, A1, as a
     well-plate run does; else no plate and no well.
     """
-    plate = {'plate': {'name': '96 well microplate', 'rows': 8, 'columns': 12, 'well_label': 'A1'}}
+    plate = {'labware': {'id': '96 well microplate', 'rows': 8, 'columns': 12, 'well_label': 'A1'}}
     channels = _channels(fluorescence)
     folder = tmp_path / 'live' / 'ProtocolData' / '20261018_120000'
     folder.mkdir(parents=True)
@@ -131,10 +135,10 @@ def write_run_folder(
                 'pixel_size_um': _PIXEL_SIZE_UM,
                 'channel': color,
                 'objective': {'id': '20x Oly'},
-                'exposure_time_ms': 2.0,
+                'exposure_ms': 2.0,
                 'gain_db': 1.0,
                 'illumination_ma': 5.0,
-                'z_pos_um': float(step[3]),
+                'z_um': float(step[3]),
                 'plate_pos_mm': {'x': float(step[1]), 'y': float(step[2])},
                 'datetime': datetime.datetime(2026, 10, 18, 12, 0, 0),
                 'significant_bits': bits,
@@ -167,10 +171,10 @@ def test_a_stitch_of_two_projections_makes_a_mosaic_of_each(session, run_folder,
     projection alone -- never one mosaic built from both."""
     alone = {
         method: shutil.copytree(run_folder, tmp_path / f'alone_{method}')
-        for method in ('Max', 'Sum')
+        for method in ('max', 'sum')
     }
-    session.post_processing.zproject(run_folder, method='Max')
-    session.post_processing.zproject(run_folder, method='Sum')
+    session.post_processing.zproject(run_folder, method='max')
+    session.post_processing.zproject(run_folder, method='sum')
     for method, folder in alone.items():
         session.post_processing.zproject(folder, method=method)
         session.post_processing.stitch(folder)
@@ -192,36 +196,62 @@ def test_a_stitch_of_two_projections_makes_a_mosaic_of_each(session, run_folder,
         assert np.array_equal(mosaic, mosaic_alone)
 
 
-def test_a_projection_of_two_stitches_makes_a_projection_of_each(session, run_folder):
-    """Quality and Fast Preview mosaics of one scan are named for their mode,
-    and, projected, are two projections a channel, each the sum of its own
-    mode's slices."""
+def test_a_projection_takes_the_slices_and_names_the_stitched_mosaics_with_the_remedy(
+    session, run_folder
+):
+    """Z-Projection takes the raw slices, as the build chain does: Quality
+    and Fast Preview mosaics of the slices are left out and named, with the
+    route to a stitched projection, and each tile's projection is the sum of
+    its own slices."""
     quality = session.post_processing.stitch(run_folder, mode='quality')
     fast = session.post_processing.stitch(run_folder, mode='fast_preview')
+    mosaics = len(quality.artifact_paths) + len(fast.artifact_paths)
 
-    assert 'custom0000_BF_Z0_0000_stitched.tiff' in _names(quality.artifact_paths, 'Stitched')
-    assert 'custom0000_BF_Z0_0000_stitched_FastPreview.tiff' in _names(
-        fast.artifact_paths, 'Stitched'
-    )
-    projected = session.post_processing.zproject(run_folder, method='Sum')
+    projected = session.post_processing.zproject(run_folder, method='sum')
 
-    projections = _names(projected.artifact_paths, 'Stitched-ZProject')
-    assert projections == [
-        'custom0000_BF_0000_stitched_FastPreview_zproj_sum.tiff',
-        'custom0000_BF_0000_stitched_zproj_sum.tiff',
-        f'custom0001_{LED0}_0000_stitched_FastPreview_zproj_sum.tiff',
-        f'custom0001_{LED0}_0000_stitched_zproj_sum.tiff',
+    assert _names(projected.artifact_paths, 'Stitched-ZProject') == []
+    assert len(_names(projected.artifact_paths, 'ZProject')) == len(_TILES) * 2
+    assert [(left.operation, left.count) for left in projected.excluded_inputs] == [
+        (PostProcessingOperation.STITCH, mosaics)
     ]
-    quality_slices = [
-        tifffile.imread(run_folder / 'Stitched' / f'custom0000_BF_Z{z}_0000_stitched.tiff')
+    assert 'Stitch then stitches the projections' in projected.message
+    slices = [
+        tifffile.imread(run_folder / f'custom0000_BF_TA1_Z{z}_0000.tiff').astype(np.int64)
         for z in _SLICES
     ]
     projection = tifffile.imread(
-        run_folder / 'Stitched-ZProject' / 'custom0000_BF_0000_stitched_zproj_sum.tiff'
-    )
-    assert np.array_equal(
-        projection.astype(np.int64), np.sum([s.astype(np.int64) for s in quality_slices], axis=0)
-    )
+        run_folder / 'ZProject' / 'custom0000_BF_TA1_0000_zproj_sum.tiff'
+    ).astype(np.int64)
+    assert np.array_equal(projection, np.sum(slices, axis=0))
+
+
+def test_a_folder_of_mosaics_alone_is_refused_for_what_it_holds(session, run_folder):
+    """A folder holding only stitched mosaics of the slices holds nothing a
+    projection takes: it is refused, naming the mosaics and the remedy."""
+    session.post_processing.stitch(run_folder)
+
+    with pytest.raises(PostProcessingRefusedError) as refused:
+        session.post_processing.zproject(run_folder / 'Stitched', method='sum')
+
+    assert refused.value.reason == 'excluded_inputs'
+    assert 'Stitch then stitches the projections' in str(refused.value)
+
+
+def test_a_stitched_projection_is_a_projection_already_made(session, run_folder):
+    """Projected, stitched, then projected again: the stitched projections
+    are the projection's own, already made; only the mosaics of the slices
+    are left out."""
+    session.post_processing.zproject(run_folder, method='sum')
+    stitched = session.post_processing.stitch(run_folder)
+    slice_mosaics = _names(stitched.artifact_paths, 'Stitched')
+    assert slice_mosaics and _names(stitched.artifact_paths, 'Stitched-ZProject')
+
+    again = session.post_processing.zproject(run_folder, method='sum')
+
+    assert len(again.artifact_paths) == 0
+    assert [(left.operation, left.count) for left in again.excluded_inputs] == [
+        (PostProcessingOperation.STITCH, len(slice_mosaics))
+    ]
 
 
 def test_a_composite_rebuilt_with_a_new_threshold_is_built_and_one_with_the_same_is_not(
@@ -231,14 +261,14 @@ def test_a_composite_rebuilt_with_a_new_threshold_is_built_and_one_with_the_same
     describes, beside the earlier ones; a rebuild with the same settings
     makes nothing new."""
     first = session.post_processing.composite(run_folder)
-    session.update_settings(f'{LED0}.composite_brightness_threshold', 80)
+    session.set_channel_settings(LED0, composite_brightness_threshold_pct=80)
 
     rebuilt = session.post_processing.composite(run_folder)
     again = session.post_processing.composite(run_folder)
 
-    assert rebuilt.new_count == first.new_count == 12
+    assert len(rebuilt.artifact_paths) == len(first.artifact_paths) == 12
     assert not set(rebuilt.artifact_paths) & set(first.artifact_paths)
-    assert again.new_count == 0
+    assert len(again.artifact_paths) == 0
 
 
 def _as_written_by_release_3(folder) -> None:
@@ -271,7 +301,7 @@ def test_a_projection_an_earlier_release_made_is_stitched_and_named_for_no_metho
     """A folder an earlier release projected still stitches: its record
     names no method, so the mosaic carries the projection's bare token, and
     the record is upgraded to say how the mosaic was made."""
-    session.post_processing.zproject(run_folder, method='Max')
+    session.post_processing.zproject(run_folder, method='max')
     _as_written_by_release_3(run_folder)
 
     stitched = session.post_processing.stitch(run_folder)
@@ -292,7 +322,7 @@ def test_a_folder_saved_before_times_stated_their_offset_builds_and_keeps_its_ti
     record), whose outputs a version 4 post record lists, still builds a
     mosaic; the post record is upgraded in place, and every row's
     time reads back as it was written, with no offset given to it."""
-    session.post_processing.zproject(run_folder, method='Max')
+    session.post_processing.zproject(run_folder, method='max')
     record = run_folder / 'protocol_post_record.tsv'
     record.write_text(
         record.read_text().replace(f'Version\t{ProtocolPostRecord.CURRENT_VERSION}', 'Version\t4')
@@ -300,7 +330,7 @@ def test_a_folder_saved_before_times_stated_their_offset_builds_and_keeps_its_ti
 
     stitched = session.post_processing.stitch(run_folder)
 
-    assert stitched.new_count > 0
+    assert len(stitched.artifact_paths) > 0
     assert f'Version\t{ProtocolPostRecord.CURRENT_VERSION}' in record.read_text()
     times = list(ProtocolPostRecord.from_file(record).records()['Timestamp'])
     assert times
@@ -312,8 +342,8 @@ def test_two_projections_an_earlier_release_made_are_not_stitched_into_one(sessi
     method made which, fill each tile position twice: the stitch builds
     neither mosaic, names the files and says to build them again, and still
     stitches the slices."""
-    session.post_processing.zproject(run_folder, method='Max')
-    session.post_processing.zproject(run_folder, method='Sum')
+    session.post_processing.zproject(run_folder, method='max')
+    session.post_processing.zproject(run_folder, method='sum')
     _as_written_by_release_3(run_folder)
 
     with pytest.raises(PostProcessingFailedError) as failed:
@@ -327,21 +357,25 @@ def test_two_projections_an_earlier_release_made_are_not_stitched_into_one(sessi
     assert sorted(path.split('/')[-2] for path in failed.value.produced_paths) == ['Stitched'] * 6
 
 
-def test_two_stitches_an_earlier_release_made_are_not_projected_into_one(session, run_folder):
-    """Quality and Fast Preview mosaics an earlier release made, with no
-    record of which mode made which, fill each slice twice: the projection
-    of them is not built, and names the files."""
-    session.post_processing.stitch(run_folder, mode='quality')
-    session.post_processing.stitch(run_folder, mode='fast_preview')
-    _as_written_by_release_3(run_folder)
+def test_a_slice_the_run_recorded_twice_is_not_projected_into_one(session, run_folder):
+    """Two raw images the run recorded for one slice fill it twice: that
+    tile's projection is not built, and names the files; the other tiles'
+    are."""
+    twice = 'custom0000_BF_TA1_Z0_0000_again.tiff'
+    shutil.copy(run_folder / 'custom0000_BF_TA1_Z0_0000.tiff', run_folder / twice)
+    record = run_folder / 'protocol_record.tsv'
+    first = next(
+        line for line in record.read_text().splitlines() if line.startswith('custom0000_BF_TA1_Z0')
+    )
+    record.write_text(record.read_text() + twice + first[first.index('\t') :] + '\n')
 
     with pytest.raises(PostProcessingFailedError) as failed:
-        session.post_processing.zproject(run_folder, method='Sum')
+        session.post_processing.zproject(run_folder, method='sum')
 
     message = str(failed.value)
     assert 'more than one image for one slice' in message
-    assert 'custom0000_BF_Z0_0000_stitched_FastPreview.tiff' in message
-    assert all('Stitched-ZProject' not in path for path in failed.value.produced_paths)
+    assert twice in message
+    assert len(failed.value.produced_paths) == len(_TILES) * 2 - 1
 
 
 def test_steps_inserted_without_a_tile_name_are_stitched_by_their_position(session, run_folder):
@@ -362,4 +396,4 @@ def test_steps_inserted_without_a_tile_name_are_stitched_by_their_position(sessi
 
     stitched = session.post_processing.stitch(run_folder)
 
-    assert stitched.new_count == 6
+    assert len(stitched.artifact_paths) == 6

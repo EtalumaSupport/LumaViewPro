@@ -35,19 +35,20 @@ marker goes with the fix.
 """
 
 import ast
-import functools
 import subprocess
 
 import pytest
 
 import _lumascope.drivers.sim_wire.backend as sim_backend
 
+from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 from tests.sim_wire_bench import (
     BENCH,
     FRESH,
     LED_ON_RECORDED_BEFORE_ITS_RETURN,
+    LED_SET_PROBE_RECORDED_BEFORE_ITS_REFUSAL,
     RUNS,
     groups,
     marked,
@@ -119,21 +120,12 @@ def _replayed(simulator_tier: str) -> dict:
     bench-fitted ramp, ``'firmware'`` at once. The unit is this bench's,
     booted on the field firmware with its own config.
     """
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(
-            sim_backend,
-            'MotorBoardSpec',
-            functools.partial(
-                sim_backend.MotorBoardSpec,
-                dialect='field',
-                unit_config=_UNIT_CONFIG,
-            ),
-        )
-        session = ScopeSession.create(
-            complete_settings(simulator_tier=simulator_tier, microscope=BENCH['unit']['model']),
-            simulate=True,
-            warn_pre_release=False,
-        )
+    session = ScopeSession.create(
+        complete_settings(simulator_tier=simulator_tier, microscope=BENCH['unit']['model']),
+        simulate=True,
+        simulated_scope=SimulatedScope(unit_config=_UNIT_CONFIG),
+        warn_pre_release=False,
+    )
     return replay(session)
 
 
@@ -191,6 +183,8 @@ _REPLY_GAPS = {
     'simulator does not have',
     # Not the model's: the recording is older than the return it compares.
     'LED led_on': LED_ON_RECORDED_BEFORE_ITS_RETURN,
+    # Not the model's: the recording is older than the refusal.
+    'LED error_probe LED9_10': LED_SET_PROBE_RECORDED_BEFORE_ITS_REFUSAL,
 }
 # A gap whose outcome varies from run to run cannot be strict.
 _STOP_REST = (
@@ -262,8 +256,9 @@ def test_durations_fall_within_the_bench(replayed_on_the_firmware, group):
     )
 
 
-def test_a_unit_config_is_booted_exactly_as_it_is():
-    spec = sim_backend.MotorBoardSpec('LS850T', frozenset('XYZT'), unit_config=_UNIT_CONFIG)
+def test_a_unit_config_is_booted_exactly_as_it_is_on_its_own_model_and_axes():
+    spec = sim_backend.MotorBoardSpec.for_unit(_UNIT_CONFIG)
+    assert (spec.model, spec.axes) == ('LS850T', frozenset('XYZT'))
     assert spec.motorconfig() == _UNIT_CONFIG
 
 
@@ -274,8 +269,8 @@ def test_a_unit_config_for_another_scope_is_refused():
         sim_backend.MotorBoardSpec('LS820', frozenset('Z'), unit_config=_UNIT_CONFIG)
 
 
-# parametrize-justified: each dialect boots its own firmware emulator
-@pytest.mark.parametrize('dialect', sim_backend.DIALECTS)
+# parametrize-justified: each pinned runtime is its own binary and its own process
+@pytest.mark.parametrize('dialect', sim_backend.RUNTIME_TAGS)
 def test_the_runtime_computes_in_single_precision_as_the_board_does(dialect):
     # 2**24 + 1 is the smallest integer a single-precision float cannot hold.
     out = subprocess.run(
@@ -285,3 +280,25 @@ def test_the_runtime_computes_in_single_precision_as_the_board_does(dialect):
         check=True,
     ).stdout.split()
     assert out == ['True', '47.92']
+
+
+_BYTES_THROUGH_STDIO = (
+    'import sys\n'
+    'got = [sys.stdin.buffer.read(1) for _ in range(4)]\n'
+    'sys.stdout.buffer.write(repr((got, sys.stdin.buffer.readline())).encode())\n'
+)
+
+
+# parametrize-justified: each pinned runtime is its own binary and its own process
+@pytest.mark.parametrize('dialect', sim_backend.RUNTIME_TAGS)
+def test_the_runtime_reads_and_writes_its_console_as_bytes_as_the_board_does(dialect):
+    # A firmware that reads sys.stdin.buffer gets each byte as it was sent. Read
+    # as text, a byte that is not ASCII takes the bytes after it with it, so
+    # the request that follows it is lost.
+    out = subprocess.run(
+        [str(sim_backend.runtime_path(dialect)), '-c', _BYTES_THROUGH_STDIO],
+        input=b'A\xffB\nINFO\n',
+        capture_output=True,
+        check=True,
+    ).stdout
+    assert out == repr(([b'A', b'\xff', b'B', b'\n'], b'INFO\n')).encode()

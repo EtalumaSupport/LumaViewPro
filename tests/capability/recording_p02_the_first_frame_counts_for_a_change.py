@@ -13,7 +13,7 @@ recordings, each through the member the GUI's press reaches:
 3. a manual recording (``session.manual_recording.start``) right after a
    gain change.
 
-Each records as frames (``video_as_frames``) at every frame the camera
+Each records as frames (``video_recording_format``) at every frame the camera
 delivers, so the first file is the first frame after the start. Its
 ``frame_id`` (the file's record) names the frame the camera delivered,
 caught by a frame listener, and that frame is judged through
@@ -30,6 +30,7 @@ import sys
 import threading
 
 import harness
+from _lumascope.modules.scope_parts import Board
 from harness import HARDWARE, check, figure, hardware_session, headless_session, probe_dir, report
 
 from _lumascope.modules.acquire_mode import AcquireMode
@@ -122,9 +123,7 @@ def _video_step(session, runner, layer, parent, name, change, sources):
         change()
         protocol = session.create_empty_protocol()
         session.add_step(protocol)
-        outcome = runner.start_single_scan(
-            protocol, sequence_name=f'recording_p02_{name}', parent_dir=str(folder)
-        ).result(timeout=120)
+        outcome = runner.start_single_scan(protocol, parent_dir=str(folder)).result(timeout=120)
     finally:
         delivered.close()
     check(
@@ -160,23 +159,27 @@ def main():
 
     args = _arguments()
     live = probe_dir('recording_p02')
-    session_cm = hardware_session() if HARDWARE else headless_session(live, acquiring=(args.layer,))
+    session_cm = (
+        hardware_session(needs=(Board.CAMERA,))
+        if HARDWARE
+        else headless_session(live, acquiring=(args.layer,))
+    )
     with session_cm as (session, runner):
         scope = session.scope
         if HARDWARE:
-            live = pathlib.Path(session.get_settings_snapshot()['live_folder'])
+            live = pathlib.Path(session.settings_snapshot['live_folder'])
         else:
             scope._camera_driver.set_timing_mode('realistic')
         figure('live_folder', str(live))
         layer = args.layer
         # Every frame is kept as its own file, the step's one layer is this one.
-        session.update_settings('video_as_frames', True)
-        session.update_settings('video.max_fps', 0.0)
-        session.update_settings(f'{layer}.video_config.duration', 1.0)
-        for other in common_utils.get_layers():
+        session.set_setting('video_recording_format', 'frames')
+        session.set_setting('video.max_fps', 0.0)
+        session.set_channel_settings(layer, video_duration_s=1.0)
+        for other in common_utils.get_channels():
             if other != layer:
-                session.set_channel_acquire(other, None)
-        session.set_channel_acquire(layer, AcquireMode.VIDEO)
+                session.set_channel_settings(other, acquire=None)
+        session.set_channel_settings(layer, acquire=AcquireMode.VIDEO)
         session.show_channel(layer)
         camera = scope.camera
         parent = live / 'recording_p02'
@@ -193,7 +196,7 @@ def main():
             (FrameValiditySource.BLACK_LEVEL,),
         )
 
-        session.set_channel_auto_gain(layer, True)
+        session.set_channel_settings(layer, auto_gain=True)
         _video_step(
             session,
             runner,
@@ -203,9 +206,9 @@ def main():
             lambda: None,
             (FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
         )
-        session.set_channel_auto_gain(layer, False)
+        session.set_channel_settings(layer, auto_gain=False)
 
-        gain = session.get_settings_snapshot()[layer]['gain_db']
+        gain = session.settings_snapshot[layer]['gain_db']
         camera.set_gain_db(gain)
         scope.imaging.capture_still()
         _manual(session, live, lambda: camera.set_gain_db(gain + 6.0), FrameValiditySource.GAIN)

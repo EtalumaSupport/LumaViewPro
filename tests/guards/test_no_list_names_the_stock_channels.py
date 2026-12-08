@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import ast
 
-from _lumascope.modules.layer_record import stored_channel_names
+from _lumascope.modules.channel_record import stored_channel_names
 from tests.ast_seams import iter_package_modules, production_modules, walk_defs
 
 _MINIMUM = 3
@@ -77,8 +77,8 @@ def test_no_production_module_lists_channels_by_name():
         if (rel_path, qualname) not in _FOREIGN_FILE_TABLES
     ]
     assert found == [], (
-        'a list of channel keys leaves out every channel the catalogue adds; '
-        f'compute the set from the catalogue records (common_utils): {found}'
+        'a list of channel keys leaves out every channel the catalog adds; '
+        f'compute the set from the catalog records (common_utils): {found}'
     )
 
 

@@ -1,13 +1,14 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Regression net: a driver's failed-read value never becomes a value the camera holds.
+"""Regression net: a driver's failed read never becomes a value the camera holds.
 
-The drivers answer a failed or transient read with a sentinel (-1 for gain /
-exposure / binning, None for frame_size / pixel_format, {} for the max/min
-frame-size variants) or by raising. The values the camera holds (its cache:
-what it last reported or took) are never overwritten by one: a fresh read
-that fails raises ``CameraReadFailedError`` and leaves the value held as it
-was, and the API's own refreshes (bring-up's populate, the frame after a
-binning write) log the failure and keep it. The fresh reads' raise is pinned
+The drivers raise ``CameraReadFailedError`` for a read that fails; a sentinel
+(-1 for gain / exposure, None for frame_size / pixel_format, {} for the
+max/min frame-size variants) is only a camera not connected. The values the
+camera holds (its cache: what it last reported or took) are never
+overwritten by a failed read: a fresh read that fails raises
+``CameraReadFailedError`` and leaves the value held as it was, and the
+API's own refreshes (bring-up's populate, the frame after a binning write)
+log the failure and keep it. The fresh reads' raise is pinned
 on the simulator in tests/test_a_fresh_camera_read_raises.py.
 
 The old behavior passed the driver sentinel straight through, so a single
@@ -50,8 +51,9 @@ GOOD_ROUND = {
     'get_exposure_t': 50.0,
     'get_frame_size': {'width': 1936, 'height': 1216},
     'get_max_frame_size': {'width': 3840, 'height': 2160},
-    'get_min_frame_size': {'width': 64, 'height': 64},
+    'get_min_exposure': 0.02,
     'get_max_exposure': 5000.0,
+    'min_gain': 0.0,
     'get_max_gain': 24.0,
     'get_pixel_format': 'Mono12',
     'get_binning_size': 2,
@@ -66,8 +68,9 @@ from tests.scope_fakes import (
     give_camera_capabilities,
     give_stub_lanes,
 )
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
+from tests.protocol_drives import a_frame_sizing
 
 
 class ScriptedCameraDriver:
@@ -127,11 +130,15 @@ class ScriptedCameraDriver:
     def get_max_frame_size(self):
         return self._next('get_max_frame_size')
 
-    def get_min_frame_size(self):
-        return self._next('get_min_frame_size')
+    def get_min_exposure(self):
+        return self._next('get_min_exposure')
 
     def get_max_exposure(self):
         return self._next('get_max_exposure')
+
+    @property
+    def min_gain(self):
+        return self._next('min_gain')
 
     def get_max_gain(self):
         return self._next('get_max_gain')
@@ -187,8 +194,7 @@ def _build_imaging(cam) -> ImagingAPI:
 
 
 def test_pixel_format_none_read_does_not_clobber_known_mono8(sim_scope):
-    # A repopulate whose format read returns the None sentinel must keep the
-    # known format. The old behavior cached None, and every reader of the
+    # A repopulate whose format read fails must keep the known format. The old behavior cached None, and every reader of the
     # format then saw no format at all.
     camera = sim_scope.camera
     known = camera.pixel_format
@@ -213,8 +219,8 @@ def test_save_camera_state_snapshot_not_poisoned_by_failing_reads(sim_scope):
 
 
 def test_populate_none_frame_size_read_keeps_cached_geometry(sim_scope):
-    # Populate clobber guard: a repopulate whose frame-size read returns the
-    # None sentinel must leave the previously cached geometry intact. The old
+    # Populate clobber guard: a repopulate whose frame-size read fails must
+    # leave the previously cached geometry intact. The old
     # behavior stored zero dims over the known-good size.
     camera = sim_scope.camera
     known = camera.frame_size.to_dict()
@@ -298,7 +304,7 @@ def test_writer_saves_capture_time_depth_not_save_time_rederivation(
         aborted=_threading.Event(),
         write_batch=RunWriteBatch(MagicMock()),
         abort_fn=lambda: None,
-        end_run_fatally=lambda reason, message: None,
+        end_run_fatally=lambda ending: None,
         fatal_abort_event=_threading.Event(),
         ending=EndingLatch(),
         execution_record=None,
@@ -308,6 +314,7 @@ def test_writer_saves_capture_time_depth_not_save_time_rederivation(
         timestamp_overlay=True,
         video_max_fps=0,
         video_sizing_fps=None,
+        frame_sizing=a_frame_sizing(),
         engineering_mode=False,
         run_claim=lent_run_claim(),
         labware=plate(),
@@ -333,7 +340,16 @@ def test_writer_saves_capture_time_depth_not_save_time_rederivation(
             position=unpositioned(),
             fallback_focus=None,
         ),
-        step={'Name': 's', 'Color': 'BF', 'False_Color': False, 'X': 0.0, 'Y': 0.0, 'Z': 0.0},
+        step={
+            'Name': 's',
+            'Acquire': 'image',
+            'channel': 'BF',
+            'False_Color': False,
+            'Sum': 1,
+            'X': 0.0,
+            'Y': 0.0,
+            'Z': 0.0,
+        },
         name='s_BF',
         save_folder=str(tmp_path),
         output_format='TIFF',
@@ -365,7 +381,7 @@ def test_temp_logger_survives_transient_disconnect_and_resumes():
     probes = []
     # The read answers None while no camera is active, as the API does.
     imaging._scope.diagnostics = SimpleNamespace(
-        get_camera_temperatures_degc=lambda: (
+        read_camera_temperatures_degc=lambda: (
             (probes.append(1) or {'coreboard': 42.0}) if connected['value'] else None
         )
     )
@@ -488,7 +504,7 @@ def test_save_camera_state_carries_both_fields_without_warning(sim_scope, caplog
     camera = sim_scope.camera
     # As bring-up does: a camera without either toggle is at its standard
     # setting, which the writer records without reaching the driver.
-    camera._set_conversion_gain_mode_impl('Low')
+    camera._set_high_conversion_gain_impl(False)
     camera._set_line_noise_reduction_impl(False)
     camera.set_gain_db(12.5)
     camera.set_exposure_ms(50.0)

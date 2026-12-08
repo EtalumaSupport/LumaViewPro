@@ -13,7 +13,7 @@ import datetime
 import threading
 from unittest.mock import MagicMock
 
-# Heavy deps (lvp_logger, kivy, pypylon, ids_peak, ...) are mocked by
+# Heavy deps (kivy, pypylon, ids_peak, ...) are mocked by
 # tests/conftest.py at module-import time.
 
 import pytest
@@ -24,6 +24,7 @@ from tests.protocol_drives import lent_run_claim
 from tests.frame_records import plate
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.sequential_io_executor import ENQUEUED
+from _lumascope.modules.protocol_recording import VideoStepEnd
 from _lumascope.modules.protocol_state_machine import (
     ProtocolState,
     SequencedCaptureRunMode,
@@ -40,8 +41,10 @@ from _lumascope.modules.run_events import RunEvents
 
 from _lumascope.modules.run_outcome import EndingLatch, RunEnding
 from tests.scope_fakes import swap_lanes
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.coord_transformations import PlateLocation
+from _lumascope.modules.image_mode import RecordingFormat
+from tests.protocol_drives import a_frame_sizing
 
 
 class TestSequencedCaptureRunMode:
@@ -340,7 +343,7 @@ class TestRunCleanup:
             'led_end_policy': LedEndPolicy.OFF,
             'original_led_states': (),
             'saved_camera_state': None,
-            'show_pre_run_layer_fn': None,
+            'show_pre_run_channel_fn': None,
             'return_to_position': None,
             'scope': MagicMock(),
             'apply_led_transition_fn': lambda transition, ctx: None,
@@ -352,7 +355,8 @@ class TestRunCleanup:
             'record_cleanup_failures': lambda steps: None,
             'failed_before': (),
             'video_save_wait_s': None,
-            'video_as_frames': False,
+            'recording_format': RecordingFormat.MP4,
+            'videos_end': VideoStepEnd(),
         }
         defaults.update(overrides)
         # Cleanup ends the scope's own IO and CAMERA lanes; the fakes, or a
@@ -432,6 +436,7 @@ class TestRunCleanup:
             _protocol=None,
             _run_dir=None,
             _on_run_idle=None,
+            _on_saved=lambda folder: None,
             _run_mode=None,
             LOGGER_NAME='TEST',
         )
@@ -564,7 +569,7 @@ class TestProtocolImageWriterWriteCapture:
             aborted=threading.Event(),
             write_batch=RunWriteBatch(_FakeExecutor()),
             abort_fn=lambda: None,
-            end_run_fatally=lambda reason, message: None,
+            end_run_fatally=lambda ending: None,
             fatal_abort_event=threading.Event(),
             ending=EndingLatch(),
             execution_record=execution_record,
@@ -574,6 +579,7 @@ class TestProtocolImageWriterWriteCapture:
             timestamp_overlay=True,
             video_max_fps=0,
             video_sizing_fps=None,
+            frame_sizing=a_frame_sizing(),
             engineering_mode=False,
             run_claim=lent_run_claim(),
             labware=plate(),
@@ -633,7 +639,7 @@ class TestRunCleanupWhenTheLaneCloses:
 
     @staticmethod
     def _cleanup_reports(centre_posts):
-        return [n for n in centre_posts if n.title == 'Protocol cleanup issues']
+        return [n for n in centre_posts if n.title == 'Run Cleanup Failed']
 
     def test_an_led_restore_left_unrun_is_a_cleanup_failure(self, centre_posts):
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
@@ -645,7 +651,7 @@ class TestRunCleanupWhenTheLaneCloses:
         args, _ = self._args(apply_led_transition_fn=closed_apply)
         run_cleanup(**args)
         [report] = self._cleanup_reports(centre_posts)
-        assert 'Restore LED states: HardwareCommandRefusedError' in report.message
+        assert 'Restore LED states: HardwareCommandRefusedError' in report.detail
 
     def test_a_return_move_left_unrun_is_a_cleanup_failure(self, centre_posts):
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
@@ -660,7 +666,7 @@ class TestRunCleanupWhenTheLaneCloses:
         )
         run_cleanup(**args)
         [report] = self._cleanup_reports(centre_posts)
-        assert 'Return to position: HardwareCommandRefusedError' in report.message
+        assert 'Return to position: HardwareCommandRefusedError' in report.detail
 
 
 class TestFinalStepKeepsLedWhenCleanupRestoresIt:
@@ -702,7 +708,7 @@ class TestFinalStepKeepsLedWhenCleanupRestoresIt:
         # The identity resolves the step's layer to the address the
         # run-end snapshot holds: the hold decision compares the two, and a
         # bare MagicMock would hand back a sentinel object instead.
-        runner._scope.illumination.color2ch.side_effect = {'BF': 3}.get
+        runner._scope.illumination.led_address_of.side_effect = {'BF': 3}.get
 
         runner._step_executor.apply_led_transition = _spy
         runner._step_executor.scan_iterate()

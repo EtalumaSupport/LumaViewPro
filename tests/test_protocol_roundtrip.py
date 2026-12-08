@@ -2,7 +2,6 @@
 
 Tests every permutation of protocol creation, save/load, and execution:
 - Image vs video capture
-- With/without stimulation config
 - With/without autofocus
 - Tiling (square and non-square)
 - Z-stacking
@@ -28,13 +27,12 @@ import pytest
 
 from _lumascope.modules.lumascope_api.illumination import LedState
 
-from _lumascope.modules.activity_claim import ActivityClaim
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.labware_loader import WellPlateLoader
-from _lumascope.modules.layer_record import release_catalogue
+from _lumascope.modules.channel_record import release_catalog
 from _lumascope.modules.objectives_loader import ObjectiveLoader
-from _lumascope.modules.protocol import Protocol, ProtocolFormatError
+from _lumascope.modules.protocol import ChannelSettings, Protocol, ProtocolFormatError
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.sequenced_capture_runner import (
     SequencedCaptureRunner,
@@ -45,16 +43,18 @@ from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from tests.scope_fakes import build_scope, channel_reading, home_sim_scope, swap_lanes
 from tests.protocol_drives import (
+    a_claim_its_scope_asks,
     StepHeartbeat,
     wait_for_run_end,
 )
 from tests.scope_fakes import configure_turret_like_bringup, measure_delivery_like_a_session
 from _lumascope.modules.acquire_mode import AcquireMode
 from unittest.mock import MagicMock
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.coord_transformations import PlateLocation
 from tests.stock_channels import LED0, LED1, LED2
 from tests.protocol_fixtures import protocol_from_file, protocol_of
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 # ---------------------------------------------------------------------------
@@ -67,53 +67,11 @@ FILES_WAIT_S = 60
 
 
 def _make_autogain_settings():
-    return {
-        'target_brightness': 0.3,
-        'min_gain_db': 0.0,
-        'max_gain_db': 20.0,
-    }
+    return AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
 
 
 def _make_image_capture_config():
     return ImageCaptureConfig.from_image_mode('8bit')
-
-
-def _default_stim_config():
-    return {
-        LED2: {
-            'enabled': False,
-            'illumination_ma': 100.0,
-            'frequency': 1.0,
-            'pulse_width': 10,
-            'pulse_count': 100,
-        },
-        LED1: {
-            'enabled': False,
-            'illumination_ma': 100.0,
-            'frequency': 1.0,
-            'pulse_width': 10,
-            'pulse_count': 100,
-        },
-        LED0: {
-            'enabled': False,
-            'illumination_ma': 100.0,
-            'frequency': 1.0,
-            'pulse_width': 10,
-            'pulse_count': 100,
-        },
-    }
-
-
-def _stim_config_enabled(channels=(LED1,)):
-    """Stim config with specified channels enabled."""
-    cfg = _default_stim_config()
-    for ch in channels:
-        cfg[ch]['enabled'] = True
-        cfg[ch]['illumination_ma'] = 200.0
-        cfg[ch]['frequency'] = 5.0
-        cfg[ch]['pulse_width'] = 20
-        cfg[ch]['pulse_count'] = 50
-    return cfg
 
 
 def _default_video_config():
@@ -141,7 +99,6 @@ def _make_step(
     zstack_group_id=0,
     acquire='image',
     video_config=None,
-    stim_config=None,
     auto_named=True,
     label='',
 ):
@@ -151,7 +108,7 @@ def _make_step(
         'Y': y,
         'Z': z,
         'Auto_Focus': auto_focus,
-        'Color': color,
+        'channel': color,
         'False_Color': false_color,
         'Illumination': illumination,
         'Gain': gain,
@@ -167,7 +124,6 @@ def _make_step(
         'Z-Stack Group ID': zstack_group_id,
         'Acquire': acquire,
         'Video Config': video_config or _default_video_config(),
-        'Stim_Config': stim_config or _default_stim_config(),
         'Step Index': 0,
         'Auto_Named': auto_named,
         'Label': label,
@@ -186,7 +142,7 @@ def _build_protocol(steps, period_min=1.0, duration_hrs=1.0, labware='6 well mic
         'period': datetime.timedelta(minutes=period_min),
         'duration': datetime.timedelta(hours=duration_hrs),
         'labware_id': labware,
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(
@@ -198,8 +154,7 @@ def _save_and_reload(protocol, tmp_path):
     """Save protocol to file and reload, returning the reloaded protocol."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     filepath = tmp_path / 'test_protocol.tsv'
-    result = protocol.to_file(filepath)
-    assert result is None, f'to_file failed: {result}'
+    protocol.to_file(filepath)
     assert filepath.exists(), 'Protocol file not created'
 
     reloaded = protocol_from_file(
@@ -217,7 +172,7 @@ def _save_and_reload(protocol, tmp_path):
 def scope():
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = home_sim_scope(build_scope(simulate=True, source_path='.'))
+    s = home_sim_scope(build_scope(simulate=True, installation_path='.'))
     # A bare scope skipped bring-up, which fills the turret from the
     # persisted slots; an empty turret addresses no glass at all.
     configure_turret_like_bringup(s)
@@ -270,11 +225,13 @@ def executor(scope, executors):
 
     swap_lanes(scope, io=executors['io'], camera=executors['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=executors['protocol'],
         file_io_executor=executors['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         autofocus_runner=mock_af,
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
@@ -300,11 +257,13 @@ def real_executor(scope, executors):
 
     swap_lanes(scope, io=executors['io'], camera=executors['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=executors['protocol'],
         file_io_executor=executors['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         autofocus_runner=mock_af,
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
@@ -318,10 +277,10 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
 
     events = run_kwargs.pop('events', RunEvents())
 
-    def on_ended(outcome, run_dir, protocol):
-        result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
         if events.run_ended is not None:
-            events.run_ended(outcome, run_dir, protocol)
+            events.run_ended(ended)
         done.set()
 
     heartbeat = StepHeartbeat(events.step_started)
@@ -334,7 +293,6 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
     plan = executor.prepare(
         protocol=protocol,
         run_mode=run_kwargs.pop('run_mode', SequencedCaptureRunMode.SINGLE_SCAN),
-        sequence_name='test_run',
         image_capture_config=run_kwargs.pop('image_capture_config', _make_image_capture_config()),
         autogain_settings=run_kwargs.pop('autogain_settings', _make_autogain_settings()),
         parent_dir=tmp_path / 'output',
@@ -364,16 +322,30 @@ class TestRoundTripBasic:
     def test_single_bf_image_step(self, tmp_path):
         proto = _build_protocol([_make_step(color='BF', acquire='image')])
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 1
+        assert reloaded.num_steps == 1
         step = reloaded.step_row(step_index=0)
-        assert step['Color'] == 'BF'
+        assert step['channel'] == 'BF'
         assert step['Acquire'] == 'image'
+
+    def test_the_channel_column_is_color_in_the_file_and_channel_in_memory(self, tmp_path):
+        """What is saved stays as saved: the file names the channel's step
+        column 'Color', as ``CURRENT_COLUMNS`` does; the steps read back
+        name it 'channel'."""
+        proto = _build_protocol([_make_step(color=LED1)])
+        reloaded = _save_and_reload(proto, tmp_path)
+        lines = (tmp_path / 'test_protocol.tsv').read_text().splitlines()
+        header = lines[lines.index('Steps') + 1].split('\t')
+        assert 'Color' in Protocol.CURRENT_COLUMNS
+        assert 'Color' in header and 'channel' not in header
+        steps = reloaded.steps()
+        assert 'channel' in steps.columns and 'Color' not in steps.columns
+        assert reloaded.step_row(step_index=0)['channel'] == LED1
 
     def test_single_fluor_step(self, tmp_path):
         proto = _build_protocol([_make_step(color=LED1, illumination=200.0)])
         reloaded = _save_and_reload(proto, tmp_path)
         step = reloaded.step_row(step_index=0)
-        assert step['Color'] == LED1
+        assert step['channel'] == LED1
         assert step['Illumination'] == 200.0
 
     def test_video_step_config_preserved(self, tmp_path):
@@ -387,41 +359,17 @@ class TestRoundTripBasic:
         )
         assert step['Video Config']['duration'] == 5.0
 
-    def test_stim_config_preserved(self, tmp_path):
-        sc = _stim_config_enabled(channels=[LED1, LED0])
-        proto = _build_protocol([_make_step(stim_config=sc)])
-        reloaded = _save_and_reload(proto, tmp_path)
-        step = reloaded.step_row(step_index=0)
-        assert isinstance(step['Stim_Config'], dict), (
-            f'Stim_Config is {type(step["Stim_Config"])}, not dict'
-        )
-        assert step['Stim_Config'][LED1]['enabled'] is True
-        assert step['Stim_Config'][LED0]['enabled'] is True
-        assert step['Stim_Config'][LED2]['enabled'] is False
-        assert step['Stim_Config'][LED1]['frequency'] == 5.0
-
-    def test_stim_disabled_preserved(self, tmp_path):
-        sc = _default_stim_config()
-        proto = _build_protocol([_make_step(stim_config=sc)])
-        reloaded = _save_and_reload(proto, tmp_path)
-        step = reloaded.step_row(step_index=0)
-        assert isinstance(step['Stim_Config'], dict)
-        for ch in (LED2, LED1, LED0):
-            assert step['Stim_Config'][ch]['enabled'] is False
-
     def test_legacy_python_repr_tsv_parses(self, tmp_path):
         """Legacy TSVs written with Python dict repr (single quotes, True/False)
         must still load. Pandas' default CSV stringification produced this format
-        in older versions; json.loads rejects it. Before the fix, legacy TSVs
-        came back with a stand-in stimulation (enabled=False, ill=100) on every
-        step instead of the saved stim values -- stim ran but fired no pulses
-        because every channel was read as disabled. Its old colour keys are
-        read on a stock unit as the stock keys.
+        in older versions; json.loads rejects it. The Video Config is read as
+        the dict it was saved as; the Stim_Config, all off and in the same
+        repr, is read and dropped, since a protocol carries no stimulation.
         """
         stim_legacy = (
             "{'Blue': {'enabled': False, 'illumination': 250.0, 'frequency': 1, "
             "'pulse_width': 10, 'pulse_count': 1}, "
-            "'Green': {'enabled': True, 'illumination': 500.0, 'frequency': 0.8, "
+            "'Green': {'enabled': False, 'illumination': 500.0, 'frequency': 0.8, "
             "'pulse_width': 10, 'pulse_count': 10}, "
             "'Red': {'enabled': False, 'illumination': 500.0, 'frequency': 1, "
             "'pulse_width': 10, 'pulse_count': 1}}"
@@ -451,14 +399,7 @@ class TestRoundTripBasic:
         assert proto is not None
         step = proto.step_row(step_index=0)
 
-        assert isinstance(step['Stim_Config'], dict)
-        assert step['Stim_Config'][LED1]['enabled'] is True
-        assert step['Stim_Config'][LED1]['illumination_ma'] == 500.0
-        assert step['Stim_Config'][LED1]['frequency'] == 0.8
-        assert step['Stim_Config'][LED1]['pulse_count'] == 10
-        assert step['Stim_Config'][LED2]['enabled'] is False
-        assert step['Stim_Config'][LED0]['enabled'] is False
-
+        assert 'Stim_Config' not in step
         assert isinstance(step['Video Config'], dict)
         assert step['Video Config']['duration'] == 8
 
@@ -470,7 +411,7 @@ class TestRoundTripBasic:
         stim_config = (
             "{'Blue': {'enabled': False, 'illumination': 250.0, 'frequency': 1, "
             "'pulse_width': 10, 'pulse_count': 1}, "
-            "'Green': {'enabled': True, 'illumination': 500.0, 'frequency': 0.8, "
+            "'Green': {'enabled': False, 'illumination': 500.0, 'frequency': 0.8, "
             "'pulse_width': 10, 'pulse_count': 10}, "
             "'Red': {'enabled': False, 'illumination': 500.0, 'frequency': 1, "
             "'pulse_width': 10, 'pulse_count': 1}}"
@@ -504,7 +445,7 @@ class TestRoundTripBasic:
         assert isinstance(vc, dict)
         assert vc == {'duration': 8}, 'loader must keep the stored duration, and only it'
 
-        errors = proto.validate_steps(ObjectiveLoader().objectives, led_max_ma=1000)
+        errors = proto.validate_steps(ObjectiveLoader().objectives)
         video_errors = [e for e in errors if 'Video Config' in e]
         assert video_errors == [], (
             f'legacy-format Video Config must not produce Video Config errors; got {video_errors}'
@@ -544,12 +485,11 @@ class TestRoundTripBasic:
             file_path=tsv,
         )
         assert proto is not None
-        assert proto.labware_id() == '384 well microplate'
+        assert proto.labware_id == '384 well microplate'
 
         errors = proto.validate_for_run(
             objective_helper=ObjectiveLoader(),
             wellplate_loader=WellPlateLoader(),
-            led_max_ma=1000,
         )
         labware_errors = [e for e in errors if 'Labware' in e and 'not found' in e]
         assert labware_errors == [], (
@@ -569,10 +509,10 @@ class TestRoundTripMultiStep:
         ]
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 3
-        assert reloaded.step_row(step_index=0)['Color'] == 'BF'
-        assert reloaded.step_row(step_index=1)['Color'] == LED1
-        assert reloaded.step_row(step_index=2)['Color'] == LED2
+        assert reloaded.num_steps == 3
+        assert reloaded.step_row(step_index=0)['channel'] == 'BF'
+        assert reloaded.step_row(step_index=1)['channel'] == LED1
+        assert reloaded.step_row(step_index=2)['channel'] == LED2
 
     def test_mixed_image_and_video(self, tmp_path):
         steps = [
@@ -598,33 +538,10 @@ class TestRoundTripMultiStep:
         ]
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 3
+        assert reloaded.num_steps == 3
         assert reloaded.step_row(step_index=0)['Well'] == 'A1'
         assert reloaded.step_row(step_index=1)['Well'] == 'A2'
         assert reloaded.step_row(step_index=2)['Well'] == 'B1'
-
-    def test_video_with_stim(self, tmp_path):
-        """OG protocol pattern: video capture with stimulation enabled."""
-        sc = _stim_config_enabled(channels=[LED1])
-        vc = {'duration': 5.0}
-        steps = [
-            _make_step(name='A1_BF', color='BF', acquire='image'),
-            _make_step(
-                name=f'A1_{LED2}_stim', color=LED2, acquire='video', video_config=vc, stim_config=sc
-            ),
-        ]
-        proto = _build_protocol(steps)
-        reloaded = _save_and_reload(proto, tmp_path)
-
-        # Verify video config survived
-        vid_step = reloaded.step_row(step_index=1)
-        assert vid_step['Acquire'] == 'video'
-        assert isinstance(vid_step['Video Config'], dict)
-
-        # Verify stim config survived
-        assert isinstance(vid_step['Stim_Config'], dict)
-        assert vid_step['Stim_Config'][LED1]['enabled'] is True
-        assert vid_step['Stim_Config'][LED1]['frequency'] == 5.0
 
     def test_tiled_steps(self, tmp_path):
         """Tiled protocol steps preserve tile labels and group IDs."""
@@ -636,7 +553,7 @@ class TestRoundTripMultiStep:
         ]
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 4
+        assert reloaded.num_steps == 4
         for i in range(4):
             assert reloaded.step_row(step_index=i)['Tile Group ID'] == 1
         assert reloaded.step_row(step_index=0)['Tile'] == 'T00'
@@ -651,7 +568,7 @@ class TestRoundTripMultiStep:
         ]
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 3
+        assert reloaded.num_steps == 3
 
     def test_zstack_steps(self, tmp_path):
         """Z-stack steps preserve Z-Slice index and group IDs."""
@@ -662,7 +579,7 @@ class TestRoundTripMultiStep:
         ]
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 3
+        assert reloaded.num_steps == 3
         assert reloaded.step_row(step_index=0)['Z'] == pytest.approx(4900.0)
         assert reloaded.step_row(step_index=2)['Z'] == pytest.approx(5100.0)
         assert reloaded.step_row(step_index=0)['Z-Slice'] == 0
@@ -670,11 +587,10 @@ class TestRoundTripMultiStep:
 
     def test_double_save_load(self, tmp_path):
         """Save -> load -> save -> load preserves data (no drift)."""
-        sc = _stim_config_enabled(channels=[LED2, LED0])
         vc = {'duration': 2.0}
         steps = [
             _make_step(name='A1_BF', color='BF'),
-            _make_step(name='A1_vid', color=LED1, acquire='video', video_config=vc, stim_config=sc),
+            _make_step(name='A1_vid', color=LED1, acquire='video', video_config=vc),
         ]
         proto = _build_protocol(steps)
 
@@ -685,9 +601,8 @@ class TestRoundTripMultiStep:
         r2 = _save_and_reload(r1, tmp_path / 'round2')
 
         step = r2.step_row(step_index=1)
-        assert step['Stim_Config'][LED2]['enabled'] is True
-        assert step['Stim_Config'][LED0]['enabled'] is True
-        assert step['Stim_Config'][LED1]['enabled'] is False
+        assert step['Video Config'] == {'duration': 2.0}
+        assert step['Acquire'] == 'video'
 
 
 class TestRoundTripEdgeCases:
@@ -695,13 +610,13 @@ class TestRoundTripEdgeCases:
 
     def test_all_channels(self, tmp_path):
         """Protocol with every channel type."""
-        colors = release_catalogue()
+        colors = release_catalog()
         steps = [_make_step(name=f'A1_{c}', color=c) for c in colors]
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == len(colors)
+        assert reloaded.num_steps == len(colors)
         for i, c in enumerate(colors):
-            assert reloaded.step_row(step_index=i)['Color'] == c
+            assert reloaded.step_row(step_index=i)['channel'] == c
 
     def test_high_illumination(self, tmp_path):
         proto = _build_protocol([_make_step(illumination=1000.0)])
@@ -855,33 +770,6 @@ class TestExecuteMultiStep:
         assert completed, 'Mixed image+video protocol did not complete'
 
 
-class TestExecuteWithStim:
-    """Protocol execution with stimulation configs."""
-
-    def test_video_with_stim_enabled(self, executor, scope, tmp_path):
-        sc = _stim_config_enabled(channels=[LED1])
-        steps = [
-            _make_step(
-                name=f'A1_{LED2}_stim',
-                color=LED2,
-                acquire='video',
-                video_config={'duration': 0.5},
-                stim_config=sc,
-            ),
-        ]
-        proto = _build_protocol(steps)
-        completed, _ = _run_and_wait(executor, proto, tmp_path)
-        assert completed, 'Video with stim protocol did not complete'
-
-    def test_image_with_stim_disabled(self, executor, scope, tmp_path):
-        """Stim config present but disabled -- should not affect image capture."""
-        sc = _default_stim_config()
-        steps = [_make_step(stim_config=sc)]
-        proto = _build_protocol(steps)
-        completed, _ = _run_and_wait(executor, proto, tmp_path)
-        assert completed, 'Image with stim-disabled config did not complete'
-
-
 class TestExecuteSaveLoadRun:
     """The full pipeline: create -> save -> reload -> execute."""
 
@@ -891,15 +779,12 @@ class TestExecuteSaveLoadRun:
         completed, _ = _run_and_wait(executor, reloaded, tmp_path)
         assert completed, 'Reloaded BF protocol did not complete'
 
-    def test_video_stim_save_load_run(self, executor, scope, tmp_path):
-        """OG protocol pattern: save with stim+video, reload, run."""
-        sc = _stim_config_enabled(channels=[LED1])
+    def test_video_save_load_run(self, executor, scope, tmp_path):
+        """Save an image and a video step, reload, run."""
         vc = {'duration': 0.5}
         steps = [
             _make_step(name='A1_BF', color='BF', acquire='image'),
-            _make_step(
-                name=f'A1_{LED2}_stim', color=LED2, acquire='video', video_config=vc, stim_config=sc
-            ),
+            _make_step(name=f'A1_{LED2}_video', color=LED2, acquire='video', video_config=vc),
         ]
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path / 'save')
@@ -907,12 +792,10 @@ class TestExecuteSaveLoadRun:
         # Verify configs survived reload
         vid_step = reloaded.step_row(step_index=1)
         assert isinstance(vid_step['Video Config'], dict)
-        assert isinstance(vid_step['Stim_Config'], dict)
-        assert vid_step['Stim_Config'][LED1]['enabled'] is True
 
         # Run the reloaded protocol
         completed, _ = _run_and_wait(executor, reloaded, tmp_path)
-        assert completed, 'Reloaded video+stim protocol did not complete'
+        assert completed, 'Reloaded video protocol did not complete'
 
     def test_multi_well_tiled_save_load_run(self, executor, scope, tmp_path):
         steps = [
@@ -952,12 +835,12 @@ class TestExecuteSaveLoadRun:
 
 
 class TestRoundTripMetadata:
-    """Protocol metadata (period, duration, labware, capture_root) survives round-trip."""
+    """Protocol metadata (period, duration, labware, file_name_prefix) survives round-trip."""
 
     def test_period_preserved(self, tmp_path):
         proto = _build_protocol([_make_step()], period_min=5.0)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.period_s() == 5 * 60
+        assert reloaded.period_s == 5 * 60
 
     def test_period_zero_accepted_as_single_scan(self, tmp_path):
         """Z-stack and single-shot capture write Period=0 in their TSV;
@@ -967,7 +850,7 @@ class TestRoundTripMetadata:
         protocol_time_estimator already treats period_s == 0 as 1 scan."""
         proto = _build_protocol([_make_step()], period_min=0.0)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.period_s() == 0
+        assert reloaded.period_s == 0
 
     def test_period_negative_still_rejected(self, tmp_path):
         """Period < 0 stays a hard error -- meaningless and likely a
@@ -1003,17 +886,17 @@ class TestRoundTripMetadata:
             'period': None,
             'duration': None,
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         }
         proto = protocol_of(
             config=config,
         )
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.period_s() == 0, (
+        assert reloaded.period_s == 0, (
             f'period=None must round-trip as 0 (the single-'
             f'scan marker accepted by the loader). Got '
-            f'{reloaded.period_s()!r}.'
+            f'{reloaded.period_s!r}.'
         )
 
     def test_duration_none_round_trips_as_zero(self, tmp_path):
@@ -1026,15 +909,15 @@ class TestRoundTripMetadata:
             'period': None,
             'duration': None,
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         }
         proto = protocol_of(
             config=config,
         )
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.duration_s() == 0, (
-            f'duration=None must round-trip as 0. Got {reloaded.duration_s()!r}.'
+        assert reloaded.duration_s == 0, (
+            f'duration=None must round-trip as 0. Got {reloaded.duration_s!r}.'
         )
 
     def test_duration_zero_accepted_as_single_scan(self, tmp_path):
@@ -1044,24 +927,24 @@ class TestRoundTripMetadata:
         by an adjacent Duration check (issue #669)."""
         proto = _build_protocol([_make_step()], duration_hrs=0.0)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.duration_s() == 0
+        assert reloaded.duration_s == 0
 
     def test_duration_preserved(self, tmp_path):
         proto = _build_protocol([_make_step()], duration_hrs=12.0)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.duration_s() == 12 * 3600
+        assert reloaded.duration_s == 12 * 3600
 
     def test_labware_preserved(self, tmp_path):
         proto = _build_protocol([_make_step()], labware='96 well microplate')
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.labware_id() == '96 well microplate'
+        assert reloaded.labware_id == '96 well microplate'
 
     def test_capture_root_preserved(self, tmp_path):
         steps = [_make_step()]
         proto = _build_protocol(steps)
-        proto._config['capture_root'] = 'experiment_42'
+        proto._config['file_name_prefix'] = 'experiment_42'
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.capture_root() == 'experiment_42'
+        assert reloaded.file_name_prefix == 'experiment_42'
 
     def test_video_config_various_durations(self, tmp_path):
         """Different duration values round-trip correctly."""
@@ -1070,35 +953,6 @@ class TestRoundTripMetadata:
             proto = _build_protocol([_make_step(acquire='video', video_config=vc)])
             reloaded = _save_and_reload(proto, tmp_path / f'dur_{dur}')
             assert reloaded.step_row(step_index=0)['Video Config']['duration'] == dur
-
-    def test_stim_multi_channel_enabled(self, tmp_path):
-        """Stim config with all 3 channels enabled."""
-        sc = _stim_config_enabled(channels=[LED2, LED1, LED0])
-        proto = _build_protocol([_make_step(stim_config=sc)])
-        reloaded = _save_and_reload(proto, tmp_path)
-        step = reloaded.step_row(step_index=0)
-        for ch in (LED2, LED1, LED0):
-            assert step['Stim_Config'][ch]['enabled'] is True
-
-    def test_stim_per_channel_values(self, tmp_path):
-        """Each stim channel can have different parameter values."""
-        sc = _default_stim_config()
-        sc[LED2]['enabled'] = True
-        sc[LED2]['frequency'] = 10.0
-        sc[LED2]['pulse_width'] = 5
-        sc[LED2]['pulse_count'] = 200
-        sc[LED1]['enabled'] = True
-        sc[LED1]['frequency'] = 20.0
-        sc[LED1]['pulse_width'] = 50
-        sc[LED1]['pulse_count'] = 10
-        proto = _build_protocol([_make_step(stim_config=sc)])
-        reloaded = _save_and_reload(proto, tmp_path)
-        step = reloaded.step_row(step_index=0)
-        assert step['Stim_Config'][LED2]['frequency'] == 10.0
-        assert step['Stim_Config'][LED2]['pulse_count'] == 200
-        assert step['Stim_Config'][LED1]['frequency'] == 20.0
-        assert step['Stim_Config'][LED1]['pulse_count'] == 10
-        assert step['Stim_Config'][LED0]['enabled'] is False
 
 
 class TestRoundTripCombinations:
@@ -1123,7 +977,7 @@ class TestRoundTripCombinations:
                 )
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 6
+        assert reloaded.num_steps == 6
 
     def test_multiwell_multichannel(self, tmp_path):
         """Multi-well x multi-channel protocol."""
@@ -1142,11 +996,11 @@ class TestRoundTripCombinations:
                 )
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 9
+        assert reloaded.num_steps == 9
         assert reloaded.step_row(step_index=0)['Well'] == 'A1'
-        assert reloaded.step_row(step_index=0)['Color'] == 'BF'
+        assert reloaded.step_row(step_index=0)['channel'] == 'BF'
         assert reloaded.step_row(step_index=8)['Well'] == 'B1'
-        assert reloaded.step_row(step_index=8)['Color'] == LED2
+        assert reloaded.step_row(step_index=8)['channel'] == LED2
 
     def test_tiling_1x3(self, tmp_path):
         """1 row x 3 columns tiling."""
@@ -1156,7 +1010,7 @@ class TestRoundTripCombinations:
         ]
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 3
+        assert reloaded.num_steps == 3
 
     def test_tiling_3x5(self, tmp_path):
         """3 rows x 5 columns tiling (15 tiles)."""
@@ -1174,7 +1028,7 @@ class TestRoundTripCombinations:
                 )
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 15
+        assert reloaded.num_steps == 15
 
     def test_multiwell_tiled_multichannel(self, tmp_path):
         """The real-world protocol: multi-well x tiled x multi-channel."""
@@ -1195,7 +1049,7 @@ class TestRoundTripCombinations:
                     )
         proto = _build_protocol(steps)
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.num_steps() == 16  # 2 wells x 4 tiles x 2 channels
+        assert reloaded.num_steps == 16  # 2 wells x 4 tiles x 2 channels
 
     def test_multiple_objectives(self, tmp_path):
         """Steps with different objectives."""
@@ -1437,7 +1291,7 @@ class TestExecuteCancellation:
 
         done = threading.Event()
 
-        def on_complete(*_ended):
+        def on_complete(_ended):
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1445,7 +1299,6 @@ class TestExecuteCancellation:
         plan = executor.prepare(
             protocol=proto,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_cancel',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -1582,7 +1435,7 @@ class TestProtocolValidation:
 
     def test_sum_one_valid(self):
         proto = _build_protocol([_make_step(sum_count=1)])
-        errors = proto.validate_steps(ObjectiveLoader().objectives, led_max_ma=1000)
+        errors = proto.validate_steps(ObjectiveLoader().objectives)
         sum_errors = [e for e in errors if 'Sum' in e]
         assert sum_errors == []
 
@@ -1601,12 +1454,12 @@ class TestProtocolModification:
             period=datetime.timedelta(minutes=5),
             duration=datetime.timedelta(hours=2),
         )
-        assert (proto.period_s(), proto.duration_s()) == (5 * 60, 2 * 3600)
+        assert (proto.period_s, proto.duration_s) == (5 * 60, 2 * 3600)
 
     def test_num_steps(self):
         steps = [_make_step(name=f's{i}') for i in range(5)]
         proto = _build_protocol(steps)
-        assert proto.num_steps() == 5
+        assert proto.num_steps == 5
 
     def test_step_access_by_index(self):
         steps = [
@@ -1615,24 +1468,24 @@ class TestProtocolModification:
             _make_step(name='third', color=LED2),
         ]
         proto = _build_protocol(steps)
-        assert proto.step_row(step_index=0)['Color'] == 'BF'
-        assert proto.step_row(step_index=1)['Color'] == LED1
-        assert proto.step_row(step_index=2)['Color'] == LED2
+        assert proto.step_row(step_index=0)['channel'] == 'BF'
+        assert proto.step_row(step_index=1)['channel'] == LED1
+        assert proto.step_row(step_index=2)['channel'] == LED2
 
     def test_labware_accessor(self):
         proto = _build_protocol([_make_step()], labware='96 well microplate')
-        assert proto.labware_id() == '96 well microplate'
+        assert proto.labware_id == '96 well microplate'
 
     def test_capture_root_accessor(self):
         proto = _build_protocol([_make_step()])
-        proto._config['capture_root'] = 'experiment_1'
-        assert proto.capture_root() == 'experiment_1'
+        proto._config['file_name_prefix'] = 'experiment_1'
+        assert proto.file_name_prefix == 'experiment_1'
 
 
 class TestProtocolNumStepsCache:
-    """Regression tests for Protocol.num_steps() caching.
+    """Regression tests for Protocol.num_steps caching.
 
-    Added after real-hardware profiling (2026-04-13) showed num_steps() was
+    Added after real-hardware profiling (2026-04-13) showed num_steps was
     called 1281 times during a 36-step protocol run -- roughly 35x per step --
     because executor/validation code paths repeatedly asked for the count.
     The cache must be invalidated by every mutation path that can change the
@@ -1642,14 +1495,14 @@ class TestProtocolNumStepsCache:
 
     def test_cache_returns_correct_initial_count(self):
         proto = _build_protocol([_make_step(name=f's{i}') for i in range(7)])
-        assert proto.num_steps() == 7
-        assert proto.num_steps() == 7  # second call hits cache
+        assert proto.num_steps == 7
+        assert proto.num_steps == 7  # second call hits cache
 
     def test_cache_invalidated_after_delete_step(self):
         proto = _build_protocol([_make_step(name=f's{i}') for i in range(5)])
-        assert proto.num_steps() == 5  # prime the cache
+        assert proto.num_steps == 5  # prime the cache
         proto.delete_step(step_index=2)
-        assert proto.num_steps() == 4
+        assert proto.num_steps == 4
 
     def test_cache_invalidated_after_optimize_ordering(self):
         proto = _build_protocol(
@@ -1659,25 +1512,25 @@ class TestProtocolNumStepsCache:
                 _make_step(name='s2', x=15.0, y=25.0, z=5000.0),
             ]
         )
-        assert proto.num_steps() == 3
+        assert proto.num_steps == 3
         proto.optimize_step_ordering()
-        assert proto.num_steps() == 3  # count unchanged, but cache should be
+        assert proto.num_steps == 3  # count unchanged, but cache should be
         # consistent with the new dataframe
 
     def test_cache_independent_across_copy_for_execution(self):
         proto = _build_protocol([_make_step(name=f's{i}') for i in range(3)])
-        assert proto.num_steps() == 3  # prime cache on original
+        assert proto.num_steps == 3  # prime cache on original
         copy = proto.copy_for_execution()
         # copy should compute its own count, not reuse original's cached value
-        assert copy.num_steps() == 3
+        assert copy.num_steps == 3
         # mutating the copy must not affect the original
         copy.delete_step(step_index=0)
-        assert copy.num_steps() == 2
-        assert proto.num_steps() == 3
+        assert copy.num_steps == 2
+        assert proto.num_steps == 3
 
     def test_cache_attribute_exists_on_new_instances(self):
         """Both __init__ and copy_for_execution must set _num_steps_cache.
-        A missing attribute would AttributeError on first num_steps() call."""
+        A missing attribute would AttributeError on first num_steps call."""
         proto = _build_protocol([_make_step()])
         assert hasattr(proto, '_num_steps_cache')
         copy = proto.copy_for_execution()
@@ -1686,7 +1539,7 @@ class TestProtocolNumStepsCache:
     def test_repeated_num_steps_calls_are_identical(self):
         """Smoke test: 100 back-to-back calls all return the same value."""
         proto = _build_protocol([_make_step(name=f's{i}') for i in range(42)])
-        counts = {proto.num_steps() for _ in range(100)}
+        counts = {proto.num_steps for _ in range(100)}
         assert counts == {42}
 
 
@@ -1694,8 +1547,7 @@ class TestProtocolSaveLoadFieldLevel:
     """Verify every single field survives save/load at the field level."""
 
     def test_every_field_preserved(self, tmp_path):
-        """Check that ALL 21 step fields round-trip correctly."""
-        sc = _stim_config_enabled(channels=[LED2])
+        """Check that every step field round-trips correctly."""
         vc = {'duration': 3.5}
         step = _make_step(
             name='Test_Step_1',
@@ -1720,7 +1572,6 @@ class TestProtocolSaveLoadFieldLevel:
             zstack_group_id=4,
             acquire='video',
             video_config=vc,
-            stim_config=sc,
         )
         proto = _build_protocol([step])
         reloaded = _save_and_reload(proto, tmp_path)
@@ -1734,7 +1585,7 @@ class TestProtocolSaveLoadFieldLevel:
         assert s['X'] == pytest.approx(12.345)
         assert s['Y'] == pytest.approx(67.89)
         assert s['Z'] == pytest.approx(4567.0)
-        assert s['Color'] == LED1
+        assert s['channel'] == LED1
         assert s['Illumination'] == pytest.approx(234.5)
         assert s['Gain'] == pytest.approx(3.7)
         assert s['Exposure'] == pytest.approx(42.0)
@@ -1751,8 +1602,6 @@ class TestProtocolSaveLoadFieldLevel:
         assert s['Acquire'] == 'video'
         assert isinstance(s['Video Config'], dict)
         assert s['Video Config']['duration'] == 3.5
-        assert isinstance(s['Stim_Config'], dict)
-        assert s['Stim_Config'][LED2]['enabled'] is True
 
 
 # ===========================================================================
@@ -1772,12 +1621,11 @@ class TestExecutorEdgeCases:
             real_executor.prepare(
                 protocol=proto,
                 run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-                sequence_name='empty_test',
                 image_capture_config=_make_image_capture_config(),
                 autogain_settings=_make_autogain_settings(),
                 parent_dir=tmp_path / 'output',
                 max_scans=1,
-                events=RunEvents(run_ended=lambda *_ended: done.set()),
+                events=RunEvents(run_ended=lambda _ended: done.set()),
             )
         assert not done.is_set(), 'run_ended must not fire for a refused run'
         assert not real_executor.run_in_progress(), (
@@ -1830,9 +1678,9 @@ def _layer_config(
     exposure=10.0,
     sum=1,
     acquire='image',
-    video_config=None,
+    video_duration_s=1,
 ):
-    """Build a layer_config dict matching what the UI passes to Protocol.modify_step/insert_step."""
+    """Build a channel_config dict matching what the UI passes to Protocol.modify_step/insert_step."""
     return {
         'autofocus': autofocus,
         'false_color': false_color,
@@ -1840,9 +1688,9 @@ def _layer_config(
         'gain_db': gain,
         'auto_gain': auto_gain,
         'exposure_ms': exposure,
-        'sum': sum,
+        'frames_summed': sum,
         'acquire': acquire,
-        'video_config': video_config or {'duration': 1},
+        'video_duration_s': video_duration_s,
     }
 
 
@@ -1855,19 +1703,18 @@ class TestProtocolInsertStep:
             channel_group_id=proto.new_channel_group_id(),
             turret_slot=-1,
             step_name='new_step',
-            layer=LED1,
-            layer_config=_layer_config(illumination=200.0),
+            channel=LED1,
+            channel_config=_layer_config(illumination=200.0),
             plate_position=PlateLocation(x_mm=30.0, y_mm=40.0, z_um=5000.0),
             objective_id='10x Oly',
-            stim_configs=_default_stim_config(),
             before_step_index=0,
         )
-        assert proto.num_steps() == 2
+        assert proto.num_steps == 2
         # The typed name becomes the step's Label; the derived Name renders
         # it with the channel token.
         assert proto.step_row(step_index=0)['Label'] == 'new_step'
         assert proto.step_row(step_index=0)['Name'] == f'new_step_{LED1}'
-        assert proto.step_row(step_index=0)['Color'] == LED1
+        assert proto.step_row(step_index=0)['channel'] == LED1
         assert proto.step_row(step_index=1)['Name'] == 'existing'
 
     def test_insert_after_last_step(self):
@@ -1876,19 +1723,18 @@ class TestProtocolInsertStep:
             channel_group_id=proto.new_channel_group_id(),
             turret_slot=-1,
             step_name='appended',
-            layer=LED2,
-            layer_config=_layer_config(illumination=150.0),
+            channel=LED2,
+            channel_config=_layer_config(illumination=150.0),
             plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
             objective_id='10x Oly',
-            stim_configs=_default_stim_config(),
             before_step_index=None,
             after_step_index=0,
         )
-        assert proto.num_steps() == 2
+        assert proto.num_steps == 2
         assert proto.step_row(step_index=0)['Name'] == 'first'
         assert proto.step_row(step_index=1)['Label'] == 'appended'
         assert proto.step_row(step_index=1)['Name'] == f'appended_{LED2}'
-        assert proto.step_row(step_index=1)['Color'] == LED2
+        assert proto.step_row(step_index=1)['channel'] == LED2
 
     def test_insert_between_steps(self):
         proto = _build_protocol(
@@ -1901,15 +1747,14 @@ class TestProtocolInsertStep:
             channel_group_id=proto.new_channel_group_id(),
             turret_slot=-1,
             step_name='middle',
-            layer='BF',
-            layer_config=_layer_config(),
+            channel='BF',
+            channel_config=_layer_config(),
             plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
             objective_id='10x Oly',
-            stim_configs=_default_stim_config(),
             before_step_index=None,
             after_step_index=0,
         )
-        assert proto.num_steps() == 3
+        assert proto.num_steps == 3
         assert proto.step_row(step_index=0)['Name'] == 'step_0'
         assert proto.step_row(step_index=1)['Label'] == 'middle'
         assert proto.step_row(step_index=1)['Name'] == 'middle_BF'
@@ -1917,41 +1762,21 @@ class TestProtocolInsertStep:
 
     def test_insert_with_video_config(self):
         proto = _build_protocol([_make_step()])
-        vc = {'duration': 5.0}
         proto.insert_step(
             channel_group_id=proto.new_channel_group_id(),
             turret_slot=-1,
             step_name='video_step',
-            layer=LED2,
-            layer_config=_layer_config(acquire='video', video_config=vc),
+            channel=LED2,
+            channel_config=_layer_config(acquire='video', video_duration_s=5.0),
             plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
             objective_id='10x Oly',
-            stim_configs=_default_stim_config(),
             before_step_index=None,
             after_step_index=0,
         )
         step = proto.step_row(step_index=1)
         assert step['Acquire'] == 'video'
-        assert isinstance(step['Video Config'], dict)
-
-    def test_insert_with_stim_config(self):
-        proto = _build_protocol([_make_step()])
-        sc = _stim_config_enabled(channels=[LED1])
-        proto.insert_step(
-            channel_group_id=proto.new_channel_group_id(),
-            turret_slot=-1,
-            step_name='stim_step',
-            layer=LED2,
-            layer_config=_layer_config(acquire='video'),
-            plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
-            objective_id='10x Oly',
-            stim_configs=sc,
-            before_step_index=None,
-            after_step_index=0,
-        )
-        step = proto.step_row(step_index=1)
-        assert isinstance(step['Stim_Config'], dict)
-        assert step['Stim_Config'][LED1]['enabled'] is True
+        # The protocol file's cell keeps its own word for the length.
+        assert step['Video Config'] == {'duration': 5.0}
 
     def test_insert_save_load_run(self, real_executor, scope, tmp_path):
         """Insert a step, save, reload, and run -- full pipeline."""
@@ -1960,19 +1785,18 @@ class TestProtocolInsertStep:
             channel_group_id=proto.new_channel_group_id(),
             turret_slot=-1,
             step_name='added_green',
-            layer=LED1,
-            layer_config=_layer_config(illumination=200.0),
+            channel=LED1,
+            channel_config=_layer_config(illumination=200.0),
             plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
             objective_id='10x Oly',
-            stim_configs=_default_stim_config(),
             before_step_index=None,
             after_step_index=0,
         )
-        assert proto.num_steps() == 2
+        assert proto.num_steps == 2
 
         reloaded = _save_and_reload(proto, tmp_path / 'save')
-        assert reloaded.num_steps() == 2
-        assert reloaded.step_row(step_index=1)['Color'] == LED1
+        assert reloaded.num_steps == 2
+        assert reloaded.step_row(step_index=1)['channel'] == LED1
 
         completed, _ = _run_and_wait(real_executor, reloaded, tmp_path)
         assert completed, 'Inserted-step protocol did not complete'
@@ -1984,7 +1808,7 @@ class TestProtocolDeleteStep:
     def test_delete_only_step(self):
         proto = _build_protocol([_make_step()])
         proto.delete_step(step_index=0)
-        assert proto.num_steps() == 0
+        assert proto.num_steps == 0
 
     def test_delete_first_of_three(self):
         proto = _build_protocol(
@@ -1995,7 +1819,7 @@ class TestProtocolDeleteStep:
             ]
         )
         proto.delete_step(step_index=0)
-        assert proto.num_steps() == 2
+        assert proto.num_steps == 2
         assert proto.step_row(step_index=0)['Name'] == 'b'
         assert proto.step_row(step_index=1)['Name'] == 'c'
 
@@ -2008,7 +1832,7 @@ class TestProtocolDeleteStep:
             ]
         )
         proto.delete_step(step_index=1)
-        assert proto.num_steps() == 2
+        assert proto.num_steps == 2
         assert proto.step_row(step_index=0)['Name'] == 'a'
         assert proto.step_row(step_index=1)['Name'] == 'c'
 
@@ -2021,7 +1845,7 @@ class TestProtocolDeleteStep:
             ]
         )
         proto.delete_step(step_index=2)
-        assert proto.num_steps() == 2
+        assert proto.num_steps == 2
         assert proto.step_row(step_index=1)['Name'] == 'b'
 
     def test_delete_all_one_by_one(self):
@@ -2033,7 +1857,7 @@ class TestProtocolDeleteStep:
         )
         proto.delete_step(step_index=1)
         proto.delete_step(step_index=0)
-        assert proto.num_steps() == 0
+        assert proto.num_steps == 0
 
 
 class TestProtocolModifyStep:
@@ -2050,38 +1874,19 @@ class TestProtocolModifyStep:
             turret_slot=-1,
             step_index=0,
             label='modified',
-            layer=LED1,
-            layer_config=_layer_config(illumination=300.0),
+            channel=LED1,
+            channel_config=_layer_config(illumination=300.0),
             plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
             objective_id='10x Oly',
-            stim_configs=_default_stim_config(),
         )
         step = proto.step_row(step_index=0)
-        assert step['Color'] == LED1
+        assert step['channel'] == LED1
         assert step['Illumination'] == 300.0
         # A rename via modify_step stores the label and derives the display
         # Name with the (new) channel token.
         assert step['Label'] == 'modified'
         assert step['Name'] == f'modified_{LED1}'
         assert not step['Auto_Named']
-
-    def test_modify_to_video_with_stim(self):
-        proto = _build_protocol([_make_step(acquire='image', z_slice=-1, zstack_group_id=-1)])
-        sc = _stim_config_enabled(channels=[LED0])
-        vc = {'duration': 3.0}
-        proto.modify_step(
-            turret_slot=-1,
-            step_index=0,
-            label='now_video',
-            layer=LED2,
-            layer_config=_layer_config(acquire='video', video_config=vc),
-            plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
-            objective_id='10x Oly',
-            stim_configs=sc,
-        )
-        step = proto.step_row(step_index=0)
-        assert step['Acquire'] == 'video'
-        assert step['Stim_Config'][LED0]['enabled'] is True
 
     def test_modify_save_load_run(self, real_executor, scope, tmp_path):
         """Modify a step, save, reload, run."""
@@ -2090,15 +1895,14 @@ class TestProtocolModifyStep:
             turret_slot=-1,
             step_index=0,
             label='modified_red',
-            layer=LED2,
-            layer_config=_layer_config(illumination=200.0),
+            channel=LED2,
+            channel_config=_layer_config(illumination=200.0),
             plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
             objective_id='10x Oly',
-            stim_configs=_default_stim_config(),
         )
 
         reloaded = _save_and_reload(proto, tmp_path / 'save')
-        assert reloaded.step_row(step_index=0)['Color'] == LED2
+        assert reloaded.step_row(step_index=0)['channel'] == LED2
 
         completed, _ = _run_and_wait(real_executor, reloaded, tmp_path)
         assert completed
@@ -2152,13 +1956,13 @@ class TestLumascapeAPILed:
         scope.illumination.led_on(channel='BF', illumination_ma=50)
         scope.illumination.led_on(channel=LED2, illumination_ma=100)
         scope.illumination.leds_off()
-        not_dark = [r for r in scope.illumination.get_led_states() if r.state is not LedState.DARK]
+        not_dark = [r for r in scope.illumination.led_states if r.state is not LedState.DARK]
         assert not_dark == [], f'LEDs not dark after leds_off: {not_dark}'
 
     def test_led_states_snapshot(self, scope):
         scope.illumination.led_on(channel=LED1, illumination_ma=200)
         scope.illumination.led_on(channel=LED2, illumination_ma=150)
-        states = {r.name: r for r in scope.illumination.get_led_states()}
+        states = {r.channel: r for r in scope.illumination.led_states}
         assert (states[LED1].state, states[LED1].illumination_ma) == (LedState.LIT, 200)
         assert states[LED2].state is LedState.LIT
         assert states['BF'].state is LedState.DARK
@@ -2170,13 +1974,13 @@ class TestLumascapeAPIMotor:
     def test_move_z(self, scope):
         scope.motion.move_z(3000.0)
         # Simulated motor moves instantly in fast mode
-        pos = scope.motion.get_target_positions()['Z']
+        pos = scope.motion.target_positions['Z']
         assert pos == pytest.approx(3000.0, abs=1.0)
 
     def test_get_target_positions_from_cache(self, scope):
-        """get_target_positions uses cache -- zero serial I/O."""
+        """target_positions uses cache -- zero serial I/O."""
         scope.motion.move_z(5000.0)
-        pos = scope.motion.get_target_positions()['Z']
+        pos = scope.motion.target_positions['Z']
         assert pos == pytest.approx(5000.0, abs=1.0)
 
 
@@ -2189,8 +1993,8 @@ class TestLumascapeAPICamera:
     def test_get_image_returns_array(self, scope):
         import numpy as np
 
-        img = scope.imaging.get_image()
-        assert isinstance(img, np.ndarray), f'get_image returned {type(img)}'
+        img = scope.imaging.capture_image()
+        assert isinstance(img, np.ndarray), f'capture_image returned {type(img)}'
         assert img.ndim == 2  # grayscale
 
     def test_set_gain(self, scope):
@@ -2211,7 +2015,7 @@ class TestPerRowConfigParsing:
     """A corrupt config cell refuses the file, naming its step and column.
 
     It used to load as the default config, so the step ran with a video
-    length or a stimulation nobody set; before that, one corrupt row
+    length nobody set; before that, one corrupt row
     wiped every row to the defaults.
     """
 
@@ -2233,7 +2037,7 @@ class TestPerRowConfigParsing:
 class TestV6LayerSettings:
     """Protocol TSV v6 adds a 'Layer Settings' header block that persists
     per-layer UI state so reload restores acquire mode + illumination +
-    gain + exposure + false_color + sum + stim-enabled without inferring
+    gain + exposure + false_color + sum without inferring
     from step rows. v5 files without the block fall back to inference."""
 
     def test_inference_returns_four_channels(self, tmp_path):
@@ -2275,13 +2079,13 @@ class TestV6LayerSettings:
                 ),
             ]
         )
-        # Save WITHOUT layer_settings (legacy save path)
+        # Save WITHOUT channel_settings (legacy save path)
         filepath = tmp_path / 'v5_shape.tsv'
         proto.to_file(filepath)
         reloaded = protocol_from_file(
             filepath,
         )
-        inferred = reloaded.channel_settings()
+        inferred = reloaded.channel_settings
 
         assert set(inferred.keys()) == {'BF', LED0, LED1, LED2}
         for layer in ('BF', LED0, LED1, LED2):
@@ -2291,124 +2095,72 @@ class TestV6LayerSettings:
         assert inferred[LED2].exposure_ms == 100.0
 
     def test_explicit_block_round_trips(self, tmp_path):
-        """Save with layer_settings kwarg, reload, expect identical values
-        back from channel_settings(), each typed by the protocol's one reader."""
+        """Records written as the block read back as the same records, a None
+        field a blank cell and each cell typed by the protocol's one reader."""
         proto = _build_protocol(
             [
                 _make_step(name='A1_BF', color='BF', acquire='image', illumination=2.0),
                 _make_step(name=f'A1_{LED0}', color=LED0, acquire='image', illumination=150.0),
             ]
         )
-        ls_in = {
-            'BF': {
-                'Layer': 'BF',
-                'Acquire': 'image',
-                'Illumination': 2.0,
-                'Gain': 1.0,
-                'Auto_Gain': False,
-                'Exposure': 2.0,
-                'False_Color': False,
-                'Sum': 1,
-                'Stim_Enabled': '',
-            },
-            LED0: {
-                'Layer': LED0,
-                'Acquire': 'image',
-                'Illumination': 150.0,
-                'Gain': 0.0,
-                'Auto_Gain': False,
-                'Exposure': 100.0,
-                'False_Color': True,
-                'Sum': 1,
-                'Stim_Enabled': False,
-            },
+        records = {
+            'BF': ChannelSettings(
+                acquire=AcquireMode.IMAGE,
+                illumination_ma=2.0,
+                gain_db=1.0,
+                auto_gain=False,
+                exposure_ms=2.0,
+                false_color=False,
+                frames_summed=1,
+            ),
+            LED0: ChannelSettings(
+                acquire=AcquireMode.VIDEO,
+                illumination_ma=150.0,
+                gain_db=0.0,
+                auto_gain=True,
+                exposure_ms=100.0,
+                false_color=True,
+                frames_summed=3,
+            ),
         }
         filepath = tmp_path / 'v6.tsv'
-        proto.to_file(filepath, layer_settings=ls_in)
+        proto.to_file(filepath, channel_settings=records)
 
-        # File should contain the block markers
-        text = filepath.read_text()
-        assert 'Layer Settings' in text
-        assert 'Stim_Enabled' in text
+        assert protocol_from_file(filepath).channel_settings == records
 
-        reloaded = protocol_from_file(
-            filepath,
-        )
-        ls_out = reloaded.channel_settings()
-        assert set(ls_out.keys()) == {'BF', LED0}
-        assert ls_out['BF'].acquire == 'image'
-        assert ls_out[LED0].illumination_ma == 150.0
-        assert ls_out[LED0].false_color is True
-        assert ls_out[LED0].stim_enabled is False
-
-    def test_disabled_layers_omitted(self, tmp_path):
-        """Layers with Acquire not in (image, video) should NOT be written
-        to disk; reload should not see them."""
-        proto = _build_protocol([_make_step(color='BF', acquire='image')])
-        ls_in = {
-            'BF': {
-                'Layer': 'BF',
-                'Acquire': 'image',
-                'Illumination': 2.0,
-                'Gain': 1.0,
-                'Auto_Gain': False,
-                'Exposure': 2.0,
-                'False_Color': False,
-                'Sum': 1,
-            },
-            LED0: {'Layer': LED0, 'Acquire': None, 'Illumination': 150.0},  # disabled
-            'PC': {'Layer': 'PC', 'Acquire': '', 'Illumination': 5.0},  # disabled
-        }
-        filepath = tmp_path / 'v6_partial.tsv'
-        proto.to_file(filepath, layer_settings=ls_in)
-        reloaded = protocol_from_file(
-            filepath,
-        )
-        ls_out = reloaded.channel_settings()
-        assert 'BF' in ls_out
-        assert LED0 not in ls_out
-        assert 'PC' not in ls_out
-
-    def test_to_file_falls_back_to_stored_layer_settings(self, tmp_path):
-        """If caller doesn't pass layer_settings, to_file() picks up
-        anything that was loaded into self._config -- enabling clean
-        v6 round-trip without re-passing the dict every save."""
+    def test_a_file_read_and_written_again_is_the_same_file(self, tmp_path):
+        """A loaded protocol's stored records are what to_file writes when no
+        records are passed, so a file LVP wrote re-saves byte for byte."""
         proto1 = _build_protocol([_make_step(color='BF', acquire='image')])
         filepath1 = tmp_path / 'v6_first.tsv'
         proto1.to_file(
             filepath1,
-            layer_settings={
-                'BF': {
-                    'Layer': 'BF',
-                    'Acquire': 'image',
-                    'Illumination': 7.5,
-                    'Gain': 1.0,
-                    'Auto_Gain': False,
-                    'Exposure': 2.0,
-                    'False_Color': False,
-                    'Sum': 1,
-                },
+            channel_settings={
+                'BF': ChannelSettings(
+                    acquire=AcquireMode.IMAGE,
+                    illumination_ma=7.5,
+                    gain_db=1.0,
+                    auto_gain=False,
+                    exposure_ms=2.0,
+                    false_color=False,
+                    frames_summed=1,
+                ),
             },
         )
 
-        reloaded1 = protocol_from_file(
-            filepath1,
-        )
         filepath2 = tmp_path / 'v6_second.tsv'
-        # No layer_settings kwarg this time
-        reloaded1.to_file(filepath2)
+        protocol_from_file(filepath1).to_file(filepath2)
 
-        text = filepath2.read_text()
-        assert 'Layer Settings' in text
-        reloaded2 = protocol_from_file(
-            filepath2,
-        )
-        ls = reloaded2.channel_settings()
-        assert ls['BF'].acquire == 'image'
-        assert ls['BF'].illumination_ma == 7.5
+        def block(path):
+            lines = path.read_text().splitlines()
+            start = lines.index('Layer Settings')
+            return lines[start : lines.index('Steps')]
 
-    def test_no_layer_settings_no_block_written(self, tmp_path):
-        """Saving without layer_settings AND with no stored block should
+        assert block(filepath2) == block(filepath1)
+        assert block(filepath1)[2] == 'BF\timage\t7.5\t1.0\tFalse\t2.0\tFalse\t1'
+
+    def test_no_channel_settings_no_block_written(self, tmp_path):
+        """Saving without channel_settings AND with no stored block should
         produce a file containing no 'Layer Settings' marker."""
         proto = _build_protocol([_make_step(color='BF', acquire='image')])
         filepath = tmp_path / 'no_block.tsv'

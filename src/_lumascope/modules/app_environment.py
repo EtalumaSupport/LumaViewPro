@@ -19,7 +19,7 @@ _logger = logging.getLogger('LVP.app_environment')
 class AppEnvironment:
     """Immutable snapshot of application environment determined at startup."""
 
-    source_path: str
+    installation_path: str
     version: str
     build_timestamp: str
     windows_machine: bool
@@ -33,29 +33,50 @@ def init_environment() -> AppEnvironment:
     """
     windows_machine = os.name == 'nt'
 
-    from _lumascope.lib.build_files import build_root
-    from _lumascope.modules.path_utils import AppRuntime, app_runtime, get_source_root, read_version
+    from _lumascope.modules.path_utils import get_source_root, read_version
 
     version, build_timestamp = read_version()
 
-    # The data root is path_utils'. An installed build's is in Documents and
-    # starts empty, so the shipped data is copied into it on first launch;
-    # this runs before the logger is imported, which reads debug_mode there.
-    source_path = str(get_source_root())
-    if app_runtime() == AppRuntime.INSTALLED:
-        os.makedirs(source_path, exist_ok=True)
-        if not os.path.exists(os.path.join(source_path, 'data')):
-            shutil.copytree(build_root() / 'data', os.path.join(source_path, 'data'))
+    # The data root is path_utils'; an installed build's is seeded by the
+    # program's logging start, which runs before this.
+    installation_path = str(get_source_root())
 
     num_cores = os.cpu_count()
 
     return AppEnvironment(
-        source_path=source_path,
+        installation_path=installation_path,
         version=version,
         build_timestamp=build_timestamp,
         windows_machine=windows_machine,
         num_cores=num_cores,
     )
+
+
+# Kivy reads these at its import, before any LumaViewPro setting exists: a
+# level set on Kivy's logger after the import does not hold, since the
+# import sets it from the user's ~/.kivy/config.ini.
+KIVY_ENVIRONMENT: dict[str, str] = {
+    # Its parser exits on an argument it does not know, and a packaged
+    # build's bootloader shows nothing for that exit; LumaViewPro reads its
+    # own flags before Kivy loads.
+    'KIVY_NO_ARGS': '1',
+    # LumaViewPro's log files hold Kivy's records; Kivy writes no console
+    # or ~/.kivy/logs copy of its own.
+    'KIVY_NO_CONSOLELOG': '1',
+    'KIVY_NO_FILELOG': '1',
+    # Kivy's warnings and errors reach the bundle and its INFO startup block
+    # does not, whatever a PC's config.ini says.
+    'KCFG_KIVY_LOG_LEVEL': 'warning',
+}
+
+
+def set_kivy_environment() -> None:
+    """Set Kivy's environment, before the process's first Kivy import.
+
+    Assigned, not defaulted, so a value left in a shell cannot change
+    what Kivy does on one PC.
+    """
+    os.environ.update(KIVY_ENVIRONMENT)
 
 
 def take_sim_launch_value(argv: list[str], flag: str, *, simulate: bool) -> str | None:
@@ -108,25 +129,14 @@ def camera_sdk_probe() -> list[str]:
     lines = []
 
     try:
-        from pypylon import pylon
+        from _lumascope.drivers.pyloncamera import pylon_versions
     except Exception as e:
         lines.append(f'pypylon: not importable ({type(e).__name__}: {e})')
     else:
-        import pypylon
-
-        binding = (
-            getattr(pypylon, '__version__', None)
-            or _dist_version('pypylon')
-            or 'importable (version unknown)'
+        versions = pylon_versions()
+        lines.append(
+            f'pypylon binding: {versions["pypylon_version"]} / Pylon SDK: {versions["version"]}'
         )
-        try:
-            sdk = pylon.GetPylonVersionString()
-        except Exception:
-            try:
-                sdk = '.'.join(str(x) for x in pylon.GetPylonVersion())
-            except Exception:
-                sdk = 'unknown'
-        lines.append(f'pypylon binding: {binding} / Pylon SDK: {sdk}')
 
     try:
         from ids_peak import ids_peak as ids_binding
@@ -340,7 +350,7 @@ def capture_installer_logs(
 
     Returns:
         Names copied by THIS call. A log still in TEMP that was already
-        captured is recognised by modification time and only deleted; one
+        captured is recognized by modification time and only deleted; one
         that grew since (an install still writing when the app started) is
         recaptured. Timestamp rather than size, because a transcoded copy
         is never the size of its source -- and a same-size content change

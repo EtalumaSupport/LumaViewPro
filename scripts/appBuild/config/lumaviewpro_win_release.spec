@@ -1,5 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os as _os
+import sys as _sys
+
+# Kivy's environment, the app's own, set before anything here loads Kivy:
+# PyInstaller's analysis imports Kivy in child processes that inherit it,
+# and without it each writes a log into the build host's hidden ~/.kivy/logs.
+_sys.path.insert(0, _os.path.join(SPECPATH, 'src'))
+from _lumascope.modules.app_environment import set_kivy_environment
+
+set_kivy_environment()
+
 from kivy_deps import sdl2, glew
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
@@ -20,16 +31,21 @@ datas = [
     # Beside the backend module, where it is read: the package is collected by
     # its import name, so its destination drops the source tree's src/.
     ('src/_lumascope/drivers/sim_wire/runtime/MICROPYTHON_PIN', '_lumascope/drivers/sim_wire/runtime'),
+    # Swagger UI's files, read beside the REST app module, which serves them
+    # as /docs, so the interactive reference works with no internet.
+    ('src/_lumascope/rest/swagger_ui', '_lumascope/rest/swagger_ui'),
     ('docs/licenses', 'docs/licenses'),
     ('docs/LICENSE', 'docs'),
     ('docs/THIRD_PARTY_NOTICES.md', 'docs'),
     ('docs/CONTRIBUTORS.md', 'docs'),
-    # The API's documents, for the reader of an installation: the guide,
-    # the generated reference, the plugin tutorial the guide links to, and
+    # The API's documents, for the reader of an installation: the guide (its hub and its files),
+    # the generated reference, the plugin tutorial the guide links to and its level table, and
     # the examples with their REST twins. The app opens none of them.
-    ('docs/lumascope-skills.md', 'docs'),
+    ('docs/api-guide.md', 'docs'),
+    ('docs/guide/*.md', 'docs/guide'),
     ('docs/api-reference.md', 'docs'),
     ('docs/plugin-tutorial.md', 'docs'),
+    ('docs/plugin-api-levels.md', 'docs'),
     ('docs/api_examples/*.py', 'docs/api_examples'),
     ('docs/api_examples/*.sh', 'docs/api_examples'),
     ('docs/api_examples/README.md', 'docs/api_examples'),
@@ -48,11 +64,8 @@ hiddenimports = [
     *collect_submodules('imagecodecs'),
     'skimage.measure',
     'win32timezone',
-    # FX2 (LVC) USB driver imports — pyusb + libusb1 dynamic submodules
-    # that PyInstaller can't follow statically. Listed unconditionally
-    # because src/_lumascope/drivers/fx2driver.py guards their import with try/except
-    # (_FX2_AVAILABLE flag), so absence of the libraries at install
-    # time degrades to "FX2 not available" rather than a crash.
+    # FX2 (LVC) USB driver imports -- pyusb + libusb1 dynamic submodules
+    # that PyInstaller can't follow statically.
     'usb',
     'usb.core',
     'usb.util',
@@ -68,21 +81,22 @@ hiddenimports = [
 # below does not reach it. The licence gate after COLLECT checks it arrived.
 datas += collect_data_files('imagecodecs', includes=['licenses/*'])
 
-# The FX2's firmware hex and libusb-package's library, each where the
+# The FX2's firmware hex and the driver's Windows libusb, each where the
 # frozen app looks for it; the build is refused without either
 # (fx2_bundle.py says where and why).
-import os as _os
-import sys as _sys
-
-import libusb_package
-
 _sys.path.insert(0, _os.path.join(SPECPATH, 'scripts', 'appBuild', 'config'))
 from fx2_bundle import check_fx2_dist, fx2_bundle_entries
 from licence_bundle import bundled_distributions
 
-_libusb_path = libusb_package.get_library_path()
-_fx2_datas, binaries = fx2_bundle_entries(SPECPATH, _libusb_path)
+_fx2_datas, binaries = fx2_bundle_entries(SPECPATH)
 datas += _fx2_datas
+
+# The user manual, rendered from this clone into docs/, where the installer's
+# desktop shortcut opens it; the build is refused when it cannot render
+# (manual_bundle.py).
+from manual_bundle import manual_bundle_entries
+
+datas += manual_bundle_entries(SPECPATH)
 
 # The build ID lives in its own file, never in version.txt. version.txt
 # line 1 names the user's Documents data folder and is stamped into the
@@ -98,15 +112,12 @@ if _os.path.exists('build_id.txt'):
     datas.append(('build_id.txt', '.'))
 
 # Every ids_peak* package is collected WHOLESALE, never left to inference:
-# afl/icv are reached only through runtime probes that build the import
-# path from strings (src/_lumascope/drivers/idscamera.py), so static analysis never sees
-# them at all; and for the graph-visible base packages, binary-dependency
-# inference is NON-DETERMINISTIC for secondary DLLs -- one build included
+# binary-dependency inference is NON-DETERMINISTIC for secondary DLLs -- one build included
 # ids_peak's log4cpp DLL and the next silently dropped it, which on a
 # client machine surfaces as a bare "DLL load failed" with no build-time
 # signal. collect_all mirrors each wheel's package dir exactly; the
 # content census in build.ps1 verifies the result name-by-name.
-for _ids_pkg in ('ids_peak', 'ids_peak_ipl', 'ids_peak_afl', 'ids_peak_icv'):
+for _ids_pkg in ('ids_peak', 'ids_peak_ipl'):
     _ids_datas, _ids_binaries, _ids_hidden = collect_all(_ids_pkg)
     datas += _ids_datas
     binaries += _ids_binaries
@@ -227,8 +238,9 @@ exe = EXE(
     # writing "ERROR: ... Exiting." to stderr) left that terminal
     # orphaned showing the last stderr line -- the "extra terminal
     # windows that say 'exiting'" symptom researchers see on startup. LVP
-    # log output is file-only (KIVY_NO_CONSOLELOG=1 at lumaviewpro.py
-    # :115), so a windowed build doesn't lose any production logging.
+    # log output is file-only (KIVY_NO_CONSOLELOG in
+    # app_environment.KIVY_ENVIRONMENT), so a windowed build doesn't lose
+    # any production logging.
     console=False,
     # Keep the raw traceback out of the bootloader's crash dialog: a
     # researcher must never see one. The dialog itself stays. An exception
@@ -245,11 +257,11 @@ exe = EXE(
     icon=['data\\icons\\icon.ico'],
 )
 
-# The FX2 driver step (src/_lumascope/modules/fx2_driver_step.py), which the installer runs
-# elevated at install and uninstall: its own small executable, without the
+# The FX2 driver step (src/_lumascope/modules/fx2_driver_step.py), which Repair and the
+# installer's uninstall run elevated: its own small executable, without the
 # app's splash, in the same folder so it shares the app's binaries.
 driver_step = Analysis(
-    ['lvp_fx2_driver_step.py'],
+    ['scripts\\appBuild\\build_exe\\fx2_driver\\lvp_fx2_driver_step.py'],
     pathex=['.', 'src'],
     binaries=[],
     datas=[],
@@ -440,4 +452,4 @@ if _licence_missing:
 print(f'Licence gate: {len(_licence_sources)} dist-info and codec licence files of '
       f'{len(_bundled_dist_infos)} distributions present in the dist tree')
 
-check_fx2_dist(_dist_root, _os.path.basename(str(_libusb_path)))
+check_fx2_dist(_dist_root, SPECPATH)

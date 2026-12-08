@@ -4,7 +4,7 @@
 A GUI Home press, a script, bring-up and REST all get the same thing. No
 motor controller is a refusal ("Not Connected"): nothing was driven. A
 driver that raises and a home whose position could not be read are one
-fault, ``HomingFaultError`` ("Homing Failed"), naming the axes left
+fault, ``HomingFaultError``, naming the axes left
 without a position and chained from the driver's
 exception where there is one. The home itself shows nothing: whoever waits
 on it reports it, once.
@@ -21,13 +21,15 @@ import threading
 import pytest
 
 from _lumascope.drivers.exceptions import BoardNoReplyError
+from _lumascope.lib.stage_interlock import INTERLOCK_TITLES
 from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     HomingFailedError,
     HomingFaultError,
+    MoveFaultError,
 )
-from _lumascope.modules.lumascope_api import AxisState
-from tests.scope_fakes import build_scope
+from _lumascope.modules.axes import AxisState
+from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
 ROUTES = ('ALL', 'Z', 'T')
 SUBJECT = {'ALL': 'Homing', 'Z': 'Z axis homing', 'T': 'Turret homing'}
@@ -38,6 +40,7 @@ DONE_LINE = {'ALL': 'home DONE', 'Z': 'Z home DONE', 'T': 'T home DONE'}
 @pytest.fixture
 def scope(centre_posts):
     scope = build_scope(simulate=True)
+    bind_settings_like_a_session(scope)
     scope.motion.home('ALL')
     scope.posts = centre_posts
     return scope
@@ -60,6 +63,14 @@ def test_no_motor_controller_is_a_refusal_in_the_cables_words(scope, monkeypatch
     assert scope.posts == []
 
 
+def test_a_home_fault_says_each_fact_in_a_failed_moves_words():
+    """A caller branching on a reason reads one word for one fact from a
+    home and a move: every reason a home's fault carries is a failed
+    move's, or an interlock's, which no move fault carries."""
+    own = set(HomingFaultError.causes) - set(MoveFaultError.causes) - set(INTERLOCK_TITLES)
+    assert own == set()
+
+
 @pytest.mark.parametrize('route', ROUTES)
 def test_a_driver_that_raises_is_chained_not_rewrapped(scope, monkeypatch, route):
     cause = BoardNoReplyError('no response from motor board')
@@ -72,7 +83,7 @@ def test_a_driver_that_raises_is_chained_not_rewrapped(scope, monkeypatch, route
     with pytest.raises(HomingFaultError) as raised:
         scope.motion.home(route)
 
-    assert raised.value.reason == 'error'
+    assert raised.value.reason == 'driver_failed'
     assert str(raised.value) == f'{SUBJECT[route]} encountered an error. Position is unknown.'
     assert raised.value.__cause__ is cause
     assert raised.value.axes == _axes_of(scope, route)
@@ -108,7 +119,7 @@ def test_a_home_whose_position_is_unread_names_the_unread_axis(scope, route):
     with pytest.raises(HomingFaultError) as raised:
         scope.motion.home(route)
 
-    assert raised.value.reason == 'unread'
+    assert raised.value.reason == 'position_unread_after_move'
     assert raised.value.axes == (unread,)
     assert raised.value.__cause__ is None
     assert f'position of {unread} could not be read' in str(raised.value)
@@ -141,13 +152,14 @@ def test_a_turret_home_on_a_scope_with_no_turret_is_refused_and_homes_nothing():
     # A scope with no turret has none to home: it is refused before Z is
     # parked, and no slot is recorded.
     scope = build_scope(simulate=True, sim_model='LS850')
+    bind_settings_like_a_session(scope)
     assert 'T' not in scope.capabilities.axes
 
     with pytest.raises(HardwareCommandRefusedError) as caught:
         scope.motion.home('T')
 
     assert caught.value.reason == 'axis_absent'
-    assert scope.motion.turret_status() is None
+    assert scope.motion.turret_status is None
 
 
 def test_a_home_ends_when_its_board_ends_it_however_long_it_takes(scope, monkeypatch):
@@ -168,4 +180,4 @@ def test_a_home_ends_when_its_board_ends_it_however_long_it_takes(scope, monkeyp
     threading.Timer(0.5, release.set).start()
 
     assert scope.motion.home('Z') is None
-    assert scope.motion.axes_without_position() == {}
+    assert scope.motion.axes_without_position == {}

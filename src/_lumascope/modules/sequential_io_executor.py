@@ -134,14 +134,26 @@ class _ReusableTaskWaiter:
         self._exception = exc
         self._event.set()
 
-    def result(self, timeout=None):
+    def result(self, timeout: float | None = None) -> object:
+        """The task's result, or its exception raised; read once, by the caller it was handed to.
+
+        Taken out as it is handed over: the waiter is cached on its thread
+        until that thread's next lane call, and a failure kept here would
+        keep every frame of its traceback alive that long.
+        """
         if not self._event.wait(timeout):
             from concurrent.futures import TimeoutError as _TimeoutError
 
             raise _TimeoutError(f'task did not complete within {timeout}s')
-        if self._exception is not None:
-            raise self._exception
-        return self._result
+        exception, self._exception = self._exception, None
+        result, self._result = self._result, None
+        if exception is not None:
+            try:
+                raise exception
+            finally:
+                # Not left in this frame, which its own traceback holds.
+                exception = None
+        return result
 
 
 # Which lane's worker this thread is, set by the worker as it starts. A lane
@@ -165,6 +177,23 @@ def refuse_blocking_on_a_worker(member: str) -> None:
             an executor's worker.
     """
     worker = getattr(_executor_worker, 'executor', None)
+    if worker is not None:
+        raise BlockingCallRefusedError('blocking_on_worker', member, worker=worker.executor_name)
+
+
+def refuse_blocking_on_a_lane_worker(member: str) -> None:
+    """Refuse a wait on a lane from a lane's worker, before the wait is made.
+
+    A lane worker never waits on another lane, nor on anything a caller
+    waiting on a lane may hold: that wait is one half of the pair that
+    makes a deadlock. A worker that is not a lane's (the GUI's worker pool)
+    may wait.
+
+    Raises:
+        BlockingCallRefusedError: ``'blocking_on_worker'``, this thread is
+            a lane's worker.
+    """
+    worker = getattr(_lane_worker, 'executor', None)
     if worker is not None:
         raise BlockingCallRefusedError('blocking_on_worker', member, worker=worker.executor_name)
 
@@ -203,6 +232,12 @@ def ask_now() -> int:
     return next(_ask_order)
 
 
+def current_ask() -> int:
+    """The ask the calling thread's work is made at: the task it runs, else now."""
+    running = getattr(_asking, 'ask', None)
+    return running if running is not None else ask_now()
+
+
 def asked_before(mark: int) -> bool:
     """Whether the task this thread runs was asked before ``mark``.
 
@@ -227,6 +262,17 @@ def _running_ask(ask: int | None) -> Iterator[None]:
 def asked_as_made() -> Iterator[None]:
     """Run with no ask of its own: work made here is asked as it is made."""
     with _running_ask(None):
+        yield
+
+
+@contextlib.contextmanager
+def asked_at(ask: int) -> Iterator[None]:
+    """Run as asked at ``ask``, a mark from ``ask_now``: work made here is asked then.
+
+    For a thread that is no executor's worker but does one asker's work: a
+    press of STOP after ``ask`` withholds every move it makes from then on.
+    """
+    with _running_ask(ask):
         yield
 
 
@@ -475,12 +521,9 @@ class IOTask:
         def _safe_callback(dt: float) -> None:
             # The task is done and its waiter answered; a callback's raise
             # has no caller left to reach, so it is reported here.
-            try:
-                self.callback(*cb_args, **cb_kwargs)
-            except Exception as ex:
-                from _lumascope.modules.notification_center import notifications
+            from _lumascope.modules.notification_center import notifications
 
-                notifications.report_outcome(ex, solicited=False, category='IOTask')
+            notifications.reported(lambda: self.callback(*cb_args, **cb_kwargs), category='IOTask')
 
         if self.pass_result:
             # Only copy when we need to mutate
@@ -507,10 +550,9 @@ class IOTask:
 SequentialIOExecutor
 - Manages a FIFO queue of IOTask instances.
 - Runs them on exactly ONE worker thread (sequential per hardware boundary):
-  one ordered command stream per executor, never overlapping. The max_workers
-  __init__ argument is retained only for call-signature back-compat and is
-  ignored -- widening it would reintroduce the task-retention surface the
-  single worker exists to avoid.
+  one ordered command stream per executor, never overlapping. A second
+  worker would reintroduce the task-retention surface the single worker
+  exists to avoid.
 - For each task the worker:
     1. Calls task.run() on the worker thread.
     2. Captures (result, exception).
@@ -524,6 +566,32 @@ SequentialIOExecutor
 """
 
 
+class _WakesOnPut:
+    """A lane queue that sets its lane's wake on every put.
+
+    The worker waits on the wake, never inside a get, so that a switch of
+    the lane's state wakes it as work does. The wake is set by the queue
+    itself so no put can be made that leaves its task waiting for the next
+    switch.
+    """
+
+    def __init__(self, wake: threading.Event):
+        super().__init__()
+        self._wake = wake
+
+    def _put(self, item):
+        super()._put(item)
+        self._wake.set()
+
+
+class _WakingQueue(_WakesOnPut, queue.Queue):
+    pass
+
+
+class _WakingPriorityQueue(_WakesOnPut, queue.PriorityQueue):
+    pass
+
+
 class _PriorityFifoQueue:
     """PriorityQueue wrapper hiding the tuple wrap/unwrap from callers.
     put(task) / get() -> task have the same shape as queue.Queue; the
@@ -532,8 +600,8 @@ class _PriorityFifoQueue:
     counter is reached only on an impossible (priority, counter) tie.
     """
 
-    def __init__(self):
-        self._q = queue.PriorityQueue()
+    def __init__(self, wake: threading.Event):
+        self._q = _WakingPriorityQueue(wake)
         # itertools.count() is thread-safe in CPython; per-instance
         # so two priority_aware executors don't share counter state.
         self._counter = itertools.count()
@@ -565,7 +633,6 @@ class _PriorityFifoQueue:
 class SequentialIOExecutor:
     def __init__(
         self,
-        max_workers: int = 1,
         name: str | None = None,
         priority_aware: bool = False,
         lane: bool = True,
@@ -582,11 +649,15 @@ class SequentialIOExecutor:
         # wrapper; protocol_queue stays FIFO so step ordering inside
         # a protocol is preserved.
         self.priority_aware = priority_aware
+        # What the worker waits on between tasks: set by every put on either
+        # queue and by every switch of the lane's state the worker's next
+        # decision reads -- a run starting, ending or finishing, the close.
+        self._wake = threading.Event()
         if priority_aware:
-            self.queue = _PriorityFifoQueue()
+            self.queue = _PriorityFifoQueue(self._wake)
         else:
-            self.queue = queue.Queue()
-        self.protocol_queue = queue.Queue()
+            self.queue = _WakingQueue(self._wake)
+        self.protocol_queue = _WakingQueue(self._wake)
         # The lane's state -- closing, in a run, a run finishing -- switches
         # under this lock, and every decision that reads that state and then
         # puts a task on a queue, or empties one, is made under it, so no
@@ -613,9 +684,6 @@ class SequentialIOExecutor:
             self.executor_name = name + '_' + 'WORKER'
         else:
             self.executor_name = 'WORKER'
-        # max_workers retained for signature back-compat; the worker is
-        # a single thread by design (sequential per hardware boundary).
-        self._max_workers = max_workers
         self._worker_thread = None
         self._running_task_lock = threading.Lock()
         self._running_task = None
@@ -649,7 +717,7 @@ class SequentialIOExecutor:
         # The generation the current worker was started under; a live worker
         # of an older generation is a quarantined one, not the lane's worker.
         self._started_generation = None
-        # A lane (IO, CAMERA, FILE) serves one device or store in order; its
+        # A lane (IO, MOTION, CAMERA, FILE) serves one device or store in order; its
         # worker may not wait on a lane. The worker pool is not one: its
         # teardown work waits on the lanes, one way.
         self.lane = lane
@@ -828,8 +896,7 @@ class SequentialIOExecutor:
         task.set_name(self.executor_name)
         task.fate = None
         task.taking = current_taking()
-        running = getattr(_asking, 'ask', None)
-        task.asked = running if running is not None else ask_now()
+        task.asked = current_ask()
         task.override = override is not None and override is self._override_key
 
     def _refused_at_submit(self, task: IOTask, refusal, return_future: bool, waiter=None):
@@ -842,7 +909,6 @@ class SequentialIOExecutor:
         own waiter gets the refusal back instead, for ``submit`` to raise:
         that waiter has already been handed on as accepted work.
         """
-        logger.warning(f'[{self.executor_name}] REFUSED {_task_named(task)} -- {refusal}')
         task.protocol = False
         # The waiter is created below, after the report, so whether there
         # will be one is what return_future says.
@@ -877,7 +943,7 @@ class SequentialIOExecutor:
             HardwareCommandRefusedError: ``'scope_disconnected'``, the
                 scope's lane closed before the task started, or before the
                 call was made (another executor raises the closed answer its
-                closer states); ``'exclusive_activity_running'``, the scope
+                closer states); ``'scope_held'``, the scope
                 is held by an activity this call is not made under;
                 ``'activity_ended'``, the call is made under an activity
                 that has ended, or a run's own call was still queued when
@@ -936,12 +1002,7 @@ class SequentialIOExecutor:
             finally:
                 if counted:
                     self._claim.leave_falsifying_change()
-        if worker is not None:
-            # A lane worker never waits on another lane: that wait is one
-            # half of the pair that makes a deadlock.
-            raise BlockingCallRefusedError(
-                'blocking_on_worker', member, worker=worker.executor_name
-            )
+        refuse_blocking_on_a_lane_worker(member)
         refuse_blocking_inline(member)
         fut = self.submit(task, member, override=override)
         try:
@@ -993,7 +1054,7 @@ class SequentialIOExecutor:
         Raises:
             HardwareCommandRefusedError: ``'scope_disconnected'``, the
                 scope's lane has closed (another executor raises the closed
-                answer its closer states); ``'exclusive_activity_running'``,
+                answer its closer states); ``'scope_held'``,
                 the scope is held by an activity this call is not made
                 under; ``'activity_ended'``, the call is made under an
                 activity that has ended.
@@ -1006,19 +1067,19 @@ class SequentialIOExecutor:
         # for it; anyone else's, and the run's once the mode has ended, through
         # put. The choice and the door's enqueue are one step under the state
         # lock, so the mode cannot turn between them.
-        fut = None
         overriding = override is not None and override is self._override_key
         with self._state_lock:
             if self._is_protocol_door_holder() or (overriding and self.is_protocol_running()):
                 fut = self.protocol_put(task, return_future=True, override=override, waiter=waiter)
-            elif self.accepts_work():
+            else:
                 fut = self.put(task, return_future=True, override=override, waiter=waiter)
         if fut is None:
             if self.pending_shutdown:
                 raise self._closed_answer(member)
+            # The run's fence refused work the claim admitted.
             holder = self._claim.holder if self._claim is not None else None
             raise HardwareCommandRefusedError(
-                'exclusive_activity_running', member, holder.kind if holder is not None else None
+                'scope_held', member, holder.kind if holder is not None else None
             )
         if isinstance(fut, (HardwareCommandRefusedError, ControlSessionRefusedError)):
             raise fut
@@ -1168,11 +1229,16 @@ class SequentialIOExecutor:
 
         - return_future True, enqueued: the task's waiter (await its result).
         - return_future False, enqueued: ENQUEUED.
-        - lane shut down or fenced by a running protocol: None (dropped).
-        - droppable_live task over the in-flight cap: LIVE_FRAME_DROPPED.
+        - lane shut down: None (dropped).
         - the scope is held and the task is not the holder's: the refusal
           (a waiter already carrying it, when return_future and no
-          ``waiter`` was supplied).
+          ``waiter`` was supplied). Asked before the run's fence, so during
+          a run a task not the run's is refused by the claim, naming a
+          control session first, then the run.
+        - fenced by a running protocol, for a task the claim admits (the
+          holder's own, outside the run's door, or any task on a lane that
+          asks no claim): None (dropped).
+        - droppable_live task over the in-flight cap: LIVE_FRAME_DROPPED.
 
         ``waiter``, with return_future, is registered in place of the
         thread's own (``submit``).
@@ -1186,11 +1252,17 @@ class SequentialIOExecutor:
         # queue the worker may already be running it, and an unnamed task
         # renames its worker thread to the empty string.
         self._stamp(task, override)
-        if not self.accepts_work():
+        # A closed lane first, then the claim, then the run's fence: the
+        # claim names what is in a caller's way -- a control session before
+        # the run it holds -- so the fence refuses only work the claim
+        # admits, a holder's own task outside the run's door.
+        if self.pending_shutdown:
             return self._refuse_submit(_LANE_DEFAULT, self._why_put_refuses(), task)
         refusal = self._claim_refusal(task)
         if refusal is not None:
             return self._refused_at_submit(task, refusal, return_future, waiter)
+        if not self.accepts_work():
+            return self._refuse_submit(_LANE_DEFAULT, self._why_put_refuses(), task)
 
         # Selective backpressure: cap in-flight frame-carrying tasks so a
         # stalled single worker can't pin GBs of frame buffers (the
@@ -1386,21 +1458,33 @@ class SequentialIOExecutor:
         return time.monotonic() - started
 
     def describe_running_task(self) -> str:
-        """Name the in-flight task for a stall report: action, target file
-        (the capture's base name rides in the task's ``name`` kwarg), and
-        seconds in flight."""
+        """Name the in-flight task for the log: its action, then ``running_work``'s file and seconds."""
         task = self.running_task
         if task is None:
             return 'no task in flight'
         parts = [getattr(task.action, '__name__', str(task.action))]
-        kwargs = task.kwargs if isinstance(task.kwargs, dict) else {}
-        file_name = kwargs.get('name')
+        file_name, in_flight_s = self._work_of(task)
         if file_name:
             parts.append(f"'{file_name}'")
-        started = self._running_task_started_monotonic
-        if started is not None:
-            parts.append(f'{time.monotonic() - started:.0f}s in flight')
+        if in_flight_s is not None:
+            parts.append(f'{in_flight_s:.0f}s in flight')
         return ' '.join(parts)
+
+    def running_work(self) -> tuple[str | None, float | None] | None:
+        """The task in flight as ``(target file, seconds in flight)``; None when none is.
+
+        What a person is told of a stuck task: the action's name is the
+        code's, so only the log says it (``describe_running_task``). Either
+        part is None when unknown: a task given no ``name``, or one not yet
+        timed.
+        """
+        task = self.running_task
+        return None if task is None else self._work_of(task)
+
+    def _work_of(self, task) -> tuple[str | None, float | None]:
+        # The capture's base name rides in the task's ``name`` kwarg.
+        kwargs = task.kwargs if isinstance(task.kwargs, dict) else {}
+        return kwargs.get('name') or None, self._running_task_in_flight_s()
 
     def protocol_start(self, taking: Taking | None = None) -> None:
         """Put the lane in protocol mode for the activity acting under ``taking``.
@@ -1432,6 +1516,7 @@ class SequentialIOExecutor:
             # the run's queue itself, and one already waiting on the default
             # queue, which protocol mode does not serve, is carried there.
             self._carry_overrides_to_protocol_queue()
+            self._wake.set()
         if stale_finish:
             logger.info(f'{self.name} Cleared stale protocol_finish flag')
         logger.info(f'{self.name} Protocol Started')
@@ -1471,6 +1556,7 @@ class SequentialIOExecutor:
     def protocol_end(self) -> None:
         with self._state_lock:
             was_running = self._end_protocol_mode_locked()
+            self._wake.set()
         self._log_protocol_ended(was_running)
 
     def _end_protocol_mode_locked(self) -> bool:
@@ -1511,18 +1597,19 @@ class SequentialIOExecutor:
             time.sleep(0.001)
         return False
 
-    def protocol_finish_then_end(self):
+    def protocol_finish_then_end(self) -> None:
         self.protocol_finish.set()
+        self._wake.set()
         logger.info(f'{self.name} set to complete protocol then end')
 
-    def end_protocol_mode(self):
+    def end_protocol_mode(self) -> None:
         """Idempotent safety net for teardown paths that left this executor
         in protocol-mode.
 
         While ``protocol_running`` is set the worker pulls only from
         ``protocol_queue``; if a protocol aborts or tears down without the
-        normal completion path ending this executor, the worker blocks
-        forever on ``protocol_queue.get`` and the normal queue (composite,
+        normal completion path ending this executor, the worker waits
+        forever for run work and the normal queue (composite,
         video, z-projection, manual file ops) is never served. Setting
         ``protocol_finish`` lets the worker drain any remaining protocol
         items (so pending file writes still flush) and then exit protocol
@@ -1548,13 +1635,18 @@ class SequentialIOExecutor:
             if self._worker_generation != my_generation:
                 return
             try:
+                # Cleared before anything the pass decides on is read: a put
+                # or a switch from here on sets it again, so the wait below
+                # returns at once and the next pass sees what changed.
+                self._wake.clear()
                 task = None
                 if self._claim is not None and not self.queue.empty():
                     self._refuse_queued()
                 try:
                     # The mode is read, and an ended run's queue taken, under
-                    # the state lock; the get waits after its release, so a
-                    # switch landing during the wait is the next pass's to see.
+                    # the state lock; the take from the queue comes after its
+                    # release, so a switch landing between is the next pass's
+                    # to see.
                     ended = None
                     with self._state_lock:
                         in_protocol = (
@@ -1567,10 +1659,10 @@ class SequentialIOExecutor:
                         self._answer_protocol_pending(*ended)
                         continue
                     if from_run:
-                        task = self.protocol_queue.get(block=True, timeout=0.2)
+                        task = self.protocol_queue.get(block=False)
                         task.protocol = True
                     else:
-                        task = self.queue.get(block=True, timeout=0.2)
+                        task = self.queue.get(block=False)
                         task.protocol = False
                         # A droppable_live task has left the queue -- free its
                         # in-flight slot so the producer can enqueue the next.
@@ -1604,6 +1696,8 @@ class SequentialIOExecutor:
                             ended_mode = self._end_protocol_mode_locked()
                             self.protocol_finish.clear()
                     self._log_protocol_ended(ended_mode)
+                    if not ended_mode:
+                        self._wake.wait()
                     continue
 
                 ended = None
@@ -1699,6 +1793,12 @@ class SequentialIOExecutor:
                     f'(dispatch or epilogue); the worker continues: {e}',
                     exc_info=True,
                 )
+            finally:
+                # A finished task's outcome is its waiter's to hold. Kept here
+                # it lives on through the wait for the next task, and with a
+                # failure every frame of its traceback -- a failed build's
+                # tiles -- until the lane next has work, which can be hours.
+                task = run_result = run_exc = None
 
     def _first_in_line_waiting(self) -> bool:
         """Whether the default queue's next task was put first in line.
@@ -1774,7 +1874,6 @@ class SequentialIOExecutor:
             fut = self.caller_futures.pop(task, None)
             if fut is not None:
                 self._caller_futures_pop_count += 1
-        logger.warning(f'[{self.executor_name}] NOT RUN {_task_named(task)} -- {refusal}')
         if fut is not None:
             fut.set_exception(refusal)
         self._report_task_failure(
@@ -1797,7 +1896,7 @@ class SequentialIOExecutor:
         """
         action_name = getattr(task.action, '__name__', str(task.action))
         if isinstance(exception, CancelledError):
-            logger.debug(f'[{self.name}] {action_name} cancelled (by-contract)')
+            logger.debug(f'[{self.name}] {action_name} canceled (by-contract)')
             return
         if owned:
             return
@@ -1904,15 +2003,16 @@ class SequentialIOExecutor:
             was_running = self._end_protocol_mode_locked()
             queued = self._take_queued()
             pending = self._take_protocol_pending()
+            self._wake.set()
         self._log_protocol_ended(was_running)
         for task in queued:
             task.protocol = False
             self._answer_unrun(task, self._closed_answer(_member_of(task)), asked=False)
         self._answer_protocol_pending(*pending)
         if self.worker_alive and wait:
-            # Worker polls pending_shutdown on every queue.get timeout
-            # (0.2s); bound the join so a hung task does not block
-            # process exit indefinitely.
+            # The close woke the worker, which returns from its wait; bound
+            # the join so a hung task does not block process exit
+            # indefinitely.
             self._worker_thread.join(timeout=5.0)
 
         # The queued tasks were answered above; a waiter still registered is

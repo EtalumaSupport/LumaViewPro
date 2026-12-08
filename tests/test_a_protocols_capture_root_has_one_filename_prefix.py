@@ -1,12 +1,12 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""A protocol's capture root becomes a filename prefix one way.
+"""A protocol's file name prefix is made safe for a file name one way.
 
-The capture root prefixes every image a run saves and every file
-post-processing builds from them. The image writer cleaned root and step
-name together, so a root of ``exp/2026:10`` saved ``exp202610_A1_BF``;
-post-processing prefixed the root as stored and looked for
+The file name prefix begins every image a run saves and every file
+post-processing builds from them. The image writer cleaned prefix and step
+name together, so a prefix of ``exp/2026:10`` saved ``exp202610_A1_BF``;
+post-processing prefixed it as stored and looked for
 ``exp/2026:10_A1_BF``, which is not on disk. ``Protocol.capture_prefix()``
-is the one derivation, and both read it. The root itself is kept as the
+is the one derivation, and both read it. The prefix itself is kept as the
 person typed it.
 """
 
@@ -24,7 +24,7 @@ TYPED = 'exp/2026:10'
 PREFIX = 'exp202610'
 
 
-def _protocol(capture_root=''):
+def _protocol(file_name_prefix=''):
     return protocol_of(
         config={
             'version': Protocol.CURRENT_VERSION,
@@ -32,13 +32,13 @@ def _protocol(capture_root=''):
             'custom_step_count': 0,
             'period': None,
             'duration': None,
-            'capture_root': capture_root,
+            'file_name_prefix': file_name_prefix,
             'labware_id': 'Center Plate',
         },
     )
 
 
-def _file(tmp_path, capture_root):
+def _file(tmp_path, file_name_prefix):
     tsv = tmp_path / 'rooted.tsv'
     tsv.write_text(
         'LumaViewPro Protocol\n'
@@ -46,7 +46,7 @@ def _file(tmp_path, capture_root):
         'Period\t30.0\n'
         'Duration\t24.0\n'
         'Labware\t6 well microplate\n'
-        f'Capture Root\t{capture_root}\n'
+        f'Capture Root\t{file_name_prefix}\n'
         '\n'
         'Steps\n' + _STEP_HEADER + _STEP_ROW
     )
@@ -57,9 +57,9 @@ class TestTheRootAndItsPrefix:
     def test_the_root_is_kept_as_typed(self):
         protocol = _protocol()
 
-        protocol.modify_capture_root(TYPED)
+        protocol.modify_file_name_prefix(TYPED)
 
-        assert protocol.capture_root() == TYPED
+        assert protocol.file_name_prefix == TYPED
 
     def test_the_prefix_is_the_root_as_a_filename_can_hold_it(self):
         assert _protocol(TYPED).capture_prefix() == PREFIX
@@ -69,20 +69,20 @@ class TestTheRootAndItsPrefix:
             _file(tmp_path, TYPED),
         )
 
-        assert (loaded.capture_root(), loaded.capture_prefix()) == (TYPED, PREFIX)
+        assert (loaded.file_name_prefix, loaded.capture_prefix()) == (TYPED, PREFIX)
 
     def test_a_root_outside_ascii_opens_on_a_machine_with_another_locale(self, tmp_path):
         """A protocol saved where the locale encoding is not UTF-8, as on
         Windows, opens with its root intact where it is, as on a Mac."""
         accented = 'C:/Users/Jos\u00e9/\u00b5m'
         protocol = protocol_from_file(_file(tmp_path, TYPED))
-        protocol.modify_capture_root(accented)
+        protocol.modify_file_name_prefix(accented)
         saved = tmp_path / 'saved.tsv'
 
         with a_latin1_locale():
             protocol.to_file(saved)
 
-        assert protocol_from_file(saved).capture_root() == accented
+        assert protocol_from_file(saved).file_name_prefix == accented
 
     def test_no_root_is_no_prefix(self):
         assert _protocol('').capture_prefix() == ''
@@ -113,6 +113,6 @@ def test_both_filename_builders_read_the_prefix_and_not_the_root():
         'src/_lumascope/modules/protocol_post_processor.py',
     ):
         assert _calls(path, 'capture_prefix'), f'{path} must name files with capture_prefix()'
-        assert not _calls(path, 'capture_root'), (
-            f'{path} reads capture_root(): the typed root is not a filename prefix'
+        assert not _calls(path, 'file_name_prefix'), (
+            f'{path} reads file_name_prefix: the typed root is not a filename prefix'
         )

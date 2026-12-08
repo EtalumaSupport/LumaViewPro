@@ -36,7 +36,9 @@ from tests.settings_fixtures import complete_settings
 
 @pytest.fixture(params=['LS720', 'LS850', 'LS850T'])
 def homed(request):
-    s = build_scope(simulate=True, sim_model=request.param, source_path='.', register_atexit=False)
+    s = build_scope(
+        simulate=True, sim_model=request.param, installation_path='.', register_atexit=False
+    )
     bind_settings_like_a_session(s, objective_id='10x Oly', stage_offset={'x': 5500.0, 'y': 4000.0})
     s.motion.home()
     s.motion.move_xy(x_um=30_000)
@@ -71,11 +73,11 @@ def test_a_stop_before_the_driver_homes_ends_the_home_with_nothing_moved(homed, 
     with pytest.raises(HomingStoppedError) as ended:
         homed.motion.home(axis)
 
-    assert (ended.value.reason, ended.value.title) == ('stopped', 'Homing Stopped')
+    assert (ended.value.reason, ended.value.title) == ('stopped', 'Stopped')
     assert outcome_of(ended.value).kind == OutcomeKind.NOTICE
     assert ended.value.axes == ()
     assert 'before it began' in str(ended.value)
-    assert homed.motion.axes_without_position() == {}
+    assert homed.motion.axes_without_position == {}
     assert homed.motion.get_current_positions() == before
 
 
@@ -121,7 +123,7 @@ def test_a_stop_while_the_board_homes_ends_it_only_where_the_board_can_take_one(
         home.stop()
         with pytest.raises(HomingStoppedError) as ended:
             home.result(60)
-        assert (ended.value.reason, ended.value.title) == ('stopped', 'Homing Stopped')
+        assert (ended.value.reason, ended.value.title) == ('stopped', 'Stopped')
         assert outcome_of(ended.value).kind == OutcomeKind.NOTICE
         assert ended.value.axes
     else:
@@ -129,7 +131,7 @@ def test_a_stop_while_the_board_homes_ends_it_only_where_the_board_can_take_one(
             home.stop()
         assert (refused.value.reason, refused.value.member) == ('home_not_stoppable', 'stop_motion')
         assert home.result(60) is None
-        assert homed.motion.axes_without_position() == {}
+        assert homed.motion.axes_without_position == {}
 
 
 def test_the_el0940_driver_refuses_a_stop_while_it_homes(monkeypatch):
@@ -137,6 +139,7 @@ def test_the_el0940_driver_refuses_a_stop_while_it_homes(monkeypatch):
     scope = build_scope(
         simulate=True, sim_model='LS850', sim_tier='firmware', register_atexit=False
     )
+    bind_settings_like_a_session(scope)
     try:
         homing = _announce_the_board_homing(scope, monkeypatch, 'Z')
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
@@ -174,7 +177,7 @@ def _stop_as_the_scope_is_let_go(session, started):
     asked = []
 
     def stop_when_free():
-        if started and not asked and session.activity_claim.owner is None:
+        if started and not asked and session._activity_claim.owner is None:
             asked.append(True)
             sent.clear()
             started[0].stop()
@@ -184,7 +187,7 @@ def _stop_as_the_scope_is_let_go(session, started):
         return real(command, *args, **kwargs)
 
     driver.exchange_command = recorded
-    session.add_run_state_listener(stop_when_free)
+    session.add_status_listener(stop_when_free)
     return sent, asked
 
 
@@ -204,7 +207,7 @@ def test_a_homes_stop_once_it_has_let_go_of_the_scope_sends_nothing(session):
 def test_the_startup_motions_stop_once_it_has_let_go_of_the_scope_sends_nothing(session):
     started = []
     sent, asked = _stop_as_the_scope_is_let_go(session, started)
-    started.append(session.start_application_session())
+    started.append(session.start_startup_motion())
 
     assert started[0].result(60) is None
     assert asked, 'the listener never saw the scope let go'

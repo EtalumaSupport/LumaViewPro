@@ -60,7 +60,7 @@ def _over_a_well(session):
     session.scope.motion.move_xy(y_um=30000.0)
     session.scope.motion.move_z(1000.0)
     session.scope.motion.wait_until_finished_moving(timeout_s=60)
-    here = session.get_current_plate_position()
+    here = session.plate_position
     return [{'x': here.x_mm, 'y': here.y_mm, 'z': here.z_um, 'name': 'A1'}]
 
 
@@ -105,7 +105,6 @@ def _tiled(args):
             session,
             runner,
             tiling=f'{args.tiles}x{args.tiles}',
-            sequence_name='probe_build_cost_tiled',
             positions=_over_a_well(session),
         )
         check('the tiled scan made a folder', folder is not None, str(outcome))
@@ -121,13 +120,13 @@ def _tiled(args):
 def _zstack(args):
     live = probe_dir('build_cost_zstack')
     zstack = {
-        'step_size': ZSTACK_STEP_UM,
-        'range': ZSTACK_STEP_UM * (args.slices - 1),
+        'step_size_um': ZSTACK_STEP_UM,
+        'range_um': ZSTACK_STEP_UM * (args.slices - 1),
         'position': 'center',
     }
     with headless_session(live, acquiring=('BF',), zstack=zstack) as (session, runner):
         _over_a_well(session)
-        pending = runner.start_zstack(channel='BF', sequence_name='probe_build_cost_zstack')
+        pending = runner.start_zstack(channel='BF')
         pending.result(timeout=600)
         check("the Z-stack's files were written", pending.files.result(timeout=120) is not None)
         records = sorted(live.rglob('protocol_record.tsv'))
@@ -135,7 +134,7 @@ def _zstack(args):
         if not records:
             return
         folder = records[0].parent
-        _timed('zproject', lambda own: session.post_processing.zproject(own, method='Max'), folder)
+        _timed('zproject', lambda own: session.post_processing.zproject(own, method='max'), folder)
 
 
 def _timelapse(args):
@@ -152,7 +151,6 @@ def _timelapse(args):
             live,
             session,
             runner,
-            sequence_name='probe_build_cost_video',
             positions=_over_a_well(session),
             single_scan=False,
         )

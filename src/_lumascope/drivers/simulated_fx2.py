@@ -12,7 +12,7 @@ The device answers only what the driver sends on the wire: the firmware
 upload on the bootloader, then ``VR_I2C_WRITE`` to the sensor or the LED
 peripheral and the stream's start and stop on the running firmware. Any
 other request, or an I2C address it does not model, raises, so a new driver
-request cannot pass unmodelled. A fault of the device's own (off the bus, a
+request cannot pass unmodeled. A fault of the device's own (off the bus, a
 stalled pipe) raises ``OSError``, as the USB libraries do; a request the
 driver should not have sent raises as the driver's own defect.
 
@@ -41,6 +41,7 @@ from _lumascope.drivers.fx2driver import (
     MIRROR_ROW,
     PID_APP,
     PID_BOOT,
+    PID_LUMAVIEW,
     REG_COL_SIZE,
     REG_EXPOSURE,
     REG_GLOBAL_GAIN,
@@ -61,18 +62,34 @@ from _lumascope.drivers.fx2driver import (
     frame_time_s,
     parse_intel_hex,
 )
-from _lumascope.drivers.simulated_specimen import DRIFT_STEPS, Slide, the_slide
+from _lumascope.drivers.simulated_specimen import (
+    DRIFT_STEPS,
+    ImageSlide,
+    Lit,
+    RonchiRuling,
+    Slide,
+    light_by_form,
+    the_slide,
+)
 from _lumascope.drivers.usb_driver_binding import (
     FX2_BOOTLOADER,
     FX2_FIRMWARE,
+    FX2_LUMAVIEW,
     DeviceBinding,
 )
 
 TIMINGS = ('instant', 'realistic')
 
+# The product ID each of a Classic's USB identities answers under.
+_PID_OF = {FX2_BOOTLOADER: PID_BOOT, FX2_FIRMWARE: PID_APP, FX2_LUMAVIEW: PID_LUMAVIEW}
+
 # Upload to re-enumeration on the bench: 6.5 s on three launches (an LS620
 # twice, an LS720), macOS, 2026-09-30.
 REENUMERATE_S = 6.5
+
+# libusb's LIBUSB_TRANSFER_NO_DEVICE: what a transfer in flight reports
+# when the device leaves the bus.
+_LIBUSB_TRANSFER_NO_DEVICE = 5
 
 # The exposure at which the specimen field renders at its own grey levels
 # with unity gain: the driver's default, so a simulated FX2 at its defaults
@@ -231,10 +248,11 @@ class SimulatedFX2Device:
         self,
         *,
         timing: str = 'instant',
-        light_of: Callable[[int], float] | None = None,
+        light_of: Callable[[int], tuple[Lit, float]] | None = None,
         stage_xy: Callable[[], tuple[float | None, float | None]] | None = None,
         pixel_size: Callable[[], float | None] | None = None,
-        slide: Slide = Slide.CELLS,
+        slide: Slide | RonchiRuling | ImageSlide = Slide.CELLS,
+        drift: bool = False,
     ):
         if timing not in TIMINGS:
             raise ValueError(f'timing mode {timing!r} is not one of {TIMINGS}')
@@ -246,9 +264,11 @@ class SimulatedFX2Device:
         self._image = bytearray()
         self.sensor = _Mt9p031()
         self.leds = _LedPeripheral()
-        # The light per mA-second at unity gain the layer an LED address
-        # lights renders; unwired, any lit LED shows the field at the
-        # reference exposure's grey levels, whatever its current.
+        # The channel an LED address lights, by its name (None for an address
+        # no channel names) and whether its field is bright, and the light
+        # per mA-second at unity gain it renders; unwired, any lit LED shows
+        # the field at the reference exposure's grey levels, whatever its
+        # current, under the light no channel names.
         self._light_of = light_of
         # Where the stage stands, and the objective's image scale (um of
         # stage per pixel), asked as each frame starts, so the sensor sees
@@ -260,8 +280,11 @@ class SimulatedFX2Device:
         self._streaming = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        # The slide on the stage, imaged for the device's life.
+        # The slide on the stage, imaged for the device's life, and the
+        # steps it is cut at, a frame each: the drift's circle, or the centre
+        # alone for a still slide.
         self._specimen = the_slide(slide)
+        self._drift_steps = DRIFT_STEPS if drift else ((0, 0),)
         self._frame_index = 0
         self._pending: deque[bytes] = deque()
         self.extra_rows = 0
@@ -402,11 +425,11 @@ class SimulatedFX2Device:
         simulator renders the specimen only in the window and leaves them 0.
 
         The FX2 scopes' optics put the specimen on the sensor with its rows,
-        in numerical order, the reverse of the order every camera delivers
-        them in, and the rows and columns are read out as Read Mode 2 orders
-        them: with the driver's Mirror_Row the frame carries the specimen as
-        every simulated camera delivers it, and the extra columns trail the
-        window unless Mirror_Column moves them ahead of it.
+        in numerical order, running from the top of the picture, and the rows
+        and columns are read out as Read Mode 2 orders them: with Mirror_Row
+        clear, as the driver leaves it, the frame carries the specimen as
+        every simulated camera delivers it, row 0 at the top, and the extra
+        columns trail the window unless Mirror_Column moves them ahead of it.
         """
         w, h = self.sensor.window()
         layout = frame_layout(w, h)
@@ -451,15 +474,43 @@ class SimulatedFX2Device:
             return np.zeros((h, w), dtype=np.uint8)
         x, y = (None, None) if self._stage_xy is None else self._stage_xy()
         um_per_px = None if self._pixel_size is None else self._pixel_size()
-        drift = DRIFT_STEPS[self._frame_index % len(DRIFT_STEPS)]
-        field = self._specimen.view(x, y, h, w, um_per_px, shift=drift)
+        drift = self._drift_steps[self._frame_index % len(self._drift_steps)]
         self._frame_index += 1
         if self._light_of is None:
+            # Unwired, no LED names a channel: the slide shows what it shows
+            # under the light no channel names.
             scale = self.sensor.exposure_s() / _REFERENCE_EXPOSURE_S * self.sensor.gain()
+            field = self._specimen.view(x, y, h, w, um_per_px, shift=drift)
+            return np.clip(field.astype(np.float32) * scale, 0, 255).astype(np.uint8)
+        light_by_channel: dict[Lit, float] = {}
+        for address, ma in self.leds.lit_ma().items():
+            channel, light = self._light_of(address)
+            light_by_channel[channel] = light_by_channel.get(channel, 0.0) + ma * light
+        settings = self.sensor.exposure_s() * self.sensor.gain()
+        # Each picture the slide shows under the lit channels, with its light
+        # and what it is drawn for.
+        if self._specimen.per_channel:
+            pictures = [
+                (light, {'channel': lit.channel}) for lit, light in light_by_channel.items()
+            ]
+        elif self._specimen.per_field:
+            pictures = [
+                (light, {'form': form}) for form, light in light_by_form(light_by_channel).items()
+            ]
         else:
-            light = sum(ma * self._light_of(address) for address, ma in self.leds.lit_ma().items())
-            scale = self.sensor.exposure_s() * self.sensor.gain() * light
-        return np.clip(field.astype(np.float32) * scale, 0, 255).astype(np.uint8)
+            pictures = [(sum(light_by_channel.values()), {})]
+        if len(pictures) == 1:
+            ((light, drawn_for),) = pictures
+            field = self._specimen.view(x, y, h, w, um_per_px, shift=drift, **drawn_for)
+            return np.clip(field.astype(np.float32) * (settings * light), 0, 255).astype(np.uint8)
+        # Each picture by its own light, the sum saturated once.
+        total = np.zeros((h, w), dtype=np.float32)
+        for light, drawn_for in pictures:
+            if light <= 0.0:
+                continue
+            field = self._specimen.view(x, y, h, w, um_per_px, shift=drift, **drawn_for)
+            total += field.astype(np.float32) * (settings * light)
+        return np.clip(total, 0, 255).astype(np.uint8)
 
     def _stream_loop(self) -> None:
         """Deliver the frames' packets back to back, a transfer every ``TRANSFER_S``.
@@ -512,12 +563,20 @@ class SimulatedFX2Transport:
         self._stream: _ByteStream | None = None
         self._on_gone: Callable[[], None] | None = None
         # The driver each identity is bound to, as Windows would bind it
-        # with LumaViewPro's package installed.
-        self.services = {FX2_BOOTLOADER: 'WinUSB', FX2_FIRMWARE: 'WinUSB'}
+        # with LumaViewPro's package installed. WinUSB here is our package;
+        # any other driver is another package's. LumaView's firmware is on
+        # LumaView's libusbK, as the 2026-11-30 bench census recorded.
+        self.services = {
+            FX2_BOOTLOADER: 'WinUSB',
+            FX2_FIRMWARE: 'WinUSB',
+            FX2_LUMAVIEW: 'libusbK',
+        }
+        # Windows' problem code on each identity's device; None for none.
+        self.problem_codes: dict[str, int | None] = dict.fromkeys(self.services)
 
     def bindings(self, identity: str) -> list[DeviceBinding]:
         """The device on the bus, when it is of ``identity``, and its driver, as Windows reports it."""
-        if self.device.pid != (PID_BOOT if identity == FX2_BOOTLOADER else PID_APP):
+        if self.device.pid != _PID_OF[identity]:
             return []
         service = self.services[identity]
         binding = DeviceBinding(
@@ -528,7 +587,13 @@ class SimulatedFX2Transport:
             inf=None,
             version=None,
             date=None,
-            problem_code=None if service is not None else 28,
+            problem_code=self.problem_codes[identity],
+            problem_status=None,
+            location='Port_#0001.Hub_#0001',
+            parent='USB\\ROOT_HUB30\\SIMULATED',
+            interface_guids=None if service is None else ('{SIMULATED}',),
+            ours=service == 'WinUSB',
+            unreadable=(),
         )
         return [binding]
 
@@ -537,6 +602,12 @@ class SimulatedFX2Transport:
 
     def describe(self, dev: SimulatedFX2Device) -> str:
         return f'simulated FX2 idProduct=0x{dev.pid:04X}'
+
+    def vendor_devices(self) -> str:
+        """The Cypress devices on the simulated bus, as the USB library would see them."""
+        # A device off the bus has no PID.
+        held = 'none' if self.device.pid is None else self.describe(self.device)
+        return f'the Cypress devices the simulated bus holds: {held}'
 
     def write_to(
         self, dev: SimulatedFX2Device, request: int, value: int, index: int, data: bytes
@@ -581,7 +652,9 @@ class SimulatedFX2Transport:
         self.device.pid = None
         for _ in range(resubmit_failures):
             if self._stream is not None:
-                self._stream.fail()
+                self._stream.fail(
+                    f'ISO transfer failed, libusb status {_LIBUSB_TRANSFER_NO_DEVICE}'
+                )
             if self._on_gone is not None:
                 self._on_gone()
 
@@ -589,9 +662,11 @@ class SimulatedFX2Transport:
         """The stream stops while the device stays on the bus."""
         self.device.halt()
 
-    def bind(self, identity: str, service: str | None) -> None:
-        """Bind ``identity`` to the driver ``service`` (None: no driver)."""
+    def bind(self, identity: str, service: str | None, problem_code: int | None) -> None:
+        """Bind ``identity`` to the driver ``service`` (None: no driver), with
+        Windows' ``problem_code`` on its device (None: none)."""
         self.services[identity] = service
+        self.problem_codes[identity] = problem_code
 
     def refuse_start(self, count: int) -> None:
         """The next ``count`` STARTs are refused; the device stays on the bus."""
@@ -636,20 +711,22 @@ class SimulatedFX2Transport:
 class SimulatedFX2:
     """A simulated FX2 and the connection its two drivers share.
 
-    Building it puts the device on the bus, or leaves it off as an FX2
-    unplugged before the scope came up; ``connect`` runs the driver's own
-    bring-up against it.
+    Building it puts the device on the bus, at its bootloader or still
+    running LumaView's firmware, or leaves it off as an FX2 unplugged before
+    the scope came up; ``connect`` runs the driver's own bring-up against it.
     """
 
     def __init__(
         self,
         *,
         timing: str = 'instant',
-        light_of: Callable[[int], float] | None = None,
+        light_of: Callable[[int], tuple[Lit, float]] | None = None,
         stage_xy: Callable[[], tuple[float | None, float | None]] | None = None,
         pixel_size: Callable[[], float | None] | None = None,
         on_bus: bool = True,
-        slide: Slide = Slide.CELLS,
+        running_lumaview_firmware: bool = False,
+        slide: Slide | RonchiRuling | ImageSlide = Slide.CELLS,
+        drift: bool = False,
     ):
         self.device = SimulatedFX2Device(
             timing=timing,
@@ -657,10 +734,15 @@ class SimulatedFX2:
             stage_xy=stage_xy,
             pixel_size=pixel_size,
             slide=slide,
+            drift=drift,
         )
         if not on_bus:
             # No PID answers, as after the transport's unplug.
             self.device.pid = None
+        elif running_lumaview_firmware:
+            # LumaView ran it last and it kept power: it answers under
+            # LumaView's firmware, as the 2026-11-30 bench found it.
+            self.device.pid = PID_LUMAVIEW
         # Kept for its faults: the transport is where the cable is pulled.
         self.transport = SimulatedFX2Transport(self.device)
         self._timing = timing

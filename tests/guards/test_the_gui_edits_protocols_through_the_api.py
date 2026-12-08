@@ -37,21 +37,23 @@ WRITERS = MemberNames(
     'src/_lumascope/modules/protocol.py',
     {
         'adopt_focus_from',
-        'apply_focus_all_layer_steps',
+        'apply_focus_all_channel_steps',
         'apply_tiling',
         'apply_zstack_group_focus',
         'apply_zstacking',
         'delete_step',
+        'hold_steps_to',
         'insert_step',
         'modify_autofocus',
         'modify_autofocus_all_steps',
-        'modify_capture_root',
+        'modify_file_name_prefix',
         'modify_labware',
         'modify_name',
         'modify_step',
         'modify_step_z_height',
         'modify_time_params',
         'optimize_step_ordering',
+        'record_saved',
         'set_turret_slot',
     },
 )
@@ -62,17 +64,20 @@ NOT_WRITERS = MemberNames(
     'src/_lumascope/modules/protocol.py',
     {
         'capture_prefix',
-        'capture_root',
+        'file_name_prefix',
         'channel_settings',
         'copy_for_execution',
         'create_empty',
         'duration_s',
         'estimate_write_mb',
+        'file_path',
+        'fingerprint',
         'from_config',
         'from_file',
-        'has_saved_layer_settings',
+        'has_saved_channel_settings',
+        'has_unsaved_changes',
         'labware_id',
-        'layer_acquires',
+        'channel_acquires',
         'new_channel_group_id',
         'num_scans',
         'num_steps',
@@ -97,7 +102,7 @@ _STEPS_WRITE = 'steps()[...] ='
 
 # Pinned at the tree that first counted them (fifteen writer calls and one
 # write into the live frame), lowered as each edit moved behind the API;
-# zero since the schedule and the capture root became Session members.
+# zero since the schedule and the file name prefix became Session members.
 _PIN: dict[tuple[str, str], int] = {}
 
 

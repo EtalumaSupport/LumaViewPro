@@ -19,7 +19,7 @@ caller or REST can tell a dark capture from a lit one without re-measuring
 pixels; the capture tells no one, whoever took it does. A nothing-commanded
 capture is dark by design and is not measured at all: ``dark`` is None.
 ``accept_dark=True`` skips the measurement for callers that expect dark
-frames (autofocus sweeps, benchmark probes). Public ``get_image`` is the
+frames (autofocus sweeps, benchmark probes). Public ``capture_image`` is the
 ungated primitive.
 
 The metric is lit-pixel COUNT against the frame's payload depth -- sparse
@@ -164,14 +164,14 @@ class TestDarkFrameDelivery:
         )
 
     def test_public_get_image_never_dark_rejects(self, dark_scope, monkeypatch):
-        """Public get_image is the ungated primitive: liveness probes and
+        """Public capture_image is the ungated primitive: liveness probes and
         diagnostics must see what the camera sees, dark or not, even while
         a channel is lit. (The recording prologue counts arrivals through
         it; a dark-rejection there reads as feed-dead.)"""
         dark_scope.illumination.led_on('BF', 100)
         frames_carrying(monkeypatch, dark_scope._camera_driver, lambda: _DARK)
 
-        out = dark_scope.imaging.get_image(timeout_s=0.5)
+        out = dark_scope.imaging.capture_image(timeout_s=0.5)
         assert out is not None, 'the ungated primitive must return the dark frame'
 
 
@@ -191,13 +191,13 @@ class TestLitFractionDepthRule:
 
 class TestLiveCaptureConfigSeam:
     """Every key the manual capture (src/_lumascope/modules/manual_capture.py) reads off a
-    get_layer_configs() entry must exist in the dict get_layer_configs() actually emits.
+    get_channel_configs() entry must exist in the dict get_channel_configs() actually emits.
 
     The emitted keys carry unit suffixes (illumination_ma, exposure_ms,
     gain_db) that are easy to drop when writing a new read site; a stale
     key is a KeyError on the capture worker, surfaced only as a generic
     task-failure popup. The schema below is taken from a real
-    get_layer_configs() call, so this guard tracks the producer instead
+    get_channel_configs() call, so this guard tracks the producer instead
     of pinning a copy of its key list.
     """
 
@@ -207,20 +207,22 @@ class TestLiveCaptureConfigSeam:
 
         from _lumascope.modules import config_helpers
 
-        layer_settings = {
+        channel_config = {
             'acquire': None,
-            'video_config': {},
+            'video_duration_s': 5,
             'autofocus': False,
             'false_color': False,
             'illumination_ma': 100.0,
-            'sum': 1,
+            'frames_summed': 1,
             'gain_db': 0.0,
             'auto_gain': False,
             'exposure_ms': 33.0,
-            'focus': 0.0,
+            'focus_z_um': 0.0,
         }
         schema = set(
-            config_helpers.get_layer_configs({'BF': layer_settings}, specific_layers=['BF'])['BF']
+            config_helpers.get_channel_configs({'BF': channel_config}, specific_channels=['BF'])[
+                'BF'
+            ]
         )
 
         src = (
@@ -233,16 +235,16 @@ class TestLiveCaptureConfigSeam:
                 and isinstance(node.slice, ast.Constant)
                 and isinstance(node.slice.value, str)
                 and isinstance(node.value, ast.Name)
-                and node.value.id == 'layer_config'
+                and node.value.id == 'channel_config'
             ):
                 read_keys.append((node.slice.value, node.lineno))
 
         assert read_keys, (
-            'expected layer_config[key] reads in manual_capture.py; '
+            'expected channel_config[key] reads in manual_capture.py; '
             'if they moved, retarget this guard to the new reader'
         )
         stale = [(key, line) for key, line in read_keys if key not in schema]
         assert stale == [], (
-            f'keys read but never emitted by get_layer_configs: {stale}; '
+            f'keys read but never emitted by get_channel_configs: {stale}; '
             f'emitted keys: {sorted(schema)}'
         )

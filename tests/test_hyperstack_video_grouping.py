@@ -23,7 +23,7 @@ from _lumascope.modules import post_derivation
 from _lumascope.modules import recording_frames, wall_time
 from _lumascope.modules.lumascope_api.frame_record import FrameTime, TimestampSource
 from _lumascope.modules.stack_builder import StackBuilder
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.frame_records import recorded_record, write_recorded
 from tests.stock_channels import LED1, LED2
 
@@ -42,13 +42,13 @@ def _stack_df(rows):
     data = {
         'Filepath': [],
         'Scan Count': [],
-        'Color': [],
+        'channel': [],
         'Z-Slice': [],
     }
     for path, scan, color, z_slice in rows:
         data['Filepath'].append(pathlib.Path(path))
         data['Scan Count'].append(scan)
-        data['Color'].append(color)
+        data['channel'].append(color)
         data['Z-Slice'].append(z_slice)
     n = len(rows)
     data.update(
@@ -132,7 +132,7 @@ class TestVideoWellGrouping:
         builder = StackBuilder(has_turret=False)
         names = {
             builder._generate_filename(
-                df=group.reset_index(drop=True), post=('hyperstack',), capture_root=None
+                df=group.reset_index(drop=True), post=('hyperstack',), file_name_prefix=None
             )
             for _, group in StackBuilder._get_groups(df)
         }
@@ -159,6 +159,9 @@ class TestVideoWellStackBuild:
             output_file_loc=pathlib.Path('out.ome.tiff'),
             save_encoding='right_aligned',
             channel_colors=release_colors(),
+            on_progress=None,
+            total_groups=1,
+            current_group=1,
         )
 
         assert result.status, f'video-well stack build failed: {result.error}'
@@ -204,6 +207,9 @@ class TestVideoWellStackBuild:
             output_file_loc=pathlib.Path('out.ome.tiff'),
             save_encoding='right_aligned',
             channel_colors=release_colors(),
+            on_progress=None,
+            total_groups=1,
+            current_group=1,
         )
         assert result.status, f'stack build failed: {result.error}'
 
@@ -230,6 +236,9 @@ class TestVideoWellStackBuild:
             output_file_loc=pathlib.Path('out.ome.tiff'),
             save_encoding='right_aligned',
             channel_colors=release_colors(),
+            on_progress=None,
+            total_groups=1,
+            current_group=1,
         )
         assert result.status, f'stack build failed: {result.error}'
 
@@ -254,6 +263,9 @@ class TestVideoWellStackBuild:
             output_file_loc=pathlib.Path('out.ome.tiff'),
             save_encoding='right_aligned',
             channel_colors=release_colors(),
+            on_progress=None,
+            total_groups=1,
+            current_group=1,
         )
 
         assert not result.status

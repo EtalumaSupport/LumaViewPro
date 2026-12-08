@@ -111,7 +111,7 @@ def _hold_while_moving(motion, reads, axis, target):
 def _progress_holds(session, reads):
     motion = session.scope.motion
     for axis in ('X', 'Y'):
-        if motion.get_axis_limits(axis) is None:
+        if motion.axis_limits(axis) is None:
             continue
         centre = CENTRE[axis]
         for target in (centre - SPAN_UM, centre + SPAN_UM, centre):
@@ -125,7 +125,7 @@ def _progress_holds(session, reads):
                 hold < STALL_WINDOW_S / 2,
                 f'{hold:.3f} s',
             )
-    slot = motion.turret_status().slot
+    slot = motion.turret_status.slot
     if slot is not None:
         start = time.monotonic()
         other = 2 if slot == 1 else 1
@@ -154,7 +154,8 @@ def _stop_mid_move(session):
     part_way = low + 0.3 * (target - low)
     reached = threading.Event()
 
-    def seen(axis, position):
+    def seen(changed):
+        axis, position = changed.axis, changed.axis_position
         if axis == 'X' and position.position_um is not None and position.position_um > part_way:
             reached.set()
 

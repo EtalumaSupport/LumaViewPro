@@ -3,7 +3,8 @@
 
 A hardware lane that asks the scope's activity claim refuses a call while a
 run, a diagnostic or a home holds the scope, or while a control session is
-held by someone else; a guarded write refuses the second. The reference
+held by someone else; a guarded write refuses the second; a post-processing
+build's admission refuses a build while the scope's work needs the host. The reference
 states those refusals once, so no member's ``Raises:`` lists them, and a
 route's description adds them from the member's mark,
 ``@api(admitted_by=(...))``, each door's own ``Raises:`` read through
@@ -13,7 +14,8 @@ every member a REST route serves:
 
 1. **Named.** A member whose walk reaches a door names it: a call landing on
    ``SequentialIOExecutor.call``, ``.call_overriding`` or ``.submit`` of a
-   lane that asks the claim, or on ``ActivityClaim.enter_guarded_write``.
+   lane that asks the claim, on ``ActivityClaim.enter_guarded_write``, or
+   on ``PostProcessingAPI._refuse_while_busy``.
 2. **Not stale.** A member whose walk resolves every call it makes names no
    door the walk does not reach.
 
@@ -22,9 +24,10 @@ as arguments (a lane's task), through the project's code, the layers a
 decorator wraps around a function included. A call's target is read from
 what the simulated session's live objects hold, else from annotations, a
 local's assignment, a closure's cell or an import inside the function. A
-lane's receiver (``self._scope._camera_executor``) is evaluated on the live
-owner, so the IO and CAMERA lanes, which ask the claim, are told from the
-post-processing and file lanes, which do not.
+lane's receiver (``self._scope._lane_for(Board.CAMERA)``, written out or
+through a local assigned it once) is evaluated on the live owner, so the
+scope's lanes, which ask the claim, are told from the post-processing and
+file lanes, which do not.
 
 Its limit: a member that enters a door only through a call the walk
 cannot resolve is not caught by (1), and is not judged by (2).
@@ -50,6 +53,7 @@ from _lumascope.modules import api_surface, wire_encoding
 from _lumascope.modules.api_surface import Admission, admitted_by_of
 from _lumascope.modules.post_processing_api import PostProcessingAPI
 from _lumascope.modules.lumascope_api.camera import CameraAPI
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from _lumascope.rest import problems
@@ -234,11 +238,29 @@ class _Walk:
     def _lane_asks_the_claim(self, func: ast.expr, scope: _Scope) -> bool | None:
         """Whether the lane a ``<receiver>.call``/``.submit`` lands on asks the claim; None when no live owner shows it.
 
-        The receiver is a chain of attributes from ``self``, read on every
-        live instance of the function's class.
+        The receiver is a chain of attributes from ``self``, or a local
+        assigned one once, read on every live instance of the function's
+        class; or such a chain's ``_lane_for(Board.X)``, the scope's lane for
+        a board, read for the board it names, or for every board when the
+        board is a variable.
         """
         names: list[str] = []
-        receiver = func.value if isinstance(func, ast.Attribute) else None
+        receiver = scope.assigned_once(func.value) if isinstance(func, ast.Attribute) else None
+        boards: tuple[Board, ...] | None = None
+        if (
+            isinstance(receiver, ast.Call)
+            and isinstance(receiver.func, ast.Attribute)
+            and receiver.func.attr == '_lane_for'
+        ):
+            named = receiver.args[0] if receiver.args else None
+            boards = (
+                (Board[named.attr],)
+                if isinstance(named, ast.Attribute)
+                and isinstance(named.value, ast.Name)
+                and named.value.id == 'Board'
+                else tuple(Board)
+            )
+            receiver = receiver.func.value
         while isinstance(receiver, ast.Attribute):
             names.insert(0, receiver.attr)
             receiver = receiver.value
@@ -250,7 +272,9 @@ class _Walk:
             if isinstance(obj, owner):
                 for name in names:
                     obj = getattr(obj, name, None)
-                if isinstance(obj, SequentialIOExecutor):
+                if boards is not None and obj is not None:
+                    lanes += [obj._lane_for(board) for board in boards]
+                elif isinstance(obj, SequentialIOExecutor):
                     lanes.append(obj)
         if not lanes:
             return None
@@ -411,6 +435,20 @@ class _Scope:
         finally:
             self._binding.discard(name)
 
+    def assigned_once(self, expr: ast.expr) -> ast.expr:
+        """The expression a local *expr* names is assigned, when it is assigned exactly once; *expr* otherwise."""
+        if not isinstance(expr, ast.Name) or expr.id == 'self':
+            return expr
+        values = [
+            n.value
+            for n in ast.walk(self.node)
+            if isinstance(n, ast.Assign)
+            and len(n.targets) == 1
+            and isinstance(n.targets[0], ast.Name)
+            and n.targets[0].id == expr.id
+        ]
+        return values[0] if len(values) == 1 else expr
+
     def _imported(self, name: str) -> set[object]:
         """What an ``import`` inside the function binds to *name*."""
         for n in ast.walk(self.node):
@@ -492,7 +530,7 @@ def walk(tmp_path_factory):
     live = tmp_path_factory.mktemp('live')
     session = ScopeSession.create(complete_settings(live_folder=str(live)), simulate=True)
     try:
-        yield _Walk([session, session.protocol_runner()])
+        yield _Walk([session, session.protocol_runner])
     finally:
         session.shutdown()
 
@@ -527,7 +565,7 @@ def test_the_walk_tells_a_lane_that_asks_the_claim_from_one_that_does_not(walk):
         .doors.keys()
         .isdisjoint({Admission.LANE_CALL, Admission.LANE_OVERRIDE, Admission.LANE_SUBMIT})
     )
-    assert Admission.GUARDED_WRITE in walk.reach(vars(ScopeSession)['update_settings']).doors
+    assert Admission.GUARDED_WRITE in walk.reach(vars(ScopeSession)['set_setting']).doors
 
 
 def test_every_route_names_the_doors_it_enters(walk):

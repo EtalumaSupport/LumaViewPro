@@ -45,7 +45,7 @@ def _a_zstack_holds_the_scope(executor):
     """The state start() commits for a live z-stack run, as its fields:
     the phase, who started it, and the handle start() returned."""
     executor._set_state(ProtocolState.RUNNING)
-    executor._run_identity = run_identity(Caller.GUI, words='Z-stack')
+    executor._run_identity = run_identity(Caller.GUI, mode=SequencedCaptureRunMode.SINGLE_ZSTACK)
     executor._run_outcome = PendingRunOutcome()
 
 
@@ -53,7 +53,6 @@ def _start_a_scan(executor, tmp_path):
     return executor.prepare(
         protocol=_make_single_step_protocol(),
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='names_the_holder',
         image_capture_config=_make_image_capture_config(),
         autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
@@ -83,7 +82,9 @@ class TestTheRefusalNamesTheHolder:
         self, executor, tmp_path, monkeypatch
     ):
         """The just-finished run, which is the one still writing."""
-        executor._run_identity = run_identity(Caller.GUI, words='Z-stack')
+        executor._run_identity = run_identity(
+            Caller.GUI, mode=SequencedCaptureRunMode.SINGLE_ZSTACK
+        )
         # The finished run's write batch, closed with a write still to land:
         # a real batch over a stand-in lane that never runs it.
         lane = MagicMock()
@@ -108,7 +109,9 @@ class TestWhoStartedTheRunNeverReachesTheSentence:
         """A script's autofocus scan once read 'The api_autofocus_scan run'.
         Who started it is provenance on the refusal; the sentence names the run."""
         executor._set_state(ProtocolState.RUNNING)
-        executor._run_identity = run_identity(Caller.REST, words='autofocus scan')
+        executor._run_identity = run_identity(
+            Caller.REST, mode=SequencedCaptureRunMode.SINGLE_AUTOFOCUS_SCAN
+        )
         executor._run_outcome = PendingRunOutcome()
         try:
             with pytest.raises(ProtocolRunRefusedError) as refusal:
@@ -126,9 +129,9 @@ class TestWhoStartedTheRunNeverReachesTheSentence:
         from _lumascope.modules.scope_session import ScopeSession
 
         session = ScopeSession.__new__(ScopeSession)
-        session.activity_claim = ActivityClaim()
-        held = session.activity_claim.try_claim(
-            'protocol', run=run_identity(Caller.REST, words='Z-stack')
+        session._activity_claim = ActivityClaim()
+        held = session._activity_claim.try_claim(
+            'protocol', run=run_identity(Caller.REST, mode=SequencedCaptureRunMode.SINGLE_ZSTACK)
         )
         try:
             with pytest.raises(DiagnosticRefusedError) as refusal, session.diagnostic_claim():

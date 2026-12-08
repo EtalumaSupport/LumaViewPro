@@ -5,7 +5,7 @@ import pathlib
 import pandas as pd
 
 import _lumascope.modules.common_utils as common_utils
-from _lumascope.modules.finite_number import is_finite_number
+from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.modules.composite_builder import (
     CompositeChannel,
     TransmittedBase,
@@ -14,9 +14,9 @@ from _lumascope.modules.composite_builder import (
 )
 import _lumascope.modules.image_mode as image_mode
 import _lumascope.modules.image_utils as image_utils
-import _lumascope.modules.layer_record as layer_record
+import _lumascope.modules.channel_record as channel_record
 import _lumascope.modules.post_derivation as post_derivation
-from _lumascope.modules.layer_record import GREY
+from _lumascope.modules.channel_record import GRAY
 from _lumascope.modules.common_utils import PostFunction
 from _lumascope.modules.exceptions import ConfigurationDefectError
 from _lumascope.modules.protocol_post_processor import ProtocolPostProcessor
@@ -31,7 +31,7 @@ def _is_valid_threshold_percent(value: object) -> bool:
     bool is rejected deliberately: it is an int subclass, so True would pass a
     plain range test and quietly mean 1 percent. NaN is rejected because every
     comparison against it is False -- a NaN cutoff admits no pixel and drops
-    the layer, which is the silent outcome this check exists to prevent.
+    the channel, which is the silent outcome this check exists to prevent.
     """
     return is_finite_number(value) and 0 <= value <= 100
 
@@ -75,21 +75,21 @@ class CompositeGeneration(ProtocolPostProcessor):
         # The container is stated first and for every format, as it always
         # was: the step's code names the file, so a composite already built
         # keeps its name.
-        transmitted = common_utils.get_transmitted_layers()
-        blended = group['Color'].isin(transmitted).any()
+        transmitted = common_utils.get_transmitted_channels()
+        blended = group['channel'].isin(transmitted).any()
         thresholds = kwargs['brightness_thresholds_percent']
         settings = [('format', output_format)]
-        for layer in sorted(set(group['Color']) - set(transmitted)):
+        for channel in sorted(set(group['channel']) - set(transmitted)):
             # Named as the run stored it; an old name's colour and threshold
             # are its stock key's.
-            key = layer_record.stored_key(layer)
+            key = channel_record.stored_key(channel)
             settings.append(
-                (f'{layer}.color', post_derivation.color_text(kwargs['channel_colors'][key]))
+                (f'{channel}.color', post_derivation.color_text(kwargs['channel_colors'][key]))
             )
             if blended:
                 # A missing threshold is refused by the build itself, before
                 # anything is written; this only names the group's output.
-                settings.append((f'{layer}.threshold', str(thresholds.get(key))))
+                settings.append((f'{channel}.threshold', str(thresholds.get(key))))
         return post_derivation.Step(PostFunction.COMPOSITE, tuple(settings))
 
     def _generate_filename(
@@ -123,7 +123,7 @@ class CompositeGeneration(ProtocolPostProcessor):
         # what the capture path writes: an OME composite named plain .tiff
         # reads as a different format than it is, and the readers that
         # branch on the double extension would take the wrong path.
-        prefix = self._prepend_capture_root(name, kwargs)
+        prefix = self._prepend_file_name_prefix(name, kwargs)
         return f'{prefix}{image_utils.derived_file_suffix(output_format)}'
 
     def _filter_ignored_types(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -167,7 +167,7 @@ class CompositeGeneration(ProtocolPostProcessor):
         return PostProcResult.from_group_result(
             CompositeGeneration._create_composite_image(
                 path=path,
-                df=df[['Filepath', 'Color']],
+                df=df[['Filepath', 'channel']],
                 brightness_thresholds_percent=kwargs['brightness_thresholds_percent'],
                 output_file_loc=path / output_file_loc_rel if output_file_loc_rel else None,
                 channel_colors=kwargs['channel_colors'],
@@ -206,12 +206,12 @@ class CompositeGeneration(ProtocolPostProcessor):
 
     def _places(self, group: pd.DataFrame) -> pd.Series:
         # A composite takes one transmitted image and one image per other
-        # channel, so every transmitted layer fills the one transmitted
+        # channel, so every transmitted channel fills the one transmitted
         # plane: two of them, or two of one channel, have no one answer, and
         # keeping one would discard an acquired image behind a composite
         # that looks complete.
-        transmitted = group['Color'].isin(common_utils.get_transmitted_layers())
-        return group['Color'].where(~transmitted, 'transmitted')
+        transmitted = group['channel'].isin(common_utils.get_transmitted_channels())
+        return group['channel'].where(~transmitted, 'transmitted')
 
     @staticmethod
     def _create_composite_image(
@@ -220,14 +220,14 @@ class CompositeGeneration(ProtocolPostProcessor):
         brightness_thresholds_percent: dict,
         output_file_loc: pathlib.Path | None = None,
         *,
-        channel_colors: layer_record.ChannelColors,
+        channel_colors: channel_record.ChannelColors,
     ):
         """Merge one group's per-channel frames into a single composite.
 
         Written to *output_file_loc*, when one is given, in the format its
         name states (``image_utils.is_ome_tiff``).
 
-        brightness_thresholds_percent maps each fluorescence layer to the
+        brightness_thresholds_percent maps each fluorescence channel to the
         percentage below which its pixels are not composited onto a
         transmitted base. It is a required argument rather than a settings
         read: this runs unattended on a worker thread with no GUI, and the
@@ -235,40 +235,40 @@ class CompositeGeneration(ProtocolPostProcessor):
         the app bootstrap, so every headless caller found it None and
         crashed at the threshold lookup. Passing the values in makes the
         headless and GUI paths identical by construction. channel_colors is
-        the colour each layer is added in, handed in for the same reason.
+        the color each channel is added in, handed in for the same reason.
         """
 
         BF_present = False
         BF_channel = ''
 
-        # Every layer is read by the key it reads as -- its kind, colour and
+        # Every channel is read by the key it reads as -- its kind, colour and
         # threshold -- so an old run's colour names build as their stock keys.
-        # Nothing below writes a layer's name.
-        df = df.assign(Color=df['Color'].map(layer_record.stored_key))
+        # Nothing below writes a channel's name.
+        df = df.assign(channel=df['channel'].map(channel_record.stored_key))
 
-        allowed_BF_layers = common_utils.get_transmitted_layers()
-        allowed_layers = [
-            *common_utils.get_fluorescence_layers(),
-            *common_utils.get_luminescence_layers(),
+        allowed_BF_channels = common_utils.get_transmitted_channels()
+        allowed_channels = [
+            *common_utils.get_fluorescence_channels(),
+            *common_utils.get_luminescence_channels(),
         ]
         img = None
 
-        for layer in allowed_BF_layers:
-            if (df['Color'] == layer).any():
+        for channel in allowed_BF_channels:
+            if (df['channel'] == channel).any():
                 BF_present = True
-                BF_channel = layer
-                allowed_layers.append(layer)
+                BF_channel = channel
+                allowed_channels.append(channel)
                 break
 
-        df = df[df['Color'].isin(allowed_layers)]
+        df = df[df['channel'].isin(allowed_channels)]
 
-        # Load source images via tifffile (RGB-native, returns mono 2D for
+        # Load source images through load_pixels (RGB-native, returns mono 2D for
         # single-channel TIFFs; no BGR upconvert -> no downstream cvtColor
         # ceremony to undo it). Mirrors the manual composite path's
         # in-memory mono inputs so build_composite consumes the same
         # shape from both orchestrators.
         # Each file keeps its own depth and white: the sum count is set per
-        # layer, so the layers of one composite can each have their own.
+        # channel, so the channels of one composite can each have their own.
         images = {}
         scales = {}
         for _, row in df.iterrows():
@@ -281,45 +281,42 @@ class CompositeGeneration(ProtocolPostProcessor):
         # The composite's own depth, set from the built array (always 8-bit).
         composite_significant_bits = None
 
-        # Validated before the try, not inside it: a missing threshold is the
-        # caller omitting an argument, and the try below turns everything it
-        # catches into a per-group error dict -- which would report a coding
-        # mistake as "every image group failed". Only checked when a
-        # transmitted base is present, since that is the only case that
-        # blends and therefore the only case that consults a threshold.
+        # A missing threshold is the caller omitting an argument, refused
+        # before anything is merged. Only checked when a transmitted base is
+        # present, since that is the only case that blends and therefore the
+        # only case that consults a threshold.
         if BF_present:
             missing = sorted(
-                layer
-                for layer in df['Color']
-                if layer != BF_channel
-                and layer in common_utils.get_image_layers()
-                and layer not in brightness_thresholds_percent
+                channel
+                for channel in df['channel']
+                if channel != BF_channel
+                and channel in common_utils.get_image_channels()
+                and channel not in brightness_thresholds_percent
             )
             if missing:
                 raise ConfigurationDefectError(
                     'composite_thresholds_missing',
                     f'composite generation needs a brightness threshold for '
                     f'{", ".join(missing)}; the caller supplies one per '
-                    f'fluorescence layer so the merge cannot silently pick its own',
+                    f'fluorescence channel so the merge cannot silently pick its own',
                 )
 
             # A percentage outside 0-100 is a corrupt value, not a preference to
             # be honoured approximately: clamping it would silently produce an
             # image nobody asked for, and the raw captures survive on disk, so
-            # refusing costs a composite that can be regenerated. Refused here
-            # rather than at the conversion below for the reason the missing
-            # check gives -- inside the try it would read as a failed image
-            # group instead of a bad argument. The type check is part of the
-            # same question: a string reaches the arithmetic otherwise.
+            # refusing costs a composite that can be regenerated. Refused here,
+            # before anything is merged, as the missing check is. The type
+            # check is part of the same question: a string reaches the
+            # arithmetic otherwise.
             out_of_range = sorted(
-                (layer, brightness_thresholds_percent[layer])
-                for layer in df['Color']
-                if layer != BF_channel
-                and layer in common_utils.get_image_layers()
-                and not _is_valid_threshold_percent(brightness_thresholds_percent[layer])
+                (channel, brightness_thresholds_percent[channel])
+                for channel in df['channel']
+                if channel != BF_channel
+                and channel in common_utils.get_image_channels()
+                and not _is_valid_threshold_percent(brightness_thresholds_percent[channel])
             )
             if out_of_range:
-                named = '; '.join(f'{layer} = {value!r}' for layer, value in out_of_range)
+                named = '; '.join(f'{channel} = {value!r}' for channel, value in out_of_range)
                 raise ConfigurationDefectError(
                     'composite_threshold_out_of_range',
                     f'composite generation needs a brightness threshold between '
@@ -329,128 +326,122 @@ class CompositeGeneration(ProtocolPostProcessor):
         error = None
         status = True
 
-        try:
-            transmitted = None
-            channel_images = {}
-            brightness_thresholds = {}
-            img_dtype = None
+        transmitted = None
+        channel_images = {}
+        brightness_thresholds = {}
+        img_dtype = None
 
+        if BF_present:
+            logger.info('CompositeGeneration] Generating transmitted channel composite')
+            BF_row = df[df['channel'] == BF_channel]
+            BF_image_filename = BF_row['Filepath'].iloc[0]
+            BF_image = images[BF_image_filename]
+            img_dtype = BF_image.dtype
+            # 3-channel TIFFs come from the false-color save path
+            # (per-channel TIFFs widened to RGB with one plane
+            # populated). The RGB2GRAY luminance collapse used
+            # before attenuated single-plane data by 41-89% of its
+            # original intensity, producing a "mostly green"
+            # composite for Blue and Red channels. rgb_image_to_gray
+            # detects the single-populated-plane case and uses
+            # max-axis extraction instead, preserving the full
+            # value. Mono 2D inputs (the common path) pass through.
+            transmitted = TransmittedBase(
+                image_utils.rgb_image_to_gray(BF_image, baked=True),
+                *scales[BF_image_filename],
+            )
+        else:
+            logger.info('CompositeGeneration] Generating fluorescent channel composite')
+
+        for _, row in df.iterrows():
+            channel = row['channel']
+
+            # Skip transmitted channel (already captured above)
+            if channel == BF_channel:
+                continue
+
+            # Skip non-fluorescence channels
+            if channel not in common_utils.get_image_channels():
+                continue
+
+            f_image = images[row['Filepath']]
+            if img_dtype is None:
+                img_dtype = f_image.dtype
+
+            # Same collapse as the transmitted path: detect
+            # single-populated-plane (the false-color save shape)
+            # and preserve via max-axis; pass through mono 2D
+            # inputs unchanged. RGB2GRAY luminance was destroying
+            # 41-89% of single-plane signal pre-fix.
+            img_gray = image_utils.rgb_image_to_gray(f_image, baked=True)
+
+            channel_images[channel] = CompositeChannel(
+                img_gray, channel_colors[channel], *scales[row['Filepath']]
+            )
+
+            # The mapping onto the composite's 8-bit output scale belongs to
+            # the builder, which owns that scale and the comparison the
+            # cutoff feeds; computing it here would be a second copy free
+            # to drift from either.
             if BF_present:
-                logger.info('CompositeGeneration] Generating transmitted channel composite')
-                BF_row = df[df['Color'] == BF_channel]
-                BF_image_filename = BF_row['Filepath'].iloc[0]
-                BF_image = images[BF_image_filename]
-                img_dtype = BF_image.dtype
-                # 3-channel TIFFs come from the false-color save path
-                # (per-channel TIFFs widened to RGB with one plane
-                # populated). The RGB2GRAY luminance collapse used
-                # before attenuated single-plane data by 41-89% of its
-                # original intensity, producing a "mostly green"
-                # composite for Blue and Red layers. rgb_image_to_gray
-                # detects the single-populated-plane case and uses
-                # max-axis extraction instead, preserving the full
-                # value. Mono 2D inputs (the common path) pass through.
-                transmitted = TransmittedBase(
-                    image_utils.rgb_image_to_gray(BF_image, baked=True),
-                    *scales[BF_image_filename],
-                )
-            else:
-                logger.info('CompositeGeneration] Generating fluorescent channel composite')
-
-            for _, row in df.iterrows():
-                layer = row['Color']
-
-                # Skip transmitted layer (already captured above)
-                if layer == BF_channel:
-                    continue
-
-                # Skip non-fluorescence layers
-                if layer not in common_utils.get_image_layers():
-                    continue
-
-                f_image = images[row['Filepath']]
-                if img_dtype is None:
-                    img_dtype = f_image.dtype
-
-                # Same collapse as the transmitted path: detect
-                # single-populated-plane (the false-color save shape)
-                # and preserve via max-axis; pass through mono 2D
-                # inputs unchanged. RGB2GRAY luminance was destroying
-                # 41-89% of single-plane signal pre-fix.
-                img_gray = image_utils.rgb_image_to_gray(f_image, baked=True)
-
-                channel_images[layer] = CompositeChannel(
-                    img_gray, channel_colors[layer], *scales[row['Filepath']]
+                brightness_thresholds[channel] = brightness_cutoff_from_percent(
+                    brightness_thresholds_percent[channel]
                 )
 
-                # The mapping onto the composite's 8-bit output scale belongs to
-                # the builder, which owns that scale and the comparison the
-                # cutoff feeds; computing it here would be a second copy free
-                # to drift from either.
-                if BF_present:
-                    brightness_thresholds[layer] = brightness_cutoff_from_percent(
-                        brightness_thresholds_percent[layer]
-                    )
-
-            if not channel_images and transmitted is None:
-                status = False
-                error = 'Composite Generation Error: no channel images available for this group'
-            else:
-                # build_composite returns 8-bit RGB (a composite is a viewing
-                # product; the native depth belongs to the raw single-channel
-                # captures, not the merged image). Both the manual composite
-                # path (ui/composite_capture.py) and this protocol
-                # post-processing path now save RGB-native via tifffile;
-                # no cvtColor RGB->BGR detour (which the old cv2.imwrite
-                # path required and which produced the R/B channel swap
-                # at the heart of #672). Save here so the base-class
-                # cv2.imwrite branch (protocol_post_processor.py:190) is
-                # bypassed for the composite case -- returning
-                # 'image': None below tells the base class the subclass
-                # has already written.
-                logger.info(
-                    'CompositeGeneration] Channel colours: '
-                    + ', '.join(
-                        f'{layer} {tuple(round(w, 3) for w in channel.color)}'
-                        for layer, channel in channel_images.items()
-                    )
-                )
-                img = build_composite(
-                    channels=channel_images,
-                    transmitted=transmitted,
-                    brightness_thresholds=brightness_thresholds,
-                )
-                composite_significant_bits = img.dtype.itemsize * 8
-                if output_file_loc is not None:
-                    output_file_loc.parent.mkdir(parents=True, exist_ok=True)
-                    metadata = image_utils.build_postproc_output_metadata(
-                        input_records=[
-                            image_utils.read_file_record(path / name) for name in df['Filepath']
-                        ],
-                        channel='Composite',
-                        significant_bits=composite_significant_bits,
-                        adds_frames=False,
-                    )
-                    image_utils.write_tiff(
-                        data=img,
-                        file_loc=output_file_loc,
-                        metadata=metadata,
-                        ome=image_utils.is_ome_tiff(output_file_loc),
-                        # An RGB composite: a colour image's colour is its own.
-                        color=GREY,
-                        significant_bits=metadata['significant_bits'],
-                        # A merged composite is a viewing product, always
-                        # 8-bit RGB; like every derived file it is encoded
-                        # from its own pixels, never from the live image mode.
-                        save_encoding=image_mode.encoding_for_array(img),
-                        # Already rendered for display, shown as it is.
-                        white_bits=None,
-                    )
-
-        except Exception as e:
-            logger.error(f'CompositeGeneration] Error generating composite: {e}')
-            error = f'Error generating composite: {e}'
+        if not channel_images and transmitted is None:
             status = False
+            error = 'Composite Generation Error: no channel images available for this group'
+        else:
+            # build_composite returns 8-bit RGB (a composite is a viewing
+            # product; the native depth belongs to the raw single-channel
+            # captures, not the merged image). Both the manual composite
+            # path (ui/composite_capture.py) and this protocol
+            # post-processing path now save RGB-native via tifffile;
+            # no cvtColor RGB->BGR detour (which the old cv2.imwrite
+            # path required and which produced the R/B channel swap
+            # at the heart of #672). Save here so the base-class
+            # cv2.imwrite branch (protocol_post_processor.py:190) is
+            # bypassed for the composite case -- returning
+            # 'image': None below tells the base class the subclass
+            # has already written.
+            logger.info(
+                'CompositeGeneration] Channel colors: '
+                + ', '.join(
+                    f'{channel} {tuple(round(w, 3) for w in channel.color)}'
+                    for channel, channel in channel_images.items()
+                )
+            )
+            img = build_composite(
+                channels=channel_images,
+                transmitted=transmitted,
+                brightness_thresholds=brightness_thresholds,
+            )
+            composite_significant_bits = img.dtype.itemsize * 8
+            if output_file_loc is not None:
+                output_file_loc.parent.mkdir(parents=True, exist_ok=True)
+                metadata = image_utils.build_postproc_output_metadata(
+                    input_records=[
+                        image_utils.read_file_record(path / name) for name in df['Filepath']
+                    ],
+                    channel='Composite',
+                    significant_bits=composite_significant_bits,
+                    adds_frames=False,
+                )
+                image_utils.write_tiff(
+                    data=img,
+                    file_loc=output_file_loc,
+                    metadata=metadata,
+                    ome=image_utils.is_ome_tiff(output_file_loc),
+                    # An RGB composite: a colour image's colour is its own.
+                    color=GRAY,
+                    significant_bits=metadata['significant_bits'],
+                    # A merged composite is a viewing product, always
+                    # 8-bit RGB; like every derived file it is encoded
+                    # from its own pixels, never from the live image mode.
+                    save_encoding=image_mode.encoding_for_array(img),
+                    # Already rendered for display, shown as it is.
+                    white_bits=None,
+                )
 
         # When output_file_loc is provided: this subclass wrote the
         # composite TIFF itself; signal to the base-class

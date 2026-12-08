@@ -22,7 +22,7 @@ import tifffile as tf
 import _lumascope.modules.image_utils as image_utils
 from _lumascope.modules.lumascope_api.frame_record import FrameTime, TimestampSource
 from _lumascope.modules.video_builder import VideoBuilder
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import GRAY, release_colors
 from tests.frame_records import recorded_record, write_recorded
 from tests.stock_channels import LED0, LED1, LED2
 from tests.installation_fixtures import shipped_grids
@@ -62,13 +62,13 @@ def _first_frame(video_path):
     return frame
 
 
-def _write_manual_frame(scope, folder, frame_num, *, value=20000):
+def _write_manual_frame(scope, folder, frame_num, *, value=20000, significant_bits=16):
     """Write one frame the way the manual recording path does: through the
     one recorded-frame writer, its time the host's arrival, with its offset."""
     ts = _ts(frame_num).astimezone()
     record = recorded_record(
         captured_at=FrameTime(at=ts, source=TimestampSource.HOST_ARRIVAL),
-        frame_significant_bits=16,
+        frame_significant_bits=significant_bits,
     )
     stamp = ts.strftime('%Y-%m-%d_%H-%M-%S-%f')[:-3]
     file_loc = folder / f'ManualVideo_Frame_{frame_num:04}_{stamp}.tiff'
@@ -165,7 +165,103 @@ def test_build_from_folder_manual_creates_video_excluding_hyperstack(sim_scope, 
     assert _frame_count(out) == 3
     # It says what it made, as a protocol folder's build does: the file, where it landed.
     assert [pathlib.Path(p) for p in result['artifact_paths']] == [pathlib.Path(out)]
-    assert (result['new_count'], result['output_root']) == (1, str(folder))
+    assert (len(result['artifact_paths']), result['output_folder']) == (1, str(folder))
+
+
+def _build(folder):
+    return VideoBuilder(has_turret=False).build_from_folder(
+        folder,
+        shipped_grids(),
+        None,
+        frame_rate_fps=5,
+        enable_timestamp_overlay=False,
+        channel_colors=release_colors(),
+    )
+
+
+def test_a_rebuild_keeps_the_earlier_video_at_the_next_free_name(sim_scope, tmp_path):
+    folder = _make_manual_folder(sim_scope, tmp_path, n_frames=2, include_hyperstack=False)
+
+    first, second = _build(folder), _build(folder)
+
+    assert first['artifact_paths'] == [str(folder / 'MyRecording.mp4')]
+    assert second['artifact_paths'] == [str(folder / 'MyRecording_001.mp4')]
+    assert _frame_count(folder / 'MyRecording.mp4') == 2
+
+
+def test_a_rebuild_with_every_name_taken_is_refused_names_exhausted(sim_scope, tmp_path):
+    import pytest
+
+    from _lumascope.modules.exceptions import PostProcessingRefusedError
+    from _lumascope.modules.path_utils import MAX_COLLISION_SUFFIX
+
+    folder = _make_manual_folder(sim_scope, tmp_path, n_frames=2, include_hyperstack=False)
+    taken = [folder / 'MyRecording.mp4'] + [
+        folder / f'MyRecording_{n:03d}.mp4' for n in range(1, MAX_COLLISION_SUFFIX + 1)
+    ]
+    for path in taken:
+        path.write_bytes(b'an earlier video')
+
+    with pytest.raises(PostProcessingRefusedError) as refused:
+        _build(folder)
+
+    assert refused.value.reason == 'names_exhausted'
+    assert sorted(folder.glob('*.mp4')) == sorted(taken)
+    assert all(path.read_bytes() == b'an earlier video' for path in taken)
+
+
+def test_a_video_that_cannot_be_finished_fails_the_build_as_a_folders_does(
+    sim_scope, tmp_path, monkeypatch
+):
+    """A recording's video that the disk cannot finish fails the build with
+    ``PostProcessingFailedError``, the one fault a build declares, naming the
+    video and the system's words, and leaves no file."""
+    import pytest
+
+    from _lumascope.modules.exceptions import PostProcessingFailedError
+    from tests.video_close_faults import fail_the_close
+
+    folder = _make_manual_folder(sim_scope, tmp_path, n_frames=2, include_hyperstack=False)
+    failing = fail_the_close(monkeypatch, of=lambda path: True)
+
+    with pytest.raises(PostProcessingFailedError) as failed:
+        _build(folder)
+
+    told = str(failed.value)
+    assert failed.value.reason == 'post_processing_failed', failed.value.reason
+    assert 'could not be finished' in told and 'No space left on device' in told, told
+    assert 'MyRecording.mp4' in told, told
+    assert failed.value.produced_paths == ()
+    assert len(failing) == 1 and list(folder.glob('*.mp4')) == []
+
+
+def test_a_frame_that_cannot_be_read_leaves_the_video_short_and_says_so(sim_scope, tmp_path):
+    import pytest
+
+    from _lumascope.modules.exceptions import PostProcessingFailedError
+
+    folder = _make_manual_folder(sim_scope, tmp_path, n_frames=2, include_hyperstack=False)
+    (folder / 'ManualVideo_Frame_0002_2026-05-30_14-22-02-000.tiff').write_bytes(b'not a tiff')
+
+    with pytest.raises(PostProcessingFailedError) as incomplete:
+        _build(folder)
+
+    assert '1 frame(s) could not be added' in str(incomplete.value)
+    assert list(incomplete.value.produced_paths) == [str(folder / 'MyRecording.mp4')]
+    assert _frame_count(folder / 'MyRecording.mp4') == 2
+
+
+def test_a_twelve_bit_recording_is_scaled_by_its_own_depth(sim_scope, tmp_path):
+    # A right-aligned 12-bit frame at full scale is white; scaled as the
+    # 16-bit container it would encode near black (4095 -> about 16 of 255).
+    folder = tmp_path / 'MyRecording'
+    folder.mkdir()
+    _write_manual_frame(sim_scope, folder, 0, value=4095, significant_bits=12)
+    (folder / 'session_manifest.json').write_text(json.dumps({'manifest_version': 1}))
+
+    _build(folder)
+
+    assert _first_frame(folder / 'MyRecording.mp4').mean() > 240
 
 
 def test_build_from_folder_empty_is_refused(tmp_path):
@@ -342,19 +438,19 @@ def _overlay_frame(folder, cells, *, overlay=True):
             'Filepath': [f'frame_{i:04}.tiff' for i in range(len(cells))],
             'Scan Count': range(len(cells)),
             'Timestamp': pd.Series(cells, dtype=object),
-            'Color': None,
         }
     )
     result = VideoBuilder(has_turret=False)._create_video(
         path=folder,
         df=df,
         frame_rate_fps=5,
+        vfr=False,
         enable_timestamp_overlay=overlay,
         output_file_loc=pathlib.Path('out.mp4'),
         on_progress=None,
         total_groups=1,
         current_group=1,
-        channel_colors=release_colors(),
+        color=GRAY,
     )
     assert result['status'] is True
     return _first_frame(_find_video(folder, 'out'))
@@ -406,7 +502,6 @@ def test_create_video_missing_timestamp_no_crash(tmp_path):
             'Filepath': [f'frame_{i:04}.tiff' for i in range(2)],
             'Scan Count': range(2),
             'Timestamp': '',
-            'Color': None,
         }
     )
     builder = VideoBuilder(has_turret=False)
@@ -414,21 +509,22 @@ def test_create_video_missing_timestamp_no_crash(tmp_path):
         path=folder,
         df=df,
         frame_rate_fps=5,
+        vfr=False,
         enable_timestamp_overlay=True,
         output_file_loc=pathlib.Path('out.mp4'),
         on_progress=None,
         total_groups=1,
         current_group=1,
-        channel_colors=release_colors(),
+        color=GRAY,
     )
     assert result['status'] is True
     assert _find_video(folder, 'out').is_file()
 
 
 def test_a_video_of_composites_builds_from_their_rgb(tmp_path):
-    """A protocol's composites are grouped under the Color 'Composite', which
-    is no layer: the video is built from their own RGB, not refused for want
-    of a layer colour."""
+    """A protocol's composites are grouped under the channel 'Composite',
+    which is no channel of the release: the group's video is built from
+    their own RGB, not refused for want of a channel colour."""
     folder = tmp_path / 'composites'
     folder.mkdir()
     for i in range(2):
@@ -438,10 +534,10 @@ def test_a_video_of_composites_builds_from_their_rgb(tmp_path):
             'Filepath': [f'frame_{i:04}.tiff' for i in range(2)],
             'Scan Count': range(2),
             'Timestamp': '',
-            'Color': 'Composite',
+            'channel': 'Composite',
         }
     )
-    result = VideoBuilder(has_turret=False)._create_video(
+    result = VideoBuilder(has_turret=False)._group_algorithm(
         path=folder,
         df=df,
         frame_rate_fps=5,
@@ -452,5 +548,5 @@ def test_a_video_of_composites_builds_from_their_rgb(tmp_path):
         current_group=1,
         channel_colors=release_colors(),
     )
-    assert result['status'] is True
+    assert result.status is True
     assert _find_video(folder, 'out').is_file()

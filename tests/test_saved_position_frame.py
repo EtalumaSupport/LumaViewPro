@@ -24,7 +24,7 @@ import pytest
 import _lumascope.modules.image_save as image_save
 from tests.frame_records import frame_record, plate
 from tests.scope_fakes import bind_settings_like_a_session
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 
 PLATE_X_MM = 15.38
 PLATE_Y_MM = 11.24
@@ -91,7 +91,7 @@ class TestThePlatePositionSurvivesTheSave:
             fallback_focus=None,
         )
 
-        assert metadata['z_pos_um'] == pytest.approx(STAGE_Z_UM)
+        assert metadata['z_um'] == pytest.approx(STAGE_Z_UM)
 
     def test_two_captures_a_known_distance_apart_record_that_distance(self, positioned_scope):
         """The property no single reading can show. Nine millimetres apart on

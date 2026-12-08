@@ -60,11 +60,11 @@ def _submit_from_another_thread(lane, task):
 
 class TestTheRefusal:
     def test_it_is_a_refusal_written_for_the_person_and_names_the_holder(self):
-        refused = HardwareCommandRefusedError('exclusive_activity_running', 'move_z', 'diagnostic')
+        refused = HardwareCommandRefusedError('scope_held', 'move_z', 'diagnostic')
         assert isinstance(refused, Refusal)
         assert refused.title
         assert 'diagnostic' in str(refused)
-        assert 'exclusive_activity_running' not in str(refused), (
+        assert 'scope_held' not in str(refused), (
             'the popup body is the message; a reason code is for REST, not the person'
         )
 
@@ -293,11 +293,11 @@ class TestNoLaneWorkerWaitsOnALane:
         from tests.scope_fakes import build_scope
 
         scope = build_scope(simulate=True, warn_pre_release=False)
-        bundle = create_default(scope.io_lane(), scope.camera_lane())
+        bundle = create_default(scope.io_lane(), scope.camera_lane(), scope.motion_lane())
         try:
             fut = bundle.worker_pool.put(
                 IOTask(
-                    action=bundle.io_executor.call,
+                    action=bundle.motion_executor.call,
                     args=(IOTask(action=lambda: 'ran'), 'move_z', 5.0),
                 ),
                 return_future=True,
@@ -349,14 +349,14 @@ class TestTheSession:
 
     def test_a_still_taken_inside_a_diagnostic_is_its_own(self, sim_session):
         with sim_session.diagnostic_claim():
-            paths = sim_session.manual_capture.capture(false_color_on=False).result(timeout=30.0)
+            paths = sim_session.manual_capture.start_save_still().result(timeout=30.0)
         assert paths
 
     def test_the_file_writer_is_not_recovered_under_a_hold(self, sim_session):
         with sim_session.diagnostic_claim(), pytest.raises(HardwareCommandRefusedError) as refused:
-            sim_session.apply_remedy(FileWriterStalledError.recovery(1))
+            sim_session.apply_remedy(FileWriterStalledError.recovery(1).name)
         assert (refused.value.reason, refused.value.holder) == (
-            'exclusive_activity_running',
+            'scope_held',
             'diagnostic',
         )
 
@@ -366,7 +366,7 @@ class TestTheSession:
         first frame raises the refusal, never counted as a failed frame."""
         scope = sim_session.scope
         calls = {
-            'get_image': lambda: scope.imaging.get_image(force_new_capture=True),
+            'capture_image': lambda: scope.imaging.capture_image(),
             'run_camera_bandwidth_test': lambda: scope.diagnostics.run_camera_bandwidth_test(5),
         }
         box = {}
@@ -385,7 +385,7 @@ class TestTheSession:
         for name in calls:
             refused = box[name]
             assert isinstance(refused, HardwareCommandRefusedError), (name, refused)
-            assert (refused.reason, refused.holder) == ('exclusive_activity_running', 'diagnostic')
+            assert (refused.reason, refused.holder) == ('scope_held', 'diagnostic')
 
     def test_a_wire_clients_move_is_refused_under_a_hold(self, sim_session):
         from fastapi.testclient import TestClient
@@ -393,9 +393,9 @@ class TestTheSession:
         from _lumascope.rest.app import build_app
 
         with TestClient(build_app(sim_session)) as client, sim_session.diagnostic_claim():
-            answer = client.post('/api/v1/scope/motion/move_z', json={'z_um': 2000.0})
+            answer = client.post('/api/v1/scope/motion/start_move_z', json={'z_um': 2000.0})
         assert answer.status_code == 409, answer.text
-        assert answer.json()['reason'] == 'exclusive_activity_running'
+        assert answer.json()['reason'] == 'scope_held'
 
 
 class TestEveryHolderThreadActsUnderItsTaking:
@@ -478,7 +478,7 @@ class TestTheShutdownOverride:
             return real(*args, **kwargs)
 
         monkeypatch.setattr(illumination, '_leds_off_if_present', _spy)
-        held = session.activity_claim.try_claim('diagnostic')
+        held = session._activity_claim.try_claim('diagnostic')
         # The close waits for the diagnostic to end before it tears down.
         ends = threading.Timer(0.3, held.release)
         ends.start()
@@ -498,14 +498,14 @@ class TestRunCleanupIsTheRunsOwnWork:
         from tests.scope_fakes import session_on_a_simulated_scope
 
         session = session_on_a_simulated_scope()
-        runner = session.sequenced_capture_runner
+        runner = session._sequenced_capture_runner
         seen = {}
         monkeypatch.setattr(
             runner,
             '_cleanup_inner',
             lambda ending, run, after_end: seen.setdefault('t', current_taking()),
         )
-        held = session.activity_claim.try_claim('protocol', run=run_identity())
+        held = session._activity_claim.try_claim('protocol', run=run_identity())
         runner._held_claim = held
         try:
             t = threading.Thread(target=runner._cleanup, args=(object(), object()))
@@ -530,8 +530,8 @@ class TestTheHoldersWorkRunsOnTheLane:
             held.release()
 
     def test_a_member_called_on_its_own_lanes_worker_runs_inline(self, tmp_path):
-        """A task already on the IO worker that moves the stage runs the move
-        there; waiting on the queue it is draining would deadlock."""
+        """A task already on the motion lane's worker that moves the stage runs
+        the move there; waiting on the queue it is draining would deadlock."""
         from _lumascope.modules.scope_session import ScopeSession
         from tests.scope_fakes import home_sim_scope
         from tests.settings_fixtures import complete_settings
@@ -548,7 +548,7 @@ class TestTheHoldersWorkRunsOnTheLane:
                 return real(*args, **kwargs)
 
             motion._move_z_impl = _move
-            fut = session.io_executor.put(
+            fut = session.motion_executor.put(
                 IOTask(
                     action=motion.move_z,
                     args=(1500.0,),
@@ -556,8 +556,8 @@ class TestTheHoldersWorkRunsOnTheLane:
                 return_future=True,
             )
             fut.result(timeout=30.0)
-            assert seen['thread'] == session.io_executor.executor_name
-            assert motion.get_actual_position('Z') == pytest.approx(1500.0)
+            assert seen['thread'] == session.motion_executor.executor_name
+            assert motion.read_actual_position('Z') == pytest.approx(1500.0)
         finally:
             session.shutdown()
 
@@ -606,18 +606,17 @@ class TestTheRunsOwnWorkRunsUnderItsClaim:
                 'Step Index': 1,
             }
             protocol = _build_real_protocol([af_step, video_step])
-            runner = session.protocol_runner()
+            runner = session.protocol_runner
             files_written = threading.Event()
             run = runner.start_single_scan(
                 protocol=protocol,
-                sequence_name='gating',
                 parent_dir=str(tmp_path),
                 events=RunEvents(files_written=lambda *_written: files_written.set()),
             )
             assert files_written.wait(COMPLETION_TIMEOUT), 'the run never finished its files'
             outcome = run.result(timeout=COMPLETION_TIMEOUT)
             assert outcome.status == 'completed', outcome
-            assert greased == [session.io_executor.executor_name], greased
+            assert greased == [session.motion_executor.executor_name], greased
         finally:
             session.shutdown()
 

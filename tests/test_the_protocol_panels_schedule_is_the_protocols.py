@@ -57,7 +57,6 @@ for _name, _attr in (
         sys.modules[_name] = _mod
 
 import ui.protocol_settings as ps
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.protocol import Protocol
@@ -80,7 +79,7 @@ def _protocol() -> Protocol:
             'custom_step_count': 0,
             'period': PERIOD,
             'duration': DURATION,
-            'capture_root': '',
+            'file_name_prefix': '',
             'labware_id': 'Center Plate',
         },
     )
@@ -126,7 +125,7 @@ def ctx(gui_ctx, monkeypatch):
 
 def _stored(ctx):
     """The settings store's period and duration."""
-    return (ctx.settings['protocol']['period'], ctx.settings['protocol']['duration'])
+    return (ctx.settings['protocol']['period_minutes'], ctx.settings['protocol']['duration_hours'])
 
 
 @pytest.fixture
@@ -148,8 +147,8 @@ class TestAFieldEdit:
         panel.update_period()
 
         assert reported == []
-        assert panel._protocol.period_s() == 10 * 60
-        assert panel._protocol.duration_s() == DURATION.total_seconds()
+        assert panel._protocol.period_s == 10 * 60
+        assert panel._protocol.duration_s == DURATION.total_seconds()
         assert _stored(ctx) == STORED
         assert float(panel.ids['capture_period'].text) == 10
 
@@ -160,7 +159,7 @@ class TestAFieldEdit:
         panel.update_duration()
 
         assert reported == []
-        assert panel._protocol.duration_s() == 5 * 3600
+        assert panel._protocol.duration_s == 5 * 3600
         assert _stored(ctx) == STORED
 
     @pytest.mark.parametrize('typed', ['0.005', '', '.'])
@@ -173,7 +172,7 @@ class TestAFieldEdit:
         panel.update_period()
 
         assert reported == [('ProtocolScheduleRefusedError', 'UI:PROTOCOL_PERIOD')]
-        assert (panel._protocol.period_s(), panel._protocol.duration_s()) == SCHEDULE_S
+        assert (panel._protocol.period_s, panel._protocol.duration_s) == SCHEDULE_S
         assert float(panel.ids['capture_period'].text) == 7
         assert _stored(ctx) == STORED
 
@@ -186,7 +185,7 @@ class TestAFieldEdit:
         panel.update_duration()
 
         assert reported == [('ProtocolScheduleRefusedError', 'UI:PROTOCOL_DURATION')]
-        assert panel._protocol.duration_s() == DURATION.total_seconds()
+        assert panel._protocol.duration_s == DURATION.total_seconds()
         assert float(panel.ids['capture_dur'].text) == 3
 
 
@@ -200,7 +199,7 @@ class TestRunSaveAndNewTakeTheProtocolsSchedule:
 
         panel._protocol_start()
 
-        assert (handed[0].period_s(), handed[0].duration_s()) == SCHEDULE_S
+        assert (handed[0].period_s, handed[0].duration_s) == SCHEDULE_S
         assert handed[0] is not panel._protocol
 
     def test_save_writes_the_protocols_schedule_and_leaves_it_as_it_was(
@@ -208,9 +207,9 @@ class TestRunSaveAndNewTakeTheProtocolsSchedule:
     ):
         panel = _Panel(_protocol())
 
-        panel.save_protocol(filepath=str(tmp_path / 'saved.tsv'))
+        panel.save_protocol_as(panel._protocol, str(tmp_path / 'saved.tsv'))
 
-        assert (panel._protocol.period_s(), panel._protocol.duration_s()) == SCHEDULE_S
+        assert (panel._protocol.period_s, panel._protocol.duration_s) == SCHEDULE_S
         text = (tmp_path / 'saved.tsv').read_text()
         assert 'Period\t7.0\n' in text and 'Duration\t3.0\n' in text
         assert _stored(ctx) == STORED
@@ -219,10 +218,18 @@ class TestRunSaveAndNewTakeTheProtocolsSchedule:
     def homed(self, ctx):
         """Homed, with Brightfield acquiring: a scope the Session builds a protocol on."""
         home_sim_scope(ctx.scope)
-        ctx.session.set_channel_acquire('BF', AcquireMode.IMAGE)
+        ctx.session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
         return ctx
 
-    def test_new_starts_from_the_schedule_on_screen(self, homed, reported):
+    @pytest.fixture
+    def discarding(self, monkeypatch):
+        """The person answers Discard: the protocol on screen was edited, so New asks."""
+        # a stand-in by design: the popup is a window only a person answers.
+        monkeypatch.setattr(
+            'ui.notification_popup.show_confirmation_popup', lambda **kw: kw['on_confirm']()
+        )
+
+    def test_new_starts_from_the_schedule_on_screen(self, homed, reported, discarding):
         on_screen = _protocol()
         on_screen.modify_time_params(
             period=datetime.timedelta(minutes=2), duration=datetime.timedelta(hours=9)
@@ -233,9 +240,9 @@ class TestRunSaveAndNewTakeTheProtocolsSchedule:
 
         assert reported == []
         assert panel._protocol is not on_screen, 'the Session built a new protocol'
-        assert (panel._protocol.period_s(), panel._protocol.duration_s()) == (2 * 60, 9 * 3600)
+        assert (panel._protocol.period_s, panel._protocol.duration_s) == (2 * 60, 9 * 3600)
 
-    def test_a_new_protocol_is_shown_with_its_own_schedule(self, homed, reported):
+    def test_a_new_protocol_is_shown_with_its_own_schedule(self, homed, reported, discarding):
         panel = _Panel(_protocol())
         panel.ids['capture_period'].text = '99'
 
@@ -251,7 +258,7 @@ class TestAClickAfterARefusedEdit:
 
     @pytest.fixture
     def same_input(self, monkeypatch):
-        monkeypatch.setattr(ui_helpers, '_input_frame', lambda: 41)
+        monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: 41)
 
     def _refuse_an_edit(self, panel):
         panel.ids['capture_period'].text = '0.005'
@@ -278,12 +285,16 @@ class TestAClickAfterARefusedEdit:
         assert starts == []
 
     def test_save_does_not_save(self, ctx, reported, same_input, monkeypatch, tmp_path):
-        panel = _Panel(_protocol())
+        # A protocol with a file of its own, which Save would write.
+        saved = ctx.session.save_protocol(_protocol(), tmp_path / 'saved.tsv')
+        protocol = ctx.session.load_protocol(saved)
+        saved.unlink()
+        panel = _Panel(protocol)
 
         self._refuse_an_edit(panel)
-        panel.save_protocol(filepath=str(tmp_path / 'saved.tsv'))
+        panel.save_protocol()
 
-        assert not (tmp_path / 'saved.tsv').exists()
+        assert not saved.exists()
 
     def test_a_click_in_a_later_input_acts(self, ctx, reported, monkeypatch):
         panel = _Panel(_protocol())
@@ -291,7 +302,7 @@ class TestAClickAfterARefusedEdit:
         panel._submit_panel_request = lambda trigger, call, stop=False: starts.append(trigger)
         panel._protocol_start = lambda: lambda: None
         frame = iter([41, 42])
-        monkeypatch.setattr(ui_helpers, '_input_frame', lambda: next(frame))
+        monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: next(frame))
 
         self._refuse_an_edit(panel)
         panel.run_protocol_from_ui()
@@ -300,9 +311,9 @@ class TestAClickAfterARefusedEdit:
 
 
 class TestTheStoredScheduleHasTwoWriters:
-    """The stored default is written by the user's file and by update_settings, nothing else."""
+    """The stored default is written by the user's file and by set_setting, nothing else."""
 
-    WRITE = re.compile(r"\[\s*['\"](period|duration)['\"]\s*\]\s*=(?!=)")
+    WRITE = re.compile(r"\[\s*['\"](period_minutes|duration_hours)['\"]\s*\]\s*=(?!=)")
 
     def test_no_gui_or_module_writes_a_stored_period_or_duration(self):
         writers = []
@@ -316,11 +327,13 @@ class TestTheStoredScheduleHasTwoWriters:
         assert writers == []
 
     def test_the_instrument_sees_a_write(self):
-        assert self.WRITE.search("settings['protocol']['period'] = raw_period")
+        assert self.WRITE.search("settings['protocol']['period_minutes'] = raw_period")
 
     # A read of the stored schedule in the GUI is a second store for what the
     # fields show: they show the protocol's.
-    READ = re.compile(r"\[\s*['\"]protocol['\"]\s*\]\s*\[\s*['\"](period|duration)['\"]\s*\]")
+    READ = re.compile(
+        r"\[\s*['\"]protocol['\"]\s*\]\s*\[\s*['\"](period_minutes|duration_hours)['\"]\s*\]"
+    )
 
     def test_no_gui_code_reads_the_stored_period_or_duration(self):
         readers = []
@@ -331,7 +344,7 @@ class TestTheStoredScheduleHasTwoWriters:
         assert readers == []
 
     def test_the_instrument_sees_a_read(self):
-        assert self.READ.search("str(settings['protocol']['period'])")
+        assert self.READ.search("str(settings['protocol']['period_minutes'])")
 
 
 class TestEveryProtocolThePanelTakesIsShown:

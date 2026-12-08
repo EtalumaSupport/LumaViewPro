@@ -12,10 +12,13 @@ The board holds no per-unit config, so nothing here is read from the board
 and nothing is merged over the defaults.
 """
 
-import math
 import types
 from collections.abc import Mapping
 from typing import ClassVar
+
+from _lumascope.drivers import motion_units
+from _lumascope.drivers.motorconfig import FLOOR
+from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
 SECTION = 'TMCM-6110'
 AXES = ('X', 'Y', 'Z')
@@ -55,7 +58,7 @@ class Tmcm6110Config:
     Each axis's index position is where the API places the board's 0: its
     registration against the plate, measured on the bench (X and Y; Z's is
     0). X and Y's board 0 is their index pulse. Z's is its switch backed off
-    upward: a move back down meets the switch a few micrometres above the 0
+    upward: a move back down meets the switch a few micrometers above the 0
     its search sets (1.04 um and 9.39 um on two bench LS720s), so a 0 at
     the switch itself could not be reached. Some Z actuators shipped
     without an index pulse, so Z cannot home to one. The direction is the
@@ -176,22 +179,20 @@ class Tmcm6110Config:
             self._usteps_per_mm[axis] = microsteps * steps * reduction / mm_per_rev
 
             direction = self._value('Axis Direction', axis)
-            if isinstance(direction, bool) or not isinstance(direction, int) or abs(direction) != 1:
+            if not is_integer_number(direction) or abs(direction) != 1:
                 raise ValueError(f'{SECTION}.Axis Direction.{axis} = {direction!r} is not 1 or -1')
             self._direction[axis] = direction
 
             index = self._value('Index Position', axis)
-            if (
-                isinstance(index, bool)
-                or not isinstance(index, (int, float))
-                or not math.isfinite(index)
-            ):
+            if not is_finite_number(index):
                 raise ValueError(f'{SECTION}.Index Position.{axis} = {index!r} is not a number')
             self._index_position_mm[axis] = float(index)
 
             self._travel_limit_mm[axis] = self._positive('Axis Travel Limit', axis)
 
             self._homing[axis] = _frozen(self._checked_homing(axis))
+
+        self._floor_focus_z_mm = self._positive(FLOOR, 'Z')
 
         self._travel_margin_mm = self._positive('Travel Margin')
         for axis in AXES:
@@ -211,13 +212,13 @@ class Tmcm6110Config:
 
     def _positive(self, *path: str) -> float:
         value = self._value(*path)
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        if not is_finite_number(value) or value <= 0:
             raise ValueError(f'{SECTION}.{".".join(path)} = {value!r} is not a positive number')
         return float(value)
 
     def _integer(self, low: int, high: int, *path: str) -> int:
         value = self._value(*path)
-        if not isinstance(value, int) or isinstance(value, bool):
+        if not is_integer_number(value):
             raise ValueError(f'{SECTION}.{".".join(path)} is not an integer')
         if not low <= value <= high:
             raise ValueError(f'{SECTION}.{".".join(path)} = {value} is outside {low}..{high}')
@@ -239,11 +240,7 @@ class Tmcm6110Config:
                     )
                 low, high = self._SPEED
                 for speed in speeds:
-                    if (
-                        isinstance(speed, bool)
-                        or not isinstance(speed, int)
-                        or not low <= speed <= high
-                    ):
+                    if not is_integer_number(speed) or not low <= speed <= high:
                         raise ValueError(
                             f'{SECTION}.Homing.{axis}.{phase}.Approach Speeds = {speeds!r} '
                             f'has a speed outside {low}..{high}'
@@ -262,6 +259,11 @@ class Tmcm6110Config:
         """+1 or -1: the sign from the board's position to the API's."""
         return self._direction[axis.upper()]
 
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor (as
+        `MotorConfig.floor_focus_z_um`)."""
+        return self._floor_focus_z_mm * 1000.0
+
     def index_position_um(self, axis: str) -> float:
         """Where the API places the board's 0: X and Y's index, Z's switch
         backed off."""
@@ -279,7 +281,7 @@ class Tmcm6110Config:
         search = self.homing(axis).get('Switch Search')
         if search is None:
             return 0.0
-        return search['Back-off Microsteps'] * 1000.0 / self.usteps_per_mm(axis)
+        return motion_units.steps_to_position(self, axis, search['Back-off Microsteps'])
 
     def travel_margin_um(self) -> float:
         """How far inside each far switch the travel limit sits."""
@@ -299,7 +301,7 @@ class Tmcm6110Config:
         return {'min': min(index, far), 'max': max(index, far)}
 
     def axis_parameters(self, axis: str) -> Mapping:
-        """The TMCL axis parameters the axis is initialised with, by name."""
+        """The TMCL axis parameters the axis is initialized with, by name."""
         return self._axis_parameters[axis.upper()]
 
     def homing(self, axis: str) -> Mapping:
@@ -313,9 +315,9 @@ class Tmcm6110Config:
         return None
 
     def pixel_size(self) -> None:
-        """None: the 6110 carries no optics; the model's catalogue row does."""
+        """None: the 6110 carries no optics; the model's catalog row does."""
         return None
 
     def lens_focal_length(self) -> None:
-        """None: the 6110 carries no optics; the model's catalogue row does."""
+        """None: the 6110 carries no optics; the model's catalog row does."""
         return None

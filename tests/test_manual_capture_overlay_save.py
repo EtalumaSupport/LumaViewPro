@@ -27,13 +27,14 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from _lumascope.modules.coord_transformations import PlatePosition
-from _lumascope.modules.lumascope_api._constants import AxisPosition, AxisState, TurretStatus
+from _lumascope.modules.coord_transformations import PlateLocation
+from _lumascope.modules.lumascope_api._constants import AxisPosition, TurretStatus
+from _lumascope.modules.axes import AxisState
 from tests.ast_seams import parse_module
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
 from tests.frame_records import frame_record, plate
 from tests.scope_fakes import spec_scope
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 
 LAYER = 'Lumi'
 
@@ -50,24 +51,24 @@ def capture_ctx(tmp_path):
     scope = spec_scope()
     # The objective the frame is taken with, read at capture.
     scope.runtime_state.resolve_current_objective.return_value = ('4x Oly', {})
-    scope.illumination.get_led_states.return_value = {}
+    scope.illumination.led_states = {}
     # The stage is over A1 of a 96-well plate: the file's well is named from
     # the position it records.
     a1 = plate('96 well microplate')
     scope.runtime_state.get_labware.return_value = a1
-    a1_x_mm, a1_y_mm = a1.get_well_position(0, 0)
-    scope.runtime_state.plate_transform.return_value = lambda x_um, y_um: PlatePosition(
-        x_mm=a1_x_mm, y_mm=a1_y_mm
+    a1_x_mm, a1_y_mm = a1.well_position(0, 0)
+    scope.runtime_state.plate_transform.return_value = lambda x_um, y_um: PlateLocation(
+        x_mm=a1_x_mm, y_mm=a1_y_mm, z_um=None
     )
-    scope.motion.axis_positions.return_value = {
+    scope.motion.axis_positions = {
         'X': AxisPosition(AxisState.IDLE, 1000.0),
         'Y': AxisPosition(AxisState.IDLE, 2000.0),
     }
     record = frame_record()
-    scope.imaging._capture_holding_layer_impl.return_value = CapturedStill(
+    scope.imaging.capture_holding_channel_on_lane.return_value = CapturedStill(
         image=np.zeros((4, 4), dtype=np.uint8), record=record
     )
-    scope.camera._submit_camera.side_effect = _run_on_the_calling_thread
+    scope.imaging.submit_still.side_effect = _run_on_the_calling_thread
     return types.SimpleNamespace(
         scope=scope,
         tmp_path=tmp_path,
@@ -77,7 +78,7 @@ def capture_ctx(tmp_path):
     )
 
 
-def _run_on_the_calling_thread(impl, name, args=(), *, waiter, bound_s):
+def _run_on_the_calling_thread(impl, name, *, args=(), waiter, **bound):
     # Settled before it returns, so the bound never runs out: the caller's
     # outcome is the waiter's.
     try:
@@ -95,13 +96,12 @@ def _run_capture(ctx, sum_count=1):
     settings = complete_settings(
         live_folder=str(ctx.tmp_path), separate_folder_per_channel=False, image_mode='8bit'
     )
-    settings[LAYER].update({'exposure_ms': 100, 'sum': sum_count, 'illumination_ma': 0})
+    settings[LAYER].update({'exposure_ms': 100, 'frames_summed': sum_count, 'illumination_ma': 0})
     capture = ManualCaptureController(
+        on_saved=lambda folder: None,
         scope=ctx.scope,
         settings_snapshot=lambda: settings,
-        shown_layer=lambda: LAYER,
-        # No layer is put on this camera, so the still's hold writes nothing.
-        layer_camera_request=lambda layer: None,
+        shown_channel=lambda: LAYER,
         engineering_mode=lambda: ctx.engineering_mode,
         channel_colors=release_colors,
     )
@@ -110,8 +110,7 @@ def _run_capture(ctx, sum_count=1):
         return pathlib.Path(ctx.tmp_path) / f'{file_root}{append}.tiff'
 
     with patch('_lumascope.modules.manual_capture.save_image', side_effect=_saved) as save_one:
-        capture.capture(
-            false_color_on=False,
+        capture.start_save_still(
             bullseye=ctx.use_bullseye,
             crosshairs=ctx.use_crosshairs,
         ).result(timeout=10)
@@ -139,7 +138,7 @@ class TestOverlayIsSavedRegardlessOfBuildMode:
         save_one = _run_capture(capture_ctx, sum_count=3)
 
         assert save_one.call_count == 1
-        kwargs = capture_ctx.scope.imaging._capture_holding_layer_impl.call_args.kwargs
+        kwargs = capture_ctx.scope.imaging.capture_holding_channel_on_lane.call_args.kwargs
         assert kwargs['sum_count'] == 3
 
     def test_engineering_mode_no_longer_decides_what_is_written(self):
@@ -205,12 +204,11 @@ class TestSummingSurvivesAnOverlay:
 
         _run_capture(capture_ctx, sum_count=3)
 
-        kwargs = capture_ctx.scope.imaging._capture_holding_layer_impl.call_args.kwargs
+        kwargs = capture_ctx.scope.imaging.capture_holding_channel_on_lane.call_args.kwargs
         assert kwargs['sum_count'] == 3, (
             'the overlay path grabbed its frame without the configured frame '
             'count, so an overlay silently reduced a summed capture to one frame'
         )
-        assert kwargs['sum_delay_s'] == pytest.approx(0.1)
 
 
 class TestEngineeringModeNamesTheTurretPosition:
@@ -221,23 +219,23 @@ class TestEngineeringModeNamesTheTurretPosition:
     read off the application context two hops below this capture. That
     spelling is one no reader parses and shares its prefix with the tile
     vocabulary, and on a protocol run it duplicated the writer's own
-    ``Turret<n>``. The capture now composes its name through the same renderer
+    token, now ``Slot<n>``. The capture now composes its name through the same renderer
     the writer uses, so a manual capture and a protocol step spell the
     position the same way.
     """
 
     def test_engineering_mode_writes_the_canonical_turret_token(self, capture_ctx):
         capture_ctx.engineering_mode = True
-        capture_ctx.scope.motion.turret_status.return_value = TurretStatus(AxisState.IDLE, 2)
+        capture_ctx.scope.motion.turret_status = TurretStatus(AxisState.IDLE, 2)
 
         save_one = _run_capture(capture_ctx)
 
         append = save_one.call_args_list[0].kwargs['append']
-        assert append == 'A1_Lumi_Turret2', append
+        assert append == 'A1_Lumi_Slot2', append
 
     def test_the_legacy_spelling_is_gone(self, capture_ctx):
         capture_ctx.engineering_mode = True
-        capture_ctx.scope.motion.turret_status.return_value = TurretStatus(AxisState.IDLE, 2)
+        capture_ctx.scope.motion.turret_status = TurretStatus(AxisState.IDLE, 2)
         capture_ctx.use_crosshairs = True
 
         save_one = _run_capture(capture_ctx)
@@ -245,14 +243,14 @@ class TestEngineeringModeNamesTheTurretPosition:
         appends = [call.kwargs['append'] for call in save_one.call_args_list]
         assert appends, 'no save reached disk'
         for append in appends:
-            assert '_T2' not in append.replace('_Turret2', ''), append
-            assert append.count('Turret2') == 1, append
+            assert '_T2' not in append and 'Turret' not in append, append
+            assert append.count('Slot2') == 1, append
 
     def test_an_unknown_turret_position_adds_no_token(self, capture_ctx):
         """A scope that has not reported a turret position yet names the file
         exactly as production mode does; nothing is invented."""
         capture_ctx.engineering_mode = True
-        capture_ctx.scope.motion.turret_status.return_value = TurretStatus(AxisState.UNKNOWN, None)
+        capture_ctx.scope.motion.turret_status = TurretStatus(AxisState.UNKNOWN, None)
 
         save_one = _run_capture(capture_ctx)
 
@@ -261,7 +259,7 @@ class TestEngineeringModeNamesTheTurretPosition:
     def test_production_mode_names_no_turret_position(self, capture_ctx):
         """Behaviour preserved on both sides of the change."""
         capture_ctx.engineering_mode = False
-        capture_ctx.scope.motion.turret_status.return_value = TurretStatus(AxisState.IDLE, 2)
+        capture_ctx.scope.motion.turret_status = TurretStatus(AxisState.IDLE, 2)
 
         save_one = _run_capture(capture_ctx)
 
@@ -274,7 +272,7 @@ class TestASumsOverlayIsDrawnAsItIsShown:
         is drawn on that rendering, so the pixel is white, not 255 of 1023."""
         capture_ctx.use_crosshairs = True
         record = frame_record(frames_summed=3, frame_significant_bits=8)
-        capture_ctx.scope.imaging._capture_holding_layer_impl.return_value = CapturedStill(
+        capture_ctx.scope.imaging.capture_holding_channel_on_lane.return_value = CapturedStill(
             image=np.full((4, 4), 255, dtype=np.uint16), record=record
         )
 

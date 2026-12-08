@@ -64,7 +64,7 @@ def test_the_scope_comes_up_on_the_shipped_plate_and_keeps_every_other_setting(t
     finally:
         session.shutdown()
     (notice,) = _notices(heard)
-    assert notice.message == str(
+    assert notice.detail == str(
         StoredSettingReplacedNotice([('protocol.labware', stored, SHIPPED['protocol']['labware'])])
     )
 
@@ -72,7 +72,7 @@ def test_the_scope_comes_up_on_the_shipped_plate_and_keeps_every_other_setting(t
 def test_a_bad_plate_and_a_bad_period_in_one_load_are_one_notice(tmp_path):
     def edit(current):
         current['protocol']['labware'] = 'A plate since removed'
-        current['protocol']['period'] = 0.001
+        current['protocol']['period_minutes'] = 0.001
 
     heard = []
     session = ScopeSession.create(
@@ -81,8 +81,8 @@ def test_a_bad_plate_and_a_bad_period_in_one_load_are_one_notice(tmp_path):
     session.shutdown()
 
     (notice,) = _notices(heard)
-    assert 'protocol.labware' in notice.message
-    assert 'protocol.period' in notice.message
+    assert 'protocol.labware' in notice.detail
+    assert 'protocol.period_minutes' in notice.detail
 
 
 def test_a_bring_up_that_raises_still_tells_what_its_load_replaced_and_the_fallback_tells_nothing(
@@ -90,7 +90,7 @@ def test_a_bring_up_that_raises_still_tells_what_its_load_replaced_and_the_fallb
 ):
     def edit(current):
         current['protocol']['labware'] = 'A plate since removed'
-        current['protocol']['period'] = 0.001
+        current['protocol']['period_minutes'] = 0.001
 
     settings = _loaded(tmp_path, edit)
     real_initialize = Lumascope.initialize
@@ -105,8 +105,8 @@ def test_a_bring_up_that_raises_still_tells_what_its_load_replaced_and_the_fallb
     with pytest.raises(ConfigurationDefectError):
         ScopeSession.create(settings, simulate=True, outcome_listener=heard.append)
     (notice,) = _notices(heard)
-    assert 'protocol.labware' in notice.message
-    assert 'protocol.period' in notice.message
+    assert 'protocol.labware' in notice.detail
+    assert 'protocol.period_minutes' in notice.detail
 
     monkeypatch.setattr(Lumascope, 'initialize', real_initialize)
     fallback_heard = []

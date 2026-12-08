@@ -19,7 +19,7 @@ import pytest
 
 from _lumascope.modules import live_work, wire_encoding
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
-from _lumascope.modules.lumascope_api import AxisState
+from _lumascope.modules.axes import AxisState
 
 COMPLETION_TIMEOUT = 30
 
@@ -46,13 +46,15 @@ def test_an_idle_session_answers_each_field_from_its_owner(sim_session):
 
     assert isinstance(status, Status)
     assert status.live_work == sim_session.live_work
-    assert status.axes == sim_session.scope.motion.axis_positions()
+    assert status.axes == sim_session.scope.motion.axis_positions
     assert all(axis.state == AxisState.IDLE for axis in status.axes.values())
-    assert status.parts == sim_session.bring_up_record().parts
     assert status.camera_streaming is True
-    assert status.lock == sim_session.controls_lock
-    assert (status.lock.run_named, status.lock.recording) == (None, False)
-    assert (status.lock.run_lockout, status.lock.controls_locked) == (False, False)
+    assert status.controls_lock == sim_session.controls_lock
+    assert (status.controls_lock.run_named, status.controls_lock.recording) == (None, False)
+    assert (status.controls_lock.run_lockout, status.controls_lock.controls_locked) == (
+        False,
+        False,
+    )
     assert status.run_refused is None
 
 
@@ -85,30 +87,30 @@ def test_a_held_scope_locks_the_controls_and_names_the_refusal_a_start_raises(
     sim_session, tmp_path
 ):
     protocol = sim_session.create_empty_protocol()
-    sim_session.set_channel_acquire('BF', 'image')
+    sim_session.set_channel_settings('BF', acquire='image')
     sim_session.add_step(protocol)
 
     with sim_session.diagnostic_claim():
         status = sim_session.status
         with pytest.raises(ProtocolRunRefusedError) as refused:
-            sim_session.protocol_runner().start_single_scan(protocol, parent_dir=str(tmp_path))
+            sim_session.protocol_runner.start_single_scan(protocol, parent_dir=str(tmp_path))
 
-    assert status.lock.run_named == 'A diagnostic is in progress.'
-    assert (status.lock.run_lockout, status.lock.controls_locked) == (True, True)
-    assert status.run_refused.reason == refused.value.reason == 'exclusive_activity_running'
+    assert status.controls_lock.run_named == 'A diagnostic is in progress.'
+    assert (status.controls_lock.run_lockout, status.controls_lock.controls_locked) == (True, True)
+    assert status.run_refused.reason == refused.value.reason == 'scope_held'
 
 
 def test_a_live_recording_locks_the_controls_and_not_the_run_surface(sim_session):
     operation = sim_session.manual_recording.start()
     try:
-        lock = sim_session.status.lock
+        lock = sim_session.status.controls_lock
     finally:
         operation.stop()
     operation.result(timeout=COMPLETION_TIMEOUT)
 
     assert (lock.run_named, lock.recording) == (None, True)
     assert (lock.run_lockout, lock.controls_locked) == (False, True)
-    assert sim_session.status.lock.recording is False
+    assert sim_session.status.controls_lock.recording is False
 
 
 def test_the_status_crosses_a_wire_with_its_lock_and_its_refusal(sim_session):
@@ -120,7 +122,7 @@ def test_the_status_crosses_a_wire_with_its_lock_and_its_refusal(sim_session):
             sim_session.status, live_folder=pathlib.Path(), handle=refuse, job=refuse
         )
 
-    assert sent['lock'] == {
+    assert sent['controls_lock'] == {
         'run_named': 'A diagnostic is in progress.',
         'control_named': None,
         'recording': False,
@@ -129,4 +131,4 @@ def test_the_status_crosses_a_wire_with_its_lock_and_its_refusal(sim_session):
         'named': 'A diagnostic is in progress.',
     }
     assert sent['run_refused']['kind'] == 'refusal'
-    assert sent['run_refused']['reason'] == 'exclusive_activity_running'
+    assert sent['run_refused']['reason'] == 'scope_held'

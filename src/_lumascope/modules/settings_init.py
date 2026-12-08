@@ -7,6 +7,7 @@ import pathlib
 import time
 from typing import ClassVar
 
+from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
 from _lumascope.modules import labware_loader
 from _lumascope.modules.exceptions import (
@@ -15,13 +16,11 @@ from _lumascope.modules.exceptions import (
     SettingsFileNotReplacedError,
     StoredSettingReplacedNotice,
 )
-from _lumascope.modules.path_utils import read_installation_file
+from _lumascope.modules.path_utils import read_installation_file, resolve_data_file
 from _lumascope.modules.python_values import python_values
 
 # A setting's value: what one leaf of the settings file holds.
 type SettingValue = str | int | float | bool | list | dict | None
-
-settings = None
 
 # The stored values the last preparation replaced, as notices not yet
 # reported. The preparation runs before any host has a listener to show them
@@ -48,87 +47,137 @@ _REQUIRED_SETTINGS_KEYS = frozenset(
 
 
 class SettingsFileError(Fault, ValueError):
-    """A settings file exists but could not be turned into a settings dict.
+    """A settings file exists but could not be turned into a settings dict."""
 
-    Subclasses ValueError deliberately: `load_lvp_settings` routes a bad
-    `current.json` to the shipped template by catching
-    `(JSONDecodeError, ValueError)`, and a sibling of that family would
-    escape the catch and turn every recoverable failure into a startup
-    crash.
-    """
+    # A ValueError on purpose: load_lvp_settings routes a bad current.json to
+    # the shipped template by catching (JSONDecodeError, ValueError), and a
+    # sibling of that family would escape the catch and turn every
+    # recoverable failure into a startup crash.
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'settings_file_unreadable': None}
     title = 'Settings File Unreadable'
+    person_words = (
+        'A settings file is damaged or not in the shape LumaViewPro reads. Please send '
+        'a support report, which names the file.'
+    )
 
 
-# Layer sub-keys whose names changed when the storage dict became the L2 API
-# surface. Old name -> new name. `stim_config.illumination` lives one level
-# down and is handled alongside; only the fluorescence channels carry a stim_config.
-_RENAMED_LAYER_KEYS = {
-    'ill_ma': 'illumination_ma',
-    'exp_ms': 'exposure_ms',
-}
-_RENAMED_STIM_KEYS = {
-    'illumination': 'illumination_ma',
-}
-# The recording's duration cap, named for its unit.
-_RENAMED_VIDEO_KEYS = {
-    'max_duration_seconds': 'max_duration_s',
-}
+# Every setting path a release renamed, as (old dotted path, new dotted
+# path), moved in this order, so a name renamed twice is a row for each
+# rename and a file of any release reaches the running one's names. A path
+# starting ``*.`` is under a channel's block, whatever the channel is
+# called; every other path is from the top of the file. Renaming a setting
+# is a row here.
+_RENAMED_PATHS = (
+    # A channel's illumination and exposure, named for their units when the
+    # store became the L2 API surface.
+    ('*.ill_ma', '*.illumination_ma'),
+    ('*.exp_ms', '*.exposure_ms'),
+    # A channel's settings, each its ChannelSettings field's name; the
+    # recording's length and the stimulation flattened out of their dicts,
+    # which go whole at load (``_RETIRED_PATHS``).
+    ('*.sum', '*.frames_summed'),
+    ('*.focus', '*.focus_z_um'),
+    ('*.composite_brightness_threshold', '*.composite_brightness_threshold_pct'),
+    ('*.video_config.duration', '*.video_duration_s'),
+    ('*.stim_config.enabled', '*.stim_enabled'),
+    ('*.stim_config.illumination', '*.stim_config.illumination_ma'),
+    ('*.stim_config.illumination_ma', '*.stim_illumination_ma'),
+    ('*.stim_config.frequency', '*.stim_frequency_hz'),
+    ('*.stim_config.pulse_width', '*.stim_pulse_width_ms'),
+    ('*.stim_config.pulse_count', '*.stim_pulse_count'),
+    # The blocks' settings, each named for its unit.
+    ('video.max_duration_seconds', 'video.max_duration_s'),
+    ('protocol.period', 'protocol.period_min'),
+    ('protocol.period_min', 'protocol.period_minutes'),
+    ('protocol.duration', 'protocol.duration_h'),
+    ('protocol.duration_h', 'protocol.duration_hours'),
+    ('zstack.range', 'zstack.range_um'),
+    ('zstack.step_size', 'zstack.step_size_um'),
+    ('tiling_overlap_percent', 'tiling_overlap_pct'),
+    # Auto-gain's settings, in the live view and a run alike, one block of
+    # their own; the exposure ceilings a sub-block, read by kind whole.
+    ('protocol.autogain', 'auto_gain'),
+    ('ag_ae_max_exposure_ms', 'auto_gain.max_exposure_ms'),
+    # A run's image format, named for the run that saves in it.
+    ('image_output_format.sequenced', 'image_output_format.run'),
+)
 
 
-def _migrate_renamed_keys(container: dict, mapping: dict) -> bool:
-    """Move any old-named keys in one dict to their new names.
+def _move_renamed_paths(settings_dict: dict, *, channels: bool) -> bool:
+    """Move each ``_RENAMED_PATHS`` setting ``settings_dict`` holds to its new path.
+
+    ``channels`` picks the stage: the ``*.`` rows, under every top-level
+    block, or the rest, from the top.
 
     ASSIGNS rather than setdefault, and that is the whole point. A build
-    carrying this function never WRITES an old name, so finding one proves
-    an older build wrote this file more recently than whatever new-named
-    value sits beside it -- which happens when a user downgrades, changes a
-    value, and upgrades again. Keeping the new-named value there would
-    silently discard the edit they just made.
+    carrying a row never WRITES its old path, so finding one proves an
+    older build wrote this file more recently than whatever value sits at
+    the new path -- which happens when a user downgrades, changes a value,
+    and upgrades again. Keeping the value at the new path would silently
+    discard the edit they just made.
+
+    Returns:
+        True when at least one setting was moved.
     """
     moved = False
-    for old_name, new_name in mapping.items():
-        if old_name not in container:
+    for old, new in _RENAMED_PATHS:
+        if old.startswith('*.') != channels:
             continue
-        container[new_name] = container.pop(old_name)
-        moved = True
+        if channels:
+            holders = [block for block in settings_dict.values() if isinstance(block, dict)]
+            old, new = old[2:], new[2:]
+        else:
+            holders = [settings_dict]
+        for holder in holders:
+            if _move_one_path(holder, old, new):
+                moved = True
     return moved
 
 
-def migrate_layer_key_names_dict(settings_dict: dict) -> bool:
-    """Carry per-layer illumination and exposure keys to their unit-suffixed names.
+def _move_one_path(holder: dict, old: str, new: str) -> bool:
+    """Move the setting at dotted path ``old`` under ``holder`` to ``new``; False when it holds none."""
+    *parents, leaf = old.split('.')
+    source = holder
+    for segment in parents:
+        source = source.get(segment) if isinstance(source, dict) else None
+    if not isinstance(source, dict) or leaf not in source:
+        return False
+    value = source.pop(leaf)
+    *parents, leaf = new.split('.')
+    target = holder
+    for segment in parents:
+        target = target.setdefault(segment, {})
+    target[leaf] = value
+    return True
 
-    `settings[layer]['ill_ma'/'exp_ms']` -> `illumination_ma`/`exposure_ms`,
-    and `stim_config['illumination']` -> `illumination_ma`. The storage dict
-    is the L2 API surface, so its keys are the names callers write; these
-    spellings had to match what `get_layer_configs` already emitted.
+
+def migrate_channel_key_names_dict(settings_dict: dict) -> bool:
+    """Carry each channel's renamed settings to their new names: the ``*.`` rows of ``_RENAMED_PATHS``.
+
+    The storage dict is the L2 API surface, so its keys are the names
+    callers write: each a ``ChannelSettings`` field's name.
 
     Must run before the settings.json default-merge: the merge only ADDS
     missing keys, so without this fold an install carrying ill_ma = 150
     would get the shipped illumination_ma = 5.0 merged in beside it and
-    come up on the default while the real value sat unread.
+    come up on the default while the real value sat unread. And before the
+    validation's required keys and the focus retirement, which read the
+    new names.
 
-    Layers are found by SHAPE, not by importing get_layers: this runs during
+    Channels are found by SHAPE, not by importing get_channels: this runs during
     logger bootstrap, where importing _lumascope.modules.common_utils raises
-    `cannot import name 'get_layers' from partially initialized module`.
+    `cannot import name 'get_channels' from partially initialized module`.
 
     Returns:
         True when at least one key was moved.
     """
-    moved = False
-    for value in settings_dict.values():
-        if not isinstance(value, dict):
-            continue
-        if _migrate_renamed_keys(value, _RENAMED_LAYER_KEYS):
-            moved = True
-        stim = value.get('stim_config')
-        if isinstance(stim, dict) and _migrate_renamed_keys(stim, _RENAMED_STIM_KEYS):
-            moved = True
-    return moved
+    return _move_renamed_paths(settings_dict, channels=True)
 
 
-def read_settings_json(path: str, logger: logging.Logger | None = None) -> dict:
+def read_settings_json(
+    path: str, logger: logging.Logger | None = None
+) -> tuple[dict, list[tuple[str, object, object]]]:
     """Open and parse one settings file. THE one place these files are read.
 
     Every reader of `current.json` / `settings.json` goes through here so
@@ -138,7 +187,7 @@ def read_settings_json(path: str, logger: logging.Logger | None = None) -> dict:
     generator falls back to other directories, the GUI asks the user), so
     this classifies and they choose.
 
-    Read as UTF-8 on every platform, as `settings_saver.write_whole`
+    Read as UTF-8 on every platform, as `path_utils.write_whole`
     writes it. Every file LVP writes is ASCII anyway (`json.dump` escapes
     non-ASCII), so only a hand edit saved in another encoding fails to
     decode, and it is refused as any unreadable file is: never decoded a
@@ -146,6 +195,17 @@ def read_settings_json(path: str, logger: logging.Logger | None = None) -> dict:
 
     `logger` is optional because `load_debug_setting` runs during logger
     bootstrap, before there is a logger to pass.
+
+    A key written twice in one object (a hand edit) keeps its last value,
+    as JSON readers do, and is returned with the value it dropped, so the
+    load can tell it: an installation file holding one is refused
+    (``path_utils.read_installation_file``), but these settings are the
+    person's, and the rest of them is good.
+
+    Returns:
+        The settings, and ``(path, dropped, kept)`` for each key written
+        twice: its dotted path, a value the file held for it before the
+        last, and the last.
 
     Raises:
         FileNotFoundError: passed through untouched. Callers distinguish
@@ -157,29 +217,67 @@ def read_settings_json(path: str, logger: logging.Logger | None = None) -> dict:
             that isn't an object (a top-level list used to raise
             AttributeError deep in validation and kill startup).
     """
+    repeated = []
+
+    def _keep_the_last(pairs: list[tuple[str, object]]) -> dict:
+        held = {}
+        for key, value in pairs:
+            if key in held:
+                repeated.append((held, key, held[key]))
+            held[key] = value
+        return held
+
     try:
         with open(path, encoding='utf-8') as read_file:
-            parsed = json.load(read_file)
+            parsed = json.load(read_file, object_pairs_hook=_keep_the_last)
     except FileNotFoundError:
         raise
     except json.JSONDecodeError as e:
         raise SettingsFileError(f'{path}: not valid JSON ({e})') from e
     except (OSError, UnicodeDecodeError) as e:
         raise SettingsFileError(f'{path}: could not be read ({e})') from e
+    # Valid JSON the reader cannot hold: an integer past Python's digit
+    # limit, or nesting past the recursion limit.
+    except (ValueError, RecursionError) as e:
+        raise SettingsFileError(f'{path}: could not be parsed ({e})') from e
 
     if not isinstance(parsed, dict):
         raise SettingsFileError(f'{path}: expected a JSON object, got {type(parsed).__name__}')
+    # Named before the key migration below, as the file spells them. A key
+    # written twice inside a value that was itself dropped is not named: its
+    # whole object is, by the duplicate that dropped it.
+    where = _dotted_paths(parsed)
+    duplicates = [
+        (f'{where[id(held)]}.{key}' if where[id(held)] else key, dropped, held[key])
+        for held, key, dropped in repeated
+        if id(held) in where
+    ]
     # Every reader lands here, which is why the key migration lives here and
     # not in load_settings: the GUI bootstrap, ScopeSession.load_user_settings
     # (which reads the file itself and never calls load_settings), the
     # support-report generator and app_config all go through this function.
     # Running before the caller's validation also means validation never
     # sees, or warns about, the old spellings.
-    if migrate_layer_key_names_dict(parsed) and logger is not None:
-        logger.info(f'[Settings ] {path}: carried layer keys to their unit-suffixed names')
+    if migrate_channel_key_names_dict(parsed) and logger is not None:
+        logger.info(f'[Settings ] {path}: carried channel keys to their unit-suffixed names')
     if logger is not None:
         logger.debug(f'[Settings ] read {path}')
-    return parsed
+    return parsed, duplicates
+
+
+def _dotted_paths(node: object, path: str = '') -> dict[int, str]:
+    """The dotted path of every object in ``node``, by its ``id``; a list's items by index."""
+    paths = {}
+    if isinstance(node, dict):
+        paths[id(node)] = path
+        children = node.items()
+    elif isinstance(node, list):
+        children = enumerate(node)
+    else:
+        return paths
+    for key, child in children:
+        paths |= _dotted_paths(child, f'{path}.{key}' if path else str(key))
+    return paths
 
 
 def _missing_required_keys(settings: dict) -> list[str]:
@@ -190,14 +288,40 @@ def _missing_required_keys(settings: dict) -> list[str]:
 def _validate_settings(settings: dict, filepath: str, logger) -> None:
     """Check that loaded settings contain all required keys and types.
 
-    Raises on missing critical keys. Warns on missing optional keys or
-    type mismatches -- allows the app to start with partial config.
+    Warns on missing optional keys or type mismatches -- allows the app to
+    start with partial config.
+
+    Raises:
+        SettingsFileError: the file lacks a key the app cannot start
+            without, or holds a block the load's folds cannot read: a
+            ``manual_video`` that is not a mapping, a turret slot that is not
+            a number, an ``image_mode`` that is not a string beside a retired
+            key it is derived from.
     """
     missing = _missing_required_keys(settings)
     if missing:
-        raise ValueError(
-            f'[Settings ] {filepath} missing required keys: {missing}. '
-            'App cannot start without these keys.'
+        raise SettingsFileError(
+            f'{filepath}: missing required keys: {missing}. App cannot start without these keys.'
+        )
+    if 'manual_video' in settings and not isinstance(settings['manual_video'], dict):
+        raise SettingsFileError(
+            f'{filepath}: "manual_video" should be a dict, '
+            f'got {type(settings["manual_video"]).__name__}'
+        )
+    slots = settings.get('turret_objectives')
+    if isinstance(slots, dict):
+        for slot in slots:
+            try:
+                int(slot)
+            except ValueError:
+                raise SettingsFileError(
+                    f'{filepath}: turret slot {slot!r} is not a number'
+                ) from None
+    retired = 'use_full_pixel_depth' in settings or 'false_color_16bit' in settings
+    if retired and 'image_mode' in settings and not isinstance(settings['image_mode'], str):
+        raise SettingsFileError(
+            f'{filepath}: "image_mode" should be a string, '
+            f'got {type(settings["image_mode"]).__name__}'
         )
 
     # Type checks for critical nested structures
@@ -211,34 +335,36 @@ def _validate_settings(settings: dict, filepath: str, logger) -> None:
             for field in ('width', 'height'):
                 if field not in frame:
                     logger.warning(f'[Settings ] {filepath}: "frame" missing "{field}"')
-                elif not isinstance(frame[field], int):
+                elif not is_integer_number(frame[field]):
                     logger.warning(
                         f'[Settings ] {filepath}: "frame.{field}" should be int, got {type(frame[field]).__name__}'
                     )
 
-    # Validate layer settings have expected structure
-    from _lumascope.modules.common_utils import get_layers
+    # Validate channel settings have expected structure
+    from _lumascope.modules.common_utils import get_channels
 
-    _REQUIRED_LAYER_FIELDS = {
-        'illumination_ma': (int, float),
-        'gain_db': (int, float),
-        'exposure_ms': (int, float),
-        'acquire': (str, type(None)),
-        'autofocus': bool,
-        'false_color': (bool, list),
-        'focus': (int, float, type(None)),
-    }
-    for layer in get_layers():
-        if layer not in settings:
-            logger.warning(f'[Settings ] {filepath}: missing layer "{layer}"')
+    # Presence only: each field's kind and range are the template's and
+    # _RANGES', judged where the load repairs the value.
+    _REQUIRED_CHANNEL_FIELDS = (
+        'illumination_ma',
+        'gain_db',
+        'exposure_ms',
+        'acquire',
+        'autofocus',
+        'false_color',
+        'focus_z_um',
+    )
+    for channel in get_channels():
+        if channel not in settings:
+            logger.warning(f'[Settings ] {filepath}: missing channel "{channel}"')
             continue
-        layer_settings = settings[layer]
-        if not isinstance(layer_settings, dict):
-            logger.warning(f'[Settings ] {filepath}: "{layer}" should be dict')
+        channel_config = settings[channel]
+        if not isinstance(channel_config, dict):
+            logger.warning(f'[Settings ] {filepath}: "{channel}" should be dict')
             continue
-        for field, _expected_type in _REQUIRED_LAYER_FIELDS.items():
-            if field not in layer_settings:
-                logger.warning(f'[Settings ] {filepath}: "{layer}" missing "{field}"')
+        for field in _REQUIRED_CHANNEL_FIELDS:
+            if field not in channel_config:
+                logger.warning(f'[Settings ] {filepath}: "{channel}" missing "{field}"')
 
     # Validate motion settings
     if 'motion' in settings:
@@ -258,7 +384,7 @@ def _check_container_shape(current, template, path=''):
 
     Only container KIND is compared: a dict where the template has a dict,
     a list where it has a list. Scalars are never inspected, because int
-    and float are interchangeable across this file (four per-layer fields
+    and float are interchangeable across this file (four per-channel fields
     are declared as either) and null is a legitimate "unset". Rejecting on
     scalar type would throw away configurations that work today, and the
     cost of a false rejection is a user being offered a reset.
@@ -326,19 +452,21 @@ def migrate_video_settings_dict(settings_dict: dict) -> bool:
     return True
 
 
-def migrate_video_key_names_dict(settings_dict: dict) -> bool:
-    """Carry the video section's keys to their unit-suffixed names.
+def migrate_block_key_names_dict(settings_dict: dict) -> bool:
+    """Carry each block's renamed settings to their new paths: the rows of ``_RENAMED_PATHS`` not under a channel.
 
     Must run after `migrate_video_settings_dict`, so a key folded from
-    manual_video is renamed with the rest, and before the settings.json
-    default-merge, which would otherwise merge the shipped
-    max_duration_s = 300 in beside a stored max_duration_seconds.
+    manual_video is renamed with the rest; before every repair and
+    retirement, which are spelled in the new paths; and before the
+    settings.json default-merge, which would otherwise merge the shipped
+    value in beside the stored one under the old name (max_duration_s =
+    300 beside a stored max_duration_seconds, period_minutes = 20 beside a
+    stored period).
 
     Returns:
         True when at least one key was moved.
     """
-    video = settings_dict.get('video')
-    return isinstance(video, dict) and _migrate_renamed_keys(video, _RENAMED_VIDEO_KEYS)
+    return _move_renamed_paths(settings_dict, channels=False)
 
 
 # Set when current.json could not be used and the app came up on the shipped
@@ -346,18 +474,108 @@ def migrate_video_key_names_dict(settings_dict: dict) -> bool:
 # decides what to do about it.
 #
 # Read it as `settings_init.rejected_current_json`, never via
-# `from _lumascope.modules.settings_init import rejected_current_json`. Several modules
-# import `settings` that second way, which copies the value at import time --
-# for a dict that is harmless, for a flag that changes during startup it would
-# freeze the answer to whatever it was before the settings even loaded.
+# `from _lumascope.modules.settings_init import rejected_current_json`: that
+# second way copies the value at import time, and for a flag that changes
+# during startup it would freeze the answer to whatever it was before the
+# settings even loaded.
 rejected_current_json = None
 
 
-# Written into a layer whose video_config arrived absent or null. The shipped
-# template carries the same value, so an untouched install never reaches
-# it; a duration the recorder cannot use is the writer's range
-# (``settings_paths._RANGES``), replaced at load and told once.
-DEFAULT_VIDEO_DURATION_SEC = 5
+# A setting a release retired, as its dotted path: nothing reads it, so a
+# stored copy is removed at load whatever it holds. ``*`` is any channel.
+# Retiring a setting is a row here.
+_RETIRED_PATHS = (
+    # Protocol accordions are permanently enabled; a stored preference for
+    # the retired toggle would be read by nothing.
+    'disable_protocol_accordions',
+    # Reusing brightfield's autofocus result for the fluorescence steps was
+    # removed, never shown: it skipped their autofocus without moving to
+    # that focus, and carried one well's result to the next.
+    'protocol.bf_af_for_fluorescence',
+    # The longest an auto-gain step waited to converge, unread since its
+    # settle became a frame count: the camera's auto-gain refuses a key it
+    # does not take, so a stored one would refuse every arm.
+    'auto_gain.max_duration_seconds',
+    # Seven shipped settings that nothing read: stimulation profiling, whose
+    # producer is gone, and the autofocus and stage blocks, which named
+    # features not built. A stored copy was readable, unwritable and never
+    # range-checked, so it goes with the template's.
+    'profiling.stim_profiling',
+    'autofocus',
+    'stage',
+    # The handle trace's object-type sampler was removed: its gc.get_objects()
+    # handed the grab and save threads' half-built tuples to another thread,
+    # whose tuple() then raised. Its interval has nothing left to set.
+    'profiling.handle_trace_obj_sample_every',
+    # Two more tracemalloc profilers' switches, retired with them: the memory
+    # profiler is the one, and a second start of tracemalloc is ignored.
+    'tracemalloc_enabled',
+    'profiling.enabled',
+    # The cProfile switch, retired the same way: it profiled the one thread
+    # that started it, and profile_session samples every thread.
+    'cprofile_enabled',
+    # The REST server's host, key and CORS origins, which nothing ever read;
+    # where it serves is ``address``.
+    'rest_api.host',
+    'rest_api.api_key',
+    'rest_api.cors_origins',
+    # The slot a person last turned the turret to, once preferred when two
+    # slots carry one objective. Each protocol step now records its own
+    # slot, and nothing reads this one.
+    'turret_position',
+    # The camera driver once chosen in the settings, which nothing read:
+    # bring-up asks the camera registry, and a host that wants one driver
+    # names it to Lumascope itself.
+    'camera_type',
+    # A top-level binning factor that nothing writes and no shipped template
+    # carries. It was read as the headless binning and always answered 1;
+    # binning lives at settings['binning']['size'] as the selector's label.
+    # Dropping it means a file that somehow carries one cannot be mistaken
+    # for a second, disagreeing source of the same fact.
+    'binning_size',
+    # A second channel order, once derived from the catalogue for new
+    # protocols' steps. Every build follows the drawers' order now, so a
+    # stored copy would be an order nothing reads.
+    'step_channel_order',
+    # A filename prefix every channel once shipped, which nothing reads:
+    # a capture's name is built by the writer that saves it.
+    '*.file_root',
+    # A channel's recording and stimulation dicts, flattened into its block
+    # (``_RENAMED_PATHS``): what is left of one is read by nothing, among it
+    # the recording rate every protocol video step once copied, where a
+    # recording's only limit is ``video.max_fps``.
+    '*.video_config',
+    '*.stim_config',
+    # Whether a recording was saved as frames, a yes or no that left a
+    # third format nowhere to go and let the Sequenced format decide whether
+    # a recording was stacked: ``video_recording_format`` is the choice.
+    'video_as_frames',
+    # The switch for an FX2 LED byte trace kept for a question since
+    # answered: the I2C write logs every byte the board is sent.
+    'fx2_debug_wire_enabled',
+)
+
+
+def _remove_retired_paths(settings_dict: dict, channels: list[str]) -> bool:
+    """Remove every ``_RETIRED_PATHS`` setting ``settings_dict`` holds, whatever its value.
+
+    ``channels`` are the keys ``*`` stands for.
+
+    Returns:
+        True when at least one was removed.
+    """
+    removed = False
+    for path in _RETIRED_PATHS:
+        first, *rest = path.split('.')
+        for top in channels if first == '*' else (first,):
+            *parents, leaf = (top, *rest)
+            holder = settings_dict
+            for segment in parents:
+                holder = holder.get(segment) if isinstance(holder, dict) else None
+            if isinstance(holder, dict) and leaf in holder:
+                del holder[leaf]
+                removed = True
+    return removed
 
 
 def normalize_loaded_settings(settings_dict: dict) -> bool:
@@ -365,7 +583,7 @@ def normalize_loaded_settings(settings_dict: dict) -> bool:
 
     Distinct from the default merge, which only ADDS absent keys. These
     keys are PRESENT and hold something the app would misread: a retired
-    spinner label, a video config written as null. The merge cannot see any
+    spinner label, a format named for a reader. The merge cannot see any
     of them, because nothing is missing. A value outside a setting's range
     is not repaired here: the writer's own rule replaces it after the merge
     and reports it (``settings_paths.replace_refused_stored_values``).
@@ -377,16 +595,16 @@ def normalize_loaded_settings(settings_dict: dict) -> bool:
     # from this module at its module top (before _lumascope.lvp_logger.logger is defined),
     # and both of these import _lumascope.lvp_logger.logger at their own top.
     from _lumascope.modules import image_mode
-    from _lumascope.modules.common_utils import get_layers
+    from _lumascope.modules.common_utils import get_channels
     from _lumascope.modules.zstack_config import ZStackReference
 
-    changed = False
+    changed = _remove_retired_paths(settings_dict, get_channels())
 
     output_format = settings_dict.get('image_output_format')
-    if isinstance(output_format, dict) and output_format.get('sequenced') == 'ImageJ Hyperstack':
+    if isinstance(output_format, dict) and output_format.get('run') == 'ImageJ Hyperstack':
         # The file written never changed -- it was always OME-TIFF. Only the
         # label did, because it named a reader instead of the format.
-        output_format['sequenced'] = image_mode.OutputFormat.HYPERSTACK.value
+        output_format['run'] = image_mode.OutputFormat.HYPERSTACK.value
         changed = True
 
     # The z-stack's reference was stored as the spinner's label. It is stored
@@ -403,85 +621,17 @@ def normalize_loaded_settings(settings_dict: dict) -> bool:
         zstack['position'] = retired_labels[stored_label]
         changed = True
 
-    # Protocol accordions are permanently enabled; a stored preference for
-    # the retired toggle would be read by nothing.
-    if settings_dict.pop('disable_protocol_accordions', None) is not None:
-        changed = True
-
-    # Reusing brightfield's autofocus result for the fluorescence steps was
-    # removed, never shown: it skipped their autofocus without moving to
-    # that focus, and carried one well's result to the next.
-    protocol = settings_dict.get('protocol')
-    if isinstance(protocol, dict) and protocol.pop('bf_af_for_fluorescence', None) is not None:
-        changed = True
-
-    # The longest an auto-gain step waited to converge, unread since its
-    # settle became a frame count: the camera's auto-gain refuses a key it
-    # does not take, so a stored one would refuse every arm.
-    autogain = protocol.get('autogain') if isinstance(protocol, dict) else None
-    if isinstance(autogain, dict) and autogain.pop('max_duration_seconds', None) is not None:
-        changed = True
-
-    # Seven shipped settings that nothing read: stimulation profiling, whose
-    # producer is gone, and the autofocus and stage blocks, which named
-    # features not built. A stored copy was readable, unwritable and never
-    # range-checked, so it goes with the template's.
-    profiling = settings_dict.get('profiling')
-    if isinstance(profiling, dict) and profiling.pop('stim_profiling', None) is not None:
-        changed = True
-    for block in ('autofocus', 'stage'):
-        if settings_dict.pop(block, None) is not None:
-            changed = True
-
-    # The handle trace's object-type sampler was removed: its gc.get_objects()
-    # handed the grab and save threads' half-built tuples to another thread,
-    # whose tuple() then raised. Its interval has nothing left to set.
-    if (
-        isinstance(profiling, dict)
-        and profiling.pop('handle_trace_obj_sample_every', None) is not None
-    ):
-        changed = True
-
-    # Two more tracemalloc profilers' switches, retired with them: the memory
-    # profiler is the one, and a second start of tracemalloc is ignored.
-    if settings_dict.pop('tracemalloc_enabled', None) is not None:
-        changed = True
-    if isinstance(profiling, dict) and profiling.pop('enabled', None) is not None:
-        changed = True
-
-    # The REST server's host, key and CORS origins, which nothing ever read;
-    # where it serves is ``address``. A shipped null key is dropped too, so
-    # the test is membership, not the value.
-    rest_api = settings_dict.get('rest_api')
-    if isinstance(rest_api, dict):
-        for key in ('host', 'api_key', 'cors_origins'):
-            if key in rest_api:
-                del rest_api[key]
-                changed = True
-
-    # The slot a person last turned the turret to, once preferred when two
-    # slots carry one objective. Each protocol step now records its own
-    # slot, and nothing reads this one.
-    if settings_dict.pop('turret_position', None) is not None:
-        changed = True
-
     # Unconfirmed, as stored before the confirmation recorded its topology.
     if settings_dict.get('objective_confirmed') is False:
         settings_dict['objective_confirmed'] = None
         changed = True
 
-    # The camera driver once chosen in the settings, which nothing read:
-    # bring-up asks the camera registry, and a host that wants one driver
-    # names it to Lumascope itself.
-    if settings_dict.pop('camera_type', None) is not None:
-        changed = True
-
-    # A top-level binning factor that nothing writes and no shipped template
-    # carries. It was read as the headless binning and always answered 1;
-    # binning lives at settings['binning']['size'] as the selector's label.
-    # Dropping it means a file that somehow carries one cannot be mistaken
-    # for a second, disagreeing source of the same fact.
-    if settings_dict.pop('binning_size', None) is not None:
+    # A turretless confirmation stored before it named the objective it
+    # vouched for: that is the objective stored beside it. Converted here,
+    # before a refused stored id is replaced, so a replacement leaves the
+    # confirmation naming the id a person picked and the objective unknown.
+    if settings_dict.get('objective_confirmed') == 'turretless':
+        settings_dict['objective_confirmed'] = settings_dict.get('objective_id')
         changed = True
 
     # A plate the catalogue has renamed since this file named it, folded to
@@ -497,63 +647,37 @@ def normalize_loaded_settings(settings_dict: dict) -> bool:
             protocol_settings['labware'] = folded_plate
             changed = True
 
-    for layer in get_layers():
-        layer_settings = settings_dict.get(layer)
-        if not isinstance(layer_settings, dict):
-            continue
-
-        # A filename prefix every layer once shipped, which nothing reads:
-        # a capture's name is built by the writer that saves it.
-        if 'file_root' in layer_settings:
-            del layer_settings['file_root']
-            changed = True
-
-        video_config = layer_settings.get('video_config')
-        if not isinstance(video_config, dict):
-            video_config = {}
-            layer_settings['video_config'] = video_config
-            changed = True
-        if 'duration' not in video_config:
-            video_config['duration'] = DEFAULT_VIDEO_DURATION_SEC
-            changed = True
-        # A layer's own recording rate, which every protocol video step it
-        # made copied and recorded at below the one global limit: a
-        # recording's only limit is ``video.max_fps``.
-        if 'fps' in video_config:
-            del video_config['fps']
-            changed = True
-
     return changed
 
 
-# The focus every layer shipped with before the template stopped carrying
-# one. It was merged into each current.json for every layer nobody saved, so
+# The focus every channel shipped with before the template stopped carrying
+# one. It was merged into each current.json for every channel nobody saved, so
 # a stored focus of exactly this value is a channel whose focus was never set.
 # Every writer stores a measured stage Z, which does not land on it.
 _RETIRED_SHIPPED_FOCUS_UM = 4950.0
 
 
 def forget_shipped_focus(settings_dict: dict) -> list[str]:
-    """Read a layer focus still holding the old shipped value as never saved.
+    """Read a channel focus still holding the old shipped value as never saved.
 
-    A layer with no saved focus takes the stage's current Z wherever a step
-    is built for it; the shipped number made every unsaved layer look saved,
+    A channel with no saved focus takes the stage's current Z wherever a step
+    is built for it; the shipped number made every unsaved channel look saved,
     so its steps went to that height instead.
 
     Returns:
-        The layers whose focus was set to None, in layer order.
+        The channels whose focus was set to None, in channel order.
     """
-    from _lumascope.modules.common_utils import get_layers
+    from _lumascope.modules.common_utils import get_channels
 
     forgotten = []
-    for layer in get_layers():
-        layer_settings = settings_dict.get(layer)
+    for channel in get_channels():
+        channel_config = settings_dict.get(channel)
         if (
-            isinstance(layer_settings, dict)
-            and layer_settings.get('focus') == _RETIRED_SHIPPED_FOCUS_UM
+            isinstance(channel_config, dict)
+            and channel_config.get('focus_z_um') == _RETIRED_SHIPPED_FOCUS_UM
         ):
-            layer_settings['focus'] = None
-            forgotten.append(layer)
+            channel_config['focus_z_um'] = None
+            forgotten.append(channel)
     return forgotten
 
 
@@ -582,10 +706,10 @@ def fold_old_channel_blocks(logger: logging.Logger, settings_dict: dict) -> None
     """Rename each old channel block to its stock key, before any reader of a block.
 
     A file an earlier release wrote keys its fluorescence blocks by the old
-    colour names. Every reader before the scope exists -- the validation,
+    color names. Every reader before the scope exists -- the validation,
     the focus retirement, the repairs, the merge, the range check -- reads
     the release's keys, so each old block becomes its stock key's here
-    (``layer_record.release_old_names``) and is read there; the unit is not
+    (``channel_record.release_old_names``) and is read there; the unit is not
     known yet, and its bring-up places them by its own LEDs
     (``ScopeSession._place_old_channel_blocks``), from the record this
     leaves under ``OLD_CHANNEL_BLOCKS``. Run again on its own result it
@@ -596,7 +720,7 @@ def fold_old_channel_blocks(logger: logging.Logger, settings_dict: dict) -> None
     told with the load's replacements: the release has no setting of that
     name.
     """
-    from _lumascope.modules.layer_record import release_old_names
+    from _lumascope.modules.channel_record import release_old_names
 
     moved = {}
     dropped = []
@@ -634,8 +758,8 @@ def _apply_load_migrations(logger, settings_dict: dict) -> None:
         logger.info('[Settings ] Consolidated capture/save toggles into image_mode')
     if migrate_video_settings_dict(settings_dict):
         logger.info('[Settings ] Renamed manual_video settings section to video')
-    if migrate_video_key_names_dict(settings_dict):
-        logger.info('[Settings ] Renamed video.max_duration_seconds to video.max_duration_s')
+    if migrate_block_key_names_dict(settings_dict):
+        logger.info('[Settings ] Renamed stored keys to their unit-suffixed names')
     if normalize_loaded_settings(settings_dict):
         logger.info('[Settings ] Repaired stored values the running version cannot use')
 
@@ -661,73 +785,47 @@ def _load_and_validate(logger, filepath: str) -> dict:
     Its old channel blocks are renamed first, so the check, and every
     reader after it, sees them under the release's keys.
     """
-    loaded = read_settings_json(filepath, logger)
+    loaded, duplicates = read_settings_json(filepath, logger)
+    if duplicates:
+        _stored_replacements.append(StoredSettingReplacedNotice(duplicates))
     fold_old_channel_blocks(logger, loaded)
     _validate_settings(loaded, filepath, logger)
     return loaded
 
 
 def load_template(logger: logging.Logger, template_path: str) -> dict:
-    """The shipped template, a block for every catalogue key, checked for the keys the app needs.
+    """The shipped template, a block for every catalog key, checked for the keys the app needs.
 
     Read as a file the installation ships, not as the user's: a template
-    that is missing, will not parse, or cannot give every catalogue key a
+    that is missing, will not parse, or cannot give every catalog key a
     block is the installation's fault and raises ``InstallationFileError``,
     never a reason to skip the step that needed it.
     """
     template = read_installation_file(template_path)
     missing = _missing_required_keys(template)
     if missing:
-        raise InstallationFileError(template_path, f'lacks the keys the app needs: {missing}')
-    _give_every_layer_a_block(template, template_path)
-    _give_the_shipped_step_order(template, template_path)
+        raise InstallationFileError(template_path, f'lacks the keys LumaViewPro needs: {missing}')
+    _give_every_channel_a_block(template, template_path)
     _validate_settings(template, template_path, logger)
     return template
 
 
-def _give_the_shipped_step_order(template: dict, template_path: str) -> None:
-    """The order a new protocol's steps take, from the catalogue's ``step_order``.
-
-    The catalogue's record is the one place a layer's step order is said, so
-    a key added there takes its place without an edit here. A template that
-    states its own order would be a second, unread source of it, and is
-    refused. A stored order is not a person's either: no write reaches it
-    (``settings_paths.DERIVED``), so one that differs is an earlier
-    release's derivation, re-derived at load (``prepare_loaded``) and not
-    told.
-
-    Raises:
-        InstallationFileError: the template states ``step_channel_order``.
-    """
-    # Deferred: layer_record imports lvp_logger, which imports this module.
-    from _lumascope.modules.layer_record import release_layers
-
-    if 'step_channel_order' in template:
-        raise InstallationFileError(
-            template_path,
-            "states step_channel_order, which is each scopes.json LayerOrder record's step_order",
-        )
-    template['step_channel_order'] = [
-        layer.key for layer in sorted(release_layers(), key=lambda layer: layer.step_order)
-    ]
-
-
-def _give_every_layer_a_block(template: dict, template_path: str) -> None:
-    """Every catalogue key's block: its own, else a copy of its modality's default.
+def _give_every_channel_a_block(template: dict, template_path: str) -> None:
+    """Every catalog key's block: its own, else a copy of its modality's default.
 
     The file names a block only for a key with values of its own; every
     other key takes ``channel_defaults``' block for its modality, so a key
-    added to the catalogue has settings without an edit here. The defaults
+    added to the catalog has settings without an edit here. The defaults
     are consumed: no prepared dict, published template or saved file holds
-    them, so the only blocks a caller sees are layers.
+    them, so the only blocks a caller sees are channels.
 
     Raises:
         InstallationFileError: ``channel_defaults`` is missing or is not a
             mapping of blocks, or has no block for the modality of a key
             the file names none for.
     """
-    # Deferred: layer_record imports lvp_logger, which imports this module.
-    from _lumascope.modules.layer_record import release_layers
+    # Deferred: channel_record imports lvp_logger, which imports this module.
+    from _lumascope.modules.channel_record import release_channels
 
     defaults = template.pop('channel_defaults', None)
     if not isinstance(defaults, dict) or not all(isinstance(b, dict) for b in defaults.values()):
@@ -735,14 +833,14 @@ def _give_every_layer_a_block(template: dict, template_path: str) -> None:
             template_path, f'has no usable channel_defaults (found {defaults!r})'
         )
     unfilled = []
-    for layer in release_layers():
-        if layer.key in template:
+    for record in release_channels():
+        if record.key in template:
             continue
-        default = defaults.get(layer.modality)
+        default = defaults.get(record.modality)
         if default is None:
-            unfilled.append(f'{layer.key} ({layer.modality})')
+            unfilled.append(f'{record.key} ({record.modality})')
             continue
-        template[layer.key] = copy.deepcopy(default)
+        template[record.key] = copy.deepcopy(default)
     if unfilled:
         raise InstallationFileError(
             template_path, f'has no block and no channel_defaults block for {unfilled}'
@@ -836,8 +934,8 @@ def prepare_settings(
         (path, reason) naming the user's file that was set aside.
     """
     current_path = current_json_path(directory)
-    template_path = os.path.join(directory, 'data', 'settings.json')
-    data_dir = os.path.join(directory, 'data')
+    template_path = template_path_for(directory)
+    data_dir = os.path.dirname(current_path)
     rejected = None
 
     if os.path.exists(current_path):
@@ -846,6 +944,7 @@ def prepare_settings(
         # is never reported as "current.json could not be used", which
         # would send the user to delete the one file that was still good.
         template = load_template(logger, template_path)
+        told_before = len(_stored_replacements)
         try:
             prepared = _load_and_validate(logger, current_path)
             _retire_shipped_values(logger, prepared)
@@ -853,6 +952,9 @@ def prepare_settings(
                 logger, prepared, template, directory, source=current_path, handed=False
             )
         except (json.JSONDecodeError, ValueError) as e:
+            # Nothing in a file the app does not run on was replaced: what
+            # its read recorded is not this load's to tell.
+            _stored_replacements[told_before:] = []
             if not fall_back_to_template:
                 raise
             # current.json is unusable. Come up on the shipped template so the
@@ -952,6 +1054,8 @@ def prepare_loaded(
         SettingRefusedError: a handed dict's value the writer refuses, with
             the write's own reason (``'out_of_range'``, ``'wrong_kind'``,
             ``'not_a_number'``).
+        ArgumentRefusedError: ``'gain_range_inverted'``, a handed dict's
+            auto-gain range whose minimum gain is above its maximum.
     """
     template = copy.deepcopy(template)
     _normalize_turret_slot_keys(template)
@@ -976,27 +1080,18 @@ def prepare_loaded(
         logger.info(f'[Settings ] Merged {len(added)} missing keys from settings.json: {added}')
     # Imported here: settings_paths' own imports reach this module (lvp_logger).
     from _lumascope.modules.settings_paths import (
-        DERIVED,
         refuse_handed_values,
         replace_refused_stored_values,
+        store_counts_as_integers,
     )
 
     if handed:
         refuse_handed_values(loaded, template)
     else:
-        # A stored derived value is the release's, never a person's: no write
-        # reaches one, so one that differs is an earlier release's
-        # derivation (a step order in its own keys), re-derived and not told.
-        # A handed one is a write of it, refused as a write is.
-        for path in DERIVED:
-            *blocks, leaf = path.split('.')
-            stored, shipped = loaded, template
-            for block in blocks:
-                stored, shipped = stored[block], shipped[block]
-            stored[leaf] = copy.deepcopy(shipped[leaf])
         replaced = replace_refused_stored_values(loaded, template)
         if replaced is not None:
             _stored_replacements.append(replaced)
+    store_counts_as_integers(loaded, template)
     # A folder that cannot be created stays the person's: replacing it would
     # send their captures somewhere they will not look and save the
     # replacement over their choice. Captures into it are refused by the
@@ -1018,29 +1113,32 @@ def prepare_loaded(
     return loaded
 
 
-def load_lvp_settings(logger: logging.Logger, lvp_appdata: str) -> None:
-    """Prepare the settings and publish them as this process's module state.
+def load_lvp_settings(logger: logging.Logger, lvp_appdata: str) -> dict:
+    """Prepare the app's settings, on the shipped template if current.json is unusable.
 
     The preparation itself is prepare_settings, which every host shares.
-    What is specific to the app is the publishing: the GUI and the modules
-    it imports read `settings_init.settings` directly, so a load has to
-    land there as well as be returned.
+    What is specific to the app is the fallback and its verdict: a
+    current.json it cannot use is answered with the template, and
+    ``rejected_current_json`` says so, which makes the session provisional.
+
+    Returns:
+        The prepared settings: the dict the app hands to
+        ``ScopeSession.create``, which takes its own copy.
     """
-    global settings, rejected_current_json
+    global rejected_current_json
 
     # Reset per call: a second load (tests) must not inherit the first's
-    # verdict, and a load that raises must not leave the previous dict in
-    # place looking like a successful one.
-    settings = None
+    # verdict.
     rejected_current_json = None
 
     settings, rejected_current_json = prepare_settings(
         logger, lvp_appdata, fall_back_to_template=True
     )
+    return settings
 
 
-def fall_back_to_template(logger: logging.Logger, lvp_appdata: str, reason: str) -> None:
-    """Republish the store from the shipped template after a LATE rejection.
+def fall_back_to_template(logger: logging.Logger, lvp_appdata: str, reason: str) -> dict:
+    """The shipped template, prepared, after a LATE rejection of current.json.
 
     ``prepare_settings`` already runs this recovery for a current.json that
     will not parse or whose containers are the wrong kind. A value that
@@ -1049,21 +1147,21 @@ def fall_back_to_template(logger: logging.Logger, lvp_appdata: str, reason: str)
     caught there: it is only discovered later, when something tries to
     configure a scope from it. Same policy, later trigger.
 
-    The store is mutated IN PLACE rather than rebound. The GUI and the
-    modules it imports each hold their own name bound to this one dict, so
-    rebinding here would leave every one of them on the rejected values
-    while only this module saw the template -- the divergence the single
-    store exists to prevent.
+    The caller composes its session from the dict returned; the session
+    takes its own copy, so nothing else holds the rejected values.
 
     Setting ``rejected_current_json`` is the half that keeps the promise:
     it makes the session provisional, so the session saves nothing and
     says so, instead of writing template values over the only copy of the
     user's configuration. The file itself is not touched.
+
+    Returns:
+        The shipped template, prepared as a stored file is.
     """
     global rejected_current_json
 
     current_path = current_json_path(lvp_appdata)
-    template_path = os.path.join(lvp_appdata, 'data', 'settings.json')
+    template_path = template_path_for(lvp_appdata)
     template = load_template(logger, template_path)
 
     logger.error(
@@ -1074,10 +1172,8 @@ def fall_back_to_template(logger: logging.Logger, lvp_appdata: str, reason: str)
     prepared = prepare_loaded(
         logger, copy.deepcopy(template), template, lvp_appdata, source=template_path, handed=False
     )
-
-    settings.clear()
-    settings.update(prepared)
     rejected_current_json = (current_path, reason)
+    return prepared
 
 
 def retire_rejected_current_json() -> pathlib.Path | None:
@@ -1106,7 +1202,7 @@ def retire_rejected_current_json() -> pathlib.Path | None:
     except OSError as e:
         raise SettingsFileNotReplacedError(path, e) from e
     rejected_current_json = None
-    logging.getLogger('lvp_logger').warning(
+    logging.getLogger('LVP').warning(
         f'[Settings ] settings reset by user choice; previous file kept at {retired}'
     )
     return retired
@@ -1131,18 +1227,38 @@ def current_json_path(directory: str | os.PathLike) -> str:
     return os.path.join(directory, 'data', 'current.json')
 
 
-def _resolve_settings_path(directory):
-    current_path = current_json_path(directory)
-    settings_path = os.path.join(directory, 'data', 'settings.json')
-    data_dir = os.path.join(directory, 'data')
+def template_path_for(directory: str | os.PathLike | None) -> str:
+    """The shipped template the installation at ``directory`` is prepared from.
 
-    if os.path.exists(current_path):
-        return current_path
-    if os.path.exists(settings_path):
-        return settings_path
-    if not os.path.isdir(data_dir):
-        raise FileNotFoundError(f"Couldn't find 'data' directory at {data_dir}")
-    raise FileNotFoundError(f'No settings files found in {data_dir}')
+    ``resolve_data_file``'s answer: an installed build's own, never a copy
+    an earlier build of the version left in its data folder, whose missing
+    keys would never be merged in.
+    """
+    return str(resolve_data_file('settings.json', installation_path=directory))
+
+
+def handed_installation_template(installation_path: str | os.PathLike | None) -> str:
+    """``template_path_for(installation_path)``, refusing an ``installation_path`` that is no installation.
+
+    The template is what makes a folder an installation: every key a
+    session's settings lack is merged from it. A folder the caller names
+    without one is the caller's mistake, so it is refused as theirs, not
+    told to reinstall. With no ``installation_path`` the folder is the process's
+    own, and a template missing there is the installation's
+    (``load_template``'s ``InstallationFileError``). Asked of the resolver,
+    so an installed build's data folder, whose template is the build's, is
+    an installation.
+
+    Raises:
+        ArgumentRefusedError: ``'not_an_installation'``, ``installation_path``
+            holds no template.
+    """
+    path = template_path_for(installation_path)
+    if installation_path is not None and not os.path.isfile(path):
+        raise ArgumentRefusedError(
+            'not_an_installation', argument='installation_path', value=installation_path
+        )
+    return path
 
 
 def read_before_preparation(directory: str, key: str) -> tuple[object, str]:
@@ -1166,14 +1282,14 @@ def read_before_preparation(directory: str, key: str) -> tuple[object, str]:
             the caller does not answer with a default: the launch stops and
             names the file.
     """
-    data_dir = os.path.join(directory, 'data')
+    # A key written twice is told by the preparation, once.
     try:
-        live = read_settings_json(os.path.join(data_dir, 'current.json'))
+        live, _duplicates = read_settings_json(current_json_path(directory))
     except (FileNotFoundError, SettingsFileError):
         live = {}
     if key in live:
         return live[key], 'current.json'
-    template_path = os.path.join(data_dir, 'settings.json')
+    template_path = template_path_for(directory)
     template = read_installation_file(template_path)
     if key not in template:
         raise InstallationFileError(template_path, f'has no {key!r}')

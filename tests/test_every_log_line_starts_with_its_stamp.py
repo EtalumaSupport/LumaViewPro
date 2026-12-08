@@ -10,8 +10,9 @@ The trace logs also name the thread that wrote each line: the instrument's
 commands are serialized onto lane workers, and which thread sent a command is
 what separates a lane's own write from one made beside it.
 
-The suite's conftest stands a MagicMock in for ``lvp_logger``, so the real
-module runs in a child process with its logs under a temporary data root.
+Logging starts once per process, and the suite's has declined its files
+(``tests/conftest.py``), so the start runs in a child process with its logs
+under a temporary data root.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ import subprocess
 import sys
 
 import pytest
+
+from _lumascope.lvp_logger import LOG_CAPS
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -40,6 +43,7 @@ sys.frozen = True
 sys._MEIPASS = {repo!r}
 sys.executable = {exe!r}
 import _lumascope.lvp_logger
+_lumascope.lvp_logger.start_program_logging()
 from logging.handlers import RotatingFileHandler
 
 handlers = [v for v in vars(_lumascope.lvp_logger).values() if isinstance(v, RotatingFileHandler)]
@@ -87,7 +91,7 @@ def test_every_log_starts_its_record_with_the_full_date_and_time(probe_lines):
         if not stamped or abs((now - stamped).total_seconds()) > 60:
             wrong[name] = lines
 
-    assert len(probe_lines) == 10
+    assert set(probe_lines) == set(LOG_CAPS)
     assert not wrong, f'a log whose record does not start with the date and time: {wrong}'
 
 

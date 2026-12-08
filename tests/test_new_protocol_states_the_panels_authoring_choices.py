@@ -33,8 +33,11 @@ class _Panel(ps.ProtocolSettings):
             'tiling_size_spinner': SimpleNamespace(text=tiling),
             'acquire_zstack_id': SimpleNamespace(active=use_zstacking),
         }
-        # The protocol on screen, whose schedule New starts from.
-        self._protocol = SimpleNamespace(period_s=lambda: PERIOD_S, duration_s=lambda: DURATION_S)
+        # The protocol on screen, whose schedule New starts from; unchanged
+        # since it was saved, so New asks nothing first.
+        self._protocol = SimpleNamespace(
+            period_s=PERIOD_S, duration_s=DURATION_S, has_unsaved_changes=False
+        )
 
     def update_step_ui(self):
         # The redraw runs whatever the outcome; the stand has no stage to draw.
@@ -116,7 +119,7 @@ def test_an_unknown_objective_is_shown_not_raised(monkeypatch, tmp_path, caplog,
     """The config carries the active objective, which is unknown on an
     unassigned slot and during every turret move. The panel shows the
     Session's reason as a refusal -- a warning, not an error dialog or an
-    ERROR line; an exception out of a button handler ends the app."""
+    ERROR line, nor an exception out of the button handler."""
     import logging
 
     from _lumascope.modules.notification_center import Severity
@@ -143,7 +146,7 @@ def test_an_unknown_objective_is_shown_not_raised(monkeypatch, tmp_path, caplog,
             _Panel('1x1', False).new_protocol()
 
         shown = [
-            (n.title, n.message) for n in centre_posts[start:] if n.severity == Severity.WARNING
+            (n.title, n.detail) for n in centre_posts[start:] if n.severity == Severity.WARNING
         ]
         assert len(shown) == 1, shown
         assert 'slot 2 has no objective assigned' in shown[0][1], shown
@@ -159,10 +162,6 @@ def test_new_protocol_goes_ahead_while_a_finished_run_s_files_drain(monkeypatch)
         new_protocol=MagicMock(
             side_effect=ProtocolRunRefusedError(reason='files_writing', message='m')
         ),
-        protocol_files_draining=True,
-        protocol_files_stalled=False,
-        protocol_files_pending=3,
-        protocol_files_stuck_write='',
     )
     monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session))
 

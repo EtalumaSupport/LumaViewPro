@@ -30,16 +30,16 @@ from _lumascope.modules.common_utils import (
     build_step_name,
     parse_legacy_step_name,
 )
-from _lumascope.modules.layer_record import release_catalogue
+from _lumascope.modules.channel_record import release_catalog
 from tests.case_walk import failing_cases
 from tests.stock_channels import LED1, LED2
 
-_KNOWN_LAYERS = list(release_catalogue())
+_KNOWN_LAYERS = list(release_catalog())
 _KNOWN_OBJECTIVES = ['10x', '4x', '20x']
 
 
 # Canonical (components -> rendered name) cases spanning every dimension and the
-# fixed token order: base, channel, tile (T<tile>), objective, turret (Turret<n>),
+# fixed token order: base, channel, tile (T<tile>), objective, turret (Slot<n>),
 # z (Z<n>), scan (4+ digits), then the post-suffix chain. Each expected string is
 # the contract a step-name filename must keep; a builder change that shifts a
 # token order or format breaks one of these.
@@ -48,7 +48,7 @@ _CANONICAL_CASES = [
     (StepNameComponents(well='A1', channel=LED1), f'A1_{LED1}'),
     (StepNameComponents(well='H12', channel=LED2, tile='A1'), f'H12_{LED2}_TA1'),
     (StepNameComponents(well='A1', channel='BF', objective='10x'), 'A1_BF_10x'),
-    (StepNameComponents(well='A1', channel='BF', turret_position=2), 'A1_BF_Turret2'),
+    (StepNameComponents(well='A1', channel='BF', turret_position=2), 'A1_BF_Slot2'),
     (StepNameComponents(well='A1', channel='BF', z_index=5), 'A1_BF_Z5'),
     (StepNameComponents(well='A1', channel='BF', tile='B2', z_index=3), 'A1_BF_TB2_Z3'),
     (StepNameComponents(well='A1', channel='BF', scan_count=0), 'A1_BF_0000'),
@@ -85,7 +85,9 @@ _CANONICAL_CASES = [
     (StepNameComponents(well='A1'), 'A1'),  # bare well, no channel yet
 ]
 
-_FRESH_CASES = [c for c, _ in _CANONICAL_CASES]
+# The legacy parse reads names only an earlier build wrote, whose slot is
+# 'Turret<n>' (TestTheSlotToken); a name with today's 'Slot<n>' never reaches it.
+_FRESH_CASES = [c for c, _ in _CANONICAL_CASES if c.turret_position is None]
 
 
 class TestCanonicalOutput:
@@ -101,7 +103,7 @@ class TestRoundTrip:
         def check(c):
             name = build_step_name(c)
             reparsed = parse_legacy_step_name(
-                name, known_layers=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
+                name, known_channels=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
             )
             assert build_step_name(reparsed) == name, (
                 f'round-trip changed {name!r} -> {build_step_name(reparsed)!r}'
@@ -113,7 +115,7 @@ class TestRoundTrip:
     def test_parse_classifies_a_full_name(self):
         c = parse_legacy_step_name(
             f'A1_{LED1}_TB2_10x_Z3_0005',
-            known_layers=_KNOWN_LAYERS,
+            known_channels=_KNOWN_LAYERS,
             known_objectives=_KNOWN_OBJECTIVES,
         )
         assert c.well == 'A1'
@@ -126,18 +128,18 @@ class TestRoundTrip:
     def test_parse_recovers_chained_post_suffixes(self):
         # A z-projection of a stitched output carries both suffixes; parse must
         # recover the ordered tuple, not just the last token.
-        c = parse_legacy_step_name('A1_BF_0003_stitched_zproj_median', known_layers=_KNOWN_LAYERS)
+        c = parse_legacy_step_name('A1_BF_0003_stitched_zproj_median', known_channels=_KNOWN_LAYERS)
         assert c.post == ('stitched', 'zproj_median')
         assert c.scan_count == 3
 
     def test_parse_recovers_custom_prefix(self):
-        c = parse_legacy_step_name('custom0001_BF', known_layers=_KNOWN_LAYERS)
+        c = parse_legacy_step_name('custom0001_BF', known_channels=_KNOWN_LAYERS)
         assert c.custom_prefix == 'custom0001'
         assert c.well == ''
         assert c.channel == 'BF'
 
     def test_parse_strips_parent_folder(self):
-        c = parse_legacy_step_name(f'{LED1}/A1_{LED1}_TB2', known_layers=_KNOWN_LAYERS)
+        c = parse_legacy_step_name(f'{LED1}/A1_{LED1}_TB2', known_channels=_KNOWN_LAYERS)
         assert c.well == 'A1'
         assert c.channel == LED1
         assert c.tile == 'B2'
@@ -149,18 +151,18 @@ class TestIdempotentChannelChange:
     Rebuilding from components must yield exactly one channel token."""
 
     def test_well_step_channel_change(self):
-        c = parse_legacy_step_name('A2_BF', known_layers=_KNOWN_LAYERS)
+        c = parse_legacy_step_name('A2_BF', known_channels=_KNOWN_LAYERS)
         c = dataclasses.replace(c, channel=LED1)
         assert build_step_name(c) == f'A2_{LED1}'
 
     def test_custom_step_channel_change(self):
         # The custom step took the same corruption via the Well != '' gate.
-        c = parse_legacy_step_name('custom0001_BF', known_layers=_KNOWN_LAYERS)
+        c = parse_legacy_step_name('custom0001_BF', known_channels=_KNOWN_LAYERS)
         c = dataclasses.replace(c, channel=LED2)
         assert build_step_name(c) == f'custom0001_{LED2}'
 
     def test_channel_change_preserves_other_tokens(self):
-        c = parse_legacy_step_name('A1_BF_TB2_Z3', known_layers=_KNOWN_LAYERS)
+        c = parse_legacy_step_name('A1_BF_TB2_Z3', known_channels=_KNOWN_LAYERS)
         c = dataclasses.replace(c, channel=LED1)
         assert build_step_name(c) == f'A1_{LED1}_TB2_Z3'
 
@@ -172,80 +174,61 @@ class TestTileOmittedNotStripped:
     no external column consulted."""
 
     def test_stitch_omits_tile_regardless_of_origin(self):
-        c = parse_legacy_step_name('A1_BF_TA1', known_layers=_KNOWN_LAYERS)
+        c = parse_legacy_step_name('A1_BF_TA1', known_channels=_KNOWN_LAYERS)
         c = dataclasses.replace(c, tile=None, post=('stitched',))
         assert build_step_name(c) == 'A1_BF_stitched'
 
     def test_composite_collapses_channel_and_tile(self):
-        c = parse_legacy_step_name(f'A1_{LED1}_TA1', known_layers=_KNOWN_LAYERS)
+        c = parse_legacy_step_name(f'A1_{LED1}_TA1', known_channels=_KNOWN_LAYERS)
         c = dataclasses.replace(c, channel='Composite', tile=None, post=('stitched',))
         assert build_step_name(c) == 'A1_Composite_stitched'
 
 
-class TestTurretToken:
-    """The turret token shares its leading 'T' with the tile token, so a loose
-    tile match ('any segment starting with T') swallowed 'Turret<n>': the turret
-    position was lost and surfaced as a bogus tile ('urret<n>'). Parsing must
-    keep the two distinct in every combination, and the round-trip must hold."""
+class TestTheSlotToken:
+    """A file name carries the turret slot as 'Slot<n>', which shares no
+    leading letter with the tile's 'T<tile>'. A file an earlier build named
+    spells it 'Turret<n>', which shares the tile's 'T': a loose tile match
+    ('any segment starting with T') once swallowed it, losing the slot as a
+    bogus tile ('urret<n>'), so the legacy parse keeps the two distinct."""
 
-    def test_turret_only_round_trips(self):
-        name = build_step_name(StepNameComponents(well='A1', channel='BF', turret_position=3))
-        assert name == 'A1_BF_Turret3'
-        c = parse_legacy_step_name(
-            name, known_layers=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
-        )
-        assert c.turret_position == 3
-        assert c.tile is None
-        assert build_step_name(c) == name
-
-    def test_turret_with_objective_round_trips(self):
-        # Objective and turret are distinct tokens; the loose tile match also
-        # reordered them by stealing the turret segment first.
-        name = build_step_name(
-            StepNameComponents(
+    def test_a_slot_is_written_slot_n(self):
+        written = {
+            'A1_BF_Slot3': StepNameComponents(well='A1', channel='BF', turret_position=3),
+            'A1_BF_10x_Slot3_Z0': StepNameComponents(
                 well='A1', channel='BF', objective='10x', turret_position=3, z_index=0
-            )
-        )
-        assert name == 'A1_BF_10x_Turret3_Z0'
-        c = parse_legacy_step_name(
-            name, known_layers=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
-        )
-        assert c.objective == '10x'
-        assert c.turret_position == 3
-        assert c.tile is None
-        assert build_step_name(c) == name
+            ),
+            'A1_BF_TB2_Slot4_Z1': StepNameComponents(
+                well='A1', channel='BF', tile='B2', turret_position=4, z_index=1
+            ),
+        }
+        wrong = {
+            name: build_step_name(c) for name, c in written.items() if build_step_name(c) != name
+        }
+        assert not wrong, wrong
 
-    def test_turret_with_tile_keeps_both(self):
-        name = build_step_name(
-            StepNameComponents(well='A1', channel='BF', tile='B2', turret_position=4, z_index=1)
-        )
-        assert name == 'A1_BF_TB2_Turret4_Z1'
-        c = parse_legacy_step_name(
-            name, known_layers=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
-        )
-        assert c.tile == 'B2'
-        assert c.turret_position == 4
-        assert build_step_name(c) == name
-
-    def test_full_name_with_all_tokens_round_trips(self):
-        name = build_step_name(
-            StepNameComponents(
-                well='A1',
-                channel=LED1,
-                tile='C3',
-                objective='20x',
-                turret_position=2,
-                z_index=4,
-                scan_count=7,
+    def test_a_legacy_turret_token_reads_back_its_slot(self):
+        # (a name an earlier build wrote, its tile, objective and slot, today's name for it)
+        legacy = [
+            ('A1_BF_Turret3', None, None, 3, 'A1_BF_Slot3'),
+            ('A1_BF_10x_Turret3_Z0', None, '10x', 3, 'A1_BF_10x_Slot3_Z0'),
+            ('A1_BF_TB2_Turret4_Z1', 'B2', None, 4, 'A1_BF_TB2_Slot4_Z1'),
+            (
+                f'A1_{LED1}_TC3_20x_Turret2_Z4_0007',
+                'C3',
+                '20x',
+                2,
+                f'A1_{LED1}_TC3_20x_Slot2_Z4_0007',
+            ),
+        ]
+        wrong = []
+        for name, tile, objective, slot, rebuilt in legacy:
+            c = parse_legacy_step_name(
+                name, known_channels=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
             )
-        )
-        c = parse_legacy_step_name(
-            name, known_layers=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
-        )
-        assert build_step_name(c) == name
-        assert c.tile == 'C3'
-        assert c.turret_position == 2
-        assert c.objective == '20x'
+            read = (c.tile, c.objective, c.turret_position, build_step_name(c))
+            if read != (tile, objective, slot, rebuilt):
+                wrong.append(f'{name}: read {read}')
+        assert not wrong, wrong
 
 
 class TestLargeMosaicTile:
@@ -259,14 +242,14 @@ class TestLargeMosaicTile:
         name = build_step_name(StepNameComponents(well='A1', channel='BF', tile=tile))
         assert name == f'A1_BF_T{tile}'
         c = parse_legacy_step_name(
-            name, known_layers=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
+            name, known_channels=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
         )
         assert c.tile == tile
         assert build_step_name(c) == name
 
     def test_turret_not_swallowed_by_multiletter_tile(self):
         c = parse_legacy_step_name(
-            'A1_BF_Turret7', known_layers=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
+            'A1_BF_Turret7', known_channels=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
         )
         assert c.turret_position == 7
         assert c.tile is None
@@ -288,4 +271,4 @@ class TestBuildEdgeCases:
         # so a long timelapse (>= 10000 scans) must still parse back.
         name = build_step_name(StepNameComponents(well='A1', channel='BF', scan_count=12345))
         assert name == 'A1_BF_12345'
-        assert parse_legacy_step_name(name, known_layers=_KNOWN_LAYERS).scan_count == 12345
+        assert parse_legacy_step_name(name, known_channels=_KNOWN_LAYERS).scan_count == 12345

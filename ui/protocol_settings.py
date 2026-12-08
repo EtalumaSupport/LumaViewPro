@@ -1,5 +1,6 @@
 # Copyright Etaluma, Inc.
 import logging
+import math
 import os
 import typing
 
@@ -20,21 +21,20 @@ if TYPE_CHECKING:
     from _lumascope.modules.sequenced_capture_runner import RunProgress
 from ui.step_navigation import go_to_step
 from _lumascope.modules.timedelta_formatter import strfdelta
-from _lumascope.modules.zstack_config import ZStackReference
-from _lumascope.modules import gui_logger, live_work
-from _lumascope.modules.run_events import RunEvents
-from ui.ui_helpers import (
+from _lumascope.modules import gui_logger, live_work, wall_time
+from _lumascope.modules.run_events import RunEnded, RunEvents, ScanEnded, ScanStarted
+from _lumascope.modules.gui_request import (
     refused_in_this_input,
-    reset_acquire_ui,
-    reset_stim_ui,
-    restore_display_after_run,
     run_reported,
     run_unasked,
-    set_last_save_folder,
-    show_captured_frame,
-    show_video_progress,
     submit_reported,
-    sync_layer_widgets_from_settings,
+)
+from ui.ui_helpers import (
+    reset_acquire_ui,
+    restore_display_after_run,
+    schedule_ui_interval,
+    show_captured_frame,
+    sync_channel_widgets_from_settings,
     typed_number,
 )
 
@@ -100,17 +100,30 @@ def _running_label(run: 'Operation | None', trigger: str, look: _PanelRunButton)
 
 
 def _protocol_remaining_text(progress: 'RunProgress') -> str | None:
-    """The Full Protocol button's running label, from the run's own count; None without one."""
-    scans_remaining, period_s = progress.scans_remaining, progress.period_s
-    if scans_remaining is None or period_s is None:
+    """The Full Protocol button's running label, from the run's own record; None without a count.
+
+    The scans remaining, then what the run is doing: a scan running, the
+    time to the next one the run's schedule names, or that one starting at
+    once. The time is counted down to the record's instant; nothing here
+    decides when a scan starts.
+    """
+    scans_remaining = progress.scans_remaining
+    if scans_remaining is None:
         return None
-    remaining_duration_str = strfdelta(
-        tdelta=scans_remaining * period_s,
-        fmt='{H}h {M}m',
-        inputtype='seconds',
-    )
     scan_word = 'scan' if scans_remaining == 1 else 'scans'
-    return f'{scans_remaining} {scan_word} ({remaining_duration_str}) remaining.\nPress to ABORT'
+    lines = [f'{scans_remaining} {scan_word} remaining']
+    if progress.is_scanning:
+        lines.append('Scanning')
+    elif progress.next_scan_at is not None:
+        # Whole seconds up: the label reaches 0 only when the instant has come.
+        left_s = math.ceil((progress.next_scan_at - wall_time.now()).total_seconds())
+        if left_s > 0:
+            fmt = '{H}h {M:02}m' if left_s >= 3600 else '{M}m {S:02}s'
+            lines.append(f'Next scan in {strfdelta(tdelta=left_s, fmt=fmt, inputtype="seconds")}')
+        else:
+            lines.append('Next scan starting now')
+    lines.append('Press to ABORT')
+    return '\n'.join(lines)
 
 
 class ProtocolSettings(FloatLayout):
@@ -146,6 +159,10 @@ class ProtocolSettings(FloatLayout):
         # The drain display's tick: one pending at a time, however many
         # redraws ask for it.
         self._drain_tick_trigger = Clock.create_trigger(self._drain_tick, 0.5)
+        # The countdown's tick while the Full Protocol run is live: nothing
+        # else redraws the button while a run waits between scans. None
+        # while it is not live.
+        self._countdown_tick = None
 
         self.curr_step = -1
 
@@ -168,7 +185,7 @@ class ProtocolSettings(FloatLayout):
 
     def update_step_ui_immediate(self):
         """Non-triggered version for immediate updates."""
-        num_steps = self._protocol.num_steps()
+        num_steps = self._protocol.num_steps
 
         # Only update if values changed to prevent unnecessary layout recalculation
         new_step_num = str(self.curr_step + 1)
@@ -232,7 +249,7 @@ class ProtocolSettings(FloatLayout):
         The panel is built before the session exists, so it cannot hold its
         own copy from construction; it never reads tiling.json itself.
         """
-        return _app_ctx.ctx.session.tiling_config()
+        return _app_ctx.ctx.session.tiling_config
 
     def _init_ui(self, dt=0):
         ctx = _app_ctx.ctx
@@ -301,8 +318,8 @@ class ProtocolSettings(FloatLayout):
             # The field's minutes or hours, in the API's seconds; the
             # Session judges whether the protocol can run it.
             schedule = {
-                'period_s': self._protocol.period_s(),
-                'duration_s': self._protocol.duration_s(),
+                'period_s': self._protocol.period_s,
+                'duration_s': self._protocol.duration_s,
             }
             schedule[f'{key}_s'] = schedule_from_units(key, text, judged=False).total_seconds()
             _app_ctx.ctx.session.set_protocol_schedule(self._protocol, **schedule)
@@ -317,8 +334,8 @@ class ProtocolSettings(FloatLayout):
         short values; H:M:S entry is the tracked follow-up.
         """
         for field, seconds, unit in (
-            ('capture_period', self._protocol.period_s(), 60),
-            ('capture_dur', self._protocol.duration_s(), 3600),
+            ('capture_period', self._protocol.period_s, 60),
+            ('capture_dur', self._protocol.duration_s, 3600),
         ):
             shown = 0 if seconds is None else seconds / unit
             self.ids[field].text = str(round(shown, 6))
@@ -358,14 +375,14 @@ class ProtocolSettings(FloatLayout):
         gui_logger.text_input('CAPTURE_ROOT', text)
         if hasattr(self, '_protocol') and (self._protocol is not None):
             run_reported(
-                lambda: _app_ctx.ctx.session.set_protocol_capture_root(self._protocol, text),
+                lambda: _app_ctx.ctx.session.set_protocol_file_name_prefix(self._protocol, text),
                 self._show_capture_root,
                 'CAPTURE_ROOT',
             )
 
     def _show_capture_root(self) -> None:
         """Show the capture root the protocol holds."""
-        self.ids['capture_root'].text = self._protocol.capture_root()
+        self.ids['capture_root'].text = self._protocol.file_name_prefix
 
     # Labware Selection
     def select_labware(self):
@@ -374,14 +391,14 @@ class ProtocolSettings(FloatLayout):
         The spinner is the protocol's plate, so the two move together: the
         protocol takes the plate only once the scope has, and a refusal --
         a plate change while a recording holds the scope, or a name the
-        catalogue no longer has -- leaves both where they were. The spinner
+        catalog no longer has -- leaves both where they were. The spinner
         then shows the Session's plate, so it never names one the scope is
         not on.
         """
         ctx = _app_ctx.ctx
         logger.info('[LVP Main  ] ProtocolSettings.select_labware()')
         spinner = self.ids['labware_spinner']
-        spinner.values = list(ctx.scope.labware)
+        spinner.values = [plate.id for plate in ctx.scope.all_labware]
 
         # An empty spinner (not yet populated at startup) names no plate, so
         # there is nothing to select; bring-up already put the stored plate
@@ -437,7 +454,7 @@ class ProtocolSettings(FloatLayout):
             # restore the full plate list and the saved labware.
             ctx = _app_ctx.ctx
             saved_labware = ctx.settings['protocol']['labware']
-            labware_spinner.values = list(ctx.scope.labware)
+            labware_spinner.values = [plate.id for plate in ctx.scope.all_labware]
             if saved_labware and saved_labware in labware_spinner.values:
                 labware_spinner.text = saved_labware
 
@@ -451,9 +468,9 @@ class ProtocolSettings(FloatLayout):
     def _apply_tiling(self) -> None:
         """Ask the Session for the chosen grid, then show the steps it built.
 
-        Every refusal (an unknown grid, an already-tiled protocol, an unknown
-        objective, a scope with no X/Y motor, a tile outside the stage's
-        travel) is the API's, raised before any step changes; the boundary
+        Every refusal (an unknown grid, a protocol with no untiled step, an
+        unknown objective, a scope with no X/Y motor, a tile outside the
+        stage's travel) is the API's, raised before any step changes; the boundary
         reports it, so nothing here decides it.
         """
         ctx = _app_ctx.ctx
@@ -474,7 +491,7 @@ class ProtocolSettings(FloatLayout):
         run_reported(self._apply_zstacking, None, 'APPLY_ZSTACKING')
 
     def _apply_zstacking(self) -> None:
-        """Ask the Session for a z-stack of the panel's values, then show the steps.
+        """Ask the Session for the stored z-stack, then show the steps.
 
         Every refusal (a range or step size not greater than zero, a scope
         with no Z motor, a slice outside the Z travel) is the API's, raised
@@ -485,20 +502,14 @@ class ProtocolSettings(FloatLayout):
 
         logger.info('[LVP Main  ] Apply Z-Stacking to protocol')
 
-        stack = ctx.session.get_setting('zstack')
-        ctx.session.apply_zstacking(
-            self._protocol,
-            range_um=stack['range'],
-            step_size_um=stack['step_size'],
-            z_reference=ZStackReference(stack['position']),
-        )
+        ctx.session.apply_zstacking(self._protocol)
 
         ctx.stage.set_protocol_steps(self._protocol)
         self.update_step_ui()
         self.go_to_step(step_index=self.curr_step)
 
     def generate_step_name_input(self):
-        num_steps = self._protocol.num_steps()
+        num_steps = self._protocol.num_steps
         if num_steps > 0:
             step = self.get_curr_step()
             if step['Auto_Named'] or step['Label'] == '':
@@ -524,8 +535,6 @@ class ProtocolSettings(FloatLayout):
             self.ids['step_name_input'].hint_text = new_hint
 
     def new_protocol(self):
-        ctx = _app_ctx.ctx
-
         logger.info('[LVP Main  ] ProtocolSettings.new_protocol()')
 
         # The click, before any of the ways this returns without building
@@ -536,6 +545,11 @@ class ProtocolSettings(FloatLayout):
         # each return: one line gives the attribution, and the reason arrives
         # in the notification that follows.
         gui_logger.button('NEW_PROTOCOL')
+        self.ask_before_replacing(self._new_protocol)
+
+    def _new_protocol(self) -> None:
+        """Build a protocol from the panel's choices and the session's settings, and adopt it."""
+        ctx = _app_ctx.ctx
 
         # New Protocol resets each step to its channel's saved focus baseline.
         # A per-(well, channel) Z carry-over from the prior in-memory protocol
@@ -562,8 +576,8 @@ class ProtocolSettings(FloatLayout):
                 ctx.session.new_protocol(
                     tiling=tiling,
                     use_zstacking=use_zstacking,
-                    period_s=self._protocol.period_s(),
-                    duration_s=self._protocol.duration_s(),
+                    period_s=self._protocol.period_s,
+                    duration_s=self._protocol.duration_s,
                 )
             )
 
@@ -574,7 +588,7 @@ class ProtocolSettings(FloatLayout):
             return
         protocol = built[0]
 
-        if protocol.num_steps() == 0:
+        if protocol.num_steps == 0:
             # A build with no acquiring channel was refused by the Session,
             # so zero steps here means the labware has no wells (Blank, a
             # 0x0 plate): an empty protocol the user builds up with Add at
@@ -589,7 +603,7 @@ class ProtocolSettings(FloatLayout):
         # later step value means. Without it the interaction log shows a run
         # starting over steps that appear from nowhere, and reconstructing a
         # field report costs an investigation.
-        gui_logger.protocol_action('NEW', f'steps={protocol.num_steps()}')
+        gui_logger.protocol_action('NEW', f'steps={protocol.num_steps}')
 
         def _redraw():
             # A new protocol has no file. Once the panel holds the one this
@@ -617,6 +631,56 @@ class ProtocolSettings(FloatLayout):
         self.curr_step = 0
         self.go_to_step(step_index=0)
 
+    def shown_protocol(self) -> Protocol:
+        """The protocol the panel shows: the person's, which New, Load and Save act on."""
+        return self._protocol
+
+    def unsaved_changes_text(self) -> str | None:
+        """'<name> has changes that are not saved.' when the panel's protocol has; else None.
+
+        The protocol answers whether it has (``has_unsaved_changes``); the
+        name is its file's, or "The new protocol" for one with no file.
+        """
+        protocol = self._protocol
+        if not protocol.has_unsaved_changes:
+            return None
+        name = 'The new protocol' if protocol.file_path is None else protocol.file_path.name
+        return f'{name} has changes that are not saved.'
+
+    def ask_before_replacing(self, replace: typing.Callable[[], None]) -> None:
+        """Run ``replace``, a New or a Load, once the person agrees to lose any unsaved changes.
+
+        Asked only when the panel's protocol has unsaved changes; Cancel
+        leaves everything as it was.
+        """
+        unsaved = self.unsaved_changes_text()
+        if unsaved is None:
+            replace()
+            return
+        from ui.notification_popup import show_confirmation_popup
+
+        show_confirmation_popup(
+            title='Unsaved Changes',
+            message=f'{unsaved} Discard them?',
+            confirm_text='Discard',
+            cancel_text='Cancel',
+            on_confirm=replace,
+        )
+
+    def commit_typed_edits(self) -> bool:
+        """Commit what the person typed in the protocol's own boxes and left; False when one was refused.
+
+        The period, the duration, the capture root and the step name: a value
+        typed and not yet committed is an edit the person made, so a close
+        asks about it. Only these: a Z, X or Y left in its box would move the
+        stage. Leaving a box commits it inline (``CommitInput``), and the
+        refusal is shown by its commit.
+        """
+        for box in ('capture_period', 'capture_dur', 'capture_root', 'step_name_input'):
+            if self.ids[box].focus:
+                self.ids[box].focus = False
+        return not refused_in_this_input()
+
     def _draw_protocol_steps(self) -> None:
         """Show the panel's protocol: its steps on the stage and in the step editor."""
         _app_ctx.ctx.stage.set_protocol_steps(self._protocol)
@@ -638,42 +702,54 @@ class ProtocolSettings(FloatLayout):
         to; the reporter shows why it was not loaded.
 
         Non-navigating, as the startup load has always been: it adopts the
-        protocol and fills the panel without driving the stage.
+        protocol and fills the panel without driving the stage. The
+        Session's open waits on the camera lane, so it runs on a worker and
+        the panel is drawn from its answer on the GUI thread.
         """
         ctx = _app_ctx.ctx
-        try:
-            protocol = ctx.session.open_remembered_protocol()
-            if protocol is not None:
-                self._adopt_protocol(protocol, ctx.settings['protocol']['filepath'], navigate=False)
-                return
-        except Exception as e:
+        opened = []
+
+        def _open():
             # Shown, though nobody asked for this load: the panel shows only
             # the kept file's name, and this is the one place the person
             # learns why their protocol did not load, or was forgotten.
-            from _lumascope.modules.notification_center import notifications
-
-            notifications.report_outcome(e, solicited=False, category='UI:LOAD_PROTOCOL')
-
-        filepath = ctx.settings['protocol']['filepath']
-        if filepath:
-            # Refused and kept: the name on screen is the only thing telling
-            # the person which protocol to come back to, and the adoption
-            # writes it only for a protocol it adopts.
-            self.ids['protocol_filename'].text = os.path.basename(filepath)
-            logger.info(
-                f'[LVP Main  ] Saved protocol {filepath} was not adopted at startup; '
-                'its path is kept so it can be reloaded once the scope can perform it'
+            run_unasked(
+                lambda: opened.append(ctx.session.open_remembered_protocol()), 'LOAD_PROTOCOL'
             )
-        else:
-            logger.info('[LVP Main  ] No saved protocol loaded at startup -- using empty protocol')
 
-        self._protocol = ctx.session.create_empty_protocol()
-        self._show_schedule()
-        self.update_step_ui()
+        def _show():
+            # The answer, drawn: the protocol opened, or the kept file's name.
+            if opened and opened[0] is not None:
+                self._adopt_protocol(opened[0], navigate=False)
+                return
+            filepath = ctx.settings['protocol']['filepath']
+            if filepath:
+                # Refused and kept: the name on screen is the only thing telling
+                # the person which protocol to come back to, and the adoption
+                # writes it only for a protocol it adopts.
+                self.ids['protocol_filename'].text = os.path.basename(filepath)
+                logger.info(
+                    f'[LVP Main  ] Saved protocol {filepath} was not adopted at startup; '
+                    'its path is kept so it can be reloaded once the scope can perform it'
+                )
+            else:
+                logger.info(
+                    '[LVP Main  ] No saved protocol loaded at startup -- using empty protocol'
+                )
+
+            self._protocol = ctx.session.create_empty_protocol()
+            self._show_schedule()
+            self.update_step_ui()
+
+        submit_reported(_open, _show, 'LOAD_PROTOCOL', lane=_app_ctx.ctx.worker_pool)
 
     # Load Protocol from File
-    def load_protocol(self, filepath: str, *, navigate: bool) -> bool:
-        """Load a protocol from disk through the Session and fill the panel.
+    def load_protocol(self, filepath: str, *, navigate: bool) -> None:
+        """Load a protocol from disk through the Session, then fill the panel.
+
+        The Session's open waits on the camera lane (the protocol's Layer
+        Settings go on the shown channel), so it runs on a worker and the
+        panel is drawn from its answer on the GUI thread.
 
         ``navigate`` says whether a person asked for this load, and so
         whether the stage may drive to the current step. Required rather
@@ -686,25 +762,28 @@ class ProtocolSettings(FloatLayout):
         logger.info('[LVP Main  ] ProtocolSettings.load_protocol()')
 
         # The Session opens the file: the scope on its plate, its Layer
-        # Settings in the layer controls, its path remembered -- or a refusal,
-        # with none of them changed. The panel is drawn only from its answer.
-        # The adoption is inside the reported call: a failure drawing the
-        # panel (the spinners, the move to the first step) is reported here,
-        # not raised out of the file dialog's callback.
-        adopted = []
+        # Settings in the channel controls, its path remembered -- or a refusal,
+        # with none of them changed. The panel is drawn only from its answer,
+        # and a failure drawing it (the spinners, the move to the first step)
+        # is reported by the redraw, not raised out of the file dialog's callback.
+        opened = []
 
-        def _load_and_adopt():
-            self._adopt_protocol(ctx.session.open_protocol(filepath), filepath, navigate=navigate)
-            adopted.append(True)
+        def _adopt():
+            if opened:
+                self._adopt_protocol(opened[0], navigate=navigate)
 
-        run_reported(_load_and_adopt, None, 'LOAD_PROTOCOL')
-        return bool(adopted)
+        submit_reported(
+            lambda: opened.append(ctx.session.open_protocol(filepath)),
+            _adopt,
+            'LOAD_PROTOCOL',
+            lane=_app_ctx.ctx.worker_pool,
+        )
 
-    def _adopt_protocol(self, protocol: Protocol, filepath: str, *, navigate: bool) -> None:
-        """Make ``protocol``, loaded from ``filepath``, the panel's and draw it.
+    def _adopt_protocol(self, protocol: Protocol, *, navigate: bool) -> None:
+        """Make ``protocol``, loaded from its file, the panel's and draw it.
 
         Display only: the Session has already put the scope on the
-        protocol's plate, its Layer Settings in the layer controls and its
+        protocol's plate, its Layer Settings in the channel controls and its
         path in the settings, so a failure drawing the panel leaves nothing
         half-written.
         """
@@ -712,15 +791,15 @@ class ProtocolSettings(FloatLayout):
         self._protocol = protocol
         self._show_schedule()
 
-        self.ids['protocol_filename'].text = os.path.basename(filepath)
+        self.ids['protocol_filename'].text = protocol.file_path.name
 
-        num_steps = self._protocol.num_steps()
+        num_steps = self._protocol.num_steps
         if num_steps < 1:
             self.curr_step = -1
         else:
             self.curr_step = 0
 
-        labware = self._protocol.labware_id()
+        labware = self._protocol.labware_id
 
         # The spinner shows the plate the Session put the scope on. A changed
         # text dispatches its select_labware, which re-selects that plate (a
@@ -730,7 +809,6 @@ class ProtocolSettings(FloatLayout):
         self._show_capture_root()
 
         reset_acquire_ui()
-        reset_stim_ui()
 
         # Make steps available for drawing locations, and draw them: outside a
         # run the stage redraws only on XY motion, and a load need not move.
@@ -742,7 +820,7 @@ class ProtocolSettings(FloatLayout):
         # scalar, so the spinner otherwise stays at its 1x1 default and
         # misrepresents an already-tiled protocol. A protocol tiled in no
         # grid on offer shows no selection.
-        self.ids['tiling_size_spinner'].text = self._protocol.tiling() or ''
+        self.ids['tiling_size_spinner'].text = self._protocol.tiling or ''
 
         self.update_step_ui()
         # Only a load a person asked for may drive the stage. The startup
@@ -810,36 +888,43 @@ class ProtocolSettings(FloatLayout):
         return common_utils.build_step_name(common_utils.step_components(step))
 
     # Save Protocol to File
-    def save_protocol(self, filepath='', update_protocol_filepath: bool = True):
-        gui_logger.protocol_action('SAVE', filepath)
+    def save_protocol(self) -> None:
+        """Save: to the file the protocol was loaded from or last saved to; with none, Save As."""
         logger.info('[LVP Main  ] ProtocolSettings.save_protocol()')
 
         # The click that left a refused edit: saving would write the schedule
         # the person just tried to change.
         if refused_in_this_input():
+            gui_logger.protocol_action('SAVE', '')
             return
 
+        protocol = self._protocol
+        if protocol.file_path is None:
+            gui_logger.protocol_action('SAVE', '')
+            from ui.file_dialogs import FileSaveBTN
+
+            FileSaveBTN().choose('saveas_protocol')
+            return
+        self.save_protocol_as(protocol, str(protocol.file_path))
+
+    def save_protocol_as(self, protocol: Protocol, filepath: str) -> None:
+        """Save ``protocol`` to ``filepath``: Save, or the Save As dialog's answer.
+
+        ``protocol`` is the one the dialog was opened for, which a New made
+        while it was open has since replaced on the panel; it is saved all
+        the same, and only the panel's own protocol is remembered for the
+        next start and named on the panel.
+        """
+        gui_logger.protocol_action('SAVE', filepath)
+
         def _save():
-            nonlocal filepath
-            settings = _app_ctx.ctx.settings
-
-            if (isinstance(filepath, str)) and len(filepath) == 0:
-                # If there is no current file path, "save" button will act as "save as"
-                if len(settings['protocol']['filepath']) == 0:
-                    from ui.file_dialogs import FileSaveBTN
-
-                    FileSaveBTN_instance = FileSaveBTN()
-                    FileSaveBTN_instance.choose('saveas_protocol')
-                    return
-                filepath = settings['protocol']['filepath']
-
-            filepath = str(_app_ctx.ctx.session.save_protocol(self._protocol, filepath))
+            written = str(_app_ctx.ctx.session.save_protocol(protocol, filepath))
 
             # Reached only once the file is written: a failed save leaves the
             # panel naming the file it had, which is still the one on disk.
-            if update_protocol_filepath:
-                _app_ctx.ctx.set_protocol_filepath(filepath)
-            self.ids['protocol_filename'].text = os.path.basename(filepath)
+            if protocol is self._protocol:
+                _app_ctx.ctx.set_protocol_filepath(written)
+                self.ids['protocol_filename'].text = os.path.basename(written)
 
         run_reported(_save, None, 'SAVE_PROTOCOL')
 
@@ -898,7 +983,7 @@ class ProtocolSettings(FloatLayout):
         logger.info('[LVP Main  ] ProtocolSettings.prev_step()')
         if not (hasattr(self, '_protocol') and self._protocol is not None):
             return
-        num_steps = self._protocol.num_steps()
+        num_steps = self._protocol.num_steps
         if num_steps <= 0:
             self.curr_step = -1
             self.update_step_ui()
@@ -913,7 +998,7 @@ class ProtocolSettings(FloatLayout):
         logger.info('[LVP Main  ] ProtocolSettings.next_step()')
         if not (hasattr(self, '_protocol') and self._protocol is not None):
             return
-        num_steps = self._protocol.num_steps()
+        num_steps = self._protocol.num_steps
         if num_steps <= 0:
             return
 
@@ -934,7 +1019,7 @@ class ProtocolSettings(FloatLayout):
         """
         _app_ctx.ctx.session.delete_step(self._protocol, self.curr_step)
 
-        if self._protocol.num_steps() <= 0:
+        if self._protocol.num_steps <= 0:
             self.curr_step = -1
         else:
             self.curr_step = max(self.curr_step - 1, 0)
@@ -946,16 +1031,16 @@ class ProtocolSettings(FloatLayout):
 
         gui_logger.protocol_action('MODIFY_STEP', f'curr_step={self.curr_step}')
         ctx = _app_ctx.ctx
-        shown_layer = ctx.session.shown_channel.channel
+        shown_channel = ctx.session.shown_channel.channel
         name_field = self.ids['step_name_input'].text
         run_reported(
-            lambda: self.modify_step_ex(shown_layer, name_field),
+            lambda: self.modify_step_ex(shown_channel, name_field),
             self._draw_protocol_steps,
             'MODIFY_STEP',
         )
 
-    def modify_step_ex(self, active_layer: str, name_field: str) -> None:
-        """Change the current step to the shown layer, renamed as the name field says."""
+    def modify_step_ex(self, active_channel: str, name_field: str) -> None:
+        """Change the current step to the shown channel, renamed as the name field says."""
         # A non-blank name field is a user rename; blank keeps the step's
         # existing label and auto/user flag. The rendered Name re-derives
         # from the updated columns inside modify_step, so an auto-named
@@ -963,11 +1048,11 @@ class ProtocolSettings(FloatLayout):
         # rides along untouched -- no name branching needed here.
         label = common_utils.resolve_step_rename(name_field)
         name = _app_ctx.ctx.session.update_step(
-            self._protocol, self.curr_step, channel=active_layer, label=label
+            self._protocol, self.curr_step, channel=active_channel, label=label
         )
         logger.info(
             "[LVP Main  ] modify_step_ex: channel -> %s; step name -> '%s'",
-            self._protocol.step_row(step_index=self.curr_step)['Color'],
+            self._protocol.step_row(step_index=self.curr_step)['channel'],
             name,
         )
 
@@ -1015,14 +1100,14 @@ class ProtocolSettings(FloatLayout):
         first_added = self.curr_step + 1 if after_current_step else max(self.curr_step, 0)
         added = range(first_added, first_added + len(names))
         shown = session.shown_channel.channel
-        of_shown = [idx for idx in added if self._protocol.step_row(idx)['Color'] == shown]
+        of_shown = [idx for idx in added if self._protocol.step_row(idx)['channel'] == shown]
         if len(of_shown) > 1:
             # A stack's slices: the one nearest where Z stands, so the move to
             # it is the shortest. A choice of which step to show, not a saved
             # position, so it reads the snapshot, which never refuses: the
             # steps are already added, and a refusal now would report a
             # failed add for one that succeeded.
-            z = _app_ctx.ctx.scope.motion.axis_positions()['Z'].position_um
+            z = _app_ctx.ctx.scope.motion.axis_positions['Z'].position_um
             if z is not None:
                 of_shown.sort(key=lambda idx: abs(self._protocol.step_row(idx)['Z'] - z))
         self.curr_step = of_shown[0] if of_shown else first_added
@@ -1053,7 +1138,7 @@ class ProtocolSettings(FloatLayout):
         gui_logger.toggle('PROTOCOL_DISABLE_IMAGE_SAVING', self.saving_disabled)
 
     def get_curr_step(self):
-        if self._protocol.num_steps() == 0:
+        if self._protocol.num_steps == 0:
             return None
 
         return self._protocol.step_row(step_index=self.curr_step)
@@ -1064,10 +1149,11 @@ class ProtocolSettings(FloatLayout):
         The only code that styles the Scan, Protocol and Autofocus Scan
         buttons: after each of their own requests, on every run-state edge
         -- including a run's return to idle and the end of its file drain --
-        and, while a finished run's files drain, on a half-second tick for
-        the pending count. Four states, each read from the API: running;
-        stopping (a Stop accepted, the teardown still going); writing the
-        finished run's files; idle.
+        while a finished run's files drain, on a half-second tick for the
+        pending count, and while the Full Protocol run is live, on a
+        one-second tick for the time to its next scan. Four states, each
+        read from the API: running; stopping (a Stop accepted, the teardown
+        still going); writing the finished run's files; idle.
         """
         ctx = _app_ctx.ctx
         session = ctx.session
@@ -1080,12 +1166,15 @@ class ProtocolSettings(FloatLayout):
             None,
         )
 
+        protocol_live = False
         for trigger, look in _PANEL_RUN_BUTTONS.items():
             button = self.ids[look.button_id]
             run = self._runs_started_here.get(trigger)
             held = session.held_by_other(run)
             setattr(self, look.held_flag, held)
             label = _running_label(run, trigger, look)
+            if trigger == 'protocol':
+                protocol_live = label is not None
             if label is not None:
                 button.state = 'down'
                 button.text = label
@@ -1096,7 +1185,7 @@ class ProtocolSettings(FloatLayout):
             else:
                 button.state = 'normal'
                 if files is not None and run is not None and run.progress().is_last_run:
-                    stalled = session.protocol_files_stalled
+                    stalled = files.stuck_write is not None
                     button.text = (
                         'File writer stalled' if stalled else f'Writing Files... ({files.left})'
                     )
@@ -1114,6 +1203,18 @@ class ProtocolSettings(FloatLayout):
 
         if files is not None:
             self._drain_tick_trigger()
+
+        if protocol_live and self._countdown_tick is None:
+            self._countdown_tick = schedule_ui_interval(
+                self._countdown_redraw, 1.0, 'PROTOCOL_COUNTDOWN'
+            )
+        elif not protocol_live and self._countdown_tick is not None:
+            Clock.unschedule(self._countdown_tick)
+            self._countdown_tick = None
+
+    def _countdown_redraw(self, dt) -> None:
+        """While the Full Protocol run is live, keep the time to its next scan current."""
+        self.draw_protocol_buttons()
 
     def _drain_tick(self, dt) -> None:
         """While a finished run's files drain, keep the count on the button current.
@@ -1165,6 +1266,7 @@ class ProtocolSettings(FloatLayout):
             lambda: self._panel_request_done(trigger),
             _PANEL_RUN_BUTTONS[trigger].label,
             stop=stop,
+            lane=_app_ctx.ctx.worker_pool,
         )
 
     def _panel_request_done(self, trigger: str) -> None:
@@ -1190,23 +1292,24 @@ class ProtocolSettings(FloatLayout):
         calls; this panel passes its protocol and its own event handlers.
         """
         ctx = _app_ctx.ctx
-        member = ctx.session.protocol_runner()
+        member = ctx.session.protocol_runner
         button = 'autofocus_scan'
         protocol = self._protocol
 
-        def _ended(*_ended):
+        def _ended(_ended: RunEnded):
             self.reset_autofocus_ui()
-            sync_layer_widgets_from_settings()
+            sync_channel_widgets_from_settings()
             # The scan wrote each step's Z into the panel's protocol before
             # run_ended, so the stage and the step editor show the new focus.
             self._draw_protocol_steps()
 
         events = RunEvents(
             frame_captured=show_captured_frame,
-            scan_started=lambda *_scan: self._run_scan_pre_callback(),
-            scan_ended=lambda *_scan: self.draw_protocol_buttons(),
-            step_started=lambda step_index: go_to_step(protocol, step_index, include_move=False),
-            video_progress=show_video_progress,
+            scan_started=lambda _started: self._run_scan_pre_callback(),
+            scan_ended=lambda _ended: self.draw_protocol_buttons(),
+            step_started=lambda started: go_to_step(
+                protocol, started.step_index, include_move=False
+            ),
             run_ended=_ended,
             on_ui_thread=True,
         )
@@ -1230,11 +1333,11 @@ class ProtocolSettings(FloatLayout):
     def _scan_start(self) -> typing.Callable[[], None]:
         ctx = _app_ctx.ctx
         return self._sequenced_capture_start(
-            start_run=ctx.session.protocol_runner().start_single_scan,
+            start_run=ctx.session.protocol_runner.start_single_scan,
             button='scan',
             protocol=self._protocol.copy_for_execution(),
-            scan_started=lambda *_scan: self._run_scan_pre_callback(),
-            scan_ended=lambda *_scan: self.draw_protocol_buttons(),
+            scan_started=lambda _started: self._run_scan_pre_callback(),
+            scan_ended=lambda _ended: self.draw_protocol_buttons(),
         )
 
     def run_protocol_from_ui(self):
@@ -1247,16 +1350,17 @@ class ProtocolSettings(FloatLayout):
 
     def _protocol_start(self) -> typing.Callable[[], None]:
         ctx = _app_ctx.ctx
-        # The run's own copy: the panel's protocol is the person's, and is
-        # not the run's to change.
+        # The run's own copy, taken at the press: the run starts on a worker,
+        # so it runs what was shown when pressed; the panel's protocol is the
+        # person's, and is not the run's to change.
         protocol = self._protocol.copy_for_execution()
 
-        def _scan_started(*_scan):
+        def _scan_started(_started: ScanStarted):
             self.draw_protocol_buttons()
             self._run_scan_pre_callback()
 
         return self._sequenced_capture_start(
-            start_run=ctx.session.protocol_runner().start_protocol,
+            start_run=ctx.session.protocol_runner.start_protocol,
             button='protocol',
             protocol=protocol,
             scan_started=_scan_started,
@@ -1266,15 +1370,15 @@ class ProtocolSettings(FloatLayout):
         settings = _app_ctx.ctx.settings
         ctx = _app_ctx.ctx
 
-        for layer in common_utils.get_layers():
-            layer_obj = ctx.image_settings.layer_lookup(layer=layer)
-            layer_obj._initializing = True
+        for channel in common_utils.get_channels():
+            channel_control = ctx.image_settings.channel_control_lookup(channel=channel)
+            channel_control._initializing = True
             try:
-                layer_obj.ids['autofocus'].state = (
-                    'down' if settings[layer]['autofocus'] else 'normal'
+                channel_control.ids['autofocus'].state = (
+                    'down' if settings[channel]['autofocus'] else 'normal'
                 )
             finally:
-                layer_obj._initializing = False
+                channel_control._initializing = False
 
     def _run_scan_pre_callback(self):
         Clock.schedule_once(lambda dt: self.update_step_ui(), 0)
@@ -1285,8 +1389,8 @@ class ProtocolSettings(FloatLayout):
         button: str,
         protocol: Protocol,
         *,
-        scan_started: typing.Callable[..., object],
-        scan_ended: typing.Callable[..., object] | None = None,
+        scan_started: typing.Callable[[ScanStarted], object],
+        scan_ended: typing.Callable[[ScanEnded], object] | None = None,
     ) -> typing.Callable[[], None]:
         """Read a Scan or Protocol run's inputs from the panel; return the call that starts it.
 
@@ -1300,7 +1404,7 @@ class ProtocolSettings(FloatLayout):
         """
         logger.info('[LVP Main  ] ProtocolSettings._sequenced_capture_start()')
 
-        def _ended(*ended):
+        def _ended(_ended: RunEnded):
             self.reset_autofocus_ui()
             restore_display_after_run()
 
@@ -1308,26 +1412,21 @@ class ProtocolSettings(FloatLayout):
             frame_captured=show_captured_frame,
             scan_started=scan_started,
             scan_ended=scan_ended,
-            step_started=lambda step_index: go_to_step(protocol, step_index, include_move=False),
-            video_progress=show_video_progress,
+            step_started=lambda started: go_to_step(
+                protocol, started.step_index, include_move=False
+            ),
             run_ended=_ended,
             on_ui_thread=True,
         )
 
-        sequence_name = self.ids['protocol_filename'].text
         enable_image_saving = not self.saving_disabled
 
         def _start():
             started = start_run(
                 protocol,
-                sequence_name=sequence_name,
                 enable_image_saving=enable_image_saving,
                 events=events,
             )
             self._runs_started_here[button] = started
-            # A start() that failed during setup unwound as a failed run: its
-            # run_dir is None (set_last_save_folder no-ops on None), so the
-            # saved folder never names a run that did not happen.
-            set_last_save_folder(dir=started.progress().run_dir)
 
         return _start

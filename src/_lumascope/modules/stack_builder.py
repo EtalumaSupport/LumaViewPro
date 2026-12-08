@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 import _lumascope.modules.image_utils as image_utils
-import _lumascope.modules.layer_record as layer_record
+import _lumascope.modules.channel_record as channel_record
 import _lumascope.modules.post_derivation as post_derivation
 import _lumascope.modules.image_mode as image_mode
 import _lumascope.modules.common_utils as common_utils
@@ -19,13 +19,18 @@ from _lumascope.modules.exceptions import (
     HyperstacksSavingNotice,
 )
 from _lumascope.modules.notification_center import notifications
-from _lumascope.modules.protocol_post_processor import ProtocolPostProcessor, operation_key
+from _lumascope.modules.api_surface import ProgressCallback
+from _lumascope.modules.protocol_post_processor import (
+    ProtocolPostProcessor,
+    group_progress,
+    operation_key,
+)
 from _lumascope.modules.protocol_post_processing_result import PostProcResult
 from _lumascope.modules.protocol_post_record import ProtocolPostRecord
 
 import logging
 
-logger = logging.getLogger('lvp_logger')
+logger = logging.getLogger('LVP')
 
 
 def build_hyperstacks_for_run(
@@ -52,8 +57,14 @@ def build_hyperstacks_for_run(
         The future the build settles.
     """
     key = operation_key(PostFunction.HYPERSTACK)
+    # A run builds once and answers once, so a second run's announcement or
+    # answer inside the repeat window is that run's, never a repeat.
     notifications.report_outcome(
-        HyperstacksSavingNotice(), solicited=False, category='Post-processing', operation_key=key
+        HyperstacksSavingNotice(),
+        solicited=False,
+        category='Post-processing',
+        operation_key=key,
+        once_per_run=True,
     )
 
     def answer(settled: concurrent.futures.Future) -> None:
@@ -66,6 +77,7 @@ def build_hyperstacks_for_run(
                     category='Post-processing',
                     untyped_title='Hyperstacks Not Saved',
                     operation_key=key,
+                    once_per_run=True,
                 )
                 return
             notifications.report_outcome(
@@ -73,6 +85,7 @@ def build_hyperstacks_for_run(
                 solicited=False,
                 category='Post-processing',
                 operation_key=key,
+                once_per_run=True,
             )
         finally:
             on_end()
@@ -89,6 +102,12 @@ def build_hyperstacks_for_run(
 class StackBuilder(ProtocolPostProcessor):
     _PLACE = 'plane'
     _ONE_PER_ADD = ' Steps Added together make one hyperstack.'
+    # A stack's T axis is its scans, so one the run ended partway through
+    # is left out rather than refusing the stack its complete ones.
+    _WHOLE_SCANS_ONLY = True
+    # Only the run that wrote a folder builds its hyperstacks, so a folder
+    # of single images means that run had nothing to stack.
+    _SINGLES_ARE_COMPLETE = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(
@@ -133,7 +152,7 @@ class StackBuilder(ProtocolPostProcessor):
         scan = group['Scan Count']
         if recording_frames.is_video_frame(group['Filepath'].iloc[0]):
             scan = group['Filepath'].map(recording_frames.frame_number)
-        return scan.astype(str) + ',' + group['Z-Slice'].astype(str) + ',' + group['Color']
+        return scan.astype(str) + ',' + group['Z-Slice'].astype(str) + ',' + group['channel']
 
     def _generate_filename(self, df: pd.DataFrame, post: tuple[str, ...], **kwargs) -> str:
         row0 = df.iloc[0]
@@ -166,7 +185,7 @@ class StackBuilder(ProtocolPostProcessor):
             )
         )
 
-        outfile = f'{self._prepend_capture_root(name, kwargs)}.ome.tiff'
+        outfile = f'{self._prepend_file_name_prefix(name, kwargs)}.ome.tiff'
         return outfile
 
     def _filter_ignored_types(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -199,6 +218,11 @@ class StackBuilder(ProtocolPostProcessor):
                 output_file_loc=kwargs['output_file_loc'],
                 save_encoding=kwargs['save_encoding'],
                 channel_colors=kwargs['channel_colors'],
+                on_progress=group_progress(
+                    kwargs['on_progress'],
+                    current_group=kwargs['current_group'],
+                    total_groups=kwargs['total_groups'],
+                ),
             )
         )
 
@@ -241,10 +265,10 @@ class StackBuilder(ProtocolPostProcessor):
         output_file_loc: pathlib.Path,
         plane_metadata: dict,
         significant_bits: int,
-        channel_colors: layer_record.ChannelColors,
+        channel_colors: channel_record.ChannelColors,
         input_records: list[dict | None],
     ):
-        channel_names = df['Color'].unique().tolist()
+        channel_names = df['channel'].unique().tolist()
         # The hyperstack inherits the depth the caller carried from the
         # load_pixels read of the input frames -- no second open to re-derive
         # what those pixels already came tagged with.
@@ -281,7 +305,7 @@ class StackBuilder(ProtocolPostProcessor):
             input_records=input_records,
             channel_names=channel_names,
             channel_colors=[
-                layer_record.output_color(name, channel_colors) for name in channel_names
+                channel_record.output_color(name, channel_colors) for name in channel_names
             ],
             plane_positions={
                 'PositionX': plane_metadata['PositionX'],
@@ -295,22 +319,11 @@ class StackBuilder(ProtocolPostProcessor):
 
         options = {
             'photometric': 'minisblack',
-            'compression': 'lzw',
             # tifffile always emits an XResolution tag, defaulting to 1/1. Under
             # CENTIMETER that reads as one pixel per centimetre -- a concrete and
             # wildly wrong scale claim. NONE is the TIFF convention for "ratio
             # only, no absolute unit", which is what an unknown scale means.
             'resolutionunit': 'CENTIMETER' if pixel_size_um is not None else 'NONE',
-            # 0 for the same Windows kernel-handle-leak reason as the still save
-            # paths -- tifffile's per-write ThreadPoolExecutor holds an Event
-            # handle that outlives cleanup. That leak is the governing reason
-            # and holds regardless of throughput. A hyperstack is ONE write()
-            # call streaming every plane, so the executor's per-page overhead is
-            # paid per plane; on a fast many-core dev machine dropping it
-            # measured several times faster, but that margin has not been
-            # measured on slower field hardware, where compression is a larger
-            # share of each page and could outweigh the overhead.
-            'maxworkers': 0,
         }
 
         # The TIFF resolution tag is a scale claim too, and it is built by
@@ -334,11 +347,19 @@ class StackBuilder(ProtocolPostProcessor):
         output_file_loc: pathlib.Path,
         *,
         save_encoding: str,
-        channel_colors: layer_record.ChannelColors,
+        channel_colors: channel_record.ChannelColors,
         sort_order: list[str] | None = None,
+        on_progress: ProgressCallback | None = None,
     ):
+        """Build one stack of *df*'s planes; *on_progress* hears the share of its reads done.
+
+        Every plane is read three times -- its geometry, its depth and
+        record, its pixels as they stream into the writer -- and the percent
+        counts all three, so it moves from the first read rather than sitting
+        at 0 through the two header passes.
+        """
         if sort_order is None:
-            sort_order = ['Scan Count', 'Z-Slice', 'Color Index']
+            sort_order = ['Scan Count', 'Z-Slice', 'Channel Index']
 
         # An empty frame set has no columns to read when it arrives as an
         # empty row list, and satisfies the rectangularity test below by
@@ -357,7 +378,7 @@ class StackBuilder(ProtocolPostProcessor):
         # per-recording (manual frames) build.
         num_t = df['Scan Count'].nunique()
         num_z = df['Z-Slice'].nunique()
-        num_c = df['Color'].nunique()
+        num_c = df['channel'].nunique()
 
         # A hyperstack is a rectangular T x Z x C cube: every channel must be
         # captured at the same z-slices and scan counts, exactly once each. A
@@ -370,7 +391,7 @@ class StackBuilder(ProtocolPostProcessor):
         # well, and its one way to be non-rectangular is a channel change
         # while it recorded, which each frame's row records truthfully.
         expected_planes = num_t * num_z * num_c
-        captured_cells = df.groupby(['Scan Count', 'Z-Slice', 'Color']).ngroups
+        captured_cells = df.groupby(['Scan Count', 'Z-Slice', 'channel']).ngroups
         if len(df) != expected_planes or captured_cells != expected_planes:
             if 'Well' in df.columns:
                 # A custom step has no well, and is named by nothing here.
@@ -392,10 +413,20 @@ class StackBuilder(ProtocolPostProcessor):
                 )
             return {'status': False, 'error': error, 'metadata': {}}
 
-        _, color_idx_map = np.unique(df['Color'], return_inverse=True)
-        df['Color Index'] = color_idx_map
+        _, channel_idx_map = np.unique(df['channel'], return_inverse=True)
+        df['Channel Index'] = channel_idx_map
 
         df = df.sort_values(by=sort_order, ascending=True)
+
+        reads, done = 3 * len(df), 0
+
+        def _counted(value):
+            # One plane's read is done; *value* is what it read.
+            nonlocal done
+            done += 1
+            if on_progress is not None:
+                on_progress(done / reads * 100, None)
+            return value
 
         row0 = df.iloc[0]
         sample_image_file_loc = path / row0['Filepath']
@@ -409,7 +440,9 @@ class StackBuilder(ProtocolPostProcessor):
         # written first, so every plane's dtype is read from its header here.
         # That pair is the one mixture a stack promotes; any other is refused
         # below, plane by plane.
-        plane_dtypes = {image_utils.read_image_geometry(path / fp)[1] for fp in df['Filepath']}
+        plane_dtypes = {
+            _counted(image_utils.read_image_geometry(path / fp))[1] for fp in df['Filepath']
+        }
         promotes_uint8 = plane_dtypes == {np.dtype(np.uint8), np.dtype(np.uint16)}
         stack_dtype = np.dtype(np.uint16) if promotes_uint8 else sample_image.dtype
         # The run's encoding decides how an 8-bit plane enters that stack. A
@@ -422,18 +455,26 @@ class StackBuilder(ProtocolPostProcessor):
         # The output's depth claim and per-plane timing resolve from every
         # input's header before the write starts -- neither can be collected
         # during the plane stream because the OME metadata is written first.
-        headers = [image_utils.read_tiff_depth_and_record(path / fp) for fp in df['Filepath']]
+        headers = [
+            _counted(image_utils.read_tiff_depth_and_record(path / fp)) for fp in df['Filepath']
+        ]
         input_depths = [depth for depth, _ in headers]
         output_depth = image_utils.resolve_output_depth(input_depths)
         input_records = [record for _, record in headers]
         timestamps = [image_utils.stated_frame_time(record) for record in input_records]
 
+        # Each plane states where its frame was taken, as the frame's file
+        # recorded it: after an autofocus that is the focus found, and the
+        # stage's own stop rather than the step's planned X, Y and Z, which
+        # the rows carry only to lay the stack out. A frame with no record,
+        # or a record without a position, gives its plane none.
         # Positions only: build_hyperstack_output_metadata derives every
         # unit list itself, so unit entries built here would be dead.
+        plate_positions = [(record or {}).get('plate_pos_mm') for record in input_records]
         plane_metadata = {
-            'PositionX': df['X'].tolist(),
-            'PositionY': df['Y'].tolist(),
-            'PositionZ': df['Z'].tolist(),
+            'PositionX': [pos['x'] if pos else None for pos in plate_positions],
+            'PositionY': [pos['y'] if pos else None for pos in plate_positions],
+            'PositionZ': [(record or {}).get('z_um') for record in input_records],
         }
 
         # Timing is all-or-nothing: DeltaT is the measured list only when
@@ -466,17 +507,20 @@ class StackBuilder(ProtocolPostProcessor):
             # values also builds rectangular wells whose scan counts are not a
             # dense 0..N-1 range.
             for _, row in df.iterrows():
-                t, z, c = row['Scan Count'], row['Z-Slice'], row['Color Index']
-                image, _, _ = image_utils.load_pixels(
-                    path / row['Filepath'], collapse_legacy_false_color=False
+                t, z, c = row['Scan Count'], row['Z-Slice'], row['Channel Index']
+                image, _, _ = _counted(
+                    image_utils.load_pixels(
+                        path / row['Filepath'], collapse_legacy_false_color=False
+                    )
                 )
 
                 if image_utils.is_color_image(image):
-                    # A layer's plane was baked in its colour; a composite's
+                    # A channel's plane was baked in its colour; a composite's
                     # is a colour image, read by luminance.
                     image = image_utils.rgb_image_to_gray(
                         image=image,
-                        baked=layer_record.stored_key(row['Color']) in common_utils.get_layers(),
+                        baked=channel_record.stored_key(row['channel'])
+                        in common_utils.get_channels(),
                     )
 
                 # Each plane must share the hyperstack's canvas; a per-plane
@@ -538,7 +582,8 @@ class StackBuilder(ProtocolPostProcessor):
         output_file_loc: pathlib.Path,
         *,
         save_encoding: str,
-        channel_colors: layer_record.ChannelColors,
+        channel_colors: channel_record.ChannelColors,
+        on_progress: ProgressCallback | None = None,
     ) -> dict:
         # Manual-recording entry point: sorts by Scan Count alone (Z and
         # Color axes collapse to single values for single recordings)
@@ -559,4 +604,5 @@ class StackBuilder(ProtocolPostProcessor):
             save_encoding=save_encoding,
             channel_colors=channel_colors,
             sort_order=['Scan Count'],
+            on_progress=on_progress,
         )

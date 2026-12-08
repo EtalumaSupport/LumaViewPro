@@ -26,15 +26,17 @@ import pytest
 
 import _lumascope.modules.lumascope_api._lumascope as lumascope_module
 from _lumascope.modules.exceptions import (
+    DisconnectStep,
     InstallationFileError,
-    ScopeDisconnectError,
+    ScopeDisconnectFailedError,
     ScopeInUseError,
 )
-from _lumascope.modules.lumascope_api import Lumascope
 from _lumascope.modules.lvp_lock import take_instance_lock
 from _lumascope.modules.path_utils import get_source_root
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings, installation_of_its_own
+from tests.scope_fakes import construct_scope
 
 # The server's test takes the installation's own lock, so the file runs on
 # one worker (`--dist loadgroup`, in the pytest addopts).
@@ -109,9 +111,9 @@ def test_every_real_scope_is_refused_while_another_process_holds_the_lock(no_har
     port = _free_port()
     root = _installation_on(port)
     builds = {
-        'Lumascope()': lambda: Lumascope(source_path=root, warn_pre_release=False),
+        'Lumascope()': lambda: construct_scope(installation_path=root, warn_pre_release=False),
         'create(simulate=False)': lambda: ScopeSession.create(
-            complete_settings(), source_path=str(root), warn_pre_release=False
+            complete_settings(), installation_path=str(root), warn_pre_release=False
         ),
     }
     before = _scope_threads()
@@ -130,14 +132,14 @@ def test_every_real_scope_is_refused_while_another_process_holds_the_lock(no_har
 
 
 def test_a_process_drives_one_real_scope(no_hardware):
-    first = Lumascope(source_path=installation_of_its_own(), warn_pre_release=False)
+    first = construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
     try:
         with pytest.raises(ScopeInUseError):
-            Lumascope(source_path=installation_of_its_own(), warn_pre_release=False)
+            construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
     finally:
         first.disconnect()
 
-    second = Lumascope(source_path=installation_of_its_own(), warn_pre_release=False)
+    second = construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
     second.disconnect()
 
 
@@ -147,7 +149,7 @@ def test_a_real_session_under_a_host_take_opens_and_leaves_the_take_held(no_hard
     host = take_instance_lock(root)
     try:
         session = ScopeSession.create(
-            complete_settings(), source_path=str(root), warn_pre_release=False
+            complete_settings(), installation_path=str(root), warn_pre_release=False
         )
         session.shutdown()
         assert not _another_process_can_take(port)
@@ -169,7 +171,9 @@ def test_a_host_composes_again_after_a_refused_bring_up_whose_teardown_raised(
     # A stand-in by design: no simulated part raises from its teardown.
     def raising_disconnect(scope):
         real_disconnect(scope)
-        raise ScopeDisconnectError({'camera': RuntimeError('did not close')})
+        raise ScopeDisconnectFailedError(
+            {(Board.CAMERA, DisconnectStep.DISCONNECT): RuntimeError('did not close')}
+        )
 
     def refused_bring_up(session, replaced):
         raise PermissionError('the bring-up was refused')
@@ -181,10 +185,10 @@ def test_a_host_composes_again_after_a_refused_bring_up_whose_teardown_raised(
             patched.setattr(ScopeSession, '_configure_scope', refused_bring_up)
             with pytest.raises(PermissionError):
                 ScopeSession.create(
-                    complete_settings(), source_path=str(root), warn_pre_release=False
+                    complete_settings(), installation_path=str(root), warn_pre_release=False
                 )
         again = ScopeSession.create(
-            complete_settings(), source_path=str(root), warn_pre_release=False
+            complete_settings(), installation_path=str(root), warn_pre_release=False
         )
         again.shutdown()
     finally:
@@ -193,7 +197,7 @@ def test_a_host_composes_again_after_a_refused_bring_up_whose_teardown_raised(
 
 def test_a_real_scope_gives_the_lock_back_at_disconnect(no_hardware):
     port = _free_port()
-    scope = Lumascope(source_path=_installation_on(port), warn_pre_release=False)
+    scope = construct_scope(installation_path=_installation_on(port), warn_pre_release=False)
     assert not _another_process_can_take(port)
 
     scope.disconnect()
@@ -203,16 +207,18 @@ def test_a_real_scope_gives_the_lock_back_at_disconnect(no_hardware):
 
 def test_a_real_scope_gives_the_lock_back_at_a_disconnect_that_raises(no_hardware, monkeypatch):
     port = _free_port()
-    scope = Lumascope(source_path=_installation_on(port), warn_pre_release=False)
+    scope = construct_scope(installation_path=_installation_on(port), warn_pre_release=False)
     real_disconnect = lumascope_module.Lumascope._disconnect
 
     # A stand-in by design: no simulated part raises from its teardown.
     def raising_disconnect(scope):
         real_disconnect(scope)
-        raise ScopeDisconnectError({'camera': RuntimeError('did not close')})
+        raise ScopeDisconnectFailedError(
+            {(Board.CAMERA, DisconnectStep.DISCONNECT): RuntimeError('did not close')}
+        )
 
     monkeypatch.setattr(lumascope_module.Lumascope, '_disconnect', raising_disconnect)
-    with pytest.raises(ScopeDisconnectError):
+    with pytest.raises(ScopeDisconnectFailedError):
         scope.disconnect()
 
     assert _another_process_can_take(port)
@@ -220,7 +226,7 @@ def test_a_real_scope_gives_the_lock_back_at_a_disconnect_that_raises(no_hardwar
 
 def test_a_constructor_that_raises_after_its_take_leaves_nothing_running(no_hardware, monkeypatch):
     def missing_timing(scope):
-        raise InstallationFileError(scope.source_path / 'camera_timing.json', 'is missing')
+        raise InstallationFileError(scope.installation_path / 'camera_timing.json', 'is missing')
 
     port = _free_port()
     root = _installation_on(port)
@@ -228,7 +234,7 @@ def test_a_constructor_that_raises_after_its_take_leaves_nothing_running(no_hard
     monkeypatch.setattr(lumascope_module.Lumascope, '_read_camera_timing', missing_timing)
 
     with pytest.raises(InstallationFileError):
-        Lumascope(source_path=root, warn_pre_release=False)
+        construct_scope(installation_path=root, warn_pre_release=False)
 
     assert _scope_threads() - before == set()
     assert _another_process_can_take(port)
@@ -236,7 +242,7 @@ def test_a_constructor_that_raises_after_its_take_leaves_nothing_running(no_hard
 
 def test_a_constructor_that_raises_closes_the_parts_it_opened(monkeypatch):
     def missing_timing(scope):
-        raise InstallationFileError(scope.source_path / 'camera_timing.json', 'is missing')
+        raise InstallationFileError(scope.installation_path / 'camera_timing.json', 'is missing')
 
     opened = []
 
@@ -261,7 +267,7 @@ def test_a_constructor_that_raises_closes_the_parts_it_opened(monkeypatch):
     monkeypatch.setattr(scope_class, '_read_camera_timing', missing_timing)
 
     with pytest.raises(InstallationFileError):
-        Lumascope(simulate=True, warn_pre_release=False)
+        construct_scope(simulate=True, warn_pre_release=False)
 
     assert [(type(part).__name__, part.is_connected()) for part in opened] == [
         ('SimulatedMotorBoard', False),
@@ -288,17 +294,64 @@ def test_a_simulated_scope_takes_no_lock(no_hardware):
     port = _free_port()
     root = _installation_on(port)
     with _held_by_another_process(port):
-        scope = Lumascope(simulate=True, source_path=root, warn_pre_release=False)
+        scope = construct_scope(simulate=True, installation_path=root, warn_pre_release=False)
         scope.disconnect()
 
 
-def test_the_server_does_not_start_beside_a_holder(capsys):
+def test_the_server_does_not_start_beside_a_holder(capsys, a_host_in_this_process):
     from _lumascope.modules.app_config import get_lvp_lock_port
     from _lumascope.rest.headless import main
 
     with _held_by_another_process(get_lvp_lock_port(get_source_root())):
         assert main(['--simulate']) == 1
     assert 'already running' in capsys.readouterr().err
+
+
+def test_the_server_prints_a_corrupt_current_json_exits_1_and_gives_the_lock_back(
+    monkeypatch, capsys, a_host_in_this_process
+):
+    import _lumascope.modules.path_utils
+    from _lumascope.rest.headless import main
+
+    port = _free_port()
+    root = installation_of_its_own()
+    current = root / 'data' / 'current.json'
+    current.write_text(json.dumps({'microscope': 'LS850', 'lvp_lock_port': port}))
+    monkeypatch.setattr(_lumascope.modules.path_utils, 'get_source_root', lambda *_args: root)
+
+    assert main(['--simulate']) == 1
+    said = capsys.readouterr()
+    assert said.err.strip().splitlines() == [
+        f"{current}: missing required keys: ['frame', 'live_folder']. "
+        'App cannot start without these keys.'
+    ]
+    assert 'REST server:' not in said.out
+    assert _another_process_can_take(port)
+
+
+def test_the_server_prints_a_model_it_does_not_know_exits_1_and_gives_the_lock_back(
+    monkeypatch, capsys, a_host_in_this_process
+):
+    import _lumascope.modules.path_utils
+    from _lumascope.rest.headless import main
+
+    port = _free_port()
+    root = installation_of_its_own()
+    (root / 'data' / 'current.json').write_text(
+        json.dumps(complete_settings(microscope='LS999', lvp_lock_port=port))
+    )
+    monkeypatch.setattr(_lumascope.modules.path_utils, 'get_source_root', lambda *_args: root)
+
+    assert main(['--simulate']) == 1
+    said = capsys.readouterr()
+    # The refusal's own words, not the crash hook's class-prefixed line.
+    [line] = said.err.strip().splitlines()
+    # Named by the setting the operator's current.json holds it under.
+    assert line.startswith('microscope must be a model in the scope catalog, one of ')
+    assert "'LS999' is not one." in line
+    assert 'LS850' in line
+    assert 'REST server:' not in said.out
+    assert _another_process_can_take(port)
 
 
 def test_the_server_takes_no_host():

@@ -3,12 +3,13 @@
 """A first saved still, on the simulator.
 
 Brings a session up from the user's settings, runs the startup motion,
-moves over a well, lights brightfield, and saves one still the way
-LumaViewPro's Capture button does. Prints the file and what its record says.
+moves over a well if the scope has an XY stage, lights brightfield, and
+saves one still the way LumaViewPro's Capture button does. Prints the file
+and what its record says.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/first_still.py
+    venv/bin/python docs/api_examples/first_still.py
 
 The same still over REST is ``first_still.sh``.
 """
@@ -17,29 +18,42 @@ from lumascope import ScopeSession
 
 
 def main():
-    session = ScopeSession.create(ScopeSession.load_user_settings('.'), simulate=True)
+    session = ScopeSession.create(
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
+    )
     try:
         # The startup motion: every axis homed, then the turret. A move
         # before it is refused, because the position is unknown.
-        session.run_application_session()
+        session.startup_motion()
+        # A new install has not been told which objective is mounted, and a
+        # still is refused until it has: the still records its scale. Answer
+        # the objective question with the objective in the light path (on
+        # the simulator, the one it proposes).
+        question = session.objective_question
+        if question is not None:
+            session.confirm_objective(question.proposed, slot=question.turret_slot)
         scope = session.scope
-        scope.motion.move_to_well('B2')
+        # A scope with an XY stage moves over a well; one with focus alone
+        # (an LS820) takes its still where the sample is.
+        if scope.capabilities.has_xy_stage:
+            scope.motion.move_to_well('B2')
 
-        # 5 mA lights the simulator's specimen without clipping; brightfield
-        # saturates from about 20 mA at the shipped exposure.
-        scope.illumination.led_on('BF', 5)
-
-        # The still is named for the lit LED, and the camera holds that
-        # channel's stored gain and exposure for its frame.
-        saved = session.manual_capture.capture(false_color_on=False).result(timeout=30)
-        scope.illumination.leds_off()
+        # The still is named for the shown channel, and the camera holds
+        # that channel's stored gain and exposure for its frame. Lighting it
+        # lights it at its stored current: brightfield's 5 mA lights the
+        # simulator's specimen without clipping, and it saturates from about
+        # 25 mA at the shipped exposure.
+        session.show_channel('BF')
+        session.light_shown_channel(True)
+        saved = session.manual_capture.start_save_still().result(timeout=30)
+        session.light_shown_channel(False)
 
         still = saved[0]
         full_scale = (1 << still.significant_bits) - 1
         print(f'Saved {still.file}')
         print(f'  channel {still.channel}, well {still.well_label}')
-        print(f'  exposure {still.frame.exposure_ms} ms, gain {still.frame.gain_db} dB')
-        print(f'  lit: {still.frame.dark is False}')
+        print(f'  exposure {still.record.exposure_ms} ms, gain {still.record.gain_db} dB')
+        print(f'  lit: {still.record.dark is False}')
         print(f'  brightest pixel {still.statistics.maximum} of {full_scale}')
         return still
     finally:

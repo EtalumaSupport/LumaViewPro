@@ -11,8 +11,9 @@ conversion. A script had neither.
 
 ``ScopeSession.go_to_step`` goes to a step as a click does, through
 ``ProtocolsAPI.step_targets``, the one conversion the run engine now calls
-too, as one task on the IO lane that asks about every axis once before
-anything moves.
+too: every refusal asked before anything moves, then one task on the motion
+lane that asks about every axis once and starts the moves, then one on the
+LED board's lane that stores the step and lights its preview.
 """
 
 from __future__ import annotations
@@ -21,26 +22,28 @@ import ast
 import copy
 import datetime
 import logging
+import threading
 
 import pandas as pd
 import pytest
 
 from _lumascope.modules.exceptions import (
-    ArgumentRefusedError,
     AxisStateUnknownError,
+    CameraSettingFailedError,
     PositionOutOfRangeError,
     ProtocolRunRefusedError,
 )
+from _lumascope.modules.image_mode import ImageMode
 from _lumascope.modules.lumascope_api.illumination import LedState
 from _lumascope.modules.protocol import Protocol, StepNotFoundError
-from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.scope_session import ScopeSession, ShownChannel
 from tests.ast_seams import parse_module, production_modules, walk_defs
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES, channel_reading, home_sim_scope
 from tests.settings_fixtures import complete_settings
 from tests.test_adding_a_step_is_an_api_capability import session  # noqa: F401 -- pytest fixture
 from tests.case_walk import failing_cases
-from tests.stock_channels import LED0, LED1
-from tests.protocol_fixtures import protocol_from_file, protocol_of
+from tests.stock_channels import LED0
+from tests.protocol_fixtures import protocol_of
 
 _PLATE = '96 well microplate'
 _OTHER_PLATE = 'Four-Slide Holder'
@@ -54,7 +57,7 @@ def _step(x: float, y: float, z: float, objective: str) -> dict:
         'Y': y,
         'Z': z,
         'Auto_Focus': False,
-        'Color': 'BF',
+        'channel': 'BF',
         'False_Color': False,
         'Illumination': 50.0,
         'Gain': 1.0,
@@ -70,7 +73,6 @@ def _step(x: float, y: float, z: float, objective: str) -> dict:
         'Z-Stack Group ID': 0,
         'Acquire': 'image',
         'Video Config': {'duration': 1.0},
-        'Stim_Config': {},
         'Step Index': 0,
         'Auto_Named': False,
         'Label': '',
@@ -88,7 +90,7 @@ def _protocol(labware: str, *steps: dict) -> Protocol:
             'period': datetime.timedelta(minutes=1.0),
             'duration': datetime.timedelta(hours=1.0),
             'labware_id': labware,
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )
@@ -157,6 +159,18 @@ def no_motor_session():
 
 
 @pytest.fixture
+def stimulating_session():
+    """Homed, with BF acquiring nothing, stimulating, and focused at 7000 um."""
+    built = ScopeSession.create(
+        complete_settings(BF={'acquire': None, 'stim_enabled': True, 'focus_z_um': 7000.0}),
+        simulate=True,
+    )
+    home_sim_scope(built.scope)
+    yield built
+    _close(built)
+
+
+@pytest.fixture
 def turret_session():
     settings = complete_settings(microscope='LS850T')
     settings['turret_objectives'] = dict(TEST_TURRET_OBJECTIVES)
@@ -207,7 +221,7 @@ class TestTheMove:
 
         assert (refused.value.reason, refused.value.axis) == ('position_out_of_range', 'Y')
         motion.wait_until_finished_moving(timeout_s=_MOVE_WAIT_S)
-        assert (motion.get_target_positions()['X'], motion.get_target_positions()['Y']) == (
+        assert (motion.target_positions['X'], motion.target_positions['Y']) == (
             60_000.0,
             40_000.0,
         )
@@ -220,7 +234,7 @@ class TestTheMove:
         turret_session.go_to_step(protocol, 0)
 
         _settled_position(turret_session)
-        assert turret_session.scope.motion.turret_status().slot == slots[objective]
+        assert turret_session.scope.motion.turret_status.slot == slots[objective]
         targets = turret_session.scope.protocols.step_targets(protocol, 0)
         assert targets.turret_slot == slots[objective]
 
@@ -260,6 +274,34 @@ class TestTheRefusals:
 
         assert moves == []
 
+    # parametrize-justified: the two forms are two members, each its own surface.
+    @pytest.mark.parametrize('member', ['go_to_step', 'start_go_to_step'])
+    def test_a_camera_range_unread_is_refused_before_anything_moves(
+        self, session, monkeypatch, member
+    ):
+        """With the camera's gain and exposure range unread, either form is
+        refused ``'camera_read_failed'``, in the words the camera's own writes
+        give it and naming the step's gain and exposure, before the stage is
+        sent anywhere, and the step's values are not stored."""
+        camera = session.scope.camera
+        camera.set_image_mode(ImageMode.EIGHT_BIT)
+        session.scope.simulation.refuse_camera_read('minimum_exposure', 'failed', count=1)
+        camera.set_image_mode(ImageMode.SCIENTIFIC)
+        moves = _spy_moves(monkeypatch, session)
+        step = _step(60.0, 40.0, 5000.0, _objective_of(session))
+        step['Gain'] = 9.0
+        protocol = _protocol(_PLATE, step)
+        before = copy.deepcopy(session.settings['BF'])
+
+        with pytest.raises(CameraSettingFailedError) as refused:
+            getattr(session, member)(protocol, 0)
+
+        assert refused.value.reason == 'camera_read_failed'
+        assert refused.value.setting == 'gain_db,exposure_ms'
+        assert 'gain and exposure range could not be read' in str(refused.value)
+        assert moves == []
+        assert session.settings['BF'] == before
+
     def test_glass_the_turret_does_not_carry_is_refused_before_anything_moves(
         self, turret_session, monkeypatch
     ):
@@ -284,7 +326,7 @@ class TestTheRefusals:
         objective = '20x Oly'
         slot = next(s for s, o in TEST_TURRET_OBJECTIVES.items() if o == objective)
         protocol = _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, objective))
-        live = turret_session.get_setting('live_folder')
+        live = turret_session.setting('live_folder')
         turret_session.save_protocol(protocol, f'{live}/one_step.tsv')
         with TestClient(build_app(turret_session)) as client:
             loaded = client.post('/api/v1/load_protocol', json={'file_path': 'one_step.tsv'}).json()
@@ -294,7 +336,7 @@ class TestTheRefusals:
 
             with pytest.raises(ProtocolRunRefusedError) as refused:
                 turret_session.go_to_step(protocol, 0)
-            answer = client.post('/api/v1/go_to_step', json=asked)
+            answer = client.post('/api/v1/start_go_to_step', json=asked)
         assert refused.value.reason == 'turret_objectives_unassigned'
         assert (answer.status_code, answer.json()['reason']) == (409, refused.value.reason)
 
@@ -335,8 +377,9 @@ class TestOneTargetComputation:
     def test_only_the_one_conversion_converts_a_step_position(self):
         # stage_targets decides which axes a step move drives; a step mover
         # converting through plate_to_stage itself would drive X and Y on a
-        # scope without them, as default_move did. The plate-frame move
-        # converts the one axis it was asked to drive.
+        # scope without them, as default_move did. The plate-frame moves
+        # (to a place, and to the nearest point) convert through their one
+        # conversion, the one axis they were asked to drive.
         callers = [
             f'{rel}::{qualname}'
             for rel, tree in production_modules()
@@ -355,7 +398,7 @@ class TestOneTargetComputation:
         ]
         assert set(callers) == {
             'src/_lumascope/modules/lumascope_api/protocols.py::ProtocolsAPI.stage_targets',
-            'src/_lumascope/modules/lumascope_api/motion.py::MotionAPI._plate_target_to_stage',
+            'src/_lumascope/modules/lumascope_api/motion.py::MotionAPI._plate_to_stage_um',
         }, callers
 
     def test_the_gui_navigation_moves_no_axis_itself(self):
@@ -366,13 +409,13 @@ class TestOneTargetComputation:
 
 
 class TestTheStepIntoItsLayer:
-    def test_the_layer_takes_the_steps_values_and_acquires_as_the_step_does(self, session):
+    def test_the_layer_takes_the_steps_values_and_acquires_as_the_step_does(
+        self, stimulating_session
+    ):
+        session = stimulating_session
         step = _step(60.0, 40.0, 5000.0, _objective_of(session))
         step.update({'Gain': 7.0, 'Exposure': 33.0, 'Illumination': 120.0, 'Acquire': 'video'})
         protocol = _protocol(_PLATE, step)
-        session.settings['BF']['acquire'] = None
-        session.settings['BF']['stim_config'] = {'enabled': True}
-        session.settings['BF']['focus'] = 7000.0
 
         session.go_to_step(protocol, 0)
 
@@ -381,12 +424,11 @@ class TestTheStepIntoItsLayer:
         assert layer['exposure_ms'] == 33.0
         assert layer['illumination_ma'] == 120.0
         # The saved focus is where New starts; visiting a step leaves it.
-        assert layer['focus'] == 7000.0
+        assert layer['focus_z_um'] == 7000.0
         assert layer['acquire'] == 'video'
-        assert layer['video_config'] == step['Video Config']
-        assert layer['video_config'] is not step['Video Config'], 'the protocol owns its dicts'
-        # A layer set to acquire stops stimulating: set_channel_acquire's rule.
-        assert layer['stim_config']['enabled'] is False
+        assert layer['video_duration_s'] == step['Video Config']['duration']
+        # A layer set to acquire stops stimulating: the one channel write's rule.
+        assert layer['stim_enabled'] is False
 
     def test_a_scope_with_no_motor_still_loads_the_step_into_its_layer(self, no_motor_session):
         step = _step(10.0, 10.0, 0.0, _objective_of(no_motor_session))
@@ -408,78 +450,44 @@ class TestTheStepIntoItsLayer:
 
         assert unhomed_session.settings['BF'] == before
 
-    def test_a_stimulation_naming_no_layer_is_refused_before_anything_changes(
-        self, session, monkeypatch
-    ):
-        moves = _spy_moves(monkeypatch, session)
-        step = _step(60.0, 40.0, 5000.0, _objective_of(session))
-        step['Stim_Config'] = {'Purple': {'enabled': True}}
-        protocol = _protocol(_PLATE, step)
-        before = copy.deepcopy(session.settings['BF'])
-
-        with pytest.raises(ArgumentRefusedError) as refused:
-            session.go_to_step(protocol, 0)
-
-        assert (refused.value.reason, refused.value.value) == ('channel_unknown', 'Purple')
-        assert moves == []
-        assert session.settings['BF'] == before
-        assert 'Purple' not in session.settings
-
-    def test_a_step_saved_before_stimulation_leaves_the_stimulation_settings_alone(
-        self, no_motor_session, tmp_path
-    ):
-        # A v4 file predates the Stim_Config column, so its steps record no
-        # stimulation; going to one must not stand a made-up one in for it.
-        saved = tmp_path / 'protocol_v4.tsv'
-        _protocol('Center Plate', _step(10.0, 10.0, 0.0, _objective_of(no_motor_session))).to_file(
-            saved
+    def test_going_to_a_step_leaves_the_stimulation_settings_alone(self, no_motor_session):
+        # A protocol carries no stimulation, so going to a step has none to
+        # write: each layer keeps the stimulation its own controls hold.
+        protocol = _protocol(
+            'Center Plate', _step(10.0, 10.0, 0.0, _objective_of(no_motor_session))
         )
-        dropped = set(Protocol.COLUMNS[Protocol.CURRENT_VERSION]) - set(Protocol.COLUMNS[4])
-        lines, keep = [], None
-        for line in saved.read_text().splitlines():
-            cells = line.split('\t')
-            if cells[0] == 'Version':
-                cells = ['Version', '4']
-            elif 'Name' in cells and 'Color' in cells:
-                keep = [i for i, name in enumerate(cells) if name not in dropped]
-            if keep is not None and len(cells) > max(keep):
-                cells = [cells[i] for i in keep]
-            lines.append('\t'.join(cells))
-        saved.write_text('\n'.join(lines) + '\n')
-        protocol = protocol_from_file(saved)
         stimulating = [
             layer
-            for layer, values in no_motor_session.settings.items()
-            if isinstance(values, dict) and values.get('stim_config') is not None
+            for layer, values in no_motor_session.settings_snapshot.items()
+            if isinstance(values, dict) and 'stim_enabled' in values
         ]
         for layer in stimulating:
-            no_motor_session.update_settings(f'{layer}.stim_config.pulse_count', 7)
-        before = {
-            layer: copy.deepcopy(no_motor_session.settings[layer]['stim_config'])
-            for layer in stimulating
-        }
+            no_motor_session.set_channel_settings(layer, stim_pulse_count=7)
+
+        def stimulation(layer):
+            held = no_motor_session.settings[layer]
+            return {key: copy.deepcopy(held[key]) for key in held if key.startswith('stim_')}
+
+        before = {layer: stimulation(layer) for layer in stimulating}
         assert before, 'no layer carries a stimulation to protect'
 
         no_motor_session.go_to_step(protocol, 0)
 
-        assert {
-            layer: no_motor_session.settings[layer]['stim_config'] for layer in before
-        } == before
-        assert protocol.step_row(step_index=0)['Stim_Config'] == {}
+        assert {layer: stimulation(layer) for layer in before} == before
 
 
 class TestTheLedPreview:
     @staticmethod
     def _lit(built: ScopeSession) -> set[str | None]:
-        """The name of every lit LED address (None for one the identity does not name)."""
+        """The channel of every lit LED address (None for one the identity does not name)."""
         return {
-            reading.name
-            for reading in built.scope.illumination.get_led_states()
+            reading.channel
+            for reading in built.scope.illumination.led_states
             if reading.state is LedState.LIT
         }
 
     def test_going_to_a_step_lights_its_channel_when_the_preview_is_on(self, session):
-        session.settings['protocol_led_on'] = True
+        session.set_setting('protocol_led_on', True)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
 
         session.go_to_step(protocol, 0)
@@ -487,7 +495,7 @@ class TestTheLedPreview:
         assert self._lit(session) == {'BF'}
 
     def test_going_to_a_step_darkens_everything_when_the_preview_is_off(self, session):
-        session.settings['protocol_led_on'] = False
+        session.set_setting('protocol_led_on', False)
         session.scope.illumination.led_on(LED0, 50.0)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
 
@@ -496,7 +504,7 @@ class TestTheLedPreview:
         assert self._lit(session) == set()
 
     def test_re_selecting_the_same_step_leaves_a_user_lit_channel_lit(self, session):
-        session.settings['protocol_led_on'] = True
+        session.set_setting('protocol_led_on', True)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
         session.go_to_step(protocol, 0)
         session.scope.illumination.led_on(LED0, 50.0)
@@ -509,7 +517,7 @@ class TestTheLedPreview:
     def test_a_re_selected_step_after_a_raw_leds_off_is_shown_dark(self, session):
         """A re-click moves the shown channel back to the step's layer lit as the
         LEDs read: dark after a raw ``leds_off``, though the session lit it."""
-        session.settings['protocol_led_on'] = True
+        session.set_setting('protocol_led_on', True)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
         session.go_to_step(protocol, 0)
         session.show_channel(LED0)
@@ -520,7 +528,7 @@ class TestTheLedPreview:
         assert self._lit(session) == set()
 
     def test_a_different_step_previews_again(self, session):
-        session.settings['protocol_led_on'] = True
+        session.set_setting('protocol_led_on', True)
         objective = _objective_of(session)
         protocol = _protocol(
             _PLATE, _step(60.0, 40.0, 5000.0, objective), _step(61.0, 40.0, 5000.0, objective)
@@ -533,7 +541,7 @@ class TestTheLedPreview:
         assert self._lit(session) == {'BF'}
 
     def test_a_run_transition_forgets_the_last_step(self, session):
-        session.settings['protocol_led_on'] = True
+        session.set_setting('protocol_led_on', True)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
         session.go_to_step(protocol, 0)
         session.scope.illumination.led_off('BF')
@@ -544,6 +552,146 @@ class TestTheLedPreview:
         assert self._lit(session) == {'BF'}
 
 
+class TestTheLedsWhileTheTurretTurns:
+    """The turret turns on the motion lane, and the LEDs are free meanwhile.
+
+    The step's moves run on the motion lane and its channel and preview on
+    the LED board's, so a light switched while the turret turns lands at once.
+    Each test holds the turret mid-turn (``simulation.start_hold_axis``) and acts
+    there, then clears the hold well inside the motion monitor's 2 s stall
+    window.
+    """
+
+    @staticmethod
+    def _a_step_in_another_slot(built: ScopeSession) -> Protocol:
+        """A one-step BF protocol whose objective sits in slot 2, with the turret put in slot 1."""
+        built.scope.motion.move_turret(1)
+        return _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, TEST_TURRET_OBJECTIVES[2]))
+
+    @staticmethod
+    def _go_held(built: ScopeSession, protocol: Protocol, step_index: int):
+        """``go_to_step`` on its own thread, held mid-turn; returns its end and its outcome."""
+        ended = threading.Event()
+        outcome = []
+
+        def go() -> None:
+            try:
+                built.go_to_step(protocol, step_index)
+                outcome.append('returned')
+            except BaseException as ex:
+                outcome.append(ex)
+            finally:
+                ended.set()
+
+        held = built.scope.simulation.start_hold_axis('T')
+        threading.Thread(target=go, daemon=True).start()
+        held.result(_MOVE_WAIT_S)
+        return ended, outcome
+
+    @staticmethod
+    def _release(built: ScopeSession, ended: threading.Event) -> None:
+        built.scope.simulation.clear()
+        assert ended.wait(_MOVE_WAIT_S)
+
+    @staticmethod
+    def _shown_events(built: ScopeSession) -> list:
+        heard = []
+        built.add_shown_channel_listener(lambda shown: heard.append((shown.channel, shown.lit)))
+        return heard
+
+    def test_a_first_visits_preview_replaces_a_light_switched_while_the_turret_turns(
+        self, turret_session
+    ):
+        """D8: the switch lands at once, and the preview, after the turn, replaces it.
+
+        The shown-channel stream ends saying what ``shown_channel`` says: the
+        preview's darkening is told, though the step's channel was dark when
+        the go-to-step was asked.
+        """
+        built = turret_session
+        built.set_setting('protocol_led_on', False)
+        built.scope.illumination.leds_off()
+        protocol = self._a_step_in_another_slot(built)
+        heard = self._shown_events(built)
+        ended, outcome = self._go_held(built, protocol, 0)
+        try:
+            built.light_shown_channel(True)
+            assert not ended.is_set(), 'the light waited for the turret'
+        finally:
+            self._release(built, ended)
+
+        assert outcome == ['returned']
+        assert TestTheLedPreview._lit(built) == set()
+        assert built.shown_channel == ShownChannel('BF', False)
+        assert heard[-1] == ('BF', False)
+
+    def test_a_repeat_visit_keeps_the_light_the_person_switched_while_the_turret_turned(
+        self, turret_session
+    ):
+        """D12: a repeat leaves the LEDs as the person left them, read after the turn.
+
+        Shown on another channel since the first visit, the repeat moves the
+        shown channel back to the step's, lit as the shown channel is when the
+        light is decided: dark, since the person put it out mid-turn.
+        """
+        built = turret_session
+        built.set_setting('protocol_led_on', True)
+        protocol = self._a_step_in_another_slot(built)
+        built.go_to_step(protocol, 0)
+        built.show_channel(LED0)
+        built.scope.motion.move_turret(1)
+        heard = self._shown_events(built)
+        ended, outcome = self._go_held(built, protocol, 0)
+        try:
+            built.light_shown_channel(False)
+            assert not ended.is_set(), 'the light waited for the turret'
+        finally:
+            self._release(built, ended)
+
+        assert outcome == ['returned']
+        assert TestTheLedPreview._lit(built) == set()
+        assert built.shown_channel == ShownChannel('BF', False)
+        assert heard[-1] == ('BF', False)
+
+    def test_a_second_go_to_step_waits_for_the_first_to_end(self, turret_session):
+        """D10: one go-to-step at a time, across its two lanes.
+
+        The second asks for a step on glass the turret does not carry, refused
+        before anything of its own moves; while the first holds the turret
+        mid-turn, that refusal has not come, and it comes once the first has
+        ended. Interleaved, the stage would end at one step and the channel,
+        the preview and the record at the other.
+        """
+        built = turret_session
+        protocol = self._a_step_in_another_slot(built)
+        assert '40x Oly' not in TEST_TURRET_OBJECTIVES.values()
+        refused_step = _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, '40x Oly'))
+        ended, outcome = self._go_held(built, protocol, 0)
+        second = []
+        second_ended = threading.Event()
+
+        def go_second() -> None:
+            try:
+                built.go_to_step(refused_step, 0)
+            except BaseException as ex:
+                second.append(ex)
+            finally:
+                second_ended.set()
+
+        threading.Thread(target=go_second, daemon=True).start()
+        try:
+            # The one witness of a wait is its not having ended: bounded, and
+            # well inside the hold.
+            assert not second_ended.wait(0.5), 'the second go-to-step ran beside the first'
+        finally:
+            self._release(built, ended)
+        assert second_ended.wait(_MOVE_WAIT_S)
+
+        assert outcome == ['returned']
+        assert [type(ex) for ex in second] == [ProtocolRunRefusedError]
+        assert second[0].reason == 'turret_objectives_unassigned'
+
+
 # The settings key each step column lands in.
 STEP_TO_SETTINGS = {
     'Auto_Focus': 'autofocus',
@@ -552,9 +700,8 @@ STEP_TO_SETTINGS = {
     'Gain': 'gain_db',
     'Auto_Gain': 'auto_gain',
     'Exposure': 'exposure_ms',
-    'Sum': 'sum',
+    'Sum': 'frames_summed',
     'Acquire': 'acquire',
-    'Video Config': 'video_config',
 }
 
 
@@ -573,7 +720,6 @@ class TestEveryStepValueReachesTheLayer:
                 'Acquire': 'video',
                 'Z': 1234.0,
                 'Video Config': {'duration': 30},
-                'Stim_Config': {LED1: {'enabled': True, 'illumination_ma': 200}},
             }
         )
         protocol = _protocol('Center Plate', step)
@@ -583,16 +729,11 @@ class TestEveryStepValueReachesTheLayer:
         layer = no_motor_session.settings['BF']
         for column, key in STEP_TO_SETTINGS.items():
             assert layer[key] == step[column], f"{key} did not take the step's {column}"
-        assert no_motor_session.settings[LED1]['stim_config'] == step['Stim_Config'][LED1]
-        # The step's dicts are the protocol's: a later edit to them must not
-        # reach into the live settings.
-        step['Video Config']['duration'] = 999
-        step['Stim_Config'][LED1]['illumination_ma'] = 999
-        assert layer['video_config']['duration'] == 30
-        assert no_motor_session.settings[LED1]['stim_config']['illumination_ma'] == 200
+        # The Video Config cell's length, under the protocol file's word.
+        assert layer['video_duration_s'] == 30
 
     def test_a_scope_with_no_motor_previews_the_step(self, no_motor_session):
-        no_motor_session.settings['protocol_led_on'] = True
+        no_motor_session.set_setting('protocol_led_on', True)
         protocol = _protocol(
             'Center Plate', _step(10.0, 10.0, 0.0, _objective_of(no_motor_session))
         )
@@ -617,14 +758,14 @@ class TestTheSlotLookupCannotDisagreeWithTheRule:
         moves = _spy_moves(monkeypatch, turret_session)
         # a stand-in by design: the clear lands between two reads one call makes
         runtime_state = turret_session.scope.runtime_state
-        before_the_clear = runtime_state.get_turret_config()
+        before_the_clear = runtime_state.turret_config()
         reads = []
 
         def turret_config():
             reads.append(None)
             return before_the_clear if len(reads) == 1 else dict.fromkeys(before_the_clear)
 
-        monkeypatch.setattr(runtime_state, 'get_turret_config', turret_config)
+        monkeypatch.setattr(runtime_state, 'turret_config', turret_config)
         protocol = _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, '20x Oly'))
 
         with pytest.raises(ProtocolRunRefusedError) as refused:

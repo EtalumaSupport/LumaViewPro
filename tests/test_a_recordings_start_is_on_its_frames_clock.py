@@ -20,10 +20,10 @@ stepped clock instead leaves out the first 500 ms of frames.
 import threading
 import time
 
-import _lumascope.modules.manual_recording as manual_recording_module
-from _lumascope.modules.activity_claim import ActivityClaim
+from tests.disk_fakes import PLENTY_MB, free_space_is
+from tests.protocol_drives import a_claim_its_scope_asks
 from _lumascope.modules.image_utils import read_file_record, stated_frame_time
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.manual_recording import ManualRecordingController
 from _lumascope.modules.run_events import RunEvents, VideoPhase
 from tests.scope_fakes import bind_settings_like_a_session
@@ -77,20 +77,19 @@ def test_a_manual_recordings_first_frame_is_not_moved_by_a_step_of_the_wall_cloc
 ):
     # The disk probe would report this machine's free space; ample free disk
     # keeps the recording's start the only thing under test.
-    monkeypatch.setattr(
-        manual_recording_module, 'check_disk_space_ok', lambda *_: (True, 1_000_000.0)
-    )
+    free_space_is(monkeypatch, PLENTY_MB)
     bind_settings_like_a_session(sim_scope, objective_id='4x Oly')
     controller = ManualRecordingController(
+        on_saved=lambda folder: None,
         scope=sim_scope,
         settings_snapshot=lambda: complete_settings(
             live_folder=str(tmp_path),
-            video_as_frames=True,
+            video_recording_format='frames',
             video={'max_fps': 0, 'max_duration_s': 60, 'timestamp_overlay': False},
         ),
-        shown_layer=lambda: 'BF',
+        shown_channel=lambda: 'BF',
         channel_colors=release_colors,
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(sim_scope),
         scheduler=ManualFireScheduler(),
         post_processing=post_processing,
         clock=_stepped_wall_clock,
@@ -114,7 +113,7 @@ def test_a_manual_recordings_first_frame_is_not_moved_by_a_step_of_the_wall_cloc
     operation.stop()
     operation.result(timeout=30)
 
-    first = _first_kept_frame_time(controller.save_folder)
+    first = _first_kept_frame_time(controller.recording_dir)
     assert before <= first <= began + LATEST_FIRST_FRAME_S, (
         f'the first kept frame started {first - began:+.4f} s after the recording began'
     )

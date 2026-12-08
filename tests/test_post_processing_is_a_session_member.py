@@ -12,12 +12,23 @@ with its result or raises the typed outcome. No ``ui`` import here.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import pytest
 
 import _lumascope.modules.sequential_io_executor as sie
-from _lumascope.modules.exceptions import ArgumentRefusedError, PostProcessingRefusedError
-from _lumascope.modules.post_processing_api import CellCountResult, DegradedOutput, Stitch, ZProject
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    LeftOutReason,
+    PostProcessingRefusedError,
+)
+from _lumascope.modules.post_processing_api import (
+    CellCountResult,
+    DegradedOutput,
+    LeftOutImage,
+    Stitch,
+    ZProject,
+)
 from _lumascope.modules.stitch_mode import StitchAlgorithm, StitchMode
 from _lumascope.modules.zproject_method import ZProjectMethod
 
@@ -43,8 +54,7 @@ def _spy_build(monkeypatch, cls, method_name):
         return {
             'status': True,
             'message': 'Success.',
-            'new_count': 0,
-            'output_root': str(path),
+            'output_folder': str(path),
             'artifact_paths': [],
             'excluded_inputs': (),
         }
@@ -74,7 +84,7 @@ def test_a_build_runs_on_its_lane_with_the_installations_tiling(
     import importlib
 
     if member == 'zproject':
-        kwargs = {'method': ZProjectMethod.Min}
+        kwargs = {'method': ZProjectMethod.MIN}
     seen = _spy_build(monkeypatch, getattr(importlib.import_module(module), cls), method)
 
     # A turret scope, so a build told False is caught; and the caller's own
@@ -92,7 +102,7 @@ def test_a_build_runs_on_its_lane_with_the_installations_tiling(
     result = getattr(session.post_processing, member)(tmp_path, on_progress=progress, **kwargs)
 
     assert result.message == 'Success.'
-    assert result.output_root == tmp_path
+    assert result.output_folder == tmp_path
     assert seen['lane'] is session.post_processing.lane
     assert seen['lane'] is not session.file_io_executor
     assert seen['tiling_grids'] is session.scope.protocols.tiling_grids()
@@ -111,7 +121,7 @@ def test_the_composite_takes_the_users_thresholds(session, monkeypatch, tmp_path
     seen = _spy_build(monkeypatch, CompositeGeneration, 'load_folder')
     session.post_processing.composite(tmp_path)
 
-    settings = session.get_settings_snapshot()
+    settings = session.settings_snapshot
     assert seen['brightness_thresholds_percent'] == (
         config_helpers.get_composite_blend_thresholds(settings)
     )
@@ -129,6 +139,10 @@ def test_a_folder_with_nothing_to_stitch_is_refused(session, tmp_path):
         ('video', {'frame_rate_fps': 0.5}),
         ('video', {'frame_rate_fps': '-3'}),
         ('video', {'frame_rate_fps': 'fast'}),
+        # An infinite rate passed 'at least 1' and overflowed the encoder's rate.
+        ('video', {'frame_rate_fps': 'inf'}),
+        ('video', {'frame_rate_fps': '1e999'}),
+        ('video', {'frame_rate_fps': float('inf')}),
     ],
 )
 def test_a_setting_the_build_cannot_use_is_refused_not_adjusted(session, tmp_path, member, kwargs):
@@ -162,9 +176,9 @@ def test_a_stitch_record_built_with_a_word_that_is_no_mode_is_refused():
 
 def test_a_zproject_record_built_with_a_word_that_is_no_method_is_refused():
     with pytest.raises(ArgumentRefusedError) as refused:
-        ZProject(method='max')
+        ZProject(method='Max')
     assert (refused.value.reason, refused.value.argument) == ('not_offered', 'ZProject.method')
-    assert ZProject(method='Sum').method is ZProjectMethod.Sum
+    assert ZProject(method='sum').method is ZProjectMethod.SUM
 
 
 def test_a_degraded_output_names_its_algorithms_by_the_set(tmp_path):
@@ -203,23 +217,30 @@ def test_no_playback_rate_leaves_the_recordings_own_rate_to_the_build(
     seen = _spy_build(monkeypatch, VideoBuilder, 'build_from_folder')
     session.post_processing.video(tmp_path)
     assert seen['frame_rate_fps'] is None
-    assert seen['enable_timestamp_overlay'] is False
+    assert seen['enable_timestamp_overlay'] is True
 
 
-def test_a_cell_count_takes_the_callers_method_and_progress(session, monkeypatch, tmp_path):
+def test_a_cell_count_takes_the_callers_method_channel_and_progress(session, monkeypatch, tmp_path):
     from _lumascope.modules.cell_count_method import CellCountMethod
     from _lumascope.modules.post_processing import PostProcessing
 
     seen = {}
 
-    def record(self, path, method, on_progress=None):
-        seen.update(path=path, method=method, on_progress=on_progress)
+    def record(self, path, method, *, tiling_grids, channel, on_progress=None):
+        seen.update(
+            path=path,
+            method=method,
+            tiling_grids=tiling_grids,
+            channel=channel,
+            on_progress=on_progress,
+        )
         seen['lane'] = getattr(sie._lane_worker, 'executor', None)
         return {
             'message': 'counted',
             'results_path': str(path / 'results.csv'),
             'method_path': str(path / 'results_method.json'),
             'counted': 3,
+            'left_out': [('copy.tif', LeftOutReason.NOT_IN_RECORD)],
         }
 
     monkeypatch.setattr(PostProcessing, 'apply_cell_count_to_folder', record)
@@ -231,14 +252,18 @@ def test_a_cell_count_takes_the_callers_method_and_progress(session, monkeypatch
         told.append((percent, text))
 
     assert session.post_processing.count_cells(
-        tmp_path, method=method, on_progress=progress
+        tmp_path, method=method, channel='BF', on_progress=progress
     ) == CellCountResult(
         message='counted',
         results_path=tmp_path / 'results.csv',
         method_path=tmp_path / 'results_method.json',
         counted=3,
+        left_out=(LeftOutImage(path=Path('copy.tif'), reason=LeftOutReason.NOT_IN_RECORD),),
     )
     assert seen['method'] is method
+    assert seen['channel'] == 'BF'
+    # The run's protocol is read against the scope's own tiling grids.
+    assert seen['tiling_grids'] is session.scope.protocols.tiling_grids()
     # What the build is handed reaches the caller's own callback.
     seen['on_progress'](42, 'Image 42')
     assert told == [(42, 'Image 42')]
@@ -252,7 +277,7 @@ def test_the_default_cell_count_method_is_the_one_the_count_and_rest_take(sessio
     from _lumascope.modules.cell_count_method import CellCountMethod
     from _lumascope.rest.app import build_app
 
-    method = session.post_processing.default_cell_count_method()
+    method = session.post_processing.default_cell_count_method
     assert method == CellCountMethod()
 
     (tmp_path / 'empty').mkdir()
@@ -262,7 +287,7 @@ def test_the_default_cell_count_method_is_the_one_the_count_and_rest_take(sessio
         # The wire's method, sent back as it came, is built as the record:
         # refused for the empty folder, never for the method.
         counted = client.post(
-            '/api/v1/post_processing/count_cells',
+            '/api/v1/post_processing/start_count_cells',
             json={'folder': 'empty', 'method': answer.json()},
         ).json()
         while counted.get('ended', True) is None:
@@ -271,12 +296,48 @@ def test_the_default_cell_count_method_is_the_one_the_count_and_rest_take(sessio
                 f'/api/v1/jobs/{counted["id"]}', headers={'Prefer': 'wait=60'}
             ).json()
     problem = counted.get('error', counted)
-    assert problem.get('reason') == 'no_data', counted
+    assert problem.get('reason') == 'no_images', counted
 
     # Taken as it is in Python: the same refusal.
     with pytest.raises(PostProcessingRefusedError) as refused:
         session.post_processing.count_cells(tmp_path / 'empty', method=method)
-    assert refused.value.reason == 'no_data'
+    assert refused.value.reason == 'no_images'
+
+
+def test_a_folder_with_no_images_is_no_images_for_the_count_and_the_enhance(session, tmp_path):
+    """A folder holding no image is one reason whichever build is asked, in Python and over REST.
+
+    A build of the folder says ``'no_images'``; the count and Quick Enhance
+    say the same, so a client branching on the reason meets one string for
+    one fact.
+    """
+    from fastapi.testclient import TestClient
+
+    from _lumascope.rest.app import build_app
+
+    (tmp_path / 'empty').mkdir()
+    (tmp_path / 'empty' / 'notes.txt').write_text('not an image')
+
+    method = session.post_processing.default_cell_count_method
+    for build in (
+        lambda folder: session.post_processing.count_cells(folder, method=method),
+        session.post_processing.enhance,
+    ):
+        with pytest.raises(PostProcessingRefusedError) as refused:
+            build(tmp_path / 'empty')
+        assert refused.value.reason == 'no_images', refused.value.operation
+
+    with TestClient(build_app(session)) as client:
+        for route, body in (
+            ('start_count_cells', {'folder': 'empty', 'method': method.to_dict()}),
+            ('start_enhance', {'target': 'empty'}),
+        ):
+            answer = client.post(f'/api/v1/post_processing/{route}', json=body).json()
+            while answer.get('ended', True) is None:
+                answer = client.get(
+                    f'/api/v1/jobs/{answer["id"]}', headers={'Prefer': 'wait=60'}
+                ).json()
+            assert answer.get('error', answer).get('reason') == 'no_images', (route, answer)
 
 
 def test_the_session_lists_and_stops_the_post_processing_lane(tmp_path):

@@ -26,16 +26,16 @@ import ast
 import pytest
 
 from _lumascope.drivers.simulated_camera import SimulatedCamera
-from _lumascope.drivers.exceptions import CameraWriteFailedError
+from _lumascope.drivers.exceptions import CameraReadFailedError, CameraWriteFailedError
 from _lumascope.modules.exceptions import (
-    CameraSettingOutOfRangeError,
-    CameraSettingRejected,
+    ArgumentRefusedError,
+    CameraSettingFailedError,
     CameraSettingUnsupportedError,
     HardwareCommandRefusedError,
 )
 from _lumascope.modules.lumascope_api import Lumascope
 from _lumascope.modules.lumascope_api import _lumascope
-from _lumascope.modules.lumascope_api.camera import CameraAutoMode
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 from tests.ast_seams import parse_module
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
@@ -61,42 +61,34 @@ CAMERA_WRITE_METHODS = frozenset(
 
 _CAMERA_REL = 'src/_lumascope/modules/lumascope_api/camera.py'
 
-_AUTO_GAIN_SETTINGS = {
-    'target_brightness': 0.5,
-    'min_gain_db': 0.0,
-    'max_gain_db': 24.0,
-    'max_exposure_ms': 100.0,
-}
+_AUTO_GAIN_SETTINGS = AutoGainSettings(
+    target_brightness=0.5,
+    min_gain_db=0.0,
+    max_gain_db=24.0,
+    max_exposure_ms=100.0,
+)
 
 
 class _CamWriteCapableSim(SimulatedCamera):
-    """SimulatedCamera plus the two Pylon-only SDK setters and the probes
-    that declare them, so the success path of set_high_conversion_gain /
-    set_line_noise_reduction is exercisable in the sim."""
+    """SimulatedCamera plus the Pylon-only line-noise setter and the probe
+    that declares it, so the success path of set_line_noise_reduction is
+    exercisable in the sim."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._conversion_gain_mode = 'Low'
         self._line_noise_reduction = False
-
-    def set_conversion_gain_mode(self, mode: str) -> bool:
-        self._conversion_gain_mode = mode
-        return True
 
     def set_line_noise_reduction(self, enabled: bool) -> bool:
         self._line_noise_reduction = enabled
-        return True
-
-    def supports_conversion_gain_mode(self) -> bool:
         return True
 
     def supports_line_noise_reduction(self) -> bool:
         return True
 
 
-def _sim_camera():
+def _sim_camera(**simulated):
     """The camera API of a simulated scope, bound to the shipped settings."""
-    scope = build_scope(simulate=True)
+    scope = build_scope(simulate=True, **simulated)
     bind_settings_like_a_session(scope)
     return scope.camera
 
@@ -117,14 +109,21 @@ def plain_scope():
 
 @pytest.fixture
 def camera_capable(monkeypatch):
-    """A simulated scope's camera API, on a camera with every camera setter."""
+    """A simulated scope's camera API, on a camera with every camera setter:
+    the simulated camera built with its conversion gain mode, and the line
+    noise filter added."""
 
     def _capable_camera(name='auto', *, simulate=False, **kwargs):
         return _CamWriteCapableSim(**kwargs)
 
-    # a stand-in by design: SimulatedCamera has no conversion-gain or line-noise-reduction node (Pylon-only); the simulator's gap, and this subclass goes when it has them
+    # a stand-in by design: SimulatedCamera has no line-noise-reduction node (Pylon-only); the simulator's gap, and this subclass goes when it has one
     monkeypatch.setattr(_lumascope.camera_registry, 'create', _capable_camera)
-    return _sim_camera()
+    return _sim_camera(sim_camera_supports_high_conversion_gain=True)
+
+
+def _read_fails(*_args):
+    """A driver read the camera did not answer, as every driver raises it."""
+    raise CameraReadFailedError('simulated read failed')
 
 
 def _grown_by_one(before, *sources):
@@ -146,7 +145,7 @@ class TestValueSetterSequences:
         microseconds, so the target is recorded in microseconds. The target
         never clears a source: settling is by frame count alone."""
         camera_plain.set_exposure_ms(2.5)
-        assert camera_plain.frame_validity.target('exposure') == 2500.0
+        assert camera_plain._frame_validity.target('exposure') == 2500.0
 
 
 class TestAutoSetterSequences:
@@ -158,28 +157,28 @@ class TestAutoSetterSequences:
     def test_set_auto_gain_enable_arms_settle_window(self, camera_plain):
         """Arming continuous auto-gain holds readiness for 'gain' and for the
         'auto_gain' settle window, and clears the manual gain target."""
-        fv = camera_plain.frame_validity
+        fv = camera_plain._frame_validity
         camera_plain.set_gain_db(5.0)
         assert fv.target('gain') == 5.0, 'precondition: a manual gain target'
         before = fv.invalidation_counts
-        camera_plain.set_auto_gain(True, _AUTO_GAIN_SETTINGS)
+        camera_plain.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN_SETTINGS)
         assert fv.invalidation_counts == _grown_by_one(before, 'gain', 'auto_gain')
         assert fv.target('gain') is None
 
     def test_set_auto_gain_disable_sequence(self, camera_plain):
         """Disarming invalidates 'gain' and arms no 'auto_gain' window; the
         gain target stays cleared until a manual gain is written."""
-        fv = camera_plain.frame_validity
+        fv = camera_plain._frame_validity
         camera_plain.set_gain_db(5.0)
         before = fv.invalidation_counts
-        camera_plain.set_auto_gain(False, _AUTO_GAIN_SETTINGS)
+        camera_plain.set_auto_gain(CameraAutoMode.OFF)
         assert fv.invalidation_counts == _grown_by_one(before, 'gain')
         assert fv.target('gain') is None
 
     def test_set_auto_exposure_enable_sequence(self, camera_plain):
         """Toggling auto-exposure holds readiness for 'exposure' and clears
         the manual exposure target."""
-        fv = camera_plain.frame_validity
+        fv = camera_plain._frame_validity
         camera_plain.set_exposure_ms(2.5)
         assert fv.target('exposure') == 2500.0, 'precondition: a manual exposure target'
         before = fv.invalidation_counts
@@ -207,10 +206,10 @@ class TestGeometrySetterSequences:
         geometry the camera still has."""
         camera = plain_scope.camera
         camera.set_frame_size(624, 480)
-        fv = camera.frame_validity
+        fv = camera._frame_validity
         before = fv.invalidation_counts
-        plain_scope.simulation.refuse_camera_write('frame_size', 'false')
-        with pytest.raises(CameraSettingRejected) as caught:
+        plain_scope.simulation.refuse_camera_write('frame_size', 'raise')
+        with pytest.raises(CameraSettingFailedError) as caught:
             camera.set_frame_size(1200, 800)
         assert caught.value.setting == 'frame_size'
         assert fv.invalidation_counts == _grown_by_one(before, 'frame_size')
@@ -220,14 +219,14 @@ class TestGeometrySetterSequences:
         camera_plain.set_binning(2)
         cam = camera_plain._driver
         orig = cam.get_binning_size
-        cam.get_binning_size = lambda: -1
+        cam.get_binning_size = _read_fails
         try:
             camera_plain._populate_camera_cache()
         finally:
             cam.get_binning_size = orig
-        # A failed read returns the out-of-band -1 sentinel and must leave the
-        # last-known factor in place -- committing it (or an in-band 1) would
-        # silently de-bin the scale-bar / FOV math for a 2x camera.
+        # A failed read must leave the last-known factor in place --
+        # committing a guess (an in-band 1) would silently de-bin the
+        # scale-bar / FOV math for a 2x camera.
         assert camera_plain.binning == 2
 
     def test_gain_exposure_read_failure_not_cached(self, camera_plain):
@@ -235,16 +234,14 @@ class TestGeometrySetterSequences:
         prior_exposure = camera_plain.exposure_ms
         cam = camera_plain._driver
         orig_gain, orig_exp = cam.get_gain, cam.get_exposure_t
-        cam.get_gain = lambda: -1.0
-        cam.get_exposure_t = lambda: -1.0
+        cam.get_gain = _read_fails
+        cam.get_exposure_t = _read_fails
         try:
             camera_plain._populate_camera_cache()
         finally:
             cam.get_gain, cam.get_exposure_t = orig_gain, orig_exp
-        # A negative return is the drivers' failed-read sentinel. The old
-        # `or 0.0` idiom passed it through (-1.0 is truthy) and latched -1
-        # into the UI gain/exposure readout; a failed read must leave the
-        # last-known values in place.
+        # A failed read once latched -1 into the UI gain/exposure readout; it
+        # must leave the last-known values in place.
         assert camera_plain.gain_db == prior_gain
         assert camera_plain.exposure_ms == prior_exposure
         assert camera_plain.gain_db >= 0
@@ -254,10 +251,14 @@ class TestGeometrySetterSequences:
         camera_plain.set_binning(2)
         cam = camera_plain._driver
         orig = cam.set_binning_size
-        cam.set_binning_size = lambda size: False
+
+        def refused(size):
+            raise CameraWriteFailedError('binning write refused')
+
+        cam.set_binning_size = refused
         try:
             # Rejection surfaces as the typed raise (the apply contract).
-            with pytest.raises(CameraSettingRejected):
+            with pytest.raises(CameraSettingFailedError):
                 camera_plain.set_binning(4)
         finally:
             cam.set_binning_size = orig
@@ -279,84 +280,47 @@ class TestSdkPerfSetterSequences:
     its source; a refusal, of either kind, invalidates nothing."""
 
     def test_set_high_conversion_gain_success_sequence(self, camera_capable):
-        before = camera_capable.frame_validity.invalidation_counts
+        before = camera_capable._frame_validity.invalidation_counts
         camera_capable.set_high_conversion_gain(True)
-        assert camera_capable.frame_validity.invalidation_counts == _grown_by_one(
-            before, 'conversion_gain_mode'
+        assert camera_capable._frame_validity.invalidation_counts == _grown_by_one(
+            before, 'high_conversion_gain'
         )
         assert camera_capable._driver._conversion_gain_mode == 'High'
 
     def test_set_line_noise_reduction_success_sequence(self, camera_capable):
-        before = camera_capable.frame_validity.invalidation_counts
+        before = camera_capable._frame_validity.invalidation_counts
         camera_capable.set_line_noise_reduction(True)
-        assert camera_capable.frame_validity.invalidation_counts == _grown_by_one(
+        assert camera_capable._frame_validity.invalidation_counts == _grown_by_one(
             before, 'line_noise_reduction'
         )
         assert camera_capable._driver._line_noise_reduction is True
 
     def test_conversion_gain_on_without_the_mode_is_refused(self, camera_plain):
         """Refused before the camera: nothing changed, so readiness is untouched."""
-        before = camera_plain.frame_validity.invalidation_counts
+        before = camera_plain._frame_validity.invalidation_counts
         with pytest.raises(CameraSettingUnsupportedError) as caught:
             camera_plain.set_high_conversion_gain(True)
-        assert caught.value.reason == 'conversion_gain_mode_unsupported'
-        assert caught.value.offered == ('Low',)
+        assert caught.value.reason == 'high_conversion_gain_unsupported'
+        assert caught.value.offered == (False,)
         assert str(caught.value).startswith('This camera has no high conversion gain.')
-        assert camera_plain.frame_validity.invalidation_counts == before
+        assert camera_plain._frame_validity.invalidation_counts == before
 
     def test_line_noise_on_without_the_filter_is_refused(self, camera_plain):
         """Refused before the camera: nothing changed, so readiness is untouched."""
-        before = camera_plain.frame_validity.invalidation_counts
+        before = camera_plain._frame_validity.invalidation_counts
         with pytest.raises(CameraSettingUnsupportedError) as caught:
             camera_plain.set_line_noise_reduction(True)
         assert caught.value.reason == 'line_noise_reduction_unsupported'
         assert caught.value.offered == (False,)
-        assert camera_plain.frame_validity.invalidation_counts == before
+        assert camera_plain._frame_validity.invalidation_counts == before
 
     def test_off_without_the_mode_is_that_cameras_state(self, camera_plain):
         """Off on a camera without the feature is its state, not a write, so
         readiness is untouched."""
-        before = camera_plain.frame_validity.invalidation_counts
+        before = camera_plain._frame_validity.invalidation_counts
         camera_plain.set_high_conversion_gain(False)
         camera_plain.set_line_noise_reduction(False)
-        assert camera_plain.frame_validity.invalidation_counts == before
-
-    def test_a_mode_that_is_neither_high_nor_low_is_refused(self, camera_capable):
-        """Refused before the camera: nothing changed, so readiness is untouched.
-
-        The public toggle takes a bool and cannot name another mode, so the
-        camera's body is driven on its lane, as the toggle drives it."""
-        before = camera_capable.frame_validity.invalidation_counts
-        with pytest.raises(CameraSettingUnsupportedError) as caught:
-            camera_capable._dispatch_camera(
-                camera_capable._set_conversion_gain_mode_impl,
-                'set_high_conversion_gain',
-                args=('Bogus',),
-                timeout_s=camera_capable._CAMERA_GEOMETRY_TIMEOUT_S,
-            )
-        assert caught.value.offered == ('High', 'Low')
-        assert camera_capable._driver._conversion_gain_mode == 'Low'
-        assert camera_capable.frame_validity.invalidation_counts == before
-
-    @pytest.mark.parametrize(
-        ('member', 'driver_member', 'value'),
-        [
-            ('set_high_conversion_gain', 'set_conversion_gain_mode', True),
-            ('set_line_noise_reduction', 'set_line_noise_reduction', True),
-        ],
-    )
-    def test_a_driver_refusal_is_a_rejection(
-        self, camera_capable, monkeypatch, member, driver_member, value
-    ):
-        """A toggle the camera refused invalidates nothing. Pins today's
-        applied-only invalidation; flips with ruling K12's build."""
-        before = camera_capable.frame_validity.invalidation_counts
-        # a stand-in by design: SimulatedCamera has no conversion-gain or line-noise node, so refuse_camera_write cannot refuse one; the gap is the simulator's missing node
-        monkeypatch.setattr(camera_capable._driver, driver_member, lambda *a, **k: False)
-        with pytest.raises(CameraSettingRejected) as caught:
-            getattr(camera_capable, member)(value)
-        assert caught.value.__cause__ is None
-        assert camera_capable.frame_validity.invalidation_counts == before
+        assert camera_plain._frame_validity.invalidation_counts == before
 
     @pytest.mark.parametrize(
         ('member', 'driver_member', 'value'),
@@ -368,9 +332,10 @@ class TestSdkPerfSetterSequences:
     def test_a_driver_raise_is_a_chained_rejection(
         self, camera_capable, monkeypatch, member, driver_member, value
     ):
-        """A toggle whose write raised invalidates nothing. Pins today's
-        applied-only invalidation; flips with ruling K12's build."""
-        before = camera_capable.frame_validity.invalidation_counts
+        """A toggle whose write raised invalidates its source (ruling K12):
+        the refusal may have landed part of the write, so a capture waits for
+        a frame taken after it."""
+        before = camera_capable._frame_validity.invalidation_counts
         fault = CameraWriteFailedError('node write failed')
 
         def raising(*a, **k):
@@ -378,33 +343,82 @@ class TestSdkPerfSetterSequences:
 
         # a stand-in by design: SimulatedCamera has no conversion-gain or line-noise node, so refuse_camera_write cannot fail one; the gap is the simulator's missing node
         monkeypatch.setattr(camera_capable._driver, driver_member, raising)
-        with pytest.raises(CameraSettingRejected) as caught:
+        with pytest.raises(CameraSettingFailedError) as caught:
             getattr(camera_capable, member)(value)
         assert caught.value.__cause__ is fault
-        assert camera_capable.frame_validity.invalidation_counts == before
+        source = {
+            'set_high_conversion_gain': 'high_conversion_gain',
+            'set_line_noise_reduction': 'line_noise_reduction',
+        }[member]
+        assert camera_capable._frame_validity.invalidation_counts == _grown_by_one(before, source)
+
+
+_AUTO_GAIN = AutoGainSettings(target_brightness=0.5, min_gain_db=0.0, max_gain_db=20.0)
+
+# Every camera write whose body answers for a camera gone after the lane asked,
+# by the member its refusal names.
+_WRITES_AFTER_THE_ASK = {
+    'set_gain_db': lambda c: c.set_gain_db(5.0),
+    'set_exposure_ms': lambda c: c.set_exposure_ms(20.0),
+    'set_black_level': lambda c: c.set_black_level(4.0),
+    'set_auto_gain': lambda c: c.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN),
+    'set_auto_exposure': lambda c: c.set_auto_exposure(CameraAutoMode.CONTINUOUS),
+    'auto_gain_once': lambda c: c.auto_gain_once(_AUTO_GAIN),
+    'apply': lambda c: c.apply(gain_db=5.0, exposure_ms=20.0),
+    'set_frame_size': lambda c: c.set_frame_size(1000, 1000),
+    'set_binning': lambda c: c.set_binning(2),
+    'set_image_mode': lambda c: c.set_image_mode('8bit'),
+    'set_high_conversion_gain': lambda c: c.set_high_conversion_gain(True),
+    'set_line_noise_reduction': lambda c: c.set_line_noise_reduction(True),
+}
 
 
 class TestTheImplsAbsentAnswerIsRefused:
     """A camera gone between the lane's question and the body: the body's
-    absent answer is the refusal naming the camera, never a bare False."""
+    absent answer is the refusal naming the camera, never a None or a False
+    a caller reads as applied; an off is satisfied, as with no camera."""
 
-    @pytest.mark.parametrize(
-        ('member', 'value'),
-        [
-            ('set_binning', 2),
-            ('set_image_mode', '8bit'),
-            ('set_high_conversion_gain', True),
-            ('set_line_noise_reduction', True),
-        ],
-    )
-    def test_absent_answer_raises_not_connected(self, camera_plain, monkeypatch, member, value):
-        # The lane's question answers connected; the driver drops before the body.
-        monkeypatch.setattr(Lumascope, 'camera_connected', property(lambda self: True))
-        camera_plain._driver.active = False
-        with pytest.raises(HardwareCommandRefusedError) as caught:
-            getattr(camera_plain, member)(value)
-        assert caught.value.reason == 'not_connected'
-        assert caught.value.member == member
+    @pytest.fixture
+    def gone_after_the_ask(self, camera_plain, monkeypatch):
+        """The camera, and the call that makes its next command's ask the last one answered connected."""
+        # A stand-in by design: the simulator cannot drop the camera between the
+        # lane's ask and the body, so the lane's ask answers connected and every
+        # ask after it, the body's, answers gone.
+        asks_left = [0]
+
+        def _connected(_scope):
+            if asks_left[0]:
+                asks_left[0] -= 1
+                return True
+            return False
+
+        monkeypatch.setattr(Lumascope, 'camera_connected', property(_connected))
+
+        def _next_command_admitted():
+            asks_left[0] = 1
+
+        return camera_plain, _next_command_admitted
+
+    def test_every_write_is_refused_naming_its_member(self, gone_after_the_ask):
+        camera, admit_next = gone_after_the_ask
+        answered = {}
+        for member, write in _WRITES_AFTER_THE_ASK.items():
+            admit_next()
+            try:
+                answer = write(camera)
+            except HardwareCommandRefusedError as refusal:
+                if (refusal.reason, refusal.member) != ('not_connected', member):
+                    answered[member] = f'refused {refusal.reason} as {refusal.member}'
+            else:
+                answered[member] = f'answered {answer!r}'
+        assert not answered, answered
+
+    def test_an_off_is_satisfied(self, gone_after_the_ask):
+        camera, admit_next = gone_after_the_ask
+        admit_next()
+        assert camera.set_auto_exposure(CameraAutoMode.OFF) is None
+        admit_next()
+        assert camera.set_auto_gain(CameraAutoMode.OFF) is None
 
 
 class TestBlackLevelSetterSequence:
@@ -413,18 +427,18 @@ class TestBlackLevelSetterSequence:
     reaching the camera."""
 
     def test_set_black_level_success_sequence(self, camera_plain):
-        before = camera_plain.frame_validity.invalidation_counts
+        before = camera_plain._frame_validity.invalidation_counts
         assert camera_plain.set_black_level(4.0) == 4.0
-        assert camera_plain.frame_validity.invalidation_counts == _grown_by_one(
+        assert camera_plain._frame_validity.invalidation_counts == _grown_by_one(
             before, 'black_level'
         )
 
-    def test_an_out_of_range_black_level_invalidates_nothing(self, camera_plain):
-        before = camera_plain.frame_validity.invalidation_counts
-        with pytest.raises(CameraSettingOutOfRangeError) as caught:
-            camera_plain.set_black_level(1000.0)
-        assert caught.value.reason == 'black_level_out_of_range'
-        assert camera_plain.frame_validity.invalidation_counts == before
+    def test_a_refused_black_level_invalidates_nothing(self, camera_plain):
+        before = camera_plain._frame_validity.invalidation_counts
+        with pytest.raises(ArgumentRefusedError) as caught:
+            camera_plain.set_black_level(-1.0)
+        assert caught.value.reason == 'out_of_range'
+        assert camera_plain._frame_validity.invalidation_counts == before
 
 
 class TestCameraWriteAuthority:
@@ -434,18 +448,19 @@ class TestCameraWriteAuthority:
     a driver that cannot confirm (``None``) counts as having taken it."""
 
     def test_force_invalidate_fires_even_on_rejection(self, plain_scope):
-        """A refused gain still holds readiness for 'gain', and records no
-        target: the prior one stands."""
+        """A refused gain still holds readiness for 'gain', and clears its
+        target: the refusal may have landed part of the write, so the next
+        capture settles by frame count."""
         camera = plain_scope.camera
-        fv = camera.frame_validity
+        fv = camera._frame_validity
         camera.set_gain_db(3.0)
         before = fv.invalidation_counts
-        plain_scope.simulation.refuse_camera_write('gain', 'false')
-        with pytest.raises(CameraSettingRejected) as caught:
+        plain_scope.simulation.refuse_camera_write('gain', 'raise')
+        with pytest.raises(CameraSettingFailedError) as caught:
             camera.set_gain_db(9.0)
         assert caught.value.setting == 'gain_db'
         assert fv.invalidation_counts == _grown_by_one(before, 'gain')
-        assert fv.target('gain') == 3.0
+        assert fv.target('gain') is None
 
     def test_applied_block_runs_when_not_rejected(self, camera_plain, monkeypatch):
         """A driver that cannot confirm answers None, which is not a refusal:
@@ -453,17 +468,17 @@ class TestCameraWriteAuthority:
         # a stand-in by design: a driver with no confirmation signal (answers None); the simulator always confirms
         monkeypatch.setattr(camera_plain._driver, 'gain', lambda v: None)
         camera_plain.set_gain_db(5.0)
-        assert camera_plain.frame_validity.target('gain') == 5.0
+        assert camera_plain._frame_validity.target('gain') == 5.0
 
     def test_force_clear_fires_even_on_rejection(self, plain_scope):
         """A refused auto-exposure toggle still holds readiness for
         'exposure' and still clears the manual exposure target."""
         camera = plain_scope.camera
-        fv = camera.frame_validity
+        fv = camera._frame_validity
         camera.set_exposure_ms(2.5)
         before = fv.invalidation_counts
-        plain_scope.simulation.refuse_camera_write('auto_exposure', 'false')
-        with pytest.raises(CameraSettingRejected) as caught:
+        plain_scope.simulation.refuse_camera_write('auto_exposure', 'raise')
+        with pytest.raises(CameraSettingFailedError) as caught:
             camera.set_auto_exposure(CameraAutoMode.CONTINUOUS)
         assert caught.value.setting == 'auto_exposure'
         assert fv.invalidation_counts == _grown_by_one(before, 'exposure')
@@ -535,14 +550,14 @@ def _enclosing_thunk(node, parents):
 
 
 def _invalidate_offenders(tree):
-    """Line numbers where self.frame_validity.invalidate(...) is called outside
+    """Line numbers where self._frame_validity.invalidate(...) is called outside
     the _camera_write authority method."""
     authority = _find_funcdef(tree, '_camera_write')
     inside = set(map(id, ast.walk(authority))) if authority is not None else set()
     return [
         node.lineno
         for node in ast.walk(tree)
-        if _is_attr_call(node, 'frame_validity', {'invalidate'}) and id(node) not in inside
+        if _is_attr_call(node, '_frame_validity', {'invalidate'}) and id(node) not in inside
     ]
 
 
@@ -584,7 +599,7 @@ class TestAuthorityIsSingleWritePath:
     def test_invalidate_only_inside_camera_write(self):
         offenders = _invalidate_offenders(_camera_tree())
         assert not offenders, (
-            f'self.frame_validity.invalidate(...) called outside _camera_write at '
+            f'self._frame_validity.invalidate(...) called outside _camera_write at '
             f'lines {offenders}; all camera invalidation must route through the authority '
             f'so a write and its invalidation are declared together.'
         )
@@ -611,7 +626,7 @@ class TestAuthorityIsSingleWritePath:
             '    def _camera_write(self, write_fn):\n'
             '        return write_fn()\n'
             '    def set_thing(self):\n'
-            "        self.frame_validity.invalidate('gain')\n"
+            "        self._frame_validity.invalidate('gain')\n"
         )
         assert _invalidate_offenders(ast.parse(src))
 

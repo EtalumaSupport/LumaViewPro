@@ -3,7 +3,7 @@
 """Tests for the canonical sequenced-capture config builder.
 
 The input_config dict for Protocol.from_config used to be assembled three ways
-(UI / settings / zstack); the settings lane omitted tiling_overlap_percent,
+(UI / settings / zstack); the settings lane omitted tiling_overlap_pct,
 silently forcing 0% overlap. build_sequenced_capture_config is now the single
 assembler, so the key set cannot drift between lanes and the overlap key is
 always present.
@@ -20,13 +20,12 @@ _CANONICAL_KEYS = {
     'zstack_params',
     'use_zstacking',
     'tiling',
-    'tiling_overlap_percent',
-    'layer_configs',
+    'tiling_overlap_pct',
+    'channel_configs',
     'period',
     'duration',
     'frame_dimensions',
-    'binning_size',
-    'stim_config',
+    'binning',
     'current_z',
 }
 
@@ -38,12 +37,11 @@ def _values(**overrides):
         'zstack_params': {},
         'use_zstacking': False,
         'tiling': '1x1',
-        'layer_configs': {},
+        'channel_configs': {},
         'period': None,
         'duration': None,
         'frame_dimensions': {'width': 800, 'height': 600},
-        'binning_size': 1,
-        'stim_config': {},
+        'binning': 1,
         'current_z': 0.0,
     }
     base.update(overrides)
@@ -51,7 +49,7 @@ def _values(**overrides):
 
 
 def test_output_contains_full_canonical_key_set():
-    config = build_sequenced_capture_config(_values(tiling_overlap_percent=10.0))
+    config = build_sequenced_capture_config(_values(tiling_overlap_pct=10.0))
     assert _CANONICAL_KEYS.issubset(config.keys())
 
 
@@ -59,13 +57,13 @@ def test_tiling_overlap_defaults_to_zero_when_omitted():
     # The bug class: a source lane that forgets the key must still yield a
     # config that runs at the explicit default, not silently re-derive 0%.
     config = build_sequenced_capture_config(_values())
-    assert 'tiling_overlap_percent' in config
-    assert config['tiling_overlap_percent'] == 0.0
+    assert 'tiling_overlap_pct' in config
+    assert config['tiling_overlap_pct'] == 0.0
 
 
 def test_tiling_overlap_preserved_when_supplied():
-    config = build_sequenced_capture_config(_values(tiling_overlap_percent=25.0))
-    assert config['tiling_overlap_percent'] == 25.0
+    config = build_sequenced_capture_config(_values(tiling_overlap_pct=25.0))
+    assert config['tiling_overlap_pct'] == 25.0
 
 
 def test_positions_included_only_when_supplied():

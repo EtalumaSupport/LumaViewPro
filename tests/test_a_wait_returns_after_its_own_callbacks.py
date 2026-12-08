@@ -38,14 +38,12 @@ BOUND_S = 30.0
 SLOW_S = 0.5
 
 
-def _scan(runner, parent, events, *, save=True, sequence_name=None):
-    kwargs = {} if sequence_name is None else {'sequence_name': sequence_name}
+def _scan(runner, parent, events, *, save=True):
     return runner.start_single_scan(
         enable_image_saving=save,
         protocol=_protocol([_step('C1', 0, x=20.0, gain=1.0)]),
         parent_dir=str(parent),
         events=events,
-        **kwargs,
     )
 
 
@@ -125,7 +123,7 @@ class TestTheOperationIsNotDoneBeforeItsCallback:
 
         files = run.files.result(BOUND_S)
 
-        assert files.outcome == 'written', files
+        assert files.status == 'written', files
         assert 'files_written_ended' in seen, (
             "the run's files were done while files_written was still running"
         )
@@ -176,7 +174,7 @@ class TestEveryObserverSeesTheOutcomeOnceTheRunLetGo:
             lambda op: probed.put(
                 (
                     op.result(0).status,
-                    runner.sequenced_capture_runner.run_in_progress(),
+                    runner.session._sequenced_capture_runner.run_in_progress(),
                     'run_ended_ended' in seen,
                 )
             )
@@ -197,7 +195,7 @@ class TestEveryObserverSeesTheOutcomeOnceTheRunLetGo:
             assert next(cf.as_completed([run], timeout=BOUND_S)) is run
 
         assert 'run_ended_ended' in seen, f'{observe} returned while run_ended was still running'
-        assert not runner.sequenced_capture_runner.run_in_progress()
+        assert not runner.session._sequenced_capture_runner.run_in_progress()
 
     def test_a_done_callback_that_waits_does_not_hold_the_next_run(self, scope):
         """A callback runs on the callback thread, never the run's own, so a
@@ -214,7 +212,12 @@ class TestEveryObserverSeesTheOutcomeOnceTheRunLetGo:
         first.add_done_callback(_blocks)
         try:
             assert entered.wait(BOUND_S), 'the done-callback never ran'
-            second = _scan(runner, runs, RunEvents(), save=False, sequence_name='second')
+            # A scan that saves no images still writes its record row, and a
+            # next run is refused until the last run's writes land; waited
+            # for here so the next run meets only the blocked callback.
+            first_writes = runner.session._sequenced_capture_runner.write_batch()
+            assert first_writes.wait_complete(BOUND_S), "the first run's writes never landed"
+            second = _scan(runner, runs, RunEvents(), save=False)
             assert second.progress().is_live or second.done()
         finally:
             released.set()
@@ -265,8 +268,9 @@ class TestInsideItsOwnRunEnded:
         # A's run_ended starts B, which fails after it commits (its
         # protocol copy cannot be written): B's cleanup runs inline, and its
         # run_ended is delivered inside A's on A's thread. B's delivery
-        # ending must not end A's. A saves nothing, so B is not refused for
-        # A's files first.
+        # ending must not end A's. A saves no images but still writes its
+        # record row, and B would be refused until it lands, so A's
+        # run_ended waits for A's writes before it starts B.
         runner, runs = scope
         answers = {}
         run_box = {'ready': threading.Event()}
@@ -282,10 +286,12 @@ class TestInsideItsOwnRunEnded:
         def _a_run_ended(*args):
             assert run_box['ready'].wait(BOUND_S)
             nested['a_thread'] = threading.current_thread()
+            a_writes = runner.session._sequenced_capture_runner.write_batch()
+            nested['a_writes_landed'] = a_writes.wait_complete(BOUND_S)
             with monkeypatch.context() as patched:
                 patched.setattr(Protocol, 'to_file', _copy_refused)
                 try:
-                    _scan(runner, runs, RunEvents(run_ended=_b_run_ended), sequence_name='b')
+                    _scan(runner, runs, RunEvents(run_ended=_b_run_ended))
                 except Exception as ex:
                     nested['b_start'] = ex
             _waits_on_its_own_run(answers, run_box)(*args)
@@ -294,6 +300,7 @@ class TestInsideItsOwnRunEnded:
         _run_box_ready(run_box, _scan(runner, runs, RunEvents(run_ended=_a_run_ended), save=False))
 
         assert run_box['run'].result(BOUND_S) is not None
+        assert nested.get('a_writes_landed'), f"A's writes never landed ({nested})"
         assert nested.get('inside_a') and nested['thread'] is nested['a_thread'], (
             "the failed start's run_ended was not delivered inside A's: "
             f'the shape under test is absent ({nested})'

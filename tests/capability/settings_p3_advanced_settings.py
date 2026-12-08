@@ -33,7 +33,7 @@ try:
     caps = s.scope.capabilities
     print(
         'caps conversion_gain / line_noise / xy_stage:',
-        caps.camera_supports_conversion_gain_mode,
+        caps.camera_supports_high_conversion_gain,
         caps.camera_supports_line_noise_reduction,
         caps.has_xy_stage,
     )
@@ -52,26 +52,24 @@ try:
 
     # --- acceleration limit: API setter with a documented raise ----------
     try:
-        mo.set_acceleration_limit(limit_pct=50)
+        mo.set_acceleration_limit_pct(limit_pct=50)
         _common.ok('acceleration 50% applied', True)
     except Exception as e:
         _common.ok('acceleration 50% applied', False, f'{type(e).__name__}: {e}')
     for bad in (0, 250, -5):
         try:
-            mo.set_acceleration_limit(limit_pct=bad)
+            mo.set_acceleration_limit_pct(limit_pct=bad)
             _common.ok(f'acceleration {bad}% refused', False, 'accepted')
         except ValueError as e:
             _common.ok(f'acceleration {bad}% refused', True, f'{type(e).__name__}: {e}')
-    s.set_acceleration_limit(50)
-    _common.ok(
-        'acceleration stored', s.get_settings_snapshot()['motion']['acceleration_max_pct'] == 50
-    )
+    s.set_acceleration_limit_pct(50)
+    _common.ok('acceleration stored', s.settings_snapshot['motion']['acceleration_max_pct'] == 50)
 
     # --- pure settings-store rows ----------------------------------------
-    s.update_settings('video.max_fps', 25)
-    s.update_settings('video.max_duration_s', 120)
-    s.update_settings('video.timestamp_overlay', False)
-    back = s.get_settings_snapshot()['video']
+    s.set_setting('video.max_fps', 25)
+    s.set_setting('video.max_duration_s', 120)
+    s.set_setting('video.timestamp_overlay', False)
+    back = s.settings_snapshot['video']
     _common.ok(
         'video limits took effect',
         back['max_fps'] == 25 and back['max_duration_s'] == 120,
@@ -80,38 +78,38 @@ try:
     # out of range: the writer owns 0..200 / 1..3600
     for path, bad in (('video.max_fps', 9999), ('video.max_duration_s', 999999)):
         try:
-            s.update_settings(path, bad)
+            s.set_setting(path, bad)
             _common.ok(f'{path} {bad} refused by the API', False, 'stored')
         except SettingRefusedError as e:
             _common.ok(f'{path} {bad} refused by the API', True, f'{e.reason}: {e}')
 
     def refused(key, bad):
         try:
-            s.update_settings(key, bad)
+            s.set_setting(key, bad)
         except SettingRefusedError as e:
             return True, f'{e.reason}: {e}'
-        return False, f'stored {s.get_settings_snapshot()[key]!r} unchecked'
+        return False, f'stored {s.settings_snapshot[key]!r} unchecked'
 
     # A bad value of the wrong kind, or outside a range the writer owns, is
     # refused.
     for key, good, bad, is_refused in (
         ('live_view_fps', 15, -3, True),
-        ('tiling_overlap_percent', 15.0, 999.0, True),
+        ('tiling_overlap_pct', 15.0, 999.0, True),
         ('protocol_led_on', True, 'maybe', True),
         ('keep_led_between_steps', True, None, True),
         ('show_step_locations', True, 'x', True),
         ('separate_folder_per_channel', True, 3, True),
         ('stimulation_enabled', False, 'sure', True),
     ):
-        s.update_settings(key, good)
-        got = s.get_settings_snapshot()[key]
+        s.set_setting(key, good)
+        got = s.settings_snapshot[key]
         _common.ok(f'{key} took effect', got == good, f'stored {got!r}')
         was_refused, detail = refused(key, bad)
         if is_refused:
             _common.ok(f'{key} bad value {bad!r} refused', was_refused, detail)
         else:
             _common.void(f'{key} bad value {bad!r} refused', was_refused, detail)
-        s.update_settings(key, good)
+        s.set_setting(key, good)
 
     # tiling overlap: is there a validator a script can reach?
     from _lumascope.modules.tiling_config import TilingGrids
@@ -121,7 +119,7 @@ try:
         _common.ok('TilingGrids refuses 999% overlap', False)
     except Exception as e:
         _common.ok('TilingGrids refuses 999% overlap', True, f'{type(e).__name__}: {e}')
-    was_refused, detail = refused('tiling_overlap_percent', 999.0)
+    was_refused, detail = refused('tiling_overlap_pct', 999.0)
     _common.ok('the settings writer refuses 999% overlap', was_refused, detail)
 
     # scope model change: what does the GUI do that a script cannot?

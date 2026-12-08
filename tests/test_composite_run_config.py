@@ -10,8 +10,8 @@ caller could reach and whose failures surfaced only as popups.
 Covered here:
 1. The assembled input_config's shape: one step per acquiring channel,
    a single named position whose z defers to each layer's own focus.
-2. One-transmitted-wins -- a plate carries at most one transmitted
-   channel into the merge.
+2. Every channel set to capture is carried -- a second transmitted
+   channel and a Video channel reach prepare(), which refuses them.
 3. Fewer than two acquiring channels refuses loudly at assembly.
 4. The run's sequenced output format: the user's preference when the
    merge can read it back, else coerced with the override logged.
@@ -22,10 +22,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from _lumascope.modules.image_mode import OutputFormat
+from _lumascope.modules.image_mode import ImageCaptureConfig, ImageMode, OutputFormat
 
 import _lumascope.modules.config_helpers as config_helpers
-from _lumascope.modules.layer_record import release_catalogue
+from _lumascope.modules.channel_record import release_catalog
 from tests.settings_fixtures import complete_settings
 from tests.objective_records import objective
 from _lumascope.modules.coord_transformations import PlateLocation
@@ -35,7 +35,7 @@ from tests.stock_channels import LED0, LED1, LED2
 # it, so only the name and the deferred z carry meaning here.
 _POSITION = PlateLocation(x_mm=1234.5, y_mm=678.9, z_um=4321.0)
 
-_ALL_LAYERS = release_catalogue()
+_ALL_LAYERS = release_catalog()
 
 
 def _layer(acquire=None, focus=0.0):
@@ -43,13 +43,13 @@ def _layer(acquire=None, focus=0.0):
     # the template, as a scope would, so BF is not lit ten times past it.
     return {
         'acquire': acquire,
-        'video_config': {},
+        'video_duration_s': 5,
         'stim_config': {'enabled': False},
         'autofocus': False,
         'false_color': True,
         'auto_gain': False,
-        'sum': 1,
-        'focus': focus,
+        'frames_summed': 1,
+        'focus_z_um': focus,
     }
 
 
@@ -70,7 +70,7 @@ def _settings(acquiring=(), sequenced_format=OutputFormat.TIFF, focus_by_layer=N
             'frame': {'width': 800, 'height': 600},
             'stage_offset': {'x': 0.0, 'y': 0.0},
             'motion': {'acceleration_max_pct': 100},
-            'image_output_format': {'live': OutputFormat.TIFF, 'sequenced': sequenced_format},
+            'image_output_format': {'live': OutputFormat.TIFF, 'run': sequenced_format},
             'live_folder': '.',
             'protocol': {
                 'labware': '96 well microplate',
@@ -114,12 +114,12 @@ def _warnings_and_errors(centre_posts):
 class TestCompositeConfigShape:
     def test_one_step_per_acquiring_channel(self):
         config = _assemble(_settings(acquiring=('BF', LED0, LED1)))
-        assert set(config['layer_configs']) == {'BF', LED0, LED1}
+        assert set(config['channel_configs']) == {'BF', LED0, LED1}
 
     def test_non_acquiring_channels_are_excluded(self):
         config = _assemble(_settings(acquiring=('BF', LED0)))
-        assert LED2 not in config['layer_configs']
-        assert 'Lumi' not in config['layer_configs']
+        assert LED2 not in config['channel_configs']
+        assert 'Lumi' not in config['channel_configs']
 
     def test_single_position_named_composite(self):
         config = _assemble(_settings(acquiring=('BF', LED0)))
@@ -150,8 +150,8 @@ class TestCompositeConfigShape:
                 focus_by_layer={'BF': 1000.0, LED0: 2000.0},
             )
         )
-        assert config['layer_configs']['BF']['focus'] == 1000.0
-        assert config['layer_configs'][LED0]['focus'] == 2000.0
+        assert config['channel_configs']['BF']['focus_z_um'] == 1000.0
+        assert config['channel_configs'][LED0]['focus_z_um'] == 2000.0
 
     def test_no_zstacking_and_no_tiling(self):
         # A composite is one frame per channel at one point: z-stacking or
@@ -161,20 +161,12 @@ class TestCompositeConfigShape:
         assert config['use_zstacking'] is False
         assert config['zstack_params'] == {}
         assert config['tiling'] == '1x1'
-        assert config['tiling_overlap_percent'] == 0.0
+        assert config['tiling_overlap_pct'] == 0.0
 
     def test_is_a_single_shot_run(self):
         config = _assemble(_settings(acquiring=('BF', LED0)))
         assert config['period'] is None
         assert config['duration'] is None
-
-    def test_a_composite_never_stimulates_the_sample(self):
-        # Protocol.from_config stamps this one value onto every step, so a
-        # populated dict here would fire stim hardware at the sample during
-        # what is only a multi-channel image capture.
-        settings = _settings(acquiring=('BF', LED0))
-        settings[LED0]['stim_config'] = {'enabled': True, 'duration_ms': 500}
-        assert _assemble(settings)['stim_config'] == {}
 
     def test_routes_through_the_canonical_builder_key_set(self):
         from tests.test_sequenced_capture_config_builder import _CANONICAL_KEYS
@@ -184,23 +176,36 @@ class TestCompositeConfigShape:
 
 
 # ---------------------------------------------------------------------------
-# 2. One transmitted channel wins
+# 2. Every channel set to capture is carried
 # ---------------------------------------------------------------------------
 
 
-class TestOneTransmittedWins:
-    def test_only_the_first_acquiring_transmitted_channel_is_kept(self):
+class TestEveryCapturingChannelIsCarried:
+    """Assembly drops no channel; prepare() refuses what a composite cannot take.
+
+    A composite has one transmitted plane and no video, and a channel cut
+    here was left out with nothing said (test_composite_run_refusals.py,
+    TestEveryChannelSetToCaptureIsInTheComposite).
+    """
+
+    def test_every_acquiring_transmitted_channel_is_kept(self):
         config = _assemble(_settings(acquiring=('BF', 'PC', 'DF', LED0)))
-        transmitted = {'BF', 'PC', 'DF'} & set(config['layer_configs'])
-        assert transmitted == {'BF'}
+        transmitted = {'BF', 'PC', 'DF'} & set(config['channel_configs'])
+        assert transmitted == {'BF', 'PC', 'DF'}
+
+    def test_a_video_channel_is_kept(self):
+        settings = _settings(acquiring=('BF', LED0))
+        settings[LED1]['acquire'] = 'video'
+        config = _assemble(settings)
+        assert LED1 in config['channel_configs']
 
     def test_a_later_transmitted_channel_wins_when_it_is_the_only_one(self):
         config = _assemble(_settings(acquiring=('DF', LED0)))
-        assert 'DF' in config['layer_configs']
+        assert 'DF' in config['channel_configs']
 
     def test_every_fluorescence_channel_survives(self):
         config = _assemble(_settings(acquiring=('BF', LED0, LED1, LED2)))
-        assert {LED0, LED1, LED2} <= set(config['layer_configs'])
+        assert {LED0, LED1, LED2} <= set(config['channel_configs'])
 
 
 # ---------------------------------------------------------------------------
@@ -219,19 +224,19 @@ class TestTwoChannelFloor:
 
     @pytest.mark.parametrize(
         ('acquiring', 'expected'),
-        [((), 0), (('BF',), 1), ((LED0,), 1), (('BF', 'PC'), 1)],
-        ids=['none', 'one_transmitted', 'one_fluorescence', 'two_transmitted_collapse_to_one'],
+        [((), 0), (('BF',), 1), ((LED0,), 1)],
+        ids=['none', 'one_transmitted', 'one_fluorescence'],
     )
     def test_fewer_than_two_channels_is_assembled_without_refusing(
         self, acquiring, expected, centre_posts
     ):
         config = _assemble(_settings(acquiring=acquiring))
-        assert len(config['layer_configs']) == expected
+        assert len(config['channel_configs']) == expected
         assert _warnings_and_errors(centre_posts) == [], 'assembly refuses nothing and tells no one'
 
     def test_two_channels_is_enough(self):
         config = _assemble(_settings(acquiring=('BF', LED0)))
-        assert len(config['layer_configs']) == 2
+        assert len(config['channel_configs']) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +254,7 @@ class TestCompositeOutputFormat:
         config = config_helpers.get_composite_image_capture_config_from_settings(
             _settings(acquiring=('BF', LED0), sequenced_format=user_format)
         )
-        assert config.output_format_sequenced == user_format
+        assert config.output_format_run == user_format
 
     @pytest.mark.parametrize(
         'user_format',
@@ -260,7 +265,7 @@ class TestCompositeOutputFormat:
         config = config_helpers.get_composite_image_capture_config_from_settings(
             _settings(acquiring=('BF', LED0), sequenced_format=user_format)
         )
-        assert config.output_format_sequenced == OutputFormat.OME_TIFF
+        assert config.output_format_run == OutputFormat.OME_TIFF
 
     @pytest.mark.parametrize(
         'user_format',
@@ -284,16 +289,22 @@ class TestCompositeOutputFormat:
         config = config_helpers.get_composite_image_capture_config_from_settings(
             _settings(acquiring=('BF', LED0), sequenced_format=OutputFormat.HYPERSTACK)
         )
-        assert config.output_format_sequenced != OutputFormat.HYPERSTACK
+        assert config.output_format_run != OutputFormat.HYPERSTACK
 
-    def test_the_composite_captures_eight_bit(self):
-        # build_composite downconverts to 8-bit, so a 12-bit capture would
-        # cost acquisition time for depth the merged artifact discards.
-        config = config_helpers.get_composite_image_capture_config_from_settings(
-            _settings(acquiring=('BF', LED0))
-        )
-        assert config.image_mode == '8bit'
-        assert config.capture_depth == 8
+    def test_the_composite_captures_in_the_stored_image_mode(self):
+        # The per-channel files are kept data, and the merge reads each at
+        # its own depth, so a composite captures and saves in the user's
+        # Image Mode like a scan; only the format departs from the scan's.
+        wrong = []
+        for mode in ImageMode:
+            settings = _settings(acquiring=('BF', LED0))
+            settings['image_mode'] = mode
+            config = config_helpers.get_composite_image_capture_config_from_settings(settings)
+            got = (config.image_mode, config.capture_depth, config.save_encoding)
+            want = ImageCaptureConfig.from_image_mode(mode)
+            if got != (want.image_mode, want.capture_depth, want.save_encoding):
+                wrong.append(f'{mode}: {got}')
+        assert not wrong, f'the composite does not follow the stored mode: {wrong}'
 
 
 def test_the_run_records_the_stored_plate():

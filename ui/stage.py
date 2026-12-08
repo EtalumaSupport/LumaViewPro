@@ -9,14 +9,19 @@ from kivy.uix.widget import Widget
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger
 from ui.step_navigation import go_to_step
-from _lumascope.modules.coord_transformations import PlateLocation
-from ui.ui_helpers import find_nearest_step, move_to_plate, run_unasked, xy_gestures_offered
+from _lumascope.modules.coord_transformations import PlateLocation, PlateReach
+from _lumascope.modules.gui_request import run_unasked
+from _lumascope.modules.scope_parts import Board
+from ui.ui_helpers import find_nearest_step, move_to_plate_nearest, xy_gestures_offered
 
 logger = logging.getLogger('LVP.ui.stage')
 
 
-def _plate_to_pixel(labware, x_mm: float, y_mm: float, scale_x: float, scale_y: float):
-    """A plate position (mm) as a pixel on the stage map: the plate's Y runs down the plate, the map's up."""
+def _plate_to_pixel(labware, x_mm, y_mm, scale_x: float, scale_y: float):
+    """A plate position (mm) as a pixel on the stage map: the plate's Y runs down the plate, the map's up.
+
+    ``x_mm`` and ``y_mm`` are one position's numbers, or numpy arrays of many.
+    """
     return x_mm * scale_x, (labware.height_mm - y_mm) * scale_y
 
 
@@ -29,7 +34,6 @@ class Stage(Widget):
         # Invalidate FBO caches on size/position change
         self._labware_fbos.clear()
         self._step_locations_fbo = None
-        self._cached_step_locations_hash = None
         self.draw_labware(full_redraw=True)
 
     def remove_parent(self):
@@ -50,8 +54,10 @@ class Stage(Widget):
         # Track labware state for smart redraws
         self._cached_labware_name = None
         self._labware_fbos = {}
+        # The step markers drawn, reused until a change that makes them
+        # stale clears it: new steps (set_protocol_steps) or a new size or
+        # place (full_redraw).
         self._step_locations_fbo = None
-        self._cached_step_locations_hash = None
 
         # Stage Coordinates (defaults; overridden by motorconfig at draw time)
         self.STAGE_W = 120
@@ -100,15 +106,29 @@ class Stage(Widget):
             and ctx.scope.capabilities.has_xy_stage
         )
 
-    def _stage_limits_um(self):
-        """Return (x_max_um, y_max_um) from motorconfig, with fallback defaults."""
-        ctx = _app_ctx.ctx
-        if self._xy_stage_present():
-            motion = ctx.scope.motion
-            return (motion.get_axis_limits('X').max_um, motion.get_axis_limits('Y').max_um)
-        from _lumascope.modules.common_utils import DEFAULT_STAGE_TRAVEL_UM
+    def _stage_reach_mm(self) -> tuple[PlateReach, PlateReach] | None:
+        """The bands of the plate the stage reaches on X and Y, in mm; None when an axis has no travel limits.
 
-        return (DEFAULT_STAGE_TRAVEL_UM['x'], DEFAULT_STAGE_TRAVEL_UM['y'])
+        With no XY stage, or its controller not up, the API has no reach
+        to answer, and the outline drawn is the default travel's from the
+        plate's origin.
+        """
+        scope = _app_ctx.ctx.scope
+        if not self._xy_stage_present() or Board.MOTOR in scope.unconnected_parts:
+            from _lumascope.modules.common_utils import DEFAULT_STAGE_TRAVEL_UM
+
+            one = scope.runtime_state.stage_to_plate(0.0, 0.0)
+            other = scope.runtime_state.stage_to_plate(
+                DEFAULT_STAGE_TRAVEL_UM['x'], DEFAULT_STAGE_TRAVEL_UM['y']
+            )
+            return (
+                PlateReach(*sorted((one.x_mm, other.x_mm))),
+                PlateReach(*sorted((one.y_mm, other.y_mm))),
+            )
+        x_reach, y_reach = scope.motion.plate_reach('X'), scope.motion.plate_reach('Y')
+        if x_reach is None or y_reach is None:
+            return None
+        return x_reach, y_reach
 
     def _create_persistent_canvas_objects(self):
         """Create persistent canvas objects for crosshairs and selected well.
@@ -134,11 +154,10 @@ class Stage(Widget):
         # with none has no place on the map.
         df = protocol.steps()[['X', 'Y']].dropna()
         self._protocol_step_locations_df = df.drop_duplicates()
-        self._protocol_step_labware = protocol.labware_id()
+        self._protocol_step_labware = protocol.labware_id
         self._protocol_step_redraw = True
         # Invalidate step locations FBO cache
         self._step_locations_fbo = None
-        self._cached_step_locations_hash = None
 
     def append_ROI(self, x_min, y_min, x_max, y_max):
         self.ROI_min = [x_min, y_min]
@@ -160,7 +179,7 @@ class Stage(Widget):
             mouse_y = mouse_y - self.y
 
             # Create current labware instance
-            labware = _app_ctx.ctx.scope.runtime_state.get_labware()
+            labware = _app_ctx.ctx.scope.labware(_app_ctx.ctx.session.labware_id)
 
             # Scale from pixels to mm (from the bottom left)
             scale_x = labware.width_mm / self.width
@@ -178,9 +197,12 @@ class Stage(Widget):
                     f'left plate=({plate_x:.2f},{plate_y:.2f})',
                 )
                 # The click is already a plate coordinate; the API converts
-                # it. Recording the stage equivalent here would mean keeping
-                # a frame conversion in the widget to feed the log line.
-                move_to_plate('STAGE_CLICK', PlateLocation(x_mm=plate_x, y_mm=plate_y, z_um=None))
+                # it, and moves as near it as the stage reaches, logging the
+                # point used. Recording the stage equivalent here would mean
+                # keeping a frame conversion in the widget to feed the log line.
+                move_to_plate_nearest(
+                    'STAGE_CLICK', PlateLocation(x_mm=plate_x, y_mm=plate_y, z_um=None)
+                )
 
             elif touch.button == 'right':
                 logger.info(f'[Stage   ] Finding nearest step to {plate_x}, {plate_y}')
@@ -228,8 +250,8 @@ class Stage(Widget):
         Create FBO for static labware rendering (wells, outlines, stage area).
         This significantly optimizes performance by pre-rendering static elements.
         """
-        labware = _app_ctx.ctx.scope.runtime_state.get_labware()
-        labware_name = labware.name
+        labware = _app_ctx.ctx.scope.labware(_app_ctx.ctx.session.labware_id)
+        labware_name = labware.id
 
         if labware_name in self._labware_fbos:
             logger.debug(f'[Stage     ] Using cached labware FBO for {labware_name}')
@@ -256,7 +278,6 @@ class Stage(Widget):
         fbo.release()
 
         runtime_state = _app_ctx.ctx.scope.runtime_state
-        stage_offset = runtime_state.get_stage_offset()
         to_plate = runtime_state.plate_transform()
 
         # Now draw to the FBO
@@ -271,20 +292,21 @@ class Stage(Widget):
             scale_x = w / labware.width_mm
             scale_y = h / labware.height_mm
 
-            # Stage Coordinates from motorconfig
-            x_max, y_max = self._stage_limits_um()
-            stage_w = x_max / 1000.0
-            stage_h = y_max / 1000.0
-
-            stage_x = stage_offset.x_um / 1000
-            stage_y = stage_offset.y_um / 1000
-
-            # Draw stage area outline
-            Color(0.2, 0.2, 0.2, 0.5)
-            Rectangle(
-                pos=(x + (labware.width_mm - stage_w - stage_x) * scale_x, y + stage_y * scale_y),
-                size=(stage_w * scale_x, stage_h * scale_y),
-            )
+            # The plate the stage reaches
+            reach = self._stage_reach_mm()
+            if reach is not None:
+                x_reach, y_reach = reach
+                left, bottom = _plate_to_pixel(
+                    labware, x_reach.min_mm, y_reach.max_mm, scale_x, scale_y
+                )
+                Color(0.2, 0.2, 0.2, 0.5)
+                Rectangle(
+                    pos=(x + left, y + bottom),
+                    size=(
+                        (x_reach.max_mm - x_reach.min_mm) * scale_x,
+                        (y_reach.max_mm - y_reach.min_mm) * scale_y,
+                    ),
+                )
 
             # Draw plate outline from above
             # Add 0.5 pixel offset to prevent edge clipping (lines are centered on coords)
@@ -328,7 +350,7 @@ class Stage(Widget):
             Color(0.4, 0.4, 0.4, 0.5)
             for i in range(cols):
                 for j in range(rows):
-                    well_plate_x, well_plate_y = labware.get_well_position(i, j)
+                    well_plate_x, well_plate_y = labware.well_position(i, j)
                     well_pixel_x, well_pixel_y = _plate_to_pixel(
                         labware, well_plate_x, well_plate_y, scale_x, scale_y
                     )
@@ -354,8 +376,8 @@ class Stage(Widget):
         Create FBO for protocol step locations rendering.
         This optimizes performance by pre-rendering step markers.
         """
-        labware = _app_ctx.ctx.scope.runtime_state.get_labware()
-        labware_name = labware.name
+        labware = _app_ctx.ctx.scope.labware(_app_ctx.ctx.session.labware_id)
+        labware_name = labware.id
 
         # Check if we need to regenerate the FBO
         if self._protocol_step_locations_df is None or not self._protocol_step_locations_show:
@@ -366,15 +388,10 @@ class Stage(Widget):
         if self._protocol_step_labware != labware_name:
             return None
 
-        # Create a hash of the step locations for cache validation
-        step_hash = hash(tuple(self._protocol_step_locations_df.to_records(index=False).tolist()))
-
-        # Return cached FBO if it's still valid
-        if (
-            self._step_locations_fbo is not None
-            and self._cached_step_locations_hash == step_hash
-            and self._cached_labware_name == labware_name
-        ):
+        # Drawn for these steps on this plate: set_protocol_steps, the one
+        # writer of the steps and their plate, clears it, and it is drawn
+        # only on the steps' own plate.
+        if self._step_locations_fbo is not None:
             return self._step_locations_fbo
 
         # Create new FBO for step locations
@@ -409,9 +426,15 @@ class Stage(Widget):
             half_size = 2
             Color(1.0, 1.0, 0.0, 1.0)  # Yellow color for step markers
 
-            for _, step in self._protocol_step_locations_df.iterrows():
-                pixel_x, pixel_y = _plate_to_pixel(labware, step['X'], step['Y'], scale_x, scale_y)
-
+            # Every marker's place at once, from the columns.
+            pixels_x, pixels_y = _plate_to_pixel(
+                labware,
+                self._protocol_step_locations_df['X'].to_numpy(),
+                self._protocol_step_locations_df['Y'].to_numpy(),
+                scale_x,
+                scale_y,
+            )
+            for pixel_x, pixel_y in zip(pixels_x.tolist(), pixels_y.tolist(), strict=True):
                 x_center = x + pixel_x
                 y_center = y + pixel_y
 
@@ -428,7 +451,6 @@ class Stage(Widget):
 
         # Cache the FBO
         self._step_locations_fbo = fbo
-        self._cached_step_locations_hash = step_hash
 
         return fbo
 
@@ -436,9 +458,10 @@ class Stage(Widget):
         ctx = _app_ctx.ctx
         scope = ctx.scope
 
-        # Until the stage is homed there is no position to show, and a scope
-        # with no XY stage has none at all: the labware is drawn without the
-        # crosshair and the selected well. Gated on the stage capability, NOT
+        # The crosshair and the selected well show where the stage is in X
+        # and Y, so they are drawn only while X and Y both know their
+        # position; Z's state does not hide them. A scope with no XY stage
+        # has no position to show at all. Gated on the stage capability, NOT
         # the transient run lock -- the crosshair stays visible during a run.
         position_available = False
         x_target = None
@@ -446,16 +469,17 @@ class Stage(Widget):
         x_current = None
         y_current = None
 
-        if not scope.motion.axes_without_position().keys() - {'T'} and self._xy_stage_present():
-            # Position cache auto-refreshes on first read if stale (>80ms)
-            targets = scope.motion.get_target_positions()
+        if self._xy_stage_present():
+            # An axis whose position is not known (UNKNOWN or HOMING, or every
+            # axis once the close installs the null board) answers None in
+            # both reads, so the None check is the whole gate. Each read
+            # answers for itself: the close can land between the two.
+            positions = scope.motion.axis_positions
+            targets = scope.motion.target_positions
             x_target = targets.get('X')
             y_target = targets.get('Y')
-            x_current = scope.motion.get_current_position('X')
-            y_current = scope.motion.get_current_position('Y')
-            # Each read answers for itself: the close can install the null
-            # board after axes_without_position() answered, and its reads
-            # answer None.
+            x_current = positions['X'].position_um
+            y_current = positions['Y'].position_um
             position_available = None not in (x_target, y_target, x_current, y_current)
         gui_logger.display('STAGE_POSITION_SHOWN', position_available)
 
@@ -477,8 +501,8 @@ class Stage(Widget):
                 return
 
         # Create current labware instance
-        labware = scope.runtime_state.get_labware()
-        labware_name = labware.name
+        labware = scope.labware(ctx.session.labware_id)
+        labware_name = labware.id
 
         # Check if labware changed - trigger full redraw
         if labware_name != self._cached_labware_name:
@@ -534,16 +558,14 @@ class Stage(Widget):
             # frame of reference.
             to_plate = scope.runtime_state.plate_transform()
             target = to_plate(x_target, y_target)
-            target_well = labware.get_well_index(target.x_mm, target.y_mm)
+            target_well = labware.well_index(target.x_mm, target.y_mm)
             gui_logger.display(
                 'TARGET_WELL', labware.get_well_label(target.x_mm, target.y_mm) or None
             )
             if target_well is not None:
                 # Draw selected well (updates when target changes)
                 target_i, target_j = target_well
-                target_well_plate_x, target_well_plate_y = labware.get_well_position(
-                    target_i, target_j
-                )
+                target_well_plate_x, target_well_plate_y = labware.well_position(target_i, target_j)
                 target_well_pixel_x, target_well_pixel_y = _plate_to_pixel(
                     labware, target_well_plate_x, target_well_plate_y, scale_x, scale_y
                 )

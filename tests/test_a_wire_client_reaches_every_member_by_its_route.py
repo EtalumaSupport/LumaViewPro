@@ -34,6 +34,7 @@ from _lumascope.modules.api_surface import (
 from _lumascope.modules.coord_transformations import StageOffset
 from _lumascope.modules.exceptions import ConfigurationDefectError
 from _lumascope.modules.frame_validity import FrameRule, FrameValiditySource
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 from _lumascope.modules.lumascope_api.illumination import LedReading, LedState
 from _lumascope.modules.notification_center import UNTYPED_FAULT_TITLE
 from _lumascope.modules.operation import Operation
@@ -56,6 +57,9 @@ def live(tmp_path):
 @pytest.fixture
 def session(live):
     s = ScopeSession.create(complete_settings(live_folder=str(live)), simulate=True)
+    # Homed, so every read the walks take answers: a held position read
+    # refuses on a scope that has not placed its axes.
+    s.scope.motion.home()
     yield s
     s.shutdown()
 
@@ -118,7 +122,7 @@ def test_the_routes_are_exactly_the_wire_members(client, session):
 
     assert served - {('get', '/api')} == _wire_routes(session)
     # The sub-objects are reached, not only the Session's own members.
-    assert ('post', '/api/v1/scope/motion/move_xy') in served
+    assert ('post', '/api/v1/scope/motion/start_move_xy') in served
     assert ('get', '/api/v1/manual_recording/is_recording') in served
     # A setting is its read's URL, written by PUT, and its setter has no route.
     assert {
@@ -126,6 +130,26 @@ def test_the_routes_are_exactly_the_wire_members(client, session):
         ('put', '/api/v1/scope/camera/binning'),
     } <= served
     assert not {p for _, p in served if p.endswith('/set_binning')}
+
+
+def test_the_run_starter_is_reached_at_fixed_routes_as_its_siblings_are(client):
+    """The protocol runner is a session field, as ``manual_capture`` is: its
+    members are at ``/api/v1/protocol_runner/<member>``, with no call that
+    hands out a handle first and no handle routes."""
+    paths = client.get('/api/v1/openapi.json').json()['paths']
+
+    assert 'post' in paths['/api/v1/protocol_runner/start_single_scan']
+    assert '/api/v1/protocol_runner' not in paths
+    assert not [p for p in paths if p.startswith('/api/v1/handles/ProtocolRunner/')]
+
+
+def test_a_display_hint_and_a_host_path_have_no_route(client):
+    """Where a control's sliders stop is a display hint, never a bound, and the
+    session's data folder is a path on the host: neither is a wire client's,
+    so neither is served."""
+    paths = client.get('/api/v1/openapi.json').json()['paths']
+
+    assert {'/api/v1/channel_sliders', '/api/v1/installation_path'} & set(paths) == set()
 
 
 def test_every_engineering_member_is_in_process_and_served_nowhere(client, session):
@@ -177,19 +201,17 @@ def test_a_wire_client_reads_settings_by_path_and_not_by_document(client, sessio
     whole-store snapshot, which is a worker's in-process copy: a wire client
     reads a setting by its path, and that is what the snapshot holds."""
     documents = {
-        'get_layer_configs',
-        'get_stim_configs',
-        'get_enabled_stim_configs',
+        'get_channel_configs',
         'get_auto_gain_settings',
         'capture_settings_snapshot',
     }
     paths = client.get('/api/v1/openapi.json').json()['paths']
     assert {path.rsplit('/', 1)[-1] for path in paths} & documents == set()
 
-    assert client.get('/api/v1/get_settings_snapshot').status_code == 404
-    one = client.get('/api/v1/get_setting', params={'path': 'BF.exposure_ms'})
+    assert client.get('/api/v1/settings_snapshot').status_code == 404
+    one = client.get('/api/v1/setting', params={'path': 'video.max_fps'})
     assert one.status_code == 200, one.text
-    assert one.json() == session.get_settings_snapshot()['BF']['exposure_ms']
+    assert one.json() == session.settings_snapshot['video']['max_fps']
 
 
 def test_the_versions_are_answered_unversioned(client):
@@ -198,17 +220,19 @@ def test_the_versions_are_answered_unversioned(client):
 
 def test_a_read_answers_its_encoded_value(client, session):
     assert client.get('/api/v1/app_version').json() == session.app_version
-    assert client.get('/api/v1/app_runtime').json() == 'source'
     assert client.get('/api/v1/engineering_mode').json() is False
     assert set(client.get('/api/v1/status').json()) == {
         'live_work',
-        'lock',
+        'controls_lock',
         'control',
+        'something_to_stop',
         'run_refused',
         'axes',
         'turret',
-        'parts',
         'camera_streaming',
+        'host_reading',
+        'slow_camera_stop',
+        'simulator_tier',
     }
 
 
@@ -217,14 +241,13 @@ def test_a_read_method_is_a_get_its_arguments_converted_from_the_query(client, s
     text converted to the parameter's type, a list its key repeated, a
     record one key a field; a key it does not take, a value that will not
     convert or half a record is 422 naming the key, and POST is 405."""
-    limits = client.get('/api/v1/scope/motion/get_axis_limits', params={'axis': 'Z'})
-    assert limits.json() == session.scope.motion.get_axis_limits('Z').to_dict()
-    assert (
-        client.post('/api/v1/scope/motion/get_axis_limits', json={'axis': 'Z'}).status_code == 405
-    )
+    limits = client.get('/api/v1/scope/motion/axis_limits', params={'axis': 'Z'})
+    assert limits.json() == session.scope.motion.axis_limits('Z').to_dict()
+    assert client.post('/api/v1/scope/motion/axis_limits', json={'axis': 'Z'}).status_code == 405
 
-    frame = client.get('/api/v1/scope/camera/frame_at_binning', params={'size': '2'})
+    frame = client.get('/api/v1/scope/camera/frame_at_binning', params={'binning': '2'})
     assert frame.status_code == 200, frame.text
+    assert frame.json() == session.scope.camera.frame_at_binning(2).to_dict()
     sources = client.get(
         '/api/v1/scope/imaging/changes_in_force',
         params=[('exclude_sources', 'gain'), ('exclude_sources', 'exposure')],
@@ -241,15 +264,15 @@ def test_a_read_method_is_a_get_its_arguments_converted_from_the_query(client, s
 
     for params, key in (
         ({'axis': 'Z', 'bogus': '1'}, 'query/bogus'),
-        ({'size': 'two'}, 'query/size'),
+        ({'binning': 'two'}, 'query/binning'),
         ({**offset, 'stage_offset.y_um': None}, 'query/stage_offset.y_um'),
     ):
         path = (
             '/api/v1/scope/runtime_state/plate_to_stage'
             if 'x_mm' in params
             else '/api/v1/scope/camera/frame_at_binning'
-            if 'size' in params
-            else '/api/v1/scope/motion/get_axis_limits'
+            if 'binning' in params
+            else '/api/v1/scope/motion/axis_limits'
         )
         refused = client.get(path, params={k: v for k, v in params.items() if v is not None})
         assert refused.status_code == 422, refused.text
@@ -259,18 +282,33 @@ def test_a_read_method_is_a_get_its_arguments_converted_from_the_query(client, s
 class _NameOrNumber:
     @api(reads=True)
     def read(self, channel: int | str) -> int:
+        """A fixture member.
+
+        Args:
+            channel: The channel read or set.
+        """
         return 0
 
 
 class _TextOrBool:
     @api(reads=True)
     def read(self, flag: bool | str = False) -> int:
+        """A fixture member.
+
+        Args:
+            flag: A flag sent as text or a bool.
+        """
         return 0
 
 
 class _RequiredNone:
     @api(reads=True)
     def read(self, run: int | None) -> int:
+        """A fixture member.
+
+        Args:
+            run: A run, or None.
+        """
         return 0
 
 
@@ -297,9 +335,9 @@ def _black_level_in_force(client) -> bool:
 
 def _black_level_waiting(session, count: int) -> None:
     """A black-level change from now on waits ``count`` frames, and one is made."""
-    frame_validity = session.scope.imaging.frame_validity
+    frame_validity = session.scope.imaging._frame_validity
     rules = dict(frame_validity.rules())
-    rules['black_level'] = FrameRule(count=count, provenance=None)
+    rules['black_level'] = FrameRule(skip=count, provenance=None)
     frame_validity.use_rules(rules)
     session.scope.camera.set_black_level(4.0)
 
@@ -347,17 +385,22 @@ def test_a_sub_objects_method_is_called_with_its_arguments_by_name(client, sessi
     assert on.json() == 10.0
     assert led_reading(session.scope, 2) == LedReading(2, LED2, LedState.LIT, 10.0)
 
-    states = client.get('/api/v1/scope/illumination/get_led_states')
-    assert {'address': 2, 'name': LED2, 'state': 'lit', 'illumination_ma': 10.0} in states.json()
+    states = client.get('/api/v1/scope/illumination/led_states')
+    assert {'address': 2, 'channel': LED2, 'state': 'lit', 'illumination_ma': 10.0} in states.json()
 
 
 def test_readings_read_over_the_wire_are_taken_back_by_restore(client, session):
     # The readings are records inside an array; the wire answers them as
     # JSON and restore_led_state decodes them back.
     session.scope.illumination.led_on(LED2, 10.0)
-    readings = client.get('/api/v1/scope/illumination/get_led_states')
+    readings = client.get('/api/v1/scope/illumination/led_states')
     assert readings.status_code == 200
-    assert {'address': 2, 'name': LED2, 'state': 'lit', 'illumination_ma': 10.0} in readings.json()
+    assert {
+        'address': 2,
+        'channel': LED2,
+        'state': 'lit',
+        'illumination_ma': 10.0,
+    } in readings.json()
     session.scope.illumination.leds_off()
 
     restored = client.post(
@@ -402,28 +445,25 @@ def test_a_body_that_does_not_fit_is_422_and_reaches_nothing(client, session, bo
 
 def test_an_led_is_lit_over_the_wire_by_its_channels_name_and_no_address(client, session):
     """C11: a board address is the in-process engineering members', so a
-    number for ``channel`` is refused and the address-to-name seams have no
-    route."""
+    number for ``channel`` is refused and the name-to-address seam
+    (``led_address_of``) has no route."""
     answer = client.post(
         '/api/v1/scope/illumination/led_on', json={'channel': 3, 'illumination_ma': 10.0}
     )
 
     assert answer.status_code == 422, answer.text
-    assert [
-        r for r in session.scope.illumination.get_led_states() if r.state != LedState.DARK
-    ] == []
-    for seam in ('ch2color', 'color2ch'):
-        for ask in (client.get, client.post):
-            assert ask(f'/api/v1/scope/illumination/{seam}').status_code == 404, seam
+    assert [r for r in session.scope.illumination.led_states if r.state != LedState.DARK] == []
+    for ask in (client.get, client.post):
+        assert ask('/api/v1/scope/illumination/led_address_of').status_code == 404
 
 
 @pytest.mark.parametrize(
     'path, body',
     [
-        ('move_z', lambda limits: {'z_um': limits['Z'].max_um + 100.0}),
-        ('move_xy', lambda limits: {'y_um': limits['Y'].max_um + 100.0}),
+        ('start_move_z', lambda limits: {'z_um': limits['Z'].max_um + 100.0}),
+        ('start_move_xy', lambda limits: {'y_um': limits['Y'].max_um + 100.0}),
     ],
-    ids=['move_z', 'move_xy'],
+    ids=['start_move_z', 'start_move_xy'],
 )
 def test_a_wire_move_that_sends_ignore_limits_is_422_and_drives_nothing(
     client, session, path, body
@@ -433,7 +473,7 @@ def test_a_wire_move_that_sends_ignore_limits_is_422_and_drives_nothing(
     motion = session.scope.motion
     # Homed, so the axes know where they are and travel is the only gate left.
     motion.home()
-    limits = {axis: motion.get_axis_limits(axis) for axis in ('Y', 'Z')}
+    limits = {axis: motion.axis_limits(axis) for axis in ('Y', 'Z')}
     before = {axis: motion.get_current_position(axis) for axis in ('Y', 'Z')}
 
     answer = client.post(
@@ -447,13 +487,11 @@ def test_a_wire_move_that_sends_ignore_limits_is_422_and_drives_nothing(
 
 def test_no_wire_move_takes_ignore_limits(client):
     schemas = client.get('/api/v1/openapi.json').json()['components']['schemas']
-    moves = ('start_move_xy', 'move_xy', 'start_move_z', 'move_z')
+    moves = ('start_move_xy', 'start_move_z')
 
     assert {m: sorted(schemas[f'MotionAPI_{m}']['properties']) for m in moves} == {
         'start_move_xy': ['x_um', 'y_um'],
-        'move_xy': ['x_um', 'y_um'],
-        'start_move_z': ['overshoot_enabled', 'z_um'],
-        'move_z': ['overshoot_enabled', 'z_um'],
+        'start_move_z': ['approach_from_below', 'z_um'],
     }
 
 
@@ -476,8 +514,8 @@ def test_a_number_for_a_bool_is_422_and_reaches_nothing(client, session):
     before = motion.get_current_position('Z')
 
     answer = client.post(
-        '/api/v1/scope/motion/move_z',
-        json={'z_um': before + 50.0, 'overshoot_enabled': 1},
+        '/api/v1/scope/motion/start_move_z',
+        json={'z_um': before + 50.0, 'approach_from_below': 1},
     )
 
     assert answer.status_code == 422
@@ -528,17 +566,8 @@ def test_a_member_route_takes_no_query_string(client):
     assert client.get('/api/v1/status?verbose=1').status_code == 422
 
 
-def test_a_path_argument_is_a_live_folder_name_and_reaches_the_member_resolved(client, live):
-    answer = client.post('/api/v1/make_logs_zip', json={'output_dir': 'reports'})
-
-    assert answer.status_code == 200
-    path = answer.json()['path']
-    assert path['name'].startswith('reports/')
-    assert (live / path['name']).is_file()
-
-
 def test_a_path_outside_the_live_folder_is_refused_before_the_member_runs(client, tmp_path):
-    refused = client.post('/api/v1/make_logs_zip', json={'output_dir': '../outside'})
+    refused = client.post('/api/v1/start_make_logs_zip', json={'output_dir': '../outside'})
 
     assert refused.status_code == 422
     assert refused.json()['reason'] == 'outside_live_folder'
@@ -566,3 +595,78 @@ def test_a_session_member_named_as_a_server_route_fails_the_build(session, monke
         build_app(session)
     assert refused.value.reason == 'route_shadowed'
     assert "['app_version']" in str(refused.value)
+
+
+def _z_saved_then_moved_away(session) -> float:
+    """Z at a height a go-to move returns to, then moved off it; the height."""
+    motion = session.scope.motion
+    limits = motion.axis_limits('Z')
+    saved = limits.min_um + (limits.max_um - limits.min_um) / 3
+    motion.start_move_z(saved).result()
+    session.save_bookmark(['Z'])
+    session.save_focus('BF')
+    motion.start_move_z(saved + (limits.max_um - limits.min_um) / 3).result()
+    return motion.get_current_position('Z')
+
+
+def _ended(client, answer) -> dict:
+    """The job a started move answers, read once it has ended."""
+    assert answer.status_code in (200, 202), answer.text
+    job = client.get(f'/api/v1/jobs/{answer.json()["id"]}', headers={'Prefer': 'wait=10'})
+    assert job.status_code == 200, job.text
+    return job.json()
+
+
+def test_a_wire_client_moves_to_the_bookmark_as_the_buttons_do(client, session):
+    """``start_go_to_bookmark`` is a route: the move the go-to-bookmark buttons
+    make, composed by the API, so a client is handed the axis split and its
+    one stop rather than composing them."""
+    away = _z_saved_then_moved_away(session)
+    bookmark = session.bookmark.z_um
+
+    ended = _ended(client, client.post('/api/v1/start_go_to_bookmark', json={'axes': ['Z']}))
+
+    assert ended['status'] == 'completed', ended
+    assert session.scope.motion.get_current_position('Z') == pytest.approx(bookmark)
+    assert bookmark != pytest.approx(away)
+
+
+def test_a_wire_client_moves_to_a_channels_focus_as_the_button_does(client, session):
+    """``start_go_to_channel_focus`` is a route: Z to the channel's saved focus."""
+    away = _z_saved_then_moved_away(session)
+    focus = session.channel_settings('BF').focus_z_um
+
+    ended = _ended(client, client.post('/api/v1/start_go_to_channel_focus', json={'channel': 'BF'}))
+
+    assert ended['status'] == 'completed', ended
+    assert session.scope.motion.get_current_position('Z') == pytest.approx(focus)
+    assert focus != pytest.approx(away)
+
+
+def test_a_body_record_left_without_a_field_its_record_defaults_takes_the_records_default(
+    client, session
+):
+    # AutoGainSettings defaults both exposure bounds, as a Python maker leaves them out.
+    answer = client.post(
+        '/api/v1/scope/camera/set_auto_gain',
+        json={
+            'mode': 'continuous',
+            'settings': {'target_brightness': 0.5, 'min_gain_db': 0.0, 'max_gain_db': 10.0},
+        },
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert session.scope.camera.lock_auto_gain().settings == AutoGainSettings(
+        target_brightness=0.5, min_gain_db=0.0, max_gain_db=10.0
+    )
+
+
+def test_a_body_record_left_without_a_field_its_record_requires_is_refused(client, session):
+    answer = client.post(
+        '/api/v1/scope/camera/set_auto_gain',
+        json={'mode': 'continuous', 'settings': {'min_gain_db': 0.0, 'max_gain_db': 10.0}},
+    )
+
+    assert answer.status_code == 422, answer.text
+    assert answer.json()['reason'] == 'invalid_request'
+    assert session.scope.camera.auto_gain is not CameraAutoMode.CONTINUOUS

@@ -84,10 +84,10 @@ LAYER_CONFIG = {
     'gain_db': 0.0,
     'auto_gain': False,
     'exposure_ms': 10.0,
-    'sum': 1,
+    'frames_summed': 1,
     'acquire': 'image',
-    'video_config': {},
-    'focus': None,
+    'video_duration_s': 5,
+    'focus_z_um': None,
 }
 
 
@@ -96,7 +96,7 @@ def _insert(
     *,
     x,
     objective,
-    layer_config=LAYER_CONFIG,
+    channel_config=LAYER_CONFIG,
     before_step_index=None,
     after_step_index=None,
 ):
@@ -104,11 +104,10 @@ def _insert(
         channel_group_id=protocol.new_channel_group_id(),
         turret_slot=-1,
         step_name=None,
-        layer='BF',
-        layer_config=layer_config,
+        channel='BF',
+        channel_config=channel_config,
         plate_position=PlateLocation(x_mm=x, y_mm=10.0, z_um=0.0),
         objective_id=objective,
-        stim_configs={},
         before_step_index=before_step_index,
         after_step_index=after_step_index,
     )
@@ -145,8 +144,8 @@ def env(gui_ctx, monkeypatch):
     """
     session = gui_ctx.session
     home_sim_scope(session.scope)
-    session.set_channel_acquire('BF', AcquireMode.IMAGE)
-    session.update_settings('protocol_led_on', False)
+    session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
+    session.set_setting('protocol_led_on', False)
     objective = session.scope.runtime_state.get_current_objective_id()
     held = []
 
@@ -188,7 +187,7 @@ def env(gui_ctx, monkeypatch):
                 built,
                 x=BASE_X_MM + i,
                 objective=objective,
-                after_step_index=built.num_steps() - 1,
+                after_step_index=built.num_steps - 1,
             )
         return built
 
@@ -238,7 +237,7 @@ def test_deleting_every_step_then_adding_one_points_at_the_new_step(env):
     env.land()
     panel.update_step_ui_immediate()
 
-    assert panel._protocol.num_steps() == 0
+    assert panel._protocol.num_steps == 0
     assert panel.curr_step == -1, 'a move that landed after the list emptied moved the pointer'
 
     env.stand_at_add_x()
@@ -380,7 +379,7 @@ def test_an_edit_that_leaves_a_step_invalid_gets_no_popup_from_the_panel(
         panel._protocol,
         x=BASE_X_MM,
         objective=env.objective,
-        layer_config={**LAYER_CONFIG, 'exposure_ms': 0.0},
+        channel_config={**LAYER_CONFIG, 'exposure_ms': 0.0},
         after_step_index=-1,
     )
     panel.curr_step = 0
@@ -462,12 +461,12 @@ def test_add_goes_to_the_new_step_of_the_channel_being_viewed(env, shown, select
     bench (LS850T, 2026-10-02). A viewed channel that acquires nothing gets
     the first step added.
     """
-    env.session.set_channel_acquire(LED0, AcquireMode.IMAGE)
+    env.session.set_channel_settings(LED0, acquire=AcquireMode.IMAGE)
     env.session.show_channel(shown)
     panel = env.panel(num_steps=2, curr_step=0)
 
     panel.insert_step_ex(after_current_step=True)
 
-    assert list(panel._protocol.steps()['Color']) == ['BF', 'BF', LED0, 'BF']
+    assert list(panel._protocol.steps()['channel']) == ['BF', 'BF', LED0, 'BF']
     assert panel.curr_step in (1, 2)
-    assert panel._protocol.step_row(panel.curr_step)['Color'] == selected_color
+    assert panel._protocol.step_row(panel.curr_step)['channel'] == selected_color

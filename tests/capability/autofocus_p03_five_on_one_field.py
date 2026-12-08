@@ -25,6 +25,7 @@ import re
 import sys
 
 import harness
+from _lumascope.modules.scope_parts import Board
 from harness import HARDWARE, check, figure, hardware_session, headless_session, probe_dir, report
 
 _RUNS = 5
@@ -82,7 +83,11 @@ def _one(runner, motion, layer, start_z, index):
 def main():
     args = _arguments()
     live = probe_dir('autofocus_five')
-    session_cm = hardware_session() if HARDWARE else headless_session(live, acquiring=(args.layer,))
+    session_cm = (
+        hardware_session(needs=(Board.CAMERA,))
+        if HARDWARE
+        else headless_session(live, acquiring=(args.layer,))
+    )
     with session_cm as (session, runner):
         motion = session.scope.motion
         if not HARDWARE:
@@ -94,10 +99,10 @@ def main():
         start_z = (
             args.z
             if args.z is not None
-            else (session.get_settings_snapshot()[args.layer]['focus'] if HARDWARE else 3000.0)
+            else (session.settings_snapshot[args.layer]['focus_z_um'] if HARDWARE else 3000.0)
         )
         figure('start_z_um', start_z)
-        figure('objective', session.get_settings_snapshot()['objective_id'])
+        figure('objective', session.settings_snapshot['objective_id'])
         results = [_one(runner, motion, args.layer, start_z, i + 1) for i in range(_RUNS)]
         foci = [f for f, _ in results]
         steps = {s for _, s in results if s is not None}

@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from _lumascope.modules import image_save, image_utils
-from _lumascope.modules.layer_record import UNRESOLVED, release_color
+from _lumascope.modules.channel_record import UNRESOLVED, release_color
 from tests.frame_records import frame_record
 from tests.scope_fakes import bind_settings_like_a_session, identity_with_layers
 from tests.stock_channels import LED1
@@ -55,7 +55,7 @@ def _metadata(scope, channel, lit=None):
         0,
         0,
         objective_id=scope.runtime_state.get_current_objective_id(),
-        frame_record=frame_record(illumination_ma=lit or {}),
+        frame_record=frame_record(illumination_by_address_ma=lit or {}),
         labware=scope.runtime_state.get_labware(),
         well_label=None,
         fallback_focus=None,
@@ -73,6 +73,16 @@ class TestSpectralTrio:
     def test_broadband_layer_omits_excitation(self, metadata_scope):
         metadata = _metadata(metadata_scope, 'BF')
         assert metadata['channel_display'] == 'Brightfield'
+        assert 'excitation_nm' not in metadata
+
+    def test_the_luminescence_channel_is_named_luminescence_under_its_key(self, metadata_scope):
+        # The shipped Lumi row, read by the real resolver: the file states
+        # the channel's shown name, and its key stays the one file names,
+        # protocols and older files carry.
+        metadata_scope.channel_identity = identity_with_layers(['BF', 'Lumi'])
+        metadata = _metadata(metadata_scope, 'Lumi')
+        assert metadata['channel'] == 'Lumi'
+        assert metadata['channel_display'] == 'Luminescence'
         assert 'excitation_nm' not in metadata
 
     def test_composite_keeps_unit_fact_drops_layer_facts(self, metadata_scope):

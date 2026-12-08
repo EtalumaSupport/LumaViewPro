@@ -71,7 +71,7 @@ import typing
 import warnings
 from collections.abc import Callable, Iterable, Mapping
 
-from _lumascope.lib.lumascope_error import Fault, RefusalCause
+from _lumascope.lib.lumascope_error import INTERNAL_FAULT_SENTENCE, Fault, RefusalCause
 from _lumascope.modules.api_surface import (
     API,
     Admission,
@@ -80,6 +80,7 @@ from _lumascope.modules.api_surface import (
     fields_of,
     in_process_arguments_of,
     is_record,
+    is_stop_of,
     mark_of,
     reads_of,
     sets_of,
@@ -124,24 +125,26 @@ NAMED_FORMS = {
     'Mapping': OBJECT,
     'Series': OBJECT,
 }
-# Names that wrap a type without changing its form.
-_TRANSPARENT = {'ClassVar', 'Optional', 'Union'}
+# Names that wrap a type without changing its form; a ``Literal`` of a
+# closed set's members has the set's.
+_TRANSPARENT = {'ClassVar', 'Literal', 'Optional', 'Union'}
 # A parameter of one of these types is filled by the host, never sent: a
 # callback, or the bundle of a run's event handlers.
 _HOST_FILLED = {'Callable', 'ProgressCallback', 'RunEvents'}
 
 
 class NoWireFormError(Fault, TypeError):
-    """A value whose type has no wire form reached ``encode``."""
+    """A value whose type has no wire form was to be sent over the wire."""
 
     causes: typing.ClassVar[dict[str, RefusalCause | None]] = {'no_wire_form': None}
     title = 'No Wire Form'
+    person_words = INTERNAL_FAULT_SENTENCE
     # Where in the walked value it was found, each container prefixing its
     # step as the fault passes back up; the walk's top names it whole.
     _at = ''
 
 
-class NotHandedOutError(NoWireFormError):
+class _NotHandedOutError(NoWireFormError):
     """A parameter takes only a live object no wire member hands out, so no client can name one."""
 
     causes: typing.ClassVar[dict[str, RefusalCause | None]] = {'not_handed_out': None}
@@ -158,7 +161,6 @@ PROJECT_PACKAGES = frozenset(
         'ui',
         'tools',
         'lumaviewpro',
-        'lvp_fx2_driver_step',
     }
 )
 
@@ -290,7 +292,7 @@ def project_type_aliases() -> dict[str, typing.TypeAliasType]:
 def project_aliases() -> dict[str, str]:
     """Every ``type`` alias defined under ``src/_lumascope/modules/``, by name, as the text of its value."""
     return {
-        name: _annotation_text(alias.__value__) for name, alias in project_type_aliases().items()
+        name: annotation_text(alias.__value__) for name, alias in project_type_aliases().items()
     }
 
 
@@ -345,11 +347,16 @@ def class_form(cls: type) -> str | None:
 # --- The static half: every wire edge has a form -----------------------------
 
 
-def _annotation_text(annotation: object) -> str | None:
+def annotation_text(annotation: object) -> str | None:
+    """An annotation as the text ``inbound`` and ``outbound`` read; None for none declared."""
     if annotation is inspect.Parameter.empty:
         return None
     if isinstance(annotation, str):
         return annotation
+    if typing.get_origin(annotation) is typing.Literal:
+        # Spelled as the source names its members, which a member's repr is not.
+        members = typing.get_args(annotation)
+        return f'Literal[{", ".join(f"{type(m).__name__}.{m.name}" for m in members)}]'
     return inspect.formatannotation(annotation)
 
 
@@ -375,6 +382,15 @@ def _names(text: str) -> list[str]:
             found.append(base)
             if base in _HOST_FILLED:
                 return
+            if base == 'Literal':
+                # ``Set.MEMBER``: the type it names is the set, not the member.
+                parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+                found.extend(
+                    p.value.id
+                    for p in parts
+                    if isinstance(p, ast.Attribute) and isinstance(p.value, ast.Name)
+                )
+                return
             visit(node.slice)
             return
         for child in ast.iter_child_nodes(node):
@@ -388,12 +404,10 @@ def _edges(cls: type, name: str, member: object) -> list[tuple[str, str, str | N
     """``(edge, direction, annotation text)`` for one wire member."""
     if isinstance(member, property):
         function = member.fget
-        return [('return', 'out', _annotation_text(function.__annotations__.get('return')))]
+        return [('return', 'out', annotation_text(function.__annotations__.get('return')))]
     function = inspect.unwrap(getattr(member, '__func__', member))
     annotations = function.__annotations__
-    edges = [
-        ('return', 'out', _annotation_text(annotations.get('return', inspect.Parameter.empty)))
-    ]
+    edges = [('return', 'out', annotation_text(annotations.get('return', inspect.Parameter.empty)))]
     for parameter in inspect.signature(function).parameters.values():
         if parameter.name in ('self', 'cls'):
             continue
@@ -401,18 +415,29 @@ def _edges(cls: type, name: str, member: object) -> list[tuple[str, str, str | N
             (
                 f'parameter {parameter.name}',
                 'in',
-                _annotation_text(annotations.get(parameter.name, inspect.Parameter.empty)),
+                annotation_text(annotations.get(parameter.name, inspect.Parameter.empty)),
             )
         )
     return edges
 
 
-def _field_text(cls: type, name: str) -> str | None:
+def field_annotation(cls: type, name: str) -> object:
+    """The annotation ``cls`` or the nearest base declares for field ``name``; ``inspect.Parameter.empty`` when none does.
+
+    Read through ``inspect.get_annotations``: from Python 3.14 a class's
+    annotations are made when first asked for and are no longer in its
+    namespace, so ``vars(klass)['__annotations__']`` reads nothing there.
+    """
     for klass in cls.__mro__:
-        annotations = vars(klass).get('__annotations__', {})
+        annotations = inspect.get_annotations(klass)
         if name in annotations:
-            return _annotation_text(annotations[name])
-    return None
+            return annotations[name]
+    return inspect.Parameter.empty
+
+
+def field_text(cls: type, name: str) -> str | None:
+    """The declared type of ``cls``'s field ``name`` as ``annotation_text``; None when undeclared."""
+    return annotation_text(field_annotation(cls, name))
 
 
 def wire_gaps(root: type, classes: dict[str, type], aliases: dict[str, str]) -> list[str]:
@@ -441,7 +466,7 @@ def wire_gaps(root: type, classes: dict[str, type], aliases: dict[str, str]) -> 
             if form == RECORD and not isinstance(member, property):
                 continue
             edges += [(f'{cls.__name__}.{name} {e}', d, t) for e, d, t in _edges(cls, name, member)]
-        edges += [(f'{cls.__name__}.{f} field', 'out', _field_text(cls, f)) for f in _fields(cls)]
+        edges += [(f'{cls.__name__}.{f} field', 'out', field_text(cls, f)) for f in _fields(cls)]
         for where, direction, text in edges:
             if text is None:
                 gaps.append(f'{where}: no annotation')
@@ -486,7 +511,7 @@ def handed_out(root: type, classes: dict[str, type], aliases: dict[str, str]) ->
         if cls in seen:
             continue
         seen.add(cls)
-        texts = [(_field_text(cls, f), True) for f in _fields(cls)]
+        texts = [(field_text(cls, f), True) for f in _fields(cls)]
         for name, member in _marked(cls).items():
             if mark_of(member) != API:
                 continue
@@ -586,7 +611,9 @@ def outcome_fields(exception: BaseException, form: Callable[[object], object]) -
 
     The one composition of the keys a REST problem carries for an
     outcome and a record carries for a refusal it holds: ``kind``,
-    ``reason`` (None when the type declares none), ``title`` (the generic
+    ``reason`` (None when the type declares none), ``cause`` (the
+    ``RefusalCause``, whether the same request could succeed later; None
+    for a fault and a notice that has none), ``title`` (the generic
     fault heading when it declares none), ``detail`` (the words a person
     reads: a developer's words go to the log, never to the client) and
     ``remedy``.
@@ -602,6 +629,7 @@ def outcome_fields(exception: BaseException, form: Callable[[object], object]) -
         **found,
         'kind': outcome.kind.value,
         'reason': outcome.reason or None,
+        'cause': form(outcome.cause),
         'title': outcome.title or UNTYPED_FAULT_TITLE,
         'detail': outcome.shown_words,
         'remedy': form(outcome.remedy),
@@ -717,6 +745,8 @@ class Inbound:
         items: An array's or object's value alternatives, scalars or records; empty
             when the annotation does not say.
         fields: A record's published fields, each with its alternatives.
+        within: For a ``Literal`` of a closed set's members, the members it
+            takes; empty for the whole set.
     """
 
     form: str
@@ -724,6 +754,12 @@ class Inbound:
     cls: type | None = None
     items: tuple[Inbound, ...] = ()
     fields: tuple[tuple[str, tuple[Inbound, ...]], ...] = ()
+    within: tuple[enum.StrEnum, ...] = ()
+
+    @property
+    def offered(self) -> tuple[enum.StrEnum, ...]:
+        """A closed set's members this alternative takes: the ``Literal``'s, else the whole set's."""
+        return self.within or tuple(self.cls)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -741,6 +777,9 @@ class Outbound:
             order; empty for any other array.
         fields: A record's keys -- its published fields, then its wire-marked
             properties -- each with its alternatives.
+        result: An operation's: the alternatives of what its job ends with,
+            the ``T`` of ``Operation[T]``; empty when the annotation does
+            not say.
     """
 
     form: str
@@ -749,6 +788,7 @@ class Outbound:
     items: tuple[Outbound, ...] = ()
     parts: tuple[tuple[Outbound, ...], ...] = ()
     fields: tuple[tuple[str, tuple[Outbound, ...]], ...] = ()
+    result: tuple[Outbound, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -782,6 +822,8 @@ class WireMember:
             ``sets`` writes: a host serves the method as ``PUT`` on the
             read's path, and answers the read after the write. None
             otherwise.
+        is_stop: A method marked ``is_stop``: every caller may make it, so
+            a host carries it in no control session.
         parameters: What a call takes from the client; the parameters the
             host fills (a callback, a run's handlers) are not among them.
         segment: The live object's class a read leads to, when the member is
@@ -807,6 +849,7 @@ class WireMember:
     parameters: tuple[WireParameter, ...] = ()
     reads: bool = False
     sets: str | None = None
+    is_stop: bool = False
     segment: type | None = None
     doc: str = ''
     admitted_by: tuple[Admission, ...] = ()
@@ -864,7 +907,7 @@ def inbound(
             no operation, a thread, a path inside an array -- or is a union
             a sent value could be read as either side of (a name or a path),
             so which one the client meant is not knowable.
-        NotHandedOutError: every alternative but None is a live object no
+        _NotHandedOutError: every alternative but None is a live object no
             wire member hands out.
     """
     found: list[Inbound] = []
@@ -875,6 +918,9 @@ def inbound(
             return ()
         if name in aliases and name not in NAMED_FORMS:
             found += inbound(aliases[name], classes, aliases, handed_out=handed_out)
+            continue
+        if name == 'Literal':
+            found.append(_part_of_a_set(node, text, classes))
             continue
         form = NAMED_FORMS.get(name)
         cls = classes.get(name) if form is None else None
@@ -887,7 +933,7 @@ def inbound(
                 (
                     f,
                     inbound(
-                        _field_text(cls, f) or 'object', classes, aliases, handed_out=handed_out
+                        field_text(cls, f) or 'object', classes, aliases, handed_out=handed_out
                     ),
                 )
                 for f in _fields(cls)
@@ -904,7 +950,7 @@ def inbound(
         else:
             raise NoWireFormError(f'{text}: {name} has no inbound form')
     if unobtainable and all(a.name == 'None' for a in found):
-        raise NotHandedOutError(
+        raise _NotHandedOutError(
             f'{text}: no wire member hands out the live object {unobtainable[0]}'
         )
     converted = [a for a in found if a.form in _CONVERTED]
@@ -912,6 +958,26 @@ def inbound(
     if converted and (len(converted) > 1 or others):
         raise NoWireFormError(f'{text}: a sent value could be read as more than one of its types')
     return tuple(found)
+
+
+def _part_of_a_set(node: ast.Subscript, text: str, classes: dict[str, type]) -> Inbound:
+    """A ``Literal`` of one closed set's members, as the part of the set it takes.
+
+    Raises:
+        NoWireFormError: the ``Literal`` holds anything but members of one
+            closed set, each named as ``Set.MEMBER``.
+    """
+    parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+    named = [
+        (p.value.id, p.attr)
+        for p in parts
+        if isinstance(p, ast.Attribute) and isinstance(p.value, ast.Name)
+    ]
+    sets = {set_name for set_name, _ in named}
+    cls = classes.get(next(iter(sets))) if len(named) == len(parts) and len(sets) == 1 else None
+    if cls is None or not issubclass(cls, enum.StrEnum):
+        raise NoWireFormError(f"{text}: a Literal is sent only as one closed set's members")
+    return Inbound(ENUM, cls.__name__, cls, within=tuple(cls[member] for _, member in named))
 
 
 def _items(
@@ -943,7 +1009,8 @@ def outbound(
     Read from ``NAMED_FORMS`` and ``class_form``, the table ``encode``
     follows, so each alternative is the form ``encode`` gives a value of
     that type: a record by its published fields and wire properties, a
-    live object as its handle, an ``Operation`` as its job, a path as its
+    live object as its handle, an ``Operation`` as its job (with what the
+    job ends with, when the annotation says), a path as its
     live-folder name and host path, an array or object by its items, a
     fixed-shape tuple by its parts.
 
@@ -970,13 +1037,16 @@ def outbound(
         if form in (ARRAY, OBJECT):
             found.append(_outbound_items(node, form, name, classes, aliases))
         elif form == RECORD:
-            keys = [(f, _field_text(cls, f)) for f in _fields(cls)]
+            keys = [(f, field_text(cls, f)) for f in _fields(cls)]
             keys += [
-                (p, _annotation_text(_marked(cls)[p].fget.__annotations__.get('return')))
+                (p, annotation_text(_marked(cls)[p].fget.__annotations__.get('return')))
                 for p in _wire_properties(cls)
             ]
             fields = tuple((k, outbound(t, classes, aliases)) for k, t in keys)
             found.append(Outbound(form, name, cls, fields=fields))
+        elif form == JOB and isinstance(node, ast.Subscript):
+            result = outbound(ast.unparse(node.slice), classes, aliases)
+            found.append(Outbound(form, name, cls, result=result))
         else:
             found.append(Outbound(form, name, cls))
     return tuple(found)
@@ -1015,7 +1085,7 @@ def wire_members(
         NoWireFormError: a parameter's type has no inbound form, a return
             type has no outbound form, or a parameter without a default
             takes only a live object no wire member hands out
-            (``NotHandedOutError``).
+            (``_NotHandedOutError``).
         TypeError: a method takes ``*args`` or ``**kwargs``, which a client
             cannot name.
     """
@@ -1025,7 +1095,7 @@ def wire_members(
             continue
         if isinstance(member, property):
             fget = member.fget
-            text = _annotation_text(fget.__annotations__.get('return', inspect.Parameter.empty))
+            text = annotation_text(fget.__annotations__.get('return', inspect.Parameter.empty))
             members.append(
                 _read(name, text, fget, fget.__doc__ or '', classes, aliases, handed_out)
             )
@@ -1042,13 +1112,15 @@ def wire_members(
                 raise TypeError(
                     f'{cls.__name__}.{name} takes *{p.name}, which a client cannot name'
                 )
-            text = _annotation_text(function.__annotations__.get(p.name, p.empty))
+            text = annotation_text(function.__annotations__.get(p.name, p.empty))
             required = p.default is p.empty
             try:
                 alternatives = inbound(text, classes, aliases, handed_out=handed_out)
-            except NotHandedOutError as e:
+            except _NotHandedOutError as e:
                 if required:
-                    raise NotHandedOutError(f'{cls.__name__}.{name} parameter {p.name}: {e}') from e
+                    raise _NotHandedOutError(
+                        f'{cls.__name__}.{name} parameter {p.name}: {e}'
+                    ) from e
                 continue
             if not alternatives:
                 if 'ProgressCallback' in _names(text):
@@ -1059,7 +1131,7 @@ def wire_members(
             parameters.append(
                 WireParameter(p.name, alternatives, required, None if required else p.default)
             )
-        returns = _annotation_text(function.__annotations__.get('return', inspect.Parameter.empty))
+        returns = annotation_text(function.__annotations__.get('return', inspect.Parameter.empty))
         members.append(
             WireMember(
                 name,
@@ -1068,6 +1140,7 @@ def wire_members(
                 parameters=tuple(parameters),
                 reads=reads_of(member),
                 sets=sets_of(member),
+                is_stop=is_stop_of(member),
                 doc=function.__doc__ or '',
                 admitted_by=admitted_by_of(member),
                 hands_out=_hands_out(returns, handed_out, aliases),
@@ -1078,7 +1151,7 @@ def wire_members(
         )
     described = field_descriptions(cls)
     members += [
-        _read(f, _field_text(cls, f), None, described.get(f, ''), classes, aliases, handed_out)
+        _read(f, field_text(cls, f), None, described.get(f, ''), classes, aliases, handed_out)
         for f in _fields(cls)
     ]
     return sorted(members, key=lambda m: m.name)

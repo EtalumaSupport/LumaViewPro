@@ -5,7 +5,7 @@ ScopeDisplay -- pull-based image display loop.
 Image Pipeline (sensor -> screen):
   1. Camera SDK callback -> ImageHandler._store_frame()     [1 copy: SDK buffer -> numpy]
   2. grab() -> returns the stored read-only frame           [0 copies]
-  3. get_image_from_buffer():
+  3. buffered_image():
      - scale bar overlay, on its own copy                   [1 copy, bar on]
      - 12->8 bit LUT conversion (if force_to_8bit)           [1 copy: LUT indexing]
   4. Worker thread: contrast stretch / bullseye LUT          [1 copy: LUT indexing]
@@ -26,13 +26,16 @@ Threading model (Stage B1):
   - FPS pacing lives on the thread (Event.wait(timeout=...) per iteration).
 """
 
+import dataclasses
 import logging
 import statistics
+import threading
 import time
 
 import numpy as np
 
 from kivy.clock import Clock
+from kivy.core.window import Window
 from kivy.graphics import InstructionGroup, Color, Line, Ellipse
 from kivy.graphics.texture import Texture
 from kivy.metrics import dp
@@ -53,6 +56,24 @@ from _lumascope.modules.frame_validity import FrameValidity
 from _lumascope.modules.ui_queue import schedule_ui_latest
 
 logger = logging.getLogger('LVP.ui.scope_display')
+
+
+@dataclasses.dataclass(frozen=True)
+class HeldFrame:
+    """A saved frame held on screen: for how long, the channel it was taken for, and what it is.
+
+    Attributes:
+        seconds: Its time on screen, counted again from its draw.
+        channel: The key name of the channel the frame was taken for; it is
+            drawn in that channel's shown color.
+        label: What the status line says is shown while it is held ("the
+            captured still"); None for a frame the line does not name.
+    """
+
+    seconds: float
+    channel: str
+    label: str | None
+
 
 # --- Display constants ---
 BULLSEYE_FPS_CAP = 15  # Max FPS for CPU-intensive bullseye LUT rendering
@@ -94,6 +115,53 @@ FRAME_SPIKE_MEDIAN_REFRESH_S = 0.5  # recompute the cached median at most this o
 FRAME_SPIKE_LOG_MIN_GAP_S = 2.0
 
 
+@dataclasses.dataclass
+class _SinceDraw:
+    """What the display thread did between two live frames drawn.
+
+    The display thread adds to it at every frame it picks up and every pass
+    it held or paused; the UI thread takes it whole at a live draw and judges
+    the interval since the previous one by it. A post replaced before it is
+    drawn leaves its share here, so the frame drawn answers for every frame
+    picked up since the last.
+
+    Attributes:
+        posted_at: ``time.monotonic`` when the oldest live frame still
+            waiting for the UI thread was posted; None when none waits.
+        camera_ms: The longest gap between the arrivals of two frames picked
+            up in a row.
+        skipped: The frames the camera stored that were never picked up.
+        settled: False when any frame picked up came while a camera change
+            was switching over.
+        held_ms: Time the display deliberately drew nothing (a hold, the
+            pause).
+        grab_ms: The display thread's reads of the frames picked up.
+        proc_ms: Its renders of them.
+        eng_ms: Its engineering stats on them.
+    """
+
+    posted_at: float | None = None
+    camera_ms: float = 0.0
+    skipped: int = 0
+    settled: bool = True
+    held_ms: float = 0.0
+    grab_ms: float = 0.0
+    proc_ms: float = 0.0
+    eng_ms: float = 0.0
+
+
+def _stopped_ms(began, ended):
+    """The milliseconds of ``began`` to ``ended`` (``time.monotonic``) in which no thread of the process ran.
+
+    A standby that suspends the process, or one call that holds the
+    interpreter, is no frame the camera or the display was late with: a sim
+    run stopped for 10 s logged a 10033 ms slow frame.
+    """
+    from ui.ui_helpers import process_stopped_s
+
+    return process_stopped_s(began, ended) * 1000.0
+
+
 class ScopeDisplay(Image):
     # The active capture/save image mode, owned here as the runtime SSOT so UI
     # panels in other widget trees can observe mode changes (e.g. depth-loss
@@ -107,8 +175,7 @@ class ScopeDisplay(Image):
         # _protocol_hold_until / _cycle_start_time all retired from this widget.
         # Lifecycle + pacing state now owned by ScopeDisplayThread
         # (src/_lumascope/modules/scope_display_thread.py). The widget keeps only render-side
-        # state (texture cache, _last_rendered_frame for listener fan-out,
-        # frame-interval history for metrics).
+        # state (texture cache, frame-interval history for metrics).
 
         self.use_bullseye = False
         self.use_crosshairs = False
@@ -120,7 +187,6 @@ class ScopeDisplay(Image):
         self._camera_presence_posted = None
 
         self._bullseye_rgb_buf = None
-        self._bullseye_buf_shape = None
 
         # Reusable 8-bit LUT destination for the preview 12->8 conversion;
         # (re)allocated lazily to match the frame in _render_one_frame.
@@ -145,7 +211,7 @@ class ScopeDisplay(Image):
         self._full_res_frame_wh = None
         # Live-view frames put on this widget's texture so far, the mono view
         # and the bullseye alike. Zero means the window still shows the black
-        # placeholder, which a sim walk waits out before its first step.
+        # placeholder, which a walk waits out before its first step.
         self.frames_shown = 0
 
         # When each live frame was drawn over the last second, appended on the
@@ -156,34 +222,42 @@ class ScopeDisplay(Image):
 
         self._display_draw_times = deque()
 
-        # Frame-interval rolling histogram for P50/P95/P99. Sized to ~60 s
-        # at typical 15-30 fps. Worker thread appends; metrics-log thread
-        # reads via `frame_interval_percentiles_ms()`. deque.append is
-        # atomic in CPython so no lock needed for occasional snapshot reads.
+        # The intervals between live frames drawn, for P50/P95/P99. Sized to
+        # ~60 s at typical 15-30 fps. The UI thread appends at each live draw;
+        # the metrics-log thread reads via `frame_interval_percentiles_ms()`.
+        # deque.append is atomic in CPython so no lock needed for occasional
+        # snapshot reads.
         self._frame_interval_history = deque(maxlen=2000)
-        self._last_frame_pull_time = None
 
-        # Per-spike frame-drop attribution ("uneven video" instrument). Keyed off
-        # the last STATUS_OK frame so it measures inter-DISPLAYED-frame gaps, not
-        # loop iterations (duplicate/empty polls would otherwise collapse the
-        # interval). The window of recent OK-frame intervals feeds the median
-        # baseline; the median is cached and refreshed at most every
-        # FRAME_SPIKE_MEDIAN_REFRESH_S so the hot render path doesn't re-sort it
-        # every frame. _last_ok_compute carries the PREVIOUS OK frame's
-        # grab/proc/eng -- the display-path work that actually ran during the
-        # interval being attributed.
+        # Per-spike frame-drop attribution ("uneven video" instrument), judged
+        # on the UI thread at each live frame drawn, so it measures the gaps a
+        # viewer sees, whichever thread was late. The window of recent drawn
+        # intervals feeds the median baseline; the median is cached and
+        # refreshed at most every FRAME_SPIKE_MEDIAN_REFRESH_S so the draw
+        # doesn't re-sort it every frame. All of it is the UI thread's.
         self._spike_interval_window = deque(maxlen=FRAME_SPIKE_WINDOW)
-        self._last_ok_frame_time = None
-        self._last_ok_compute = None
+        self._last_live_draw = None
         self._spike_median_cache = None
         self._spike_median_refresh = 0.0
         self._spike_min_samples = FRAME_SPIKE_MIN_SAMPLES
         self._slow_frame_last_log = 0.0
-        # Intended non-render time (holds, pause) accumulated across loop
-        # iterations since the last displayed frame; the spike instrument
-        # subtracts it so a deliberately held frame is not reported as a
-        # stutter. Reset each time an OK frame is judged.
-        self._wait_since_last_ok_ms = 0.0
+        # Each non-motion source's last recorded change (its written_ns) as
+        # _camera_settled read it at the previous drawn frame; None until the
+        # first, which answers by the in-force state alone.
+        self._changes_at_last_frame = None
+        # What the display thread did since the last live frame drawn: added
+        # to on the display thread, taken at the draw on the UI thread.
+        self._since_draw = _SinceDraw()
+        self._since_draw_lock = threading.Lock()
+        # The (arrived_ns, stored) of the frame the display thread picked up
+        # last; the display thread's alone. None until the first frame and
+        # after the camera goes, whose handler counts again from one.
+        self._last_pickup = None
+        # Whether the window is minimized, asked on the UI thread when a slow
+        # frame is written. The host that owns the window hands its own
+        # answer in when it wires the display; a display with no window of
+        # its own is never minimized.
+        self.window_minimized = lambda: False
 
         # Engineering stats timing (2x per second)
         self._eng_stats_last_time = 0.0
@@ -193,7 +267,9 @@ class ScopeDisplay(Image):
         self._perf_log_last_time = 0.0
         self._perf_grab_times = []
         self._perf_process_times = []
-        self._perf_blit_delays = []
+        # Each live draw's ui_wait (_judge_live_draw), the same measure the
+        # slow-frame line states, kept for the [PERF] summary.
+        self._perf_ui_waits = []
 
         # Bullseye frame rate cap (15 FPS -- CPU-intensive LUT rendering)
         self._bullseye_min_interval = 1.0 / BULLSEYE_FPS_CAP
@@ -209,12 +285,6 @@ class ScopeDisplay(Image):
 
         # Display loop state owned by ScopeDisplayThread. Widget keeps:
         self._last_frame_seq = None  # hand-over ordinal of the last displayed frame (dup check)
-        self._last_rendered_frame = (
-            None  # (bytes, shape, monotonic_ts) for thread.add_frame_listener fan-out
-        )
-        self._PROTOCOL_HOLD_MS = (
-            500  # hold deadline duration (bumped via thread.bump_protocol_hold)
-        )
 
         # Crosshair canvas overlay (drawn on top of texture, not into pixels)
         self._crosshair_group = InstructionGroup()
@@ -385,65 +455,30 @@ class ScopeDisplay(Image):
                     'SCOPE_CLICK_TO_CENTER', 'unavailable: no XY stage or controls locked'
                 )
                 return
-            norm_texture_width, norm_texture_height = self.norm_image_size
-            norm_texture_x_min = self.center_x - norm_texture_width / 2
-            norm_texture_x_max = self.center_x + norm_texture_width / 2
-            norm_texture_y_min = self.center_y - norm_texture_height / 2
-            norm_texture_y_max = self.center_y + norm_texture_height / 2
+            width, height = self.norm_image_size
+            # No image has area before its first frame: nothing was clicked on it.
+            if width <= 0 or height <= 0:
+                return
+            # The click as fractions of the shown image, and the hit test on
+            # those same numbers, so a click the test passes is a point the
+            # API takes. Kivy's y is bottom-up and the frame's row 0 is its
+            # top, so y is turned here, once.
+            x_fraction = (event.pos[0] - (self.center_x - width / 2)) / width
+            y_fraction = 1.0 - (event.pos[1] - (self.center_y - height / 2)) / height
 
-            click_pos_x = event.pos[0]
-            click_pos_y = event.pos[1]
-
-            # Check if click occurred within texture
-            if (
-                (click_pos_x >= norm_texture_x_min)
-                and (click_pos_x <= norm_texture_x_max)
-                and (click_pos_y >= norm_texture_y_min)
-                and (click_pos_y <= norm_texture_y_max)
-            ):
-                norm_texture_click_pos_x = click_pos_x - norm_texture_x_min
-                norm_texture_click_pos_y = click_pos_y - norm_texture_y_min
-                # Convert against the full-resolution sensor frame, not the
-                # downscaled preview texture (self.texture_size): pixel_size_um
-                # is the size of one sensor pixel, so the downscaled texture
-                # would under-move the stage by the downscale factor.
-                frame_width, frame_height = self.full_resolution_frame_size()
-
-                from ui.ui_helpers import submit_gesture
-
-                pixel_size_um = _app_ctx.ctx.scope.runtime_state.get_pixel_size_um()
-                if pixel_size_um is None:
-                    # Click-to-center converts the click offset into a stage
-                    # move in um; without a known pixel size (no known
-                    # objective among the reasons) there is no conversion. Do
-                    # nothing rather than move the stage by a guessed distance.
-                    gui_logger.button(
-                        'SCOPE_CLICK_TO_CENTER', 'unavailable: scope pixel size unknown'
-                    )
-                    return
-
-                # Positive x_dist_um -> click right of center; positive y_dist_um
-                # -> click above center.
-                x_dist_um = image_utils.click_offset_to_um(
-                    norm_texture_click_pos_x, norm_texture_width, frame_width, pixel_size_um
-                )
-                y_dist_um = image_utils.click_offset_to_um(
-                    norm_texture_click_pos_y, norm_texture_height, frame_height, pixel_size_um
-                )
+            if 0.0 <= x_fraction <= 1.0 and 0.0 <= y_fraction <= 1.0:
+                from ui.ui_helpers import submit_move
 
                 gui_logger.button(
                     'SCOPE_CLICK_TO_CENTER',
-                    f'dx_um={x_dist_um:.1f} dy_um={y_dist_um:.1f} pixel_um={pixel_size_um:.3f}',
+                    f'x_fraction={x_fraction:.4f} y_fraction={y_fraction:.4f}',
                 )
-                # One click, one lane task: both axes asked about once, then
-                # one XY request, refused whole or driven whole.
                 motion = _app_ctx.ctx.scope.motion
-
-                def moves():
-                    motion.start_move_xy_by(x_dist_um, y_dist_um)
-
-                submit_gesture(
-                    'SCOPE_CLICK_TO_CENTER', axes=('X', 'Y'), then='move the stage', moves=moves
+                submit_move(
+                    'SCOPE_CLICK_TO_CENTER',
+                    axes=('X', 'Y'),
+                    call=lambda: motion.start_center_on(x_fraction, y_fraction),
+                    lane=_app_ctx.ctx.motion_executor,
                 )
 
     # The saved overlay copy is rendered below the GUI, where a headless
@@ -453,30 +488,19 @@ class ScopeDisplay(Image):
     transform_to_bullseye = staticmethod(capture_overlays.transform_to_bullseye)
 
     def transform_to_bullseye_prealloc(self, image):
-        target_shape = (*image.shape, 3)
-        if self._bullseye_rgb_buf is None or self._bullseye_buf_shape != image.shape:
-            self._bullseye_rgb_buf = np.empty(target_shape, dtype=np.uint8)
-            self._bullseye_buf_shape = image.shape
-        np.take(capture_overlays.BULLSEYE_LUT, image, axis=0, out=self._bullseye_rgb_buf)
+        self._bullseye_rgb_buf = capture_overlays.transform_to_bullseye(
+            image, out=self._bullseye_rgb_buf
+        )
         return self._bullseye_rgb_buf
 
-    def _record_frame_interval(self, cycle_start, intentional_wait_ms):
-        """Append one loop-iteration interval to the rolling histogram.
-
-        Time the loop deliberately spent not rendering (holds, pause) is
-        excluded so p50/p95/p99/max read as delivery latency -- a frame held
-        on screen on purpose is not a consumer stall.
-        """
-        if self._last_frame_pull_time is not None:
-            interval_ms = (cycle_start - self._last_frame_pull_time) * 1000.0 - intentional_wait_ms
-            self._frame_interval_history.append(interval_ms)
-        self._last_frame_pull_time = cycle_start
-
     def frame_interval_percentiles_ms(self):
-        """Return P50/P95/P99 frame interval in ms over the rolling history.
+        """``p50``, ``p95``, ``p99`` and ``max`` intervals between live frames drawn, in ms, and ``n`` the samples.
 
-        Used by log_system_metrics() to detect consumer stalls. Returns dict
-        with keys p50/p95/p99/n; empty dict if no samples yet.
+        The intervals the slow-frame judge measures at each live draw, with
+        the time the display deliberately drew nothing (holds, pause) and a
+        stretch the process did not run (``_stopped_ms``) taken out: what the
+        viewer saw, not how often the display loop polled. Empty before the
+        first. Read by ``log_system_metrics`` for ``[FRAME INTERVAL]``.
         """
         history = list(self._frame_interval_history)
         n = len(history)
@@ -491,12 +515,75 @@ class ScopeDisplay(Image):
             'n': n,
         }
 
-    def _check_slow_frame(self, cycle_start, *, grab_ms, proc_ms, eng_ms, settled, held_ms=0.0):
-        """Emit one WARN when the gap to the previous displayed frame spikes.
+    def _note_held(self, held_ms):
+        """Add time the display deliberately drew nothing to the record; on the display thread."""
+        with self._since_draw_lock:
+            self._since_draw.held_ms += held_ms
 
-        The "uneven video" instrument. Called only on STATUS_OK, so cycle_start
-        is the start of a genuinely-new displayed frame; the interval to the
-        previous OK frame is the gap the user actually perceives. Fires when that
+    def _note_pickup(self, frame, *, settled, posted_at, grab_ms, proc_ms, eng_ms):
+        """Add a frame picked up to the record; on the display thread.
+
+        Args:
+            frame: The store's ``Frame`` the image was read from.
+            settled: ``_camera_settled``'s answer at this frame.
+            posted_at: ``time.monotonic`` when the frame was posted to the
+                UI thread; None when it was not (the bullseye's rate cap).
+            grab_ms: The read of the frame.
+            proc_ms: Its render.
+            eng_ms: Its engineering stats.
+        """
+        last = self._last_pickup
+        self._last_pickup = (frame.arrived_ns, frame.stored)
+        with self._since_draw_lock:
+            since = self._since_draw
+            if last is not None:
+                since.camera_ms = max(since.camera_ms, (frame.arrived_ns - last[0]) / 1e6)
+                since.skipped += frame.stored - last[1] - 1
+            since.settled = since.settled and settled
+            if since.posted_at is None:
+                since.posted_at = posted_at
+            since.grab_ms += grab_ms
+            since.proc_ms += proc_ms
+            since.eng_ms += eng_ms
+
+    def _drop_waiting_post(self):
+        """The waiting live frame was kept off the screen by a hold; on the UI thread.
+
+        A frame not drawn on purpose did not wait for the UI thread.
+        """
+        with self._since_draw_lock:
+            self._since_draw.posted_at = None
+
+    def _judge_live_draw(self, drawn_at):
+        """Take the record at a live frame drawn and judge the interval; on the UI thread.
+
+        The frame's ``ui_wait`` -- how long the oldest live frame waiting
+        when it was drawn had waited for the UI thread -- is measured at
+        every draw: the slow-frame line states it, and the ``[PERF]`` summary
+        reads the same measure.
+        """
+        with self._since_draw_lock:
+            since, self._since_draw = self._since_draw, _SinceDraw()
+        ui_wait_ms = (drawn_at - since.posted_at) * 1000.0 if since.posted_at is not None else 0.0
+        # Kept under the summary's own condition: it is written, and its
+        # waits cleared, only in the mono view.
+        if not self.use_bullseye and self._debug_perf_enabled(_app_ctx.ctx):
+            self._perf_ui_waits.append(ui_wait_ms)
+        self._check_slow_frame(drawn_at, since, ui_wait_ms)
+
+    def _window_state(self):
+        """The window's state as a slow-frame line names it; on the UI thread."""
+        if self.window_minimized():
+            return 'minimized'
+        return 'focused' if Window.focus else 'unfocused'
+
+    def _check_slow_frame(self, drawn_at, since, ui_wait_ms):
+        """Emit one WARN when the gap to the previous live frame drawn spikes.
+
+        The "uneven video" instrument. Called at each live frame drawn, on the
+        UI thread, so the interval to the previous one is the gap the viewer
+        sees, whether the camera, the display thread or the UI thread was
+        late. Fires when that
         interval exceeds both FRAME_SPIKE_RATIO x the recent-window median AND
         FRAME_SPIKE_FLOOR_MS -- transient stutters, not a uniformly slow stream
         (whose median rises to match; display_fps owns that). The floor is a
@@ -504,76 +591,108 @@ class ScopeDisplay(Image):
         so it reaches a normal bench bundle whether or not debug_mode/[PERF] is
         on; the floor+ratio+rate-limit gate keeps it to genuine spikes.
 
-        held_ms is time the loop deliberately spent not rendering during the
+        ``since.held_ms`` is time the loop deliberately spent not rendering during the
         raw span (protocol / derived-image holds chain a saved frame on screen
         at capture cadence; the pause button freezes the view for as long as
         the user likes). It is subtracted before judging AND before feeding the
         median window -- an intended freeze is not a stutter, and a protocol's
         hold chain must not inflate the baseline. When a genuine spike remains
         after subtraction the WARN still fires, with held= reported so the
-        line accounts for the full wall-clock span.
+        line accounts for the full wall-clock span. A stretch in which no
+        thread of the process ran is taken out the same way, and reported as
+        stopped= when a spike remains.
 
-        settled is False while the API reports a camera-side change (exposure,
-        gain, LED, frame size, ...) whose switch-over frames are still arriving.
-        Those frames are not judged, and the baseline is discarded and rebuilt
-        from FRAME_SPIKE_RESTART_SAMPLES frames once the change has settled: a
-        median built at a 17 ms exposure called every frame of a 1000 ms one a
-        stall, and a long exposure's last frame arriving after a switch to a
-        short one was judged against the short one. Stage motion is not part of
+        ``since.settled`` is False when a frame picked up since the last draw
+        came while the API reported a camera-side change (exposure, gain, LED,
+        frame size, ...) whose switch-over frames were still arriving, or one
+        recorded since the frame before it (one that came into force while
+        nothing was drawn), even when that frame's post was replaced before
+        it was drawn. Those draws are not judged, and
+        the baseline is discarded and rebuilt from FRAME_SPIKE_RESTART_SAMPLES
+        frames once the change has settled: a median built at a 17 ms exposure
+        called every frame of a 1000 ms one a stall, and a long exposure's last
+        frame arriving after a switch to a short one was judged against the
+        short one. Stage motion is not part of
         it -- a move does not change the frame cadence, and a stutter while the
         stage jogs is exactly what a viewer sees.
 
-        Attribution: the grab/proc/eng reported are the PREVIOUS frame's --
-        the display-path work that actually ran DURING this interval (this
-        frame's compute happens after cycle_start, outside the interval). gap =
-        interval - that work = the non-display remainder: pacing wait, camera
-        delivery latency, GIL contention, host scheduling / page-fault pressure.
-        A large gap with small prev-frame compute points upstream of the display
-        path; a large prev-frame compute points at the render itself.
+        Who was late: ``camera=`` is the longest gap between the arrivals of
+        two frames picked up in a row, and ``skipped=`` the frames the camera
+        stored between them that the display never picked up -- a long gap
+        with nothing skipped is the camera; one with frames skipped is the
+        display thread or the process. ``ui_wait=`` is how long the oldest
+        waiting live frame waited for the UI thread. ``window=`` is the
+        window's state at the draw: focused, unfocused or minimized.
+
+        Attribution: the grab/proc/eng reported are the display thread's work
+        on the frames it picked up since the last draw, the display-path work
+        that ran during this interval. gap = interval - that work = the
+        non-display remainder: pacing wait, camera delivery latency, the UI
+        thread's wait, GIL contention, host scheduling / page-fault pressure.
         """
-        prev_time = self._last_ok_frame_time
-        prev_compute = self._last_ok_compute
-        self._last_ok_frame_time = cycle_start
-        self._last_ok_compute = (grab_ms, proc_ms, eng_ms)
+        prev_time = self._last_live_draw
+        self._last_live_draw = drawn_at
+        if prev_time is not None:
+            held_ms = since.held_ms
+            stopped_ms = _stopped_ms(prev_time, drawn_at)
+            interval_ms = (drawn_at - prev_time) * 1000.0 - held_ms - stopped_ms
+            self._frame_interval_history.append(interval_ms)
         window = self._spike_interval_window
-        if not settled:
+        if not since.settled:
             window.clear()
             self._spike_median_cache = None
             self._spike_min_samples = FRAME_SPIKE_RESTART_SAMPLES
             return
         if prev_time is None:
             return
-        interval_ms = (cycle_start - prev_time) * 1000.0 - held_ms
         window.append(interval_ms)
         if len(window) < self._spike_min_samples:
             return
-        median_ms = self._spike_median(cycle_start)
+        median_ms = self._spike_median(drawn_at)
         threshold_ms = max(FRAME_SPIKE_FLOOR_MS, FRAME_SPIKE_RATIO * median_ms)
         if interval_ms <= threshold_ms:
             return
-        if (cycle_start - self._slow_frame_last_log) < FRAME_SPIKE_LOG_MIN_GAP_S:
+        if (drawn_at - self._slow_frame_last_log) < FRAME_SPIKE_LOG_MIN_GAP_S:
             return
-        self._slow_frame_last_log = cycle_start
-        p_grab, p_proc, p_eng = prev_compute if prev_compute else (0.0, 0.0, 0.0)
-        prev_total = p_grab + p_proc + p_eng
+        self._slow_frame_last_log = drawn_at
+        compute_ms = since.grab_ms + since.proc_ms + since.eng_ms
         held_note = f' held={held_ms:.0f}ms' if held_ms > 0 else ''
+        stopped_note = f' stopped={stopped_ms:.0f}ms' if stopped_ms > 0 else ''
         logger.warning(
             f'[SLOW FRAME] interval={interval_ms:.0f}ms (median={median_ms:.0f}ms) | '
-            f'prev-frame grab={p_grab:.1f}ms proc={p_proc:.1f}ms eng={p_eng:.1f}ms '
-            f'(={prev_total:.1f}ms) gap={interval_ms - prev_total:.0f}ms{held_note}'
+            f'camera={since.camera_ms:.0f}ms skipped={since.skipped} '
+            f'ui_wait={ui_wait_ms:.0f}ms window={self._window_state()} | '
+            f'display grab={since.grab_ms:.1f}ms proc={since.proc_ms:.1f}ms '
+            f'eng={since.eng_ms:.1f}ms (={compute_ms:.1f}ms) '
+            f'gap={interval_ms - compute_ms:.0f}ms{held_note}{stopped_note}'
         )
 
-    @staticmethod
-    def _camera_settled(imaging) -> bool:
-        """Whether every camera-side change (exposure, gain, LED, frame size,
-        ...) has finished switching over.
+    def _camera_settled(self, imaging) -> bool:
+        """Whether the camera has stayed settled since the last frame judged.
 
-        Read from the API's ``changes_in_force``, the capture's own answer to
-        whether a frame starting now counts. Stage motion is left out: a
-        move leaves the frame cadence alone, so the slow-frame check keeps
-        judging while the stage jogs.
+        False while a camera-side change (exposure, gain, LED, frame size,
+        ...) is still switching over, read from the API's
+        ``changes_in_force``, the capture's own answer to whether a frame
+        starting now counts. Also False when a change was recorded since the
+        previous call, even one already in force: a protocol's channel change
+        lands inside a capture's hold, when the live view draws nothing, and
+        is in force before the next drawn frame, so a read of the state alone
+        never sees it and the new channel's cadence is judged against the old
+        one's. The changes are compared by when each was recorded
+        (``recorded_changes``), so a second change of the same source differs.
+        Stage motion is left out of both: a move leaves the frame cadence
+        alone, so the slow-frame check keeps judging while the stage jogs.
         """
-        return imaging.changes_in_force(exclude_sources=tuple(FrameValidity.MOTION_SOURCES))
+        motion = FrameValidity.MOTION_SOURCES
+        recorded = {
+            source: change.written_ns
+            for source, change in imaging.recorded_changes().items()
+            if source not in motion
+        }
+        previous = self._changes_at_last_frame
+        self._changes_at_last_frame = recorded
+        in_force = imaging.changes_in_force(exclude_sources=tuple(motion))
+        return in_force and (previous is None or recorded == previous)
 
     def _spike_median(self, now):
         """Median of the recent OK-frame-interval window, cached.
@@ -598,14 +717,14 @@ class ScopeDisplay(Image):
     pass
 
     @staticmethod
-    def _eng_stats_due(open_layer, use_bullseye, now, last_time, interval=0.5):
+    def _eng_stats_due(open_channel, use_bullseye, now, last_time, interval=0.5):
         """Whether engineering stats should be computed this frame.
 
-        open_layer is None when every layer accordion is collapsed, so the
+        open_channel is None when every channel accordion is collapsed, so the
         stats are off-screen. Gate the whole compute on it -- not just the UI
         dispatch -- so mean / std / focus do not run on hidden frames.
         """
-        if open_layer is None or use_bullseye:
+        if open_channel is None or use_bullseye:
             return False
         return now - last_time >= interval
 
@@ -643,24 +762,24 @@ class ScopeDisplay(Image):
         """
         return bool(ctx is not None and ctx.settings['debug_mode'])
 
-    def set_engineering_ui(self, mean, stddev, af_score, open_layer):
+    def set_engineering_ui(self, mean, stddev, af_score, open_channel):
         ctx = _app_ctx.ctx
-        open_layer_obj = ctx.image_settings.layer_lookup(layer=open_layer)
-        # The layer accordion can collapse between the worker-thread compute
+        open_channel_control = ctx.image_settings.channel_control_lookup(channel=open_channel)
+        # The channel accordion can collapse between the worker-thread compute
         # that scheduled this update and the main-thread callback firing, in
-        # which case the layer is no longer resolvable and there is nothing
+        # which case the channel is no longer resolvable and there is nothing
         # on screen to update.
-        if open_layer_obj is None:
+        if open_channel_control is None:
             return
         new_mean_text = f'Mean: {mean}'
-        if open_layer_obj.ids['image_stats_mean_id'].text != new_mean_text:
-            open_layer_obj.ids['image_stats_mean_id'].text = new_mean_text
+        if open_channel_control.ids['image_stats_mean_id'].text != new_mean_text:
+            open_channel_control.ids['image_stats_mean_id'].text = new_mean_text
         new_stddev_text = f'StdDev: {stddev}'
-        if open_layer_obj.ids['image_stats_stddev_id'].text != new_stddev_text:
-            open_layer_obj.ids['image_stats_stddev_id'].text = new_stddev_text
+        if open_channel_control.ids['image_stats_stddev_id'].text != new_stddev_text:
+            open_channel_control.ids['image_stats_stddev_id'].text = new_stddev_text
         new_af_text = f'AF Score: {af_score}'
-        if open_layer_obj.ids['image_af_score_id'].text != new_af_text:
-            open_layer_obj.ids['image_af_score_id'].text = new_af_text
+        if open_channel_control.ids['image_af_score_id'].text != new_af_text:
+            open_channel_control.ids['image_af_score_id'].text = new_af_text
 
     def set_camera_disconnected_display(self):
         # Edge-logged so the post-mortem shows the moment the user was given
@@ -683,8 +802,7 @@ class ScopeDisplay(Image):
     def _render_one_frame(
         self,
         *,
-        open_layer,
-        dispatch_time=0,
+        open_channel,
         generation=0,
         intentional_wait_ms=0.0,
     ):
@@ -708,10 +826,10 @@ class ScopeDisplay(Image):
             STATUS_NOT_READY,
         )
 
-        # Accumulate intended waits toward the next displayed frame BEFORE any
+        # Accumulate intended waits toward the next live frame drawn BEFORE any
         # early return, so a hold followed by an empty/not-ready iteration is
-        # still excluded when the next OK frame is judged.
-        self._wait_since_last_ok_ms += intentional_wait_ms
+        # still excluded when the next draw is judged.
+        self._note_held(intentional_wait_ms)
 
         ctx = _app_ctx.ctx
 
@@ -720,10 +838,6 @@ class ScopeDisplay(Image):
         # scope.camera_connected.
         if ctx is None or ctx.scope is None:
             return STATUS_NOT_READY
-
-        # Frame-interval recording (was on _pull_next_frame; now per-iteration here).
-        cycle_start = dispatch_time or time.monotonic()
-        self._record_frame_interval(cycle_start, intentional_wait_ms)
 
         camera_present = ctx.scope.camera_connected
         if camera_present != self._camera_presence_posted:
@@ -739,11 +853,12 @@ class ScopeDisplay(Image):
                 # camera resolution doesn't retain the old allocation
                 # (swapping 2K->4K->2K otherwise leaks ~60 MB per cycle).
                 self._bullseye_rgb_buf = None
-                self._bullseye_buf_shape = None
                 self._display_8bit_buf = None
                 # A reconnected camera's handler counts its frames from one
-                # again, so the last ordinal shown names no frame of it.
+                # again, so the last ordinal shown names no frame of it, and
+                # the last frame picked up is not its frame to count from.
                 self._last_frame_seq = None
+                self._last_pickup = None
                 schedule_ui_latest(
                     (self, 'camera_indicator'),
                     lambda dt: self.set_camera_disconnected_display(),
@@ -754,16 +869,26 @@ class ScopeDisplay(Image):
         # Likely not an IO call as image will be stored in buffer
         t_grab_start = time.monotonic()
         # Reuse one 8-bit LUT buffer across frames so the 12->8 conversion
-        # in get_image_from_buffer does not allocate a fresh ~W*H array
+        # in buffered_image does not allocate a fresh ~W*H array
         # every frame on the 30 fps preview. tobytes() below copies before
         # the next frame overwrites it, so a single slot is safe (same
         # pattern as the bullseye buffer). Only this preview thread owns
         # and passes this buffer; the histogram (main thread) passes none.
-        image, frame_seq = ctx.scope.imaging.get_image_from_buffer(
-            force_to_8bit=True, out_8bit=self._display_8bit_buf
+        #
+        # Skip a frame already shown: the buffer hands back the same frame
+        # until the next arrives, and its ordinal names it. Never the wall
+        # time, which can repeat between two frames. The read is told the
+        # ordinal, so a frame already shown is never converted or drawn.
+        image, frame = ctx.scope.imaging.buffered_image(
+            force_to_8bit=True,
+            out_8bit=self._display_8bit_buf,
+            unless_seq=self._last_frame_seq,
         )
-        if image is None or image.size == 0:
+        if image is None:
+            return STATUS_EMPTY if frame is None else STATUS_DUPLICATE
+        if image.size == 0:
             return STATUS_EMPTY
+        self._last_frame_seq = frame.seq
 
         # Record the full-resolution frame size for coordinate math before any
         # preview downscale. Both the bullseye and the mono preview derive from
@@ -780,13 +905,6 @@ class ScopeDisplay(Image):
             and (self._display_8bit_buf is None or self._display_8bit_buf.shape != image.shape)
         ):
             self._display_8bit_buf = np.empty(image.shape, dtype=np.uint8)
-
-        # Skip a frame already shown: the buffer hands back the same frame
-        # until the next arrives, and its ordinal names it. Never the wall
-        # time, which can repeat between two frames.
-        if frame_seq == self._last_frame_seq:
-            return STATUS_DUPLICATE
-        self._last_frame_seq = frame_seq
         t_grab_end = time.monotonic()
 
         t_eng_stats = 0
@@ -794,6 +912,9 @@ class ScopeDisplay(Image):
         # (mono downscale, or the bullseye transform when its rate cap lets it
         # render). Stays 0 when a rate cap skips the render -- there was no work.
         proc_ms = 0.0
+        # The draw of this frame posted to the UI thread; None when the
+        # bullseye's rate cap skips its render.
+        live_post = None
         if ctx.session.engineering_mode:
             # Frame validity indicator: update every frame (lightweight canvas op)
             fv_valid = ctx.scope.imaging.changes_in_force()
@@ -804,7 +925,7 @@ class ScopeDisplay(Image):
             # Engineering stats: 2x per second (time-based, not frame-based)
             now_eng = time.monotonic()
             if self._eng_stats_due(
-                open_layer, self.use_bullseye, now_eng, self._eng_stats_last_time
+                open_channel, self.use_bullseye, now_eng, self._eng_stats_last_time
             ):
                 self._eng_stats_last_time = now_eng
                 t_eng_start = time.monotonic()
@@ -823,7 +944,7 @@ class ScopeDisplay(Image):
 
                 schedule_ui_latest(
                     (self, 'engineering_stats'),
-                    lambda dt: self.set_engineering_ui(mean, stddev, af_score, open_layer),
+                    lambda dt: self.set_engineering_ui(mean, stddev, af_score, open_channel),
                 )
 
         if self.use_bullseye:
@@ -848,15 +969,9 @@ class ScopeDisplay(Image):
                 proc_ms = (time.monotonic() - t_process_start) * 1000.0
                 bullseye_shape = display_bullseye.shape
                 g = generation
-                # The same one waiting live frame as the main path below.
-                schedule_ui_latest(
-                    (self, 'live_frame'),
-                    lambda dt, b=bullseye_bytes, s=bullseye_shape, gen=g: (
-                        self.create_and_set_bullseye_texture(b, s, gen)
-                    ),
-                )
-                # Publish for thread.add_frame_listener fan-out
-                self._last_rendered_frame = (bullseye_bytes, bullseye_shape, time.monotonic())
+
+                def live_post(dt, b=bullseye_bytes, s=bullseye_shape, gen=g):
+                    self.create_and_set_bullseye_texture(b, s, gen)
 
         if not self.use_bullseye:
             t_process_start = time.monotonic()
@@ -876,74 +991,65 @@ class ScopeDisplay(Image):
             t_process_end = time.monotonic()
             proc_ms = (t_process_end - t_process_start) * 1000.0
             image_shape = display_image.shape
-            t_blit_scheduled = time.monotonic()
             g = generation
+
+            def live_post(dt, b=image_bytes, s=image_shape, gen=g):
+                self.create_and_set_texture(b, s, gen, held=None)
+
+        # Add this frame to the record the next live draw is judged by before
+        # its draw is posted, so the UI thread never draws a frame the record
+        # does not hold yet. Only reached on STATUS_OK -- a genuinely new frame,
+        # past the duplicate gate. grab/eng are set in both render paths; proc
+        # by whichever render branch ran.
+        self._note_pickup(
+            frame,
+            settled=self._camera_settled(ctx.scope.imaging),
+            posted_at=time.monotonic() if live_post is not None else None,
+            grab_ms=(t_grab_end - t_grab_start) * 1000.0,
+            proc_ms=proc_ms,
+            eng_ms=t_eng_stats * 1000.0,
+        )
+        if live_post is not None:
             # The live frame is a state: the display thread produces a
             # full-frame byte buffer (~3.5 MB) per iteration, and one per post
             # piled up whenever the UI thread stalled (homing / tiling moves).
             # One waits, the newest; intermediate frames are dropped from the
-            # display only, never from capture or save.
-            schedule_ui_latest(
-                (self, 'live_frame'),
-                lambda dt, b=image_bytes, s=image_shape, ts=t_blit_scheduled, gen=g: (
-                    self.create_and_set_texture(b, s, ts, gen, live=True)
-                ),
-            )
-            # Publish for thread.add_frame_listener fan-out
-            self._last_rendered_frame = (image_bytes, image_shape, t_blit_scheduled)
+            # display only, never from capture or save. The mono frame and the
+            # bullseye are the same one waiting live frame.
+            schedule_ui_latest((self, 'live_frame'), live_post)
 
-            # Performance instrumentation gated on settings.debug_mode, which
-            # also puts the main log at DEBUG, so the [PERF] logger.debug
-            # below reaches it.
-            if self._debug_perf_enabled(ctx):
-                self._perf_grab_times.append(t_grab_end - t_grab_start)
-                self._perf_process_times.append(t_process_end - t_process_start)
-                now_perf = time.monotonic()
-                if now_perf - self._perf_log_last_time >= self._perf_log_interval:
-                    self._perf_log_last_time = now_perf
-                    n = len(self._perf_grab_times)
-                    if n > 0:
-                        avg_grab = sum(self._perf_grab_times) / n * 1000
-                        avg_proc = sum(self._perf_process_times) / n * 1000
-                        max_grab = max(self._perf_grab_times) * 1000
-                        max_proc = max(self._perf_process_times) * 1000
-                        kivy_fps = Clock.get_fps()
-                        kivy_rfps = Clock.get_rfps()
-                        display_fps = self.display_fps()
-                        avg_blit_delay = (
-                            sum(self._perf_blit_delays) / max(1, len(self._perf_blit_delays)) * 1
-                            if self._perf_blit_delays
-                            else 0
-                        )
-                        max_blit_delay = (
-                            max(self._perf_blit_delays) if self._perf_blit_delays else 0
-                        )
-                        capture_fps = ctx.scope.imaging.get_delivered_rate().frame_rate_fps
-                        logger.debug(
-                            f'[PERF] capture={capture_fps:.1f} display={display_fps:.1f} '
-                            f'kivy={kivy_fps:.0f}/{kivy_rfps:.0f} FPS | '
-                            f'grab={avg_grab:.1f}ms(max {max_grab:.1f}) '
-                            f'proc={avg_proc:.1f}ms(max {max_proc:.1f}) '
-                            f'blit_delay={avg_blit_delay:.1f}ms(max {max_blit_delay:.0f}) eng={t_eng_stats * 1000:.1f}ms'
-                        )
-                    self._perf_grab_times.clear()
-                    self._perf_process_times.clear()
-                    self._perf_blit_delays.clear()
-
-        # Attribute this displayed frame's stutter (if any) before returning. Only
-        # reached on STATUS_OK -- a genuinely new frame, past the duplicate gate --
-        # so the interval it measures is between frames the user actually sees, not
-        # between loop iterations. grab/eng are set in both render paths; proc by
-        # whichever render branch ran.
-        self._check_slow_frame(
-            cycle_start,
-            grab_ms=(t_grab_end - t_grab_start) * 1000.0,
-            proc_ms=proc_ms,
-            eng_ms=t_eng_stats * 1000.0,
-            settled=self._camera_settled(ctx.scope.imaging),
-            held_ms=self._wait_since_last_ok_ms,
-        )
-        self._wait_since_last_ok_ms = 0.0
+        # Performance instrumentation gated on settings.debug_mode, which
+        # also puts the main log at DEBUG, so the [PERF] logger.debug
+        # below reaches it.
+        if not self.use_bullseye and self._debug_perf_enabled(ctx):
+            self._perf_grab_times.append(t_grab_end - t_grab_start)
+            self._perf_process_times.append(t_process_end - t_process_start)
+            now_perf = time.monotonic()
+            if now_perf - self._perf_log_last_time >= self._perf_log_interval:
+                self._perf_log_last_time = now_perf
+                n = len(self._perf_grab_times)
+                if n > 0:
+                    avg_grab = sum(self._perf_grab_times) / n * 1000
+                    avg_proc = sum(self._perf_process_times) / n * 1000
+                    max_grab = max(self._perf_grab_times) * 1000
+                    max_proc = max(self._perf_process_times) * 1000
+                    kivy_fps = Clock.get_fps()
+                    kivy_rfps = Clock.get_rfps()
+                    display_fps = self.display_fps()
+                    waits = list(self._perf_ui_waits)
+                    avg_ui_wait = sum(waits) / len(waits) if waits else 0
+                    max_ui_wait = max(waits) if waits else 0
+                    capture_fps = ctx.scope.imaging.delivered_rate.frame_rate_fps
+                    logger.debug(
+                        f'[PERF] capture={capture_fps:.1f} display={display_fps:.1f} '
+                        f'kivy={kivy_fps:.0f}/{kivy_rfps:.0f} FPS | '
+                        f'grab={avg_grab:.1f}ms(max {max_grab:.1f}) '
+                        f'proc={avg_proc:.1f}ms(max {max_proc:.1f}) '
+                        f'ui_wait={avg_ui_wait:.1f}ms(max {max_ui_wait:.0f}) eng={t_eng_stats * 1000:.1f}ms'
+                    )
+                self._perf_grab_times.clear()
+                self._perf_process_times.clear()
+                self._perf_ui_waits.clear()
 
         return STATUS_OK
 
@@ -1030,6 +1136,7 @@ class ScopeDisplay(Image):
         if generation != self._current_generation():
             return  # Stale callback from previous start/stop cycle
         if self._protocol_hold_in_force():
+            self._drop_waiting_post()
             return  # a held frame is on screen for its time
         size = (shape[1], shape[0])
         # Mirror the mono path's caching -- only allocate a new GDI texture
@@ -1042,6 +1149,9 @@ class ScopeDisplay(Image):
             or self._bullseye_texture.size != size
         ):
             self._bullseye_texture = Texture.create(size=size, colorfmt='rgb')
+            # The frame's row 0 is its top, a texture's is its bottom: flipped
+            # once, where it is made.
+            self._bullseye_texture.flip_vertical()
             # Nearest sampling both ways: the bullseye LUT is a topographic map,
             # mostly black with thin pure-color iso-intensity bands. Linear
             # minification would blend those one-pixel contour lines toward black
@@ -1050,9 +1160,11 @@ class ScopeDisplay(Image):
             self._bullseye_texture.mag_filter = 'nearest'
         self._bullseye_texture.blit_buffer(image_bytes, colorfmt='rgb', bufferfmt='ubyte')
         self.texture = self._bullseye_texture
+        _app_ctx.ctx.viewer.show_drawn('rgb')
         self.frames_shown += 1
         self.canvas.ask_update()
         self._count_display_fps()
+        self._judge_live_draw(time.monotonic())
         # _schedule_next retired; ScopeDisplayThread loop owns pacing.
 
     def _current_generation(self):
@@ -1063,12 +1175,12 @@ class ScopeDisplay(Image):
         thread = getattr(ctx, 'scope_display_thread', None) if ctx else None
         return thread.generation if thread is not None else 0
 
-    def _hold_from_now(self):
-        """Keep live frames off the screen for a held frame's time, from now."""
+    def _hold_from_now(self, held_s, label):
+        """Keep live frames off the screen for ``held_s`` seconds, from now, holding ``label``."""
         ctx = _app_ctx.ctx
         thread = getattr(ctx, 'scope_display_thread', None) if ctx else None
         if thread is not None:
-            thread.bump_protocol_hold(self._PROTOCOL_HOLD_MS / 1000.0)
+            thread.bump_protocol_hold(held_s, label=label)
 
     def _protocol_hold_in_force(self):
         """Whether a held frame is still due its time on screen, from the
@@ -1077,25 +1189,21 @@ class ScopeDisplay(Image):
         thread = getattr(ctx, 'scope_display_thread', None) if ctx else None
         return thread is not None and thread.protocol_hold_in_force
 
-    def create_and_set_texture(self, image_bytes, shape, scheduled_time=0, generation=0, *, live):
-        """Put a frame on the screen. ``live`` says whether it is a live-view
+    def create_and_set_texture(self, image_bytes, shape, generation=0, *, held):
+        """Put a mono frame on the screen. ``held`` is None for a live-view
         frame, which the display rate counts and a hold keeps off the screen,
-        or a held one (a saved protocol image), which it does not."""
+        and a held frame's ``HeldFrame`` (a saved image), which it does not
+        count."""
+        live = held is None
         if generation != self._current_generation():
             return  # Stale callback from previous start/stop cycle
         if live and self._protocol_hold_in_force():
+            self._drop_waiting_post()
             return  # a held frame is on screen for its time
         if not live:
             # Its time on screen is counted from here: the wait for a slow
             # UI thread does not come out of it.
-            self._hold_from_now()
-        if scheduled_time and self._debug_perf_enabled(_app_ctx.ctx):
-            blit_delay = (time.monotonic() - scheduled_time) * 1000
-            self._perf_blit_delays.append(blit_delay)
-            if blit_delay > 100:
-                logger.debug(
-                    f'[PERF] Blit callback delayed {blit_delay:.0f}ms (main thread congested)'
-                )
+            self._hold_from_now(held.seconds, held.label)
         size = (shape[1], shape[0])
         if (
             not hasattr(self, '_mono_texture')
@@ -1106,55 +1214,63 @@ class ScopeDisplay(Image):
             # prefiltered pyramid (trilinear) instead of aliasing. blit_buffer
             # regenerates the pyramid each frame (mipmap_generation defaults on).
             self._mono_texture = Texture.create(size=size, colorfmt='luminance', mipmap=True)
+            # The frame's row 0 is its top, a texture's is its bottom: flipped
+            # once, where it is made.
+            self._mono_texture.flip_vertical()
         self._mono_texture.blit_buffer(image_bytes, colorfmt='luminance', bufferfmt='ubyte')
         self.texture = self._mono_texture
+        _app_ctx.ctx.viewer.show_drawn('luminance', None if live else held.channel)
         self.frames_shown += 1
         self.canvas.ask_update()
         if live:
             self._count_display_fps()
+            self._judge_live_draw(time.monotonic())
         # _schedule_next retired; ScopeDisplayThread loop owns pacing.
 
-    def hold_protocol_saved_image(self, image, significant_bits):
-        """Show the most-recent protocol-saved image and hold it.
+    def hold_protocol_saved_image(self, image, frames_summed, frame_significant_bits, *, held):
+        """Show the most-recent protocol-saved image and hold it; on the run's thread, which goes on.
 
         Called by the GUI's ``frame_captured`` handler on the run's thread,
-        once a captured frame's write has been handed to the run's writer,
-        with the frame rendered to 8 bits as a JPG save renders it. Pushes
-        the captured frame to the
-        display texture (so the user sees the actual saved frame, not
-        a stale live grab) and bumps the hold deadline to ``now +
-        PROTOCOL_HOLD_MS`` so the live preview's pull loop pauses long
-        enough for the save to be visible. The next protocol save bumps
-        the deadline forward again -- there's no added delay anywhere,
-        only a minimum-visible-time floor on the most-recent saved
-        frame.
+        once a captured frame's write has been handed to the run's writer.
+        Bumps the hold deadline to ``now + held.seconds`` so the live
+        preview's pull loop pauses long enough for the save to be visible,
+        and hands the render to the display thread, so the run does not
+        wait for it: there the frame is rendered to 8 bits as a JPG save
+        renders it and pushed to the display texture (the user sees the
+        actual saved frame, not a stale live grab). A run that saves faster
+        than the display renders has only its newest frame rendered. The
+        next protocol save bumps the deadline forward again -- there's no
+        added delay anywhere, only a minimum-visible-time floor on the
+        most-recent saved frame.
 
         Args:
-            image: numpy.ndarray, the captured frame in 8-bit or wider
-                grayscale (matching what was saved). The display is
-                luminance-only; if the array is wider than 8 bits, we
-                convert with the same LUT the live path uses.
-            significant_bits: Payload depth of ``image`` so the downconvert
-                scales against the real range (a summed 16-bit frame is not
-                indexed as 12-bit out of range).
+            image: numpy.ndarray, the captured frame as saved, read-only.
+            frames_summed: How many frames ``image`` holds; a sum is shown
+                against one frame's white, brighter.
+            frame_significant_bits: The depth of each frame, as delivered.
+            held: The frame's ``HeldFrame``, its seconds on screen and its
+                channel; the caller's, which knows what the frame is.
         """
         if image is None or getattr(image, 'size', 0) == 0:
             return
-        import _lumascope.modules.image_utils as _image_utils
-
-        arr = image
-        if arr.dtype != np.uint8:
-            arr = _image_utils.convert_to_8bit(arr, significant_bits)
-        shape = arr.shape
-        data = arr.tobytes()
-        gen = self._current_generation()
         # Held from the post as well as the draw: a live frame already
         # rendering when the hold began is posted after this one, and the
         # live blit draws nothing while the hold is in force.
-        self._hold_from_now()
+        self._hold_from_now(held.seconds, held.label)
+        _app_ctx.ctx.scope_display_thread.render_held(
+            lambda: self._show_saved_frame(image, frames_summed, frame_significant_bits, held=held),
+            category='frame_captured',
+        )
+
+    def _show_saved_frame(self, image, frames_summed, frame_significant_bits, *, held):
+        """Render a run's saved frame as a JPG save renders it and post it; on the display thread."""
+        arr = image_utils.convert_sum_to_8bit(image, frames_summed, frame_significant_bits)
+        shape = arr.shape
+        data = arr.tobytes()
+        gen = self._current_generation()
         self.post_held_frame(
             lambda b=data, s=shape, g=gen: self.create_and_set_texture(
-                b, s, generation=g, live=False
+                b, s, generation=g, held=held
             )
         )
 
@@ -1171,13 +1287,15 @@ class ScopeDisplay(Image):
         """
         schedule_ui_latest((self, 'held_frame'), lambda dt: show())
 
-    def hold_derived_image(self, image, significant_bits):
-        """Show a derived post-processing image briefly in the central viewer.
+    def hold_derived_image(self, image, significant_bits, *, held_s, label):
+        """Show a derived post-processing image for ``held_s`` seconds in the central viewer.
 
-        Derived color TIFFs are RGB-native, while the Kivy helper accepts BGR
-        display bytes. This path is intentionally separate from the live-camera
-        render loop and uses the same bounded display hold as a saved protocol
-        frame, so a just-created output is visible before live frames resume.
+        ``label`` is what the status line says is shown while it is held,
+        None for an image the line does not name.
+
+        This path is intentionally separate from the live-camera render loop
+        and uses the same bounded display hold as a saved protocol frame, so
+        a just-created output is visible before live frames resume.
         """
         if image is None or getattr(image, 'size', 0) == 0:
             return
@@ -1186,10 +1304,9 @@ class ScopeDisplay(Image):
         display = image
         if display.dtype != np.uint8:
             display = image_utils.convert_to_8bit(display, significant_bits)
-        if display.ndim == 3:
-            display = display[..., :3][..., ::-1].copy()
-        self._hold_from_now()
+        self._hold_from_now(held_s, label)
         self.texture = image_to_texture(display)
+        _app_ctx.ctx.viewer.show_drawn('bgr')
         self.canvas.ask_update()
 
     def _count_display_fps(self):

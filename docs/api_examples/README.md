@@ -1,99 +1,128 @@
 # API examples
 
 Each example does one task on a simulated microscope, so it needs no hardware
-and moves nothing real. Each task comes in two forms that do the same thing:
+and moves nothing real. Each task comes in two forms that do the same thing,
+and four of them in a third:
 
 - `<task>.py` -- Python, calling the API in its own process.
-- `<task>.sh` -- the same task over REST, with `curl`, against a running
-  LumaViewPro.
+- `<task>.sh` -- the same task over REST, with `curl`, against a simulated
+  server running on a copy of LumaViewPro's `data/`.
+- `<task>.m` -- the same task over REST from MATLAB, against the same
+  server ([matlab.md](../guide/matlab.md)).
 
-| Task | Python | REST |
-|---|---|---|
-| A first saved still | [`first_still.py`](first_still.py) | [`first_still.sh`](first_still.sh) |
-| Channels with their own current, exposure and gain | [`channel_settings.py`](channel_settings.py) | [`channel_settings.sh`](channel_settings.sh) |
-| A scan of two wells, its images kept | [`scan.py`](scan.py) | [`scan.sh`](scan.sh) |
-| Stopping a run | [`stop_a_run.py`](stop_a_run.py) | [`stop_a_run.sh`](stop_a_run.sh) |
-| A saved z-stack | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) |
-| Refusals, and a fault the simulator injects | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) |
-| Holding the scope in a control session | [`control_session.py`](control_session.py) | [`control_session.sh`](control_session.sh) |
+| Task | Python | REST | MATLAB |
+|---|---|---|---|
+| A first saved still | [`first_still.py`](first_still.py) | [`first_still.sh`](first_still.sh) | [`first_still.m`](first_still.m) |
+| Moving the focus, the stage and the turret; stopping a move | [`motion.py`](motion.py) | [`motion.sh`](motion.sh) | |
+| A still as an array, saved nowhere: its pixels, depth and record | [`still_as_array.py`](still_as_array.py) | [`still_as_array.sh`](still_as_array.sh) | |
+| Channels with their own current, exposure and gain | [`channel_settings.py`](channel_settings.py) | [`channel_settings.sh`](channel_settings.sh) | |
+| A scan of two wells, its images kept | [`scan.py`](scan.py) | [`scan.sh`](scan.sh) | [`scan.m`](scan.m) |
+| Hearing outcomes, the stage's positions and a run's events; polling a run's progress | [`listen.py`](listen.py) | [`listen.sh`](listen.sh) | |
+| Stopping a run | [`stop_a_run.py`](stop_a_run.py) | [`stop_a_run.sh`](stop_a_run.sh) | [`stop_a_run.m`](stop_a_run.m) |
+| A saved z-stack and its maximum projection | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) | |
+| Refusals, one of each cause | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) | [`refusals_and_faults.m`](refusals_and_faults.m) |
+| Taking the control session | [`control_session.py`](control_session.py) | [`control_session.sh`](control_session.sh) | |
 
+The examples are written for the shipped model, the LS850, and run as the
+model your settings name. `first_still` and `still_as_array` run on every
+model. `channel_settings`, `scan`, `listen`, `stop_a_run`, `z_stack_saved`
+and `control_session` move to well B2, so they need an XY stage and a well
+plate; a scope without them refuses the move.
 What each one does and prints is at the top of its file. How the API fits
-together is the guide, [`lumascope-skills.md`](../lumascope-skills.md); every
-member is in [`api-reference.md`](../api-reference.md). LumaViewPro's test
-suite runs every example, both forms, and checks what it leaves.
+together is the guide, [`api-guide.md`](../api-guide.md); every
+member is in [`api-reference.md`](../api-reference.md).
 
 ## Running a Python example
 
 A Python example needs LumaViewPro's source: it imports the API from
-`lumascope`, which the installed app keeps inside its program file.
+`lumascope`.
 
-1. Get the source and install its Python packages, as LumaViewPro's
-   [README](https://github.com/EtalumaSupport/LumaViewPro#getting-started) says (Python 3.12 or
-   3.13). Its install scripts also make `lumascope` importable by the Python
-   they installed into, and that Python runs the examples.
-2. Open a terminal in the LumaViewPro folder, the one holding
-   `lumaviewpro.py`. If you installed into a virtual environment, activate it.
-3. Run the example by its path:
+1. Get the source and run its install script, as the guide's
+   [Where it runs](../guide/python.md#where-it-runs) says; the Python it
+   installed into runs the examples.
+2. Open a terminal in the source folder, the one holding
+   `lumaviewpro.py`.
+3. Run the example by its path, with the Python the script installed into,
+   `venv/` in the source folder:
 
    ```
-   python docs/api_examples/first_still.py
+   venv/bin/python docs/api_examples/first_still.py
    ```
 
-   (`python3` on macOS and Linux.)
+   (`venv\Scripts\python` on Windows.) Another Python, `python3` among them,
+   fails at the import, `ModuleNotFoundError: No module named 'lumascope'`.
 
 It prints what it did. Its images are saved in the live folder your
-LumaViewPro settings name: `capture/` in a fresh copy of the source.
+LumaViewPro settings name: `capture/` under the source folder, as shipped.
 
 ## Running a REST example
 
-A REST example runs against a LumaViewPro that is serving the API: the
-installed app, or a server started from the source. You need `bash`, `curl`
-7.82 or newer and [`jq`](https://jqlang.github.io/jq/). On Windows, Git Bash (from
-[Git for Windows](https://gitforwindows.org)) has `bash` and `curl`; install
-`jq` with `winget install jqlang.jq`.
+A REST example runs only against a simulated server started from the source
+on a copy of its `data/` folder, never against LumaViewPro's own settings.
+Each example confirms the objective the simulator proposes and writes the
+settings it uses. On your own `data/`, a scope with no turret would then
+never be asked which objective is mounted, and its files would carry the
+default objective's scale, whatever is mounted. A copy keeps every write and capture out of your files.
 
-1. Start a simulated LumaViewPro that serves the API, one of:
-   - **The installed app.** Close LumaViewPro. Open
-     `Documents\LumaViewPro <version>\data\current.json` (made the first time
-     the app starts) in a text editor and set
+You need LumaViewPro's source, installed as in [Running a Python
+example](#running-a-python-example), and `bash`, `curl` 7.82 or newer and
+[`jq`](https://jqlang.github.io/jq/). On Windows, run them in Git Bash (from
+[Git for Windows](https://gitforwindows.org)), which has `bash` and `curl`
+(install `jq` with `winget install jqlang.jq`), or in WSL with the source
+installed there. Run both steps below in the same one.
 
-     ```json
-     "rest_api": {"enabled": true, "port": 8000, "address": "127.0.0.1", "allowed_clients": []}
-     ```
+1. Start the simulated server on a copy of `data/`. In the source
+   folder, the one holding `lumaviewpro.py`:
 
-     Then start the app in simulation from a command prompt, in its folder
-     under `Program Files`:
+   ```
+   mkdir -p /tmp/lvp-sim && cp -R data /tmp/lvp-sim/ && rm -f /tmp/lvp-sim/data/current.json
+   venv/bin/python -m lumascope.rest --simulate --installation /tmp/lvp-sim
+   ```
 
-     ```
-     lumaviewpro.exe --simulate
-     ```
-
-     It serves the API while its window is open. Set `enabled` back to
-     `false` when you are done.
-   - **From the source.** In the LumaViewPro folder:
-
-     ```
-     python -m lumascope.rest --simulate
-     ```
-
-     It serves until you press Ctrl-C.
-
-   Either way the scope homes as it starts; wait for that to finish.
+   (`venv\Scripts\python` on Windows.) The copy has no `current.json`, so the
+   server comes up as a new install. The scope homes as it starts; once it
+   has, the server prints `LumaViewPro REST server:` and where it serves. It
+   serves until you press Ctrl-C.
 2. In another terminal, in a folder you can write to (`first_still.sh` and
-   `scan.sh` download an image into it), run the example by its path: in
-   the source, or in the installed app's folder, which carries these
-   examples too.
+   `scan.sh` download an image into it), run the example by its path:
 
    ```
    bash <LumaViewPro folder>/docs/api_examples/first_still.sh
    ```
 
-Each line prints its answer on a line of its own, and its comment says the
-status it answers. The server is
-`http://127.0.0.1:8000`, this computer only; with another `port` or
-`address` (another computer's scope: the guide's "Reaching it from another
-computer"), change `API=` at the top of the example. The interactive reference of every route is
-at `http://127.0.0.1:8000/docs` while the server runs.
+Each line prints its answer, and its comment says the status it answers.
+An example stops at the first answer it does not expect, with the problem
+it was answered printed, and exits non-zero. One that shows a refusal on
+purpose checks that it is that refusal and goes on, and `curl` prints the
+refusal's status as it does. The server is `http://127.0.0.1:8000`, this
+computer only. A copy of `data/` with another `rest_api.port` serves on
+that port: name it to the example with `LVP_PORT`, as in
+`LVP_PORT=8001 bash .../first_still.sh`. The interactive reference of
+every route is at `http://127.0.0.1:8000/docs` while the server runs.
 
 `refusals_and_faults` pulls the simulated camera's cable, as its Python form
 does: restart the server after it to have a camera again.
+
+## Running a MATLAB example
+
+A MATLAB example runs against the same simulated server as a REST example, in
+MATLAB R2016b or later; it uses MATLAB's own `matlab.net.http`, and
+[matlab.md](../guide/matlab.md) says why. GNU Octave does not run it.
+
+1. Start the simulated server on a copy of `data/`, as step 1 of [Running a
+   REST example](#running-a-rest-example) says. An installed LumaViewPro has
+   no such command: it needs the source.
+2. In MATLAB, change to a folder you can write to (`first_still.m` and
+   `scan.m` download an image into it), and run the example by its path:
+
+   ```
+   run('<LumaViewPro folder>/docs/api_examples/first_still.m')
+   ```
+
+3. Compare what it prints with the printout at the top of its file. A file's
+   number, a run's folder and a pixel value vary; the lines do not.
+
+An example stops at the first answer it does not expect, with the problem it
+was answered printed. A server on another port is named with `LVP_PORT`, set
+before running it: `setenv('LVP_PORT', '8001')`. Restart the server after
+`refusals_and_faults.m`, which pulls the simulated camera's cable.

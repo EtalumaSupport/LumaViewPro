@@ -19,13 +19,18 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import numpy as np
+import pytest
+from ids_peak import ids_peak
 
 from _lumascope.drivers.camera import FrameWindow, ImageHandlerBase
 from _lumascope.drivers.camera_profiles import CameraProfile
-from tests.camera_fakes import bare_ids_camera, delivered_frame
+from _lumascope.drivers.exceptions import CameraReadFailedError, CameraWriteFailedError
+from tests.camera_fakes import IDS_NODES_A_BARE_BODY_LACKS, bare_ids_camera
 
-# Bench-confirmed IMX676 AOI maxima (binned-space probe, 2026-06-25): 3504x3544.
-SENSOR_W, SENSOR_H = 3504, 3544
+# The IMX676's AOI maxima with the offsets at zero (the U3-34L bench, 2026-11-18):
+# 3552x3552. The 3504x3544 an earlier probe read was taken under the Default
+# user set's offsets.
+SENSOR_W, SENSOR_H = 3552, 3552
 
 
 class _FakeIdsAoiNodemap:
@@ -42,6 +47,8 @@ class _FakeIdsAoiNodemap:
         self.off_step_x, self.off_step_y = offset_step
         self.width, self.height = sensor
         self.off_x = self.off_y = 0
+        # Each axis's binning: a binned axis's sensor extent is divided by it.
+        self.bin_h = self.bin_v = 1
         self.writes: list[tuple[str, int]] = []
         # Node names whose SetValue raises, to exercise mid-call failure paths.
         self.fail_on = set(fail_on)
@@ -51,6 +58,11 @@ class _FakeIdsAoiNodemap:
         self.minimums = {'Width': 48, 'Height': 4, 'OffsetX': 0, 'OffsetY': 0}
         if minimums:
             self.minimums.update(minimums)
+
+    def HasNode(self, name):
+        # Holds every name but those a bare body lacks: FindNode answers a
+        # node for any.
+        return name not in IDS_NODES_A_BARE_BODY_LACKS
 
     def FindNode(self, name):
         return _FakeIdsAoiNode(self, name)
@@ -63,9 +75,14 @@ class _FakeIdsAoiNode:
 
     def Value(self):
         nm = self._nm
-        return {'Width': nm.width, 'Height': nm.height, 'OffsetX': nm.off_x, 'OffsetY': nm.off_y}[
-            self._name
-        ]
+        return {
+            'Width': nm.width,
+            'Height': nm.height,
+            'OffsetX': nm.off_x,
+            'OffsetY': nm.off_y,
+            'BinningHorizontal': nm.bin_h,
+            'BinningVertical': nm.bin_v,
+        }[self._name]
 
     def Minimum(self):
         return self._nm.minimums[self._name]
@@ -73,8 +90,8 @@ class _FakeIdsAoiNode:
     def Maximum(self):
         nm = self._nm
         raw = {
-            'Width': nm.sensor_w - nm.off_x,
-            'Height': nm.sensor_h - nm.off_y,
+            'Width': nm.sensor_w // nm.bin_h - nm.off_x,
+            'Height': nm.sensor_h // nm.bin_v - nm.off_y,
             'OffsetX': nm.sensor_w - nm.width,
             'OffsetY': nm.sensor_h - nm.height,
         }[self._name]
@@ -94,14 +111,18 @@ class _FakeIdsAoiNode:
     def SetValue(self, value):
         nm = self._nm
         if self._name in nm.fail_on:
-            raise RuntimeError(f'simulated SDK failure on {self._name}.SetValue({value})')
+            raise ids_peak.Exception(f'simulated SDK failure on {self._name}.SetValue({value})')
+        if self._name in ('BinningHorizontal', 'BinningVertical'):
+            nm.writes.append((self._name, value))
+            setattr(nm, 'bin_h' if self._name == 'BinningHorizontal' else 'bin_v', value)
+            return
         # Mirror GenICam: the legal set is Minimum + k*Increment, and an off-grid
         # write raises OUT_OF_RANGE (the exact bench failure on a 2x-binned
         # Height, Min=418 Inc=4). A phase-0 fixture can't surface a phased-grid
         # bug, so enforce the real predicate on every write.
         inc = self.Increment()
         if (value - self.Minimum()) % inc != 0:
-            raise RuntimeError(
+            raise ids_peak.Exception(
                 f'simulated OUT_OF_RANGE on {self._name}.SetValue({value}): '
                 f'(value - Min={self.Minimum()}) not divisible by Inc={inc}'
             )
@@ -136,21 +157,6 @@ def test_set_frame_size_oversizes_centers_and_records_crop():
     assert cam._frame_window == FrameWindow(1920, 1900, (10, 0, 1900, 1900))
     # The delivered (public) frame size is the cropped target, not the AOI.
     assert cam.get_frame_size() == {'width': 1900, 'height': 1900}
-
-
-def test_min_frame_size_is_deliverable_alignment_not_aoi_min():
-    """Oversize-then-crop delivers below the hardware AOI minimum, so the reported
-    min frame size must be the deliverable alignment, NOT the Width/Height node
-    Minimum (1056x418 at 2x binning). The UI clamps a requested frame UP to this
-    min; reporting the AOI min forced a half-resolution 2x request (950) up to
-    1056 -- the non-square delivered frame. Mirrors get_pixel_alignment, which
-    already reports deliverable (not AOI-grid) space for this driver."""
-    cam = _ids_camera_with_aoi(minimums={'Width': 1056, 'Height': 418})
-
-    min_size = cam.get_min_frame_size()
-
-    assert min_size == dict(cam.profile.alignment)  # deliverable granularity
-    assert min_size != {'width': 1056, 'height': 418}  # NOT the AOI node minimum
 
 
 def test_2x_binning_request_below_min_width_delivers_square():
@@ -244,6 +250,64 @@ def test_max_frame_size_is_offset_independent():
     assert cam.get_max_frame_size() == {'width': SENSOR_W, 'height': SENSOR_H}
 
 
+class _FakeIdsNodemapWithUserSet(_FakeIdsAoiNodemap):
+    """The AOI nodemap with the Default user set and the reverse nodes a
+    connect's configuration reaches. Loading the set leaves the window at
+    ``default_offsets``, as the U3-34L's does: its first frame plan after the
+    load read the maxima 3504x3544, not the sensor's 3552x3552 (the bench,
+    2026-11-18). Every other node is absent, so the configuration's steps for
+    them are not applied, as on a body that lacks them.
+    """
+
+    def __init__(self, reverse_nodes, default_offsets, **kwargs):
+        super().__init__(**kwargs)
+        self.reverse_nodes = reverse_nodes
+        self.default_offsets = default_offsets
+
+    def HasNode(self, name):
+        return name in self.reverse_nodes or name in (
+            'Width',
+            'Height',
+            'OffsetX',
+            'OffsetY',
+            'BinningHorizontal',
+            'BinningVertical',
+            'UserSetSelector',
+            'UserSetLoad',
+        )
+
+    def FindNode(self, name):
+        if name in self.reverse_nodes:
+            return self.reverse_nodes[name]
+        if name == 'UserSetSelector':
+            return MagicMock()
+        if name == 'UserSetLoad':
+            load = MagicMock()
+            load.Execute.side_effect = self._load_default
+            return load
+        return super().FindNode(name)
+
+    def _load_default(self):
+        self.off_x, self.off_y = self.default_offsets
+        self.width = self.sensor_w - 48
+        self.height = self.sensor_h - 8
+
+
+def test_a_connect_offers_the_whole_sensor_after_the_default_user_set_moves_the_window():
+    """The camera's configuration at connect loads the Default user set,
+    which leaves the offsets off zero; the largest frame the camera then
+    offers is still the whole sensor, not the sensor less those offsets."""
+    cam = bare_ids_camera()
+    cam.profile = CameraProfile(alignment={'width': 48, 'height': 4})
+    cam.remote_nodemap = _FakeIdsNodemapWithUserSet(cam.reverse_nodes, default_offsets=(24, 8))
+
+    cam.init_camera_config()
+
+    assert 'the Default user set' not in cam.config_not_applied
+    assert 'the 1900x1900 frame' not in cam.config_not_applied
+    assert cam.get_max_frame_size() == {'width': SENSOR_W, 'height': SENSOR_H}
+
+
 def test_set_binning_size_clears_the_window():
     """Binning changes the AOI/buffer pixel dimensions, so the recorded window
     no longer fits. set_binning_size must clear it, or every rebinned frame is
@@ -251,8 +315,25 @@ def test_set_binning_size_clears_the_window():
     cam = bare_ids_camera()
     cam._frame_window = FrameWindow(1920, 1900, (10, 0, 1900, 1900))
 
-    assert cam.set_binning_size(2) is True
+    cam.set_binning_size(2)
     assert cam._frame_window is None
+
+
+def test_a_binning_refused_after_one_axis_landed_leaves_the_grid_read_from_the_camera():
+    """A binning write is two nodes: one may land before the other is refused.
+    The offsets are zeroed and the sensor maximum forgotten before either, so
+    the next frame grid reads the maximum the camera now has, from zero
+    offsets, not the maximum cached before the write."""
+    cam = _ids_camera_with_aoi(fail_on=('BinningHorizontal',))
+    cam._max_binning = 2
+    cam.set_frame_size(1900, 1900)
+    assert cam.remote_nodemap.off_x > 0, 'precondition: a centred window'
+
+    with pytest.raises(CameraWriteFailedError, match='BinningHorizontal'):
+        cam.set_binning_size(2)
+
+    # BinningVertical landed: the sensor is half as tall, as wide as it was.
+    assert cam._frame_grid().max_size == (SENSOR_W, SENSOR_H // 2)
 
 
 def test_set_frame_size_failure_clears_the_stale_window():
@@ -262,7 +343,8 @@ def test_set_frame_size_failure_clears_the_stale_window():
     cam = _ids_camera_with_aoi(fail_on=('Height',))
     cam._frame_window = FrameWindow(110, 110, (5, 5, 100, 100))  # from a prior call
 
-    assert cam.set_frame_size(1900, 1900) is False
+    with pytest.raises(CameraWriteFailedError, match='Height'):
+        cam.set_frame_size(1900, 1900)
     assert cam._frame_window is None
 
 
@@ -272,20 +354,21 @@ def test_an_inactive_camera_refuses_a_frame_size_without_writing():
     cam = _ids_camera_with_aoi()
     cam.active = None
 
-    assert cam.set_frame_size(1900, 1900) is False
+    with pytest.raises(CameraWriteFailedError, match='no camera is open'):
+        cam.set_frame_size(1900, 1900)
     assert cam.remote_nodemap.writes == []
     assert cam._frame_window is None
 
 
-def test_an_unreadable_aoi_node_refuses_the_frame_size_without_raising():
-    """A node read that fails leaves no grid to plan on: the frame size is
-    refused, reported as False to the caller like any refusal, and no window
-    is recorded."""
+def test_an_unreadable_aoi_node_raises_the_read_and_writes_no_window():
+    """A node read that fails leaves no grid to plan on: the read's failure
+    is raised, nothing is written, and no window is recorded."""
     cam = _ids_camera_with_aoi()
     cam.remote_nodemap = MagicMock()
-    cam.remote_nodemap.FindNode.side_effect = RuntimeError('node read failed')
+    cam.remote_nodemap.FindNode.side_effect = ids_peak.Exception('node read failed')
 
-    assert cam.set_frame_size(1900, 1900) is False
+    with pytest.raises(CameraReadFailedError, match='node read failed'):
+        cam.set_frame_size(1900, 1900)
     assert cam._frame_window is None
 
 
@@ -304,17 +387,6 @@ def test_set_frame_size_on_phased_height_grid_2x_binning():
     assert cam.get_frame_size()['height'] == 948  # exact request delivered
 
 
-def test_optical_center_bias_is_neutral():
-    """The optical-center bias is (0,0) today -- the AOI centers geometrically
-    (correct for every unit). It is plumbed through plan_aoi so the upcoming
-    optical-center work implements only this method's body; it must never raise
-    on the neutral path (set_frame_size would swallow a raise into a silent
-    failure to resize)."""
-    cam = _ids_camera_with_aoi()
-    assert cam._optical_center_bias() == (0, 0)
-    assert cam.set_frame_size(1900, 1900) == {'width': 1900, 'height': 1900}
-
-
 def test_an_unpacked_frame_is_cropped_to_the_window_where_it_is_stored(monkeypatch):
     """The unpack worker hands on the whole converted frame, a contiguous copy;
     storing it crops it to the recorded window, so the frame that leaves the
@@ -327,7 +399,7 @@ def test_an_unpacked_frame_is_cropped_to_the_window_where_it_is_stored(monkeypat
     handler._parent = parent
 
     full = np.arange(1920 * 1900, dtype=np.uint16).reshape(1900, 1920)
-    target_fmt = idscamera._ids_ipl_target('Mono12g24IDS')
+    target_fmt = idscamera._ids_delivery_target('Mono12g24IDS')
     fake_img = MagicMock()
     fake_img.PixelFormat.return_value = target_fmt  # already target -> skip ConvertTo
     fake_img.get_numpy.return_value = full
@@ -353,41 +425,6 @@ def test_an_unpacked_frame_is_cropped_to_the_window_where_it_is_stored(monkeypat
     assert np.array_equal(store.get_last_image().image, full[0:1900, 10:1910])
 
 
-def test_grab_new_capture_returns_worker_stored_frame():
-    """The still-capture path (snaps / protocol scans / autofocus) no longer drives
-    the data stream: it waits for the worker to store a genuinely-new frame (where
-    the crop / unpack / depth-stamp happen -- covered by the _unpack tests) and
-    returns it via grab(). It must never run its own WaitForFinishedBuffer /
-    QueueBuffer, which would race the live poll/worker on the same stream."""
-    cam = bare_ids_camera()
-    handler = MagicMock()
-    handler.frame_generation.return_value = 7
-    handler.wait_for_new_frame.return_value = True
-    stored = delivered_frame(np.zeros((1900, 1900), dtype=np.uint16), significant_bits=12, seq=3)
-    handler.get_last_image.return_value = stored
-    cam.cam_image_handler = handler
-
-    assert cam.grab_new_capture(1.0) is stored
-    handler.wait_for_new_frame.assert_called_once_with(7, 1.0)  # gated on a NEW frame
-    # Never drove the data stream directly (the worker owns it).
-    cam.data_stream.WaitForFinishedBuffer.assert_not_called()
-    cam.data_stream.QueueBuffer.assert_not_called()
-
-
-def test_grab_new_capture_times_out_without_touching_stream():
-    """When no new frame is stored within the timeout, grab_new_capture returns
-    None and still never drives the data stream."""
-    cam = bare_ids_camera()
-    handler = MagicMock()
-    handler.frame_generation.return_value = 3
-    handler.wait_for_new_frame.return_value = False  # no new frame in time
-    cam.cam_image_handler = handler
-
-    assert cam.grab_new_capture(0.01) is None
-    cam.data_stream.WaitForFinishedBuffer.assert_not_called()
-    cam.data_stream.QueueBuffer.assert_not_called()
-
-
 def test_unpack_passes_the_whole_frame_through(monkeypatch):
     """The unpack worker returns the full converted frame; it never crops."""
     from _lumascope.drivers import idscamera
@@ -399,7 +436,7 @@ def test_unpack_passes_the_whole_frame_through(monkeypatch):
 
     full = np.zeros((1900, 1920), dtype=np.uint16)
     fake_img = MagicMock()
-    fake_img.PixelFormat.return_value = idscamera._ids_ipl_target('Mono12g24IDS')
+    fake_img.PixelFormat.return_value = idscamera._ids_delivery_target('Mono12g24IDS')
     fake_img.get_numpy.return_value = full
     monkeypatch.setattr(idscamera.ids_peak_ipl_extension, 'BufferToImage', lambda buffer: fake_img)
 

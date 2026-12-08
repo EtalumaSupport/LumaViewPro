@@ -12,21 +12,21 @@ board privately.
 Each member is answered by the simulated board the scope built -- the
 capability probe is the board itself -- and refused by name on a board
 that cannot produce the fault, never a silent no-op. Which board answers
-which member: ``docs/lumascope-skills.md`` "The simulator". Every member but
-``hold_axis`` and ``exposed_under``, whose event and frame are in-process
-objects, is on the wire too, so a REST client injects a fault as a Python
-caller does. Each injection and take-back is a guarded write: a held
-control session refuses another caller's fault.
+which member: the fault table of ``docs/guide/simulator.md``. Every member but
+``exposed_under``, whose frame is an in-process object, is on the wire too,
+so a REST client injects a fault as a Python caller does. Each injection
+and take-back is a guarded write: a held control session refuses another
+caller's fault.
 
 A fault is armed for the next command, not the one in flight.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import dataclasses
 import enum
-import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from _lumascope.drivers.sim_wire.port import EmulatedBoard
@@ -35,15 +35,17 @@ from _lumascope.drivers.simulated_camera import SensorExposure, SimulatedCamera,
 from _lumascope.drivers.simulated_fx2 import SimulatedFX2
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
-from _lumascope.drivers.simulated_specimen import Slide
+from _lumascope.drivers.simulated_specimen import ImageSlide, RonchiRuling, Slide, read_pictures
 from _lumascope.drivers.simulated_tmcm6110 import SimulatedTmcm6110
 from _lumascope.modules.activity_claim import guarded_write
 from _lumascope.modules.api_surface import Admission, api, api_fields
+from _lumascope.modules.channel_record import refuse_unknown_channel
 from _lumascope.modules.closed_sets import refuse_unless_offered
-from _lumascope.modules.exceptions import ArgumentRefusedError
+from _lumascope.modules.exceptions import ArgumentRefusedError, HoldEndedError
 from _lumascope.modules.finite_number import WAIT_S, refuse_unless_finite_number
 from _lumascope.modules.axes import Axis
-from _lumascope.modules.lumascope_api.bring_up import Part
+from _lumascope.modules.scope_parts import Board
+from _lumascope.modules.operation import Operation
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
@@ -99,16 +101,17 @@ api_fields('after_s', 'for_s')(SimulatedStall)
 api_fields(
     'frame_id',
     'started_ticks',
-    'exposure_us',
+    'exposure_ms',
     'gain_db',
     'black_level',
     'illumination_ma',
     'light',
+    'outside_light_ma',
     'x_um',
     'y_um',
     'z_um',
     'z_end_um',
-    'depth_of_field_um',
+    'numerical_aperture',
     'pixel_size_um',
 )(SensorExposure)
 
@@ -142,6 +145,40 @@ class SimulatedModelAnswer:
     model: str | None
 
 
+@api_fields('hardware_id', 'service', 'problem_code')
+@dataclasses.dataclass(frozen=True)
+class SimulatedUsbBinding:
+    """The driver Windows binds a USB identity of the simulated FX2 to (``bind_camera_usb_driver``).
+
+    Attributes:
+        hardware_id: ``USB\\VID_04B4&PID_8613`` (the bootloader) or
+            ``USB\\VID_04B4&PID_EA17`` (the running firmware); any other is
+            refused ``ArgumentRefusedError`` ``'fault_unknown'`` as the
+            record is built.
+        service: The driver's service, as Windows names it (``'libusbK'``);
+            None for no driver. ``'WinUSB'`` stands for LumaViewPro's
+            package, any other for another package's.
+        problem_code: Device Manager's problem code on the device, as
+            Windows gives it: 28 on no driver, 31 for a driver it could not
+            load; None for a driver it started.
+    """
+
+    hardware_id: str
+    service: str | None
+    problem_code: int | None
+
+    def __post_init__(self) -> None:
+        from _lumascope.drivers.usb_driver_binding import DEVICE_NAMES
+
+        if self.hardware_id not in DEVICE_NAMES:
+            raise ArgumentRefusedError(
+                'fault_unknown',
+                argument='hardware_id',
+                value=self.hardware_id,
+                offered=tuple(DEVICE_NAMES),
+            )
+
+
 @api_fields('node', 'answer', 'count')
 @dataclasses.dataclass(frozen=True)
 class SimulatedCameraWriteRefusal:
@@ -158,43 +195,84 @@ class SimulatedCameraWriteRefusal:
     count: int = 1
 
 
+@api_fields('node', 'answer', 'count')
+@dataclasses.dataclass(frozen=True)
+class SimulatedCameraReadRefusal:
+    """Camera reads of one setting that a simulated camera fails (``refuse_camera_read``).
+
+    Attributes:
+        node: The setting read.
+        answer: How each failed read fails.
+        count: How many reads in a row meet it, 1 or more.
+    """
+
+    node: CameraReadNode
+    answer: CameraReadAnswer
+    count: int = 1
+
+
+# A value in a unit's motorconfig.json, as its board's CONFIG answers it.
+type BoardConfigValue = str | int | float | bool | list | dict | None
+
+
 @api_fields(
     'model',
     'model_answer',
     'refused_stream_starts',
     'refused_camera_writes',
+    'refused_camera_reads',
     'camera_stall',
     'focal_spread_um',
     'file_stall',
     'camera_present',
     'slide',
+    'ronchi_lines_per_mm',
+    'slide_images',
+    'drift',
+    'camera_supports_high_conversion_gain',
+    'unit_config',
+    'camera_usb_bindings',
+    'classic_running_lumaview_firmware',
+    'unidentified_usb_devices',
 )
 @dataclasses.dataclass(frozen=True)
 class SimulatedScope:
     """The scope a simulated session is built as, and what it shows from bring-up on.
 
-    Handed to ``ScopeSession.create(simulate=True, simulated=...)``, which
+    Handed to ``ScopeSession.create(simulate=True, simulated_scope=...)``, which
     builds the scope from it and arms each fault before bring-up, so what
     bring-up does with a fault is what a caller sees. Each part's default
     is the declared scope with no fault. A fault is refused where the
-    ``scope.simulation`` member that injects it later refuses it.
+    ``scope.simulation`` member that injects it later refuses it. A field
+    given a value of another type than it declares -- a string where a
+    bool or a record goes -- is not built: ``ArgumentTypeRefusedError``
+    ``'wrong_argument_type'``, naming the field, in the words a member's
+    argument of another type is refused in.
 
     Attributes:
         model: The model the simulated scope is, when it is not the one the
             settings declare: a stored file that disagrees with the scope
-            attached, which bring-up settles by the scope's answer. None is
-            the declared model.
+            attached, which bring-up settles by the scope's answer. A model
+            with no motor board (LS460, LS560, LS620) has nothing that
+            answers, so it runs as the declared model and its motor
+            controller is told not found, as on the bench; declare it in the
+            settings to run it as itself. None is
+            the declared model. With a ``unit_config`` it picks the LED
+            board and the camera only; the motor board is the unit's.
         model_answer: The model the simulated motor board names as its own
             at bring-up, whatever it was built as (``answer_model``), until
             the scope's faults are cleared; the fast motor board's alone.
             None arms no answer.
         refused_stream_starts: How many of the camera's stream starts it
             refuses from bring-up on (``refuse_stream_start``), so
-            bring-up's own start is refused; the simulated FX2's alone. 0
-            refuses none.
+            bring-up's own start is refused. 0 refuses none.
         refused_camera_writes: Camera writes the simulated camera refuses
             from bring-up on (``refuse_camera_write``, each in turn), so
             bring-up's own writes meet them; not on the FX2. Empty refuses
+            none.
+        refused_camera_reads: Camera reads the simulated camera fails
+            from bring-up on (``refuse_camera_read``, each in turn), so
+            bring-up's own reads meet them; not on the FX2. Empty fails
             none.
         camera_stall: A stall for the simulated camera's stream, so the
             scope shows a stream that stops delivering; the simulated
@@ -202,7 +280,10 @@ class SimulatedScope:
         focal_spread_um: How far the simulated sample's focus may lie from
             where bring-up places the stage, drawn once per session, so
             every session needs a real autofocus; the simulated camera's
-            alone. 0 puts the sample in focus there.
+            alone. 0 puts the sample in focus there. Not a finite number of
+            0 or more, the record is not built: ``ArgumentRefusedError``
+            ``'not_a_number'`` or ``'fault_bound'``, naming
+            ``focal_spread_um``.
         file_stall: A stall for the session's file lane, so the scope shows
             a save drive that stops answering: ``after_s`` seconds after
             bring-up the lane's worker is held for ``for_s`` seconds. None
@@ -214,20 +295,158 @@ class SimulatedScope:
             the camera is the FX2, so its LED board is missing with it.
             True is the camera there.
         slide: The slide on the stage, which the scope's camera images for
-            the session: the cell specimen, or a Ronchi ruling, the target
-            the bench measures a camera's move count on. Either simulated
-            camera takes it. The cell specimen is the default.
+            the session: the cell specimen; a Ronchi ruling, the target the
+            bench measures a camera's move count on; or a set of pictures,
+            one per channel, which the manual's walks show in the live view.
+            Either simulated camera takes it. The cell specimen is the
+            default.
+        ronchi_lines_per_mm: The Ronchi ruling's pitch, in lines per mm,
+            given only with ``slide`` ``Slide.RONCHI``. None is the bench's
+            40. A pitch the objective cannot resolve is drawn, not refused:
+            its bars blur together, as on the bench. Given with the cells,
+            or not a positive finite number, the record is not built:
+            ``ArgumentRefusedError`` ``'fault_bound'`` or ``'not_a_number'``,
+            naming ``ronchi_lines_per_mm``.
+        slide_images: The folder of pictures, given only with ``slide``
+            ``Slide.IMAGES``, and required with it: every file in it a
+            picture (a JPG) named for its channel's key (``BF.jpg``,
+            ``Ex488.jpg``); a hidden file is passed over. A lit channel
+            shows its own picture filling the frame, wherever the stage
+            stands and whatever the objective, at its own levels at the
+            channel's shipped settings on the 20x on the simulated camera
+            (the simulated FX2 shows it brighter, as it shows the cells
+            brighter at the same settings); a lit channel with no
+            picture shows black. The pictures are read as the record is
+            built, and it is not built when the folder is not one, holds no
+            picture, or holds a file that does not decode
+            (``ArgumentRefusedError`` ``'fault_bound'``, naming
+            ``slide_images``), or one named for no channel of the release
+            (``'channel_unknown'``, naming the file).
+        drift: Whether the slide drifts a pixel around a circle, a step a
+            frame, so a running stream looks alive on a display. Both
+            simulated cameras take it. False is a still slide, as a bench
+            holds one: two frames made under the same settings at the same
+            stage position are the same picture, which a measurement of
+            what a change does to the frames needs. The GUI simulator asks
+            for it; nothing else does.
+        camera_supports_high_conversion_gain: Whether the scope's camera has a switchable
+            conversion gain, as an IDS on firmware 3.95 does, so the
+            Advanced Settings toggle and a run in each mode are shown
+            without one; the simulated camera's alone. False is the stock
+            dart, which has none.
+        unit_config: A unit's own motorconfig.json, as its board's CONFIG
+            answers it, which the simulated motor firmware boots: the scope
+            comes up as that unit does, under the name its board reports,
+            on the axes the config marks present, with its optics, scale
+            and turret positions, and the channels bring-up resolves for
+            it (an OEM unit's own name has the stock optics module's,
+            unless the config carries a ``Channels`` block). Only the
+            simulated field motor firmware runs it: the ``firmware`` and
+            ``realistic`` simulator tiers, on a model with an EL-0940 motor
+            board, with the ``simulator_firmware`` setting ``field``. None
+            boots the model's own board.
+        camera_usb_bindings: The drivers Windows has the simulated FX2's
+            USB identities on at bring-up (``bind_camera_usb_driver``), so
+            bring-up meets a Classic on no driver, on another package, or
+            on LumaViewPro's and not started; a model simulated with an
+            FX2 alone. Empty is LumaViewPro's driver, started, on both.
+        classic_running_lumaview_firmware: Whether the simulated FX2 is
+            found still running LumaView's firmware (USB ``04B4:1004``, on
+            LumaView's libusbK driver), as a Classic LumaView ran last is
+            until it is power-cycled; a model simulated with an FX2 alone.
+            False is the FX2 at its bootloader.
+        unidentified_usb_devices: How many devices whose descriptor Windows
+            could not read are on the simulated bus (Device Manager's
+            "Unknown USB Device", problem code 43), so the USB census meets
+            them. A whole number, 0 or more; a negative one is refused
+            ``ArgumentRefusedError`` ``'fault_bound'`` as the record is
+            built. 0 is none.
     """
 
     model: str | None = None
     model_answer: SimulatedModelAnswer | None = None
     refused_stream_starts: int = 0
     refused_camera_writes: tuple[SimulatedCameraWriteRefusal, ...] = ()
+    refused_camera_reads: tuple[SimulatedCameraReadRefusal, ...] = ()
     camera_stall: SimulatedStall | None = None
     focal_spread_um: float = 0.0
     file_stall: SimulatedStall | None = None
     camera_present: bool = True
     slide: Slide = Slide.CELLS
+    camera_supports_high_conversion_gain: bool = False
+    unit_config: Mapping[str, BoardConfigValue] | None = None
+    ronchi_lines_per_mm: float | None = None
+    slide_images: str | None = None
+    drift: bool = False
+    camera_usb_bindings: tuple[SimulatedUsbBinding, ...] = ()
+    classic_running_lumaview_firmware: bool = False
+    unidentified_usb_devices: int = 0
+
+    @property
+    def slide_on_stage(self) -> Slide | RonchiRuling | ImageSlide:
+        """The one value the simulated cameras image: the cells, the ruling at its pitch, or the pictures."""
+        if self.slide == Slide.RONCHI and self.ronchi_lines_per_mm is not None:
+            return RonchiRuling(self.ronchi_lines_per_mm)
+        if self.slide == Slide.IMAGES:
+            return ImageSlide(self.slide_images)
+        return self.slide
+
+    def __post_init__(self) -> None:
+        # Imported here: the door's checks resolve annotations over every
+        # module, which are not all loaded while this one is.
+        from _lumascope.modules.api_arguments import refuse_fields_of_another_type
+
+        # Every field first, so each check below compares a value of its type.
+        refuse_fields_of_another_type(self)
+        # An infinite spread draws a NaN focus, and a NaN spread is one; judged
+        # a number first, so the comparison below is one.
+        refuse_unless_finite_number(self.focal_spread_um, 'focal_spread_um')
+        SimulationAPI._bound(
+            'focal_spread_um',
+            self.focal_spread_um,
+            'a distance, 0 or more',
+            self.focal_spread_um >= 0,
+        )
+        SimulationAPI._bound(
+            'unidentified_usb_devices',
+            self.unidentified_usb_devices,
+            'a whole number of devices, 0 or more',
+            self.unidentified_usb_devices >= 0,
+        )
+        if self.ronchi_lines_per_mm is not None:
+            # No member's argument check stands before a record's build, so
+            # a pitch that is not a number is refused before it is compared.
+            refuse_unless_finite_number(self.ronchi_lines_per_mm, 'ronchi_lines_per_mm')
+            SimulationAPI._bound(
+                'ronchi_lines_per_mm',
+                self.ronchi_lines_per_mm,
+                'a pitch above 0, given with slide Slide.RONCHI',
+                self.slide == Slide.RONCHI and self.ronchi_lines_per_mm > 0,
+            )
+        if self.slide == Slide.IMAGES or self.slide_images is not None:
+            self._judge_pictures()
+
+    def _judge_pictures(self) -> None:
+        """Refuse an image slide whose folder the cameras could not show, as the record is built."""
+
+        def refuse(value: object, words: str) -> ArgumentRefusedError:
+            return ArgumentRefusedError(
+                'fault_bound', argument='slide_images', value=value, takes=words
+            )
+
+        if self.slide != Slide.IMAGES:
+            raise refuse(self.slide_images, 'given only with slide Slide.IMAGES')
+        if not isinstance(self.slide_images, str):
+            raise refuse(self.slide_images, 'a folder of pictures, one per channel')
+        found = read_pictures(self.slide_images)
+        if found is None:
+            raise refuse(self.slide_images, 'a folder that exists')
+        if not found:
+            raise refuse(self.slide_images, 'a folder holding a picture for at least one channel')
+        for name, picture in found.items():
+            refuse_unknown_channel(name, argument=f'slide_images picture {name!r}')
+            if picture is None:
+                raise refuse(f'{self.slide_images}/{name}', 'a picture that decodes')
 
 
 # A real scope's member refuses ``needs_simulated_scope`` before any claim is
@@ -275,7 +494,7 @@ class SimulationAPI:
         self._scope = scope
         self._boards = {
             name: board
-            for name, board in ((Part.MOTOR, motor), (Part.LED, led))
+            for name, board in ((Board.MOTOR, motor), (Board.LED, led))
             if board is not None
         }
         self._camera = camera
@@ -288,7 +507,7 @@ class SimulationAPI:
         if not self._scope._simulated:
             raise ArgumentRefusedError('needs_simulated_scope', argument=member, value=None)
 
-    def _board(self, member: str, board: Part) -> object:
+    def _board(self, member: str, board: Board) -> object:
         """The simulated board named ``board``, on a simulated scope.
 
         Raises:
@@ -311,10 +530,10 @@ class SimulationAPI:
         """
         self._refuse_unless_simulated(member)
         if self._camera is None:
-            raise self._absent(Part.CAMERA)
+            raise self._absent(Board.CAMERA)
         return self._camera
 
-    def _absent(self, board: Part) -> ArgumentRefusedError:
+    def _absent(self, board: Board) -> ArgumentRefusedError:
         """The refusal of a fault on ``board``, a board this scope lacks: the boards it has are offered."""
         return ArgumentRefusedError(
             'fault_unknown', argument='board', value=board, offered=tuple(self._boards)
@@ -339,8 +558,14 @@ class SimulationAPI:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def drop_replies(self, board: Part, count: int | None = 1, command: str | None = None) -> None:
-        """The board answers nothing to its next ``count`` commands.
+    def drop_replies(self, board: Board, count: int | None = 1, command: str | None = None) -> None:
+        """Each of the board's next ``count`` commands loses its first reply line.
+
+        The motor board answers a command in one line, so the command gets
+        no reply. The firmware LED board echoes a command before it answers,
+        so the line lost is the echo: the answer still arrives and the
+        command succeeds. For a board that does what it is told while its
+        answer never reaches the host, use ``delay_reply`` past the driver's wait.
 
         Args:
             board: ``MOTOR`` or ``LED``, a board this scope has.
@@ -355,7 +580,7 @@ class SimulationAPI:
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``;
-                ``'not_offered'``, ``board`` is not a ``Part``;
+                ``'not_offered'``, ``board`` is not a ``Board``;
                 ``'fault_unknown'`` for a board this scope lacks;
                 ``'fault_bound'`` for a count below 1;
                 ``'argument_not_on_board'`` for a count of None on a
@@ -405,7 +630,7 @@ class SimulationAPI:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def delay_reply(self, board: Part, delay_s: float) -> None:
+    def delay_reply(self, board: Board, delay_s: float) -> None:
         """The board's next reply comes ``delay_s`` seconds late.
 
         A reply later than the driver waits for is no reply to it: the
@@ -417,7 +642,7 @@ class SimulationAPI:
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``;
-                ``'not_offered'``, ``board`` is not a ``Part``;
+                ``'not_offered'``, ``board`` is not a ``Board``;
                 ``'fault_unknown'`` for a board this scope lacks;
                 ``'not_a_number'`` or ``'fault_bound'`` for a delay not
                 above 0 or past 30 days, the longest wait every host can
@@ -435,7 +660,7 @@ class SimulationAPI:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def silence(self, board: Part) -> None:
+    def silence(self, board: Board) -> None:
         """The board answers no command from now on, until ``unsilence``.
 
         Args:
@@ -443,7 +668,7 @@ class SimulationAPI:
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``;
-                ``'not_offered'``, ``board`` is not a ``Part``;
+                ``'not_offered'``, ``board`` is not a ``Board``;
                 ``'fault_unknown'``; ``'not_injectable_on_board'`` on the
                 fast LED board and a firmware board, whose silence is
                 ``unplug``.
@@ -464,7 +689,7 @@ class SimulationAPI:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def unsilence(self, board: Part) -> None:
+    def unsilence(self, board: Board) -> None:
         """The board answers again after ``silence``.
 
         Args:
@@ -472,7 +697,7 @@ class SimulationAPI:
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``;
-                ``'not_offered'``, ``board`` is not a ``Part``;
+                ``'not_offered'``, ``board`` is not a ``Board``;
                 ``'fault_unknown'``; ``'not_injectable_on_board'`` where
                 ``silence`` is, and on the FX2, whose stream does not
                 resume.
@@ -487,7 +712,7 @@ class SimulationAPI:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def unplug(self, board: Part) -> None:
+    def unplug(self, board: Board) -> None:
         """The board's cable is pulled: its port fails from the next command.
 
         Args:
@@ -495,7 +720,7 @@ class SimulationAPI:
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``;
-                ``'not_offered'``, ``board`` is not a ``Part``;
+                ``'not_offered'``, ``board`` is not a ``Board``;
                 ``'fault_unknown'``; ``'not_injectable_on_board'`` on the
                 fast LED board, which has no link to lose.
         """
@@ -515,15 +740,21 @@ class SimulationAPI:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def replug(self, board: Part) -> None:
-        """The board's cable goes back in: it is found again.
+    def replug(self, board: Board) -> None:
+        """The board's cable goes back in.
+
+        A board that found its cable pulled stays disconnected for the rest
+        of the session, as a real one does: nothing reconnects a part during
+        a session. A running scope's board finds it at once: a move after an
+        ``unplug`` is ``'board_lost'`` with or without a ``replug`` between,
+        and every command after that ``'not_connected'``.
 
         Args:
             board: ``MOTOR`` or ``LED``, a board this scope has.
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``;
-                ``'not_offered'``, ``board`` is not a ``Part``;
+                ``'not_offered'``, ``board`` is not a ``Board``;
                 ``'fault_unknown'``; ``'not_injectable_on_board'`` where
                 ``unplug`` is, and on the FX2, which re-enumerates on its
                 own.
@@ -538,7 +769,7 @@ class SimulationAPI:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def reboot(self, board: Part, booting_for_s: float = 0.0) -> None:
+    def reboot(self, board: Board, booting_for_s: float = 0.0) -> None:
         """The board's firmware restarts and forgets everything it knew.
 
         Its port fails at once, as USB re-enumerates, and the board is found
@@ -551,7 +782,7 @@ class SimulationAPI:
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``;
-                ``'not_offered'``, ``board`` is not a ``Part``;
+                ``'not_offered'``, ``board`` is not a ``Board``;
                 ``'fault_unknown'``; ``'not_a_number'`` or ``'fault_bound'``
                 for a negative boot or one past 30 days;
                 ``'not_injectable_on_board'`` on every
@@ -588,10 +819,10 @@ class SimulationAPI:
                 scope with no motor board; ``'not_injectable_on_board'`` on
                 the fast motor board, which runs no firmware to fail a home;
                 ``'argument_not_on_board'`` for a ``how`` the TMCM-6110
-                cannot show (it has ``'switch_never_trips'``).
+                cannot show (it has ``how='switch_never_trips'``).
         """
         self._refuse_unless_simulated('fail_home')
-        target = self._board('fail_home', Part.MOTOR)
+        target = self._board('fail_home', Board.MOTOR)
         if isinstance(target, EmulatedBoard):
             target.inject(axis, how)
             undo = lambda: target.clear(axis, how)
@@ -610,9 +841,9 @@ class SimulationAPI:
             raise self._not_injectable('fail_home', target)
         self._record('fail_home', undo, axis=axis, how=how)
 
-    @api(in_process=True)
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def hold_axis(self, axis: Axis, at_fraction: float = 0.5) -> threading.Event:
+    def start_hold_axis(self, axis: Axis, at_fraction: float = 0.5) -> Operation[None]:
         """``axis``'s next move halts part of the way and never arrives, until ``clear``.
 
         A stop, a home or a new target on the axis ends the move it holds,
@@ -623,10 +854,12 @@ class SimulationAPI:
             at_fraction: How far along its travel it halts, above 0 and below 1.
 
         Returns:
-            An event set once the move has halted at the hold, for a caller
-            acting on a move while it travels: waited on, it replaces a
-            guess with a clock at how far the move has got. ``clear``
-            releases the move, which then travels the rest.
+            An operation done once the move has halted at the hold, for a
+            caller acting on a move while it travels: waited on, it
+            replaces a guess with a clock at how far the move has got; over
+            REST it is a job. Its ``result()`` raises ``HoldEndedError``
+            when the hold ended before the move reached it. It has no stop:
+            ``clear`` releases the move, which then travels the rest.
 
         Raises:
             ArgumentRefusedError: ``'not_offered'`` for ``axis``;
@@ -636,15 +869,26 @@ class SimulationAPI:
                 on every board but the fast motor board: the firmware's
                 axis reaches its target whatever is injected, and the
                 TMCM-6110's arrives too.
+            HoldEndedError: ``'stopped'``, ``'superseded'``, ``'homed'`` or
+                ``'released'``, the hold ended before the move reached it;
+                the operation raises it, never the call.
         """
-        self._refuse_unless_simulated('hold_axis')
+        self._refuse_unless_simulated('start_hold_axis')
         self._bound('at_fraction', at_fraction, 'above 0 and below 1', 0 < at_fraction < 1)
-        target = self._board('hold_axis', Part.MOTOR)
+        target = self._board('start_hold_axis', Board.MOTOR)
         if not isinstance(target, SimulatedMotorBoard):
-            raise self._not_injectable('hold_axis', target)
-        hold = target.hold_travel(axis, at_fraction)
-        self._record('hold_axis', hold.release, axis=axis, at_fraction=at_fraction)
-        return hold.reached
+            raise self._not_injectable('start_hold_axis', target)
+        halted: Operation[None] = Operation()
+
+        def ended(how: str | None) -> None:
+            if how is None:
+                concurrent.futures.Future.set_result(halted, None)
+            else:
+                concurrent.futures.Future.set_exception(halted, HoldEndedError(axis, how))
+
+        hold = target.hold_travel(axis, at_fraction, on_end=ended)
+        self._record('start_hold_axis', hold.release, axis=axis, at_fraction=at_fraction)
+        return halted
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
@@ -665,7 +909,7 @@ class SimulationAPI:
                 ``'not_injectable_on_board'`` on every board but the
                 TMCM-6110, the only one with interlock inputs.
         """
-        target = self._board('interlock', Part.MOTOR)
+        target = self._board('interlock', Board.MOTOR)
         if not isinstance(target, SimulatedTmcm6110):
             raise self._not_injectable('interlock', target)
         if lid_open is not None:
@@ -685,7 +929,7 @@ class SimulationAPI:
         """The motor board names ``model`` as its own, until ``clear``.
 
         Its axes stay the ones it was built with, as a board whose firmware
-        names a model its motors are not: ``diagnostics.get_motor_info``
+        names a model its motors are not: ``diagnostics.motor_info``
         reports the answer, and bring-up reads it to decide the scope's
         model.
 
@@ -700,7 +944,7 @@ class SimulationAPI:
                 motor board: the firmware boards and the TMCM-6110 answer
                 with the model they were built as.
         """
-        target = self._board('answer_model', Part.MOTOR)
+        target = self._board('answer_model', Board.MOTOR)
         if not isinstance(target, SimulatedMotorBoard):
             raise self._not_injectable('answer_model', target)
         self._record('answer_model', target.report_model(model), model=model)
@@ -731,22 +975,24 @@ class SimulationAPI:
     def refuse_camera_write(
         self, node: CameraWriteNode, answer: CameraWriteAnswer, count: int = 1
     ) -> None:
-        """The camera's next ``count`` writes of ``node`` answer ``answer`` and move nothing.
+        """The camera's next ``count`` writes of ``node`` answer ``answer``.
 
         Args:
             node: The setting written: ``'gain'``, ``'exposure'``,
                 ``'auto_exposure'``, ``'frame_size'``, ``'binning'``,
                 ``'pixel_format'``, ``'black_level'``, ``'auto_gain'``,
                 or ``'auto_gain_once'``.
-            answer: What the node write answers: ``'false'``, ``'none'``
-                (no confirmation), ``'true'`` (a bare True that confirms no
-                value; not for ``'frame_size'``, whose write answers the
-                window it delivers), ``'raise'`` (``CameraWriteFailedError``,
-                the driver's failed node write), or ``'removed'`` (False, with the camera
-                gone from the bus during the write; it stays removed for the
-                session, as after ``remove_camera``), or ``'no_answer'``
-                (``CameraNoAnswerError``: the write timed out, and the
-                camera stays on the bus).
+            answer: What the node write answers: ``'raise'`` (the
+                driver's failed node write, ``CameraSettingFailedError``
+                ``'camera_rejected'`` to the caller); ``'removed'`` (the
+                same, with the camera gone from the bus during the write;
+                it stays removed for the session, as after
+                ``remove_camera``); ``'no_answer'`` (the write timed out,
+                ``'camera_no_answer'``, and the camera stays on the bus). Each moves nothing. Or
+                ``'unreported'``: the write is made and answers nothing, as
+                a driver's whose read-back failed after the write took (not
+                for ``'frame_size'``, whose write answers the window it
+                delivers).
             count: How many writes in a row meet it, 1 or more: the API
                 sends a write the camera did not answer once more, so a
                 second unanswered write takes 2.
@@ -783,24 +1029,29 @@ class SimulationAPI:
         self, node: CameraReadNode, answer: CameraReadAnswer, count: int = 1
     ) -> None:
         """The camera's next ``count`` reads of ``node`` fail as the real
-        driver that reads the node fails (``SimulatedCamera.FAILED_READS``).
+        driver that reads the node fails (``SimulatedCamera.FAILED_READS``):
+        each raises ``CameraReadFailedError``.
 
-        The gain, the exposure and the binning answer -1, the frame size
-        and the pixel format None; the black level, the frame rate, the
-        minimum exposure and the auto modes raise ``CameraReadFailedError``.
-        The minimum exposure's is IDS's answer, the one driver that reads it
-        live, offered here so the live-floor read is proven without an IDS
-        body. A real driver fails the pixel-format read only before its
+        The minimum exposure's is the range read the camera API makes after
+        each readout change (``camera.setting_limits``), offered so a failed
+        range read is proven without a body. A real driver fails the pixel-format read only before its
         first good read after a connect, since it keeps the format it read.
 
         Args:
             node: The setting read: ``'gain'``, ``'exposure'``,
-                ``'frame_size'``, ``'binning'``, ``'pixel_format'``,
-                ``'black_level'``, ``'frame_rate'``, ``'minimum_exposure'``
-                (``camera.read_exposure_min_ms``), ``'auto_gain'`` or
-                ``'auto_exposure'``.
-            answer: ``'failed'``, the node's answer; or ``'removed'``, the
-                same answer with the camera gone from the bus during the
+                ``'frame_size'`` (the window the camera acquires),
+                ``'frame_grid'`` (the windows it can acquire, which a frame
+                size write reads first), ``'binning'``, ``'pixel_format'``,
+                ``'pixel_formats'`` (the formats offered, which a pixel
+                format write reads first), ``'black_level'``,
+                ``'black_level_range'`` (the range ``set_black_level``
+                accepts), ``'frame_rate'``, ``'minimum_exposure'``
+                (the exposure floor, read into ``camera.setting_limits``),
+                ``'auto_gain'``,
+                ``'auto_exposure'`` or ``'grabbing'`` (whether the camera is
+                acquiring, which every write's config guard reads first).
+            answer: ``'failed'``, the read raises; or ``'removed'``, the
+                same raise with the camera gone from the bus during the
                 read (it stays removed for the session, as after
                 ``remove_camera``).
             count: How many reads in a row meet it, 1 or more.
@@ -882,6 +1133,39 @@ class SimulationAPI:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
+    def light_outside(self, illumination_ma: float) -> None:
+        """The sample is lit from outside the scope from now on, and the
+        scope records no change.
+
+        As an illuminator LVP does not drive, such as another program's
+        shutter: exposures starting from now are lit by it as well as by
+        the LEDs, as the simulated camera's reference LED lit at
+        ``illumination_ma`` would light them, while the LED state and frame
+        validity record nothing. ``exposed_under`` names it in each frame's
+        ``outside_light_ma``. ``clear`` puts it out.
+
+        Args:
+            illumination_ma: The light, as the reference LED's current that
+                makes it, more than 0 mA.
+
+        Raises:
+            ArgumentRefusedError: ``'needs_simulated_scope'``;
+                ``'fault_unknown'`` on a scope whose camera did not come up;
+                ``'not_a_number'`` or ``'fault_bound'`` for 0 mA or less;
+                ``'not_injectable_on_board'`` on the FX2, whose sample is
+                lit by its own LED board alone.
+        """
+        target = self._camera_board('light_outside')
+        self._bound('illumination_ma', illumination_ma, 'more than 0 mA', illumination_ma > 0)
+        if not isinstance(target, SimulatedCamera):
+            raise self._not_injectable('light_outside', target)
+        target.set_outside_light(float(illumination_ma))
+        self._record(
+            'light_outside', lambda: target.set_outside_light(0.0), illumination_ma=illumination_ma
+        )
+
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
     def withhold_chunk(self, chunk: FrameChunk, frames: int) -> None:
         """The camera's next ``frames`` frames arrive without their ``chunk``.
 
@@ -914,8 +1198,10 @@ class SimulationAPI:
     def refuse_stream_start(self, count: int = 1) -> None:
         """The camera refuses its next ``count`` stream starts and stays on the bus.
 
-        A start the camera refuses raises its fault to whoever started the
-        stream, and the camera is left connected and not streaming.
+        A start the camera refuses raises ``CameraStreamStartFailedError`` to
+        whoever started the stream, and the camera is left connected and not
+        streaming; the restart after a configuration write that is refused
+        is told once by the stream check, the write itself unrefused.
 
         Args:
             count: How many stream starts in a row are refused, 1 or more.
@@ -923,59 +1209,84 @@ class SimulationAPI:
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``;
                 ``'not_a_number'`` or ``'fault_bound'`` for fewer than 1
-                start; ``'not_injectable_on_board'`` on the simulated
-                camera, made like a Pylon body, whose driver logs a start
-                that fails.
+                start.
         """
         target = self._camera_board('refuse_stream_start')
         self._bound('count', count, 'a number of starts, 1 or more', count >= 1)
-        if not isinstance(target, SimulatedFX2):
-            raise self._not_injectable('refuse_stream_start', target)
-        target.transport.refuse_start(int(count))
-        self._record('refuse_stream_start', target.transport.allow_start, count=count)
+        if isinstance(target, SimulatedFX2):
+            target.transport.refuse_start(int(count))
+            self._record('refuse_stream_start', target.transport.allow_start, count=count)
+            return
+        target.refuse_start(int(count))
+        self._record('refuse_stream_start', target.allow_start, count=count)
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def bind_camera_usb_driver(self, hardware_id: str, service: str | None) -> None:
-        """Windows binds a USB identity of the simulated FX2 to ``service``.
+    def slow_next_stop(self, stop_s: float) -> None:
+        """The camera's next stream stop takes ``stop_s`` to return, as a stalled 1.1.0 daA3840's does.
+
+        The stop is a caller's, or a frame-size, binning or pixel-format
+        change's; whatever asked for it waits it out, and the camera then
+        stops and is restarted as it would be. ``clear`` takes back a slow
+        stop that no stop has met yet.
+
+        Args:
+            stop_s: How long the stop takes, above 0 s, at most 30 days.
+
+        Raises:
+            ArgumentRefusedError: ``'needs_simulated_scope'``;
+                ``'not_a_number'`` or ``'fault_bound'`` for a time outside
+                its range; ``'not_injectable_on_board'`` on the FX2, whose
+                stops are not timed.
+        """
+        target = self._camera_board('slow_next_stop')
+        self._bound('stop_s', stop_s, 'a time above 0 s, at most 30 days', 0 < stop_s <= WAIT_S[1])
+        if not isinstance(target, SimulatedCamera):
+            raise self._not_injectable('slow_next_stop', target)
+        target.slow_next_stop(float(stop_s))
+        self._record('slow_next_stop', lambda: target.slow_next_stop(0.0), stop_s=stop_s)
+
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
+    def bind_camera_usb_driver(
+        self, hardware_id: str, service: str | None, *, problem_code: int | None
+    ) -> None:
+        """Windows binds a USB identity of the simulated FX2 to ``service``, with ``problem_code``.
 
         The simulated FX2 comes up on WinUSB, as Windows binds it with
-        LumaViewPro's package installed; this rebinds one identity, as a
-        Zadig run or LumaView Classic's package would. The camera already up
-        keeps running: the binding is read by
-        ``diagnostics.get_camera_usb_bindings`` and checked at the next
-        connect.
+        LumaViewPro's package installed, and WinUSB stands for that package;
+        any other driver stands for another package, as LumaView's libusbK
+        package binds both identities. The camera already up
+        keeps running: the binding is read by the support report and by
+        the camera driver's repair (``ScopeSession.apply_remedy``), and
+        checked at the next connect.
 
         Args:
             hardware_id: ``USB\\VID_04B4&PID_8613`` (the bootloader) or
                 ``USB\\VID_04B4&PID_EA17`` (the running firmware).
             service: The driver's service, as Windows names it
                 (``'libusbK'``); None for no driver.
+            problem_code: Device Manager's problem code on the device, as
+                Windows gives it: 28 on no driver, 31 for a driver it
+                could not load; None for a driver it started.
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``;
                 ``'fault_unknown'`` for any other hardware ID;
                 ``'not_injectable_on_board'`` on any camera but the FX2.
         """
-        from _lumascope.drivers.usb_driver_binding import DEVICE_NAMES
-
         target = self._camera_board('bind_camera_usb_driver')
         if not isinstance(target, SimulatedFX2):
             raise self._not_injectable('bind_camera_usb_driver', target)
-        if hardware_id not in DEVICE_NAMES:
-            raise ArgumentRefusedError(
-                'fault_unknown',
-                argument='hardware_id',
-                value=hardware_id,
-                offered=tuple(DEVICE_NAMES),
-            )
-        was = target.transport.services[hardware_id]
-        target.transport.bind(hardware_id, service)
+        binding = SimulatedUsbBinding(hardware_id, service, problem_code)
+        was = target.transport.services[hardware_id], target.transport.problem_codes[hardware_id]
+        target.transport.bind(binding.hardware_id, binding.service, binding.problem_code)
         self._record(
             'bind_camera_usb_driver',
-            lambda: target.transport.bind(hardware_id, was),
+            lambda: target.transport.bind(hardware_id, *was),
             hardware_id=hardware_id,
             service=service,
+            problem_code=problem_code,
         )
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
@@ -998,7 +1309,7 @@ class SimulationAPI:
                 write; ``'not_injectable_on_board'`` on any LED board but
                 the FX2.
         """
-        target = self._board('refuse_led_write', Part.LED)
+        target = self._board('refuse_led_write', Board.LED)
         self._bound('count', count, 'a number of writes, 1 or more', count >= 1)
         if not isinstance(target, SimulatedFX2):
             raise self._not_injectable('refuse_led_write', target)
@@ -1042,7 +1353,8 @@ class SimulationAPI:
 
     # --- what is injected ---
 
-    @api(reads=True)
+    @api
+    @property
     def injected(self) -> tuple[InjectedFault, ...]:
         """The faults injected since the last ``clear``, oldest first, as asked.
 
@@ -1060,9 +1372,10 @@ class SimulationAPI:
         """Every injected fault taken back, newest first: drops, holds,
         refused writes and stalls lifted, boards plugged back in and
         answering, faults out of the hardware. A board that found its cable
-        pulled is plugged in but stays disconnected until it is reconnected,
-        as a real one does. A removed camera, an FX2 unplugged or
-        silenced, and a reboot under way are not undone, as on a real scope.
+        pulled is plugged in but stays disconnected for the rest of the
+        session, as a real one does: nothing reconnects a part during a
+        session. A removed camera, an FX2 unplugged or silenced, and a
+        reboot under way are not undone, as on a real scope.
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``.

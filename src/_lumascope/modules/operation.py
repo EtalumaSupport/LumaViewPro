@@ -32,6 +32,7 @@ and ``asyncio.wrap_future`` behave as a Future's do. What it adds:
 
 import concurrent.futures
 import contextlib
+import functools
 import queue
 import threading
 from collections.abc import Callable, Iterator
@@ -39,8 +40,13 @@ from typing import TYPE_CHECKING
 
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import ui_queue
+from _lumascope.modules.activity_claim import started_in_control
 from _lumascope.modules.api_surface import api, api_fields
-from _lumascope.modules.exceptions import BlockingCallRefusedError, OperationSettleRefusedError
+from _lumascope.modules.exceptions import (
+    BlockingCallRefusedError,
+    OperationSettleRefusedError,
+    OperationWaitExpiredError,
+)
 from _lumascope.modules.finite_number import refuse_unless_wait_s
 
 if TYPE_CHECKING:
@@ -67,15 +73,12 @@ class _CallbackThread:
 
     @staticmethod
     def _serve(handed: queue.SimpleQueue) -> None:
-        for callback, op in iter(handed.get, None):
-            try:
-                callback(op)
-            except Exception as ex:
-                # A callback is the caller's code and nobody waits on it here,
-                # so its raise is reported, as a raising UI callback is.
-                from _lumascope.modules.notification_center import notifications
+        from _lumascope.modules.notification_center import notifications
 
-                notifications.report_outcome(ex, solicited=False, category='Operation')
+        for callback, op in iter(handed.get, None):
+            # A callback is the caller's code and nobody waits on it here,
+            # so its raise is reported, as a raising UI callback is.
+            notifications.reported(functools.partial(callback, op), category='Operation')
 
     def join(self, timeout_s: float) -> None:
         """Run every callback handed so far, then end the thread; the next hand starts another.
@@ -167,8 +170,12 @@ class Operation[T](concurrent.futures.Future[T]):
         # Set only while a producer delivers this operation's end on one
         # thread: that thread and the outcome it is delivering.
         self._own: tuple[threading.Thread, object, BaseException | None] | None = None
+        # Made in a control session -- on its holder's call, or on a lane
+        # running the holder's work -- it keeps that session from going
+        # silent until it is done.
+        started_in_control(self)
 
-    @api
+    @api(is_stop=True)
     def stop(self) -> None:
         """Stop this operation's work; only asks, and the operation ends on its own.
 
@@ -231,20 +238,29 @@ class Operation[T](concurrent.futures.Future[T]):
         return op
 
     @classmethod
-    def all_of(cls, operations: 'tuple[Operation, ...]') -> 'Operation[None]':
+    def all_of[R](cls, operations: 'tuple[Operation, ...]', *, result: R = None) -> 'Operation[R]':
         """One operation for several started together: done once every one is, raising the first one's raise.
 
-        Its ``result()`` is None. ``stop()`` stops each one still under way.
-        With none, it is done at once.
+        Its ``result()`` is *result*, None unless the producer states what
+        the operations together did (a plate move to the nearest point gives
+        the point it went to). ``stop()`` stops each one still under way.
+        With none, it is done at once. Once done it holds none of the
+        operations it joined.
         """
+        # Let go of once the join settles. A settled Future keeps its
+        # done-callbacks, so each joined operation keeps ``one_ended`` and,
+        # through it, this join. Were the operations held after settling, an
+        # operation joined again into a later join would keep every
+        # operation before it reachable from the newest.
+        held = [operations]
 
         def stop() -> None:
-            for op in operations:
+            for op in held[0]:
                 op.stop()
 
         joined = cls(stop=stop)
         if not operations:
-            concurrent.futures.Future.set_result(joined, None)
+            concurrent.futures.Future.set_result(joined, result)
             return joined
         lock = threading.Lock()
         left = [len(operations)]
@@ -254,9 +270,10 @@ class Operation[T](concurrent.futures.Future[T]):
                 left[0] -= 1
                 if left[0]:
                     return
-            raised = next((op.exception() for op in operations if op.exception() is not None), None)
+            settled, held[0] = held[0], ()
+            raised = next((op.exception() for op in settled if op.exception() is not None), None)
             if raised is None:
-                concurrent.futures.Future.set_result(joined, None)
+                concurrent.futures.Future.set_result(joined, result)
             else:
                 concurrent.futures.Future.set_exception(joined, raised)
 
@@ -319,14 +336,15 @@ class Operation[T](concurrent.futures.Future[T]):
 
         Args:
             timeout: The longest wait for the operation to end, in seconds,
-                0 to 30 days; None waits for as long as it takes. A wait
-                that runs out raises the Future's ``TimeoutError``.
+                0 to 30 days; None waits for as long as it takes.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 ``timeout`` is not a wait from 0 to 30 days.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, this is the UI
                 thread and the operation is not done.
+            OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
+                ``timeout`` ran out with the operation still going; it goes on.
         """
         own = self._delivering_here()
         if own is not None:
@@ -335,9 +353,8 @@ class Operation[T](concurrent.futures.Future[T]):
                 raise exception
             return result
         self._refuse_on_ui_thread('Operation.result')
-        if timeout is not None:
-            refuse_unless_wait_s(timeout, 'timeout')
-        return super().result(timeout)
+        self._wait(timeout)
+        return super().result()
 
     @api(in_process=True)
     def exception(self, timeout: float | None = None) -> BaseException | None:
@@ -345,28 +362,37 @@ class Operation[T](concurrent.futures.Future[T]):
 
         Args:
             timeout: The longest wait for the operation to end, in seconds,
-                0 to 30 days; None waits for as long as it takes. A wait
-                that runs out raises the Future's ``TimeoutError``.
+                0 to 30 days; None waits for as long as it takes.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 ``timeout`` is not a wait from 0 to 30 days.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, this is the UI
                 thread and the operation is not done.
+            OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
+                ``timeout`` ran out with the operation still going; it goes on.
         """
         own = self._delivering_here()
         if own is not None:
             return own[1]
         self._refuse_on_ui_thread('Operation.exception')
-        if timeout is not None:
-            refuse_unless_wait_s(timeout, 'timeout')
-        return super().exception(timeout)
+        self._wait(timeout)
+        return super().exception()
 
     def _delivering_here(self) -> tuple[object, BaseException | None] | None:
         own = self._own
         if own is None or own[0] is not threading.current_thread():
             return None
         return own[1], own[2]
+
+    def _wait(self, timeout: float | None) -> None:
+        # Asked of the Future's own state, not by catching its TimeoutError,
+        # so an operation that ended in a TimeoutError of its own is never
+        # taken for a wait that ran out.
+        if timeout is not None:
+            refuse_unless_wait_s(timeout, 'timeout')
+        if not concurrent.futures.wait((self,), timeout).done:
+            raise OperationWaitExpiredError(self, timeout)
 
     def _refuse_on_ui_thread(self, member: str) -> None:
         if not super().done():

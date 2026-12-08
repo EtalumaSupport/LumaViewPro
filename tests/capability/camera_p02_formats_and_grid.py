@@ -2,7 +2,7 @@
 
 Facts about the camera body, read at connect: the formats it offers and the
 largest frame the scope delivers, as the scope's capabilities publish them
-(`capabilities.camera_pixel_formats`, `camera_limits.frame_max`); and the
+(`capabilities.camera_pixel_formats`, `camera_limits.max_frame`); and the
 frame-size grid, the increment of the camera's Width / Height nodes. The
 API delivers any even frame size by acquiring the next window up and
 cropping, so no API member states the grid: it is read from the driver's
@@ -17,6 +17,9 @@ import sys
 import traceback
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
+from _lumascope.modules.scope_parts import Board
+
+from _lumascope.drivers.exceptions import HardwareError
 
 
 def _read(session):
@@ -32,11 +35,15 @@ def _read(session):
         },
     )
     figure('formats the capabilities publish', published)
-    figure('largest frame (unbinned)', caps.camera_limits.frame_max)
+    figure('largest frame (unbinned)', caps.camera_limits.max_frame)
     check("the capabilities publish the camera's formats", bool(published))
 
-    grid = scope.imaging._driver._frame_grid()
-    check('the camera reports its frame grid', grid is not None)
+    try:
+        grid = scope.imaging._driver._frame_grid()
+    except HardwareError as failed:
+        check('the camera reports its frame grid', False, str(failed))
+        return
+    check('the camera reports its frame grid', grid is not None, 'no camera connected')
     if grid is None:
         return
     figure('frame grid step (width, height)', grid.step)
@@ -47,7 +54,7 @@ def _read(session):
 
 def main():
     if HARDWARE:
-        with hardware_session() as (session, _runner):
+        with hardware_session(needs=(Board.CAMERA,)) as (session, _runner):
             _read(session)
         return
     session, _live = make_session('probe_camera', microscope='LS850T')

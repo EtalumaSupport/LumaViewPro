@@ -21,6 +21,7 @@ from _lumascope.modules.exceptions import HomingFaultError
 from _lumascope.modules.scope_session import COLD_START_SNAPSHOT_DELAY_S, ScopeSession
 from _lumascope.modules.scheduler import ThreadingTimerScheduler
 from tests.settings_fixtures import complete_settings
+from tests.scope_fakes import construct_session, stand_in_startup_motion
 
 
 @pytest.fixture
@@ -88,13 +89,15 @@ class _RecordingScheduler(ThreadingTimerScheduler):
         return None
 
 
-def test_the_sessions_metrics_take_the_settled_footprint_on_its_timer(sim_scope, snapshots):
+def test_the_sessions_metrics_take_the_settled_footprint_on_its_timer(
+    sim_scope_a_session_composes, snapshots
+):
     from tests.scope_fakes import real_executor_bundle
 
     scheduler = _RecordingScheduler()
-    session = ScopeSession(
+    session = construct_session(
         settings=complete_settings(),
-        scope=sim_scope,
+        scope=sim_scope_a_session_composes,
         executor_bundle=real_executor_bundle(),
         scheduler=scheduler,
     )
@@ -127,21 +130,22 @@ def session():
 
 
 def test_a_startup_home_that_succeeds_is_followed_by_the_post_homing_snapshot(session, snapshots):
-    session.run_application_session()
+    session.startup_motion()
 
     assert snapshots == ['post_homing']
 
 
-def test_a_startup_home_that_fails_takes_no_snapshot(session, snapshots):
+def test_a_startup_home_that_fails_takes_no_snapshot(session, snapshots, monkeypatch):
     def failed(target):
-        raise HomingFaultError('ALL', 'error', ('X', 'Y', 'Z', 'T'))
+        raise HomingFaultError('ALL', 'driver_failed', ('X', 'Y', 'Z', 'T'))
 
-    session.run_application_session(home_fn=failed)
+    stand_in_startup_motion(monkeypatch, session, home=failed)
+    session.startup_motion()
 
     assert snapshots == []
 
 
 def test_a_start_with_homing_disabled_takes_no_snapshot(session, snapshots):
-    session.run_application_session(disable_homing=True)
+    session.startup_motion(skip_motion=True)
 
     assert snapshots == []

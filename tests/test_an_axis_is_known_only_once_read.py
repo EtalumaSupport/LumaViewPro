@@ -14,7 +14,7 @@ import pytest
 
 import _lumascope.drivers.simulated_motorboard as simulated_motorboard
 from _lumascope.modules.exceptions import AxisStateUnknownError
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from tests.scope_fakes import build_scope
 
 
@@ -29,18 +29,18 @@ def test_a_homed_axis_whose_read_fails_starts_unknown():
     motion._init_axes(['X', 'Y', 'Z', 'T'], ['X', 'Y', 'Z', 'T'])
 
     scope.simulation.clear()
-    states = {axis: at.state for axis, at in motion.axis_positions().items()}
+    states = {axis: at.state for axis, at in motion.axis_positions.items()}
     assert states == {
         'X': AxisState.IDLE,
         'Y': AxisState.IDLE,
         'Z': AxisState.UNKNOWN,
     }
-    assert motion.turret_status().state == AxisState.IDLE
-    assert motion.axis_positions()['Z'].position_um is None
+    assert motion.turret_status.state == AxisState.IDLE
+    assert motion.axis_positions['Z'].position_um is None
     with pytest.raises(AxisStateUnknownError) as exc:
         motion.move_z(1000.0)
     assert exc.value.reason == 'position_unknown'
-    assert list(exc.value.axes) == ['Z']
+    assert list(exc.value.axes_without_position) == ['Z']
 
 
 def test_a_defect_in_the_bring_up_read_fails_construction(monkeypatch):

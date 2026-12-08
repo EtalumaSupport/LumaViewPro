@@ -15,7 +15,6 @@ Failure injection (for testing error recovery):
   drop_replies(command, count)   -- no reply to a command, by its first word
 """
 
-import math
 import logging
 import threading
 import time
@@ -28,9 +27,9 @@ from _lumascope.drivers.exceptions import (
     BoardPortFailedError,
     BoardReplyUnreadableError,
     BoardReportedError,
-    PartAbsentError,
+    _PartAbsentError,
 )
-from _lumascope.drivers import host_clock
+from _lumascope.drivers import host_clock, motion_units
 from _lumascope.drivers.motorconfig import MotorConfig, read_only_axes_config
 from _lumascope.drivers.registry import motor_registry
 
@@ -60,11 +59,18 @@ class TravelHold:
             every poll of a moving axis.
     """
 
-    def __init__(self, board: 'SimulatedMotorBoard', axis: str, at_fraction: float):
+    def __init__(
+        self,
+        board: 'SimulatedMotorBoard',
+        axis: str,
+        at_fraction: float,
+        on_end: Callable[[str | None], None] | None,
+    ):
         self._board = board
         self.axis = axis
         self.at_fraction = at_fraction
         self.reached = threading.Event()
+        self._on_end = on_end
         # Whether the move it holds has had its target written. Read and
         # written under the board's thread_lock.
         self._bound = False
@@ -73,11 +79,25 @@ class TravelHold:
         """Let the held move travel on and finish; no-op once the hold has ended."""
         self._board._release_hold(self)
 
+    def _reach(self) -> None:
+        if self.reached.is_set():
+            return
+        self.reached.set()
+        if self._on_end is not None:
+            self._on_end(None)
+
+    def _end_unreached(self, how: str) -> None:
+        if not self.reached.is_set() and self._on_end is not None:
+            self._on_end(how)
+
 
 @motor_registry.register('sim', priority=100, is_simulator=True)
 class SimulatedMotorBoard:
     # Whether the diagnostic door may send it text commands.
     takes_text_commands: ClassVar[bool] = True
+    # What the board is when it is another driver's (`MotorBoard`'s member,
+    # which the registry reads): the simulated board is always this driver's.
+    another_drivers_board: ClassVar[None] = None
     # Axis speeds in usteps/sec (realistic values for Etaluma hardware)
     AXIS_SPEEDS: ClassVar[dict] = {
         'X': 20157 * 50,  # ~50 mm/s
@@ -134,7 +154,7 @@ class SimulatedMotorBoard:
         **kwargs,
     ):
         """``axes``: the motor axes the board carries. A simulated scope
-        passes its model's axes from the catalogue; a board built on its
+        passes its model's axes from the catalog; a board built on its
         own, with none given, carries X/Y/Z for an LS85x model and Z
         otherwise, plus T for a model whose name ends in T."""
         logger.info('[XYZ Sim   ] SimulatedMotorBoard.__init__()')
@@ -194,19 +214,10 @@ class SimulatedMotorBoard:
 
         self.axes_config = read_only_axes_config(
             {
-                'Z': {
-                    'limits': {'min': 0.0, 'max': self.motorconfig.travel_limit_um('Z')},
-                    'move_func': self.z_um2ustep,
-                },
-                'X': {
-                    'limits': {'min': 0.0, 'max': self.motorconfig.travel_limit_um('X')},
-                    'move_func': self.xy_um2ustep,
-                },
-                'Y': {
-                    'limits': {'min': 0.0, 'max': self.motorconfig.travel_limit_um('Y')},
-                    'move_func': self.xy_um2ustep,
-                },
-                'T': {'move_func': self.t_pos2ustep},
+                'Z': {'limits': self.motorconfig.limits_um('Z')},
+                'X': {'limits': self.motorconfig.limits_um('X')},
+                'Y': {'limits': self.motorconfig.limits_um('Y')},
+                'T': {},
             }
         )
 
@@ -269,12 +280,22 @@ class SimulatedMotorBoard:
 
         return undo
 
-    def hold_travel(self, axis: str, at_fraction: float = 0.5) -> TravelHold:
+    def hold_travel(
+        self,
+        axis: str,
+        at_fraction: float = 0.5,
+        on_end: Callable[[str | None], None] | None = None,
+    ) -> TravelHold:
         """Hold ``axis``'s next move part of the way along; see ``TravelHold``.
 
         Args:
             axis: The axis whose next target write starts the held move.
             at_fraction: How far along its travel the move halts.
+            on_end: Called once, under the board's lock, when the hold is
+                over: with None once the move has halted at it, or, when it
+                ended before that, with how: ``'stopped'`` (a STOP),
+                ``'superseded'`` (a new target on the held move),
+                ``'homed'`` (a home of its axis) or ``'released'``.
 
         Returns:
             The hold: wait on its ``reached``, act, then ``release()`` it or
@@ -294,9 +315,15 @@ class SimulatedMotorBoard:
         with self.thread_lock:
             if axis in self._holds:
                 raise ValueError(f'{axis} already has a hold')
-            hold = TravelHold(self, axis, at_fraction)
+            hold = TravelHold(self, axis, at_fraction, on_end)
             self._holds[axis] = hold
             return hold
+
+    def _end_hold(self, axis: str, how: str) -> None:
+        # Called under the board's lock by what ends a held move.
+        hold = self._holds.pop(axis, None)
+        if hold is not None:
+            hold._end_unreached(how)
 
     def _release_hold(self, hold: TravelHold) -> None:
         with self.thread_lock:
@@ -304,6 +331,7 @@ class SimulatedMotorBoard:
                 return
             del self._holds[hold.axis]
             if not hold.reached.is_set():
+                hold._end_unreached('released')
                 return
             if not self._simulate_move_duration:
                 # A move with no duration finishes the moment it is let go.
@@ -630,7 +658,7 @@ class SimulatedMotorBoard:
             return '30000'
 
         # Tech-support diagnostic commands. The Python-level helpers
-        # (get_current / get_motordetect / read_status)
+        # (get_drvstat / get_motordetect)
         # already return realistic shapes -- but tech_support_report
         # talks to the board via raw exchange_command (LV-24 layer), so
         # the raw-text branches need to mirror the same content.
@@ -654,7 +682,7 @@ class SimulatedMotorBoard:
             )
         if cmd.startswith('DRVSTAT_'):
             axis = cmd[len('DRVSTAT_') :]
-            return f'{axis}: DRV_STATUS=0x80000000 (standstill)'
+            return f'{axis}: raw=0x80000000 SG=0 CS=0 STANDSTILL'
 
         # Fan speed setter -- `FAN:<value>` (real firmware accepts a duty
         # cycle 0-100). Tech-support pulses it 50 -> 0 to verify the
@@ -674,7 +702,7 @@ class SimulatedMotorBoard:
                 self._target[ax] = self._actual[ax]
                 self._move_end_time[ax] = 0.0
                 # The held move is over; the stage stays where it stood.
-                self._holds.pop(ax, None)
+                self._end_hold(ax, 'stopped')
             return 'STOP OK'
 
         return f'ERROR: unknown command {cmd}'
@@ -695,7 +723,7 @@ class SimulatedMotorBoard:
             if now >= halts_at:
                 start = self._move_start_pos[axis]
                 self._actual[axis] = int(start + hold.at_fraction * (self._target[axis] - start))
-                hold.reached.set()
+                hold._reach()
                 return
         if now >= end:
             self._actual[axis] = self._target[axis]
@@ -764,7 +792,7 @@ class SimulatedMotorBoard:
         if hold is not None:
             if hold._bound:
                 # A new target ends the held move.
-                del self._holds[axis]
+                self._end_hold(axis, 'superseded')
             else:
                 hold._bound = True
         self._move_start_pos[axis] = self._actual[axis]
@@ -811,7 +839,7 @@ class SimulatedMotorBoard:
             self._target[axis] = 0
             self._homed[axis] = True
             self._move_end_time[axis] = 0.0
-            self._holds.pop(axis, None)
+            self._end_hold(axis, 'homed')
 
     def _make_status(self, axis):
         status = 0
@@ -865,103 +893,6 @@ class SimulatedMotorBoard:
             str: Serial number from the simulated FULLINFO.
         """
         return self._fullinfo['serial_number']
-
-    # ------------------------------------------------------------------
-    # Conversion functions (identical to real MotorBoard)
-    # ------------------------------------------------------------------
-    def z_ustep2um(self, ustep: int) -> float:
-        """Convert Z-axis microsteps to micrometers.
-
-        Args:
-            ustep: Microstep count.
-
-        Returns:
-            float: Position in micrometers.
-        """
-        return ustep * 1000 / self.motorconfig.usteps_per_mm('Z')
-
-    def z_um2ustep(self, um: float) -> int:
-        """Convert Z-axis micrometers to microsteps.
-
-        Args:
-            um: Position in micrometers.
-
-        Returns:
-            int: Microstep count, rounded to the nearest microstep.
-        """
-        return math.floor(self.motorconfig.usteps_per_mm('Z') * um / 1000 + 0.5)
-
-    def xy_ustep2um(self, ustep: int) -> float:
-        """Convert XY microsteps to micrometers.
-
-        Args:
-            ustep: Microstep count.
-
-        Returns:
-            float: Position in micrometers.
-        """
-        return ustep * 1000 / self.motorconfig.usteps_per_mm('X')
-
-    def xy_um2ustep(self, um: float) -> int:
-        """Convert XY micrometers to microsteps.
-
-        Args:
-            um: Position in micrometers.
-
-        Returns:
-            int: Microstep count, rounded to the nearest microstep.
-        """
-        return math.floor(self.motorconfig.usteps_per_mm('X') * um / 1000 + 0.5)
-
-    def t_ustep2deg(self, ustep: int) -> float:
-        """Convert turret microsteps to degrees.
-
-        Args:
-            ustep: Microstep count.
-
-        Returns:
-            float: Rotation in degrees.
-        """
-        usteps_per_90deg = self.motorconfig.usteps_per_mm('T')
-        return 90.0 / usteps_per_90deg * ustep
-
-    def t_ustep2pos(self, ustep: int) -> int:
-        """Convert turret microsteps to a 1-based position number.
-
-        Args:
-            ustep: Microstep count.
-
-        Returns:
-            int: Turret position (1, 2, 3, 4 ...).
-        """
-        return int(self.t_ustep2deg(ustep) / 90) + 1
-
-    def t_deg2ustep(self, degrees: float) -> int:
-        """Convert turret degrees to microsteps.
-
-        Args:
-            degrees: Rotation in degrees.
-
-        Returns:
-            int: Microstep count (truncated toward zero).
-        """
-        usteps_per_90deg = self.motorconfig.usteps_per_mm('T')
-        return int(degrees * usteps_per_90deg / 90.0)
-
-    def t_pos2ustep(self, position: int) -> int:
-        """Convert turret position (1-based) to microsteps.
-
-        Args:
-            position: Turret position (1-based).
-
-        Returns:
-            int: Microstep count for that position. Falls back to
-                90-degree spacing when motorconfig has no entry.
-        """
-        usteps = self.motorconfig.turret_position_usteps(position)
-        if usteps == 0 and position > 1:
-            return self.t_deg2ustep(90 * (position - 1))
-        return usteps
 
     # ------------------------------------------------------------------
     # Homing
@@ -1116,8 +1047,8 @@ class SimulatedMotorBoard:
                 did not answer the target write.
         """
         if axis not in self.axes_config:
-            raise PartAbsentError(f'Unsupported axis ({axis})')
-        self.move(axis, self.axes_config[axis]['move_func'](pos))
+            raise _PartAbsentError(f'Unsupported axis ({axis})')
+        self.move(axis, self.position_to_steps(axis, pos))
 
     # ------------------------------------------------------------------
     # Status
@@ -1202,7 +1133,7 @@ class SimulatedMotorBoard:
             for axis in ('X', 'Y')
         }
 
-    def set_acceleration_limit(self, axis: str, parameter: str, val_pct: int) -> None:
+    def set_acceleration_limit_pct(self, axis: str, parameter: str, val_pct: int) -> None:
         """Stub: log the requested acceleration limit (no state change).
 
         Args:
@@ -1210,7 +1141,7 @@ class SimulatedMotorBoard:
             parameter: ``'acceleration'`` or ``'deceleration'``.
             val_pct: Percentage of the maximum (1-100, inclusive).
         """
-        logger.info(f'[XYZ Sim   ] set_acceleration_limit({axis}, {parameter}, {val_pct}%)')
+        logger.info(f'[XYZ Sim   ] set_acceleration_limit_pct({axis}, {parameter}, {val_pct}%)')
 
     def set_acceleration_limits(self, val_pct: int) -> None:
         """Read each limit, as the driver does before writing it, and log the request.
@@ -1325,7 +1256,7 @@ class SimulatedMotorBoard:
         """
         return self.axes_config
 
-    def get_axis_limits(self, axis: str) -> Mapping[str, float] | None:
+    def axis_limits(self, axis: str) -> Mapping[str, float] | None:
         """Return the configured min/max travel limits for an axis.
 
         Args:
@@ -1340,10 +1271,14 @@ class SimulatedMotorBoard:
                 real board's driver raises.
         """
         if axis not in self.axes_config:
-            raise PartAbsentError(f'Unsupported axis ({axis})')
+            raise _PartAbsentError(f'Unsupported axis ({axis})')
         if 'limits' not in self.axes_config[axis]:
             return None
         return self.axes_config[axis]['limits']
+
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor."""
+        return self.motorconfig.floor_focus_z_um()
 
     # ------------------------------------------------------------------
     # New MotorBoard methods (2026-03-13)
@@ -1426,12 +1361,21 @@ class SimulatedMotorBoard:
             ) from e
 
     def steps_to_position(self, axis: str, steps: int) -> float | int:
-        """Microsteps to microns for X/Y/Z, to the 1-based position for T."""
-        if axis == 'Z':
-            return self.z_ustep2um(steps)
-        if axis in ('X', 'Y'):
-            return self.xy_ustep2um(steps)
-        return self.t_ustep2pos(steps)
+        """Microsteps to microns for X/Y/Z, to the 1-based position for T.
+
+        Raises:
+            HardwareError: ``axis`` is no axis of a motor board.
+        """
+        return motion_units.steps_to_position(self.motorconfig, axis, steps)
+
+    def position_to_steps(self, axis: str, position: float) -> int:
+        """Microns for X/Y/Z, the 1-based position for T, to microsteps.
+
+        Raises:
+            HardwareError: ``axis`` is no axis of a motor board, or the
+                config lists no such turret slot.
+        """
+        return motion_units.position_to_steps(self.motorconfig, axis, position)
 
     # ------------------------------------------------------------------
     # Diagnostic commands (match MotorBoard API surface)
@@ -1484,25 +1428,6 @@ class SimulatedMotorBoard:
             for a in ['X', 'Y', 'Z', 'T']
         ]
 
-    def get_current(self) -> list:
-        """Simulated CURRENT.
-
-        Returns:
-            list: One dict per axis with ``CS_ACTUAL``, ``IRUN``,
-                ``IHOLD``, ``SG_RESULT`` keys.
-        """
-        return [
-            {
-                'axis': a,
-                'CS_ACTUAL': 0,
-                'IRUN': 10,
-                'IHOLD': 3,
-                'SG_RESULT': 0,
-                'raw_line': f'{a}: CS_ACTUAL=0 IRUN=10 IHOLD=3 SG_RESULT=0',
-            }
-            for a in ['X', 'Y', 'Z', 'T']
-        ]
-
     def read_drv_status(self, axis: str) -> int | None:
         """Simulated TMC5072 DRV_STATUS register -- returns 0 (no fault flags)."""
         return 0
@@ -1529,73 +1454,3 @@ class SimulatedMotorBoard:
     def detect_firmware_version(self) -> None:
         """No-op for simulator -- version is set at construction."""
         pass
-
-    # ------------------------------------------------------------------
-    # Raw REPL stubs (match SerialBoard API surface)
-    # ------------------------------------------------------------------
-    def enter_raw_repl(self) -> bool:
-        """Stub: simulated raw REPL entry always succeeds.
-
-        Returns:
-            bool: Always True.
-        """
-        return True
-
-    def exit_raw_repl(self) -> None:
-        """Stub: simulated raw REPL exit is a no-op."""
-        pass
-
-    def repl_exec(self, code: str, timeout: int = 10) -> tuple[bytes, bytes]:
-        """Stub: pretend to execute code in raw REPL.
-
-        Args:
-            code: Source code to run (accepted but unused).
-            timeout: Execution timeout (accepted but unused).
-
-        Returns:
-            tuple[bytes, bytes]: Empty ``(stdout, stderr)`` tuple.
-        """
-        return (b'', b'')
-
-    def repl_list_files(self) -> list:
-        """Stub: simulator has no on-board filesystem.
-
-        Returns:
-            list: Always empty.
-        """
-        return []
-
-    def repl_read_file(self, filename: str, verify: bool = True):
-        """Stub: simulator has no on-board filesystem.
-
-        Args:
-            filename: File name (accepted but unused).
-            verify: SHA256 verify flag (accepted but unused).
-
-        Returns:
-            None: Always.
-        """
-        return None
-
-    def repl_write_file(self, filename: str, data) -> bool:
-        """Stub: simulator pretends every write succeeds.
-
-        Args:
-            filename: File name (accepted but unused).
-            data: File contents (accepted but unused).
-
-        Returns:
-            bool: Always True.
-        """
-        return True
-
-    def verify_firmware_running(self, timeout: int = 10) -> str:
-        """Stub: simulator firmware always reports running.
-
-        Args:
-            timeout: Maximum wait time in seconds (accepted but unused).
-
-        Returns:
-            str: Always ``'Simulated firmware running'``.
-        """
-        return 'Simulated firmware running'

@@ -11,14 +11,14 @@ import time
 
 import pytest
 
-from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.drivers.exceptions import BoardNoReplyError, HardwareError
 from _lumascope.drivers.tmcm6110 import Tmcm6110Board
 from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     MoveNotCompletedError,
-    RunCheckFailedError,
 )
-from _lumascope.modules.lumascope_api import AxisState
+from _lumascope.modules.notification_center import outcome_of
+from _lumascope.modules.axes import AxisState
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
 from tests.motion_moves import axis_move
 from tests.test_integration import (  # noqa: F401 -- the fixtures are used by name
@@ -31,7 +31,7 @@ from tests.test_integration import (  # noqa: F401 -- the fixtures are used by n
 
 @pytest.fixture
 def scope():
-    s = build_scope(simulate=True, sim_model='LS720', source_path='.', register_atexit=False)
+    s = build_scope(simulate=True, sim_model='LS720', installation_path='.', register_atexit=False)
     # Bring-up asks which objective is mounted and writes the stage offset;
     # a bare scope skipped both, and a run reads each.
     # The shipped stage offset, which the bench LS720's index positions
@@ -55,11 +55,11 @@ def _board(scope):
 def test_the_ls720_runs_the_6110_driver_and_starts_unknown(scope):
     assert isinstance(scope._motion_driver, Tmcm6110Board)
     assert set(scope.capabilities.axes) == {'X', 'Y', 'Z'}
-    assert scope.motion.axes_without_position().keys() - {'T'}
+    assert scope.motion.axes_without_position.keys() - {'T'}
 
 
 def test_a_home_makes_every_axis_known_at_its_index_position(homed):
-    assert not (homed.motion.axes_without_position().keys() - {'T'})
+    assert not (homed.motion.axes_without_position.keys() - {'T'})
     assert homed.motion.get_current_positions() == {'X': 117_690.0, 'Y': 950.0, 'Z': 0.0}
 
 
@@ -107,7 +107,7 @@ def test_each_axis_moves_through_the_api(homed):
 
 def test_the_lid_refuses_x_and_y_and_lets_z_move(homed):
     homed.simulation.interlock(lid_open=True)
-    assert homed.motion.interlocks() == {'lid_open'}
+    assert homed.motion.read_interlocks() == {'lid_open'}
     for axis in ('X', 'Y'):
         with pytest.raises(HardwareCommandRefusedError) as refused:
             axis_move(homed.motion, axis, 1_000)
@@ -123,15 +123,15 @@ def _ended(handle):
     return raised.value.reason
 
 
-def test_a_lid_refusal_ends_a_waited_move_on_another_axis_as_a_stop_does(homed):
+def test_a_lid_refusal_ends_a_waited_move_on_another_axis_naming_the_lid(homed):
     """The stage stops all three axes in refusing an X move for the lid, so
-    a Z move in flight learns it was stopped, as after stop_motion, instead
-    of reading its halt as arrival."""
+    a Z move in flight learns the lid stopped it, instead of reading its halt
+    as arrival or as a Stop someone pressed."""
     z = homed.motion.start_move_z(8_000)
     homed.simulation.interlock(lid_open=True)
     with pytest.raises(HardwareCommandRefusedError):
         homed.motion.move_xy(x_um=1_000)
-    assert _ended(z) == 'stopped'
+    assert _ended(z) == 'lid_open_mid_move'
     assert 0 < _at(homed, 'Z') < 8_000
 
 
@@ -144,7 +144,7 @@ def test_a_home_asked_as_the_lid_stops_a_move_is_refused_for_the_lid(homed, monk
     x = homed.motion.start_move_xy(x_um=100_000)
     homed.simulation.interlock(lid_open=True)
     x_ended = []
-    frame_validity = homed.imaging.frame_validity
+    frame_validity = homed.imaging._frame_validity
     invalidate = frame_validity.invalidate
 
     def _held_until_x_ends(source, *, began_ns):
@@ -158,7 +158,7 @@ def test_a_home_asked_as_the_lid_stops_a_move_is_refused_for_the_lid(homed, monk
     with pytest.raises(HardwareCommandRefusedError) as refused:
         homed.motion.home('Z')
     assert refused.value.reason == 'lid_open_before_motion'
-    assert x_ended == ['stopped']
+    assert x_ended == ['lid_open_mid_move']
     # X set out from its index position, down toward 100 mm.
     assert 100_000 < _at(homed, 'X') < 117_690
 
@@ -170,7 +170,7 @@ def test_a_home_with_the_lid_open_is_refused_and_moves_nothing(homed):
         homed.motion.home()
     assert refused.value.reason == 'lid_open_before_motion'
     assert _at(homed, 'Z') == pytest.approx(1_000, abs=0.1)
-    assert not (homed.motion.axes_without_position().keys() - {'T'})
+    assert not (homed.motion.axes_without_position.keys() - {'T'})
 
 
 def test_a_position_the_board_does_not_report_is_unread_not_none(homed):
@@ -183,7 +183,7 @@ def test_a_position_the_board_does_not_report_is_unread_not_none(homed):
             homed.motion.move_xy_by(dx_um=-100)
         assert refused.value.reason == 'position_unread'
         with pytest.raises(HardwareError, match='no reply from the TMCM-6110'):
-            homed.motion.get_actual_position('X')
+            homed.motion.read_actual_position('X')
     finally:
         homed.simulation.unsilence('motor')
 
@@ -207,22 +207,26 @@ def test_the_motion_monitor_outlives_a_silence_during_a_move(homed):
     assert _at(homed, 'Y') == pytest.approx(20_000, abs=0.2)
 
 
-def test_a_run_whose_lid_read_fails_is_not_checked_not_refused(homed, executor, tmp_path):
+def test_a_run_whose_lid_read_fails_raises_the_boards_fault(homed, executor, tmp_path):
     """A board that does not answer the lid read leaves the stage's state
-    unknown: the run is neither admitted nor refused, as when the camera's
-    streaming read fails. The person reads what could not be read; the
-    board's own error is chained for the log, never quoted."""
+    unknown: the run is neither admitted nor refused, and what the read
+    raised reaches the caller as itself -- the board's fault, with its title
+    and the words a person is shown for it everywhere else, none of them
+    advice to reconnect a part LumaViewPro sees again only after a
+    restart. Nothing starts."""
     homed.simulation.silence('motor')
     try:
-        with pytest.raises(RunCheckFailedError) as failed:
+        with pytest.raises(BoardNoReplyError) as failed:
             _run_and_wait(executor, _make_protocol([_BF_STEP]), tmp_path)
     finally:
         homed.simulation.unsilence('motor')
-    assert failed.value.reason == 'hardware_state_unknown'
-    assert "read the stage's interlocks" in failed.value.message
-    assert 'no reply from the TMCM-6110' in str(failed.value.__cause__)
-    assert type(failed.value.__cause__).__name__ not in failed.value.message
-    assert 'TMCM-6110' not in failed.value.message
+    shown = outcome_of(failed.value)
+    assert (failed.value.reason, shown.title) == ('board_no_reply', 'Board Did Not Answer')
+    assert shown.shown_words == (
+        "A controller board in the microscope did not answer. Check the microscope's "
+        'power and try again; if it still does not answer, restart LumaViewPro.'
+    )
+    assert not executor.run_in_progress()
 
 
 _BF_STEP = {'color': 'BF', 'x': 10.0, 'y': 20.0, 'illumination_ma': 50.0}
@@ -314,7 +318,7 @@ def test_a_z_move_down_drives_one_leg_on_a_stage_with_no_backlash(homed):
     homed.motion.move_z(3000)
     board = _board(homed)
     board.commands.clear()
-    homed.motion.move_z(1500, overshoot_enabled=True)
+    homed.motion.move_z(1500, approach_from_below=True)
     starts = [c for c in board.commands if c.command == MVP and c.motor == MOTORS['Z']]
     assert len(starts) == 1
     assert homed.motion.get_current_position('Z') == pytest.approx(1500, abs=1)

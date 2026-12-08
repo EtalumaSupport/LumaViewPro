@@ -16,7 +16,6 @@ from _lumascope.modules.protocol_time_estimator import (
     StepTimeEstimate,
     XY_SPEED_UM_PER_S,
     Z_SPEED_UM_PER_S,
-    LED_SETTLE_S,
     LED_SERIAL_S,
     STEP_OVERHEAD_S,
     AUTOGAIN_MAX_DURATION_S,
@@ -39,7 +38,7 @@ def _make_protocol(steps_data, period_min=20.0, duration_hr=1.0, *, period=None,
     else:
         df = pd.DataFrame()
     protocol.steps.return_value = df
-    protocol.num_steps.return_value = len(df)
+    protocol.num_steps = len(df)
     # The steps here are in no z-stack, where a step sweeps when its
     # Auto_Focus is on; a stack's one sweep is pinned on a real Protocol in
     # tests/test_zstack_group_autofocus.py.
@@ -52,7 +51,7 @@ def _make_protocol(steps_data, period_min=20.0, duration_hr=1.0, *, period=None,
             'steps': pd.DataFrame(),
             'period': period or datetime.timedelta(minutes=period_min),
             'duration': duration or datetime.timedelta(hours=duration_hr),
-            'capture_root': '',
+            'file_name_prefix': '',
             'labware_id': 'Center Plate',
         },
     )
@@ -70,7 +69,7 @@ def _valid_step(**overrides) -> dict:
         'Y': 0.0,
         'Z': 5000.0,
         'Auto_Focus': False,
-        'Color': LED0,
+        'channel': LED0,
         'False_Color': False,
         'Illumination': 100.0,
         'Gain': 1.0,
@@ -88,8 +87,8 @@ def _valid_step(**overrides) -> dict:
 OBJ_10X = objective(
     magnification=10,
     focal_length_mm=18.0,
-    autofocus_step_min_um=8.0,
-    autofocus_step_max_um=36.0,
+    min_autofocus_step_um=8.0,
+    max_autofocus_step_um=36.0,
     autofocus_half_range_um=75.0,
 )
 
@@ -198,7 +197,7 @@ class TestAutofocusEstimation:
 
     def test_af_zero_range_returns_zero(self):
         estimator = ProtocolTimeEstimator(ObjectiveLoader())
-        obj = objective(autofocus_half_range_um=0, autofocus_step_max_um=0, autofocus_step_min_um=0)
+        obj = objective(autofocus_half_range_um=0, max_autofocus_step_um=0, min_autofocus_step_um=0)
         t = estimator._estimate_autofocus(obj, exposure_s=0.05)
         assert t == 0.0
 
@@ -214,7 +213,7 @@ class TestStepEstimation:
         step = _valid_step(Exposure=50)
         est = estimator._estimate_step(0, pd.Series(step), None, OBJ_10X, sweeps=step['Auto_Focus'])
         assert est.move_time_s == 0.0  # first step
-        assert est.led_time_s == LED_SETTLE_S + LED_SERIAL_S
+        assert est.led_time_s == LED_SERIAL_S
         assert est.autofocus_time_s == 0.0
         assert est.autogain_time_s == 0.0
         assert est.capture_time_s > 0

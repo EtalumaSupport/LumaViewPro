@@ -18,6 +18,7 @@ import pytest
 
 from _lumascope.drivers.camera import ImageHandlerBase
 from _lumascope.drivers.simulated_camera import SimulatedCamera
+from _lumascope.modules.scope_capabilities import FrameSize
 from tests.camera_fakes import bare_pylon_camera, grab_a_frame_made_after_now
 
 
@@ -105,7 +106,7 @@ def test_a_frame_from_a_window_no_longer_set_is_not_stored():
 
 def test_a_binning_change_lets_the_new_frame_through_until_a_window_is_set(sim_camera):
     sim_camera.set_frame_size(1897, 1101)
-    assert sim_camera.set_binning_size(2)
+    sim_camera.set_binning_size(2)
     frame = grab_a_frame_made_after_now(sim_camera)
     # The window set at 1x no longer fits; frames pass as the camera makes them.
     assert frame.image.shape[:2] != (1101, 1897)
@@ -152,6 +153,6 @@ def test_the_frame_step_with_no_camera_is_even_sides():
     scope = build_scope(simulate=True)
     try:
         scope._camera_driver.active = False
-        assert scope.camera.get_pixel_alignment() == {'width': 2, 'height': 2}
+        assert scope.camera.pixel_alignment == FrameSize(2, 2)
     finally:
         scope.disconnect()

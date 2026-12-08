@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import copy
 import threading
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, PropertyMock
 
 import pytest
 
@@ -43,8 +43,8 @@ def _at_start():
     settings = _run_settings(acquiring=('BF', LED1), sequenced_format=OutputFormat.TIFF)
     settings['image_mode'] = ImageMode.EIGHT_BIT
     settings['zstack'] = {
-        'range': 20.0,
-        'step_size': 5.0,
+        'range_um': 20.0,
+        'step_size_um': 5.0,
         'position': 'center',
     }
     return settings
@@ -54,7 +54,7 @@ def _edited():
     """What the store holds once a write lands after the run's first read."""
     settings = _at_start()
     settings['image_mode'] = ImageMode.SCIENTIFIC
-    settings['image_output_format']['sequenced'] = OutputFormat.OME_TIFF
+    settings['image_output_format']['run'] = OutputFormat.OME_TIFF
     settings['protocol']['labware'] = '6 well microplate'
     return settings
 
@@ -73,10 +73,14 @@ def _runner_over_a_store_edited_after_the_first_read():
     session = MagicMock()
     session.settings = _edited()
     session.capture_settings_snapshot.side_effect = snapshot
-    session.get_settings_snapshot.side_effect = snapshot
+    type(session).settings_snapshot = PropertyMock(side_effect=snapshot)
     session.plate_position_on.return_value = _POSITION
     session.scope.objective_helper.get_objective_info.return_value = objective(magnification=10)
-    return ProtocolRunner(session)
+    # No control session is held and the scope is free: the engine's judge
+    # and its first gate refuse nothing.
+    session._sequenced_capture_runner.control_refusal.return_value = None
+    session._sequenced_capture_runner.refuse_a_run_now.return_value = None
+    return ProtocolRunner(session, engine=session._sequenced_capture_runner)
 
 
 _MEMBERS = {
@@ -114,29 +118,28 @@ class TestEveryRunKindTakesItsSettingsFromOneSnapshot:
 
 @pytest.fixture
 def session(tmp_path):
-    built = ScopeSession.create(complete_settings(**_settings(tmp_path)), simulate=True)
+    built = ScopeSession.create(
+        complete_settings(**_settings(tmp_path), BF={'autofocus': False}), simulate=True
+    )
     home_sim_scope(built.scope)
     yield built
     built.shutdown()
 
 
 def test_a_layers_autofocus_switched_during_a_run_is_still_switched_after_it(session, tmp_path):
-    session.settings['BF']['autofocus'] = False
     files_written = threading.Event()
 
     def users_switch(*_scan):
-        with session.settings_lock:
-            session.settings['BF']['autofocus'] = True
+        session.set_channel_settings('BF', autofocus=True)
 
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(
             [copy.deepcopy(_make_single_step_protocol().step_row(step_index=0))]
         ),
-        sequence_name='autofocus_switch',
         parent_dir=str(tmp_path),
         events=RunEvents(
             scan_started=users_switch,
-            files_written=lambda run_dir, files: files_written.set(),
+            files_written=lambda _written: files_written.set(),
         ),
     )
     assert files_written.wait(COMPLETION_TIMEOUT), 'the run never finished its files'
@@ -147,7 +150,16 @@ def test_a_layers_autofocus_switched_during_a_run_is_still_switched_after_it(ses
 
 @pytest.fixture
 def unhomed_session(tmp_path):
-    built = ScopeSession.create(complete_settings(**_settings(tmp_path)), simulate=True)
+    acquiring = {
+        layer: {'acquire': 'image' if layer in ('BF', LED1) else None}
+        for layer in config_helpers.get_channel_configs(complete_settings())
+    }
+    built = ScopeSession.create(
+        complete_settings(
+            **_settings(tmp_path), **acquiring, zstack={'range_um': 20.0, 'step_size_um': 5.0}
+        ),
+        simulate=True,
+    )
     yield built
     built.shutdown()
 
@@ -156,11 +168,7 @@ def unhomed_session(tmp_path):
 def test_before_a_home_the_run_is_refused_as_not_homed(unhomed_session, member):
     """The position is read on the snapshot's plate without asking about
     the axes; the run's own gate answers, as it does for every run kind."""
-    settings = unhomed_session.settings
-    for layer in config_helpers.get_layer_configs(settings):
-        settings[layer]['acquire'] = 'image' if layer in ('BF', LED1) else None
-    settings['zstack'].update({'range': 20.0, 'step_size': 5.0})
-    runner = unhomed_session.protocol_runner()
+    runner = unhomed_session.protocol_runner
     with pytest.raises(ProtocolRunRefusedError) as refused:
         _MEMBERS[member](runner)
     assert refused.value.reason == 'position_unknown'

@@ -25,7 +25,7 @@ from unittest.mock import MagicMock
 from tests.protocol_fixtures import protocol_of
 
 
-# Heavy non-GUI deps (lvp_logger, pypylon, ids_peak, ...) are mocked by
+# Heavy non-GUI deps (pypylon, ids_peak, ...) are mocked by
 # tests/conftest.py at module-import time. The kivy mock from conftest
 # gets purged below -- this test deliberately verifies the protocol chain
 # loads without any kivy module present.
@@ -48,7 +48,7 @@ _purge_kivy_from_sys_modules()
 
 
 # Now import the protocol execution chain -- these MUST not require Kivy
-from _lumascope.modules.activity_claim import ActivityClaim
+from tests.protocol_drives import a_claim_its_scope_asks
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
@@ -67,7 +67,7 @@ from _lumascope.modules.scope_session import ScopeSession
 # Re-install (idempotent) now that the kivy-free imports are proven.
 from tests.conftest import install_mock_deps
 from tests.scope_fakes import build_scope, configure_turret_like_bringup, swap_lanes
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 
 install_mock_deps()
 
@@ -185,7 +185,7 @@ class TestHeadlessProtocolExecution:
                 'Y': 20.0,
                 'Z': 5000.0,
                 'Auto_Focus': False,
-                'Color': 'BF',
+                'channel': 'BF',
                 'False_Color': False,
                 'Illumination': 100.0,
                 'Gain': 1.0,
@@ -201,7 +201,6 @@ class TestHeadlessProtocolExecution:
                 'Z-Stack Group ID': 0,
                 'Acquire': 'image',
                 'Video Config': {'duration': 1},
-                'Stim_Config': {},
                 'Step Index': 0,
                 'Label': 'A1_BF',
                 'Channel Group ID': 0,
@@ -217,7 +216,7 @@ class TestHeadlessProtocolExecution:
             'period': datetime.timedelta(minutes=1),
             'duration': datetime.timedelta(hours=1),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         }
         return protocol_of(config=config)
@@ -230,7 +229,7 @@ class TestHeadlessProtocolExecution:
 
             # The data root is the scope's, given at construction; a runner
             # over a bare scope reads its catalogues and tiling config from it.
-            scope = build_scope(simulate=True, source_path='.')
+            scope = build_scope(simulate=True, installation_path='.')
             # A bare scope skipped bring-up, which fills the turret from the
             # persisted slots; an empty turret addresses no glass at all.
             configure_turret_like_bringup(scope)
@@ -255,11 +254,13 @@ class TestHeadlessProtocolExecution:
 
                 swap_lanes(scope, io=execs['io'], camera=execs['camera'])
                 executor = SequencedCaptureRunner(
+                    on_saved=lambda folder: None,
+                    set_channel_settings=lambda channel, **fields: None,
                     scope=scope,
                     protocol_thread=execs['protocol'],
                     file_io_executor=execs['file_io'],
                     autofocus_thread=MagicMock(in_flight_sweep=None),
-                    activity_claim=ActivityClaim(),
+                    activity_claim=a_claim_its_scope_asks(scope),
                     autofocus_runner=mock_af,
                     channel_colors=release_colors,
                     post_processing=no_post_run_builds(),
@@ -268,7 +269,7 @@ class TestHeadlessProtocolExecution:
 
                 done = threading.Event()
 
-                def on_ended(outcome, run_dir, protocol):
+                def on_ended(_ended):
                     done.set()
 
                 autogain_settings = {
@@ -282,7 +283,6 @@ class TestHeadlessProtocolExecution:
                 plan = executor.prepare(
                     protocol=protocol,
                     run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-                    sequence_name='headless_test',
                     image_capture_config=image_capture_config,
                     autogain_settings=autogain_settings,
                     parent_dir=tmp_path / 'output',

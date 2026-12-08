@@ -18,7 +18,7 @@ import pytest
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.settings_init as settings_init
 from _lumascope.modules.exceptions import InstallationFileError
-from _lumascope.modules.layer_record import release_old_names
+from _lumascope.modules.channel_record import release_old_names
 from _lumascope.modules.zstack_config import ZStackReference
 from tests.installation_fixtures import copy_installation_files
 from tests.locale_fixtures import a_latin1_locale
@@ -50,16 +50,18 @@ def _legacy_current(data_dir):
     # catalogue added since.
     for old in release_old_names():
         current[old.name] = current.pop(old.stock_key)
-    for key in set(common_utils.get_fluorescence_layers()) - set(STOCK_FLUORESCENCE):
+    for key in set(common_utils.get_fluorescence_channels()) - set(STOCK_FLUORESCENCE):
         current.pop(key)
 
+    del current['image_output_format']['run']
     current['image_output_format']['sequenced'] = 'ImageJ Hyperstack'
     current['disable_protocol_accordions'] = True
     current.pop('video', None)
     current['manual_video'] = {'max_fps': 10}
     # absent entirely, the way a file older than the video feature has it
-    current['BF'].pop('video_config', None)
+    current['BF'].pop('video_duration_s')
     current['BF']['acquire'] = 'stack'
+    del current[_OLD_NAME[LED1]]['video_duration_s']
     current[_OLD_NAME[LED1]]['video_config'] = {'duration': 12, 'fps': 30}
     # a plate the catalogue renamed after this file was written
     current['protocol']['labware'] = 'Center Dish'
@@ -81,19 +83,21 @@ def test_legacy_file_is_fully_prepared(tmp_path):
 
     assert rejected is None
     # the retired spinner label names a reader, not the format it writes
-    assert prepared['image_output_format']['sequenced'] == 'OME-TIFF Hyperstack'
+    assert prepared['image_output_format']['run'] == 'OME-TIFF Hyperstack'
     # the section rename, which only the GUI boot used to apply
     assert 'manual_video' not in prepared
     assert prepared['video']['max_fps'] == 10
     # a preference for a toggle nothing reads any more
     assert 'disable_protocol_accordions' not in prepared
+    # a recording length the file never held, which the merge fills
+    assert prepared['BF']['video_duration_s'] == 5
     # present-but-unusable values, which the default merge cannot see
-    assert prepared['BF']['video_config'] == {'duration': 5}
     assert prepared['BF']['acquire'] is None
     # a layer's own recording rate, which every step it made recorded at
     # below the one global limit, dropped without losing the duration beside
     # it -- the merge cannot do this, nothing is missing
-    assert prepared[LED1]['video_config'] == {'duration': 12}
+    assert prepared[LED1]['video_duration_s'] == 12
+    assert 'video_config' not in prepared[LED1]
     # the old channel names, each block read as its LED's key
     assert not set(_OLD_NAME.values()) & set(prepared)
     # a retired plate name, folded to its catalogue key so the one store
@@ -133,6 +137,39 @@ def test_a_stored_zstack_label_loads_as_its_reference_with_nothing_replaced(
     assert settings_init.take_stored_replacements() == []
 
 
+def test_a_stored_channel_field_of_the_wrong_kind_is_replaced_and_told(tmp_path):
+    """A hand-edited channel field holding another kind loads as the shipped
+    value, and the load tells which: the template is the one judge of a
+    field's kind, as ``_RANGES`` is of its range."""
+    data_dir = _data_dir(tmp_path)
+    current = settings_init.load_template(logger, SHIPPED_TEMPLATE)
+    shipped = copy.deepcopy(current['BF'])
+    wrong = {
+        'illumination_ma': 'x',
+        'gain_db': 'x',
+        'exposure_ms': 'x',
+        'acquire': 3,
+        'autofocus': 'yes',
+        'false_color': 5,
+        'focus_z_um': 'x',
+    }
+    current['BF'].update(wrong)
+    (data_dir / 'current.json').write_text(json.dumps(current))
+    settings_init.take_stored_replacements()
+
+    prepared, _rejected = settings_init.prepare_settings(
+        logger, str(tmp_path), fall_back_to_template=False
+    )
+
+    assert {field: prepared['BF'][field] for field in wrong} == {
+        field: shipped[field] for field in wrong
+    }
+    (notice,) = settings_init.take_stored_replacements()
+    assert sorted(notice.replacements) == sorted(
+        (f'BF.{field}', value, shipped[field]) for field, value in wrong.items()
+    )
+
+
 def test_a_handed_zstack_label_is_read_as_its_reference(tmp_path):
     from _lumascope.modules.scope_session import ScopeSession
     from tests.settings_fixtures import complete_settings
@@ -144,7 +181,7 @@ def test_a_handed_zstack_label_is_read_as_its_reference(tmp_path):
         simulate=True,
     )
     try:
-        assert session.get_setting('zstack')['position'] == ZStackReference.BOTTOM
+        assert session.setting('zstack')['position'] == ZStackReference.BOTTOM
     finally:
         session.shutdown()
 
@@ -155,17 +192,17 @@ def test_a_headless_session_gets_the_same_preparation(tmp_path, monkeypatch):
 
     data_dir = _data_dir(tmp_path)
     _legacy_current(data_dir)
-    # load_user_settings reads the file only when no settings are already loaded
-    monkeypatch.setattr(settings_init, 'settings', None)
 
     session = ScopeSession.create(
-        ScopeSession.load_user_settings(str(tmp_path)), source_path=str(tmp_path), simulate=True
+        ScopeSession.load_user_settings(str(tmp_path)),
+        installation_path=str(tmp_path),
+        simulate=True,
     )
 
-    assert session.settings['image_output_format']['sequenced'] == 'OME-TIFF Hyperstack'
+    assert session.settings['image_output_format']['run'] == 'OME-TIFF Hyperstack'
     assert 'manual_video' not in session.settings
     assert 'disable_protocol_accordions' not in session.settings
-    assert session.settings[LED1]['video_config'] == {'duration': 12}
+    assert session.settings[LED1]['video_duration_s'] == 12
     assert 'stimulation_enabled' in session.settings
 
 
@@ -185,9 +222,55 @@ def test_a_settings_file_is_read_as_utf8_whatever_the_locale(tmp_path):
     path.write_bytes('{"live_folder": "C:/Users/Jos\u00e9/\u00b5m"}'.encode())
 
     with a_latin1_locale():
-        read = settings_init.read_settings_json(str(path))
+        read, _duplicates = settings_init.read_settings_json(str(path))
 
     assert read['live_folder'] == 'C:/Users/Jos\u00e9/\u00b5m'
+
+
+def test_a_key_saved_twice_keeps_its_last_value_and_is_told(tmp_path):
+    """A hand edit that writes a key twice loads with the last value, as JSON
+    readers take it, and the load tells the dotted path and both values: the
+    rest of the person's settings is good, so the file is not set aside."""
+    data_dir = _data_dir(tmp_path)
+    current = settings_init.load_template(logger, SHIPPED_TEMPLATE)
+    shipped_gain = current['BF']['gain_db']
+    text = json.dumps(current)
+    # The BF block's gain written twice, the earlier one first.
+    text = text.replace('"BF": {', '"BF": {"gain_db": 7.0, ', 1)
+    (data_dir / 'current.json').write_text(text)
+    settings_init.take_stored_replacements()
+
+    prepared, rejected = settings_init.prepare_settings(
+        logger, str(tmp_path), fall_back_to_template=False
+    )
+
+    assert rejected is None
+    assert prepared['BF']['gain_db'] == shipped_gain
+    (notice,) = settings_init.take_stored_replacements()
+    assert notice.replacements == [('BF.gain_db', 7.0, shipped_gain)]
+    assert notice.reason == 'stored_setting_replaced'
+
+
+def test_a_file_set_aside_tells_nothing_it_would_have_replaced(tmp_path):
+    """A current.json the load cannot use is set aside whole (the GUI) or
+    refused (a headless caller); a key it held twice was never loaded, so no
+    replacement of it is told beside the app's own settings."""
+    data_dir = _data_dir(tmp_path)
+    current = settings_init.load_template(logger, SHIPPED_TEMPLATE)
+    del current['frame']
+    text = json.dumps(current).replace('"BF": {', '"BF": {"gain_db": 7.0, ', 1)
+    (data_dir / 'current.json').write_text(text)
+    settings_init.take_stored_replacements()
+
+    _prepared, rejected = settings_init.prepare_settings(
+        logger, str(tmp_path), fall_back_to_template=True
+    )
+    assert rejected is not None
+    assert settings_init.take_stored_replacements() == []
+
+    with pytest.raises(settings_init.SettingsFileError, match='frame'):
+        settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
+    assert settings_init.take_stored_replacements() == []
 
 
 def test_a_settings_file_not_in_utf8_is_refused_whatever_the_locale(tmp_path):
@@ -226,12 +309,62 @@ def test_the_gui_comes_up_on_the_template_and_reports_what_it_set_aside(tmp_path
         logger, str(tmp_path), fall_back_to_template=True
     )
 
-    assert prepared['image_output_format']['sequenced'] is not None
+    assert prepared['image_output_format']['run'] is not None
     assert rejected is not None
     rejected_path, _reason = rejected
     assert rejected_path.endswith('current.json')
     # the user's only copy of their configuration is left exactly as it was
     assert (data_dir / 'current.json').read_text() == '{ not json at all'
+
+
+def _shipped_with(**changes) -> str:
+    """The shipped template as a current.json, with ``changes`` laid over its top level."""
+    with open(SHIPPED_TEMPLATE, encoding='utf-8') as f:
+        current = json.load(f)
+    current.update(changes)
+    return json.dumps(current)
+
+
+# Each current.json the load cannot use, by what is wrong with it.
+_CORRUPT_CURRENT = {
+    'missing the keys LumaViewPro needs': json.dumps({'microscope': 'LS850'}),
+    'manual_video not a mapping': _shipped_with(manual_video='x'),
+    'a turret slot that is not a number': _shipped_with(turret_objectives={'1.0': None}),
+    'image_mode not a string beside a retired key': _shipped_with(
+        image_mode=[], use_full_pixel_depth=True
+    ),
+    'an integer past the reader': '{"jpg_quality": 1' + '0' * 5000 + '}',
+}
+
+
+def test_a_corrupt_current_json_is_a_settings_file_error_on_every_host(tmp_path):
+    """A headless caller is refused naming the file; the GUI comes up on the
+    template with the file set aside and untouched."""
+    wrong = []
+    for n, (what, text) in enumerate(_CORRUPT_CURRENT.items()):
+        root = tmp_path / str(n)
+        root.mkdir()
+        current = _data_dir(root) / 'current.json'
+        current.write_text(text)
+        try:
+            settings_init.prepare_settings(logger, str(root), fall_back_to_template=False)
+        except settings_init.SettingsFileError as e:
+            if e.reason != 'settings_file_unreadable' or str(current) not in str(e):
+                wrong.append((what, 'headless', str(e)[:200]))
+        except Exception as e:
+            wrong.append((what, 'headless', type(e).__name__))
+        else:
+            wrong.append((what, 'headless', 'loaded'))
+        try:
+            _prepared, rejected = settings_init.prepare_settings(
+                logger, str(root), fall_back_to_template=True
+            )
+        except Exception as e:
+            wrong.append((what, 'gui', type(e).__name__))
+        else:
+            if rejected is None or rejected[0] != str(current) or current.read_text() != text:
+                wrong.append((what, 'gui', rejected))
+    assert wrong == []
 
 
 def test_normalization_reports_whether_it_changed_anything():
@@ -241,7 +374,7 @@ def test_normalization_reports_whether_it_changed_anything():
     assert settings_init.normalize_loaded_settings(copy.deepcopy(shipped)) is False
 
     legacy = copy.deepcopy(shipped)
-    legacy['image_output_format']['sequenced'] = 'ImageJ Hyperstack'
+    legacy['image_output_format']['run'] = 'ImageJ Hyperstack'
     assert settings_init.normalize_loaded_settings(legacy) is True
 
     renamed_plate = copy.deepcopy(shipped)
@@ -250,94 +383,40 @@ def test_normalization_reports_whether_it_changed_anything():
     assert renamed_plate['protocol']['labware'] == '384 well microplate'
 
 
-def test_a_stored_bf_focus_for_fluorescence_is_dropped():
-    # The setting was removed; a file that still carries it loads without it.
+def _stored_at(settings: dict, path: str, value: object) -> None:
+    """Store ``value`` at the dotted ``path``, making each block it names."""
+    *parents, leaf = path.split('.')
+    for segment in parents:
+        settings = settings.setdefault(segment, {})
+    settings[leaf] = value
+
+
+def _concrete(path: str) -> str:
+    return path.replace('*', 'BF', 1) if path.startswith('*.') else path
+
+
+def _holds(settings: dict, path: str) -> bool:
+    *parents, leaf = path.split('.')
+    for segment in parents:
+        settings = settings.get(segment)
+        if not isinstance(settings, dict):
+            return False
+    return leaf in settings
+
+
+def test_a_retired_setting_stored_alone_is_dropped_and_reported_whatever_it_holds():
+    # Null is the hard case: a stored null was once dropped without the
+    # repair being reported.
     with open(SHIPPED_TEMPLATE, encoding='utf-8') as f:
-        stored = json.load(f)
-    stored['protocol']['bf_af_for_fluorescence'] = True
-
-    assert settings_init.normalize_loaded_settings(stored) is True
-    assert 'bf_af_for_fluorescence' not in stored['protocol']
-
-
-def test_a_stored_object_sampler_interval_is_dropped():
-    # The handle trace's object-type sampler was removed; a file that still
-    # carries its interval loads without it.
-    with open(SHIPPED_TEMPLATE, encoding='utf-8') as f:
-        stored = json.load(f)
-    stored['profiling']['handle_trace_obj_sample_every'] = 200
-
-    assert settings_init.normalize_loaded_settings(stored) is True
-    assert 'handle_trace_obj_sample_every' not in stored['profiling']
-
-
-def test_a_stored_tracemalloc_switch_is_dropped():
-    # The second tracemalloc profiler was retired; a file that still carries
-    # its switch loads without it.
-    with open(SHIPPED_TEMPLATE, encoding='utf-8') as f:
-        stored = json.load(f)
-    stored['tracemalloc_enabled'] = True
-
-    assert settings_init.normalize_loaded_settings(stored) is True
-    assert 'tracemalloc_enabled' not in stored
-
-
-def test_a_stored_deep_view_switch_is_dropped():
-    # The third tracemalloc profiler, the deep view, was retired; a file that
-    # still carries its switch loads without it.
-    with open(SHIPPED_TEMPLATE, encoding='utf-8') as f:
-        stored = json.load(f)
-    stored['profiling']['enabled'] = True
-
-    assert settings_init.normalize_loaded_settings(stored) is True
-    assert 'enabled' not in stored['profiling']
-
-
-def test_the_settings_nothing_reads_are_dropped_from_a_stored_file():
-    # Eight shipped keys had no reader; a file that still carries them loads
-    # without them, and the autofocus and stage blocks they filled go whole.
-    with open(SHIPPED_TEMPLATE, encoding='utf-8') as f:
-        stored = json.load(f)
-    stored['camera_type'] = 'pylon'
-    stored['profiling']['stim_profiling'] = False
-    stored['autofocus'] = {
-        'one_af_per_well': True,
-        'reduce_af_range': False,
-        'af_range_reduction_pct': -999,
-        'suppress_background_during_protocol': False,
-    }
-    stored['stage'] = {'plate_bottom_z_estimate': None, 'focus_safety_margin_um': 500}
-
-    assert settings_init.normalize_loaded_settings(stored) is True
-    assert 'camera_type' not in stored
-    assert 'stim_profiling' not in stored['profiling']
-    assert 'autofocus' not in stored
-    assert 'stage' not in stored
-
-
-def test_the_auto_gain_wait_nothing_reads_is_dropped_from_a_stored_file():
-    # The longest an auto-gain step waited was unread once its settle became a
-    # frame count, and the camera's auto-gain refuses a key it does not take:
-    # a file that still carries it loads without it, the other bounds kept.
-    with open(SHIPPED_TEMPLATE, encoding='utf-8') as f:
-        stored = json.load(f)
-    shipped = dict(stored['protocol']['autogain'])
-    stored['protocol']['autogain']['max_duration_seconds'] = 1.0
-
-    assert settings_init.normalize_loaded_settings(stored) is True
-    assert stored['protocol']['autogain'] == shipped
-
-
-def test_the_rest_servers_dead_settings_are_dropped_from_a_stored_file():
-    # The server's host, key and CORS origins were never read. A file that
-    # still carries them loads without them, every shipped key kept.
-    with open(SHIPPED_TEMPLATE, encoding='utf-8') as f:
-        stored = json.load(f)
-    shipped = set(stored['rest_api'])
-    stored['rest_api'].update(host='0.0.0.0', api_key='s3cr3t', cors_origins=['http://localhost:*'])
-
-    assert settings_init.normalize_loaded_settings(stored) is True
-    assert set(stored['rest_api']) == shipped
+        shipped = json.load(f)
+    wrong = []
+    for path in map(_concrete, settings_init._RETIRED_PATHS):
+        stored = copy.deepcopy(shipped)
+        _stored_at(stored, path, None)
+        reported = settings_init.normalize_loaded_settings(stored)
+        if not reported or _holds(stored, path):
+            wrong.append((path, reported))
+    assert wrong == []
 
 
 def test_a_dead_rest_setting_handed_in_is_dropped_and_never_saved(tmp_path):
@@ -351,7 +430,7 @@ def test_a_dead_rest_setting_handed_in_is_dropped_and_never_saved(tmp_path):
     saved = tmp_path / 'current.json'
     session = ScopeSession.create(settings, simulate=True, settings_file=str(saved))
     try:
-        assert 'api_key' not in session.get_settings_snapshot()['rest_api']
+        assert 'api_key' not in session.settings_snapshot['rest_api']
     finally:
         session.shutdown()
 
@@ -359,12 +438,12 @@ def test_a_dead_rest_setting_handed_in_is_dropped_and_never_saved(tmp_path):
     assert set(json.loads(saved.read_text())['rest_api']) == shipped
 
 
-def test_a_stored_layer_file_root_is_dropped_at_load(tmp_path):
-    # Every layer once shipped a filename prefix nothing read; a current.json
-    # that still carries one comes up without it.
+def test_a_stored_file_carrying_every_retired_setting_comes_up_without_them(tmp_path):
     data_dir = _data_dir(tmp_path)
     stored = json.loads((data_dir / 'settings.json').read_text())
-    stored['BF']['file_root'] = 'BF_'
+    retired = [_concrete(path) for path in settings_init._RETIRED_PATHS]
+    for path in retired:
+        _stored_at(stored, path, 'a value an older release wrote')
     (data_dir / 'current.json').write_text(json.dumps(stored))
 
     prepared, rejected = settings_init.prepare_settings(
@@ -372,7 +451,7 @@ def test_a_stored_layer_file_root_is_dropped_at_load(tmp_path):
     )
 
     assert rejected is None
-    assert 'file_root' not in prepared['BF']
+    assert [path for path in retired if _holds(prepared, path)] == []
 
 
 def test_a_plate_the_catalogue_never_had_is_left_as_written():

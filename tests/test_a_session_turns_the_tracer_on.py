@@ -30,7 +30,7 @@ def _tracer_off():
 
 def _create(**settings):
     session = ScopeSession.create(
-        complete_settings(**settings), simulate=True, source_path=str(REPO_ROOT)
+        complete_settings(**settings), simulate=True, installation_path=str(REPO_ROOT)
     )
     session.shutdown()
 
@@ -57,12 +57,14 @@ def test_a_session_whose_settings_say_off_opens_none(tmp_path):
 
 def test_with_no_folder_named_the_run_goes_under_the_data_roots_logs(tmp_path, monkeypatch):
     # The data root is the process's (no argument), not the session's
-    # source_path: the logs and the traces sit in one tree.
+    # installation_path: the logs and the traces sit in one tree.
     real = path_utils.get_source_root
     monkeypatch.setattr(
         path_utils,
         'get_source_root',
-        lambda source_path=None: tmp_path if source_path is None else real(source_path),
+        lambda installation_path=None: (
+            tmp_path if installation_path is None else real(installation_path)
+        ),
     )
 
     _create(profile_trace_enabled=True, profile_trace_output_dir=None)

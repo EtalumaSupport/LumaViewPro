@@ -17,8 +17,8 @@ scan scheduler kept restarting on a fault that wasn't transient.
 After this fix:
 - ``scan_loop`` no longer catches exceptions; they propagate to
   ``_run_loop_inner``'s outer except.
-- The outer except classifies via ``scope.unconnected_parts()``:
-    * disconnected -> fatal, fire "Protocol Aborted" + cleanup + break
+- The outer except classifies via ``scope.unconnected_parts``:
+    * disconnected -> fatal, fire "Run Failed" + cleanup + break
     * connected   -> transient, log warning only, do not increment
       ``_scan_count``, do not break; outer loop's next iteration
       waits the protocol period and retries the same scan number.
@@ -34,7 +34,9 @@ fires the regression.
 from __future__ import annotations
 
 from _lumascope.drivers.exceptions import BoardPortFailedError
-from _lumascope.modules.lumascope_api.bring_up import Part
+from _lumascope.modules.exceptions import INTERNAL_FAULT_SENTENCE
+from _lumascope.modules.notification_center import cause_in_words
+from _lumascope.modules.scope_parts import Board
 
 
 class TestRunLoopInnerClassifiesByConnection:
@@ -46,7 +48,6 @@ class TestRunLoopInnerClassifiesByConnection:
     def _drive_failing_run_loop(self, centre_posts, *, connected):
         """run_loop on a runner whose every scan raises; classification
         is steered by the mocked unconnected_parts."""
-        from unittest.mock import MagicMock
 
         from _lumascope.modules.notification_center import Severity
         from tests.protocol_drives import protocol_step, run_loop_ready_runner
@@ -59,9 +60,7 @@ class TestRunLoopInnerClassifiesByConnection:
         # the other slip past unseen.
         runner = run_loop_ready_runner(protocol_step())
         runner._protocol.step_row.side_effect = BoardPortFailedError('serial dropped mid-step')
-        runner._scope.unconnected_parts = MagicMock(
-            return_value=() if connected else (Part.CAMERA,)
-        )
+        runner._scope.unconnected_parts = () if connected else (Board.CAMERA,)
         runner._run_loop_executor.run_loop(runner._last_run())
         captured = [
             (n.category, n.title, n.message)
@@ -82,8 +81,9 @@ class TestRunLoopInnerClassifiesByConnection:
         assert len(aborts) == 1, (
             f'a disconnect must abort the run exactly once; got {len(aborts)} calls'
         )
-        reason, _domain, message = aborts[0].args
-        assert reason == 'hardware_disconnected', (
+        ending, _domain = aborts[0].args
+        reason, message = ending.reason, ending.message
+        assert reason == 'camera_disconnected', (
             f'the abort must name the disconnect as its cause; got {aborts[0].args}'
         )
         assert 'camera disconnected' in message, (
@@ -113,11 +113,13 @@ class TestRunLoopInnerClassifiesByConnection:
         # the cause. The post it makes is pinned where the writer is real
         # (tests/test_a_run_tells_each_fatal_fact_once.py).
         assert captured == [], f'transients are silent; the ceiling tells once: {captured}'
-        ((reason, domain, message),) = [
-            c.args for c in runner._image_writer._end_run_failed.call_args_list
-        ]
-        assert (reason, domain) == ('consecutive_scan_failures', 'Protocol')
-        assert '3 times' in message and 'in a row' in message, message
+        ((ending, domain),) = [c.args for c in runner._image_writer._end_run_failed.call_args_list]
+        assert (ending.reason, domain) == ('consecutive_scan_failures', 'Protocol')
+        assert '3 times' in ending.message and 'in a row' in ending.message, ending.message
+        # The last scan's cause, as a person reads it; nothing is left to the log.
+        last = cause_in_words(BoardPortFailedError('serial dropped mid-step')).rstrip('.')
+        assert f'the last: {last}.' in ending.message, ending.message
+        assert 'log' not in ending.message, ending.message
         assert runner._image_writer._abort_run_fatal.call_args_list == [], (
             'the strike ceiling stops a run the instrument could not complete; '
             'it must not force-darken the sample the way a fault does'
@@ -133,29 +135,28 @@ class TestOurOwnDefectEndsTheRunAtOnce:
 
     @staticmethod
     def _run(raised, *, lost_axes=None):
-        from unittest.mock import MagicMock
 
         from tests.protocol_drives import protocol_step, run_loop_ready_runner
 
         runner = run_loop_ready_runner(protocol_step())
         runner._protocol.step_row.side_effect = raised
-        runner._scope.unconnected_parts = MagicMock(return_value=())
-        runner._scope.motion.axes_without_position = MagicMock(return_value=lost_axes or {})
+        runner._scope.unconnected_parts = ()
+        runner._scope.motion.axes_without_position = lost_axes or {}
         runner._run_loop_executor.run_loop(runner._last_run())
         return runner
 
     def test_a_defect_that_left_an_axis_unknown_ends_as_a_crash_not_a_lost_position(self):
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         # a stand-in by design: the defect's own trace, an axis a motion
         # door set UNKNOWN on its way out, which this mock scope cannot leave
         runner = self._run(TypeError('scripted defect'), lost_axes={'Z': AxisState.UNKNOWN})
 
-        ((reason, _domain, message),) = [
+        ((ending, _domain),) = [
             c.args for c in runner._image_writer._abort_run_fatal.call_args_list
         ]
-        assert reason == 'run_loop_crashed'
-        assert 'LumaViewPro failed' in message
+        assert ending.reason == 'run_loop_crashed'
+        assert INTERNAL_FAULT_SENTENCE in ending.message
         assert runner._protocol.step_row.call_count == 1, 'a defect is not retried'
 
     def test_the_apis_routine_failures_are_still_retried(self):
@@ -168,15 +169,14 @@ class TestOurOwnDefectEndsTheRunAtOnce:
             runner = self._run(raised)
 
             assert runner._protocol.step_row.call_count == 3, raised
-            ((reason, _domain, _message),) = [
+            ((ending, _domain),) = [
                 c.args for c in runner._image_writer._end_run_failed.call_args_list
             ]
-            assert reason == 'consecutive_scan_failures', raised
+            assert ending.reason == 'consecutive_scan_failures', raised
 
 
 class TestScanLoopBehaviorPreserved:
-    """Sanity: scan_loop still runs the iteration body + 60s GC
-    maintenance after the refactor."""
+    """Sanity: scan_loop still runs the iteration body after the refactor."""
 
     def test_scan_loop_still_calls_scan_iterate(self):
         from tests.protocol_drives import protocol_step, scan_ready_runner
@@ -187,28 +187,3 @@ class TestScanLoopBehaviorPreserved:
             'scan_loop must drive scan_iterate (which fetches the step row)'
         )
         assert not runner._scan_in_progress.is_set(), 'the single-step scan must run to completion'
-
-    def test_scan_loop_still_does_periodic_gc(self, monkeypatch):
-        """With >60s elapsing between maintenance checks (faked clock),
-        scan_loop must run its GC sweep."""
-        from types import SimpleNamespace
-        from unittest.mock import MagicMock
-
-        from tests.protocol_drives import protocol_step, scan_ready_runner
-
-        runner = scan_ready_runner(protocol_step())
-        ticks = {'now': 0.0}
-
-        def fake_monotonic():
-            ticks['now'] += 61.0
-            return ticks['now']
-
-        monkeypatch.setattr(
-            '_lumascope.modules.protocol_step_runner.time',
-            SimpleNamespace(monotonic=fake_monotonic, sleep=lambda s: None),
-        )
-        gc_recorder = MagicMock()
-        gc_recorder.collect.return_value = 0
-        monkeypatch.setattr('_lumascope.modules.protocol_step_runner.gc', gc_recorder)
-        runner._step_executor.scan_loop()
-        assert gc_recorder.collect.called, 'scan_loop must run the periodic GC sweep on long scans'

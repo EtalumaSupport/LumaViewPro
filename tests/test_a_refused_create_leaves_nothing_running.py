@@ -64,8 +64,8 @@ _STEPS = (
     ('the session constructor', ScopeSession, '__init__', None),
     ('the old channel blocks', ScopeSession, '_place_old_channel_blocks', None),
     ('the scope configuration', ScopeSession, '_configure_scope', None),
-    ('the absent layers', ScopeSession, '_stop_acquiring_absent_layers', None),
-    ('the streaming check', ImagingAPI, 'is_streaming', None),
+    ('the absent layers', ScopeSession, '_stop_acquiring_absent_channels', None),
+    ('the streaming check', ImagingAPI, 'read_streaming', None),
     (
         'the held file lane',
         ScopeSession,
@@ -96,7 +96,7 @@ def _what_was_left(tmp_path, monkeypatch, owner, member, simulated) -> list[str]
                 complete_settings(live_folder=str(tmp_path / 'capture')),
                 simulate=True,
                 warn_pre_release=False,
-                simulated=simulated,
+                simulated_scope=simulated,
                 settings_file=settings_file,
             )
         except _StepFaultError:
@@ -140,6 +140,7 @@ def test_a_create_that_raises_at_any_step_leaves_nothing_running(tmp_path, monke
 def test_a_bundle_start_that_raises_stops_the_starts_before_it(monkeypatch):
     io_lane = SequentialIOExecutor(name='IO', closed_answer=scope_lane_closed)
     camera_lane = SequentialIOExecutor(name='CAMERA', closed_answer=scope_lane_closed)
+    motion_lane = SequentialIOExecutor(name='MOTION', closed_answer=scope_lane_closed)
     starts = []
     start = SequentialIOExecutor.start
 
@@ -153,7 +154,7 @@ def test_a_bundle_start_that_raises_stops_the_starts_before_it(monkeypatch):
     before = set(threading.enumerate())
 
     with pytest.raises(_StepFaultError):
-        executor_registry.create_default(io_lane, camera_lane)
+        executor_registry.create_default(io_lane, camera_lane, motion_lane)
 
     started = [t for t in threading.enumerate() if t not in before]
     for thread in started:

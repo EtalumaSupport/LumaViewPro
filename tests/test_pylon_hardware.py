@@ -6,7 +6,10 @@ These tests require:
   2. A connected Basler camera
 
 Skipped by default. Run with:
-    pytest tests/test_pylon_hardware.py --run-pylon-hardware
+    pytest tests/test_pylon_hardware.py --run-pylon-hardware --run-hardware --driver-log
+
+The last test builds a real scope, which also looks for its serial boards;
+without --run-hardware the suite's serial guard fails it at setup.
 
 The `pylon_hardware` marker is gated by conftest.pytest_collection_modifyitems --
 test bodies do NOT need their own skip dance.
@@ -25,6 +28,7 @@ import pytest
 # succeeds against the conftest mock and the marker below skips the
 # tests at collection time.
 from _lumascope.drivers import host_clock
+from _lumascope.drivers.exceptions import CameraWriteFailedError
 from _lumascope.drivers.pyloncamera import PylonCamera
 
 
@@ -62,41 +66,43 @@ class TestPylon(unittest.TestCase):
 
     def test_binning_size(self):
         # Most Basler models support 1x and 2x; reject 0 and very large.
-        self.assertTrue(self.camera.set_binning_size(1))
+        self.camera.set_binning_size(1)
         self.assertEqual(self.camera.get_binning_size(), 1)
-        self.assertFalse(self.camera.set_binning_size(0))
+        with self.assertRaisesRegex(CameraWriteFailedError, 'not offered'):
+            self.camera.set_binning_size(0)
+        self.assertEqual(self.camera.get_binning_size(), 1)
 
     def test_grab_frame(self):
         time.sleep(0.5)  # Allow grabbing to settle
-        result, timestamp, _seq = self.camera.grab()
-        self.assertTrue(result)
-        self.assertIsNotNone(timestamp)
-        self.assertIsNotNone(self.camera.array)
+        frame = self.camera.grab()
+        self.assertIsNotNone(frame)
+        size = self.camera.get_frame_size()
+        self.assertEqual(frame.image.shape[:2], (size['height'], size['width']))
 
     def test_gain(self):
         self.camera.gain(0)  # 0 dB is always in range
         self.assertAlmostEqual(self.camera.get_gain(), 0.0, delta=0.5)
 
     def test_chunks_flow_through_grab(self):
-        """Path C commit 3 end-to-end: connect enables chunks, OnImageGrabbed
-        reads them per frame, ImageHandlerBase.last_chunks exposes them.
+        """Connect enables chunks, OnImageGrabbed reads them per frame, and
+        the frame a grab returns carries them.
         """
         time.sleep(0.5)  # let streaming settle
-        result, _ts, _seq = self.camera.grab()
-        self.assertTrue(result, 'grab failed -- chunks check requires successful frame')
+        frame = self.camera.grab()
+        self.assertIsNotNone(frame, 'grab failed -- chunks check requires a frame')
 
-        chunks = self.camera.cam_image_handler.get_last_chunks()
-        print('\n=== last_chunks after first grab ===')
+        chunks = frame.chunks
+        print('\n=== the grabbed frame chunks ===')
         print(f'  chunks: {chunks}')
         print('=====================================\n')
 
-        self.assertIsNotNone(chunks, 'Path C: last_chunks should populate after a successful grab')
+        self.assertIsNotNone(chunks, 'a grabbed Basler frame should carry its chunks')
         # All three target chunks should be present
         for key in ('ExposureTime', 'Gain', 'FrameID'):
             self.assertIn(
                 key,
                 chunks,
-                f"Path C: chunk '{key}' missing from last_chunks; got keys={sorted(chunks.keys())}",
+                f"chunk '{key}' missing from the frame's chunks; got keys={sorted(chunks.keys())}",
             )
         # Sanity: values are floats/ints, not None or weird types
         self.assertIsInstance(chunks['ExposureTime'], (int, float))
@@ -131,10 +137,10 @@ class TestPylon(unittest.TestCase):
             obs = []
             frame_ids = []
             for _ in range(10):
-                ok, _ts, _seq = self.camera.grab_new_capture(timeout_s=2.0)
-                if not ok:
+                frame = self.camera.grab_new_capture(timeout_s=2.0)
+                if frame is None:
                     continue
-                chunks = self.camera.cam_image_handler.get_last_chunks()
+                chunks = frame.chunks
                 if chunks and 'Gain' in chunks:
                     obs.append(chunks['Gain'])
                     frame_ids.append(chunks.get('FrameID'))
@@ -158,12 +164,10 @@ class TestPylon(unittest.TestCase):
             obs_us = []
             frame_ids = []
             for _ in range(5):
-                ok, _ts, _seq = self.camera.grab_new_capture(
-                    timeout_s=max(2.0, target_ms / 1000.0 * 5)
-                )
-                if not ok:
+                frame = self.camera.grab_new_capture(timeout_s=max(2.0, target_ms / 1000.0 * 5))
+                if frame is None:
                     continue
-                chunks = self.camera.cam_image_handler.get_last_chunks()
+                chunks = frame.chunks
                 if chunks and 'ExposureTime' in chunks:
                     obs_us.append(chunks['ExposureTime'])
                     frame_ids.append(chunks.get('FrameID'))
@@ -214,35 +218,6 @@ class TestPylon(unittest.TestCase):
             len(exp_deltas),
             0,
             'exposure sweep produced no data -- chunks flow broken or all exposure sets failed',
-        )
-
-    def test_probe_chunk_capabilities(self):
-        """T1 (FRAME_VALIDITY_PLAN.md sec.3): static introspection probe
-        for chunk-data support. Answers whether ExposureTime / Gain /
-        FrameID are supported on the connected camera. Print-heavy
-        rather than strict-assert because the answer drives architecture
-        decisions (Path A vs Path C) and we want raw data on the bench.
-        """
-        result = self.camera.probe_chunk_capabilities()
-        print('\n=== probe_chunk_capabilities ===')
-        print(f'  model:      {result["model"]}')
-        print(f'  firmware:   {result["firmware"]}')
-        print(f'  serial:     {result["serial"]}')
-        print(f'  advertised: {result["advertised"]}')
-        print(f'  enabled:    {result["enabled"]}')
-        print(f'  errors:     {result["errors"]}')
-        print('================================\n')
-
-        # Hard assertions: probe ran without per-step explosion.
-        self.assertIsInstance(result, dict)
-        self.assertIn('advertised', result)
-        self.assertIn('enabled', result)
-        # ChunkSelector node should exist on any modern Basler USB3 cam.
-        self.assertGreater(
-            len(result['advertised']),
-            0,
-            f'Camera advertised no ChunkSelector entries -- chunks unsupported. '
-            f'Errors: {result["errors"]}',
         )
 
     def test_the_clock_latch_counts_the_host_s_time_at_the_stated_rate(self):
@@ -301,12 +276,12 @@ class TestPylon(unittest.TestCase):
         average stays below the catch-up threshold."""
         # Let grabbing settle.
         time.sleep(1.0)
-        worker_queue = self.camera.cam_image_handler._worker._worker_queue
+        worker = self.camera.cam_image_handler._worker
         samples = []
         start = time.monotonic()
         # 3-second sampling window at 50 Hz; sufficient signal at 30 FPS.
         while time.monotonic() - start < 3.0:
-            samples.append(worker_queue.qsize())
+            samples.append(len(worker._items))
             time.sleep(0.02)
         avg_depth = sum(samples) / len(samples) if samples else 0
         max_depth = max(samples) if samples else 0
@@ -326,7 +301,7 @@ class TestPylon(unittest.TestCase):
         connect cycle per `class_pylon_1_1_c_grab_result_ptr.html`.
 
         After disconnect the worker thread must be gone and the worker
-        queue must be empty (drain_and_release happened).
+        queue must be empty (every pending item taken and released).
         """
         worker = self.camera.cam_image_handler._worker
         worker_thread = worker._thread
@@ -341,9 +316,8 @@ class TestPylon(unittest.TestCase):
                 worker_thread.is_alive(), 'worker thread did not exit within 2s of disconnect'
             )
         self.assertTrue(
-            worker._worker_queue.empty(),
-            f'worker_queue should be empty after disconnect; '
-            f'has {worker._worker_queue.qsize()} item(s)',
+            not worker._items,
+            f'worker_queue should be empty after disconnect; has {len(worker._items)} item(s)',
         )
         # Reconnect for tearDown's disconnect.
         self.camera.connect()
@@ -359,50 +333,36 @@ def pylon_scope():
 
 
 @pytest.mark.pylon_hardware
-def test_an_out_of_range_gain_and_exposure_are_refused_on_a_basler(pylon_scope):
-    """The range the public setters refuse against is the one the body
-    declares, and a refused value never reaches the camera."""
-    from _lumascope.modules.exceptions import CameraSettingOutOfRangeError
+def test_a_gain_and_exposure_past_the_range_are_set_at_its_ends_on_a_basler(pylon_scope):
+    """The range the public setters hold a value to is the one the body
+    declares: a value past it is sent as the range's end, which the body
+    takes."""
+    from _lumascope.modules.exceptions import ArgumentRefusedError
 
     scope, cam = pylon_scope
     camera = scope.camera
-    limits = scope.capabilities.camera_limits
-    min_gain = limits.gain_min_db
-    max_gain = limits.gain_max_db
-    max_exposure = limits.exposure_max_ms
+    limits = camera.setting_limits
+    min_gain = limits.min_gain_db
+    max_gain = limits.max_gain_db
+    max_exposure = limits.max_exposure_ms
     print(
-        f'\n  gain {min_gain} to {max_gain} dB, exposure {limits.exposure_min_ms}'
+        f'\n  gain {min_gain} to {max_gain} dB, exposure {limits.min_exposure_ms}'
         f' to {max_exposure} ms'
     )
     assert max_gain is not None and max_exposure is not None
 
-    camera.set_gain_db(min_gain if min_gain is not None else 0.0)
-    camera.set_exposure_ms(15.0)
-    gain_before = cam.get_gain()
-    exposure_before = cam.get_exposure_t()
+    assert camera.set_gain_db(max_gain + 5.0) == pytest.approx(max_gain, abs=0.01)
+    assert cam.get_gain() == pytest.approx(max_gain, abs=0.01)
 
-    with pytest.raises(CameraSettingOutOfRangeError) as over_gain:
-        camera.set_gain_db(max_gain + 5.0)
-    print(f'  {over_gain.value}')
-    assert over_gain.value.reason == 'gain_db_out_of_range'
-    assert (over_gain.value.requested, over_gain.value.limits) == (
-        max_gain + 5.0,
-        (min_gain, max_gain),
-    )
-    assert cam.get_gain() == pytest.approx(gain_before, abs=0.01)
+    if min_gain is not None and min_gain >= 1.0:
+        assert camera.set_gain_db(min_gain - 1.0) == pytest.approx(min_gain, abs=0.01)
+        assert cam.get_gain() == pytest.approx(min_gain, abs=0.01)
+    with pytest.raises(ArgumentRefusedError) as below_zero:
+        camera.set_gain_db(-1.0)
+    assert below_zero.value.reason == 'wrong_kind'
 
-    if min_gain is not None:
-        with pytest.raises(CameraSettingOutOfRangeError) as under_gain:
-            camera.set_gain_db(min_gain - 1.0)
-        print(f'  {under_gain.value}')
-        assert cam.get_gain() == pytest.approx(gain_before, abs=0.01)
-
-    with pytest.raises(CameraSettingOutOfRangeError) as over_exposure:
-        camera.set_exposure_ms(max_exposure + 1.0)
-    print(f'  {over_exposure.value}')
-    assert over_exposure.value.reason == 'exposure_ms_out_of_range'
-    assert over_exposure.value.limits[1] == max_exposure
-    assert cam.get_exposure_t() == pytest.approx(exposure_before, abs=0.01)
+    assert camera.set_exposure_ms(max_exposure + 1.0) == pytest.approx(max_exposure, abs=0.01)
+    assert cam.get_exposure_t() == pytest.approx(max_exposure, abs=0.01)
 
     in_range_gain = (min_gain or 0.0) + (max_gain - (min_gain or 0.0)) / 2
     camera.set_gain_db(in_range_gain)

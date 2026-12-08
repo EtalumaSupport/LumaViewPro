@@ -6,14 +6,15 @@ Covers:
     - UIRegistry: mount-point validation, duplicate-name rejection
     - PostProcessingRegistry: processor registration + lookup
     - LiveProcessingRegistry: forwards to the scope's frame listeners
-    - RESTRegistry: stub raises with clear message
+    - RESTRegistry: a registration is refused with what the author can do
     - PluginRegistry.all_health(): per-namespace snapshot shape
-    - is_version_compatible: semver compare with pre-release suffixes
+    - is_version_compatible: a PEP 440 specifier against the host's leading release
     - PluginRegistry.load / unload: discovery + lifecycle (mocked entry points)
 """
 
 from __future__ import annotations
 
+import os
 import re
 import threading
 import types
@@ -21,6 +22,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import lumascope
 from _lumascope.modules.api_surface import IN_PROCESS, mark_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
@@ -112,7 +114,8 @@ def test_the_retired_record_fields_are_refused_where_the_record_is_built():
 def test_the_plugin_contract_is_declared():
     """What the tutorial teaches is API, in process: the session's ``plugins``
     and each namespace's registration members; ``rest.register``, which takes
-    a framework router, is outside the contract."""
+    a framework router, is outside the contract, and removing a frame listener
+    is the host's, at unload."""
     taught = {
         'ScopeSession.plugins': ScopeSession.__dict__['plugins'].fget,
         'UIRegistry.register': UIRegistry.register,
@@ -120,12 +123,12 @@ def test_the_plugin_contract_is_declared():
         'PostProcessingRegistry.names': PostProcessingRegistry.names,
         'PostProcessingRegistry.get': PostProcessingRegistry.get,
         'LiveProcessingRegistry.register': LiveProcessingRegistry.register,
-        'LiveProcessingRegistry.unregister': LiveProcessingRegistry.unregister,
-        'RESTRegistry.enable_stub_mode': RESTRegistry.enable_stub_mode,
     }
     unmarked = sorted(name for name, member in taught.items() if mark_of(member) != IN_PROCESS)
     assert unmarked == [], unmarked
     assert mark_of(RESTRegistry.register) is None
+    # The host removes a plugin's listener at unload; a plugin never does.
+    assert mark_of(LiveProcessingRegistry.unregister) is None
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +170,16 @@ def test_ui_register_duplicate_name_raises(harness_ctx):
         RefusalCause.REQUEST,
         'name_taken',
     )
+
+
+def test_a_registration_refusal_is_caught_as_a_plugin_outcome(harness_ctx):
+    # A plugin catches its subject by the published name, as `except
+    # lumascope.ConfigError` catches every configuration outcome.
+    spec = _make_spec(name='dup')
+    harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: None)
+    with pytest.raises(lumascope.PluginError) as exc:
+        harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: None)
+    assert exc.value.reason == 'name_taken'
 
 
 def test_ui_health_after_register(harness_ctx):
@@ -238,11 +251,15 @@ def test_post_processing_handlers_returns_spec_processor_pairs(harness_ctx):
 # ---------------------------------------------------------------------------
 
 
-def test_auto_run_dispatcher_invokes_only_opted_in(harness_ctx):
+def test_an_auto_run_hands_each_opted_in_processor_the_run_and_its_own_made_folder(
+    harness_ctx, tmp_path
+):
+    # The run's folder was once handed over as the output folder too, so a
+    # plugin's files landed among the run's and every other plugin's.
     calls = []
 
     def opted_in(input_dir, manifest, output_dir):
-        calls.append(('opted_in', input_dir, manifest, output_dir))
+        calls.append(('opted_in', input_dir, manifest, output_dir, os.path.isdir(output_dir)))
         return ProcessorResult(success=True, message='did the work')
 
     def not_opted_in(input_dir, manifest, output_dir):
@@ -268,14 +285,10 @@ def test_auto_run_dispatcher_invokes_only_opted_in(harness_ctx):
         harness_ctx.plugins._track(name, types.ModuleType(name))
 
     harness_ctx.plugins.run_protocol_complete_processors(
-        input_dir='/in',
-        manifest={'k': 'v'},
-        output_dir='/out',
-        files='written',
+        input_dir=str(tmp_path), manifest={'k': 'v'}, files='written'
     )
 
-    assert len(calls) == 1
-    assert calls[0] == ('opted_in', '/in', {'k': 'v'}, '/out')
+    assert calls == [('opted_in', str(tmp_path), {'k': 'v'}, str(tmp_path / 'opted'), True)]
 
 
 def test_an_auto_run_success_is_logged_with_what_it_made(harness_ctx, caplog, tmp_path):
@@ -296,9 +309,9 @@ def test_an_auto_run_success_is_logged_with_what_it_made(harness_ctx, caplog, tm
     harness_ctx.plugins.post_processing.register(spec, stitches)
     harness_ctx.plugins._track('stitches', types.ModuleType('stitches'))
 
-    with caplog.at_level('INFO', logger='lvp_logger'):
+    with caplog.at_level('INFO', logger='LVP'):
         harness_ctx.plugins.run_protocol_complete_processors(
-            input_dir='/in', manifest={}, output_dir='/out', files='written'
+            input_dir=str(tmp_path), manifest={}, files='written'
         )
 
     succeeded = [r.getMessage() for r in caplog.records if 'auto-run succeeded' in r.getMessage()]
@@ -307,7 +320,7 @@ def test_an_auto_run_success_is_logged_with_what_it_made(harness_ctx, caplog, tm
     ]
 
 
-def test_auto_run_dispatcher_swallows_processor_exception(harness_ctx, caplog):
+def test_auto_run_dispatcher_swallows_processor_exception(harness_ctx, caplog, tmp_path):
     calls = []
 
     def boom(input_dir, manifest, output_dir):
@@ -338,16 +351,13 @@ def test_auto_run_dispatcher_swallows_processor_exception(harness_ctx, caplog):
 
     # Should not raise; runs_after should still execute despite boomer failing.
     harness_ctx.plugins.run_protocol_complete_processors(
-        input_dir='/in',
-        manifest={},
-        output_dir='/out',
-        files='written',
+        input_dir=str(tmp_path), manifest={}, files='written'
     )
 
     assert calls == ['runs_after']
 
 
-def test_auto_run_dispatcher_skips_when_all_opt_out(harness_ctx):
+def test_auto_run_dispatcher_skips_when_all_opt_out(harness_ctx, tmp_path):
     calls = []
 
     def proc(input_dir, manifest, output_dir):
@@ -357,10 +367,7 @@ def test_auto_run_dispatcher_skips_when_all_opt_out(harness_ctx):
     spec = _make_spec(name='not_opted')  # default False
     harness_ctx.plugins.post_processing.register(spec, proc)
     harness_ctx.plugins.run_protocol_complete_processors(
-        input_dir='/in',
-        manifest={},
-        output_dir='/out',
-        files='written',
+        input_dir=str(tmp_path), manifest={}, files='written'
     )
     assert calls == []
 
@@ -422,13 +429,13 @@ def test_live_processing_register_duplicate_name_raises(harness_ctx):
 
 
 def test_rest_register_is_refused_with_what_the_author_can_do(harness_ctx):
-    """The words name the stub-mode opt-in, the one thing a plugin author
-    can do, and point at no document LVP does not ship."""
+    """The words name the namespaces a plugin serves through instead, and
+    point at no document LVP does not ship."""
     spec = _make_spec(name='rest_attempt')
     with pytest.raises(PluginRegistrationError) as exc:
         harness_ctx.plugins.rest.register(spec, MagicMock(name='router'))
     msg = str(exc.value)
-    assert 'enable_stub_mode' in msg
+    assert 'post_processing, live_processing or ui' in msg
     assert re.search(r'\.md\b', msg) is None, msg
     outcome = outcome_of(exc.value)
     assert (outcome.kind, outcome.cause, outcome.reason) == (
@@ -436,73 +443,6 @@ def test_rest_register_is_refused_with_what_the_author_can_do(harness_ctx):
         RefusalCause.REQUEST,
         'rest_namespace_reserved',
     )
-
-
-# ---------------------------------------------------------------------------
-# RESTRegistry stub mode
-# ---------------------------------------------------------------------------
-
-
-def test_rest_stub_mode_accepts_registration(harness_ctx):
-    """enable_stub_mode() flips register() from raising to recording."""
-    harness_ctx.plugins.rest.enable_stub_mode()
-    spec = _make_spec(name='stubbed')
-    router = MagicMock(name='router')
-    # Should not raise.
-    harness_ctx.plugins.rest.register(spec, router)
-    # Health reports the registration.
-    health = harness_ctx.plugins.rest.health()
-    assert len(health.loaded) == 1
-    assert health.loaded[0].name == 'stubbed'
-    assert health.loaded[0].namespace == 'rest'
-
-
-def test_rest_stub_mode_does_not_mount_route(harness_ctx):
-    """Stub-mode registration records the spec but does not mount a route."""
-    harness_ctx.plugins.rest.enable_stub_mode()
-    spec = _make_spec(name='stubbed_no_mount')
-    router = MagicMock(name='router')
-    harness_ctx.plugins.rest.register(spec, router)
-    # Router is never invoked: no .include_router / .add_api_route / etc.
-    router.include_router.assert_not_called()
-    router.add_api_route.assert_not_called()
-
-
-def test_rest_stub_mode_duplicate_registration_raises(harness_ctx):
-    """Stub-mode honors the _assert_unique contract from _BaseNamespace."""
-    harness_ctx.plugins.rest.enable_stub_mode()
-    spec = _make_spec(name='dupe')
-    harness_ctx.plugins.rest.register(spec, MagicMock(name='router1'))
-    with pytest.raises(PluginRegistrationError) as exc:
-        harness_ctx.plugins.rest.register(spec, MagicMock(name='router2'))
-    assert 'already registered' in str(exc.value)
-
-
-def test_rest_stub_mode_disabled_restores_fail_loud(harness_ctx):
-    """disable_stub_mode() reverts to the default raise behavior;
-    previously-stubbed registrations remain visible in health()."""
-    harness_ctx.plugins.rest.enable_stub_mode()
-    spec_a = _make_spec(name='stub_a')
-    harness_ctx.plugins.rest.register(spec_a, MagicMock(name='router_a'))
-
-    harness_ctx.plugins.rest.disable_stub_mode()
-
-    spec_b = _make_spec(name='post_disable')
-    with pytest.raises(PluginRegistrationError):
-        harness_ctx.plugins.rest.register(spec_b, MagicMock(name='router_b'))
-
-    # The stubbed registration from before disable is still visible.
-    health = harness_ctx.plugins.rest.health()
-    names = [s.name for s in health.loaded]
-    assert 'stub_a' in names
-    assert 'post_disable' not in names
-
-
-def test_rest_stub_mode_default_off(harness_ctx):
-    """Stub mode is opt-in; default behavior is unchanged."""
-    spec = _make_spec(name='default_off')
-    with pytest.raises(PluginRegistrationError):
-        harness_ctx.plugins.rest.register(spec, MagicMock(name='router'))
 
 
 # ---------------------------------------------------------------------------
@@ -519,7 +459,7 @@ def test_all_health_returns_four_namespaces(harness_ctx):
 def test_all_health_initial_state_empty(harness_ctx):
     for ns in harness_ctx.plugins.all_health():
         assert ns.loaded == ()
-        assert ns.last_runtime_failures == ()
+        assert ns.runtime_failures == ()
     assert harness_ctx.plugins.not_loaded() == ()
 
 
@@ -539,8 +479,17 @@ def test_all_health_initial_state_empty(harness_ctx):
         ('==4.0.0', '4.0.1', False),
         ('<5.0.0', '4.5.0', True),
         ('<5.0.0', '5.0.0', False),
-        ('~=4.0.0', '4.5.0', True),
+        ('~=4.0.0', '4.0.7', True),
+        ('~=4.0.0', '4.5.0', False),
         ('~=4.0.0', '5.0.0', False),
+        ('~=4.0', '4.5.0', True),
+        ('>=4.0,<5', '4.2.0', True),
+        ('>=4.0.0', '4.0.0-beta48', True),
+        ('>=4.0.0', '4.0.0-beta (2026-03-19 08:58)', True),
+        ('4.0.0', '4.0.0', False),
+        ('', '4.0.0', False),
+        (',', '4.0.0', False),
+        ('  ', '4.0.0', False),
         ('garbage', '4.0.0', False),
         ('>=4.0.0', 'garbage', False),
         ('>=4.0.0', '', False),
@@ -601,7 +550,7 @@ class _FakeEntryPoint:
 
 def test_load_plugins_with_no_entry_points_loads_only_the_built_ins(harness_ctx):
     with patch('importlib.metadata.entry_points', return_value=[]):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert harness_ctx.plugins.post_processing.names() == ('stitcher',)
 
 
@@ -609,7 +558,7 @@ def test_load_plugins_registers_a_valid_plugin(harness_ctx):
     mod = _make_plugin_module('valid_pp')
     eps = [_FakeEntryPoint('valid_pp', mod)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert len(mod._register_calls) == 1
     assert mod._register_calls[0] is harness_ctx
     assert 'valid_pp' in harness_ctx.plugins.post_processing.names()
@@ -620,7 +569,7 @@ def test_load_plugins_skips_version_incompatible(harness_ctx):
     eps = [_FakeEntryPoint('too_new', mod)]
     harness_ctx.version = '4.0.0'
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert mod._register_calls == []
     assert 'too_new' in [s.name for s in harness_ctx.plugins.not_loaded()]
 
@@ -642,14 +591,85 @@ def test_load_plugins_refuses_a_plugin_older_than_the_hosts_minimum(harness_ctx,
         patch('importlib.metadata.entry_points', return_value=eps),
         patch('_lumascope.modules.plugins.notifications.report_outcome') as report,
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert mod._register_calls == []
     assert 'etaluma_engineering' not in harness_ctx.plugins.post_processing.names()
     report.assert_called_once()
     outcome = report.call_args.args[0]
     assert isinstance(outcome, PluginNotLoadedError)
     assert outcome.reason == 'plugin_not_loaded'
-    assert [(f.name, f.reason) for f in outcome.failures] == [('etaluma_engineering', reason)]
+    assert [(f.name, f.message) for f in outcome.failures] == [('etaluma_engineering', reason)]
+
+
+def test_each_plugin_that_did_not_load_is_one_sentence_whatever_its_message_ends_with(
+    harness_ctx,
+):
+    """A plugin's register() writes its own words: one ending in a period
+    and one not each close their sentence with one period, never two."""
+    stopped = _make_plugin_module('stopped')
+    unstopped = _make_plugin_module('unstopped')
+
+    def raises(words):
+        def register(ctx):
+            raise RuntimeError(words)
+
+        return register
+
+    stopped.register = raises('its config is missing.')
+    unstopped.register = raises('its config is missing')
+    eps = [_FakeEntryPoint('stopped', stopped), _FakeEntryPoint('unstopped', unstopped)]
+    with (
+        patch('importlib.metadata.entry_points', return_value=eps),
+        patch('_lumascope.modules.plugins.notifications.report_outcome') as report,
+    ):
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
+    report.assert_called_once()
+    assert str(report.call_args.args[0]) == (
+        'The "stopped" plugin did not load: its register() raised RuntimeError: its config'
+        ' is missing. The "unstopped" plugin did not load: its register() raised'
+        ' RuntimeError: its config is missing. The rest of LumaViewPro is unaffected.'
+    )
+
+
+def test_a_failed_plugins_own_account_is_one_sentence_whatever_it_ends_with(harness_ctx):
+    """A plugin's failure carries its own account (a processor's message)
+    as the outcome's last sentence: one period, whether the plugin wrote it."""
+    said = {}
+    for detail in ('its folder was gone.', 'its folder was gone'):
+        with patch('_lumascope.modules.plugins.notifications.report_outcome') as report:
+            harness_ctx.plugins.record_runtime_error(
+                'stitcher', 'auto_run_on_protocol_complete', detail=detail
+            )
+        said[detail] = str(report.call_args.args[0]).rsplit(' It said: ', 1)[1]
+    assert said == {
+        'its folder was gone.': 'its folder was gone.',
+        'its folder was gone': 'its folder was gone.',
+    }
+
+
+def test_a_known_plugin_with_no_spec_is_refused_as_older_than_the_hosts_minimum(harness_ctx):
+    """Every version of a known plugin at or above its minimum declares a
+    PluginSpec, so one found with none is older than the minimum and is told
+    so, not called something that is not a LumaViewPro plugin. The shape is
+    the engineering plugin up to 1.0.185: its spec import from the old layout
+    failed inside a try and left spec None."""
+    mod = types.ModuleType('etaluma_engineering')
+    mod.spec = None
+    mod.register = lambda ctx: None
+    eps = [_FakeEntryPoint('etaluma_engineering', mod)]
+    with (
+        patch.dict(
+            '_lumascope.modules.plugins.MINIMUM_PLUGIN_VERSIONS', {'etaluma_engineering': '1.0.6'}
+        ),
+        patch('importlib.metadata.entry_points', return_value=eps),
+        patch('_lumascope.modules.plugins.notifications.report_outcome') as report,
+    ):
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
+    report.assert_called_once()
+    outcome = report.call_args.args[0]
+    assert [(f.name, f.message) for f in outcome.failures] == [
+        ('etaluma_engineering', 'it is older than the 1.0.6 this LumaViewPro needs')
+    ]
 
 
 @pytest.mark.parametrize('version', ['1.0.6', '1.1.0'])
@@ -662,7 +682,7 @@ def test_load_plugins_loads_a_plugin_at_or_above_the_hosts_minimum(harness_ctx, 
         ),
         patch('importlib.metadata.entry_points', return_value=eps),
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert len(mod._register_calls) == 1
     assert 'etaluma_engineering' in harness_ctx.plugins.post_processing.names()
 
@@ -672,7 +692,7 @@ def test_load_plugins_continues_past_register_failure(harness_ctx):
     good = _make_plugin_module('good')
     eps = [_FakeEntryPoint('bad', bad), _FakeEntryPoint('good', good)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert 'good' in harness_ctx.plugins.post_processing.names()
     assert 'bad' not in harness_ctx.plugins.post_processing.names()
     # Failed plugin's unregister was called for cleanup attempt
@@ -700,7 +720,7 @@ def test_a_plugin_whose_register_raises_after_registering_leaves_nothing_registe
     with patch(
         'importlib.metadata.entry_points', return_value=[_FakeEntryPoint('half_loaded', mod)]
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
 
     plugins = harness_ctx.plugins
     assert [r.name for r in plugins.not_loaded()] == ['half_loaded']
@@ -739,7 +759,7 @@ def test_a_failed_register_under_a_taken_name_leaves_the_holders_registration(ha
     with patch(
         'importlib.metadata.entry_points', return_value=[_FakeEntryPoint('stitcher', installed)]
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert harness_ctx.plugins.post_processing.get('stitcher') is processor
     assert [r.name for r in harness_ctx.plugins.not_loaded()] == ['stitcher']
 
@@ -751,7 +771,7 @@ def test_load_plugins_skips_module_without_spec(harness_ctx):
     # No mod.spec attribute.
     eps = [_FakeEntryPoint('no_spec_plugin', mod)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert harness_ctx.plugins.post_processing.names() == ('stitcher',)
 
 
@@ -774,7 +794,7 @@ def test_unload_plugins_calls_unregister_in_reverse_order(harness_ctx):
     a, b, c = make_tracking('a'), make_tracking('b'), make_tracking('c')
     eps = [_FakeEntryPoint('a', a), _FakeEntryPoint('b', b), _FakeEntryPoint('c', c)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     harness_ctx.plugins.unload(harness_ctx)
     assert call_order == ['c', 'b', 'a']
 
@@ -784,11 +804,30 @@ def test_unload_plugins_swallows_unregister_failure(harness_ctx):
     good = _make_plugin_module('good_unload')
     eps = [_FakeEntryPoint('bad', bad), _FakeEntryPoint('good', good)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     # Should not raise even though bad.unregister will throw.
     harness_ctx.plugins.unload(harness_ctx)
     assert len(bad._unregister_calls) == 1
     assert len(good._unregister_calls) == 1
+
+
+def test_unload_removes_a_plugins_frame_listener_without_its_unregister(sim_scope):
+    """The host removes a plugin's frame listener at unload: a plugin's own
+    unregister does not, and the listener is no longer listed."""
+    registry = PluginRegistry(sim_scope)
+    host = types.SimpleNamespace(plugins=registry)
+    mod = types.ModuleType('fake_plugin_live_unload')
+    mod.__version__ = '0.1.0'
+    mod.spec = _make_spec(name='live_unload')
+    mod.register = lambda ctx: ctx.plugins.live_processing.register(mod.spec, lambda frame: None)
+    mod.unregister = lambda ctx: None
+    with patch('importlib.metadata.entry_points', return_value=[_FakeEntryPoint('live', mod)]):
+        registry.load(host, '4.0.0', no_engineering=False)
+    assert [s.name for s in registry.live_processing.health().loaded] == ['live_unload']
+
+    registry.unload(host)
+
+    assert registry.live_processing.health().loaded == ()
 
 
 class TestAttributeException:

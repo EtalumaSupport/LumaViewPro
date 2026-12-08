@@ -59,8 +59,8 @@ START_Z_UM = 7000.0
 def _numbers(objective) -> tuple[float, float, float]:
     return (
         objective.autofocus_half_range_um,
-        objective.autofocus_step_max_um,
-        objective.autofocus_step_min_um,
+        objective.max_autofocus_step_um,
+        objective.min_autofocus_step_um,
     )
 
 
@@ -88,11 +88,11 @@ def swept(tmp_path_factory):
     root = tmp_path_factory.mktemp('installation')
     shutil.copytree(REPO_ROOT / 'data', root / 'data')
     catalogue_file = root / 'data' / 'objectives.json'
-    catalogue = json.loads(catalogue_file.read_text())
-    catalogue[EQUAL_STEPS_ID] = {**catalogue['20x Oly'], **EQUAL_STEPS}
-    catalogue_file.write_text(json.dumps(catalogue))
+    catalog = json.loads(catalogue_file.read_text())
+    catalog[EQUAL_STEPS_ID] = {**catalog['20x Oly'], **EQUAL_STEPS}
+    catalogue_file.write_text(json.dumps(catalog))
 
-    scope = build_scope(simulate=True, sim_model='LS850', source_path=root)
+    scope = build_scope(simulate=True, sim_model='LS850', installation_path=root)
     try:
         bind_settings_like_a_session(scope)
         for driver in (scope._led_driver, scope._motion_driver, scope._camera_driver):
@@ -174,7 +174,7 @@ def test_a_first_pass_that_is_no_whole_number_of_steps_stays_in_its_window(sim_s
     # 750 above the start's window bottom. Started 1000 below the top of
     # travel, a 7th target would be asked past it.
     runner = af_runner_on(sim_scope, pattern='white')
-    top = sim_scope.motion.get_axis_limits('Z').max_um
+    top = sim_scope.motion.axis_limits('Z').max_um
     start = top - 1000.0
     scored = []
 

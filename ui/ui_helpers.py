@@ -1,6 +1,6 @@
 # Copyright Etaluma, Inc.
 """
-UI helper functions -- manipulate Kivy widgets, window titles, LED buttons.
+UI helper functions -- manipulate Kivy widgets, the status line, LED buttons.
 
 Moved from src/_lumascope/modules/ui_helpers.py to ui/ because this is GUI code (imports
 Kivy Window). A compatibility shim at src/_lumascope/modules/ui_helpers.py
@@ -8,24 +8,25 @@ re-exports everything for existing callers.
 """
 
 import datetime
+import decimal
 import logging
-import threading
+import time
 import typing
 
 from kivy.clock import Clock
 from kivy.properties import AliasProperty, StringProperty
 from kivy.uix.accordion import AccordionItem
 from kivy.uix.textinput import TextInput
-from _lumascope.modules import gui_logger, live_work, wall_time
+from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.acquire_mode import AcquireMode
-from _lumascope.modules.caller import Caller, calling
+from _lumascope.modules.run_events import FrameCaptured
 from _lumascope.modules.ui_queue import schedule_ui as _schedule_ui
-from _lumascope.modules.run_events import VideoPhase
+from ui.scope_display import HeldFrame
+from ui.setting_controls import SettingControl, Toggle
 
 import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.config_helpers as config_helpers
-import _lumascope.modules.image_utils as image_utils
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.coord_transformations import PlateLocation
@@ -51,162 +52,41 @@ def report_ui_thread_hold(dt: float) -> None:
     before ``build()`` scheduled this. A field bundle's 9-10 s protocol
     loads froze the GUI with no line saying so; the watchdog's UI probe
     sees only a hold of a minute or more, and dumps the stack it is in.
+
+    A stretch in which no thread of the process ran is not the thread's:
+    a field bundle's standby read as an hour's hold. The session's
+    heartbeat says such a stretch, and this line gives the thread only the
+    rest of its window, saying nothing when the rest is under the report's
+    threshold.
     """
-    if dt > UI_HOLD_REPORT_S:
-        ended = wall_time.now() - datetime.timedelta(seconds=Clock.time() - Clock.get_time())
-        began = ended - datetime.timedelta(seconds=dt)
-        logger.warning(
-            f'[UI        ] The UI thread was held {dt:.1f} s, '
-            f'{began.time().isoformat(timespec="milliseconds")} - '
-            f'{ended.time().isoformat(timespec="milliseconds")}'
-        )
-
-
-def run_reported(
-    call: typing.Callable[[], object],
-    redraw: typing.Callable[[], None] | None,
-    label: str,
-) -> None:
-    """Run an API call a person asked for, here, and report its outcome; then redraw.
-
-    The one place in the GUI where an API call's exception is caught. The
-    exception is the API's answer, and the reporter shows it as its type says
-    -- a refusal as a warning under its own title, a fault as an error -- so
-    no widget writes its own popup or decides what an outcome means. The
-    redraw then shows the scope's state read back from the API, whatever the
-    call did; a widget changes nothing ahead of that answer.
-
-    For members that do not wait on a lane: the call runs on this thread,
-    before the next thing this thread does, so a continuation that reads what
-    the call applied sees it. A member that waits on a lane raises here, by
-    name, instead of freezing the window; it goes through submit_reported.
-
-    A call that raises is also recorded against the frame it ran in, for
-    refused_in_this_input: a button whose own touch committed a refused
-    edit does not act on the value the person just tried to change.
-
-    Args:
-        call: The API call, closed over any value a widget holds. Its return
-            is ignored: nothing in the GUI branches on it.
-        redraw: Shows the API's state, or None when the call's own callback
-            already does.
-        label: The gesture's interaction-log label; the outcome's category.
-    """
-    from _lumascope.modules.sequential_io_executor import inline_outcome
-
-    global _unanswered_frame
-    with inline_outcome():
-        if not _reported(call, label):
-            _unanswered_frame = _input_frame()
-    _reported(redraw, label)
-
-
-# The frame in which run_reported last reported a call that raised.
-_unanswered_frame: int | None = None
-
-
-def _input_frame() -> int:
-    from kivy.clock import Clock
-
-    return Clock.frames
-
-
-def refused_in_this_input() -> bool:
-    """Whether a request made in the input now being handled was not taken.
-
-    Kivy commits a focused field on the touch that leaves it, before that
-    touch's button handler runs, and both happen in one frame. A button
-    pressed straight off an edit the API refused would otherwise act on the
-    value the person just tried to change, so a handler that acts on such a
-    value asks this first and does nothing when it is true.
-    """
-    return _unanswered_frame is not None and _unanswered_frame == _input_frame()
-
-
-def submit_reported(
-    call: typing.Callable[[], object],
-    redraw: typing.Callable[[], None] | None,
-    label: str,
-    *,
-    stop: bool = False,
-    lane: 'SequentialIOExecutor | None' = None,
-    budget_of: typing.Callable[..., object] | None = None,
-) -> None:
-    """Run an API call that may block off the GUI thread and report its outcome; then redraw.
-
-    run_reported's twin for members that wait on a lane (hardware, a lane's
-    answer). The redraw is scheduled back onto the GUI thread afterwards,
-    whatever the outcome. The call reads no widget and touches nothing in
-    the GUI: any value a widget holds is read before this is called and
-    closed over.
-
-    Where the call runs:
-        lane: The one lane every member in *call* dispatches to (the camera
-            lane for camera members, the IO lane for motion and LED ones).
-            The call runs on that lane's worker, where its members run
-            inline, so a person's actions on one device run in the order
-            they were made while the other device's lane keeps working -- a
-            gain change does not wait behind a home. Only a call whose
-            members all dispatch to this one lane may name it: a member
-            that dispatches elsewhere raises on the lane worker rather than
-            wait on another lane. Or an executor that is not a lane, for a
-            call that waits on several lanes for minutes (the support
-            report on ``diagnostics_executor``), so it holds neither a
-            device lane nor the worker pool a Stop goes through.
-        None: the GUI's worker pool, for a call that spans lanes (a run's
-            start or Stop). One worker, so actions run in the order they
-            were made, and a Stop submitted at high priority goes first.
-
-    The redraw runs exactly once per submit, whatever the outcome: the call
-    returned or raised, the lane refused the task at submit, while it was
-    queued or as it left the queue, or the executor was not taking work. A
-    widget that shows a request as pending is cleared only by its redraw,
-    so a lost redraw leaves it dead. An executor that is not taking work
-    (closing down, or fenced by a run) never runs the task and answers
-    nothing, so that one outcome is redrawn from here; every other outcome
-    reaches the task's callback once. The executor's own narration is the
-    record of a refused or dropped call, under the gesture's label.
-
-    One executor path runs no callback, so its redraw is lost: a task whose
-    worker was abandoned by wedge recovery while stuck inside it.
-
-    ``stop`` is for a Stop: it goes ahead of every queued request, so a
-    person stopping a run is never kept waiting behind work they asked for
-    before it.
-
-    ``budget_of`` is the API member *call* runs, when that member declares
-    how long it may legitimately take (``@slow_task_budget``): the task
-    carries the member's budget, so a member that runs for minutes is not
-    logged as a slow task each time it succeeds. The cost is the member's;
-    the GUI only says which member it called.
-    """
-    from _lumascope.modules.sequential_io_executor import (
-        PRIORITY_HIGH,
-        PRIORITY_MED,
-        SLOW_TASK_BUDGET_ATTR,
-        IOTask,
+    if dt <= UI_HOLD_REPORT_S:
+        return
+    since_frame_s = Clock.time() - Clock.get_time()
+    ended = wall_time.now() - datetime.timedelta(seconds=since_frame_s)
+    began = ended - datetime.timedelta(seconds=dt)
+    window_ended = time.monotonic() - since_frame_s
+    stopped_s = process_stopped_s(window_ended - dt, window_ended)
+    if dt - stopped_s <= UI_HOLD_REPORT_S:
+        return
+    stopped = f'; for {stopped_s:.1f} s of it no LVP thread ran' if stopped_s else ''
+    logger.warning(
+        f'[UI        ] The UI thread was held {dt - stopped_s:.1f} s, '
+        f'{began.time().isoformat(timespec="milliseconds")} - '
+        f'{ended.time().isoformat(timespec="milliseconds")}{stopped}'
     )
 
-    def _redraw():
-        _schedule_ui(lambda dt: _reported(redraw, label))
 
-    def _off_the_gui_thread():
-        # The GUI's request, on whichever worker or lane runs it.
-        with calling(Caller.GUI):
-            _reported(call, label)
+def process_stopped_s(began: float, ended: float) -> float:
+    """The seconds of ``began`` to ``ended`` (``time.monotonic``) in which no thread of the process ran.
 
-    # The executor names a refused task by its action, so the action carries
-    # the gesture's label rather than this wrapper's name.
-    _off_the_gui_thread.__name__ = _off_the_gui_thread.__qualname__ = f'UI:{label}'
-    budget = getattr(budget_of, SLOW_TASK_BUDGET_ATTR, None)
-    if budget is not None:
-        setattr(_off_the_gui_thread, SLOW_TASK_BUDGET_ATTR, budget)
-
-    executor = lane if lane is not None else _app_ctx.ctx.worker_pool
-    priority = PRIORITY_HIGH if stop else PRIORITY_MED
-    queued = executor.put(IOTask(action=_off_the_gui_thread, callback=_redraw, priority=priority))
-    if queued is None:
-        _redraw()
+    The GUI's one read of the session's heartbeat, for every line that
+    would otherwise give such a stretch to the UI thread or the live view.
+    Zero before the session exists, when no heartbeat runs.
+    """
+    session = _app_ctx.ctx.session if _app_ctx.ctx is not None else None
+    if session is None:
+        return 0.0
+    return session.metrics_logger.stopped_within(began, ended)
 
 
 def take_back_control() -> None:
@@ -216,7 +96,12 @@ def take_back_control() -> None:
     banner showed or one taken since, since control back is what was asked
     for; with none held, nothing is ended and nothing is said.
     """
-    submit_reported(_app_ctx.ctx.session.take_back_control, None, 'TAKE_BACK_CONTROL')
+    gui_request.submit_reported(
+        _app_ctx.ctx.session.take_back_control,
+        None,
+        'TAKE_BACK_CONTROL',
+        lane=_app_ctx.ctx.worker_pool,
+    )
 
 
 def stop_the_stage() -> None:
@@ -224,33 +109,39 @@ def stop_the_stage() -> None:
 
     Sent on a thread of its own. Not the GUI thread: on a board that has
     stopped answering a STOP holds its exchange for seconds, and the window
-    would freeze for them. Not the IO lane or the worker pool: either may be
-    held by the very work the person is stopping. Every press sends; the API
+    would freeze for them. Not the MOTION lane or the worker pool: either may
+    be held by the very work the person is stopping. Every press sends; the API
     decides what a press stops and what it refuses.
     """
 
-    def _press():
-        with calling(Caller.GUI):
-            _reported(_app_ctx.ctx.scope.motion.stop_motion, 'STOP')
-
-    threading.Thread(target=_press, name='STOP', daemon=True).start()
+    gui_request.press_stop(_app_ctx.ctx.scope.motion.stop_motion)
 
 
-def run_unasked(call: typing.Callable[[], object], label: str) -> bool:
-    """Run for an edge no person asked for; a raise is reported, not raised.
+def schedule_ui_interval(
+    callback: typing.Callable[[float], object], interval_s: float, label: str
+) -> object:
+    """Run *callback* every *interval_s* seconds on the UI thread; a raise is reported, and the schedule goes on.
 
-    A run-state edge redraws on the clock, a step-list change redraws the
-    step editor, the application's close stops a live run. A raise out of a
-    clock callback or a shutdown step reaches the main loop and closes the
-    application, and nothing waits on these calls, so a fault stops here --
-    reported as unasked, which an unattended run's mute and the repeat
-    window apply to -- and the next edge runs again.
+    Kivy ends a repeating schedule whose callback raised, whatever the
+    application's exception handler answers, so a display drawn by one
+    would stop at its first fault and go on showing its last value as if
+    it were live. Every repeating GUI callback is scheduled here instead:
+    a raise is reported unasked under *label*, as ``run_unasked`` reports
+    it, and the next tick runs again. A tick that returned answers what
+    *callback* answered, so a callback still ends its own schedule by
+    returning False.
 
-    True when *call* returned, False when it raised and was reported: a
-    step that must follow whether or not the call got through runs on
-    False, without deciding what the outcome meant.
+    Returns the Kivy event, the one handle that cancels the schedule. The
+    schedule holds *callback*, and the object it is bound to, until that
+    handle is canceled.
     """
-    return _contained(call, label, solicited=False)
+
+    def _tick(dt: float) -> object:
+        answered = []
+        gui_request.run_unasked(lambda: answered.append(callback(dt)), label)
+        return answered[0] if answered else None
+
+    return Clock.schedule_interval(_tick, interval_s)
 
 
 class CommitInput(TextInput):
@@ -323,6 +214,22 @@ class CommitInput(TextInput):
         """The person's entry, bound in the kv; one call per entry."""
 
 
+def slider_value(slider) -> float:
+    """The value a slider is at, as its step states it.
+
+    Kivy snaps a drag onto the step in binary floats, so a 0.1 step lands
+    on 2.5000000000000004; the step's own decimal places read it back as
+    2.5. A whole-number step answers an int, and a step of 0, Kivy's
+    unstepped slider, the value as it is.
+    """
+    if not slider.step:
+        return slider.value
+    places = -decimal.Decimal(repr(float(slider.step))).normalize().as_tuple().exponent
+    if places <= 0:
+        return round(slider.value)
+    return round(slider.value, places)
+
+
 def show_on_slider(slider, value: float) -> None:
     """Show *value* on a slider a redraw writes, unless the operator is dragging it.
 
@@ -333,6 +240,67 @@ def show_on_slider(slider, value: float) -> None:
     if getattr(slider, 'user_interacting', False):
         return
     slider.value = value
+
+
+class SettingControls:
+    """A panel's setting toggles and pickers, from its rows in ``ui/setting_controls.py``.
+
+    The panel names its rows in ``setting_controls``; its kv binds a
+    toggle's release to ``toggle_control`` and a picker's text to
+    ``pick_control``, each with the widget's id. What follows a stored
+    change -- a redraw elsewhere, the stage's step locations, the tooltips
+    -- is the settings follower's (``ui/listener_bridge.py``), whoever
+    wrote it, so nothing here repeats it.
+    """
+
+    setting_controls: typing.ClassVar[tuple[SettingControl, ...]] = ()
+
+    def toggle_control(self, widget_id: str) -> None:
+        """Record and write the toggle a person released."""
+        control = self._setting_control(widget_id)
+        enabled = self.ids[widget_id].state == 'down'
+        gui_logger.toggle(control.record, enabled)
+        self._write_setting_control(control, enabled, control.record)
+
+    def pick_control(self, widget_id: str) -> None:
+        """Write the choice a picker shows, unless it shows the stored value.
+
+        Bound to the text, which a show sets as well as a pick, so the
+        stored value's label is no pick and writes nothing; and nothing is
+        recorded here, since a value change is not a person's: the
+        PickSpinner records the pick itself.
+        """
+        control = self._setting_control(widget_id)
+        widget = self.ids[widget_id]
+        if widget.text == control.label(_app_ctx.ctx.session.setting(control.path)):
+            return
+        self._write_setting_control(control, control.value_of(widget.text), widget.log_name)
+
+    def show_controls(self) -> None:
+        """Show each row's stored value: a toggle's state, a picker's choices then its text.
+
+        The choices go first: a picker's text set from the store is the
+        stored value's label, which ``pick_control`` takes as no pick.
+        """
+        session = _app_ctx.ctx.session
+        for control in self.setting_controls:
+            widget = self.ids[control.widget]
+            stored = session.setting(control.path)
+            if isinstance(control, Toggle):
+                widget.state = 'down' if stored else 'normal'
+            else:
+                widget.values = [control.label(choice) for choice in control.choices]
+                widget.text = control.label(stored)
+
+    def _setting_control(self, widget_id: str) -> SettingControl:
+        return next(c for c in self.setting_controls if c.widget == widget_id)
+
+    def _write_setting_control(self, control: SettingControl, value: object, label: str) -> None:
+        """Hand the value to the settings writer; the controls then show what is stored."""
+        ctx = _app_ctx.ctx
+        gui_request.run_reported(
+            lambda: ctx.set_setting(control.path, value), self.show_controls, label
+        )
 
 
 def typed_number(
@@ -356,69 +324,66 @@ def typed_number(
         return None
 
 
-def _reported(fn: typing.Callable[[], object] | None, label: str) -> bool:
-    """Run *fn* and hand whatever it raises to the one reporter, as a person's request.
-
-    The reporting core both boundary forms share. A redraw goes through it
-    too, so a widget that fails to draw is reported as a fault rather than
-    exiting the app from a clock callback. True when *fn* returned.
-    """
-    return _contained(fn, label, solicited=True)
-
-
-def _contained(fn: typing.Callable[[], object] | None, label: str, *, solicited: bool) -> bool:
-    """The only place in the GUI that catches an outcome: run *fn*, report what it raises.
-
-    True when *fn* returned (or there was none), False when it raised.
-    """
-    if fn is None:
-        return True
-    from _lumascope.modules.notification_center import notifications
-
-    try:
-        fn()
-    except Exception as e:
-        notifications.report_outcome(e, solicited=solicited, category=f'UI:{label}')
-        return False
-    return True
-
-
 # ============================================================================
 # Saved-folder helper
 # ============================================================================
 
 
-def show_captured_frame(image, frames_summed: int, frame_significant_bits: int) -> None:
+# How long a run's saved frame, and Enhance's preview, stay on screen
+# before live view comes back: long enough to see, short against a run's
+# step.
+BRIEF_HOLD_S = 1.0
+
+
+def show_captured_frame(captured: FrameCaptured) -> None:
     """Every GUI run's ``frame_captured``: hold the frame a run just captured on screen.
 
-    Rendered as a JPG save renders it -- a sum against one frame's white,
-    brighter -- on the run's thread, where the engine delivers the event, so
-    the display only uploads the result. The display is looked up when the
-    frame arrives, not when the run starts.
+    On the run's thread, where the engine delivers the event; the display
+    renders the frame on its own thread, so the run does not wait for it,
+    and draws it in its own channel's color. The display is looked up when
+    the frame arrives, not when the run starts.
     """
-    rendered = image_utils.convert_sum_to_8bit(image, frames_summed, frame_significant_bits)
-    _app_ctx.ctx.scope_display.hold_protocol_saved_image(rendered, 8)
+    _app_ctx.ctx.scope_display.hold_protocol_saved_image(
+        captured.image,
+        captured.frames_summed,
+        captured.frame_significant_bits,
+        held=HeldFrame(BRIEF_HOLD_S, captured.channel, label=None),
+    )
 
 
-def restore_display_after_run(*_ended) -> None:
+def show_captured_still(captured: FrameCaptured) -> None:
+    """The Capture button's ``frame_captured``: hold the still just saved on screen.
+
+    For the user's ``capture_shown_s`` seconds, then live view comes back by
+    itself. On the camera lane, where the still sends it; the display renders
+    the still on its own thread, so the lane does not wait for it. The still
+    is shown as its file renders it: a sum against one frame's white,
+    brighter.
+    """
+    ctx = _app_ctx.ctx
+    ctx.scope_display.hold_protocol_saved_image(
+        captured.image,
+        captured.frames_summed,
+        captured.frame_significant_bits,
+        held=HeldFrame(
+            ctx.session.setting('capture_shown_s'), captured.channel, label='the captured still'
+        ),
+    )
+
+
+def restore_display_after_run() -> None:
     """Put the display back on the user's settings once a run has ended.
 
-    A run shows each step in the layer panel and in the shader's false
-    colour without writing the user's settings; this puts every layer's
+    A run shows each step in the channel panel and in the shader's false
+    color without writing the user's settings; this puts every channel's
     widgets back on the settings and the shader back on the shown channel's
-    layer. Takes and ignores ``run_ended``'s values.
+    channel.
     """
-    sync_layer_widgets_from_settings()
+    sync_channel_widgets_from_settings()
     ctx = _app_ctx.ctx
-    ctx.image_settings.layer_lookup(layer=ctx.session.shown_channel.channel).update_shader(dt=0)
-
-
-def set_last_save_folder(dir):
-    if dir is None:
-        return
-
-    ctx = _app_ctx.ctx
-    ctx.last_save_folder = dir
+    ctx.image_settings.channel_control_lookup(
+        channel=ctx.session.shown_channel.channel
+    ).update_shader(dt=0)
 
 
 # ============================================================================
@@ -426,17 +391,17 @@ def set_last_save_folder(dir):
 # ============================================================================
 
 
-def sync_layer_widgets_from_settings():
-    """Every layer's panel shows its stored settings again.
+def sync_channel_widgets_from_settings():
+    """Every channel's panel shows its stored settings again.
 
     The run-end callback: a run moves only the step pointer and writes no
-    layer setting, and its end restores the camera from the settings; this
-    shows every layer's stored settings once the run has let go. One call
-    per run, every layer.
+    channel setting, and its end restores the camera from the settings; this
+    shows every channel's stored settings once the run has let go. One call
+    per run, every channel.
     """
     ctx = _app_ctx.ctx
-    for layer in common_utils.get_layers():
-        ctx.image_settings.layer_lookup(layer=layer).sync_widgets_from_settings()
+    for channel in common_utils.get_channels():
+        ctx.image_settings.channel_control_lookup(channel=channel).sync_widgets_from_settings()
 
 
 def find_nearest_step(x, y, protocol):
@@ -513,29 +478,50 @@ def move_z(position: float):
     if _user_motion_locked('Z'):
         return
 
-    submit_reported(
+    gui_request.submit_reported(
         lambda: ctx.scope.motion.start_move_z(position),
         lambda: _handle_ui_update_for_axis(axis='Z'),
         'MOVE_Z',
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
     )
 
 
 def move_to_plate(label: str, at: 'PlateLocation') -> None:
     """Start X and Y moving to a plate position a person gave, in plate mm; started, not waited.
 
-    The API converts and bounds the number the person typed or clicked
+    The API converts and bounds the number the person typed
     (``MotionAPI.start_move_to_plate``), so a refusal names it in mm; an
     axis left None is not moved and not redrawn.
     """
     ctx = _app_ctx.ctx
-    axes = tuple(axis for axis, mm in (('X', at.x_mm), ('Y', at.y_mm)) if mm is not None)
     submit_move(
         label,
-        axes=axes,
+        axes=_plate_axes(at),
         call=lambda: ctx.scope.motion.start_move_to_plate(at),
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
     )
+
+
+def move_to_plate_nearest(label: str, at: 'PlateLocation') -> None:
+    """Start X and Y moving to a point a person picked on the plate, or as near it as the stage reaches; started, not waited.
+
+    As ``move_to_plate``, but a point past the stage's travel is moved to
+    by the API as near as it reaches, not refused
+    (``MotionAPI.start_move_to_plate_nearest``): the plate is drawn wider
+    than the stage reaches.
+    """
+    ctx = _app_ctx.ctx
+    submit_move(
+        label,
+        axes=_plate_axes(at),
+        call=lambda: ctx.scope.motion.start_move_to_plate_nearest(at),
+        lane=ctx.motion_executor,
+    )
+
+
+def _plate_axes(at: 'PlateLocation') -> tuple[str, ...]:
+    """The axes a plate move of ``at`` moves and redraws: X and Y, each that is given."""
+    return tuple(axis for axis, mm in (('X', at.x_mm), ('Y', at.y_mm)) if mm is not None)
 
 
 def go_to_bookmark(label: str, axes: tuple[str, ...]) -> None:
@@ -545,7 +531,18 @@ def go_to_bookmark(label: str, axes: tuple[str, ...]) -> None:
         label,
         axes=axes,
         call=lambda: ctx.session.start_go_to_bookmark(axes),
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
+    )
+
+
+def go_to_channel_focus(label: str, channel: str) -> None:
+    """Start Z moving to ``channel``'s saved focus for its Go To Focus button; started, not waited."""
+    ctx = _app_ctx.ctx
+    submit_move(
+        label,
+        axes=('Z',),
+        call=lambda: ctx.session.start_go_to_channel_focus(channel),
+        lane=ctx.motion_executor,
     )
 
 
@@ -558,57 +555,12 @@ def jog(axis: str, steps: float, coarse: bool):
     if _user_motion_locked(axis):
         return
     ctx = _app_ctx.ctx
-    submit_reported(
-        lambda: ctx.scope.motion.start_jog(axis, steps, coarse),
+    gui_request.submit_reported(
+        lambda: ctx.scope.motion.start_jog(axis, steps, coarse=coarse),
         lambda: _handle_ui_update_for_axis(axis='Z' if axis == 'Z' else 'XY'),
         f'JOG_{axis}',
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
     )
-
-
-def submit_gesture(
-    label: str,
-    *,
-    axes: typing.Iterable[str],
-    then: str,
-    moves: typing.Callable[[], None],
-    on_moved: typing.Callable[[], None] | None = None,
-) -> None:
-    """Run a person's several-axis gesture as one task on the IO lane.
-
-    The lane asks the motion API once whether every axis the gesture needs
-    knows where it is, then runs *moves*, whose members run inline there,
-    as one command (``motion.one_command``): a capture asked during the
-    gesture waits for all its moves, never taking the new X at the old Y.
-    A home or a stop can no longer land between the question and the moves,
-    and a refusal is shown once by the reporter instead of once per axis.
-    A move refused part way leaves the axes that already moved where they
-    went.
-
-    Submits and returns; nothing here waits on the lane, so a caller that
-    is itself running inline on a lane may start a gesture.
-
-    Args:
-        label: The gesture, as the reporter and the executor name it.
-        axes: The axes the gesture moves. They are asked about, and redrawn
-            once the task has ended whatever its outcome. Empty when the
-            gesture moves nothing (the scope has no motor board).
-        then: What the user does once the scope knows its position, ending
-            the refusal the API shows.
-        moves: The API calls, all on the IO lane.
-        on_moved: GUI work that belongs to a gesture that happened, run on
-            the GUI thread after the redraw and only when *moves* returned.
-    """
-    axes = tuple(axes)
-
-    def call() -> None:
-        if not axes:
-            moves()
-            return
-        with _app_ctx.ctx.scope.motion.one_command(axes, then=then):
-            moves()
-
-    submit_move(label, axes=axes, call=call, lane=_app_ctx.ctx.io_executor, on_moved=on_moved)
 
 
 def submit_move(
@@ -616,16 +568,16 @@ def submit_move(
     *,
     axes: typing.Iterable[str],
     call: typing.Callable[[], None],
-    lane: 'SequentialIOExecutor | None',
+    lane: 'SequentialIOExecutor',
     on_moved: typing.Callable[[], None] | None = None,
 ) -> None:
     """Run a person's move, redraw its axes, then its GUI work.
 
-    The lane half of ``submit_gesture``, for a move an API member composes
-    itself (asking about its axes included): the control-surface lock is
+    For a move an API member composes itself (a several-axis one asking
+    about its axes once, ``MotionAPI.one_command``): the control-surface lock is
     enforced here, *call* runs as one task on *lane* (``submit_reported``'s:
-    the IO lane for a call of motion members alone, None for the worker pool
-    when the call also waits on another lane), the axes are redrawn once the
+    the MOTION lane for a call of motion members alone, the worker pool when
+    the call also waits on another lane), the axes are redrawn once the
     task has ended whatever its outcome, and *on_moved* runs on the GUI
     thread only when *call* returned. A gesture's moves are started, never
     waited on, so the task holds the lane only for the commands.
@@ -648,7 +600,7 @@ def submit_move(
         if moved and on_moved is not None:
             on_moved()
 
-    submit_reported(moving, redraw, label, lane=lane)
+    gui_request.submit_reported(moving, redraw, label, lane=lane)
 
 
 def _redraw_gesture_axes(axes: tuple[str, ...]) -> None:
@@ -679,105 +631,17 @@ def move_home(axis: str):
         ctx.scope.motion.start_home(axis).add_done_callback(
             lambda done: _schedule_ui(lambda _dt: _home_settled(done, axis))
         )
-        # Only a home that started says so; the settle clears it.
-        set_title_event_text('Homing, please wait...')
 
-    run_reported(start, None, f'HOME_{axis}')
+    gui_request.run_reported(start, None, f'HOME_{axis}')
 
 
 def _home_settled(done, axis: str) -> None:
     """Read the settled home on the Kivy thread: its failure to the reporter, then the redraw."""
-    run_reported(done.result, lambda: move_home_cb(axis), f'HOME_{axis}')
-
-
-# ============================================================================
-# Window Title Helpers
-# ============================================================================
-#
-# Single-owner title bar:
-# - shader.py::_update_status_bar is the ONLY caller of Window.set_title().
-# - Other callers set the event-suffix via set_title_event_text() -- the next
-#   status tick composes the title from the product name and the suffix; the
-#   live readouts are on the status line, not the title.
-# - This eliminates the LumaViewPro / Lumaview Pro spelling oscillation
-#   between tickers.
-# Canonical product spelling is `LumaViewPro` (matches the repo name).
-
-_title_event_text = None
-
-# A status-line readout is padded to the width of its largest value, so it
-# holds still as its value changes: the status line is drawn in Roboto, whose
-# digits, figure space and minus sign are all one width (a hyphen is not).
-# The window title is not used for readouts; the operating system draws it in
-# its own font, whose digits differ in width on macOS.
-FIGURE_SPACE = '\N{FIGURE SPACE}'
-MINUS = '\N{MINUS SIGN}'
-
-
-def fixed_number(value: float, *, whole_digits: int, decimals: int, signed: bool = False) -> str:
-    """A status-line readout padded to the width of its largest value.
-
-    ``whole_digits`` and ``decimals`` are the largest value's; ``signed``
-    keeps a slot for a minus sign. A value larger than its width is shown
-    whole, never cut.
-    """
-    width = whole_digits + (1 + decimals if decimals else 0) + (1 if signed else 0)
-    digits = f'{abs(value):.{decimals}f}'
-    sign = MINUS if signed and value < 0 and float(digits) != 0 else ''
-    text = sign + digits
-    return FIGURE_SPACE * max(0, width - len(text)) + text
-
-
-def get_title_event_text():
-    return _title_event_text
-
-
-def set_title_event_text(text, *, stage=None):
-    """Set the suffix shown after the product name in the window title.
-    Pass None or '' to clear. ``stage`` names what a counting text is doing,
-    so the GUI record logs it once per stage (``gui_logger.display``). Safe
-    to call from any thread (single attribute write on a module-level
-    CPython str/None -- atomic under GIL)."""
-    global _title_event_text
-    _title_event_text = text or None
-    gui_logger.display('TITLE_EVENT', _title_event_text, stage=stage)
-
-
-# The suffix the last video progress wrote, so its 'ended' clears only its
-# own text: the slot also holds homing, compositing and file-drain text.
-_video_progress_text = None
-
-
-def show_video_progress(progress) -> None:
-    """Every GUI run's ``video_progress``: say in the title what a video step is doing.
-
-    On the UI thread. ``'ended'`` clears the suffix only while it still holds
-    the text this wrote; anything another writer has put there since stays.
-    """
-    global _video_progress_text
-    if progress.phase == VideoPhase.ENDED:
-        if get_title_event_text() == _video_progress_text:
-            set_title_event_text(None)
-        _video_progress_text = None
-        return
-    if progress.phase == VideoPhase.RECORDING:
-        # The step's length is which video this is; its elapsed seconds are progress.
-        text = f'Recording Video... {int(progress.elapsed_s)}s / {int(progress.total_s)}s'
-        stage = f'Recording Video... / {int(progress.total_s)}s'
-    else:
-        text = f'Writing Video... {int(progress.progress_pct)}%'
-        stage = 'Writing Video...'
-    _video_progress_text = text
-    set_title_event_text(text, stage=stage)
-
-
-def reset_title():
-    set_title_event_text(None)
+    gui_request.run_reported(done.result, lambda: move_home_cb(axis), f'HOME_{axis}')
 
 
 def move_home_cb(axis):
     _handle_ui_update_for_axis(axis=axis)
-    set_title_event_text(None)
 
 
 # ============================================================================
@@ -801,11 +665,17 @@ def live_histo_reverse():
         gui_logger.display('LIVE_EQUALIZATION', 'on')
 
 
-_DRAIN_TITLE = 'Writing protocol scan files to disk...'
-
-
 def work_item_text(item: live_work.WorkItem) -> str:
-    """One piece of the session's live work, as the close's popups show it."""
+    """One piece of the session's live work, as the status line and the close's popups show it.
+
+    Its figures unpadded: the work follows the line's fixed-width readouts,
+    so a count changing moves only what comes after it.
+    """
+    if item.elapsed_s is not None:
+        elapsed = f'{item.elapsed_s:.1f}'
+        if item.total_s is not None:
+            return f'{item.name} ({elapsed}s of {item.total_s:.0f}s)'
+        return f'{item.name} ({elapsed}s)'
     if item.progress_pct is not None:
         return f'{item.name} ({item.progress_pct:.0f}%)'
     if item.left is not None:
@@ -814,7 +684,7 @@ def work_item_text(item: live_work.WorkItem) -> str:
 
 
 def draw_shared_run_displays(lock, work) -> None:
-    """Draw the displays every run shares -- equalization, title, LED toggles.
+    """Draw the displays every run shares -- equalization and the LED toggles.
 
     Their only writer. Each run control redraws on every run-state edge,
     including the edge where ANOTHER run takes the scope, so a control
@@ -823,10 +693,9 @@ def draw_shared_run_displays(lock, work) -> None:
     a ``ControlsLock``) and live work (``work``, a ``LiveWork``), never
     from any one control's run.
 
-    While anything holds the scope its own writers title the window, so
-    the title is left to them; the LED toggles are reconciled only once
-    nothing holds the scope, after the run's hardware restore has settled
-    and with no diagnostic lighting the LEDs underneath them. A run still
+    The LED toggles are reconciled only once nothing holds the scope, after
+    the run's hardware restore has settled and with no diagnostic lighting
+    the LEDs underneath them. A run still
     unwinding at its release edge holds it here; the idle edge that
     follows draws the same.
     """
@@ -836,10 +705,6 @@ def draw_shared_run_displays(lock, work) -> None:
         live_histo_reverse()
     if any(work.has(kind) for kind in live_work.SCOPE_HOLDERS):
         return
-    if work.has(live_work.WorkKind.RUN_FILES):
-        set_title_event_text(_DRAIN_TITLE)
-    else:
-        reset_title()
     _app_ctx.ctx.ui_listener_bridge.reconcile_led_buttons()
 
 
@@ -850,40 +715,25 @@ def draw_shared_run_displays(lock, work) -> None:
 
 def reset_acquire_ui():
     ctx = _app_ctx.ctx
-    for layer in common_utils.get_layers():
-        layer_obj = ctx.image_settings.layer_lookup(layer=layer)
-        layer_obj._initializing = True
+    for channel in common_utils.get_channels():
+        channel_control = ctx.image_settings.channel_control_lookup(channel=channel)
+        channel_control._initializing = True
         try:
-            if ctx.settings[layer]['acquire'] == AcquireMode.IMAGE:
-                layer_obj.ids['acquire_image'].active = True
-            elif ctx.settings[layer]['acquire'] == AcquireMode.VIDEO:
-                layer_obj.ids['acquire_video'].active = True
+            if ctx.settings[channel]['acquire'] == AcquireMode.IMAGE:
+                channel_control.ids['acquire_image'].active = True
+            elif ctx.settings[channel]['acquire'] == AcquireMode.VIDEO:
+                channel_control.ids['acquire_video'].active = True
             else:
-                layer_obj.ids['acquire_none'].active = True
+                channel_control.ids['acquire_none'].active = True
         finally:
-            layer_obj._initializing = False
-
-
-def reset_stim_ui():
-    # Display only: a loaded protocol's stimulation was turned off by the
-    # Session (``ScopeSession.apply_channel_settings``), which writes it.
-    ctx = _app_ctx.ctx
-    for layer in common_utils.get_layers():
-        layer_obj = ctx.image_settings.layer_lookup(layer=layer)
-        if 'stim_config' in ctx.settings[layer] and ctx.settings[layer]['stim_config'] is not None:
-            layer_obj._initializing = True
-            try:
-                layer_obj.ids['stim_disable_btn'].active = True
-            finally:
-                layer_obj._initializing = False
-            layer_obj.update_stim_controls_visibility()
+            channel_control._initializing = False
 
 
 class LoggedAccordionItem(AccordionItem):
     """An accordion item that records a person opening it.
 
     Kivy expands a collapsed item in one place, its touch handler; the app's
-    own expands (start-up, a step's layer, a model swap, a resort) write
+    own expands (start-up, a step's channel, a model swap, a resort) write
     ``collapse`` directly and never pass through it. So the record is written
     here, before the expand and whatever it causes, and only for a person.
     ``on_collapse`` cannot carry it: it fires for both and does not say which.
@@ -892,8 +742,8 @@ class LoggedAccordionItem(AccordionItem):
     item that does not (tests/gui_logging_census.py).
 
     ``person_opened``, when the panel owning the item sets it, is called
-    after the record, for a person's open only: a layer drawer asks the
-    Session to show its layer there, and the app's own expands, which draw
+    after the record, for a person's open only: a channel drawer asks the
+    Session to show its channel there, and the app's own expands, which draw
     what the Session already shows, ask nothing.
     """
 
@@ -912,9 +762,9 @@ class LoggedAccordionItem(AccordionItem):
 def resort_accordion(accordion, items: typing.Sequence[tuple[object | None, bool]]) -> None:
     """Put an accordion's items back in canonical order, the one way both panels do it.
 
-    A live scope-model switch re-adds an item that was hidden, and add_widget
-    lands it wherever it lands; after a few switches the order is wrong. This
-    takes every child out and adds back, in *items* order, each widget whose
+    An item added after the kv build (the XY stage panel) lands wherever
+    add_widget puts it, and a channel's drawer is shown only when the unit
+    has the channel. This takes every child out and adds back, in *items* order, each widget whose
     flag says it is shown, then any child *items* does not name (a plugin's
     tab, registered after the kv build) below them, in the order they had.
 

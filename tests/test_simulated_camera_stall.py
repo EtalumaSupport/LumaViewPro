@@ -32,7 +32,10 @@ def _count_over(cam, seconds):
 
 
 class TestAStallIsRefusedWhereItCannotHappen:
-    @pytest.mark.parametrize('after_s,for_s', [(-1.0, 1.0), (0.0, 0.0), (1.0, -2.0)])
+    @pytest.mark.parametrize(
+        'after_s,for_s',
+        [(-1.0, 1.0), (0.0, 0.0), (1.0, -2.0), (float('nan'), 1.0), (0.0, float('nan'))],
+    )
     def test_a_stall_that_cannot_happen_is_refused_when_built(self, after_s, for_s):
         with pytest.raises(ValueError, match='lasts more than 0 s'):
             SimulatedStall(after_s=after_s, for_s=for_s)
@@ -53,13 +56,14 @@ class TestAStallIsRefusedWhereItCannotHappen:
             'sim_camera_stall',
         )
 
-    def test_a_scope_simulated_without_its_camera_refuses_a_stall_and_a_focal_spread(self):
-        # Both are the simulated camera's; refused before anything starts.
+    def test_a_scope_simulated_without_its_camera_refuses_each_of_the_cameras_options(self):
+        # Each is the simulated camera's; refused before anything starts.
         before = set(threading.enumerate())
         refused = {}
         for argument, value in (
             ('sim_camera_stall', SimulatedStall(0.0, 1.0)),
             ('sim_focal_spread_um', 25.0),
+            ('sim_camera_supports_high_conversion_gain', True),
         ):
             with pytest.raises(ArgumentRefusedError) as raised:
                 build_scope(simulate=True, sim_camera_present=False, **{argument: value})
@@ -67,6 +71,10 @@ class TestAStallIsRefusedWhereItCannotHappen:
         assert refused == {
             'sim_camera_stall': ('needs_simulated_camera', 'sim_camera_stall'),
             'sim_focal_spread_um': ('needs_simulated_camera', 'sim_focal_spread_um'),
+            'sim_camera_supports_high_conversion_gain': (
+                'needs_simulated_camera',
+                'sim_camera_supports_high_conversion_gain',
+            ),
         }
         assert [t for t in threading.enumerate() if t not in before] == []
 
@@ -113,7 +121,7 @@ def test_a_session_created_with_a_stall_stops_its_cameras_frames(tmp_path):
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS850T'),
         simulate=True,
-        simulated=SimulatedScope(camera_stall=SimulatedStall(0.0, 30.0)),
+        simulated_scope=SimulatedScope(camera_stall=SimulatedStall(0.0, 30.0)),
         warn_pre_release=False,
     )
     try:

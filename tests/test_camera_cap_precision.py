@@ -21,7 +21,7 @@ already declares for gain rather than at a second number chosen locally.
 from types import SimpleNamespace
 
 from _lumascope.modules import common_utils
-from _lumascope.modules.config_helpers import DEFAULT_MAX_GAIN_DB, camera_max_gain_for_ui
+from _lumascope.modules.config_helpers import camera_max_gain_for_ui
 
 # The value a real Basler daA3840-45um published for a 48 dB gain node.
 REPORTED_TAIL_CAP = 48.00000004350822
@@ -29,7 +29,7 @@ REPORTED_TAIL_CAP = 48.00000004350822
 
 class TestTheGainCapCarriesNoFloatTail:
     def test_a_reported_tail_does_not_reach_the_caller(self):
-        imaging = SimpleNamespace(gain_max_db=REPORTED_TAIL_CAP)
+        imaging = SimpleNamespace(max_gain_db=REPORTED_TAIL_CAP)
 
         assert camera_max_gain_for_ui(imaging) == 48.0
 
@@ -37,7 +37,7 @@ class TestTheGainCapCarriesNoFloatTail:
         """A bound must stay a value the camera takes, so normalising may move
         it inward but never outward past the reported ceiling by anything the
         camera could notice."""
-        imaging = SimpleNamespace(gain_max_db=REPORTED_TAIL_CAP)
+        imaging = SimpleNamespace(max_gain_db=REPORTED_TAIL_CAP)
 
         resolved = camera_max_gain_for_ui(imaging)
 
@@ -46,19 +46,17 @@ class TestTheGainCapCarriesNoFloatTail:
         assert resolved - REPORTED_TAIL_CAP < 1e-4
 
     def test_a_cap_already_at_precision_is_untouched(self):
-        imaging = SimpleNamespace(gain_max_db=24.0)
+        imaging = SimpleNamespace(max_gain_db=24.0)
 
         assert camera_max_gain_for_ui(imaging) == 24.0
 
-    def test_the_no_camera_default_still_applies_and_is_clean(self):
-        imaging = None
-
-        assert camera_max_gain_for_ui(imaging) == DEFAULT_MAX_GAIN_DB
+    def test_with_no_camera_there_is_no_cap(self):
+        assert camera_max_gain_for_ui(None) is None
 
     def test_the_precision_comes_from_the_existing_owner(self):
         """Not a second constant. If the owner's precision for gain changes,
         this resolver changes with it rather than disagreeing with it."""
-        imaging = SimpleNamespace(gain_max_db=REPORTED_TAIL_CAP)
+        imaging = SimpleNamespace(max_gain_db=REPORTED_TAIL_CAP)
 
         expected = round(REPORTED_TAIL_CAP, common_utils.max_decimal_precision('gain'))
 

@@ -21,10 +21,10 @@ from _lumascope.modules.exceptions import FileWriterStalledError, ProtocolRunRef
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.notification_center import OutcomeKind
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
-from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from _lumascope.modules.sequential_io_executor import ENQUEUED
-from tests.scope_fakes import real_executor_bundle, spec_scope
+from tests.scope_fakes import construct_session, real_executor_bundle, spec_scope
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 class _Scheduler:
@@ -48,11 +48,11 @@ class _Scheduler:
 @pytest.fixture
 def session():
     bundle = real_executor_bundle(file_io_executor=MagicMock())
-    session = ScopeSession(settings={}, scope=spec_scope(), executor_bundle=bundle)
+    session = construct_session(settings={}, scope=spec_scope(), executor_bundle=bundle)
     yield session
     # The planted writes went to a scripted lane that never runs them, so
     # nothing would ever land them; the session cannot close until they settle.
-    batch = session.sequenced_capture_runner.write_batch()
+    batch = session._sequenced_capture_runner.write_batch()
     if batch is not None:
         batch.abandon('the test is over')
         if batch.outcome is None:
@@ -63,7 +63,7 @@ def session():
 @pytest.fixture
 def scheduler(session):
     scheduler = _Scheduler()
-    session.sequenced_capture_runner.start_file_writer_check(scheduler)
+    session._sequenced_capture_runner.start_file_writer_check(scheduler)
     return scheduler
 
 
@@ -77,14 +77,14 @@ def _batch(
     lane = session.file_io_executor
     lane.put.return_value = ENQUEUED
     lane.in_flight_task_stalled.return_value = stalled
-    lane.describe_running_task.return_value = "write_capture 'B2_BF' 45s in flight"
+    lane.running_work.return_value = ('B2_BF', 45.0)
     lane.running_task = object() if task is None else task
     batch = RunWriteBatch(lane)
     for i in range(writes):
         batch.submit(lambda: None, {}, what=f'The image {i}', pace_until=None)
     if closed:
         batch.close()
-    session.sequenced_capture_runner._write_batch = batch
+    session._sequenced_capture_runner._write_batch = batch
     return batch
 
 
@@ -105,9 +105,9 @@ class TestTheStallIsReported:
         stall = stalls[0]
         assert (stall.kind, stall.shown, stall.solicited) == (OutcomeKind.FAULT, True, False)
         assert stall.title == 'File Writer Stalled'
-        assert stall.remedy is not None and stall.remedy.member == 'recover_file_writer'
-        assert '3 unsaved image(s)' in stall.message
-        assert "write_capture 'B2_BF'" in stall.message
+        assert stall.remedy is not None and stall.remedy.name == 'recover_file_writer'
+        assert '3 unsaved image(s)' in stall.detail
+        assert "writing 'B2_BF', 45 s in flight" in stall.detail
 
     @pytest.mark.slow
     def test_a_different_stuck_write_is_a_new_stall(self, session, centre_posts, scheduler):
@@ -158,15 +158,16 @@ def test_the_refusal_and_the_report_offer_one_remedy_in_one_set_of_words(
     report = _stalls(centre_posts)[0]
 
     with pytest.raises(ProtocolRunRefusedError) as refused:
-        session.sequenced_capture_runner.prepare(
+        session._sequenced_capture_runner.prepare(
             protocol=MagicMock(),
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='t',
             image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-            autogain_settings={},
+            autogain_settings=AutoGainSettings(
+                target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+            ),
             parent_dir=tmp_path,
         )
 
     assert refused.value.remedy == report.remedy
     cost = FileWriterStalledError.cost_sentence(3)
-    assert cost in refused.value.message and cost in report.message
+    assert cost in refused.value.message and cost in report.detail

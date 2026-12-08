@@ -4,7 +4,7 @@
 A ``rest_api`` the server cannot use is refused with
 ``RestServerNotStartedError`` naming each value, before anything is bound
 or started, from every host: the builder a program calls, the GUI's
-``serve_beside``, and ``python -m lumascope.rest``, which prints it and exits 1. The
+``ServedBeside.start``, and ``python -m lumascope.rest``, which prints it and exits 1. The
 load neither judges nor replaces the section, so a session comes up on it
 and a save writes back what the user wrote.
 """
@@ -18,7 +18,7 @@ import pytest
 
 from _lumascope.modules.exceptions import RestServerNotStartedError
 from _lumascope.modules.scope_session import ScopeSession
-from _lumascope.rest.server import build_server, serve_beside
+from _lumascope.rest.server import ServedBeside, build_server
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 # A section the server serves: this computer only, every client.
@@ -82,7 +82,7 @@ def test_a_rest_api_the_server_cannot_use_is_refused_by_the_builder_and_nothing_
         # The load leaves the section as handed: the session comes up on it.
         session = _session_with(tmp_path, section)
         try:
-            assert session.get_setting('rest_api') == section
+            assert session.setting('rest_api') == section
             threads_before = set(threading.enumerate())
             try:
                 build_server(session, shut_down=_never_shut_down)
@@ -101,13 +101,17 @@ def test_a_rest_api_the_server_cannot_use_is_refused_by_the_builder_and_nothing_
 
 def test_the_guis_start_refuses_it_where_the_start_is(tmp_path):
     session = _session_with(tmp_path, {**_SERVABLE, 'port': 70000})
+    beside = ServedBeside(lambda session: _never_shut_down())
     try:
         with pytest.raises(RestServerNotStartedError) as refused:
-            serve_beside(session, shut_down=_never_shut_down)
+            beside.start(session)
     finally:
         session.shutdown()
     assert refused.value.reason == 'rest_server_not_started'
     assert 'rest_api.port' in str(refused.value)
+    # The window's label says it in these few words: the setting it cannot use.
+    assert refused.value.brief == 'rest_api.port cannot be used'
+    assert beside.line == 'Not started (rest_api.port cannot be used)'
 
 
 def _installation_with(rest_api: dict):
@@ -119,7 +123,7 @@ def _installation_with(rest_api: dict):
     return root
 
 
-def test_the_headless_server_prints_it_and_exits_1(monkeypatch, capsys):
+def test_the_headless_server_prints_it_and_exits_1(monkeypatch, capsys, a_host_in_this_process):
     import _lumascope.modules.path_utils
     from _lumascope.rest.headless import main
 
@@ -138,13 +142,13 @@ def test_a_save_writes_back_the_rest_api_the_user_wrote():
     settings_file = ScopeSession.user_settings_file(root)
     session = ScopeSession.create(
         ScopeSession.load_user_settings(str(root)),
-        source_path=str(root),
+        installation_path=str(root),
         simulate=True,
         warn_pre_release=False,
         settings_file=settings_file,
     )
     try:
-        session.update_settings('jpg_quality', 90)
+        session.set_setting('jpg_quality', 90)
     finally:
         session.shutdown()
 

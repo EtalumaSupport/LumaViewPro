@@ -30,6 +30,20 @@ def copy_installation_files(data: pathlib.Path) -> None:
         shutil.copy(SHIPPED_DATA / name, pathlib.Path(data) / name)
 
 
+def an_installation_holding(directory: pathlib.Path, settings: dict) -> pathlib.Path:
+    """An installation at ``directory`` whose user settings are ``settings``.
+
+    The shipped installation files, and ``settings`` as its
+    ``data/current.json``, so ``ScopeSession.load_user_settings(directory)``
+    reads them as it reads a user's installation. Returns ``directory``.
+    """
+    data = pathlib.Path(directory) / 'data'
+    data.mkdir(parents=True, exist_ok=True)
+    copy_installation_files(data)
+    (data / 'current.json').write_text(json.dumps(settings), encoding='utf-8')
+    return pathlib.Path(directory)
+
+
 @functools.cache
 def shipped_grids():
     """The shipped tiling.json's grids, read as a scope reads them at bring-up.
@@ -43,7 +57,7 @@ def shipped_grids():
     return TilingGrids(SHIPPED_DATA / 'tiling.json')
 
 
-def _fluorescence_record(key: str, color: str, step_order: int) -> dict:
+def _fluorescence_record(key: str, color: str) -> dict:
     return {
         'key': key,
         'modality': 'fluorescence',
@@ -51,7 +65,6 @@ def _fluorescence_record(key: str, color: str, step_order: int) -> dict:
         'manual_max_exposure_ms': 1000,
         'manual_max_illumination_ma': None,
         'display_color': color,
-        'step_order': step_order,
         'sim_light_per_ma_s': 0.0126,
         'sim_light_magnification_power': 0,
     }
@@ -68,8 +81,8 @@ def _row(key: str, led: int, nm: int | None) -> dict:
 # Two fluorescence channels the release does not ship, on the two LED
 # addresses no shipped model drives, in colours no shipped channel has.
 ADDED_CHANNELS = (
-    _fluorescence_record('Ex445', '#00ffff', 9),
-    _fluorescence_record('Ex730', '#ff00ff', 10),
+    _fluorescence_record('Ex445', '#00ffff'),
+    _fluorescence_record('Ex730', '#ff00ff'),
 )
 
 # Three units on that release, by how many fluorescence channels each
@@ -125,22 +138,42 @@ def write_installation(root: pathlib.Path, *, board_block: dict | None = None) -
     return pathlib.Path(root)
 
 
+def process_logs_at(monkeypatch, root: pathlib.Path) -> pathlib.Path:
+    """Make ``root`` this process's installation for the support report's logs step.
+
+    A stand-in by design: the process's own log folder is fixed when the
+    process starts (``get_log_dir()``), so a test that reads what the
+    report collects from it names one of its own. The session's
+    installation, ``get_log_dir(installation_path)``, is left as it is.
+    Returns the process's log folder under ``root``, made.
+    """
+    from _lumascope.modules import path_utils, tech_support_report
+
+    def get_log_dir(installation_path=None):
+        return path_utils.get_log_dir(root if installation_path is None else installation_path)
+
+    monkeypatch.setattr(tech_support_report, 'get_log_dir', get_log_dir)
+    log_dir = get_log_dir()
+    log_dir.mkdir(parents=True)
+    return log_dir
+
+
 def use_release(monkeypatch, scopes: pathlib.Path) -> None:
     """Make ``scopes`` the process's release: its layer catalogue and its old names.
 
     Both are read once per process from the installation's own folder, so a
     test replaces the two caches for its own duration.
     """
-    from _lumascope.modules import layer_record
+    from _lumascope.modules import channel_record
     from _lumascope.modules.path_utils import read_installation_file
 
     contents = read_installation_file(scopes)
-    catalogue = layer_record.load_layer_catalogue(contents, scopes)
-    monkeypatch.setattr(layer_record, '_CATALOGUE_CACHE', catalogue)
+    catalog = channel_record.load_channel_catalog(contents, scopes)
+    monkeypatch.setattr(channel_record, '_CATALOG_CACHE', catalog)
     monkeypatch.setattr(
-        layer_record,
+        channel_record,
         '_OLD_NAMES_CACHE',
-        layer_record.load_old_channel_names(contents, scopes, catalogue),
+        channel_record.load_old_channel_names(contents, scopes, catalog),
     )
 
 
@@ -150,7 +183,7 @@ def write_release_with_added_channels(data: pathlib.Path) -> pathlib.Path:
 
     Adding a channel is a data change: one catalogue record and a unit's
     row. The caller replaces the process-wide catalogue with this file's
-    (``layer_record._CATALOGUE_CACHE``), since the release catalogue is
+    (``channel_record._CATALOG_CACHE``), since the release catalogue is
     read from the installation's own folder, not the scope's.
     """
     scopes = json.loads((SHIPPED_DATA / 'scopes.json').read_text(encoding='utf-8'))

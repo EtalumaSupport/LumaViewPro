@@ -27,7 +27,12 @@ import re
 import pytest
 
 import _lumascope.modules.config_helpers as config_helpers
-from _lumascope.modules.image_mode import ImageCaptureConfig, ImageMode, OutputFormat
+from _lumascope.modules.image_mode import (
+    ImageCaptureConfig,
+    ImageMode,
+    OutputFormat,
+    RecordingFormat,
+)
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 from tests.ast_seams import REPO_ROOT, MemberNames, tracked_files
 from tests.settings_fixtures import complete_settings
@@ -37,7 +42,7 @@ _OWNED_PARAMS = MemberNames(
     {
         'image_capture_config',
         'keep_led_between_steps',
-        'video_as_frames',
+        'recording_format',
         'separate_folder_per_channel',
         'timestamp_overlay',
         'video_max_fps',
@@ -80,7 +85,7 @@ def test_helper_passes_settings_values_through():
     out = config_helpers.get_sequenced_run_settings(
         complete_settings(
             keep_led_between_steps=True,
-            video_as_frames=True,
+            video_recording_format='frames',
             separate_folder_per_channel=True,
             video={'timestamp_overlay': False, 'max_fps': 5},
         ),
@@ -89,7 +94,7 @@ def test_helper_passes_settings_values_through():
     assert out == {
         'image_capture_config': ImageCaptureConfig.from_image_mode(ImageMode.EIGHT_BIT),
         'keep_led_between_steps': True,
-        'video_as_frames': True,
+        'recording_format': RecordingFormat.FRAMES,
         'separate_folder_per_channel': True,
         'timestamp_overlay': False,
         'video_max_fps': 5,
@@ -119,7 +124,7 @@ def test_autofocus_scan_forces_led_and_folder_safety(run_mode):
     literal at each."""
     settings = complete_settings(
         keep_led_between_steps=True,
-        video_as_frames=True,
+        video_recording_format='frames',
         separate_folder_per_channel=True,
     )
     out = config_helpers.get_sequenced_run_settings(settings, run_mode=run_mode)
@@ -142,7 +147,7 @@ def test_autofocus_scan_plan_carries_the_forced_values(run_mode):
     run_settings = config_helpers.get_sequenced_run_settings(
         complete_settings(
             keep_led_between_steps=True,
-            video_as_frames=True,
+            video_recording_format='frames',
             separate_folder_per_channel=True,
         ),
         run_mode=run_mode,
@@ -157,13 +162,13 @@ def test_autofocus_scan_plan_carries_the_forced_values(run_mode):
     )
 
 
-def test_a_composite_captures_8_bit_in_a_format_its_merge_reads():
+def test_a_composite_captures_as_a_scan_does_in_a_format_its_merge_reads():
     """The composite's image rule is the helper's, like the autofocus
-    overrides: its merge reads its inputs back as 8-bit, from a TIFF or an
-    OME-TIFF, whatever the user's image mode and sequenced format."""
+    overrides: it captures in the user's image mode like a scan, and only
+    its run format departs, to a TIFF or an OME-TIFF its merge reads."""
     settings = complete_settings(
         image_mode=ImageMode.SCIENTIFIC,
-        image_output_format={'live': 'TIFF', 'sequenced': OutputFormat.HYPERSTACK},
+        image_output_format={'live': 'TIFF', 'run': OutputFormat.HYPERSTACK},
     )
     composite = config_helpers.get_sequenced_run_settings(
         settings, run_mode=SequencedCaptureRunMode.SINGLE_COMPOSITE
@@ -171,10 +176,10 @@ def test_a_composite_captures_8_bit_in_a_format_its_merge_reads():
     scan = config_helpers.get_sequenced_run_settings(
         settings, run_mode=SequencedCaptureRunMode.SINGLE_SCAN
     )['image_capture_config']
-    assert composite.image_mode == ImageMode.EIGHT_BIT
-    assert composite.output_format_sequenced == OutputFormat.OME_TIFF
+    assert composite.image_mode == ImageMode.SCIENTIFIC
+    assert composite.output_format_run == OutputFormat.OME_TIFF
     assert scan.image_mode == ImageMode.SCIENTIFIC
-    assert scan.output_format_sequenced == OutputFormat.HYPERSTACK
+    assert scan.output_format_run == OutputFormat.HYPERSTACK
 
 
 def test_every_acquisition_run_call_is_classified():

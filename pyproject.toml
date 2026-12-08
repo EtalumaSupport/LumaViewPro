@@ -9,7 +9,10 @@ testpaths = ["tests"]
 # lumascope.pth the interpreter holds; tests/conftest.py exports the same
 # folder in PYTHONPATH for the processes the suite starts.
 pythonpath = ["src"]
-addopts = "--tb=short -q --durations=50 --dist loadgroup --max-worker-restart 0"
+addopts = "--tb=short -q --durations=50 --dist loadgroup --max-worker-restart 0 -p no:platformdirs"
+# platformdirs (4.14 on) registers a pytest plugin of its own; loaded, it imports
+# the real platformdirs before tests/conftest.py installs its stand-in, and the
+# tests then resolve real user folders. No package's own plugin is loaded here.
 # A dead xdist worker ends the run red. A replacement worker deadlocks the
 # loadgroup scheduler (pytest-xdist 3.8.0): the dead worker's whole workload
 # goes back on the queue, its completed units with it, and the replacement is
@@ -183,7 +186,7 @@ ignore = [
 "src/_lumascope/drivers/*.py" = [
     # Drivers have hardware register reads/writes with magic numbers; ruff
     # PLR2004 would flag every byte. (Re-evaluate per-driver if PLR is enabled.)
-    # Win32 ctypes Structure subclasses (winusb_iso.py) must match the API
+    # Win32 ctypes Structure subclasses (windows_usb.py) must match the API
     # struct names exactly -- same justification as the N803/N806 HW names.
     "N801",
 ]

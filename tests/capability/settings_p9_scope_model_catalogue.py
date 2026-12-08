@@ -9,33 +9,31 @@ import sys
 
 import harness as _common
 
-from _lumascope.modules.exceptions import ScopeModelUnknownError
+from _lumascope.modules.exceptions import CatalogNameRefusedError
 
 s, live = _common.make_session()
 try:
-    from _lumascope.modules.layer_record import load_scope_models
+    from _lumascope.modules.channel_record import load_scope_models
 
     models = load_scope_models()
     print('models a script can list:', sorted(models))
-    _common.ok('the catalogue is reachable below the GUI', bool(models))
+    _common.ok('the catalog is reachable below the GUI', bool(models))
     print(
         'same load duplicated in ui/microscope_settings.py:146-173 '
         "(json.load(...)['Models'] + _validate_scopes)"
     )
     # selecting one
     s.select_model(sorted(models)[0])
-    _common.ok(
-        'model selection recorded', s.get_settings_snapshot()['microscope'] == sorted(models)[0]
-    )
+    _common.ok('model selection recorded', s.settings_snapshot['microscope'] == sorted(models)[0])
     try:
         s.select_model('NotAScope')
         _common.ok(
-            'a model outside the catalogue is refused',
+            'a model outside the catalog is refused',
             False,
-            f'stored {s.get_settings_snapshot()["microscope"]!r}',
+            f'stored {s.settings_snapshot["microscope"]!r}',
         )
-    except ScopeModelUnknownError as e:
-        _common.ok('a model outside the catalogue is refused', True, str(e))
+    except CatalogNameRefusedError as e:
+        _common.ok('a model outside the catalog is refused', True, str(e))
     # capabilities still follow the hardware, not the stored model
     print(
         'capabilities after a bogus model: '

@@ -1,9 +1,11 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from _lumascope.modules.api_surface import FilePath
     from _lumascope.modules.lumascope_api import Lumascope
     from _lumascope.modules.scope_display_thread import ScopeDisplayThread
     from _lumascope.modules.scope_session import ScopeSession, SettingsLock
@@ -58,7 +60,7 @@ class AppContext:
     # no copy of either (the forwarders below).
     session: 'ScopeSession | None' = None
     version: str = ''
-    source_path: str = ''
+    installation_path: str = ''
 
     # UI components (set after widget tree builds in build())
     viewer: object = None  # Viewer widget (update_shader, black, white)
@@ -84,8 +86,6 @@ class AppContext:
     # State
     show_tooltips: bool = False
     live_histo_setting: bool = False
-    last_save_folder: str = None
-    max_gain: float = 0.0
     live_view_fps: int = 30
 
     # Initialization flag (replaces _app_initializing)
@@ -136,8 +136,13 @@ class AppContext:
 
     @property
     def io_executor(self) -> 'SequentialIOExecutor':
-        """The session's IO lane."""
+        """The session's IO lane, the LED board's."""
         return self._require_session().io_executor
+
+    @property
+    def motion_executor(self) -> 'SequentialIOExecutor':
+        """The session's MOTION lane."""
+        return self._require_session().motion_executor
 
     @property
     def camera_executor(self) -> 'SequentialIOExecutor':
@@ -160,12 +165,12 @@ class AppContext:
     # holding either half would let a caller construct a second store, or
     # a lock guarding only one alias of the dict, and nothing would report
     # the mismatch. Forwarding makes both unconstructible. Worker threads
-    # take get_settings_snapshot() at task entry and read from that;
-    # writers off the host thread use update_settings().
+    # take settings_snapshot at task entry and read from that;
+    # writers off the host thread use set_setting().
 
     @property
-    def settings(self) -> dict:
-        """The live settings dict, owned by the session."""
+    def settings(self) -> Mapping:
+        """The live settings, read-only, owned by the session."""
         return self._require_session().settings
 
     @property
@@ -173,15 +178,16 @@ class AppContext:
         """The lock guarding the settings dict, owned by the session."""
         return self._require_session().settings_lock
 
-    def get_settings_snapshot(self) -> dict:
+    @property
+    def settings_snapshot(self) -> dict:
         """A deep copy of settings taken under the lock."""
-        return self._require_session().get_settings_snapshot()
+        return self._require_session().settings_snapshot
 
-    def update_settings(self, path: str, value: object) -> None:
-        """Write one setting by its dotted path; ``ScopeSession.update_settings``."""
-        self._require_session().update_settings(path, value)
+    def set_setting(self, path: str, value: object) -> None:
+        """Write one setting by its dotted path; ``ScopeSession.set_setting``."""
+        self._require_session().set_setting(path, value)
 
-    def set_live_folder(self, folder: str) -> None:
+    def set_live_folder(self, folder: 'FilePath') -> None:
         """Make ``folder`` the live folder; ``ScopeSession.set_live_folder``."""
         self._require_session().set_live_folder(folder)
 

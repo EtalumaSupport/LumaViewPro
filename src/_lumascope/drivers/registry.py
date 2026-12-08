@@ -76,9 +76,13 @@ class DriverNotLiveError(Fault, RuntimeError):
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'driver_not_live': None}
     title = 'Hardware Not Live'
+    person_words = (
+        'A part of the microscope was found and is not answering. Check the '
+        "microscope's USB cable and power, then restart LumaViewPro."
+    )
 
 
-class NoLiveDriverError(Fault, RuntimeError):
+class _NoLiveDriverError(Fault, RuntimeError):
     """'auto' found no live driver, and the kind has no null driver to hand back.
 
     The camera's kind has none: bring-up records the cause this carries, as
@@ -90,6 +94,10 @@ class NoLiveDriverError(Fault, RuntimeError):
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'no_live_driver': None}
     title = 'Hardware Not Found'
+    person_words = (
+        "A part of the microscope was not found. Check the microscope's USB cable and "
+        'power, then restart LumaViewPro.'
+    )
 
     def __init__(self, kind: str, fallback: DriverFallback):
         declined = (
@@ -122,18 +130,46 @@ class _RegistryEntry:
 
 @dataclass(frozen=True)
 class DeclinedDriver:
-    """A driver this installation could not load, so the registry never tried it.
+    """A driver this installation could not load: declined at import, or at its try.
 
     Attributes:
         name: Its registry name, the one it would have registered under.
-        reason: Why it did not load.
+        reason: Why it did not load, for the log.
+        person_words: Why it did not load and what to do, as a person reads it.
     """
 
     name: str
     reason: str
+    person_words: str
 
     def __str__(self) -> str:
         return f'{self.name}: {self.reason}'
+
+
+class DriverDeclinedError(Fault, RuntimeError):
+    """A driver found, when tried, that this installation cannot run it.
+
+    Raised by the driver's constructor when what it runs on is decided at
+    its first use, not at import (the FX2's bundled USB library, loaded at
+    the first reach for a Classic). The auto path records it as it records
+    a driver declined at import, and neither counts the driver as tried nor
+    its refusal as the last error, so a fallback reads the same whenever the
+    decline was found.
+
+    Attributes:
+        declined: The driver, why it did not load, and the words for a person.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'driver_declined': None}
+    title = 'Driver Not Loaded'
+    person_words = (
+        'A driver for a part of the microscope did not load on this computer. '
+        'Reinstall LumaViewPro, then restart it.'
+    )
+
+    def __init__(self, declined: DeclinedDriver):
+        super().__init__(f'{declined.name} driver declined: {declined.reason}')
+        self.declined = declined
 
 
 @dataclass(frozen=True)
@@ -150,13 +186,15 @@ class DriverFallback:
         cause: ``'not_detected'`` (every driver reported found=False),
             ``'port_in_use'`` (a port was found but could not be opened),
             ``'not_responding'`` (the port opened and the board answered
-            nothing), ``'connect_failed'`` (a driver raised), or
+            nothing), ``'connect_failed'`` (a driver raised, or every driver
+            that met a working board passed it on as another driver's), or
             ``'no_driver'`` (no real driver is registered for this kind).
         tried: The driver classes that were tried, by name.
         detail: The last error's type and message when a driver raised;
+            each driver and the board it passed on when none took it;
             empty otherwise.
-        declined: Each driver that did not load on this installation and
-            so was never tried.
+        declined: Each driver that did not load on this installation, at
+            import or when it was tried.
     """
 
     cause: str
@@ -178,7 +216,7 @@ class DriverRegistry:
     def __init__(self, kind: str):
         self._kind = kind  # 'motor' | 'led' | 'camera' -- for error messages
         self._entries: dict[str, _RegistryEntry] = {}
-        self._declined: dict[str, str] = {}
+        self._declined: dict[str, DeclinedDriver] = {}
 
     def register(self, name: str, *, priority: int = 50, is_simulator: bool = False) -> Callable:
         """Decorator. Registers a driver class under `name`.
@@ -208,32 +246,31 @@ class DriverRegistry:
                 priority=priority,
                 is_simulator=is_simulator,
             )
-            logger.debug(
-                f'[registry] {self._kind}: registered {name!r} -> '
-                f'{cls.__name__} (priority={priority}, sim={is_simulator})'
-            )
             return cls
 
         return decorator
 
-    def decline(self, name: str, reason: str) -> Callable:
+    def decline(self, name: str, reason: str, *, person_words: str) -> Callable:
         """Decorator. Leaves a driver this installation cannot load unregistered, with why.
 
-        The registry never tries it; a fallback or ``NoLiveDriverError``
+        The registry never tries it; a fallback or ``_NoLiveDriverError``
         names it and the reason, so an absent part on a scope that needs
         that driver is not read as an unplugged cable alone.
         """
-        self._declined[name] = reason
-        logger.debug(f'[registry] {self._kind}: declined {name!r} ({reason})')
+        self._declined[name] = DeclinedDriver(name, reason, person_words)
         return lambda cls: cls
 
     @staticmethod
     def _liveness_failure(instance: Any) -> tuple[str, str] | None:
         """Why a constructed driver is not a live one, or None when it is.
 
-        Three ways a constructor returns without a working board, each a
+        Four ways a constructor returns without a board of its own, each a
         (verdict, reason) pair:
 
+        - ``another_drivers``: the driver met a working board that is not
+          its own and released it (``another_drivers_board`` says what it
+          is). No failure of the driver or of the board. Asked first: such
+          a driver has closed its port, or found no board of its own.
         - ``found``: the driver reports ``found=False`` instead of raising
           (the serial-board pattern: no port matched its VID/PID).
         - ``connected``: the port was discovered but ``open()`` failed
@@ -253,6 +290,9 @@ class DriverRegistry:
         not a verdict on the hardware: it propagates, and the caller files
         the candidate as one that raised.
         """
+        anothers = getattr(instance, 'another_drivers_board', None)
+        if anothers is not None:
+            return 'another_drivers', f"met {anothers}, which is another driver's"
         if getattr(instance, 'found', True) is False:
             return 'found', 'found=False'
         if hasattr(instance, 'is_responsive') and not instance.is_responsive():
@@ -329,7 +369,7 @@ class DriverRegistry:
         Raises:
             ValueError: If `name` is not 'auto' and isn't registered,
                 or if 'auto' finds no candidates and declined none.
-            NoLiveDriverError: 'auto' found no live driver and the kind has
+            _NoLiveDriverError: 'auto' found no live driver and the kind has
                 no null driver, and no driver raised (a driver that raised
                 is raised itself).
         """
@@ -380,6 +420,8 @@ class DriverRegistry:
         found_false_names: list[str] = []
         not_connected_names: list[str] = []
         not_responsive_names: list[str] = []
+        passed_on: list[str] = []
+        declined_here: list[str] = []
         for entry in real_candidates:
             # Per candidate: an instance left from an earlier one would be
             # released twice below, or released when found=False said not to.
@@ -389,6 +431,16 @@ class DriverRegistry:
                 failure = self._liveness_failure(instance)
                 if failure is not None:
                     verdict, why = failure
+                    if verdict == 'another_drivers':
+                        # A working board, and the next candidate may be the
+                        # one it belongs to: no failure is counted.
+                        passed_on.append(f'{entry.cls.__name__} {why}')
+                        logger.info(
+                            f'[registry] {self._kind}: {entry.cls.__name__} {why}; '
+                            f'trying next candidate'
+                        )
+                        _disconnect_quietly(instance)
+                        continue
                     {
                         'found': found_false_names,
                         'connected': not_connected_names,
@@ -415,6 +467,12 @@ class DriverRegistry:
                 # field log it could not be inferred at all.
                 logger.info(f'[registry] {self._kind}: using {entry.cls.__name__}')
                 return instance, None
+            except DriverDeclinedError as e:
+                # Decided at the try, as a decline at import would have been:
+                # recorded with its words, never ranked as a driver that failed.
+                self._declined[e.declined.name] = e.declined
+                declined_here.append(entry.cls.__name__)
+                logger.debug(f'[registry] {self._kind}: {entry.cls.__name__} declined ({e})')
             except Exception as e:
                 # Set when the constructor returned and a liveness check
                 # raised: the candidate holds a port and threads to release.
@@ -440,15 +498,22 @@ class DriverRegistry:
         # registry is told apart from "every driver said found=False", which
         # once read as "no real drivers registered" and cost a day chasing
         # why the FX2 was not in the picture.
-        tried = tuple(e.cls.__name__ for e in real_candidates)
+        tried = tuple(
+            e.cls.__name__ for e in real_candidates if e.cls.__name__ not in declined_here
+        )
         detail = '' if last_error is None else f'{type(last_error).__name__}: {last_error}'
-        declined = tuple(DeclinedDriver(name, reason) for name, reason in self._declined.items())
+        declined = tuple(self._declined.values())
         if not_responsive_names:
             cause = 'not_responding'
         elif not_connected_names:
             cause = 'port_in_use'
         elif last_error is not None:
             cause = 'connect_failed'
+        elif passed_on:
+            # A working board every driver that met it passed on: it is
+            # there, so it outranks "none found", and no driver here took it.
+            cause = 'connect_failed'
+            detail = f'a working board no driver here takes: {"; ".join(passed_on)}'
         elif found_false_names:
             cause = 'not_detected'
         else:
@@ -502,11 +567,30 @@ class DriverRegistry:
         # otherwise the cause the null path would have recorded, typed.
         if cause == 'connect_failed':
             raise last_error
-        raise NoLiveDriverError(self._kind, fallback) from last_error
+        raise _NoLiveDriverError(self._kind, fallback) from last_error
 
     def registered_names(self) -> list[str]:
         """For tests and diagnostics."""
         return sorted(self._entries.keys())
+
+    def availability_line(self) -> str:
+        """One line for the environment banner: every driver registered, and every one declined with why.
+
+        Registration runs as each driver module is imported, where nothing
+        has started logging, so the banner states what it left.
+        """
+        registered = ', '.join(
+            f'{name!r} -> {entry.cls.__name__} (priority={entry.priority}, '
+            f'sim={entry.is_simulator})'
+            for name, entry in sorted(self._entries.items())
+        )
+        declined = ', '.join(
+            f'{name!r} ({reason})' for name, reason in sorted(self._declined.items())
+        )
+        return (
+            f'[registry] {self._kind}: registered {registered or "nothing"}; '
+            f'declined {declined or "nothing"}'
+        )
 
 
 # Three global registries -- one per driver kind.

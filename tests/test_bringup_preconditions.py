@@ -27,13 +27,13 @@ from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
 class TestScopeModelsCatalogue:
     def test_the_shipped_catalogue_loads_its_models(self):
-        from _lumascope.modules.layer_record import load_scope_models
+        from _lumascope.modules.channel_record import load_scope_models
 
         models = load_scope_models()
         assert models['LS850T'].has_turret is True
 
     def test_a_file_without_a_models_section_refuses_by_name(self, tmp_path):
-        from _lumascope.modules.layer_record import load_scope_models
+        from _lumascope.modules.channel_record import load_scope_models
 
         path = tmp_path / 'scopes.json'
         path.write_text(json.dumps({'Layers': []}))
@@ -42,7 +42,7 @@ class TestScopeModelsCatalogue:
         assert info.value.file_path == path
 
     def test_a_models_section_that_is_not_a_dict_refuses(self, tmp_path):
-        from _lumascope.modules.layer_record import load_scope_models
+        from _lumascope.modules.channel_record import load_scope_models
 
         path = tmp_path / 'scopes.json'
         path.write_text(json.dumps({'Models': ['LS850T']}))
@@ -50,7 +50,7 @@ class TestScopeModelsCatalogue:
             load_scope_models(str(path))
 
     def test_an_unreadable_file_refuses_instead_of_returning_empty(self, tmp_path):
-        from _lumascope.modules.layer_record import load_scope_models
+        from _lumascope.modules.channel_record import load_scope_models
 
         with pytest.raises(InstallationFileError):
             load_scope_models(str(tmp_path / 'missing.json'))
@@ -99,10 +99,10 @@ class TestInitializeStaysOnTheCallingThread:
             monkeypatch.setattr(scope, '_led_driver', board)
             calls = []
             monkeypatch.setattr(board, 'leds_off', lambda: calls.append('leds_off'))
-            led_changes_before = scope.imaging.frame_validity.invalidation_counts.get('led', 0)
+            led_changes_before = scope.imaging._frame_validity.invalidation_counts.get('led', 0)
             settings = bind_settings_like_a_session(scope, **_settings())
             scope.initialize(ScopeInitConfig.from_settings(settings))
-            led_changes = scope.imaging.frame_validity.invalidation_counts.get('led', 0)
+            led_changes = scope.imaging._frame_validity.invalidation_counts.get('led', 0)
             assert led_changes == led_changes_before
             assert calls == []
         finally:

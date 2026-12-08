@@ -6,7 +6,10 @@ the instrument from its own threads -- the protocol thread, the autofocus
 thread, cleanup's -- because the public members refused the run's own work
 while it held the lanes. Now the lanes ask the activity claim, so the run
 calls the public members under its taking and each write executes on the
-lane's worker: LED and motion on IO, the camera on CAMERA.
+lane's worker: LED and motion on IO, the camera on CAMERA. The one write
+made off a lane is a Z move's final target after its backlash leg: the
+lane admits the move and writes its leg, and the motion monitor writes the
+rest once the leg arrives.
 
 What that must not cost, each driven on the simulator:
 - a camera setting the camera rejects mid-run is reported and the run goes on;
@@ -25,6 +28,7 @@ import pytest
 from _lumascope.modules.lumascope_api.illumination import LedState
 
 import _lumascope.modules.sequenced_capture_runner as scr
+from _lumascope.modules.activity_claim import acting
 from _lumascope.modules.exceptions import HardwareCommandRefusedError
 from _lumascope.modules.run_outcome import RunEnding
 from _lumascope.modules.run_events import RunEvents
@@ -43,9 +47,6 @@ _WRITES = {
         'led_on',
         'led_off',
         'leds_off',
-        'led_on_fast',
-        'led_off_fast',
-        'leds_off_fast',
     ),
     '_motion_driver': ('move_abs_pos', 'move', 'set_precision_mode'),
     '_camera_driver': (
@@ -56,7 +57,22 @@ _WRITES = {
         'update_auto_gain_target_brightness',
     ),
 }
-_LANE_OF = {'_led_driver': 'io', '_motion_driver': 'io', '_camera_driver': 'camera'}
+_LANE_OF = {'_led_driver': 'io', '_motion_driver': 'motion', '_camera_driver': 'camera'}
+
+
+def _finishes_an_admitted_move(driver: str, name: str, thread: str) -> bool:
+    """A Z move's final target after its backlash leg, which the motion monitor writes.
+
+    The move was admitted on the motion lane, which wrote its leg; the monitor
+    writes the rest of it once the leg arrives, as the board runs a ramp it
+    was already sent, so the start never holds the lane through the leg.
+    It is the one instrument write made off a lane, and it is not run code.
+    """
+    return (
+        driver == '_motion_driver'
+        and name in ('move_abs_pos', 'move')
+        and thread == 'motion-monitor'
+    )
 
 
 def _record_write_threads(scope, monkeypatch) -> list:
@@ -81,11 +97,10 @@ def _run_protocol(session, tmp_path, steps) -> None:
     from tests.test_a_run_needs_every_axis_position import COMPLETION_TIMEOUT
     from tests.test_run_refusal_contract import _build_real_protocol
 
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     files_written = threading.Event()
     run = runner.start_single_scan(
         protocol=_build_real_protocol(steps),
-        sequence_name='lanes',
         parent_dir=str(tmp_path),
         events=RunEvents(files_written=lambda *_written: files_written.set()),
     )
@@ -128,6 +143,7 @@ def _steps():
 def test_every_instrument_write_of_a_run_executes_on_its_lane(sim_session, tmp_path, monkeypatch):
     lanes = {
         'io': sim_session.io_executor.executor_name,
+        'motion': sim_session.motion_executor.executor_name,
         'camera': sim_session.camera_executor.executor_name,
     }
     seen = _record_write_threads(sim_session.scope, monkeypatch)
@@ -137,7 +153,10 @@ def test_every_instrument_write_of_a_run_executes_on_its_lane(sim_session, tmp_p
     kinds = {driver for driver, _, _ in seen}
     assert kinds == set(_WRITES), f'the run must write LEDs, motion and the camera; saw {kinds}'
     off_lane = [
-        (driver, name, thread) for driver, name, thread in seen if thread != lanes[_LANE_OF[driver]]
+        (driver, name, thread)
+        for driver, name, thread in seen
+        if thread != lanes[_LANE_OF[driver]]
+        and not _finishes_an_admitted_move(driver, name, thread)
     ]
     assert off_lane == [], (
         'every write the run makes -- its steps, its autofocus sweep, its cleanup -- '
@@ -147,23 +166,17 @@ def test_every_instrument_write_of_a_run_executes_on_its_lane(sim_session, tmp_p
 
 def test_the_safety_darken_does_not_wait_for_a_busy_io_lane(sim_session, monkeypatch):
     """An undecided LED end-state is darkened owner-blind at once, while the
-    IO lane is still busy -- a move holds the worker until it arrives, and
-    a darken queued behind it would leave the sample lit for as long."""
+    IO lane is still busy -- an LED self-test holds the worker until it
+    ends, and a darken queued behind it would leave the sample lit for as
+    long.
+
+    The cleanup acts under the taking that holds the session's claim, as a
+    run's cleanup does: the safety off is the holder's alone."""
     scope = sim_session.scope
     layer = LED0
     scope.illumination.led_on(layer, 10.0)
     assert channel_reading(scope.illumination, layer).state is LedState.LIT, 'precondition: lit'
-    lease = scope.illumination.acquire_led_lease('protocol', claim=held_run_claim())
-    assert lease is not None
     monkeypatch.setattr(scr, 'run_cleanup', MagicMock(side_effect=RuntimeError('cleanup died')))
-    stub = _make_runner_stub(scope, lease=lease)
-    # The owner-blind safety off, which says in the log that it bypassed
-    # the lease: the darken a reader of a post-mortem looks for.
-    forced = []
-    real_force_off = scope.illumination.force_off
-    monkeypatch.setattr(
-        scope.illumination, 'force_off', lambda: forced.append(1) or real_force_off()
-    )
 
     busy_release = threading.Event()
     busy_running = threading.Event()
@@ -173,33 +186,45 @@ def test_the_safety_darken_does_not_wait_for_a_busy_io_lane(sim_session, monkeyp
         busy_release.wait(RESULT_TIMEOUT_S)
 
     sim_session.io_executor.put(IOTask(action=_busy))
-    assert busy_running.wait(5.0), 'the IO lane never started the busy task'
-    finished = threading.Event()
-
-    def _cleanup():
-        try:
-            # The pass is the current run's: a pass for any other run
-            # returns before touching the LEDs.
-            scr.SequencedCaptureRunner._cleanup_inner(
-                stub,
-                RunEnding('failed', 'run_loop_crashed', 'died'),
-                stub.run_outcome(),
-                [],
-            )
-        except RuntimeError as died:
-            # The cleanup this test makes raise, so the undecided path runs.
-            assert str(died) == 'cleanup died'
-        finally:
-            finished.set()
-
-    threading.Thread(target=_cleanup, daemon=True).start()
     try:
-        assert finished.wait(5.0), 'cleanup waited on the busy IO lane'
-        assert channel_reading(scope.illumination, layer).state is LedState.DARK, (
-            'the undecided end-state must be dark before the busy lane frees'
-        )
-        assert forced == [1], 'the undecided end-state must be darkened by the safety off'
-        assert busy_running.is_set() and not busy_release.is_set()
+        assert busy_running.wait(5.0), 'the IO lane never started the busy task'
+        with sim_session.diagnostic_claim() as held:
+            lease = scope.illumination.acquire_led_lease('protocol', claim=held)
+            assert lease is not None
+            stub = _make_runner_stub(scope, lease=lease)
+            # The owner-blind safety off, which says in the log that it
+            # bypassed the lease: the darken a reader of a post-mortem looks for.
+            forced = []
+            real_force_off = scope.illumination.force_off
+            monkeypatch.setattr(
+                scope.illumination, 'force_off', lambda: forced.append(1) or real_force_off()
+            )
+            finished = threading.Event()
+
+            def _cleanup():
+                try:
+                    # The pass is the current run's: a pass for any other run
+                    # returns before touching the LEDs.
+                    with acting(held):
+                        scr.SequencedCaptureRunner._cleanup_inner(
+                            stub,
+                            RunEnding('failed', 'run_loop_crashed', 'died'),
+                            stub.run_outcome(),
+                            [],
+                        )
+                except RuntimeError as died:
+                    # The cleanup this test makes raise, so the undecided path runs.
+                    assert str(died) == 'cleanup died'
+                finally:
+                    finished.set()
+
+            threading.Thread(target=_cleanup, daemon=True).start()
+            assert finished.wait(5.0), 'cleanup waited on the busy IO lane'
+            assert channel_reading(scope.illumination, layer).state is LedState.DARK, (
+                'the undecided end-state must be dark before the busy lane frees'
+            )
+            assert forced == [1], 'the undecided end-state must be darkened by the safety off'
+            assert busy_running.is_set() and not busy_release.is_set()
     finally:
         busy_release.set()
 
@@ -212,7 +237,7 @@ def test_a_camera_task_queued_as_run_is_pressed_is_refused_and_the_run_completes
     queued = session.camera_executor.put(IOTask(action=ran.set), return_future=True)
     assert queued is not None, 'the camera task was not queued before the run'
 
-    outcome = runner.start_composite(sequence_name='queued_camera_task', parent_dir=str(tmp_path))
+    outcome = runner.start_composite(parent_dir=str(tmp_path))
     hold.release()
 
     result = outcome.result(timeout=RESULT_TIMEOUT_S)
@@ -281,44 +306,6 @@ def test_a_lease_released_dark_darkens_on_the_io_lane(sim_session, monkeypatch):
     assert threads == [sim_session.io_executor.executor_name], threads
 
 
-def test_the_autofocus_dark_frame_retry_is_the_runs_own_grab(sim_scope, monkeypatch):
-    """A dark frame mid-sweep is grabbed again through the public member,
-    under the sweep's taking, and the retry is what gets scored."""
-    import numpy as np
-
-    import _lumascope.modules.autofocus_functions as autofocus_functions
-    from tests.af_drives import af_runner_on, sweep
-
-    # The field is dark for the sweep's first grab, then shows the target.
-    runner = af_runner_on(sim_scope, pattern='black')
-    grabs = []
-    grab = sim_scope.imaging.capture_still
-
-    def first_grab_dark(*args, **kwargs):
-        still = grab(*args, **kwargs)
-        grabs.append(float(np.mean(still.image)))
-        sim_scope._camera_driver.set_test_pattern(enabled=True, pattern='focus_target')
-        return still
-
-    monkeypatch.setattr(sim_scope.imaging, 'capture_still', first_grab_dark)
-    scored = []
-    score = autofocus_functions.autofocus_score
-
-    def _score(image):
-        scored.append((len(grabs), float(np.mean(image))))
-        return score(image)
-
-    monkeypatch.setattr('_lumascope.modules.autofocus_functions.autofocus_score', _score)
-
-    sweep(runner, sim_scope)
-
-    assert grabs[0] == 0.0, f'precondition: the first grab was dark; grabs {grabs[:3]}'
-    assert scored and scored[0][0] == 2 and scored[0][1] > 0.0, (
-        'the first position must be scored on the retry, the second grab, '
-        f'not the dark frame; grabs {grabs[:3]}, scored (grabs made, mean) {scored[:3]}'
-    )
-
-
 def test_the_run_door_refuses_the_lender_of_a_borrowed_run():
     """A run borrowed inside a diagnostic holds the lane's protocol door. The
     diagnostic still holds the scope, but its own work is not the run's
@@ -353,38 +340,16 @@ def test_the_run_door_refuses_the_lender_of_a_borrowed_run():
         lane.shutdown()
 
 
-def test_a_step_darken_the_lane_refuses_falls_to_the_safety_off():
-    from types import SimpleNamespace
-
-    from _lumascope.modules.protocol_step_runner import ProtocolStepRunner
-
-    illumination = MagicMock()
-    parent = SimpleNamespace(
-        LOGGER_NAME='test',
-        _io_executor=MagicMock(),
-        _scope=SimpleNamespace(illumination=illumination),
-    )
-    runner = ProtocolStepRunner(parent)
-
-    runner.leds_off()
-    illumination.leds_off.assert_called_once_with()
-    illumination.force_off.assert_not_called()
-
-    illumination.leds_off.side_effect = HardwareCommandRefusedError('activity_ended', 'leds_off')
-    runner.leds_off()
-    illumination.force_off.assert_called_once_with()
-    parent._io_executor.protocol_put.assert_not_called()
-
-
 def test_the_run_takes_a_standing_arm_through_the_public_member():
+    from _lumascope.modules.lumascope_api.camera import CameraAutoMode
     from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
-    from tests.protocol_drives import bare_capture_runner
+    from tests.protocol_drives import STOCK_AUTO_GAIN, bare_capture_runner
 
     runner = bare_capture_runner()
-    arm = MagicMock(settings={'target_brightness': 0.5})
+    arm = MagicMock(settings=STOCK_AUTO_GAIN)
     runner._saved_camera_state = {'auto_gain_arm': arm}
     runner._run_mode = SequencedCaptureRunMode.FULL_PROTOCOL
 
     runner._take_auto_gain_arm_for_run()
 
-    runner._scope.camera.set_auto_gain.assert_called_once_with(False, {'target_brightness': 0.5})
+    runner._scope.camera.set_auto_gain.assert_called_once_with(CameraAutoMode.OFF)

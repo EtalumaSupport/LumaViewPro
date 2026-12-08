@@ -29,9 +29,13 @@ def _held_file_lane():
 
     A stand-in by design: the subject is what the session's records say
     while a run's writes are still to land, and a real lane would land them
-    before the test could read the records.
+    before the test could read the records. Its write in flight is not
+    stuck until a test says it is.
     """
-    return MagicMock()
+    lane = MagicMock()
+    lane.in_flight_task_stalled.return_value = False
+    lane.running_work.return_value = None
+    return lane
 
 
 def _draining_run(session, writes=1):
@@ -41,7 +45,7 @@ def _draining_run(session, writes=1):
     batch = RunWriteBatch(session.file_io_executor)
     for _ in range(writes):
         batch.submit(lambda: None, {}, what='an image', pace_until=None)
-    session.sequenced_capture_runner._write_batch = batch
+    session._sequenced_capture_runner._write_batch = batch
     batch.close()
     return batch
 
@@ -51,7 +55,7 @@ class TestDerivations:
         # The recording drain window: claim held (new runs refuse), but
         # capturing is over so the control surface frees.
         session = session_on_a_simulated_scope()
-        held = session.activity_claim.try_claim('recording')
+        held = session._activity_claim.try_claim('recording')
         assert held
         monkeypatch.setattr(
             session.manual_recording, '_engine', MagicMock(is_recording=False, is_draining=True)
@@ -77,7 +81,7 @@ class TestDerivations:
         session = session_on_a_simulated_scope(file_io_executor=_held_file_lane())
         batch = RunWriteBatch(session.file_io_executor)
         batch.submit(lambda: None, {}, what='an image', pace_until=None)
-        session.sequenced_capture_runner._write_batch = batch
+        session._sequenced_capture_runner._write_batch = batch
         assert batch.pending == 1
 
         assert session.live_work.work == ()
@@ -87,29 +91,47 @@ class TestDerivations:
         batch.close()
 
     @pytest.mark.slow
-    def test_a_stalled_drain_is_judged_by_the_run_refusals_threshold(self):
-        # One threshold for "stuck": the display of a stalled writer and
-        # the refusal of a new run over it must not disagree.
+    def test_a_stalled_drain_names_its_stuck_write_by_the_run_refusals_threshold(self):
+        """The run's-images item names the write in flight once it is stuck,
+        judged by the threshold a new run's refusal uses, so what a client
+        reads of a stuck writer and what a new run is refused for cannot
+        disagree."""
         from _lumascope.modules.protocol_image_writer import WRITE_STALL_FATAL_S
 
         session = session_on_a_simulated_scope(file_io_executor=_held_file_lane())
         batch = _draining_run(session)
         executor = session.file_io_executor
         executor.in_flight_task_stalled.return_value = True
-        assert session.protocol_files_stalled is True
+        executor.running_work.return_value = ('A1_BF', 45.0)
+        (files,) = session.live_work.work
+        assert files.kind == live_work.WorkKind.RUN_FILES
+        assert files.stuck_write == "writing 'A1_BF', 45 s in flight"
         executor.in_flight_task_stalled.assert_called_once_with(WRITE_STALL_FATAL_S)
+        batch.abandon('the test is over')
+
+    @pytest.mark.slow
+    def test_a_drain_whose_write_makes_progress_names_no_stuck_write(self):
+        """Slow is not stuck: below the threshold the item names no write."""
+        session = session_on_a_simulated_scope(file_io_executor=_held_file_lane())
+        batch = _draining_run(session)
+        executor = session.file_io_executor
+        executor.in_flight_task_stalled.return_value = False
+        executor.running_work.return_value = ('A1_BF', 2.0)
+        (files,) = session.live_work.work
+        assert files.kind == live_work.WorkKind.RUN_FILES
+        assert files.stuck_write is None
         batch.abandon('the test is over')
 
     def test_the_close_discard_drops_both_video_drain_sources(self, monkeypatch):
         session = session_on_a_simulated_scope()
         recording_engine = MagicMock()
         monkeypatch.setattr(session.manual_recording, '_engine', recording_engine)
-        monkeypatch.setattr(session, 'sequenced_capture_runner', MagicMock())
+        monkeypatch.setattr(session, '_sequenced_capture_runner', MagicMock())
 
-        session.discard_close_drain()
+        session.discard_pending_video()
 
         recording_engine.discard_pending.assert_called_once_with()
-        session.sequenced_capture_runner.discard_video_pending.assert_called_once_with()
+        session._sequenced_capture_runner.discard_video_pending.assert_called_once_with()
 
 
 class TestTransitionNotification:
@@ -117,7 +139,7 @@ class TestTransitionNotification:
         session = session_on_a_simulated_scope()
         fired = []
         session._run_state_listeners.append(lambda: fired.append(True))
-        held = session.activity_claim.try_claim('protocol', run=run_identity())
+        held = session._activity_claim.try_claim('protocol', run=run_identity())
         assert held
         assert len(fired) == 1
         held.release()
@@ -128,7 +150,7 @@ class TestTransitionNotification:
         # must still see current truth, so registration republishes.
         session = session_on_a_simulated_scope()
         fired = []
-        session.add_run_state_listener(lambda: fired.append(True))
+        session.add_status_listener(lambda: fired.append(True))
         assert fired, 'registration must invoke the listener once (level sync)'
 
     def test_the_write_batchs_completion_is_one_run_state_edge(self):
@@ -139,7 +161,7 @@ class TestTransitionNotification:
         from _lumascope.modules.run_events import RunEvents
 
         session = session_on_a_simulated_scope(file_io_executor=_held_file_lane())
-        runner = session.sequenced_capture_runner
+        runner = session._sequenced_capture_runner
         # The run's fields start() sets that the completion captures.
         runner._events = RunEvents()
         runner._disable_saving_artifacts = True
@@ -165,11 +187,11 @@ class TestTransitionNotification:
 
     def test_failed_claim_does_not_notify(self):
         session = session_on_a_simulated_scope()
-        held = session.activity_claim.try_claim('protocol', run=run_identity())
+        held = session._activity_claim.try_claim('protocol', run=run_identity())
         assert held
         fired = []
         session._run_state_listeners.append(lambda: fired.append(True))
-        assert not session.activity_claim.try_claim('recording')
+        assert not session._activity_claim.try_claim('recording')
         assert not fired, 'a refused claim is not a transition'
         held.release()
 

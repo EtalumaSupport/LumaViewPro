@@ -37,10 +37,9 @@ def _layer(focus: float) -> dict:
         'gain_db': 1.0,
         'auto_gain': False,
         'exposure_ms': 10.0,
-        'sum': 1,
-        'focus': focus,
-        'video_config': {'duration': 30},
-        'stim_config': None,
+        'frames_summed': 1,
+        'focus_z_um': focus,
+        'video_duration_s': 30,
     }
 
 
@@ -49,10 +48,10 @@ def _build_input_config(previous_well_z=None):
     cfg = {
         'labware_id': '96 well microplate',
         'objective_id': '4x Oly',
-        'zstack_params': {'range': 0, 'step_size': 0, 'z_reference': 'center'},
+        'zstack_params': {'range_um': 0, 'step_size_um': 0, 'z_reference': 'center'},
         'use_zstacking': False,
         'tiling': '1x1',
-        'layer_configs': {
+        'channel_configs': {
             'BF': _layer(100.0),
             LED1: _layer(200.0),
             LED2: _layer(300.0),
@@ -60,8 +59,7 @@ def _build_input_config(previous_well_z=None):
         'period': None,
         'duration': None,
         'frame_dimensions': {'width': 2048, 'height': 2048},
-        'binning_size': 1,
-        'stim_config': {},
+        'binning': 1,
     }
     if previous_well_z is not None:
         cfg['previous_well_z'] = previous_well_z
@@ -69,7 +67,7 @@ def _build_input_config(previous_well_z=None):
 
 
 def _well_channel_z(df, well, color):
-    sel = df[(df['Well'] == well) & (df['Color'] == color)]
+    sel = df[(df['Well'] == well) & (df['channel'] == color)]
     return sel['Z'].iloc[0]
 
 
@@ -126,9 +124,9 @@ def test_no_carry_over_uses_each_channels_focus(scale_capabilities):
         wellplate_loader=WellPlateLoader(),
     ).steps()
 
-    assert (df[df['Color'] == 'BF']['Z'] == 100.0).all()
-    assert (df[df['Color'] == LED1]['Z'] == 200.0).all()
-    assert (df[df['Color'] == LED2]['Z'] == 300.0).all()
+    assert (df[df['channel'] == 'BF']['Z'] == 100.0).all()
+    assert (df[df['channel'] == LED1]['Z'] == 200.0).all()
+    assert (df[df['channel'] == LED2]['Z'] == 300.0).all()
 
 
 def _new_protocol_src() -> str:

@@ -32,18 +32,18 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-# Heavy deps (lvp_logger, kivy, usb, usb1, ...) are mocked by
+# Heavy deps (kivy, usb, usb1, ...) are mocked by
 # tests/conftest.py at module-import time. The _FX2Connection.get()
 # monkeypatch in fixtures below ensures tests never touch real USB.
 
 import pytest
 
 from _lumascope.drivers import fx2driver
-from _lumascope.drivers.exceptions import CameraWriteFailedError
+from _lumascope.drivers.exceptions import CameraSetupFailedError, CameraWriteFailedError
 from _lumascope.drivers.registry import (
     DeclinedDriver,
     DriverRegistry,
-    NoLiveDriverError,
+    _NoLiveDriverError,
     camera_registry,
     led_registry,
 )
@@ -101,17 +101,11 @@ def fake_fx2_conn(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(
-    not fx2driver._FX2_GATE.available,
-    reason='FX2 prerequisites (pyusb / libusb1) not installed -- drivers '
-    'intentionally not registered (issue #635)',
-)
 class TestRegistryWiring:
-    """Verify FX2 is registered in both camera and LED registries.
+    """FX2 is registered in both camera and LED registries, on every host.
 
-    Skipped on systems missing pyusb (or libusb1 on macOS/Linux): per #635
-    the FX2 drivers refuse to register on installs where they cannot work,
-    so the registration assertion is meaningless there.
+    Its library is loaded at the first reach for a Classic, not at import,
+    so whether it can run is the try's to find (``TestAGateThatRefusesDeclinesAtTheTry``).
     """
 
     def test_fx2_in_camera_registry(self):
@@ -129,31 +123,54 @@ class TestRegistryWiring:
         assert cls is fx2driver.FX2LEDController
 
 
-class TestRegistryGatedOnPrereqs:
-    """Issue #635 regression: FX2 drivers must NOT register when pyusb/libusb1
-    are unavailable. Otherwise the registry attempts instantiation, raises
-    ImportError, and dumps a confusing traceback on every no-LVC install."""
+def _decline_at_the_try(monkeypatch, gate):
+    """What a registry holding one FX2-backed driver records when 'auto' tries it under ``gate``.
+
+    Returns:
+        The registry's fallback, or None when the driver came up.
+    """
+    monkeypatch.setattr(fx2driver, '_FX2_GATE', gate)
+    registry = DriverRegistry('camera')
+
+    # a stand-in by design: the subject is the registry's record of the
+    # gate's answer; the FX2's own connect asks the same ``_library``.
+    @registry.register('fx2', priority=80)
+    class AsksTheLibrary:
+        def __init__(self):
+            fx2driver._library()
+            self.found = True
+
+    try:
+        registry.create('auto')
+    except _NoLiveDriverError as no_live:
+        return no_live.fallback
+    return None
+
+
+class TestAGateThatRefusesDeclinesAtTheTry:
+    """A bundled libusb that cannot be used declines the FX2 drivers when they
+    are tried: recorded as a decline with its reason and words, never ranked
+    as a driver that failed, so a camera not found says which driver did not
+    load, as it did when the decline was found at import."""
 
     def test_an_unavailable_fx2_is_declined_with_its_reason(self, monkeypatch):
-        # Not registered, so the registry never tries it; declined, so a
-        # camera that is not found says which driver did not load and why.
-        monkeypatch.setattr(
-            fx2driver,
-            '_FX2_GATE',
-            fx2driver._FX2_GATE._replace(
-                available=False, unavailable_reason='pyusb is not installed'
+        fallback = _decline_at_the_try(
+            monkeypatch,
+            fx2driver._Fx2Gate(
+                library_path=None,
+                library_refusal='libusb-package is not installed',
+                refusal_words=fx2driver._LIBRARY_NOT_LOADED,
+                library_version=None,
             ),
         )
-        registry = DriverRegistry('camera')
-
-        class Dummy:
-            pass
-
-        assert fx2driver._register_if_fx2_available(registry, 'fx2', priority=80)(Dummy) is Dummy
-        assert registry.registered_names() == []
-        with pytest.raises(NoLiveDriverError) as caught:
-            registry.create('auto')
-        assert caught.value.fallback.declined == (DeclinedDriver('fx2', 'pyusb is not installed'),)
+        assert fallback.declined == (
+            DeclinedDriver(
+                'fx2',
+                'bundled libusb not in use: libusb-package is not installed',
+                fx2driver._LIBRARY_NOT_LOADED,
+            ),
+        )
+        assert (fallback.tried, fallback.detail, fallback.cause) == ((), '', 'no_driver')
 
 
 # ---------------------------------------------------------------------------
@@ -339,26 +356,6 @@ class TestFX2CameraABCConformance:
 class TestFX2LEDProtocolConformance:
     """FX2LEDController must satisfy LEDBoardProtocol via duck typing."""
 
-    def test_all_protocol_methods_present(self):
-        required = [
-            'connect',
-            'disconnect',
-            'is_connected',
-            'led_on',
-            'led_off',
-            'led_on_fast',
-            'led_off_fast',
-            'leds_off',
-            'leds_off_fast',
-            'leds_enable',
-            'leds_disable',
-            'available_channels',
-            'read_led_current',
-            'takes_text_commands',
-        ]
-        for name in required:
-            assert hasattr(fx2driver.FX2LEDController, name), f'missing: {name}'
-
     def test_isinstance_check(self, fake_fx2_conn):
         led = fx2driver.FX2LEDController()
         assert isinstance(led, LEDBoardProtocol)
@@ -397,7 +394,7 @@ class TestFX2LEDThinTranslator:
             'led_on should issue I2C writes through the FX2 connection'
         )
 
-        for name in ('get_led_ma', 'is_led_on', 'get_led_state', 'get_led_states'):
+        for name in ('get_led_ma', 'is_led_on', 'get_led_state', 'led_states'):
             assert not hasattr(led, name), (
                 f'the driver answers {name}; LED state belongs to the API'
             )
@@ -470,7 +467,7 @@ class TestFX2FrameCallbackAdoption:
         assert _cb in cam.cam_image_handler._frame_callbacks
 
         # connect() rebuilds the handler (the reconnect path); the durable
-        # registry must be re-applied onto the fresh _FX2ImageHandler.
+        # registry must be re-applied onto the fresh handler.
         cam.connect()
         assert _cb in cam._registered_frame_callbacks
         assert _cb in cam.cam_image_handler._frame_callbacks
@@ -487,27 +484,19 @@ class TestFX2CameraProfile:
         assert cam.profile.driver == 'fx2'
         assert cam.profile.sensor == 'Aptina MT9P031'
 
-    def test_dynamic_capabilities_populated(self, fake_fx2_conn):
+    def test_the_camera_answers_its_ranges(self, fake_fx2_conn):
         cam = fx2driver.FX2Camera()
-        assert cam.profile.gain.total_min_db == 0.0
-        assert cam.profile.gain.total_max_db == pytest.approx(42.1442, abs=1e-4)  # 128x
-        assert cam.profile.exposure_min_us is not None
-        assert cam.profile.exposure_max_us is not None
+        assert cam.min_gain == 0.0
+        assert cam.max_gain == pytest.approx(42.1442, abs=1e-4)  # 128x
+        assert cam.min_exposure is not None
+        assert cam.max_exposure is not None
 
-    def test_max_exposure_picks_up_dynamic_1000ms_cap(self, fake_fx2_conn):
-        """Camera.max_exposure must reflect the dynamic 1000 ms cap, not
-        the static MT9P031 register max (~7,366 ms). The UI exposure
-        slider's maximum comes from the camera's cap (camera.max_exposure) and was
-        previously letting users dial past the safe-frame ceiling
-        because Camera.max_exposure was a stored field set from a
-        separate static profile field. Rule 2 fix: collapsed to a
-        single source -- `profile.exposure_max_us` -- with
-        `Camera.max_exposure` a derived property reading from it."""
+    def test_the_maximum_exposure_is_the_drivers_1000ms_cap(self, fake_fx2_conn):
+        """The camera answers the driver's 1000 ms cap, not the static
+        MT9P031 register maximum (~7,366 ms): the UI
+        exposure slider's maximum is the camera's, and the register maximum
+        let users dial past the safe-frame ceiling."""
         cam = fx2driver.FX2Camera()
-        # exposure_max_us is overwritten to 1_000_000 by _query_dynamic_capabilities
-        # (default from the profile entry is 7_366_000 = sensor register max).
-        assert cam.profile.exposure_max_us == 1_000_000
-        # max_exposure (in ms) is derived from exposure_max_us / 1000
         assert cam.max_exposure == 1000.0
 
     def test_pixel_format_is_mono8_only(self, fake_fx2_conn):
@@ -527,18 +516,18 @@ class TestFX2CameraProfile:
         assert delivered == {'width': 1000, 'height': 999}
         assert cam.get_frame_size() == {'width': 1000, 'height': 999}
 
-    def test_set_frame_size_register_failure_returns_false_keeps_geometry(self, fake_fx2_conn):
+    def test_set_frame_size_register_failure_raises_keeps_geometry(self, fake_fx2_conn):
         cam = fx2driver.FX2Camera()
         cam.set_frame_size(1000, 996)
         fake_fx2_conn.sensor_reg_write.side_effect = CameraWriteFailedError('usb gone')
+        # A window write the camera did not take raises, as the base contract
+        # says, and leaves get_frame_size() at the geometry the sensor is
+        # still running with.
         try:
-            result = cam.set_frame_size(500, 500)
+            with pytest.raises(CameraWriteFailedError, match='500x500 window'):
+                cam.set_frame_size(500, 500)
         finally:
             fake_fx2_conn.sensor_reg_write.side_effect = None
-        # A window write the camera did not take reports the base contract's
-        # False and leaves get_frame_size() at the geometry the sensor is
-        # still running with.
-        assert result is False
         assert cam.get_frame_size() == {'width': 1000, 'height': 996}
 
     def test_a_defect_in_the_window_write_leaves_as_itself(self, fake_fx2_conn):
@@ -552,7 +541,7 @@ class TestFX2CameraProfile:
         finally:
             fake_fx2_conn.sensor_reg_write.side_effect = None
 
-    def test_a_first_window_the_camera_does_not_take_fails_its_bring_up_as_a_write_fault(
+    def test_a_first_window_the_camera_does_not_take_fails_its_set_up_as_a_write_fault(
         self, fake_fx2_conn
     ):
         def refuse_the_window(reg, value):
@@ -561,10 +550,11 @@ class TestFX2CameraProfile:
 
         fake_fx2_conn.sensor_reg_write.side_effect = refuse_the_window
 
-        with pytest.raises(CameraWriteFailedError, match='initial window') as raised:
+        with pytest.raises(CameraSetupFailedError, match='initial window') as raised:
             fx2driver.FX2Camera()
 
-        assert raised.value.reason == 'camera_write_failed'
+        assert raised.value.reason == 'camera_setup_failed'
+        assert isinstance(raised.value.__cause__, CameraWriteFailedError)
 
     def test_max_frame_size_is_1900x1900(self, fake_fx2_conn):
         cam = fx2driver.FX2Camera()
@@ -580,8 +570,6 @@ class TestFX2CameraProfile:
             lambda cam: cam.auto_exposure_t(True),
             lambda cam: cam.auto_gain(True),
             lambda cam: cam.auto_gain_once(True),
-            lambda cam: cam.update_auto_gain_target_brightness(0.5),
-            lambda cam: cam.update_auto_gain_min_max(0.0, 30.0),
         ],
     )
     def test_auto_features_raise_rather_than_answer(self, fake_fx2_conn, call):
@@ -593,11 +581,17 @@ class TestFX2CameraProfile:
         with pytest.raises(NotImplementedError, match='no hardware auto-'):
             call(cam)
 
-    def test_features_without_hardware_are_noops(self, fake_fx2_conn):
+    def test_a_camera_without_a_temperature_sensor_reports_no_temperatures(self, fake_fx2_conn):
         cam = fx2driver.FX2Camera()
-        cam.set_test_pattern(True, 'Black')
-        cam.set_max_acquisition_frame_rate(True, 4.5)
         assert cam.get_all_temperatures() == {}
+
+    def test_a_test_pattern_is_refused_and_nothing_written(self, fake_fx2_conn):
+        """The MT9P031's pattern register is not wired; a call that answered
+        would claim a pattern set or cleared that never was."""
+        cam = fx2driver.FX2Camera()
+        for enabled in (True, False):
+            with pytest.raises(CameraWriteFailedError, match='test pattern is not offered'):
+                cam.set_test_pattern(enabled, 'Black')
 
 
 # ---------------------------------------------------------------------------
@@ -622,7 +616,7 @@ class TestCameraProfileRegistration:
         profile = lookup_profile(lookup_key)
         assert profile.driver == 'fx2', f'{lookup_key!r} should resolve to the FX2 profile'
         assert profile.sensor == 'Aptina MT9P031'
-        assert profile.pixel_size_um == 2.2
+        assert profile.sensor_pitch_um == 2.2
         assert profile.pixel_formats == ['Mono8']
         assert profile.has_auto_gain is False
         assert profile.has_auto_exposure is False
@@ -726,70 +720,65 @@ class TestFX2ConnectionSingleton:
         second = fx2driver._FX2Connection.get()
         assert first is second
 
-    def test_init_failure_leaves_instance_none(self):
-        """If _FX2Connection.__init__ raises, the singleton stays None so
-        the next attempt can retry from scratch (e.g., after plugging in
-        the hardware).
-        """
+    def test_a_failed_attempt_is_made_once_and_held_for_the_next_caller(self):
+        """The camera and the LED board each ask for the one device: a
+        failing FX2 is attempted once, and both meet the same failure,
+        never a second firmware upload and a second 15 s wait."""
+        attempts = []
 
-        def boom(self, transport):
-            raise RuntimeError('no FX2 hardware')
+        def fails(self, transport):
+            attempts.append(transport)
+            raise RuntimeError('the bootloader did not re-enumerate')
 
-        # Patch __init__ directly -- get() will still call cls() which
-        # calls __new__ + __init__; if __init__ raises, cls._instance
-        # is never assigned.
-        with (
-            patch.object(fx2driver._FX2Connection, '__init__', boom),
-            pytest.raises(RuntimeError, match='no FX2 hardware'),
-        ):
-            fx2driver._FX2Connection.get()
-        assert fx2driver._FX2Connection._instance is None
+        # a stand-in by design: the connect, which needs an FX2 on the bus.
+        with patch.object(fx2driver._FX2Connection, '__init__', fails):
+            with pytest.raises(RuntimeError) as first:
+                fx2driver._FX2Connection.get()
+            with pytest.raises(RuntimeError) as second:
+                fx2driver._FX2Connection.get()
+
+        assert len(attempts) == 1
+        assert second.value is first.value
+        assert fx2driver.connection_failure() is first.value
 
 
 # ---------------------------------------------------------------------------
-# WinUSB control-transfer failure contract
+# The control-transfer failure contract, while the stream runs
 # ---------------------------------------------------------------------------
 #
-# `WinUsbDevice.control_transfer` used to discard the BOOL that
-# WinUsb_ControlTransfer returns, so on the Windows streaming path a failed
-# vendor request was indistinguishable from a successful one: the OUT branch
-# returned None either way and the IN branch returned b'' because the
-# transferred count stays 0 on failure. That None reached `_led_write`'s
-# short-write detector, whose `result is not None` guard skipped the check --
-# a safety check silently disabling itself.
-#
-# These drive the seam the consumers use rather than the ctypes wrapper:
-# `src/_lumascope/drivers/winusb_iso.py` does `from ctypes import windll` at module scope and
-# cannot be imported off-Windows at all. `control_transfer_out` reaches the
-# WinUSB transport, which routes through its streaming reader's plain `device`
-# attribute, so a stub reader substitutes for it on any platform.
+# A vendor write sent while the stream runs goes through the stream's
+# python-libusb1 handle, on every host. A failed write must reach the caller
+# typed, and a successful one must return its count: a None there switches
+# off `_led_write`'s short-write detector, whose `result is not None` guard
+# skips the check.
 
 
-def _conn_on_winusb(device):
-    """A _FX2Connection on a WinUSB transport whose stream is running on a stub.
+def _conn_streaming(control_write):
+    """A _FX2Connection whose stream runs on a stand-in libusb handle.
 
     Built with __new__ rather than the real constructor so the test needs no
     USB device; only the transport control_transfer_out routes through, plus
     the lock it takes.
     """
-    transport = fx2driver._WinUsbTransport()
-    transport._reader = SimpleNamespace(device=device)  # streaming: control goes here
+    transport = fx2driver._LibusbTransport()
+    # a stand-in by design: the subject is the funnel above the library.
+    transport._handle = SimpleNamespace(controlWrite=control_write)  # streaming: control goes here
     conn = object.__new__(fx2driver._FX2Connection)
     conn._lock = threading.Lock()
     conn._transport = transport
     return conn
 
 
-def test_a_failed_winusb_out_transfer_reaches_the_caller_as_a_write_fault():
+def test_a_failed_out_transfer_while_streaming_reaches_the_caller_as_a_write_fault():
     """The contract every consumer in this chain is written against: a
     refused vendor write reaches the caller, typed, naming the request and
     carrying the transport's own words."""
 
     def refuse(*a, **kw):
-        raise OSError('ControlTransfer OUT ... failed: 31')
+        raise fx2driver.usb1.USBError('LIBUSB_ERROR_PIPE [-9]')
 
-    conn = _conn_on_winusb(SimpleNamespace(control_transfer=refuse))
-    with pytest.raises(CameraWriteFailedError, match=r'VR_I2C_WRITE.*failed: 31') as raised:
+    conn = _conn_streaming(refuse)
+    with pytest.raises(CameraWriteFailedError, match=r'VR_I2C_WRITE.*LIBUSB_ERROR_PIPE') as raised:
         conn.sensor_reg_write(0x42, 1)
 
     assert raised.value.reason == 'camera_write_failed'
@@ -802,15 +791,15 @@ def test_a_defect_under_a_vendor_write_leaves_as_itself():
     def defect(*a, **kw):
         raise TypeError('a defect in the transport')
 
-    conn = _conn_on_winusb(SimpleNamespace(control_transfer=defect))
+    conn = _conn_streaming(defect)
     with pytest.raises(TypeError, match='a defect in the transport'):
         conn.sensor_reg_write(0x42, 1)
 
 
-@pytest.mark.parametrize('library', ['pyusb', 'libusb1', 'WinUSB'])
+@pytest.mark.parametrize('library', ['pyusb', 'libusb1'])
 def test_a_vendor_write_the_fx2_does_not_answer_is_no_answer_on_every_path(library):
-    """Every vendor write funnels through one place, and a timeout from any of
-    the three libraries is the writer not answering: the camera's for a
+    """Every vendor write funnels through one place, and a timeout from either
+    library is the writer not answering: the camera's for a
     sensor write, the LED board's for an LED write."""
     from _lumascope.drivers.exceptions import BoardNoReplyError, CameraNoAnswerError
 
@@ -819,7 +808,7 @@ def test_a_vendor_write_the_fx2_does_not_answer_is_no_answer_on_every_path(libra
     def no_answer(*a, **kw):
         raise error
 
-    conn = _conn_on_winusb(SimpleNamespace(control_transfer=no_answer))
+    conn = _conn_streaming(no_answer)
     with pytest.raises(CameraNoAnswerError) as camera:
         conn.sensor_reg_write(0x42, 1)
     with pytest.raises(BoardNoReplyError) as led:
@@ -830,10 +819,10 @@ def test_a_vendor_write_the_fx2_does_not_answer_is_no_answer_on_every_path(libra
     assert str(error) in str(led.value)
 
 
-def test_a_successful_winusb_out_transfer_returns_a_count_not_none():
+def test_a_successful_out_transfer_while_streaming_returns_a_count_not_none():
     """`control_transfer_out` is declared `-> int` and its docstring promises
     bytes written. Returning None is what switched off the detector below."""
-    conn = _conn_on_winusb(SimpleNamespace(control_transfer=lambda *a, **kw: 1))
+    conn = _conn_streaming(lambda *a, **kw: 1)
     result = conn.i2c_write(fx2driver.I2C_LED, [0x01])
     assert result == 1
     assert result is not None
@@ -843,13 +832,12 @@ def test_the_led_short_write_detector_fires_on_a_zero_byte_write(caplog):
     """The test that would have failed for the whole life of the defect.
 
     `_led_write` compares i2c_write's return against the 1 byte it expects,
-    but skips the comparison when the value is None -- which is all the
-    WinUSB transport ever returned. With a real count flowing, a zero-byte
-    write is caught.
+    but skips the comparison when the value is None -- which is all a
+    transport that dropped the count would give. With a real count flowing,
+    a zero-byte write is caught.
     """
     led = object.__new__(fx2driver.FX2LEDController)
     led._fx2 = SimpleNamespace(i2c_write=lambda addr, data: 0)  # wrote nothing
-    led._wire_debug_enabled = lambda: False
 
     with caplog.at_level(logging.WARNING):
         led._led_write(channel=0, brightness=0x10)
@@ -864,7 +852,6 @@ def test_the_led_detector_stays_quiet_on_a_good_write(caplog):
     """The converse -- the detector must not cry wolf on every LED command."""
     led = object.__new__(fx2driver.FX2LEDController)
     led._fx2 = SimpleNamespace(i2c_write=lambda addr, data: 1)
-    led._wire_debug_enabled = lambda: False
 
     with caplog.at_level(logging.WARNING):
         led._led_write(channel=0, brightness=0x10)
@@ -892,8 +879,6 @@ def _usb_timeouts():
     return {
         'pyusb': fx2driver.usb.core.USBTimeoutError('[Errno 60] Operation timed out'),
         'libusb1': fx2driver.usb1.USBErrorTimeout('LIBUSB_ERROR_TIMEOUT [-7]'),
-        # WinUSB's ERROR_SEM_TIMEOUT, as src/_lumascope/drivers/winusb_iso.py raises it.
-        'WinUSB': TimeoutError('ControlTransfer OUT (request=0xB3) timed out: 121'),
     }
 
 
@@ -921,7 +906,7 @@ def test_a_setting_write_the_fx2_does_not_answer_raises_no_answer(
     from _lumascope.drivers.exceptions import CameraNoAnswerError
 
     sim, cam = simulated_fx2_camera
-    # The twelve setting writers the API reaches, with a value each accepts.
+    # The eleven setting writers the API reaches, with a value each accepts.
     writers = {
         'gain': lambda: cam.gain(12.0),
         'exposure_t': lambda: cam.exposure_t(100.0),
@@ -933,7 +918,6 @@ def test_a_setting_write_the_fx2_does_not_answer_raises_no_answer(
         'set_conversion_gain_mode': lambda: cam.set_conversion_gain_mode('HCG'),
         'set_line_noise_reduction': lambda: cam.set_line_noise_reduction(True),
         'set_black_level': lambda: cam.set_black_level(0.0),
-        'update_auto_gain_target_brightness': lambda: cam.update_auto_gain_target_brightness(0.5),
         'auto_gain_once': lambda: cam.auto_gain_once(True),
     }
     offenders = {}
@@ -1002,8 +986,9 @@ def test_a_frame_size_the_fx2_does_not_answer_stores_frames_as_they_arrive(
 class TestFx2DriverLibusbBackendProbe:
     """The FX2 gate resolves its libusb so a host without a usable one is
     classified as 'FX2 not applicable to this install' rather than crashing
-    with NoBackendError mid-_connect. The library is libusb-package's bundled
-    copy and never a host copy: each way the bundled load can fail --
+    with NoBackendError mid-_connect. The library is the bundled copy (on
+    macOS and Linux libusb-package's, on Windows x64 ``libusb_windows``'s) and
+    never a host copy: each way the bundled load can fail --
     package absent, no library file, the backend bound to another file,
     python-libusb1 already holding another -- classifies unavailable, and
     the log says why.
@@ -1031,11 +1016,9 @@ class TestFx2DriverLibusbBackendProbe:
         library_path=_BUNDLED,
         usb1_loads=True,
         usb1_opens=True,
-        has_usb=True,
-        has_usb1=True,
-        platform='darwin',
+        rc=b'',
     ):
-        """The gate over a fake binding tree, with what the bindings were handed."""
+        """The gate on a Mac over a fake binding tree, with what the bindings were handed."""
         import ctypes
         import types
 
@@ -1061,7 +1044,10 @@ class TestFx2DriverLibusbBackendProbe:
             return usb1_loads
 
         usb1_mod.loadLibrary = load_library
-        usb1_mod.getVersion = lambda: '1.0.30'
+        # python-libusb1's Version, rc as bytes.
+        usb1_mod.getVersion = lambda: SimpleNamespace(
+            major=1, minor=0, micro=30, nano=12037, rc=rc, describe=b'https://libusb.info'
+        )
 
         # The fake library path cannot be opened; python-libusb1's own
         # handle is recorded by the path it was opened on instead.
@@ -1085,50 +1071,60 @@ class TestFx2DriverLibusbBackendProbe:
             # None in sys.modules makes the import raise ImportError.
             monkeypatch.setitem(sys.modules, 'libusb_package', None)
 
-        gate = fx2driver._fx2_gate(has_usb, usb1_mod if has_usb1 else None, platform)
+        # The host decides which library; these cases are libusb-package's.
+        with monkeypatch.context() as on_a_mac:
+            on_a_mac.setattr(sys, 'platform', 'darwin')
+            gate = fx2driver._fx2_gate(usb1_mod)
         return gate, found, handed_to_usb1
 
     @staticmethod
-    def _logged(caplog, gate):
-        """(level, message) for each line the driver module logs saying the gate."""
-        caplog.clear()
-        with caplog.at_level(logging.DEBUG):
-            fx2driver._log_fx2_gate(gate)
-        return [(r.levelname, r.getMessage()) for r in records_of(caplog, fx2driver)]
-
-    @staticmethod
-    def _registered(monkeypatch, gate):
-        """Whether the driver registers under ``gate``, and what a registry declining it was told."""
-        monkeypatch.setattr(fx2driver, '_FX2_GATE', gate)
-        registry = DriverRegistry('camera')
-
-        class Dummy:
-            pass
-
-        fx2driver._register_if_fx2_available(registry, 'fx2', priority=80)(Dummy)
-        return registry.registered_names()
+    def _stated(gate):
+        """(level, message) for each line the banner states for the gate."""
+        return [(logging.getLevelName(level), line) for level, line in fx2driver._gate_lines(gate)]
 
     @pytest.mark.parametrize(
-        ('case', 'kwargs', 'reason'),
+        ('case', 'kwargs', 'reason', 'words'),
         [
-            ('package absent', {'package': False}, 'libusb-package is not installed'),
-            ('no library file', {'library_path': None}, 'holds no library file'),
-            ('backend did not load', {'backend': None}, 'did not load'),
+            (
+                'package absent',
+                {'package': False},
+                'libusb-package is not installed',
+                fx2driver._LIBRARY_NOT_LOADED,
+            ),
+            (
+                'no library file',
+                {'library_path': None},
+                'holds no library file',
+                fx2driver._LIBRARY_NOT_LOADED,
+            ),
+            (
+                'backend did not load',
+                {'backend': None},
+                'did not load',
+                fx2driver._LIBRARY_NOT_LOADED,
+            ),
             (
                 'another libusb first',
                 {'backend': 'OTHER'},
                 'another libusb was loaded before the bundled one: /opt/homebrew/lib/libusb-1.0.dylib',
+                fx2driver._ANOTHER_LIBRARY_FIRST,
             ),
             (
                 'usb1 holds another',
                 {'usb1_loads': False},
                 'python-libusb1 had already loaded another libusb',
+                fx2driver._ANOTHER_LIBRARY_FIRST,
             ),
-            ('usb1 handle fails', {'usb1_opens': False}, 'did not load for python-libusb1'),
+            (
+                'usb1 handle fails',
+                {'usb1_opens': False},
+                'did not load for python-libusb1',
+                fx2driver._LIBRARY_NOT_LOADED,
+            ),
         ],
     )
     def test_each_failed_bundled_load_classifies_unavailable_and_says_why(
-        self, monkeypatch, caplog, case, kwargs, reason
+        self, monkeypatch, case, kwargs, reason, words
     ):
         backend = kwargs.pop('backend', self._backend_on(self._BUNDLED))
         if backend == 'OTHER':
@@ -1138,30 +1134,77 @@ class TestFx2DriverLibusbBackendProbe:
         assert gate.available is False, case
         assert reason in gate.library_refusal, (case, gate.library_refusal)
         assert gate.unavailable_reason == f'bundled libusb not in use: {gate.library_refusal}'
-        records = self._logged(caplog, gate)
+        # The person is told the kind, never the library's own reason.
+        assert gate.refusal_words == words, (case, gate.refusal_words)
+        records = self._stated(gate)
         assert any(
             lvl == 'INFO' and 'bundled libusb not in use' in msg and reason in msg
             for lvl, msg in records
-        ), f'{case}: the refusal must be logged with its reason; got {records}'
-        assert self._registered(monkeypatch, gate) == [], f'{case}: no driver may register'
-
-    @pytest.mark.parametrize(
-        ('case', 'kwargs', 'available', 'reason'),
-        [
-            ('no pyusb', {'has_usb': False}, False, 'pyusb is not installed'),
-            ('no libusb1 off Windows', {'has_usb1': False}, False, 'libusb1 is not installed'),
-            ('no libusb1 on Windows', {'has_usb1': False, 'platform': 'win32'}, True, None),
-        ],
-    )
-    def test_the_bindings_each_platform_needs(self, monkeypatch, case, kwargs, available, reason):
-        gate, _found, _handed = self._gate(
-            monkeypatch, backend=self._backend_on(self._BUNDLED), **kwargs
+        ), f'{case}: the refusal must be stated with its reason; got {records}'
+        fallback = _decline_at_the_try(monkeypatch, gate)
+        assert fallback is not None and [d.name for d in fallback.declined] == ['fx2'], (
+            f'{case}: the FX2 must decline when tried'
         )
-        assert (gate.available, gate.unavailable_reason) == (available, reason), case
 
-    def test_the_bundled_library_binds_both_bindings_and_is_named(self, monkeypatch, caplog):
+    def test_a_computer_libusb_package_has_no_library_for_is_told_it_cannot_run_a_classic(self):
+        # Where pip installs no libusb-package, reinstalling cannot help.
+        said = {
+            (system, machine): fx2driver._no_wheel_for(system, machine)
+            for system, machine in (
+                ('linux', 'armv7l'),
+                ('linux', 'aarch64'),
+                ('linux', 'x86_64'),
+                ('darwin', 'arm64'),
+            )
+        }
+        assert [where for where, none in said.items() if none] == [('linux', 'armv7l')], said
+
+    def test_windows_x64_runs_on_the_folders_dll_and_never_on_libusb_package(self, monkeypatch):
+        # libusb-package's Windows DLL loses ISO transfers at every stop, so
+        # an installed wheel must not be what Windows runs on.
+        import types
+
+        from _lumascope.drivers import libusb_windows
+
+        package_mod = types.ModuleType('libusb_package')
+        package_mod.get_library_path = lambda: 'C:/site-packages/libusb_package/libusb-1.0.dll'
+        monkeypatch.setitem(sys.modules, 'libusb_package', package_mod)
+        assert fx2driver._library_for('win32', 'AMD64') == (
+            str(libusb_windows.library_path()),
+            None,
+            None,
+        )
+        assert libusb_windows.library_path().is_file(), 'the DLL is committed in the folder'
+
+    def test_windows_on_arm_is_told_it_cannot_run_a_classic(self):
+        path, reason, words = fx2driver._library_for('win32', 'ARM64')
+        assert path is None
+        assert reason == 'no libusb is built for Windows on ARM64'
+        assert words == fx2driver._NO_CLASSIC_HERE
+
+    def test_a_windows_install_without_the_dll_is_told_to_reinstall(self, monkeypatch, tmp_path):
+        from _lumascope.drivers import libusb_windows
+
+        gone = tmp_path / 'libusb-1.0.dll'
+        monkeypatch.setattr(libusb_windows, 'library_path', lambda: gone)
+        path, reason, words = fx2driver._library_for('win32', 'AMD64')
+        assert path is None
+        assert reason == f'the Windows libusb is not in this install: {gone}'
+        assert words == fx2driver._LIBRARY_NOT_LOADED
+
+    def test_the_banner_names_the_builds_tag_as_text(self, monkeypatch):
+        # A support read tells our Windows build from a stock one by its tag.
+        gate, _found, _handed = self._gate(
+            monkeypatch, backend=self._backend_on(self._BUNDLED), rc=b'-etaluma.1'
+        )
+        assert (
+            'INFO',
+            f'[FX2 Driver] libusb 1.0.30.12037-etaluma.1 loaded from {self._BUNDLED}',
+        ) in self._stated(gate)
+
+    def test_the_bundled_library_binds_both_bindings_and_is_named(self, monkeypatch):
         """The backend is asked for the bundled file and nothing else, the
-        gate opens, the drivers register, and the log names the file."""
+        gate opens, the drivers register, and the banner's line names the file."""
         backend = self._backend_on(self._BUNDLED)
         gate, found, handed = self._gate(monkeypatch, backend=backend)
         assert handed == [('CDLL', self._BUNDLED)] and handed[0] is not backend.lib, (
@@ -1172,9 +1215,64 @@ class TestFx2DriverLibusbBackendProbe:
         )
         assert gate.library_path == self._BUNDLED
         assert gate.available is True
-        assert ('INFO', f'[FX2 Driver] libusb 1.0.30 loaded from {self._BUNDLED}') in self._logged(
-            caplog, gate
+        assert (
+            'INFO',
+            f'[FX2 Driver] libusb 1.0.30.12037 loaded from {self._BUNDLED}',
+        ) in self._stated(gate)
+        assert _decline_at_the_try(monkeypatch, gate) is None, (
+            'the FX2 must run when the bundled libusb is in use'
         )
-        assert self._registered(monkeypatch, gate) == ['fx2'], (
-            'FX2 drivers must register when prerequisites are met'
+
+
+class TestANewCaptureKeepsTheLastFrame:
+    """A new capture waits for the next stored frame without emptying the
+    store: a reader -- the preview, a give-up line -- still has the last frame."""
+
+    def test_a_reader_sees_the_last_frame_while_a_new_capture_waits(self):
+        from tests.camera_fakes import bare_fx2_camera
+
+        cam = bare_fx2_camera()
+        stored = threading.Event()
+        cam.register_frame_callback(lambda frame: stored.set())
+        cam.open_and_start()
+        assert stored.wait(5.0), 'the simulated FX2 stored no frame'
+
+        result = []
+        waiter = threading.Thread(target=lambda: result.append(cam.grab_new_capture(5.0)))
+        waiter.start()
+        empty_reads = 0
+        while waiter.is_alive():
+            if cam.grab() is None:
+                empty_reads += 1
+        waiter.join()
+
+        assert result[0] is not None, 'no frame was stored after the call'
+        assert empty_reads == 0, f'a reader found the store empty {empty_reads} times'
+
+    @pytest.mark.slow
+    def test_a_give_up_after_frames_arrived_names_the_last_one(self, caplog):
+        from _lumascope.modules.exceptions import CaptureFailedError
+        from _lumascope.modules.lumascope_api import imaging
+        from _lumascope.modules.scope_session import ScopeSession
+        from tests.settings_fixtures import complete_settings
+
+        session = ScopeSession.create(
+            complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
         )
+        try:
+            scope = session.scope
+            scope.imaging.capture_still(timeout_s=1.0)  # a frame stored before the silence
+            scope.simulation.silence('led')
+            caplog.clear()
+            with pytest.raises(CaptureFailedError):
+                scope.imaging.capture_still(timeout_s=1.0)
+        finally:
+            session.shutdown()
+
+        lines = [
+            r.getMessage()
+            for r in records_of(caplog, imaging)
+            if r.levelno >= logging.WARNING and 'waited ' in r.getMessage()
+        ]
+        assert len(lines) == 1, f'one give-up line; got {lines}'
+        assert 'last stored seq=' in lines[0], f'the line lost the last frame: {lines[0]}'

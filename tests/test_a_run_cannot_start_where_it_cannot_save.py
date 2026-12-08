@@ -58,7 +58,6 @@ def _prepare(executor, tmp_path, parent_dir, **overrides):
     kwargs = {
         'protocol': _make_single_step_protocol(),
         'run_mode': SequencedCaptureRunMode.SINGLE_SCAN,
-        'sequence_name': 'capture_location',
         'image_capture_config': _make_image_capture_config(),
         'autogain_settings': _make_autogain_settings(),
         'parent_dir': parent_dir,

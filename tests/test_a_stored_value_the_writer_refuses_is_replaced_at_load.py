@@ -40,19 +40,19 @@ def _prepare(tmp_path, edit):
     [
         ('video', 'max_fps', 500),
         ('image_output_format', 'live', 'OME-TIFF Hyperstack'),
-        ('image_output_format', 'sequenced', 'PNG'),
+        ('image_output_format', 'run', 'PNG'),
         ('motion', 'acceleration_max_pct', 500),
         ('motion', 'acceleration_max_pct', '50'),
-        ('protocol', 'period', 0.001),
+        ('protocol', 'period_minutes', 0.001),
         # A leaf with no range is held to its kind too, an infinity not a number.
-        ('zstack', 'step_size', math.inf),
+        ('zstack', 'step_size_um', math.inf),
         # Valid JSON no float can hold: replaced, not a crash before the fallback.
-        ('zstack', 'range', 10**400),
+        ('zstack', 'range_um', 10**400),
         ('scale_bar', 'enabled', 'yes'),
         # A leaf shipped null is held to the kind it holds when set.
         ('BF', 'acquire', 5),
-        ('BF', 'focus', 'abc'),
-        ('BF', 'focus', True),
+        ('BF', 'focus_z_um', 'abc'),
+        ('BF', 'focus_z_um', True),
         ('BF', 'display_color', 7),
     ],
 )
@@ -87,14 +87,14 @@ def test_a_stored_nan_is_replaced_and_told(tmp_path):
     shipped = json.loads(TEMPLATE.read_text())
 
     def edit(current):
-        current['zstack']['range'] = math.nan
+        current['zstack']['range_um'] = math.nan
 
     settings, told = _prepare(tmp_path, edit)
 
-    assert settings['zstack']['range'] == shipped['zstack']['range']
+    assert settings['zstack']['range_um'] == shipped['zstack']['range_um']
     (notice,) = told
     ((path, saved, replaced_by),) = notice.replacements
-    assert (path, replaced_by) == ('zstack.range', shipped['zstack']['range'])
+    assert (path, replaced_by) == ('zstack.range_um', shipped['zstack']['range_um'])
     assert math.isnan(saved)
 
 
@@ -102,31 +102,31 @@ def test_a_stored_ceiling_no_write_could_store_is_replaced_and_told(tmp_path):
     """A hand-edited auto-gain exposure ceiling of NaN or of the wrong kind
     reached a run's camera arm unchanged; each class is replaced alone and
     told, and a class the file leaves out takes the shipped value."""
-    shipped = json.loads(TEMPLATE.read_text())['ag_ae_max_exposure_ms']
+    shipped = json.loads(TEMPLATE.read_text())['auto_gain']['max_exposure_ms']
 
     def edit(current):
-        current['ag_ae_max_exposure_ms'] = {'fluorescence': math.nan, 'luminescence': True}
+        current['auto_gain']['max_exposure_ms'] = {'fluorescence': math.nan, 'luminescence': True}
 
     settings, told = _prepare(tmp_path, edit)
 
-    assert settings['ag_ae_max_exposure_ms'] == shipped
+    assert settings['auto_gain']['max_exposure_ms'] == shipped
     (notice,) = told
     replaced = {path: (saved, by) for path, saved, by in notice.replacements}
     assert set(replaced) == {
-        'ag_ae_max_exposure_ms.fluorescence',
-        'ag_ae_max_exposure_ms.luminescence',
+        'auto_gain.max_exposure_ms.fluorescence',
+        'auto_gain.max_exposure_ms.luminescence',
     }
-    assert math.isnan(replaced['ag_ae_max_exposure_ms.fluorescence'][0])
-    assert replaced['ag_ae_max_exposure_ms.luminescence'] == (True, shipped['luminescence'])
+    assert math.isnan(replaced['auto_gain.max_exposure_ms.fluorescence'][0])
+    assert replaced['auto_gain.max_exposure_ms.luminescence'] == (True, shipped['luminescence'])
 
 
 def test_a_stored_ceiling_in_range_is_kept(tmp_path):
     def edit(current):
-        current['ag_ae_max_exposure_ms'] = {'fluorescence': 150.0}
+        current['auto_gain']['max_exposure_ms'] = {'fluorescence': 150.0}
 
     settings, told = _prepare(tmp_path, edit)
 
-    assert settings['ag_ae_max_exposure_ms']['fluorescence'] == 150.0
+    assert settings['auto_gain']['max_exposure_ms']['fluorescence'] == 150.0
     assert told == []
 
 
@@ -155,16 +155,16 @@ def test_a_stored_auto_gain_range_whose_minimum_is_above_its_maximum_is_replaced
     """Each bound is in range alone, so the leaf rules keep both; the pair is
     the arm's rule, and an inverted stored pair stopped bring-up there, at the
     BF hold, with auto-gain on. The pair takes the shipped bounds, both."""
-    shipped = json.loads(TEMPLATE.read_text())['protocol']['autogain']
+    shipped = json.loads(TEMPLATE.read_text())['auto_gain']
 
     def edit(current):
-        current['protocol']['autogain']['min_gain_db'] = 10.0
-        current['protocol']['autogain']['max_gain_db'] = 2.0
+        current['auto_gain']['min_gain_db'] = 10.0
+        current['auto_gain']['max_gain_db'] = 2.0
         current['BF']['auto_gain'] = True
 
     settings, told = _prepare(tmp_path, edit)
 
-    stored = settings['protocol']['autogain']
+    stored = settings['auto_gain']
     assert (stored['min_gain_db'], stored['max_gain_db']) == (
         shipped['min_gain_db'],
         shipped['max_gain_db'],
@@ -172,8 +172,8 @@ def test_a_stored_auto_gain_range_whose_minimum_is_above_its_maximum_is_replaced
     assert settings['BF']['auto_gain'] is True, 'a value in range was replaced'
     (notice,) = told
     assert notice.replacements == [
-        ('protocol.autogain.min_gain_db', 10.0, shipped['min_gain_db']),
-        ('protocol.autogain.max_gain_db', 2.0, shipped['max_gain_db']),
+        ('auto_gain.min_gain_db', 10.0, shipped['min_gain_db']),
+        ('auto_gain.max_gain_db', 2.0, shipped['max_gain_db']),
     ]
 
 
@@ -191,16 +191,14 @@ def test_values_in_range_are_kept_and_nothing_is_told(tmp_path):
     assert told == []
 
 
-def test_a_stored_step_order_that_is_not_the_releases_takes_the_derived_one_untold(tmp_path):
-    """The step order is derived from the catalogue when the template is read,
-    so a stored one that differs is no person's choice -- no write reaches it
-    -- but an earlier release's derivation, which the load re-derives without
-    telling anyone of a value they never set."""
-    template = settings_init.load_template(logging.getLogger(__name__), str(TEMPLATE))
-    derived = template['step_channel_order']
-    stored = list(reversed(derived))
+def test_a_stored_step_order_is_dropped_untold(tmp_path):
+    """Every 4.0 beta stored a second channel order, derived from the
+    catalogue and never a person's choice; every build follows the drawers'
+    order now, so the load drops it without telling anyone of a value they
+    never set, and the next save writes none."""
+    stored = ['BF', 'PC', 'DF', 'Ex488', 'Ex405', 'Ex589', 'Lumi', 'Ex550', 'Ex640']
 
     settings, told = _prepare(tmp_path, lambda current: current.update(step_channel_order=stored))
 
-    assert settings['step_channel_order'] == derived
+    assert 'step_channel_order' not in settings
     assert told == []

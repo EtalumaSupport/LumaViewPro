@@ -25,13 +25,13 @@ from _lumascope.drivers.simulated_camera import SimulatedStall
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.drivers.tmcm6110 import Tmcm6110Board
-from _lumascope.modules import layer_record
+from _lumascope.modules import channel_record
 from _lumascope.modules.exceptions import ArgumentRefusedError, InstallationFileError
 from tests.scope_fakes import build_scope
 from tests.case_walk import failing_cases
 
 REPO_DATA = pathlib.Path(__file__).resolve().parents[1] / 'data'
-MODELS = layer_record.load_scope_models()
+MODELS = channel_record.load_scope_models()
 
 
 def _folder(tmp_path, model, mutate) -> pathlib.Path:
@@ -49,7 +49,7 @@ def _scope(model, **kwargs):
 
 def test_every_row_names_a_motor_board_exactly_when_it_has_axes():
     def check(model):
-        has_axes = bool(layer_record.model_axes(MODELS, model))
+        has_axes = bool(channel_record.entry_axes(MODELS[model]))
         assert (MODELS[model].motor_board is not None) == has_axes
 
     failed = failing_cases(sorted(MODELS), check)
@@ -89,7 +89,7 @@ def test_a_row_naming_an_fx2_with_motor_axes_gets_the_fx2_and_a_motor_board(tmp_
     # from the row, not from whether the row has axes.
     root = _folder(tmp_path, 'LS850', _set('LEDBoard', 'FX2'))
 
-    scope = _scope('LS850', source_path=str(root), register_atexit=False)
+    scope = _scope('LS850', installation_path=str(root), register_atexit=False)
     try:
         assert isinstance(scope._led_driver, FX2LEDController)
         assert isinstance(scope._motion_driver, SimulatedMotorBoard)
@@ -101,7 +101,7 @@ def test_a_row_naming_an_fx2_with_motor_axes_refuses_a_simulated_camera_stall(tm
     root = _folder(tmp_path, 'LS850', _set('LEDBoard', 'FX2'))
 
     with pytest.raises(ArgumentRefusedError) as refused:
-        _scope('LS850', source_path=str(root), sim_camera_stall=SimulatedStall(0.0, 1.0))
+        _scope('LS850', installation_path=str(root), sim_camera_stall=SimulatedStall(0.0, 1.0))
     assert refused.value.reason == 'needs_simulated_camera'
 
 
@@ -119,6 +119,6 @@ def test_a_row_that_breaks_the_rule_refuses_the_simulated_scope_naming_the_file(
     root = _folder(tmp_path, model, mutate)
 
     with pytest.raises(InstallationFileError, match=f"model '{model}' that {words}") as refused:
-        _scope(model, source_path=str(root))
+        _scope(model, installation_path=str(root))
 
     assert refused.value.file_path == root / 'data' / 'scopes.json'

@@ -23,9 +23,9 @@ import pytest
 
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.notification_center import notifications
-from ui.layer_control import LayerControl
+from ui.channel_control import ChannelControl
 from tests.gesture_fakes import inline_submit_reported
-from tests.settings_fixtures import settings_writer
+from tests.settings_fixtures import channel_settings_writer, settings_writer
 from tests.stock_channels import LED0
 
 
@@ -39,7 +39,6 @@ class _Slider:
 def _blue_layer(monkeypatch, *, exposure_ms, illumination_ma):
     settings = {
         LED0: {'exposure_ms': exposure_ms, 'illumination_ma': illumination_ma},
-        'fx2_debug_wire_enabled': False,
     }
     writer = settings_writer(settings)
     monkeypatch.setattr(
@@ -47,17 +46,19 @@ def _blue_layer(monkeypatch, *, exposure_ms, illumination_ma):
         'ctx',
         SimpleNamespace(
             settings=settings,
-            update_settings=writer,
-            session=SimpleNamespace(update_settings=writer),
+            set_setting=writer,
+            session=SimpleNamespace(
+                set_setting=writer, set_channel_settings=channel_settings_writer(settings)
+            ),
             camera_executor=object(),
             io_executor=object(),
         ),
     )
-    import ui.layer_control as layer_control
+    import ui.channel_control as channel_control
 
-    monkeypatch.setattr(layer_control, 'submit_reported', inline_submit_reported)
-    layer = LayerControl.__new__(LayerControl)
-    layer.layer = LED0
+    monkeypatch.setattr(channel_control, 'submit_reported', inline_submit_reported)
+    layer = ChannelControl.__new__(ChannelControl)
+    layer.channel = LED0
     layer._initializing = False
     layer.ids = {
         'exp_slider': _Slider(0.01, 1000.0, 1000.0),
@@ -122,3 +123,15 @@ def test_an_edit_the_writer_refuses_is_not_stored_and_the_box_goes_back(monkeypa
     assert layer.ids['exp_text'].text == '500.0'
     assert reported == ['SettingRefusedError']
     assert applied == []
+
+
+def test_a_fractional_video_duration_is_committed_as_typed(monkeypatch):
+    layer, settings, _ = _blue_layer(monkeypatch, exposure_ms=500.0, illumination_ma=100.0)
+    settings[LED0]['video_duration_s'] = 5
+    layer.ids['video_duration_slider'] = _Slider(0.1, 60.0, 5)
+    layer.ids['video_duration_text'] = SimpleNamespace(focus=False, text='2.5')
+
+    layer.video_duration_text()
+
+    assert settings[LED0]['video_duration_s'] == 2.5
+    assert layer.ids['video_duration_text'].text == '2.5'

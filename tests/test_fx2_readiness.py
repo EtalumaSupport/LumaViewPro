@@ -3,87 +3,56 @@
 
 ``scripts/install_mac.sh`` tells the user whether an LS460/LS560/LS620/LS720
 will connect, from
-``fx2driver.fx2_readiness()`` and ``fx2_readiness_line()``. The gate is
-decided at import, so each case sets the module's gate record, with the
-terms it names, rather than the imports; ``_fx2_gate`` itself is pinned
-in ``test_fx2_driver.py``.
+``fx2driver.fx2_readiness()`` and ``fx2_readiness_line()``, which decide
+the gate when no library call has. Each case sets the module's decided
+gate, with the terms it names, rather than the imports; ``_fx2_gate``
+itself is pinned in ``test_fx2_driver.py``.
 """
 
 from __future__ import annotations
 
-import pytest
-
 from _lumascope.drivers import fx2driver
 
 
-def _set_gate(monkeypatch, platform: str, refusal: str | None = None, **terms: bool) -> None:
-    monkeypatch.setattr(fx2driver.sys, 'platform', platform)
-    has_usb = terms.get('_HAS_USB', True)
-    has_backend = terms.get('_HAS_USB_BACKEND', True)
-    has_usb1 = terms.get('_HAS_USB1', True)
+def _set_gate(monkeypatch, refusal: str | None = None) -> None:
+    """The gate as decided: in use unless ``refusal`` says why not."""
     monkeypatch.setattr(
         fx2driver,
         '_FX2_GATE',
         fx2driver._Fx2Gate(
-            has_usb=has_usb,
-            has_usb1=has_usb1,
-            library_path='/bundled/libusb-1.0.dylib' if has_backend else None,
+            library_path='/bundled/libusb-1.0.dylib' if refusal is None else None,
             library_refusal=refusal,
+            refusal_words=None if refusal is None else fx2driver._LIBRARY_NOT_LOADED,
             library_version=None,
-            available=has_usb and has_backend and (platform == 'win32' or has_usb1),
-            unavailable_reason=None,
         ),
     )
 
 
-def test_all_present_on_macos_reads_ready(monkeypatch):
-    _set_gate(monkeypatch, 'darwin')
+def test_the_bundled_library_in_use_reads_ready(monkeypatch):
+    _set_gate(monkeypatch)
 
-    assert fx2driver.fx2_readiness() == {'pyusb': True, 'libusb-package': True, 'libusb1': True}
+    assert fx2driver.fx2_readiness() == {'libusb-package': True}
     assert fx2driver.fx2_readiness_line() == (
-        'FX2 (LS460/LS560/LS620/LS720) support: ready -- '
-        'pyusb present, libusb-package present, libusb1 present'
+        'FX2 (LS460/LS560/LS620/LS720) support: ready -- libusb-package present'
     )
 
 
-@pytest.mark.parametrize(
-    ('term', 'key'),
-    [('_HAS_USB', 'pyusb'), ('_HAS_USB_BACKEND', 'libusb-package'), ('_HAS_USB1', 'libusb1')],
-)
-def test_each_missing_term_is_named_and_not_ready_on_macos(monkeypatch, term, key):
-    _set_gate(monkeypatch, 'darwin', **{term: False})
-
-    readiness = fx2driver.fx2_readiness()
-    assert readiness[key] is False
-    assert all(present for name, present in readiness.items() if name != key)
-    line = fx2driver.fx2_readiness_line()
-    assert line.startswith('FX2 (LS460/LS560/LS620/LS720) support: NOT ready -- ')
-    assert f'{key} missing' in line
-
-
-def test_libusb1_is_not_needed_on_windows(monkeypatch):
-    _set_gate(monkeypatch, 'win32', _HAS_USB1=False)
-
-    assert fx2driver.fx2_readiness()['libusb1'] is None
-    assert fx2driver.fx2_readiness_line() == (
-        'FX2 (LS460/LS560/LS620/LS720) support: ready -- '
-        'pyusb present, libusb-package present, libusb1 not needed'
-    )
-
-
-def test_a_refused_bundled_library_says_why(monkeypatch):
+def test_a_refused_bundled_library_reads_not_ready_and_says_why(monkeypatch):
     reason = 'another libusb was loaded before the bundled one: /opt/homebrew/lib/libusb-1.0.dylib'
-    _set_gate(monkeypatch, 'darwin', refusal=reason, _HAS_USB_BACKEND=False)
+    _set_gate(monkeypatch, refusal=reason)
 
-    line = fx2driver.fx2_readiness_line()
-    assert 'libusb-package missing' in line
-    assert line.endswith(f'({reason})')
+    assert fx2driver.fx2_readiness() == {'libusb-package': False}
+    assert fx2driver.fx2_readiness_line() == (
+        f'FX2 (LS460/LS560/LS620/LS720) support: NOT ready -- libusb-package missing ({reason})'
+    )
 
 
-def test_requirements_pin_the_bundled_libusb_on_exactly_the_hosts_it_has_wheels_for():
-    # The pin is the FX2 driver's only source of libusb; the marker keeps
-    # `pip install -r requirements.txt` working on hosts the wheel does not
-    # cover (32-bit ARM Linux, Windows on ARM), where the gate reports why.
+def test_requirements_pin_the_bundled_libusb_on_exactly_the_hosts_it_serves():
+    # The pin is the FX2 driver's only source of libusb outside Windows; the
+    # marker keeps `pip install -r requirements.txt` working on hosts the
+    # wheel does not cover (32-bit ARM Linux), where the gate reports why.
+    # Windows runs on the DLL in drivers/libusb_windows/, so it installs no
+    # second copy.
     from pathlib import Path
 
     # packaging is pytest's own dependency, so it is present wherever this runs.
@@ -92,16 +61,13 @@ def test_requirements_pin_the_bundled_libusb_on_exactly_the_hosts_it_has_wheels_
     lines = Path(fx2driver.__file__).resolve().parents[3].joinpath('requirements.txt').read_text()
     (line,) = [raw for raw in lines.splitlines() if raw.startswith('libusb-package')]
     requirement = Requirement(line)
-    assert str(requirement.specifier) == '==1.0.30.0'
     covered = [
         ('darwin', 'arm64'),
         ('darwin', 'x86_64'),
         ('linux', 'x86_64'),
         ('linux', 'aarch64'),
-        ('win32', 'AMD64'),
-        ('win32', 'x86'),
     ]
-    uncovered = [('linux', 'armv7l'), ('win32', 'ARM64')]
+    uncovered = [('linux', 'armv7l'), ('win32', 'AMD64'), ('win32', 'x86'), ('win32', 'ARM64')]
     for sys_platform, machine in covered + uncovered:
         env = {'sys_platform': sys_platform, 'platform_machine': machine}
         assert requirement.marker.evaluate(env) is ((sys_platform, machine) in covered), env

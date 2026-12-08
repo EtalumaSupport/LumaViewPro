@@ -19,8 +19,13 @@ import logging
 import pytest
 
 import _lumascope.modules.config_helpers as config_helpers
-from _lumascope.modules.exceptions import ObjectiveUnknownError, ProtocolRunRefusedError
-from _lumascope.modules.lumascope_api import AxisState
+from _lumascope.modules.acquire_mode import AcquireMode
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    ObjectiveUnknownError,
+    ProtocolRunRefusedError,
+)
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES, configure_turret_like_bringup, home_sim_scope
@@ -30,7 +35,8 @@ from tests.test_run_refusal_contract import _capture_notifications
 from _lumascope.modules.coord_transformations import PlateLocation
 from tests.stock_channels import LED0, LED1
 
-PLATE_POSITION = PlateLocation(x_mm=0.0, y_mm=0.0, z_um=5000.0)
+# A position on the plate inside the stage's travel: an add outside it is refused.
+PLATE_POSITION = PlateLocation(x_mm=20.0, y_mm=15.0, z_um=5000.0)
 # The active objective a step records: slot 1's, where the home leaves the turret.
 OBJECTIVE = TEST_TURRET_OBJECTIVES[1]
 
@@ -38,16 +44,15 @@ OBJECTIVE = TEST_TURRET_OBJECTIVES[1]
 def _layer_configs(**acquire_by_layer):
     """The production layer configs with the named layers set to acquire."""
     settings = complete_settings()
-    for layer in config_helpers.get_layer_configs(settings):
+    for layer in config_helpers.get_channel_configs(settings):
         settings[layer]['acquire'] = acquire_by_layer.get(layer)
-    return config_helpers.get_layer_configs(settings)
+    return config_helpers.get_channel_configs(settings)
 
 
-def _add(scope, protocol, layer_configs, **kwargs):
+def _add(scope, protocol, channel_configs, **kwargs):
     return scope.protocols.add_step(
         protocol,
-        layer_configs=layer_configs,
-        stim_configs={},
+        channel_configs=channel_configs,
         plate_position=PLATE_POSITION,
         **kwargs,
     )
@@ -75,9 +80,9 @@ class TestTheApiRefuses:
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             _add(scope, protocol, _layer_configs(), before_step_index=0)
 
-        assert excinfo.value.reason == 'no_acquiring_layer'
+        assert excinfo.value.reason == 'no_acquiring_channel'
         assert list(captured) == []
-        assert protocol.num_steps() == 0
+        assert protocol.num_steps == 0
 
     def test_a_slot_with_no_objective_is_refused_and_adds_nothing(self, scope, centre_posts):
         # A step records the objective it was taken with; a slot that holds
@@ -92,7 +97,7 @@ class TestTheApiRefuses:
 
         assert excinfo.value.reason == 'slot_unassigned'
         assert list(captured) == []
-        assert protocol.num_steps() == 0
+        assert protocol.num_steps == 0
 
     def test_an_unknown_axis_position_is_refused_before_anything_else(self, scope, centre_posts):
         # An axis that lost its reference keeps answering the last number it
@@ -110,15 +115,19 @@ class TestTheApiRefuses:
             _add(scope, protocol, _layer_configs(BF='image'), before_step_index=0)
 
         assert (excinfo.value.reason, excinfo.value.title) == (
-            'step_position_unknown',
-            'Step Not Saved',
+            'position_unknown',
+            'Scope Not Homed',
         )
+        assert excinfo.value.axes_without_position == {
+            'Y': AxisState.UNKNOWN,
+            'Z': AxisState.HOMING,
+        }
         assert excinfo.value.message == (
             'Cannot add the step. Z is still homing; the Y position is unknown. '
             'Home the scope, then add the step.'
         )
         assert list(captured) == []
-        assert protocol.num_steps() == 0
+        assert protocol.num_steps == 0
 
 
 @pytest.mark.usefixtures('turret_in_a_known_slot')
@@ -135,7 +144,7 @@ class TestTheApiAdds:
         )
 
         assert len(names) == 2
-        assert protocol.steps()['Color'].tolist() == [LED0, 'BF']
+        assert protocol.steps()['channel'].tolist() == [LED0, 'BF']
         assert protocol.steps()['Name'].tolist() == names
         assert protocol.steps()['Objective'].tolist() == [OBJECTIVE, OBJECTIVE]
 
@@ -150,7 +159,7 @@ class TestTheApiAdds:
             before_step_index=0,
         )
 
-        colors = protocol.steps()['Color'].tolist()
+        colors = protocol.steps()['channel'].tolist()
         assert colors[0] == LED1
         assert set(colors) == {'BF', LED0, LED1}
 
@@ -170,47 +179,38 @@ def session():
 
 class TestAScriptAddsAStepThroughTheSession:
     def test_the_session_composes_the_add_from_its_own_settings(self, session):
-        for layer in config_helpers.get_layer_configs(session.settings):
-            session.settings[layer]['acquire'] = None
-        session.settings['BF']['acquire'] = 'image'
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        _only_acquiring(session, 'BF')
+        protocol = session.create_empty_protocol()
 
         names = session.add_step(protocol, before_step_index=0)
 
         assert len(names) == 1
         step = protocol.step_row(step_index=0)
-        assert step['Color'] == 'BF'
+        assert step['channel'] == 'BF'
         assert step['Objective'] == session.scope.runtime_state.resolve_current_objective()[0]
 
     def test_every_channel_takes_the_current_z_and_keeps_its_saved_focus(self, session):
         # The viewed channel's focus is the better guess for every channel,
         # and each saved focus stays where New starts the next protocol.
         saved = {'BF': 7000.0, LED0: 8000.0, LED1: 9000.0}
-        for layer in config_helpers.get_layer_configs(session.settings):
-            session.settings[layer]['acquire'] = None
+        _only_acquiring(session, *saved)
         for layer, focus in saved.items():
-            session.settings[layer]['acquire'] = 'image'
-            session.save_channel_focus(layer, focus)
+            session.set_channel_settings(layer, focus_z_um=focus)
         session.scope.motion.move_z(5000.0)
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
 
         session.add_step(protocol, before_step_index=0)
 
         steps = protocol.steps()
-        assert sorted(steps['Color']) == sorted(saved)
+        assert sorted(steps['channel']) == sorted(saved)
         assert steps['Z'].tolist() == pytest.approx([5000.0] * len(saved))
-        assert {layer: session.saved_focus_z_um(layer) for layer in saved} == saved
+        assert {layer: session.channel_settings(layer).focus_z_um for layer in saved} == saved
 
     def test_a_script_adds_the_layers_it_names_where_it_names_without_changing_the_settings(
         self, session
     ):
-        for layer in config_helpers.get_layer_configs(session.settings):
-            session.settings[layer]['acquire'] = None
-        before = config_helpers.get_layer_configs(session.settings)
+        _only_acquiring(session)
+        before = config_helpers.get_channel_configs(session.settings)
         protocol = session.create_empty_protocol()
         at = PlateLocation(x_mm=20.0, y_mm=15.0, z_um=6000.0)
 
@@ -218,38 +218,78 @@ class TestAScriptAddsAStepThroughTheSession:
 
         steps = protocol.steps()
         assert len(names) == 2
-        assert steps['Color'].tolist() == [LED0, 'BF']
+        assert steps['channel'].tolist() == [LED0, 'BF']
         assert steps['Acquire'].tolist() == ['image', 'image']
         assert steps[['X', 'Y', 'Z']].values.tolist() == [[20.0, 15.0, 6000.0]] * 2
-        assert config_helpers.get_layer_configs(session.settings) == before
+        assert config_helpers.get_channel_configs(session.settings) == before
+
+    def test_a_step_off_the_stage_nan_or_with_no_position_on_a_moved_axis_is_refused(self, session):
+        # X 1e9 mm was stored and refused only when a run started; a NaN was
+        # stored as no position; a Z of None, as ``stage_to_plate`` answers,
+        # was stored and refused only at the run, as recorded on a scope
+        # without Z.
+        _only_acquiring(session)
+        protocol = session.create_empty_protocol()
+        wrong = []
+        for at, refusal, reason in (
+            (
+                PlateLocation(x_mm=1e9, y_mm=15.0, z_um=6000.0),
+                ProtocolRunRefusedError,
+                'positions_outside_travel',
+            ),
+            (
+                PlateLocation(x_mm=20.0, y_mm=15.0, z_um=-500000.0),
+                ProtocolRunRefusedError,
+                'positions_outside_travel',
+            ),
+            (
+                PlateLocation(x_mm=float('nan'), y_mm=float('nan'), z_um=float('nan')),
+                ArgumentRefusedError,
+                'not_a_number',
+            ),
+            (
+                PlateLocation(x_mm=20.0, y_mm=15.0, z_um=None),
+                ProtocolRunRefusedError,
+                'step_position_missing',
+            ),
+            (
+                PlateLocation(x_mm=None, y_mm=None, z_um=None),
+                ProtocolRunRefusedError,
+                'step_position_missing',
+            ),
+        ):
+            try:
+                session.add_step(protocol, channels=('BF',), at=at)
+            except refusal as refused:
+                if refused.reason != reason:
+                    wrong.append(f'{at}: {refused.reason!r}, not {reason!r}')
+            else:
+                wrong.append(f'{at}: was not refused')
+        assert not wrong, '\n'.join(wrong)
+        assert protocol.num_steps == 0
 
     def test_the_session_forwards_the_refusal(self, session, centre_posts):
-        for layer in config_helpers.get_layer_configs(session.settings):
-            session.settings[layer]['acquire'] = None
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        _only_acquiring(session)
+        protocol = session.create_empty_protocol()
         captured = _capture_notifications(centre_posts)
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             session.add_step(protocol, before_step_index=0)
 
-        assert excinfo.value.reason == 'no_acquiring_layer'
+        assert excinfo.value.reason == 'no_acquiring_channel'
         assert list(captured) == []
-        assert protocol.num_steps() == 0
+        assert protocol.num_steps == 0
 
 
 def _only_acquiring(session, *layers):
-    for layer in config_helpers.get_layer_configs(session.settings):
-        session.settings[layer]['acquire'] = 'image' if layer in layers else None
+    for layer in config_helpers.get_channel_configs(session.settings):
+        session.set_channel_settings(layer, acquire=AcquireMode.IMAGE if layer in layers else None)
 
 
 def _stack_settings(session, *, range_um, step_size_um):
-    session.settings['zstack'] = {
-        'range': range_um,
-        'step_size': step_size_um,
-        'position': 'center',
-    }
+    session.set_setting('zstack.range_um', range_um)
+    session.set_setting('zstack.step_size_um', step_size_um)
+    session.set_setting('zstack.position', 'center')
 
 
 class TestAnAddCanBeAZStack:
@@ -262,9 +302,7 @@ class TestAnAddCanBeAZStack:
     def test_the_added_steps_are_stacks_and_the_earlier_step_is_left_alone(self, session):
         _only_acquiring(session, 'BF')
         session.scope.motion.move_z(5000.0)
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
         session.add_step(protocol)
         earlier = protocol.step_row(step_index=0).to_dict()
 
@@ -277,7 +315,7 @@ class TestAnAddCanBeAZStack:
         added = steps.iloc[1:]
         assert added['Name'].tolist() == names
         for color in ('BF', LED0):
-            stack = added[added['Color'] == color].sort_values('Z-Slice')
+            stack = added[added['channel'] == color].sort_values('Z-Slice')
             assert stack['Z-Slice'].tolist() == [0, 1, 2]
             assert stack['Z'].tolist() == pytest.approx([4995.0, 5000.0, 5005.0])
         # One Add at one place is one group, every channel in it: a run focuses it once.
@@ -287,31 +325,27 @@ class TestAnAddCanBeAZStack:
     def test_a_stack_with_no_extent_adds_nothing(self, session):
         _only_acquiring(session, 'BF')
         _stack_settings(session, range_um=0.0, step_size_um=5.0)
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             session.add_step(protocol, use_zstacking=True)
 
         assert excinfo.value.reason == 'zstack_not_configured'
-        assert protocol.num_steps() == 0
+        assert protocol.num_steps == 0
 
     def test_a_stack_past_the_z_travel_adds_nothing(self, session):
         _only_acquiring(session, 'BF', LED0)
         _stack_settings(session, range_um=10.0, step_size_um=5.0)
-        z_max = session.scope.motion.get_axis_limits('Z').max_um
+        z_max = session.scope.motion.axis_limits('Z').max_um
         session.scope.motion.move_z(z_max - 1.0)
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             session.add_step(protocol, use_zstacking=True)
 
         assert excinfo.value.reason == 'zslices_outside_travel'
         assert 'the new BF step' in str(excinfo.value)
-        assert protocol.num_steps() == 0
+        assert protocol.num_steps == 0
 
 
 def test_a_slot_with_no_objective_refuses_a_step_as_it_refuses_a_new_protocol(tmp_path):
@@ -336,6 +370,6 @@ def test_a_slot_with_no_objective_refuses_a_step_as_it_refuses_a_new_protocol(tm
             session.new_protocol()
 
         assert added.value.reason == created.value.reason == 'slot_unassigned'
-        assert protocol.num_steps() == 0
+        assert protocol.num_steps == 0
     finally:
         session.shutdown()

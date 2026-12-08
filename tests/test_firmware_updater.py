@@ -25,14 +25,21 @@ from _lumascope.drivers.firmware_updater import (
     _restore_configs,
     _report_progress,
     update_firmware,
+    deploy_firmware_file,
     BoardType,
     BOARD_CONFIGS,
-    UpdateError,
+    _UpdateError,
     UpdateResult,
     UpdateStage,
 )
+from _lumascope.drivers import firmware_updater
+from _lumascope.drivers.exceptions import (
+    BoardNoReplyError,
+    BoardReplyUnreadableError,
+    BoardReportedError,
+)
 from _lumascope.drivers.serialboard import SerialBoard
-from _lumascope.drivers.sim_wire.backend import MotorBoardSpec, SimWireBackend
+from _lumascope.drivers.sim_wire.backend import MOTOR_DEVICE, MotorBoardSpec, SimWireBackend
 
 
 def _motor_bus(dialect='field'):
@@ -44,7 +51,85 @@ def _motor_bus(dialect='field'):
 # The updater's own name for time, with sleeps that return at once. Patching
 # time.sleep through it would replace the time module's sleep for every
 # thread in the process.
-_NO_WAIT_TIME = SimpleNamespace(time=time.time, sleep=lambda _s: None)
+_NO_WAIT_TIME = SimpleNamespace(monotonic=time.monotonic, sleep=lambda _s: None)
+
+
+class BoardFilesStandIn:
+    """A board's file session, for the updater's own steps round it.
+
+    # a stand-in by design: the simulator gap, a board's files. The simulated
+    # backend refuses a file session, and the updater is the subject here;
+    # the session itself is pinned on a real MicroPython in
+    # tests/test_board_files.py.
+
+    Installed as ``firmware_updater.BoardFiles``: calling it is opening a
+    session. ``held`` is the board's files by name. Each fault, when set,
+    is raised by its step. ``answered`` is what the restarted firmware
+    answers INFO with at the close.
+    """
+
+    def __init__(
+        self,
+        held=None,
+        *,
+        open_fault=None,
+        names_fault=None,
+        write_fault=None,
+        close_fault=None,
+        answered=('EL-0940 Motor Controller Firmware: 2025-07-22 v2.0.0',),
+    ):
+        self.held = dict(held or {})
+        self.open_fault = open_fault
+        self.names_fault = names_fault
+        self.write_fault = write_fault
+        self.close_fault = close_fault
+        self._answer = tuple(answered)
+        self.answered = ()
+        self.opened_on = []
+        self.read_names = []
+        self.written = {}
+        self.closes = 0
+        self.left_running = []
+
+    def install(self, monkeypatch):
+        monkeypatch.setattr(firmware_updater, 'BoardFiles', self)
+        return self
+
+    def __call__(self, backend, port, label):
+        if self.open_fault is not None:
+            raise self.open_fault
+        self.opened_on.append((backend, port))
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.closes += 1
+        if exc is None:
+            if self.close_fault is not None:
+                raise self.close_fault
+            self.answered = self._answer
+        return False
+
+    def names(self):
+        if self.names_fault is not None:
+            raise self.names_fault
+        return list(self.held)
+
+    def read(self, name):
+        self.read_names.append(name)
+        if name not in self.held:
+            raise BoardReportedError(f'reading {name}: the board raised: [Errno 2] {name}')
+        return self.held[name]
+
+    def write(self, name, data):
+        if self.write_fault is not None:
+            raise self.write_fault
+        self.held[name] = self.written[name] = data
+
+    def leave_running(self, code):
+        self.left_running.append(code)
 
 
 # ---------------------------------------------------------------------------
@@ -201,49 +286,62 @@ class TestSendFwupdateCommand:
         board.connect()
         assert board.is_connected()
 
-        _send_fwupdate_command(board, cfg)
+        _send_fwupdate_command(board, cfg, backend)
 
         assert not board.is_connected()
-        # The board's firmware has stopped: a fresh connect reads no version.
-        after = SerialBoard(vid=cfg.vid, pid=cfg.pid, label='[FW-Motor]', backend=backend)
-        after.connect()
+        # The board's firmware has stopped: its port answers a command as
+        # MicroPython's prompt does, which is where the simulator leaves a
+        # board that has gone to its bootloader. Read on the port itself: a
+        # driver's connect resets a board at its prompt.
+        port = backend.open(port=MOTOR_DEVICE, timeout=0.1)
         try:
-            assert after.firmware_version is None
+            port.write(b'INFO\n')
+            answered = bytearray()
+            ends = time.monotonic() + 10.0
+            while b'NameError' not in answered:
+                assert time.monotonic() < ends, f'the board answered {bytes(answered)!r}'
+                answered.extend(port.read(4096))
         finally:
-            after.disconnect()
+            port.close()
 
     def test_led_sends_fwupdate(self):
         """LED board: exchange_command('FWUPDATE') is called."""
         cfg = self._make_led_config()
         board = MagicMock()
         board.exchange_command.return_value = None
-        _send_fwupdate_command(board, cfg)
+        _send_fwupdate_command(board, cfg, 'a backend')
 
         board.exchange_command.assert_called_once_with('FWUPDATE', timeout=3.0)
         board.disconnect.assert_called()
 
     def test_a_defect_in_the_exchange_leaves_as_itself(self):
-        """Only the board's failures become UpdateError; our own leaves as itself."""
+        """Only the board's failures become _UpdateError; our own leaves as
+        itself, and the board's port is closed on the way out."""
         cfg = self._make_motor_config()
         board = MagicMock()
         board.exchange_command.side_effect = TypeError('a defect')
         with pytest.raises(TypeError, match='a defect'):
-            _send_fwupdate_command(board, cfg)
+            _send_fwupdate_command(board, cfg, 'a backend')
+        board.disconnect.assert_called_once_with()
 
     @pytest.mark.firmware_tier
-    def test_fallback_to_raw_repl_on_not_found(self):
-        """Falls back to raw REPL when firmware doesn't support FWUPDATE:
-        the field firmware's own not-found answer. The raw-REPL path is
-        observed, not run: the emulated firmware has no raw REPL."""
+    def test_a_firmware_without_fwupdate_is_sent_to_its_bootloader_by_a_file_session(
+        self, monkeypatch
+    ):
+        """The field firmware's own not-found answer to FWUPDATE: the driver
+        lets the port go, and a file session on that port runs
+        machine.bootloader() and reads no reply."""
         cfg = self._make_motor_config()
-        board = SerialBoard(vid=cfg.vid, pid=cfg.pid, label='[FW-Motor]', backend=_motor_bus())
+        backend = _motor_bus()
+        files = BoardFilesStandIn().install(monkeypatch)
+        board = SerialBoard(vid=cfg.vid, pid=cfg.pid, label='[FW-Motor]', backend=backend)
         board.connect()
         try:
-            with patch(
-                '_lumascope.drivers.firmware_updater._bootloader_via_raw_repl'
-            ) as mock_fallback:
-                _send_fwupdate_command(board, cfg)
-                mock_fallback.assert_called_once_with(board)
+            _send_fwupdate_command(board, cfg, backend)
+
+            assert not board.is_connected()
+            assert files.opened_on == [(backend, MOTOR_DEVICE)]
+            assert files.left_running == ['import machine\nmachine.bootloader()']
         finally:
             board.disconnect()
 
@@ -254,35 +352,22 @@ class TestSendFwupdateCommand:
 
 
 class TestBackupConfigs:
-    def _make_board(self, files_on_board=None, file_contents=None, enter_repl_ok=True):
-        """Create a mock board with SerialBoard-compatible methods."""
-        board = MagicMock()
-        board.enter_raw_repl.return_value = enter_repl_ok
-        board.repl_list_files.return_value = files_on_board or []
-        if file_contents is not None:
-            board.repl_read_file.side_effect = file_contents
-        return board
-
-    def test_all_files_backed_up(self, tmp_path):
+    def test_all_files_backed_up(self, tmp_path, monkeypatch):
         """All config files are read and saved to disk."""
         cfg = BOARD_CONFIGS[BoardType.MOTOR]
-        board = self._make_board(
-            files_on_board=[
-                'motorconfig.json',
-                'xymotorconfig.ini',
-                'ztmotorconfig.ini',
-                'ztmotorconfig2.ini',
-            ],
-            file_contents=[
-                b'{"motor": 1}',
-                b'[xy]\nsteps=100',
-                b'[zt]\nsteps=200',
-                b'[zt2]\nsteps=300',
-            ],
-        )
+        files = BoardFilesStandIn(
+            {
+                'motorconfig.json': b'{"motor": 1}',
+                'xymotorconfig.ini': b'[xy]\nsteps=100',
+                'ztmotorconfig.ini': b'[zt]\nsteps=200',
+                'ztmotorconfig2.ini': b'[zt2]\nsteps=300',
+            }
+        ).install(monkeypatch)
 
-        result = _backup_configs(board, cfg, tmp_path)
+        result = _backup_configs('a backend', 'a port', cfg, tmp_path)
 
+        assert files.opened_on == [('a backend', 'a port')]
+        assert files.closes == 1
         assert len(result) == 4
         assert result['motorconfig.json'] == b'{"motor": 1}'
         board_dir = tmp_path / 'motor'
@@ -293,39 +378,49 @@ class TestBackupConfigs:
         assert 'motorconfig.json' in manifest
         assert manifest['motorconfig.json']['size'] == len(b'{"motor": 1}')
 
-    def test_missing_file_skipped(self, tmp_path):
+    def test_missing_file_skipped(self, tmp_path, monkeypatch):
         """File not present on board is skipped (not an error)."""
         cfg = BOARD_CONFIGS[BoardType.MOTOR]
-        board = self._make_board(
-            files_on_board=['motorconfig.json'],
-            file_contents=[b'{"motor": 1}'],
-        )
+        files = BoardFilesStandIn({'motorconfig.json': b'{"motor": 1}'}).install(monkeypatch)
 
-        result = _backup_configs(board, cfg, tmp_path)
+        result = _backup_configs('a backend', 'a port', cfg, tmp_path)
 
-        assert len(result) == 1
-        assert 'motorconfig.json' in result
-        board.repl_read_file.assert_called_once()
+        assert result == {'motorconfig.json': b'{"motor": 1}'}
+        assert files.read_names == ['motorconfig.json']
 
-    def test_read_failure_raises(self, tmp_path):
-        """repl_read_file returning None raises UpdateError."""
+    def test_read_failure_raises(self, tmp_path, monkeypatch):
+        """A config file the board lists and cannot give back whole refuses
+        the backup, and the session is still closed."""
         cfg = BOARD_CONFIGS[BoardType.LED]
-        board = self._make_board(
-            files_on_board=['cal.json'],
-            file_contents=[None],
+        files = BoardFilesStandIn({'cal.json': b'{}'}).install(monkeypatch)
+        files.read = Mock(side_effect=BoardReplyUnreadableError('reading cal.json: not the file'))
+
+        with pytest.raises(_UpdateError, match='could not be backed up') as exc_info:
+            _backup_configs('a backend', 'a port', cfg, tmp_path)
+        assert exc_info.value.stage == UpdateStage.BACKING_UP_CONFIG
+        assert files.closes == 1
+
+    def test_a_session_that_cannot_be_opened_raises(self, tmp_path, monkeypatch):
+        """A file session that does not open refuses the backup."""
+        cfg = BOARD_CONFIGS[BoardType.LED]
+        BoardFilesStandIn(open_fault=BoardNoReplyError('entering the raw REPL')).install(
+            monkeypatch
         )
 
-        with pytest.raises(UpdateError) as exc_info:
-            _backup_configs(board, cfg, tmp_path)
+        with pytest.raises(_UpdateError, match='entering the raw REPL') as exc_info:
+            _backup_configs('a backend', 'a port', cfg, tmp_path)
         assert exc_info.value.stage == UpdateStage.BACKING_UP_CONFIG
 
-    def test_enter_repl_failure_raises(self, tmp_path):
-        """Failure to enter raw REPL raises UpdateError."""
+    def test_a_firmware_that_does_not_answer_after_the_backup_raises(self, tmp_path, monkeypatch):
+        """The session's close waits for the firmware's answer; a board that
+        does not come back refuses the update before anything is flashed."""
         cfg = BOARD_CONFIGS[BoardType.LED]
-        board = self._make_board(enter_repl_ok=False)
+        BoardFilesStandIn(
+            {'cal.json': b'{}'}, close_fault=BoardNoReplyError('no firmware answered INFO')
+        ).install(monkeypatch)
 
-        with pytest.raises(UpdateError) as exc_info:
-            _backup_configs(board, cfg, tmp_path)
+        with pytest.raises(_UpdateError, match='no firmware answered INFO') as exc_info:
+            _backup_configs('a backend', 'a port', cfg, tmp_path)
         assert exc_info.value.stage == UpdateStage.BACKING_UP_CONFIG
 
 
@@ -335,67 +430,84 @@ class TestBackupConfigs:
 
 
 class TestRestoreConfigs:
-    def _make_board(
-        self, files_on_board=None, file_contents=None, enter_repl_ok=True, write_ok=True
-    ):
-        """Create a mock board with SerialBoard-compatible methods."""
-        board = MagicMock()
-        board.enter_raw_repl.return_value = enter_repl_ok
-        board.repl_list_files.return_value = files_on_board or []
-        if file_contents is not None:
-            board.repl_read_file.side_effect = file_contents
-        else:
-            board.repl_read_file.return_value = None
-        board.repl_write_file.return_value = write_ok
-        return board
-
-    def test_surviving_file_skipped(self):
+    def test_surviving_file_skipped(self, tmp_path, monkeypatch):
         """File that survived the update (matches backup) is not rewritten."""
         cfg = BOARD_CONFIGS[BoardType.MOTOR]
         data = b'{"motor": 1}'
-        board = self._make_board(
-            files_on_board=['motorconfig.json'],
-            file_contents=[data],
-        )
+        files = BoardFilesStandIn({'motorconfig.json': data}).install(monkeypatch)
 
-        result = _restore_configs(board, cfg, {'motorconfig.json': data})
+        result = _restore_configs('a backend', 'a port', cfg, {'motorconfig.json': data}, tmp_path)
 
         assert result is True
-        board.repl_write_file.assert_not_called()
+        assert files.written == {}
+        assert files.closes == 1
 
-    def test_missing_file_written(self):
+    def test_missing_file_written(self, tmp_path, monkeypatch):
         """File missing from board after update is restored."""
         cfg = BOARD_CONFIGS[BoardType.MOTOR]
         data = b'{"motor": 1}'
-        board = self._make_board(files_on_board=[])
+        files = BoardFilesStandIn().install(monkeypatch)
 
-        result = _restore_configs(board, cfg, {'motorconfig.json': data})
+        result = _restore_configs('a backend', 'a port', cfg, {'motorconfig.json': data}, tmp_path)
 
         assert result is True
-        board.repl_write_file.assert_called_once()
+        assert files.written == {'motorconfig.json': data}
 
-    def test_changed_file_restored(self):
+    def test_changed_file_restored(self, tmp_path, monkeypatch):
         """File that exists but differs from backup is overwritten."""
         cfg = BOARD_CONFIGS[BoardType.LED]
         backup_data = b'{"cal": "good"}'
-        board = self._make_board(
-            files_on_board=['cal.json'],
-            file_contents=[b'{"cal": "corrupted"}'],
-        )
+        files = BoardFilesStandIn({'cal.json': b'{"cal": "corrupted"}'}).install(monkeypatch)
 
-        result = _restore_configs(board, cfg, {'cal.json': backup_data})
+        result = _restore_configs('a backend', 'a port', cfg, {'cal.json': backup_data}, tmp_path)
 
         assert result is True
-        board.repl_write_file.assert_called_once()
+        assert files.written == {'cal.json': backup_data}
 
-    def test_write_failure_raises(self):
-        """repl_write_file returning False raises UpdateError."""
+    def test_write_failure_raises_naming_the_backup_folder(self, tmp_path, monkeypatch):
+        """A write that fails raises _UpdateError, naming the file and the
+        folder the backup is in, so the user can find the copy to restore."""
         cfg = BOARD_CONFIGS[BoardType.LED]
-        board = self._make_board(files_on_board=[], write_ok=False)
+        BoardFilesStandIn(
+            write_fault=BoardReplyUnreadableError('writing cal.json: cal.json is unchanged')
+        ).install(monkeypatch)
 
-        with pytest.raises(UpdateError) as exc_info:
-            _restore_configs(board, cfg, {'cal.json': b'data'})
+        with pytest.raises(_UpdateError, match=r'Failed to restore config: cal\.json') as exc_info:
+            _restore_configs('a backend', 'a port', cfg, {'cal.json': b'data'}, tmp_path)
         assert exc_info.value.stage == UpdateStage.RESTORING_CONFIG
+        assert str(tmp_path / 'led') in str(exc_info.value)
+
+    def test_a_board_that_cannot_list_its_files_still_gets_every_backup(
+        self, tmp_path, monkeypatch
+    ):
+        """The restore reads each backed-up file to decide, never the listing:
+        a flashed board whose listing fails, and which cannot give a file
+        back, still gets that file from the backup, since refusing the
+        restore would leave it with no configuration at all."""
+        cfg = BOARD_CONFIGS[BoardType.MOTOR]
+        files = BoardFilesStandIn(
+            names_fault=BoardReportedError('listing the files: the board raised: EIO')
+        ).install(monkeypatch)
+
+        result = _restore_configs(
+            'a backend', 'a port', cfg, {'motorconfig.json': b'{"motor": 1}'}, tmp_path
+        )
+
+        assert result is True
+        assert files.written == {'motorconfig.json': b'{"motor": 1}'}
+
+    def test_a_firmware_that_does_not_answer_after_the_restore_raises_naming_the_backup(
+        self, tmp_path, monkeypatch
+    ):
+        cfg = BOARD_CONFIGS[BoardType.LED]
+        BoardFilesStandIn(close_fault=BoardNoReplyError('no firmware answered INFO')).install(
+            monkeypatch
+        )
+
+        with pytest.raises(_UpdateError, match='could not be restored') as exc_info:
+            _restore_configs('a backend', 'a port', cfg, {'cal.json': b'data'}, tmp_path)
+        assert exc_info.value.stage == UpdateStage.RESTORING_CONFIG
+        assert str(tmp_path / 'led') in str(exc_info.value)
 
 
 # ---------------------------------------------------------------------------
@@ -447,14 +559,7 @@ class TestUpdateFirmwareSameVersion:
         """If board already has the target version, skip update: the
         updater's own board finds the 3.0 firmware (3.0.9) on the bus, and
         the firmware is left running."""
-        import functools
-
-        from _lumascope.drivers import firmware_updater
-
         backend = _motor_bus(dialect='3.0')
-        monkeypatch.setattr(
-            firmware_updater, 'SerialBoard', functools.partial(SerialBoard, backend=backend)
-        )
         uf2 = tmp_path / 'motor_firmware_v3.0.9.uf2'
         uf2.write_bytes(b'\x00' * 1024)
 
@@ -462,6 +567,7 @@ class TestUpdateFirmwareSameVersion:
             board_type=BoardType.MOTOR,
             uf2_path=uf2,
             backup_dir=tmp_path / 'backup',
+            backend=backend,
         )
         assert result.success is True
         assert result.old_version == '3.0.9'
@@ -572,13 +678,13 @@ class TestProgressCallback:
 
 class TestUpdateErrorDataclass:
     def test_fields(self):
-        e = UpdateError('msg', UpdateStage.COPYING_UF2, recoverable=False)
+        e = _UpdateError('msg', UpdateStage.COPYING_UF2, recoverable=False)
         assert str(e) == 'msg'
         assert e.stage == UpdateStage.COPYING_UF2
         assert e.recoverable is False
 
     def test_default_recoverable(self):
-        e = UpdateError('msg', UpdateStage.PREFLIGHT)
+        e = _UpdateError('msg', UpdateStage.PREFLIGHT)
         assert e.recoverable is True
 
 
@@ -611,3 +717,243 @@ class TestUpdateFirmwareTooSmallUf2:
         )
         assert result.success is False
         assert 'too small' in result.error_message
+
+
+# ---------------------------------------------------------------------------
+# The backup folder is the caller's: update_firmware and deploy_firmware_file
+# ---------------------------------------------------------------------------
+
+
+def _a_connected_board():
+    """A connected board on firmware 1.0.0, as the updater's SerialBoard."""
+    # The board's files are a stand-in here (BoardFilesStandIn, the
+    # simulator gap), and a simulated board beside it would be a second
+    # board the files do not belong to.
+    # a stand-in by design: its files are BoardFilesStandIn's
+    board = MagicMock()
+    board.found = True
+    board.firmware_version = '1.0.0'
+    return board
+
+
+def _run_each_update(tmp_path, monkeypatch, board, backup_dir):
+    """Run update_firmware and deploy_firmware_file on *board*, each with
+    *backup_dir*, and return their results by name. The update stops at
+    WAITING_BOOTSEL: a stand-in by design for the host's BOOTSEL drive and
+    picotool, which the test host does not have."""
+    monkeypatch.setattr(firmware_updater, 'SerialBoard', lambda **_kw: board)
+    monkeypatch.setattr(firmware_updater, 'time', _NO_WAIT_TIME)
+    monkeypatch.setattr(firmware_updater, '_detect_bootsel_drive', lambda: None)
+    monkeypatch.setattr(firmware_updater, '_wait_for_bootsel_drive', lambda timeout: None)
+    monkeypatch.setattr(firmware_updater, '_find_picotool', lambda: None)
+    uf2 = tmp_path / 'motor_firmware_v2.0.0.uf2'
+    uf2.write_bytes(b'\x00' * 1024)
+    main_py = tmp_path / 'main.py'
+    main_py.write_bytes(b'# firmware\n' * 20)
+
+    def folder(name):
+        return None if backup_dir is None else backup_dir / name
+
+    return {
+        'update_firmware': update_firmware(
+            BoardType.MOTOR, uf2, backup_dir=folder('update_firmware')
+        ),
+        'deploy_firmware_file': deploy_firmware_file(
+            BoardType.MOTOR,
+            main_py,
+            backup_dir=folder('deploy_firmware_file'),
+            skip_post_test=True,
+        ),
+    }
+
+
+def test_a_board_that_cannot_list_its_files_is_not_flashed(tmp_path, monkeypatch):
+    """A listing that failed is no backup: each update stops before anything
+    is written to the board, at the backup, saying the configuration could
+    not be backed up -- never read as a board with no files and flashed."""
+    files = BoardFilesStandIn(
+        {'motorconfig.json': b'{"motor": 1}'},
+        names_fault=BoardReportedError('listing the files: the board raised: EIO'),
+    ).install(monkeypatch)
+
+    results = _run_each_update(tmp_path, monkeypatch, _a_connected_board(), tmp_path / 'backups')
+
+    for name, result in results.items():
+        assert result.success is False, name
+        assert result.error_stage == UpdateStage.BACKING_UP_CONFIG, name
+        assert 'could not be backed up' in result.error_message, name
+        assert 'listing the files' in result.error_message, name
+    assert files.written == {}
+    assert files.read_names == []
+
+
+class TestTheBackupFolderIsTheCallers:
+    def test_an_update_backs_up_into_the_folder_its_caller_names(self, tmp_path, monkeypatch):
+        """Each update writes the board's config files and their manifest
+        under the folder its caller named, and reports that folder."""
+        config = b'{"motor": 1}'
+        backups = tmp_path / 'backups'
+        BoardFilesStandIn({'motorconfig.json': config}).install(monkeypatch)
+        results = _run_each_update(tmp_path, monkeypatch, _a_connected_board(), backups)
+
+        for name, result in results.items():
+            board_dir = backups / name / 'motor'
+            assert result.config_backup_path == backups / name, name
+            assert (board_dir / 'motorconfig.json').read_bytes() == config, name
+            manifest = json.loads((board_dir / 'backup_manifest.json').read_text())
+            assert manifest['motorconfig.json']['size'] == len(config), name
+        assert results['deploy_firmware_file'].success is True
+        assert results['update_firmware'].error_stage == UpdateStage.WAITING_BOOTSEL
+
+    def test_an_update_given_no_folder_takes_no_backup(self, tmp_path, monkeypatch):
+        """None takes no backup: no folder is reported and no file is
+        written anywhere the test can see."""
+        BoardFilesStandIn({'motorconfig.json': b'{"motor": 1}'}).install(monkeypatch)
+        results = _run_each_update(tmp_path, monkeypatch, _a_connected_board(), None)
+
+        for name, result in results.items():
+            assert result.config_backup_path is None, name
+        assert results['deploy_firmware_file'].success is True
+        assert results['update_firmware'].error_stage == UpdateStage.WAITING_BOOTSEL
+        assert sorted(p.name for p in tmp_path.iterdir()) == [
+            'main.py',
+            'motor_firmware_v2.0.0.uf2',
+        ]
+
+    @pytest.mark.firmware_tier
+    def test_an_unmakeable_folder_fails_preflight_before_the_board_is_touched(
+        self, tmp_path, monkeypatch
+    ):
+        """A folder that cannot be made fails each update at PREFLIGHT,
+        naming the folder, before the simulated board is connected: no
+        version was read from it."""
+        backend = _motor_bus()
+        monkeypatch.setattr(firmware_updater, '_detect_bootsel_drive', lambda: None)
+        a_file = tmp_path / 'a_file'
+        a_file.write_bytes(b'')
+        unmakeable = a_file / 'backups'
+        uf2 = tmp_path / 'motor_firmware_v2.0.0.uf2'
+        uf2.write_bytes(b'\x00' * 1024)
+        main_py = tmp_path / 'main.py'
+        main_py.write_bytes(b'# firmware\n' * 20)
+
+        for result in (
+            update_firmware(BoardType.MOTOR, uf2, backup_dir=unmakeable, backend=backend),
+            deploy_firmware_file(BoardType.MOTOR, main_py, backup_dir=unmakeable, backend=backend),
+        ):
+            assert result.success is False
+            assert result.error_stage == UpdateStage.PREFLIGHT
+            assert str(unmakeable) in result.error_message
+            assert result.old_version is None, 'the board was connected'
+
+
+# ---------------------------------------------------------------------------
+# Every update exit closes the board's port
+# ---------------------------------------------------------------------------
+
+
+class TestEveryUpdateExitClosesThePort:
+    @pytest.mark.slow
+    @pytest.mark.firmware_tier
+    def test_a_failed_update_leaves_the_port_free(self, tmp_path, monkeypatch):
+        """Each update that fails after connecting -- here at its file
+        session, which a simulated board's backend refuses -- leaves the
+        port free, so the next connection to the board opens it."""
+        monkeypatch.setattr(firmware_updater, 'time', _NO_WAIT_TIME)
+        monkeypatch.setattr(firmware_updater, '_detect_bootsel_drive', lambda: None)
+        uf2 = tmp_path / 'motor_firmware_v2.0.0.uf2'
+        uf2.write_bytes(b'\x00' * 1024)
+        main_py = tmp_path / 'main.py'
+        main_py.write_bytes(b'# firmware\n' * 20)
+        cfg = BOARD_CONFIGS[BoardType.MOTOR]
+
+        for name, update, stage in (
+            (
+                'update_firmware',
+                lambda backend: update_firmware(
+                    BoardType.MOTOR, uf2, backup_dir=tmp_path / 'backup', backend=backend
+                ),
+                UpdateStage.BACKING_UP_CONFIG,
+            ),
+            (
+                'deploy_firmware_file',
+                lambda backend: deploy_firmware_file(
+                    BoardType.MOTOR, main_py, backup_dir=None, backend=backend
+                ),
+                UpdateStage.RESTORING_CONFIG,
+            ),
+        ):
+            backend = _motor_bus()
+            result = update(backend)
+            assert result.error_stage == stage, name
+            assert 'a simulated board has no files' in result.error_message, name
+            assert result.old_version is not None, f'{name} failed before connecting'
+
+            after = SerialBoard(vid=cfg.vid, pid=cfg.pid, label='[after]', backend=backend)
+            after.connect()
+            try:
+                assert after.driver is not None, f'{name} left the port open'
+            finally:
+                after.disconnect()
+
+    def test_a_failed_firmware_write_ends_the_session_and_fails_the_deploy(
+        self, tmp_path, monkeypatch
+    ):
+        """A deploy whose main.py write fails closes its file session, which
+        restarts the board on its old main.py, and says which file failed."""
+        files = BoardFilesStandIn(
+            write_fault=BoardReplyUnreadableError('writing main.py: main.py is unchanged')
+        ).install(monkeypatch)
+        board = _a_connected_board()
+        monkeypatch.setattr(firmware_updater, 'SerialBoard', lambda **_kw: board)
+        monkeypatch.setattr(firmware_updater, 'time', _NO_WAIT_TIME)
+        main_py = tmp_path / 'main.py'
+        main_py.write_bytes(b'# firmware\n' * 20)
+
+        result = deploy_firmware_file(BoardType.MOTOR, main_py, backup_dir=None)
+
+        assert result.success is False
+        assert result.error_stage == UpdateStage.RESTORING_CONFIG
+        assert 'main.py is unchanged' in result.error_message
+        assert files.closes == 1
+        board.disconnect.assert_called()
+
+    def test_a_new_main_py_that_does_not_start_fails_the_deploy(self, tmp_path, monkeypatch):
+        """The session's close has the restarted firmware's answer or raises:
+        a main.py that never answers INFO is a failed deploy carrying what
+        the board said, never a success with a warning."""
+        BoardFilesStandIn(
+            close_fault=BoardReportedError('the MicroPython prompt answered INFO: SyntaxError')
+        ).install(monkeypatch)
+        board = _a_connected_board()
+        monkeypatch.setattr(firmware_updater, 'SerialBoard', lambda **_kw: board)
+        main_py = tmp_path / 'main.py'
+        main_py.write_bytes(b'# firmware\n' * 20)
+
+        result = deploy_firmware_file(BoardType.MOTOR, main_py, backup_dir=None)
+
+        assert result.success is False
+        assert result.error_stage == UpdateStage.VERIFYING_VERSION
+        assert 'SyntaxError' in result.error_message
+
+    def test_a_deploy_states_the_version_the_restarted_firmware_answered(
+        self, tmp_path, monkeypatch
+    ):
+        """The new version is what the session's close heard from the board,
+        not a detection on a port the session had held."""
+        files = BoardFilesStandIn(
+            answered=('EL-0940 Motor Controller Firmware: 2026-01-05 v3.1.4',)
+        ).install(monkeypatch)
+        board = _a_connected_board()
+        monkeypatch.setattr(firmware_updater, 'SerialBoard', lambda **_kw: board)
+        main_py = tmp_path / 'main.py'
+        main_py.write_bytes(b'# firmware\n' * 20)
+
+        result = deploy_firmware_file(
+            BoardType.MOTOR, main_py, backup_dir=None, skip_post_test=True
+        )
+
+        assert result.success is True
+        assert (result.old_version, result.new_version) == ('1.0.0', '3.1.4')
+        assert files.written == {'main.py': main_py.read_bytes()}
+        board.disconnect.assert_called()

@@ -7,27 +7,37 @@ import os
 import queue
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
-from typing import Any
+from typing import Any, ClassVar
 
 from pypylon import genicam, pylon
 
 from _lumascope.drivers.camera import (
+    AutoGainProfile,
     Camera,
-    Frame,
+    CameraNodeHasNoValue,
+    CameraNodeValue,
     FrameGrid,
     HandOver,
     ImageHandlerBase,
+    NOTHING_OWED,
+    copy_oriented,
     declared_speed,
     link_info,
+    node_snapshot_value,
+    orientation_owed,
 )
 from _lumascope.drivers.exceptions import (
     CameraNoAnswerError,
     CameraReadFailedError,
+    CameraSetupFailedError,
+    CameraStreamStartFailedError,
+    CameraUsbNotFoundError,
     CameraUsbOpenFailedError,
     CameraWriteFailedError,
     HardwareError,
-    PartAbsentError,
+    _PartAbsentError,
 )
 from _lumascope.drivers.registry import camera_registry
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
@@ -35,6 +45,7 @@ from _lumascope.lib.log_helpers import log_to, logger
 from _lumascope.lib.log_helpers import VERBOSE
 
 from _lumascope.lib import profile_trace
+from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
 
 def _log_safely(message: str) -> None:
@@ -82,24 +93,19 @@ def _log_cam(level: str, message: str) -> None:
     log_to(logger, _cam_log, level=level, message=message)
 
 
-def _no_answer(write: str, e: Exception, *, read: str | None = None) -> CameraNoAnswerError:
-    """The error for a setting write the camera did not answer in time.
+def pylon_versions() -> dict:
+    """The Basler pylon SDK's version and the pypylon binding's, as dotted strings.
 
-    Raised for the write itself, or, with ``read``, for a read the setter
-    must make before it can send the write (a bound it clamps to, a node it
-    probes), in which case nothing was written. Not for a read that only
-    skips a redundant write, nor for the read-back after a write the camera
-    took. A timeout is the camera still on the bus but slow, so removal is
-    not latched, and the caller may send the same write again.
+    The one reader of both: the driver's ``get_sdk_info``, its connect log,
+    the environment banner and the support report all state these. Read
+    from ``pylon``, not the ``pypylon`` package, which carries no
+    ``__version__``; ``GetPylonVersion()`` answers a list, its string form
+    ``GetPylonVersionString()`` the dotted version.
+
+    Returns:
+        dict: ``{'version': '12.5.2.1565', 'pypylon_version': '26.10'}``.
     """
-    if read is None:
-        words = f'The camera did not answer {write}'
-    else:
-        words = (
-            f'The camera did not answer the read of {read} that {write} needs; nothing was written'
-        )
-    _cam_log.warning(f'[CAM Class ] {words}: {e}')
-    return CameraNoAnswerError(f'{words}: {type(e).__name__}: {e}')
+    return {'version': pylon.GetPylonVersionString(), 'pypylon_version': pylon.__version__}
 
 
 def describe_device_info(dev_info: Any) -> str:
@@ -189,12 +195,16 @@ def _accepted_range(node, name: str) -> tuple[float, float]:
     snapped = round(low + steps * increment, decimals)
 
     if snapped != high:
-        logger.info(
+        logger.debug(
             f'[CAM Class ] {name}: max {high} is not on the {increment} step grid; '
             f'publishing {snapped}'
         )
     return low, snapped
 
+
+# The device class of Basler's camera emulator (``PYLON_CAMEMU``), as
+# ``CDeviceInfo.GetDeviceClass()`` reports it.
+_EMULATOR_DEVICE_CLASS = 'BaslerCamEmu'
 
 # Pylon SDK error code returned by grabResult.GetErrorCode() when a
 # buffer is cancelled by StopGrabbing in flight. Value 0xE2000102.
@@ -235,23 +245,15 @@ _PYLON_ERR_PAYLOAD_DISCARDED = 0xE2000212
 _PYLON_ERR_DEVICE_NOT_FOUND = 433
 
 
-# Build marker -- bumped whenever the OnImageGrabbed / disconnect
-# defensive layer changes. Grep this in lumaviewpro.log to verify
-# which Pylon-defense generation a bench build is running.
-# Generation 3: Stage A / Stage B split (OnImageGrabbed runs only the
-# native-thread fast path; heavy work moves to _PylonImageGrabWorker).
-_PYLON_DEFENSE_BUILD = 'pylon-defense-3'
-
 # MaxNumBuffer applied post-Open() in connect(). 10 is the pylon SDK /
 # Pylon Viewer default. A 3-buffer cap was tried to cut RAM, but on a slow
 # host the small pool let the grab worker fall behind under CPU load: the
 # camera discarded payloads ("bandwidth insufficient") and, once the
 # matching grab-result pool filled, dropped the connection entirely. More
 # buffers absorb the host stall for a few MB of RAM; revisit under a RAM /
-# buffer-reuse audit. Override via imaging._set_max_num_buffer() (the
-# InstantCamera node goes read-only once grabbing has begun; set it before
-# the implicit AcquireContinuousConfiguration auto-start, or stop/restart
-# grabbing around the change).
+# buffer-reuse audit. connect() is the node's one writer: the InstantCamera
+# node goes read-only once grabbing has begun, so it is set before the
+# implicit AcquireContinuousConfiguration auto-start.
 _DEFAULT_MAX_NUM_BUFFER = 10
 
 # MaxTransferSize applied post-Open() in connect(), pinned regardless of
@@ -271,11 +273,17 @@ _DEFAULT_MAX_TRANSFER_SIZE = 1024 * 1024  # 1 MB
 _DEFAULT_GRAB_STRATEGY = 'LatestImageOnly'
 
 
+# The AutoFunctionProfile entry each profile names, as Basler's daA3840,
+# a2A3536 and dmA3536 declare them.
+_PROFILE_NODE_VALUES = {
+    AutoGainProfile.MINIMIZE_GAIN: 'MinimizeGain',
+    AutoGainProfile.MINIMIZE_EXPOSURE: 'MinimizeExposureTime',
+}
+
+
 @camera_registry.register('pylon', priority=100)
 class PylonCamera(Camera):
     def __init__(self, **kwargs):
-        _log_cam('info', f'[CAM Class ] PylonCamera defense generation: {_PYLON_DEFENSE_BUILD}')
-
         if os.getenv('PYLON_CAMEMU', None) is not None:
             logger.info(
                 '[CAM Class ] PylonCamera.connect() detected request to use camera emulation'
@@ -284,12 +292,10 @@ class PylonCamera(Camera):
         else:
             self._use_camera_emulation = False
 
-        # StreamGrabber-tuning state -- written by imaging sub-API levers,
-        # read by connect() / start_grabbing(). MaxNumBuffer, MaxTransferSize,
-        # and grab strategy have explicit defaults applied at every connect();
-        # NumMaxQueuedUrbs stays at the SDK default (set only via the lever).
-        self._max_num_buffer = _DEFAULT_MAX_NUM_BUFFER
-        self._max_transfer_size = _DEFAULT_MAX_TRANSFER_SIZE
+        # The grab strategy start_grabbing() uses, written by the imaging
+        # sub-API's lever. connect() writes MaxNumBuffer and MaxTransferSize
+        # from their constants; NumMaxQueuedUrbs stays at the SDK default
+        # (set only via its lever).
         self._grab_strategy_name = _DEFAULT_GRAB_STRATEGY
 
         # Cache of the active PixelFormat. PixelFormat only changes through
@@ -309,55 +315,126 @@ class PylonCamera(Camera):
     # stop_grabbing -> wait_for_acquisition_idle -> Close -> DetachDevice ->
     # DestroyDevice, each independently guarded.
 
+    def _read_node_range(self, name: str) -> tuple[float, float] | None:
+        """The (min, max) a float node accepts now, read from the camera.
+
+        Narrowed to the values the node takes (``_accepted_range``). None for
+        a node this camera does not offer.
+
+        Raises:
+            CameraReadFailedError: The node or its range could not be read.
+        """
+        try:
+            node = self._node(name)
+            if node is None:
+                return None
+            return _accepted_range(node, name)
+        except Exception as e:
+            raise CameraReadFailedError(f'{name} range read failed: {type(e).__name__}: {e}') from e
+
+    @property
+    def min_exposure(self) -> float | None:
+        """The shortest exposure the camera takes now, in milliseconds.
+
+        Read from the ExposureTime node each call: its minimum moves with
+        the pixel format (Mono8 to Mono12 raises it on the a2A3536 and the
+        daA3840) and with the camera's firmware. A camera without the node
+        answers the profile's documented floor.
+
+        Raises:
+            CameraReadFailedError: The node's range could not be read.
+        """
+        if not self.active:
+            return super().min_exposure
+        span = self._read_node_range('ExposureTime')
+        return super().min_exposure if span is None else span[0] / 1000.0
+
+    @property
+    def max_exposure(self) -> float:
+        """The longest exposure the camera takes now, in milliseconds,
+        read as ``min_exposure`` is.
+
+        Raises:
+            CameraReadFailedError: The node's range could not be read.
+        """
+        if not self.active:
+            return super().max_exposure
+        span = self._read_node_range('ExposureTime')
+        return super().max_exposure if span is None else span[1] / 1000.0
+
+    @property
+    def min_gain(self) -> float | None:
+        """The least gain the camera takes now, in dB, read from the Gain node.
+
+        A camera without the node answers the profile's documented floor.
+
+        Raises:
+            CameraReadFailedError: The node's range could not be read.
+        """
+        if not self.active:
+            return super().min_gain
+        span = self._read_node_range('Gain')
+        return super().min_gain if span is None else span[0]
+
+    @property
+    def max_gain(self) -> float:
+        """The most gain the camera takes now, in dB, read as ``min_gain`` is.
+
+        Raises:
+            CameraReadFailedError: The node's range could not be read.
+        """
+        if not self.active:
+            return super().max_gain
+        span = self._read_node_range('Gain')
+        return super().max_gain if span is None else span[1]
+
     def _query_dynamic_capabilities(self):
-        """Query Pylon SDK for gain/exposure ranges and merge into profile."""
+        """Query the Pylon SDK for the camera's formats and pixel pitch, and log its ranges."""
         if not self.active:
             return
 
         try:
-            nm = self.active.GetNodeMap()
-
-            # Gain ranges
+            # The gain and exposure ranges are not stored: they move with the
+            # readout (Mono8 to Mono12 raises the exposure floor), so they are
+            # read from the camera when asked (min_gain, max_gain,
+            # min_exposure, max_exposure). The range the camera came
+            # up with is logged, the record of the camera as it connected.
             try:
-                gain_node = nm.GetNode('Gain')
-                if gain_node is not None:
-                    low, high = _accepted_range(gain_node, 'Gain')
-                    self.profile.gain.total_min_db = low
-                    self.profile.gain.total_max_db = high
+                gain_range = self._read_node_range('Gain')
+                if gain_range is None:
+                    logger.info('[CAM Class ] Gain not offered by this camera')
+                else:
                     logger.info(
-                        f'[CAM Class ] Gain range: {self.profile.gain.total_min_db:.1f} - '
-                        f'{self.profile.gain.total_max_db:.1f} dB'
+                        f'[CAM Class ] Gain range: {gain_range[0]:.1f} - {gain_range[1]:.1f} dB'
                     )
-            except Exception as e:
-                logger.debug(f'[CAM Class ] Could not query gain range: {e}')
-
-            # Exposure range
+            except CameraReadFailedError as e:
+                _cam_log.warning(f'[CAM Class ] Could not query gain range: {e}')
             try:
-                exp_node = nm.GetNode('ExposureTime')
-                if exp_node is not None:
-                    low, high = _accepted_range(exp_node, 'ExposureTime')
-                    self.profile.exposure_min_us = low
-                    self.profile.exposure_max_us = high
+                exposure_range = self._read_node_range('ExposureTime')
+                if exposure_range is None:
+                    logger.info('[CAM Class ] ExposureTime not offered by this camera')
+                else:
                     logger.info(
-                        f'[CAM Class ] Exposure range: {self.profile.exposure_min_us:.0f} - '
-                        f'{self.profile.exposure_max_us:.0f} us'
+                        f'[CAM Class ] Exposure range: {exposure_range[0]:.0f} - '
+                        f'{exposure_range[1]:.0f} us'
                     )
-            except Exception as e:
-                logger.debug(f'[CAM Class ] Could not query exposure range: {e}')
+            except CameraReadFailedError as e:
+                _cam_log.warning(f'[CAM Class ] Could not query exposure range: {e}')
 
             # The formats this body offers, as the IDS driver records them: the
             # profile's list is what capabilities publish, so it is the camera's
             # answer, not the static entry's. An unreadable list keeps the
-            # documented one, said here.
-            supported = self.get_supported_pixel_formats()
-            if supported:
-                self.profile.pixel_formats = list(supported)
-                logger.info(f'[CAM Class ] Supported PixelFormat entries: {list(supported)}')
-            else:
+            # documented one, said here, and the pixel pitch is still read.
+            try:
+                supported = self.get_supported_pixel_formats()
+            except HardwareError as e:
                 _cam_log.warning(
-                    '[CAM Class ] PixelFormat entries unreadable; the profile keeps '
+                    f'[CAM Class ] PixelFormat entries unreadable ({e}); the profile keeps '
                     f'its documented formats {self.profile.pixel_formats}'
                 )
+            else:
+                self.profile.pixel_formats = list(supported)
+                logger.info(f'[CAM Class ] Supported PixelFormat entries: {list(supported)}')
 
             # Sensor pixel pitch (micrometers). Read live so the micron scale
             # bar and click-to-center distance are correct for ANY Basler body,
@@ -365,17 +442,22 @@ class PylonCamera(Camera):
             # did not supply one (the generic fallback carries 0.0) -- never
             # override a curated, bench-validated value -- but always log the
             # hardware value so a mismatch is visible. A body that does not
-            # advertise the node leaves pixel_size_um unset; the scale then
+            # advertise the node leaves sensor_pitch_um unset; the scale then
             # degrades honestly rather than inheriting a guessed default.
             try:
-                px_node = nm.GetNode('SensorPixelWidth')
-                if px_node is not None:
+                px_node = self._node('SensorPixelWidth')
+                if px_node is None:
+                    logger.info(
+                        '[CAM Class ] SensorPixelWidth not offered by this camera; '
+                        'pixel pitch left unset'
+                    )
+                else:
                     sensor_px_um = px_node.GetValue()
                     logger.info(f'[CAM Class ] SensorPixelWidth: {sensor_px_um:.4f} um')
-                    if sensor_px_um and sensor_px_um > 0 and not self.profile.pixel_size_um:
-                        self.profile.pixel_size_um = float(sensor_px_um)
+                    if sensor_px_um and sensor_px_um > 0 and not self.profile.sensor_pitch_um:
+                        self.profile.sensor_pitch_um = float(sensor_px_um)
             except Exception as e:
-                logger.debug(f'[CAM Class ] Could not query SensorPixelWidth: {e}')
+                _cam_log.warning(f'[CAM Class ] Could not query SensorPixelWidth: {e}')
 
         except Exception as e:
             _cam_log.warning(f'[CAM Class ] _query_dynamic_capabilities failed: {e}')
@@ -485,10 +567,6 @@ class PylonCamera(Camera):
                 # Invalidate the PixelFormat cache; the next connect
                 # repopulates it via init_camera_config -> set_pixel_format.
                 self._pixel_format_cache = None
-                # Reset the connection-scoped self-validation flag so
-                # the next connect re-runs the StreamGrabber NodeMap
-                # walk against whatever camera attaches.
-                self._pylon_self_validation_done = False
                 # Clear the start gate + last-frame buffer so a same-instance
                 # reconnect starts clean (re-grabs, no stale image).
                 self._reset_lifecycle_state()
@@ -592,64 +670,6 @@ class PylonCamera(Camera):
         self._stats_poller_thread = None
 
     def _stats_poller_loop(self):
-        # Run the StreamGrabber NodeMap walk once per camera instance.
-        # The walk costs several seconds when it fails on certain
-        # SDK / transport combinations; each StartGrabbing spawns a new
-        # poller, so without the per-instance gate the walk runs on
-        # every restart and inflates startup time.
-        if not getattr(self, '_pylon_self_validation_done', False):
-            try:
-                cam = self.active
-                sg = cam.StreamGrabber if cam is not None else None
-                if sg is not None:
-                    # View 1: dir()
-                    dir_nodes = sorted(n for n in dir(sg) if 'tatistic' in n.lower())
-                    logger.info(f'[INSTR PYLON ] StreamGrabber dir() stat-like: {dir_nodes}')
-
-                    # View 2: NodeMap walk (authoritative)
-                    try:
-                        nm = sg.GetNodeMap()
-                        all_features = []
-                        try:
-                            for nd in nm.GetNodes():
-                                try:
-                                    nname = nd.GetNode().GetName()
-                                except Exception:
-                                    try:
-                                        nname = nd.GetName()
-                                    except Exception:
-                                        continue
-                                low = nname.lower()
-                                if any(
-                                    t in low
-                                    for t in (
-                                        'tatistic',
-                                        'nderrun',
-                                        'nderflow',
-                                        'issing',
-                                        'esync',
-                                        'ailed',
-                                        'otal_buf',
-                                    )
-                                ):
-                                    all_features.append(nname)
-                        except Exception as e2:
-                            logger.debug(f'[INSTR PYLON ] NodeMap iteration error: {e2}')
-                        logger.info(
-                            f'[INSTR PYLON ] StreamGrabber NodeMap stat-like: '
-                            f'{sorted(set(all_features))}'
-                        )
-                    except Exception as e:
-                        _cam_log.warning(f'[INSTR PYLON ] NodeMap walk failed: {e}')
-                else:
-                    _cam_log.warning('[INSTR PYLON ] start: active camera is None, no stat dump')
-            except Exception as e:
-                _cam_log.warning(f'[INSTR PYLON ] start: stat-node dump failed: {e}')
-            finally:
-                # Mark done regardless of success/failure -- don't retry
-                # the failing walk on every restart.
-                self._pylon_self_validation_done = True
-
         ev = self._stats_poller_stop
         while not ev.wait(self._STATS_POLLER_INTERVAL_S):
             ts_ms = int(time.time() * 1000)
@@ -658,37 +678,22 @@ class PylonCamera(Camera):
             rfr = None
             underrun_value = None
             underrun_name = ''
+            temp_state = None
+            # A node this camera or transport lacks reads None and the CSV
+            # row states the absence; a failed read ends this cycle's reads
+            # and is told.
             try:
-                cam = self.active
-                sg = cam.StreamGrabber if cam is not None else None
-                if sg is not None:
+                if self.active is not None:
                     for name in self._STATS_NODE_NAMES:
-                        try:
-                            node = getattr(sg, name, None)
-                            stats[name] = node.GetValue() if node is not None else None
-                        except Exception:
-                            stats[name] = None
-                    # Read the canonical underrun counter directly. If
-                    # absent on this SDK / transport, leave value None
-                    # and emit the absence in the CSV row.
-                    try:
-                        node = getattr(sg, self._UNDERRUN_NODE_NAME, None)
-                        if node is not None:
-                            underrun_value = node.GetValue()
-                            underrun_name = self._UNDERRUN_NODE_NAME
-                    except Exception:
-                        underrun_value = None
-                if cam is not None:
-                    # ace 2 / dart M/R expose BslResultingAcquisitionFrameRate
-                    # as the canonical node; legacy ace exposes
-                    # ResultingFrameRate. Try the Bsl variant first.
-                    rfr = self._node_attr_get(
-                        cam,
-                        'BslResultingAcquisitionFrameRate',
-                        'ResultingFrameRate',
-                    )
+                        stats[name] = self._read_first_offered((name,), 'stream')
+                    # Read the canonical underrun counter directly.
+                    underrun_value = self._read_first_offered((self._UNDERRUN_NODE_NAME,), 'stream')
+                    if underrun_value is not None:
+                        underrun_name = self._UNDERRUN_NODE_NAME
+                    rfr = self._read_first_offered(self._RESULTING_FRAME_RATE_NODES)
+                    temp_state = self._read_first_offered(('TemperatureState',))
             except Exception as e:
-                logger.debug(f'[INSTR PYLON ] stats poll error: {e}')
+                _cam_log.warning(f'[INSTR PYLON ] stats poll error: {e}')
 
             # Underrun: prominent marker, on its own log line.
             if underrun_value is not None:
@@ -702,14 +707,14 @@ class PylonCamera(Camera):
             # actionable; the absolute count is just the running total.
             resync_value = stats.get(self._RESYNC_NODE_NAME)
             prev_resync = getattr(self, '_prev_resync_count', None)
-            if isinstance(resync_value, (int, float)) and isinstance(prev_resync, (int, float)):
+            if is_finite_number(resync_value) and is_finite_number(prev_resync):
                 delta = resync_value - prev_resync
                 if delta > 0:
                     _cam_log.warning(
                         f'[INSTR RESYNC] {self._RESYNC_NODE_NAME} delta={delta} '
                         f'(total={resync_value})'
                     )
-            if isinstance(resync_value, (int, float)):
+            if is_finite_number(resync_value):
                 self._prev_resync_count = resync_value
 
             # Missed frames: prominent marker on positive delta. Per
@@ -721,14 +726,14 @@ class PylonCamera(Camera):
             # bandwidth-stress signal.
             missed_value = stats.get(self._MISSED_FRAME_NODE_NAME)
             prev_missed = getattr(self, '_prev_missed_frame_count', None)
-            if isinstance(missed_value, (int, float)) and isinstance(prev_missed, (int, float)):
+            if is_finite_number(missed_value) and is_finite_number(prev_missed):
                 delta = missed_value - prev_missed
                 if delta > 0:
                     _cam_log.warning(
                         f'[INSTR MISSED] {self._MISSED_FRAME_NODE_NAME} delta={delta} '
                         f'(total={missed_value})'
                     )
-            if isinstance(missed_value, (int, float)):
+            if is_finite_number(missed_value):
                 self._prev_missed_frame_count = missed_value
 
             # Temperature state: per Basler doc temperature-state.html,
@@ -737,7 +742,6 @@ class PylonCamera(Camera):
             # before restart -- presents identically to a frame-rate
             # stall in the user log without temperature attribution.
             # Warn on any non-Ok state so the cause is visible.
-            temp_state = self._node_attr_get(cam, 'TemperatureState') if cam is not None else None
             prev_temp_state = getattr(self, '_prev_temp_state', None)
             if temp_state is not None and temp_state != prev_temp_state:
                 if temp_state in ('Critical', 'Error'):
@@ -816,6 +820,15 @@ class PylonCamera(Camera):
     # on a daA3840-45um took 14-71 ms; its stalled ones a near-constant 11 s.
     _SLOW_GRAB_STOP_S = 1.0
 
+    # A camera reset at connect (``_resets_at_connect``) leaves the bus and
+    # comes back within this many seconds of its reset, both on one clock;
+    # the daA3840s on the bench came back in 2.2-3.3 s. The settle is the
+    # wait after it is listed again before it is opened: every bench reset
+    # of a daA3840 reopened after it.
+    _RESET_RETURN_S = 90.0
+    _RESET_SETTLE_S = 1.0
+    _RESET_POLL_S = 0.2
+
     # The device transport layer's counters of timed-out and failed accesses
     # (Basler doc transport-layer-parameters.html). The stop's stalled wait is
     # inside a register write, so a timeout counter that rises across a slow
@@ -850,6 +863,7 @@ class PylonCamera(Camera):
             )
             raise
         elapsed_s = time.perf_counter() - t0
+        self._record_stop(elapsed_s)
         level = logging.WARNING if elapsed_s >= self._SLOW_GRAB_STOP_S else logging.INFO
         _cam_log.log(
             level,
@@ -966,19 +980,20 @@ class PylonCamera(Camera):
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
             try:
-                nm = self.active.GetNodeMap()
-                acq_node = nm.GetNode('AcquisitionActive')
+                acq_node = self._node('AcquisitionActive')
                 if acq_node is None:
                     # Older firmware or non-Basler -- can't poll, bail
                     # quickly without warning (this is expected).
                     return False
                 acq_active = bool(acq_node.GetValue())
-                exp_node = nm.GetNode('ExposureActive')
+                # A camera without ExposureActive is polled on
+                # AcquisitionActive alone.
+                exp_node = self._node('ExposureActive')
                 exp_active = bool(exp_node.GetValue()) if exp_node is not None else False
                 if not acq_active and not exp_active:
                     return True
             except Exception as e:
-                logger.debug(
+                _cam_log.warning(
                     f'[CAM Class ] _wait_for_acquisition_idle: node poll '
                     f'failed: {e}; bailing on idle wait'
                 )
@@ -1014,8 +1029,7 @@ class PylonCamera(Camera):
         if self.active is None:
             return
         try:
-            sg = self.active.GetStreamGrabberNodeMap()
-            node = sg.GetNode('Status')
+            node = self._node('Status', 'stream')
             if node is None:
                 _cam_log.info(f'pylon StreamGrabber.Status [{label}]: <node missing>')
                 return
@@ -1033,14 +1047,15 @@ class PylonCamera(Camera):
         Status into the trace log per B23. Starts the optional stats
         poller (no-op when profile_trace_enabled is false).
 
-        Exception-tolerant: SDK failures are logged but not raised so
-        UI handlers can call this without wrapping.
+        A start that does not take raises: the grab-state read and
+        ``StartGrabbing`` itself each fail the start with the library's
+        words; a defect of ours leaves as itself.
 
         Grab strategy is read from ``self._grab_strategy_name`` (default
         ``LatestImageOnly``; bench overrides via
-        ``imaging._set_grab_strategy``). MaxNumBuffer / MaxTransferSize /
-        NumMaxQueuedUrbs overrides go through ``imaging._set_*`` levers
-        (no env-var path).
+        ``imaging._set_grab_strategy``). connect() writes MaxNumBuffer and
+        MaxTransferSize; NumMaxQueuedUrbs goes through
+        ``imaging._set_num_max_queued_urbs`` (no env-var path).
         """
         camera = self.active
         if camera is None:
@@ -1052,12 +1067,10 @@ class PylonCamera(Camera):
         # "Grabbing has already been started" -- caught but logs spurious
         # WARNING on every connect.
         try:
-            if camera.IsGrabbing():
+            # A failed read is not "not grabbing": it fails the start.
+            if self._is_grabbing():
                 _cam_log.info('start_grabbing: already grabbing, skipping')
                 return
-        except Exception as e:
-            _cam_log.info(f'start_grabbing IsGrabbing() check raised: {e}')
-        try:
             # B20 / B23: snapshot StreamGrabber.Status into the trace
             # log before StartGrabbing so post-mortem analysis can
             # correlate "weird StartGrabbing behavior" with the entry
@@ -1085,14 +1098,21 @@ class PylonCamera(Camera):
                 f'Statistic_Total_Buffer_Count={_total_buffers}'
             )
             camera.StartGrabbing(_strategy, pylon.GrabLoop_ProvidedByInstantCamera)
+        except (genicam.GenericException, HardwareError) as e:
+            _cam_log.warning(f'pylon StartGrabbing FAILED: {e}')
+            raise CameraStreamStartFailedError(f'The camera stream did not start: {e}') from e
+        else:
             # Mirror the IDS free-run delivered-depth line so an 8-bit run on
             # either camera prints the same "delivers=" fact: Pylon Mono8 is
             # delivered as uint8, Mono10/Mono12 as uint16 (the GetArray dtype).
             # A bundle then states the delivered dtype, not just the wire format.
-            _fmt = self.get_pixel_format()
+            # The cache is what get_pixel_format answers after any good read or
+            # set; a log line asks the camera nothing, so a format read cannot
+            # fail a grab that started.
+            _fmt = self._pixel_format_cache
             if _fmt is None:
-                _cam_log.warning(
-                    '[CAM Class ] Grabbing: pixel format unreadable; delivered depth unknown'
+                _cam_log.info(
+                    '[CAM Class ] Grabbing: pixel format unknown; delivered depth unknown'
                 )
             else:
                 if _fmt.startswith('Mono8'):
@@ -1110,24 +1130,26 @@ class PylonCamera(Camera):
             # Start the periodic Pylon stats + thread-count poller.
             # No-op when profile_trace_enabled is false.
             self._start_stats_poller()
-        except Exception as e:
-            _cam_log.warning(f'pylon StartGrabbing FAILED: {e}')
-            _cam_log.warning(f'[CAM Class ] start_grabbing ignored error: {e}')
 
-    def is_grabbing(self) -> bool:
-        """Return True if the camera is currently in a grab loop.
+    def _is_grabbing(self) -> bool:
+        """Return True if the camera is currently in a grab loop; False when not connected.
 
-        Returns False on any SDK error so callers can use this as a
-        defensive precondition (e.g. B28 ChunkModeActive guard) without
-        a try/except.
+        Raises:
+            CameraReadFailedError: The SDK did not answer the grab state.
+                The camera is kept.
         """
-        try:
-            return self.active.IsGrabbing()
-        except Exception:
+        camera = self.active
+        if not camera:
             return False
+        try:
+            return camera.IsGrabbing()
+        except genicam.GenericException as e:
+            raise CameraReadFailedError(f'The camera did not answer its grab state: {e}') from e
 
     def connect(self) -> bool:
         """Try to connect to the first available basler camera"""
+        self._reset_at_this_connect = False
+        self._clock_before_reset: int | CameraReadFailedError | None = None
         try:
             # Enumerate ALL Basler devices visible to pylon BEFORE
             # CreateFirstDevice() so the "no device available" failure
@@ -1142,6 +1164,10 @@ class PylonCamera(Camera):
             # is never misreported as "not openable."
             _devs = ()
             _created = False
+            # The failure's type is set with ``step``, from how far the
+            # connect got: the camera's open, its set-up once open, or its
+            # return to the bus after a reset.
+            fault = CameraUsbOpenFailedError
             step = 'the device lookup'
             try:
                 _devs = pylon.TlFactory.GetInstance().EnumerateDevices()
@@ -1157,11 +1183,56 @@ class PylonCamera(Camera):
                     'warning', f'[CAM Class ] pylon TlFactory.EnumerateDevices() failed: {_e_enum}'
                 )
 
-            p_device = pylon.TlFactory.GetInstance().CreateFirstDevice()
+            if self._use_camera_emulation:
+                # PYLON_CAMEMU adds the emulator beside any real Basler on the
+                # bus, and a real one enumerates first: the emulator is
+                # selected by its device class, so a real camera is never
+                # opened and configured as the emulator.
+                emulator = pylon.DeviceInfo()
+                emulator.SetDeviceClass(_EMULATOR_DEVICE_CLASS)
+                p_device = pylon.TlFactory.GetInstance().CreateFirstDevice(emulator)
+            else:
+                p_device = pylon.TlFactory.GetInstance().CreateFirstDevice()
             _created = True
+            camera = pylon.InstantCamera(p_device)
+            device_info = camera.GetDeviceInfo()
+            if self._resets_at_connect(device_info):
+                # The device reset is the one created above, so which camera
+                # is connected does not change. A camera told to reset is
+                # never configured as it was: it may reboot under the session.
+                serial = device_info.GetSerialNumber()
+                step = 'the open before its reset'
+                camera.Open()
+                fault = CameraSetupFailedError
+                step = 'its reset'
+                # Active for the clock's read and the reset's one write alone:
+                # nothing is registered on it, and it is never active again
+                # once destroyed.
+                self.active = camera
+                before_reset = self._read_clock_before_reset()
+                if not self.write_node('DeviceReset', self.RUN, if_present=True):
+                    camera.Close()
+                else:
+                    self.active = None
+                    camera.DestroyDevice()
+                    self._reset_at_this_connect = True
+                    self._clock_before_reset = before_reset
+                    reset_at = time.monotonic()
+                    fault = CameraUsbNotFoundError
+                    step = 'its return after its reset'
+                    returned = self._wait_for_return_after_reset(serial, reset_at)
+                    fault = CameraUsbOpenFailedError
+                    step = 'the device lookup after its reset'
+                    camera = pylon.InstantCamera(
+                        pylon.TlFactory.GetInstance().CreateDevice(returned)
+                    )
+                    _cam_log.info(
+                        f'[CAM Class ] camera {serial} reset at connect; back after '
+                        f'{time.monotonic() - reset_at:.1f} s'
+                    )
+                fault = CameraUsbOpenFailedError
             step = 'its registration'
-            self.active = pylon.InstantCamera(p_device)
-            camera = self.active
+            self.active = camera
             # Ensure previous removal flag does not persist across a new connection
             self._device_removed = False
             camera.RegisterConfiguration(
@@ -1208,6 +1279,7 @@ class PylonCamera(Camera):
 
             step = 'the open'
             camera.Open()
+            fault = CameraSetupFailedError
 
             # Start gate, SDK-side enforcement: pypylon 26.4.x's
             # AcquireContinuousConfiguration can auto-StartGrabbing from
@@ -1230,21 +1302,19 @@ class PylonCamera(Camera):
             # 2026-05-08 (Windows dart M, sensor-max Mono8): cap=3 and
             # SDK-default both run at 0% fail rate / 0 resyncs/sec, so
             # the cap restores the original Windows non-paged-pool bound
-            # at zero observed perf cost. Override via the
-            # imaging._set_max_num_buffer lever (sets self._max_num_buffer
-            # before reconnect).
+            # at zero observed perf cost.
             try:
-                camera.MaxNumBuffer.SetValue(int(self._max_num_buffer))
-                actual = camera.MaxNumBuffer.GetValue()
+                self.write_node('MaxNumBuffer', _DEFAULT_MAX_NUM_BUFFER, 'instant_camera')
+                actual = self._read_first_offered(('MaxNumBuffer',), 'instant_camera')
                 _log_cam(
                     'info',
                     f'[CAM Class ] MaxNumBuffer cap applied post-Open: '
-                    f'requested={self._max_num_buffer} actual={actual}',
+                    f'requested={_DEFAULT_MAX_NUM_BUFFER} actual={actual}',
                 )
-            except Exception as e:
+            except HardwareError as e:
                 _log_cam(
                     'warning',
-                    f'[CAM Class ] MaxNumBuffer cap post-Open failed (window may have closed): {e}',
+                    f'[CAM Class ] MaxNumBuffer cap post-Open failed: {e}',
                 )
 
             # Pre-allocate chunk node-map pool to match the buffer pool.
@@ -1253,10 +1323,10 @@ class PylonCamera(Camera):
             # delivery while the SDK parses XML. Sized to MaxNumBuffer so
             # every in-flight grab buffer has a paired pre-built node map.
             try:
-                _mnb_actual = camera.MaxNumBuffer.GetValue()
-                camera.StaticChunkNodeMapPoolSize.Value = _mnb_actual
+                _mnb_actual = self._read_first_offered(('MaxNumBuffer',), 'instant_camera')
+                self.write_node('StaticChunkNodeMapPoolSize', _mnb_actual, 'instant_camera')
                 _log_cam('info', f'[CAM Class ] StaticChunkNodeMapPoolSize set to {_mnb_actual}')
-            except Exception as e:
+            except HardwareError as e:
                 _log_cam(
                     'warning',
                     f'[CAM Class ] StaticChunkNodeMapPoolSize set failed '
@@ -1270,27 +1340,25 @@ class PylonCamera(Camera):
             # the window was early enough, since the StreamGrabber doc requires
             # this before grab. USB3-only -- the node is absent on GigE.
             try:
-                _sg_map = camera.GetStreamGrabberNodeMap()
-                _mts_node = _sg_map.GetNode('MaxTransferSize') if _sg_map is not None else None
-                if _mts_node is None:
+                if not self.write_node(
+                    'MaxTransferSize', _DEFAULT_MAX_TRANSFER_SIZE, 'stream', if_present=True
+                ):
                     _log_cam(
                         'debug',
                         '[CAM Class ] MaxTransferSize node absent post-Open '
                         '(non-USB transport or grabber not open); left at default',
                     )
                 else:
-                    _mts_node.SetValue(int(self._max_transfer_size))
-                    _mts_actual = _mts_node.GetValue()
+                    _mts_actual = self._read_first_offered(('MaxTransferSize',), 'stream')
                     _log_cam(
                         'info',
                         f'[CAM Class ] MaxTransferSize applied post-Open: '
-                        f'requested={self._max_transfer_size} actual={_mts_actual}',
+                        f'requested={_DEFAULT_MAX_TRANSFER_SIZE} actual={_mts_actual}',
                     )
-            except Exception as e:
+            except HardwareError as e:
                 _log_cam(
                     'warning',
-                    f'[CAM Class ] MaxTransferSize set failed (window may have '
-                    f'closed, or node not writable on this transport): {e}',
+                    f'[CAM Class ] MaxTransferSize set failed: {e}',
                 )
 
             # Store device identity if possible
@@ -1307,18 +1375,9 @@ class PylonCamera(Camera):
                 try:
                     nm = camera.GetNodeMap()
 
-                    try:
-                        # Prefer dotted-string form (GetPylonVersionString)
-                        # over the raw list GetPylonVersion returns --
-                        # see lumaviewpro.py for the same rationale.
-                        try:
-                            _ver_str = pylon.GetPylonVersionString()
-                        except Exception:
-                            _v = pylon.GetPylonVersion()
-                            _ver_str = '.'.join(str(x) for x in _v)
-                        _log_cam('info', f'[CAM Class ] Pylon SDK version: {_ver_str}')
-                    except Exception as e:
-                        _log_cam('warning', f'[CAM Class ] Could not read Pylon SDK version: {e}')
+                    _log_cam(
+                        'info', f'[CAM Class ] Pylon SDK version: {pylon_versions()["version"]}'
+                    )
 
                     # Transport + device class identify the kernel
                     # driver stack Pylon is routing through -- useful
@@ -1333,35 +1392,33 @@ class PylonCamera(Camera):
                     except Exception as e:
                         _log_cam('info', f'[CAM Class ] TLType/DeviceClass unavailable: {e}')
 
-                    device_serial = nm.GetNode('DeviceSerialNumber').ToString()
-                    _log_cam('info', f'[CAM Class ] Camera Serial Number: {device_serial}')
+                    _log_cam('info', f'[CAM Class ] Camera Serial Number: {self._device_serial}')
 
-                    self._device_firmware = nm.GetNode('DeviceFirmwareVersion').ToString()
-                    _log_cam(
-                        'info', f'[CAM Class ] Camera Firmware Version: {self._device_firmware}'
-                    )
+                    firmware_node = self._node_in(nm, 'DeviceFirmwareVersion')
+                    if firmware_node is None:
+                        _log_cam(
+                            'info', '[CAM Class ] DeviceFirmwareVersion not offered by this camera'
+                        )
+                    else:
+                        self._device_firmware = firmware_node.ToString()
+                        _log_cam(
+                            'info', f'[CAM Class ] Camera Firmware Version: {self._device_firmware}'
+                        )
 
                     # Current pixel format + resolution + binning drive
                     # the DMA buffer footprint -- critical context for
                     # memory / throughput analysis.
                     try:
-                        pix = (
-                            nm.GetNode('PixelFormat').ToString()
-                            if nm.GetNode('PixelFormat') is not None
-                            else '?'
-                        )
-                        w = camera.Width.GetValue() if hasattr(camera, 'Width') else '?'
-                        h = camera.Height.GetValue() if hasattr(camera, 'Height') else '?'
-                        bh = (
-                            camera.BinningHorizontal.GetValue()
-                            if hasattr(camera, 'BinningHorizontal')
-                            else 1
-                        )
-                        bv = (
-                            camera.BinningVertical.GetValue()
-                            if hasattr(camera, 'BinningVertical')
-                            else 1
-                        )
+
+                        def _node_text(name, absent):
+                            node = self._node_in(nm, name)
+                            return absent if node is None else node.ToString()
+
+                        pix = _node_text('PixelFormat', '?')
+                        w = _node_text('Width', '?')
+                        h = _node_text('Height', '?')
+                        bh = _node_text('BinningHorizontal', 1)
+                        bv = _node_text('BinningVertical', 1)
                         _log_cam(
                             'info',
                             f'[CAM Class ] Pixel format: {pix}, '
@@ -1405,22 +1462,92 @@ class PylonCamera(Camera):
             self.active = None
             self._stop_image_grab_worker()
             if not (_created or _devs):
-                # Expected when no Basler is present (e.g. the registry
-                # probing Pylon on an IDS-only bench) -- the registry recovers
-                # by trying the next driver, so WARNING not ERROR.
-                _cam_log.warning(
+                # No Basler is not a fault: the registry tries the next driver
+                # and owns the absence verdict, and the enumeration line above
+                # is this driver's one report of it. What pylon said is kept
+                # here, below it.
+                _cam_log.debug(
                     f'[CAM Class ] Pylon camera connect failed (no device enumerated): {ex}'
                 )
                 return False
             # A Basler IS on the bus: an open that fails is typically one held
-            # by another application (e.g. pylon Viewer) or a claim race. That
-            # is the actionable bench failure; it must survive an error-level
-            # log sweep and reach the bring-up as the found camera's failure.
+            # by another application (e.g. pylon Viewer) or a claim race; a
+            # failure after the open is the camera's set-up, which no cable or
+            # other program explains. Either must survive an error-level log
+            # sweep and reach the bring-up as the found camera's failure.
             failure = f'Basler camera found, {step} failed: {type(ex).__name__}: {ex}'
             _cam_log.error(
                 f'[CAM Class ] {failure}', exc_info=not isinstance(ex, genicam.RuntimeException)
             )
-            raise CameraUsbOpenFailedError(failure) from ex
+            raise fault(failure) from ex
+
+    @property
+    def resets_at_connect(self) -> bool:
+        """Whether this connect reset the camera (``_resets_at_connect``, with ``DeviceReset``)."""
+        return self._reset_at_this_connect
+
+    @property
+    def clock_ticks_before_reset(self) -> int | CameraReadFailedError | None:
+        """The clock read before this connect's reset (``Camera.clock_ticks_before_reset``)."""
+        return self._clock_before_reset
+
+    def _read_clock_before_reset(self) -> int | CameraReadFailedError | None:
+        """The clock's ticks just before the reset, the read's failure, or None (no latch).
+
+        The reset restarts the clock, so this is the one moment the time the
+        camera had been running can be read. A failure is kept for bring-up to
+        report, never raised here: the reset is what clears a stalling camera,
+        and a failed uptime read must not stop it.
+        """
+        try:
+            if not self.supports_clock_latch():
+                return None
+            self.latch_clock()
+            return self.latched_clock_ticks()
+        except CameraReadFailedError as fault:
+            return fault
+
+    def _resets_at_connect(self, device_info) -> bool:
+        """Whether ``connect`` resets this camera before configuring it.
+
+        Every Basler USB camera is reset: a 1.1.0 daA3840 left stalling its
+        stops 11 s by an earlier session stays so through a reconnect, and
+        a reset clears it for a while, as a power cycle does. The emulator
+        (``BaslerCamEmu``) has no stall to clear, and no GigE body's reset
+        has been measured. The one place the choice is made, so turning the
+        reset off, or limiting it to some cameras, is a change here alone.
+
+        Raises:
+            genicam.GenericException: The device did not give its class.
+        """
+        return 'Usb' in device_info.GetDeviceClass()
+
+    def _wait_for_return_after_reset(self, serial: str, reset_at: float):
+        """Wait for the camera ``serial``, reset at ``reset_at``, to leave the
+        bus and come back; return its device info once it has settled.
+
+        Raises:
+            TimeoutError: It had not left and come back ``_RESET_RETURN_S``
+                after its reset.
+        """
+        factory = pylon.TlFactory.GetInstance()
+        deadline = reset_at + self._RESET_RETURN_S
+        left = False
+        while time.monotonic() < deadline:
+            listed = next(
+                (d for d in factory.EnumerateDevices() if d.GetSerialNumber() == serial), None
+            )
+            if listed is None:
+                left = True
+            elif left:
+                time.sleep(self._RESET_SETTLE_S)
+                return listed
+            time.sleep(self._RESET_POLL_S)
+        how = 'left the bus and did not come back' if left else 'never left the bus'
+        raise TimeoutError(
+            f'the camera {serial} did not come back after LumaViewPro reset it: it {how} '
+            f'in the {self._RESET_RETURN_S:.0f} s waited'
+        )
 
     def _stop_image_grab_worker(self) -> None:
         """Stop the Stage B worker if it was started during connect().
@@ -1450,25 +1577,20 @@ class PylonCamera(Camera):
         ``Camera.get_all_temperatures``.
         """
         if not self.active:
-            raise PartAbsentError('Camera temperature read: no camera is active')
+            raise _PartAbsentError('Camera temperature read: no camera is active')
 
         try:
-            nodemap = self.active.GetNodeMap()
-            if not self._has_temperature_nodes(nodemap):
+            if not self._has_temperature_nodes():
                 return {}
 
-            selector = nodemap.GetNode('DeviceTemperatureSelector')
-            temp = nodemap.GetNode('DeviceTemperature')
+            temp = self._node('DeviceTemperature')
 
             temps: dict[str, float] = {}
 
             # Iterate all available selector entries
-            for entry in selector.GetEntries():
-                name = entry.GetSymbolic()  # e.g. "FpgaCore"
-                value = entry.GetValue()  # enum integer value
-
+            for name in self._entries('DeviceTemperatureSelector'):  # e.g. "FpgaCore"
                 # Select this temperature source
-                selector.SetIntValue(value)
+                self.write_node('DeviceTemperatureSelector', name)
 
                 # Read temperature
                 if genicam.IsReadable(temp):
@@ -1497,14 +1619,15 @@ class PylonCamera(Camera):
         if not self.active:
             return False
         try:
-            return self._has_temperature_nodes(self.active.GetNodeMap())
+            return self._has_temperature_nodes()
         except Exception as e:
             # No disconnect teardown, as in the read above.
             raise CameraReadFailedError(f'Temperature probe failed: {type(e).__name__}: {e}') from e
 
-    def _has_temperature_nodes(self, nodemap) -> bool:
-        return self._has_node(nodemap, 'DeviceTemperatureSelector') and self._has_node(
-            nodemap, 'DeviceTemperature'
+    def _has_temperature_nodes(self) -> bool:
+        return (
+            self._node('DeviceTemperatureSelector') is not None
+            and self._node('DeviceTemperature') is not None
         )
 
     def supports_clock_latch(self) -> bool:
@@ -1512,9 +1635,9 @@ class PylonCamera(Camera):
         if not self.active:
             return False
         try:
-            nodemap = self.active.GetNodeMap()
-            return self._has_node(nodemap, 'TimestampLatch') and self._has_node(
-                nodemap, 'TimestampLatchValue'
+            return (
+                self._node('TimestampLatch') is not None
+                and self._node('TimestampLatchValue') is not None
             )
         except Exception as e:
             # No disconnect teardown, as in the probes above.
@@ -1523,18 +1646,23 @@ class PylonCamera(Camera):
     def latch_clock(self) -> None:
         """Execute ``TimestampLatch``. See ``Camera.latch_clock``.
 
-        A failure raises and does not tear the camera down, as a failed
-        read does not: a transient one must not latch a removal.
+        The latch is the first half of a clock read, so its failure is the
+        read's. A failure raises and does not tear the camera down, as a
+        failed read does not: a transient one must not latch a removal.
+
+        Raises:
+            CameraReadFailedError: The camera did not take or answer the
+                latch, or no camera is open.
         """
         try:
-            self.active.TimestampLatch.Execute()
-        except Exception as e:
-            raise CameraReadFailedError(f'TimestampLatch failed: {type(e).__name__}: {e}') from e
+            self.write_node('TimestampLatch', self.RUN)
+        except (CameraWriteFailedError, CameraNoAnswerError) as e:
+            raise CameraReadFailedError(f'TimestampLatch failed: {e}') from e
 
     def latched_clock_ticks(self) -> int:
         """Read ``TimestampLatchValue``. See ``Camera.latched_clock_ticks``."""
         try:
-            return int(self.active.TimestampLatchValue.GetValue())
+            return int(self._node('TimestampLatchValue').GetValue())
         except Exception as e:
             raise CameraReadFailedError(
                 f'TimestampLatchValue read failed: {type(e).__name__}: {e}'
@@ -1543,38 +1671,20 @@ class PylonCamera(Camera):
     def get_sdk_info(self) -> dict:
         """Basler pylon SDK provenance (name + versions) for diagnostics.
 
-        Both reads are best-effort: pypylon may be absent and the SDK version
-        helper has been renamed across releases.
+        Returns:
+            dict: ``{'name': 'Basler pylon', 'version': <dotted SDK version>,
+            'pypylon_version': <binding version>}``, from ``pylon_versions``.
         """
-        version = None
-        try:
-            from pypylon import pylon as _pylon
-
-            for fn_name in ('GetPylonVersion', 'GetVersionString'):
-                fn = getattr(_pylon, fn_name, None)
-                if callable(fn):
-                    try:
-                        version = str(fn())
-                        break
-                    except Exception:
-                        continue
-        except Exception as e:
-            _cam_log.info(f'[CAM Class ] pylon SDK version unavailable: {e}')
-        pypylon_version = None
-        try:
-            import pypylon as _pyp
-
-            pypylon_version = getattr(_pyp, '__version__', None)
-        except Exception as e:
-            _cam_log.info(f'[CAM Class ] pypylon module version unavailable: {e}')
-        return {'name': 'Basler pylon', 'version': version, 'pypylon_version': pypylon_version}
+        return {'name': 'Basler pylon', **pylon_versions()}
 
     def init_camera_config(self) -> None:
         """Apply Etaluma's canonical camera configuration once on connect.
 
         Loads the `Default` user set, sets pixel format to Mono8, sets
-        explicit gain (0 dB), enables `ReverseX`, enables validity
-        chunks (B28-guarded), and runs the auto-gain init defaults.
+        explicit gain (0 dB), sets the image orientation (`ReverseY` and
+        `ReverseX`, ``orientation_owed``), enables validity
+        chunks (B28-guarded), runs the auto-gain init defaults, and sets
+        the stop mode that finishes the exposure in flight.
         Wrapped in `update_camera_config()` so the caller does not
         need a separate stop/start cycle.
 
@@ -1583,12 +1693,19 @@ class PylonCamera(Camera):
         bring-up reports, and the camera stays connected with the rest
         applied. A RuntimeException is one such step: one failed node access
         is not evidence the camera is gone, and a camera really removed is
-        marked so by the SDK's removal callback.
+        marked so by the SDK's removal callback. The orientation is not such
+        a step: a camera whose frame could arrive either way up does not
+        come up.
+
+        Raises:
+            CameraReadFailedError: The config guard's grab-state read failed,
+                before any step ran; or the orientation could not be read.
+            CameraWriteFailedError: The orientation was not taken.
         """
-        camera = self.active
-        if camera is None:
+        if not self.active:
             return
         self.config_not_applied = ()
+        self.owed_reverse = NOTHING_OWED
 
         def load_default_user_set():
             # Per Basler doc user-sets.html: "Loading a user set is
@@ -1608,8 +1725,8 @@ class PylonCamera(Camera):
                     'grabbing 1 s after update_camera_config stop; '
                     'UserSetLoad may fail'
                 )
-            camera.UserSetSelector.SetValue('Default')
-            camera.UserSetLoad.Execute()
+            self.write_node('UserSetSelector', 'Default')
+            self.write_node('UserSetLoad', self.RUN)
 
         def free_run():
             # Defense in depth -- 'Default' user set is documented to
@@ -1618,31 +1735,22 @@ class PylonCamera(Camera):
             # so a firmware bug, factory misconfig, or future user-set
             # change that leaks a different default surfaces here
             # rather than silently breaking free-run acquisition.
-            # Per-write try/except: tolerate node-not-available on
-            # camera models that don't expose the parameter.
-            try:
-                camera.AcquisitionMode.SetValue('Continuous')
-            except Exception as e:
-                logger.debug(f'[CAM Class ] AcquisitionMode set skipped: {e}')
-            try:
-                # Per Basler doc free-run-image-acquisition.html:
-                # "Repeat the steps above for all available trigger
-                # types." A camera that exposes AcquisitionStart /
-                # FrameBurstStart / etc. needs all of them off, not
-                # just FrameStart, or a stray non-Off type leaks
-                # through and blocks free-run.
-                for entry in camera.TriggerSelector.GetEntries():
-                    try:
-                        if not entry.IsAvailable():
-                            continue
-                        camera.TriggerSelector.SetValue(entry.GetSymbolic())
-                        camera.TriggerMode.SetValue('Off')
-                    except Exception as e_inner:
-                        logger.debug(
-                            f'[CAM Class ] TriggerMode=Off skipped for one trigger type: {e_inner}'
-                        )
-            except Exception as e:
-                logger.debug(f'[CAM Class ] TriggerMode set skipped: {e}')
+            # A camera model that does not expose a node skips it.
+            self.write_node('AcquisitionMode', 'Continuous', if_present=True)
+            if self._node('TriggerSelector') is None:
+                return
+
+            # Per Basler doc free-run-image-acquisition.html:
+            # "Repeat the steps above for all available trigger
+            # types." A camera that exposes AcquisitionStart /
+            # FrameBurstStart / etc. needs all of them off, not
+            # just FrameStart, or a stray non-Off type leaks
+            # through and blocks free-run.
+            def trigger_off(entry):
+                self.write_node('TriggerSelector', entry)
+                self.write_node('TriggerMode', 'Off', if_present=True)
+
+            self._write_each('TriggerMode Off', self._entries('TriggerSelector'), trigger_off)
 
         steps = [
             ('the Default user set', load_default_user_set),
@@ -1658,26 +1766,95 @@ class PylonCamera(Camera):
             ('auto-gain off', lambda: self.auto_gain(state=False)),
             # Set explicit gain -- camera default after UserSetLoad is undefined
             ('gain 0 dB', lambda: self.gain(0.0)),
-            ('the image orientation (ReverseX)', lambda: camera.ReverseX.SetValue(True)),
         ]
+        steps_after = []
         if not self._use_camera_emulation:
-            steps.append(('the auto-gain and focus defaults', self.init_auto_gain_focus))
-        steps += [
+            steps_after.append(('the auto-gain and focus defaults', self.init_auto_gain_focus))
+        steps_after += [
             ('exposure 10 ms', lambda: self.exposure_t(exposure_ms=10)),
             # 1900x1900: bench-witnessed driver-init default. Both
             # production cameras (a2A3536 ace 2 and daA3840 dart)
-            # support this size; the 2100x2100 production-max ROI
-            # lives at the UI input layer (data/scopes.json driven)
-            # not at the driver default. Falsify: if a future
+            # support this size. It is the default, not a ceiling:
+            # any size up to the full sensor can be set after
+            # bring-up. Falsify: if a future
             # camera body's sensor doesn't reach 1900 in either
             # axis, the SetValue will clamp + warn from set_frame_size.
             ('the 1900x1900 frame', lambda: self.set_frame_size(w=1900, h=1900)),
+            ('the stop mode', self._stop_after_the_exposure),
         ]
+        # Each step's own failure is _apply_config_steps'; the guard's own
+        # entry and exit (the grab-state read, the stop, the restart) are not
+        # a step, and a failure there reaches connect()'s handler, which
+        # reports a found camera whose configuration failed. So does the
+        # orientation's, which runs between the steps, in its place.
+        with self.update_camera_config():
+            not_applied = self._apply_config_steps(steps)
+            self.owed_reverse = orientation_owed(
+                lambda name: self.read_node(name, 'device'),
+                self._reverse_is_writable,
+                self._write_reverse,
+            )
+            self.config_not_applied = not_applied + self._apply_config_steps(steps_after)
+
+    def _stop_after_the_exposure(self) -> None:
+        """Have every later stop finish the exposure in flight (``BslAcquisitionStopMode``).
+
+        The ``Default`` user set leaves the mode the body shipped with, and on
+        a daA3840 at firmware 1.1.0 that is ``AbortExposure``: there a stop
+        can hang 11 s in the camera's own ``AcquisitionStop``, and once one
+        has, nearly every later stop does until power-off. Under
+        ``CompleteExposure`` the same body stopped 321 times without a
+        hang. A stop then waits at most the exposure in flight.
+
+        A camera without the node, or one that does not offer
+        ``CompleteExposure`` or will not take a write of it, keeps its own
+        mode: that is told at INFO, naming the mode kept, and is not a step
+        left undone, so it returns, never raises.
+
+        Raises:
+            HardwareError: The camera did not answer the node's access, or
+                refused the write of an offered value; the step is then
+                named in ``config_not_applied``.
+        """
+        node = self._node('BslAcquisitionStopMode')
+        if node is None:
+            _cam_log.info(
+                '[CAM Class ] BslAcquisitionStopMode not offered by this camera; '
+                'its stops run in its own mode'
+            )
+            return
+        offered = self._entries('BslAcquisitionStopMode')
+        if 'CompleteExposure' not in offered or not genicam.IsWritable(node):
+            kept = self._safe_node(self._nodemap('device'), 'BslAcquisitionStopMode')
+            _cam_log.info(
+                f'[CAM Class ] BslAcquisitionStopMode kept at {kept}: this camera does not '
+                f'take CompleteExposure (offers {list(offered)})'
+            )
+            return
+        _cam_log.info("pylon BslAcquisitionStopMode.SetValue('CompleteExposure')")
+        self.write_node('BslAcquisitionStopMode', 'CompleteExposure')
+
+    def _reverse_is_writable(self, name: str) -> bool:
+        """Whether the camera takes a write of the reverse node ``name`` (``orientation_owed``).
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the node's access.
+        """
         try:
-            with self.update_camera_config():
-                self.config_not_applied = self._apply_config_steps(steps)
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in init_camera_config: {e}')
+            return genicam.IsWritable(self._node(name))
+        except genicam.GenericException as e:
+            raise CameraReadFailedError(
+                f'The camera did not answer the access of {name}: {e}'
+            ) from e
+
+    def _write_reverse(self, name: str, value: bool) -> None:
+        """Write the reverse node ``name`` (``orientation_owed``).
+
+        Raises:
+            CameraWriteFailedError: The camera refused the write.
+            CameraNoAnswerError: The camera did not answer it.
+        """
+        self.write_node(name, value)
 
     # Frame-identity chunk candidates in preference order. Different
     # Basler models advertise different per-frame identity chunks
@@ -1705,20 +1882,23 @@ class PylonCamera(Camera):
         gets a logged warning instead of a silent SDK lock error.
 
         Idempotent: safely re-asserts settings if chunks were already
-        enabled. Per-chunk failures are logged but do not raise; the
-        validity layer falls back to skip_frames for unenabled chunks.
-        Frame-identity is trace-only (frame_validity validates gain
-        and exposure); skipping it does not break validity.
+        enabled. A chunk the camera does not advertise, or a chunk node it
+        does not offer, is logged and skipped; the validity layer falls
+        back to skip_frames for each chunk not enabled. Frame-identity is
+        trace-only (frame_validity validates gain and exposure); skipping
+        it does not break validity.
 
         Sets ``self.timestamp_tick_frequency_hz`` only when the Timestamp
         chunk turned on, None otherwise: a tick rate is the clock frames
         carry their start on, and the camera's clock latch is published
         only with one (``ScopeCapabilities.camera_has_clock_latch``), so a
         camera whose frames carry no start never has a frame judged by one.
+
+        Raises:
+            HardwareError: The camera did not answer, or refused, a chunk
+                node's read or write; each chunk is still tried, and the
+                step is then named in ``config_not_applied``.
         """
-        camera = self.active
-        if camera is None:
-            return
         # B28: ChunkModeActive is locked while grabbing per Basler
         # data-chunks.html. The caller contract (docstring above)
         # requires "not grabbing", but a future caller could violate
@@ -1735,15 +1915,13 @@ class PylonCamera(Camera):
             )
             return
         self.timestamp_tick_frequency_hz = None
-        advertised = self._probe_advertised_chunks(camera)
+        advertised = self._advertised_chunks()
         if advertised is None:
-            return  # _probe_advertised_chunks already logged
-        try:
-            camera.ChunkModeActive.Value = True
-        except Exception as e:
+            return  # _advertised_chunks already logged
+        if not self.write_node('ChunkModeActive', True, if_present=True):
             _cam_log.warning(
-                f'[CAM Class ] could not enable ChunkModeActive: {e}; '
-                f'frame_validity will fall back to skip_frames calibration'
+                '[CAM Class ] ChunkModeActive not offered; '
+                'frame_validity will fall back to skip_frames calibration'
             )
             return
 
@@ -1761,25 +1939,47 @@ class PylonCamera(Camera):
                 f'enabling Gain + ExposureTime only'
             )
 
-        for sel in targets:
+        def enable(sel):
             if sel not in advertised:
                 _cam_log.warning(
                     f'[CAM Class ] Chunk{sel} not advertised by this '
                     f'camera; frame_validity will fall back to skip_frames '
                     f'for that source'
                 )
-                continue
-            try:
-                camera.ChunkSelector.Value = sel
-                camera.ChunkEnable.Value = True
-            except Exception as e:
+                return
+            self.write_node('ChunkSelector', sel)
+            if not self.write_node('ChunkEnable', True, if_present=True):
                 _cam_log.warning(
-                    f'[CAM Class ] could not enable Chunk{sel}: {e}; '
+                    f'[CAM Class ] ChunkEnable not offered, so Chunk{sel} is not enabled; '
                     f'frame_validity will fall back to skip_frames for that source'
                 )
-                continue
+                return
             if sel == 'Timestamp':
                 self._read_timestamp_tick_frequency()
+
+        self._write_each('Chunk enable', targets, enable)
+
+    @staticmethod
+    def _write_each(what: str, items, write) -> None:
+        """``write(item)`` for every item, each tried whatever the one before met.
+
+        One item the camera refuses or does not answer must not cost the
+        items after it (a refused ChunkGain leaving Timestamp off, and with
+        it the clock latch); the step still fails, naming every item not
+        written, so it is named in ``config_not_applied``.
+
+        Raises:
+            CameraWriteFailedError: An item's write failed; the words name
+                each item and its failure.
+        """
+        failed = []
+        for item in items:
+            try:
+                write(item)
+            except HardwareError as e:
+                failed.append(f'{item}: {e}')
+        if failed:
+            raise CameraWriteFailedError(f'{what} not written for ' + '; '.join(failed))
 
     # Basler USB3 ace 2 / dart M / dart R: documented fixed 1 GHz timestamp
     # tick rate (no GenAPI node). Basler GigE: GevTimestampTickFrequency or
@@ -1795,15 +1995,14 @@ class PylonCamera(Camera):
         Sets ``self.timestamp_tick_frequency_hz``. Tries the GigE node names
         first; falls back to the documented USB3 default (1 GHz) when no
         node is available; sets None if the device-info transport is
-        unrecognised so downstream metadata is honest about the unknown.
+        unrecognized so downstream metadata is honest about the unknown.
         """
         camera = self.active
         if camera is None:
             return
         for node_name in ('GevTimestampTickFrequency', 'TimestampTickFrequency'):
             try:
-                nm = camera.GetNodeMap()
-                node = nm.GetNode(node_name)
+                node = self._node(node_name)
                 if node is not None and genicam.IsReadable(node):
                     self.timestamp_tick_frequency_hz = int(node.GetValue())
                     logger.info(
@@ -1812,7 +2011,9 @@ class PylonCamera(Camera):
                     )
                     return
             except Exception as e:
-                logger.debug(f'[CAM Class ] {node_name} read skipped: {e}')
+                # What a failed tick read publishes is decided with every
+                # other range field's failed read; until then it is told.
+                _cam_log.warning(f'[CAM Class ] {node_name} read failed: {e}')
         # No GigE node -- assume Basler USB3 fixed rate per data-chunks doc.
         # Probe the device-info transport key to confirm we're actually on
         # USB3 before applying the default; if introspection fails, leave
@@ -1836,68 +2037,27 @@ class PylonCamera(Camera):
                 f'ChunkTimestamp values will be unconvertible to seconds'
             )
 
-    @staticmethod
-    def _probe_advertised_chunks(camera) -> set | None:
-        """Return the set of ChunkSelector entry names advertised by
-        the camera, or None if the ChunkSelector node is missing /
-        unreadable. Shared by _enable_validity_chunks and
-        probe_chunk_capabilities.
+    def _advertised_chunks(self) -> set | None:
+        """The ChunkSelector entries the camera advertises, or None when it
+        has no ChunkSelector. Read by _enable_validity_chunks.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read.
+            CameraNoAnswerError: Nor in time.
         """
-        try:
-            nm = camera.GetNodeMap()
-            selector_node = nm.GetNode('ChunkSelector')
-            if selector_node is None:
-                _cam_log.warning(
-                    '[CAM Class ] ChunkSelector node missing; '
-                    'frame_validity will fall back to skip_frames calibration'
-                )
-                return None
-            advertised = set()
-            for entry in selector_node.GetEntries():
-                try:
-                    advertised.add(entry.GetSymbolic())
-                except Exception as e:
-                    logger.debug(f'[CAM Class ] ChunkSelector entry GetSymbolic() failed: {e}')
-            return advertised
-        except Exception as e:
+        if self._node('ChunkSelector') is None:
             _cam_log.warning(
-                f'[CAM Class ] ChunkSelector introspection failed: {e}; '
-                f'frame_validity will fall back to skip_frames calibration'
+                '[CAM Class ] ChunkSelector node missing; '
+                'frame_validity will fall back to skip_frames calibration'
             )
             return None
-
-    def set_max_acquisition_frame_rate(
-        self,
-        enabled: bool,
-        fps: float = 1.0,
-    ) -> None:
-        """Enable or disable the camera's `AcquisitionFrameRateEnable` cap.
-
-        When enabled, the camera will not produce frames faster than
-        `fps` regardless of sensor-readout capability. Used by IDS char-
-        tool crash protection (also relevant to Pylon for stability
-        soaks). Setting `enabled=False` returns the camera to its
-        sensor-readout-rate ceiling.
-
-        Args:
-            enabled: True to cap frame rate, False to remove the cap.
-            fps: Target frame rate in fps when ``enabled=True``.
-                Ignored when ``enabled=False``.
-        """
-        try:
-            self.active.AcquisitionFrameRateEnable.Value = enabled
-            if enabled:
-                self.active.AcquisitionFrameRate.Value = fps
-        except Exception as e:
-            _cam_log.exception(
-                f'[CAM Class ] Unexpected error in set_max_acquisition_frame_rate: {e}'
-            )
+        return set(self._entries('ChunkSelector'))
 
     def set_device_link_throughput_limit(
         self,
         mode: str,
         value_bps: int | None = None,
-    ) -> bool:
+    ) -> None:
         """Set DeviceLinkThroughputLimitMode + DeviceLinkThroughputLimit.
 
         DLTL throttles the camera by inserting pauses between network
@@ -1938,9 +2098,8 @@ class PylonCamera(Camera):
         GigE-side tools.
 
         ``value_bps`` outside the camera's supported range is clamped
-        to ``DeviceLinkThroughputLimit.GetMin()`` /
-        ``GetMax()`` with a warning log; the SDK would otherwise raise
-        OutOfRangeException.
+        to its range read live, with a warning log; the SDK would
+        otherwise raise OutOfRangeException.
 
         Args:
             mode: ``'On'`` or ``'Off'``. Case-sensitive (matches Pylon
@@ -1948,68 +2107,41 @@ class PylonCamera(Camera):
             value_bps: Throughput cap in bytes per second when
                 ``mode='On'``. Ignored when ``mode='Off'``. If None
                 while ``mode='On'``, only the mode is changed and the
-                existing limit value is preserved. Out-of-range values
-                are clamped to the camera's supported range with a
-                warning.
-
-        Returns:
-            bool: True on success. False if the camera is inactive
-                (caller-correctable guard) or the requested mode is
-                rejected by the SDK.
+                existing limit value is preserved.
 
         Raises:
-            HardwareError: Underlying SDK call failed
-                (RuntimeException). The camera is not marked removed: one
-                failed write is not evidence it is gone.
+            CameraWriteFailedError: The mode is not 'On' or 'Off', the
+                camera does not offer a node, or it refused or failed the
+                write. The camera is not marked removed: one failed write is
+                not evidence it is gone.
+            CameraReadFailedError: The limit's range could not be read;
+                nothing was written.
+            CameraNoAnswerError: The camera did not answer in time.
         """
-        if not self.active:
-            return False
         if mode not in ('On', 'Off'):
-            _cam_log.error(
-                f'[CAM Class ] set_device_link_throughput_limit: mode '
-                f"must be 'On' or 'Off'; got {mode!r}"
-            )
-            return False
-        try:
-            _cam_log.info(
-                f'pylon DeviceLinkThroughputLimitMode.SetValue({mode!r}) value_bps={value_bps}'
-            )
-            self.active.DeviceLinkThroughputLimitMode.SetValue(mode)
-            if mode == 'On' and value_bps is not None:
-                value_bps = self._clamp_dltl_value_bps(int(value_bps))
-                self.active.DeviceLinkThroughputLimit.SetValue(value_bps)
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(
-                f'pylon set_device_link_throughput_limit({mode}, {value_bps}) FAILED: {e}'
-            )
-            _cam_log.error(
-                f'[CAM Class ] Camera communication error in set_device_link_throughput_limit: {e}'
-            )
             raise CameraWriteFailedError(
-                f'set_device_link_throughput_limit({mode}, {value_bps}) failed: {e}'
-            ) from e
-        except Exception as e:
-            _cam_log.exception(
-                f'[CAM Class ] Unexpected error in set_device_link_throughput_limit: {e}'
+                f"set_device_link_throughput_limit: mode must be 'On' or 'Off', not {mode!r}; "
+                f'nothing was written'
             )
-            return False
+        limit = None
+        if mode == 'On' and value_bps is not None:
+            limit = self._clamp_dltl_value_bps(int(value_bps))
+        _cam_log.info(
+            f'pylon DeviceLinkThroughputLimitMode={mode} DeviceLinkThroughputLimit={limit}'
+        )
+        self.write_node('DeviceLinkThroughputLimitMode', mode)
+        if limit is not None:
+            self.write_node('DeviceLinkThroughputLimit', limit)
 
     def _clamp_dltl_value_bps(self, value_bps: int) -> int:
-        """Clamp a DLTL value to the camera's supported range.
+        """Clamp a DLTL value to the camera's supported range, read live.
 
-        Returns the value unchanged if min/max query fails (best
-        effort -- the SDK will reject out-of-range values with
-        OutOfRangeException; the caller's RuntimeException branch
-        catches that).
+        Raises:
+            CameraReadFailedError: The range could not be read, or the
+                camera does not offer the node.
+            CameraNoAnswerError: The camera did not answer the read.
         """
-        try:
-            node = self.active.DeviceLinkThroughputLimit
-            lo = int(node.GetMin())
-            hi = int(node.GetMax())
-        except Exception as e:
-            logger.debug(f'[CAM Class ] DLTL min/max query failed: {e}; not clamping')
-            return value_bps
+        lo, hi = (int(bound) for bound in self._bounds('DeviceLinkThroughputLimit'))
         if value_bps < lo:
             _cam_log.warning(
                 f'[CAM Class ] DLTL value {value_bps} below camera minimum '
@@ -2026,66 +2158,21 @@ class PylonCamera(Camera):
             return hi
         return value_bps
 
-    def set_max_transfer_size(self, value_bytes: int) -> bool:
-        """Set StreamGrabber MaxTransferSize (USB3-only bench knob).
-
-        Per Basler `stream-grabber-parameters.html`: bytes-per-USB-transfer
-        the SDK requests. Doc's named lever for "fails to receive image
-        stream"; decreasing works around kernel USB-transfer-size limits
-        on some Windows hosts. SDK clamps to node range. Returns False if
-        camera inactive; raises HardwareError on SDK failure.
-        """
-        return self._set_stream_grabber_int_node(
-            node_name='MaxTransferSize',
-            value=int(value_bytes),
-            method_label='set_max_transfer_size',
-        )
-
-    def set_num_max_queued_urbs(self, value: int) -> bool:
+    def set_num_max_queued_urbs(self, value: int) -> None:
         """Set StreamGrabber NumMaxQueuedUrbs (USB3-only bench knob).
 
         Per Basler `stream-grabber-parameters.html`: count of in-flight USB
         Request Blocks. Doc's named lever for "insufficient system memory"
         (status 0xe2010130 / 0xe2100001); decreasing reduces kernel URB
         allocation pressure on memory-constrained hosts. SDK clamps to node
-        range. Returns False if camera inactive; raises HardwareError on
-        SDK failure.
+        range.
+
+        Raises:
+            HardwareError: As ``write_node``; a GigE camera does not offer
+                the node.
         """
-        return self._set_stream_grabber_int_node(
-            node_name='NumMaxQueuedUrbs',
-            value=int(value),
-            method_label='set_num_max_queued_urbs',
-        )
-
-    def set_max_num_buffer(self, value: int) -> bool:
-        """Set InstantCamera.MaxNumBuffer.
-
-        Stores the value on `self._max_num_buffer` so subsequent
-        connect() calls apply it post-Open() before the auto-start
-        locks the node. Also attempts an immediate SetValue against
-        the active camera; pypylon 26.4.x makes the node read-only
-        once AcquireContinuousConfiguration auto-starts grabbing
-        inside Open(), so a live override requires StopGrabbing first.
-
-        Returns True on successful immediate SetValue, False if the
-        camera is inactive or the node is currently locked (the value
-        is still stored for the next connect()).
-        """
-        self._max_num_buffer = int(value)
-        if not self.active:
-            return False
-        try:
-            self.active.MaxNumBuffer.SetValue(int(value))
-            actual = self.active.MaxNumBuffer.GetValue()
-            _cam_log.info(f'pylon MaxNumBuffer.SetValue({value}) actual={actual}')
-            return True
-        except Exception as e:
-            _cam_log.warning(
-                f'pylon set_max_num_buffer({value}) FAILED '
-                f'(node may be locked, value stored for next '
-                f'connect): {e}'
-            )
-            return False
+        _cam_log.info(f'pylon NumMaxQueuedUrbs.SetValue({int(value)})')
+        self.write_node('NumMaxQueuedUrbs', int(value), 'stream')
 
     _GRAB_STRATEGY_NAMES = ('LatestImageOnly', 'OneByOne')
 
@@ -2108,93 +2195,9 @@ class PylonCamera(Camera):
         _cam_log.info(f'pylon grab strategy set to {name!r} (applies on next start_grabbing())')
         return True
 
-    def _set_stream_grabber_int_node(
-        self,
-        node_name: str,
-        value: int,
-        method_label: str,
-    ) -> bool:
-        """Shared helper for StreamGrabber integer-node setters.
-
-        Used by ``set_max_transfer_size`` and ``set_num_max_queued_urbs``.
-        Both write a single integer node on the StreamGrabber NodeMap
-        with identical error / log shape; this helper is the canonical
-        path so the two public setters stay one-liners.
-        """
-        if not self.active:
-            return False
-        try:
-            sg = self.active.GetStreamGrabberNodeMap()
-            node = sg.GetNode(node_name)
-            if node is None:
-                _cam_log.error(
-                    f'[CAM Class ] {method_label}: StreamGrabber node '
-                    f'{node_name!r} not present (likely GigE camera; '
-                    f'this knob is USB3-only)'
-                )
-                raise PartAbsentError(
-                    f'{method_label}: StreamGrabber node {node_name!r} not present on this camera'
-                )
-            _cam_log.info(f'pylon StreamGrabber.{node_name}.SetValue({value})')
-            node.SetValue(value)
-            return True
-        except HardwareError:
-            raise
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'pylon {method_label}({value}) FAILED: {e}')
-            _cam_log.error(f'[CAM Class ] Camera communication error in {method_label}: {e}')
-            raise CameraWriteFailedError(f'{method_label}({value}) failed: {e}') from e
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in {method_label}: {e}')
-            return False
-
-    _ACQ_STOP_MODES = ('Complete', 'CancelExposure', 'AbortExposure')
-
-    def set_acquisition_stop_mode(self, mode: str) -> bool:
-        """Set BslAcquisitionStopMode -- StopGrabbing behavior during in-flight exposure.
-
-        Per Basler `acquisition-start-stop-and-abort.html`:
-          - ``'Complete'`` (default): waits for current exposure (up to N s on long FL).
-          - ``'CancelExposure'``: stops cleanly, partial frame discarded.
-          - ``'AbortExposure'``: aborts immediately, partial frame discarded.
-
-        Supported on ace 2 / dart M/R / boost R. Default unchanged; setter
-        exists for bench characterization. Returns False if camera inactive,
-        mode invalid, or node absent. Raises HardwareError on SDK failure.
-        """
-        if not self.active:
-            return False
-        if mode not in self._ACQ_STOP_MODES:
-            _cam_log.error(
-                f'[CAM Class ] set_acquisition_stop_mode: mode must be one '
-                f'of {self._ACQ_STOP_MODES}; got {mode!r}'
-            )
-            return False
-        try:
-            _cam_log.info(f'pylon BslAcquisitionStopMode.SetValue({mode!r})')
-            node = self.active.GetNodeMap().GetNode('BslAcquisitionStopMode')
-            if node is None:
-                _cam_log.warning(
-                    f'[CAM Class ] BslAcquisitionStopMode node not exposed; '
-                    f'set_acquisition_stop_mode({mode!r}) is a no-op on '
-                    f'this camera'
-                )
-                return False
-            node.SetValue(mode)
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'pylon set_acquisition_stop_mode({mode!r}) FAILED: {e}')
-            _cam_log.error(
-                f'[CAM Class ] Camera communication error in set_acquisition_stop_mode: {e}'
-            )
-            raise CameraWriteFailedError(f'set_acquisition_stop_mode({mode!r}) failed: {e}') from e
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_acquisition_stop_mode: {e}')
-            return False
-
     _BANDWIDTH_RESERVE_MODES = ('Default', 'Performance')
 
-    def set_bandwidth_reserve_mode(self, mode: str) -> bool:
+    def set_bandwidth_reserve_mode(self, mode: str) -> None:
         """Set BandwidthReserveMode (GigE only).
 
         Per Basler `network-related-parameters.md`:
@@ -2202,187 +2205,111 @@ class PylonCamera(Camera):
           - ``'Performance'``: all bandwidth to transmit; minimal retransmit.
 
         Load-bearing for fps on GigE; dmA3536-9gm goes 9.3 -> 9.5 fps with
-        ``Performance``. USB3 cameras silently return False so the bench
-        sweep can call unconditionally. Raises HardwareError on SDK failure.
-        """
-        if not self.active:
-            return False
-        if mode not in self._BANDWIDTH_RESERVE_MODES:
-            _cam_log.error(
-                f'[CAM Class ] set_bandwidth_reserve_mode: mode must be one '
-                f'of {self._BANDWIDTH_RESERVE_MODES}; got {mode!r}'
-            )
-            return False
-        try:
-            node = self.active.GetNodeMap().GetNode('BandwidthReserveMode')
-            if node is None:
-                return False
-            _cam_log.info(f'pylon BandwidthReserveMode.SetValue({mode!r})')
-            node.SetValue(mode)
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'pylon set_bandwidth_reserve_mode({mode!r}) FAILED: {e}')
-            _cam_log.error(
-                f'[CAM Class ] Camera communication error in set_bandwidth_reserve_mode: {e}'
-            )
-            raise CameraWriteFailedError(f'set_bandwidth_reserve_mode({mode!r}) failed: {e}') from e
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_bandwidth_reserve_mode: {e}')
-            return False
+        ``Performance``.
 
-    def set_gev_packet_size(self, size_bytes: int) -> bool:
+        Raises:
+            CameraWriteFailedError: The mode is not one of
+                ``_BANDWIDTH_RESERVE_MODES``, the camera does not offer the
+                node (a USB3 camera), or it refused the write.
+            CameraNoAnswerError: The camera did not answer in time.
+        """
+        if mode not in self._BANDWIDTH_RESERVE_MODES:
+            raise CameraWriteFailedError(
+                f'set_bandwidth_reserve_mode: mode must be one of '
+                f'{self._BANDWIDTH_RESERVE_MODES}, not {mode!r}; nothing was written'
+            )
+        _cam_log.info(f'pylon BandwidthReserveMode.SetValue({mode!r})')
+        self.write_node('BandwidthReserveMode', mode)
+
+    def set_gev_packet_size(self, size_bytes: int) -> None:
         """Set GevSCPSPacketSize (GigE only).
 
         Per Basler `network-related-parameters.md`: 1500 = standard MTU,
         9000 = jumbo. Larger packets cut host CPU + packet rate but require
-        OS-level jumbo-frame config. USB3 cameras silently return False so
-        the bench sweep can call unconditionally. Raises HardwareError on
-        SDK failure.
-        """
-        if not self.active:
-            return False
-        if not isinstance(size_bytes, int) or size_bytes <= 0:
-            _cam_log.error(
-                f'[CAM Class ] set_gev_packet_size: size_bytes must be a '
-                f'positive int; got {size_bytes!r}'
-            )
-            return False
-        try:
-            node = self.active.GetNodeMap().GetNode('GevSCPSPacketSize')
-            if node is None:
-                return False
-            _cam_log.info(f'pylon GevSCPSPacketSize.SetValue({size_bytes})')
-            node.SetValue(int(size_bytes))
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'pylon set_gev_packet_size({size_bytes}) FAILED: {e}')
-            _cam_log.error(f'[CAM Class ] Camera communication error in set_gev_packet_size: {e}')
-            raise CameraWriteFailedError(f'set_gev_packet_size({size_bytes}) failed: {e}') from e
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_gev_packet_size: {e}')
-            return False
+        OS-level jumbo-frame config.
 
-    def set_gev_inter_packet_delay(self, delay_ticks: int) -> bool:
+        Raises:
+            CameraWriteFailedError: ``size_bytes`` is not a positive int,
+                the camera does not offer the node (a USB3 camera), or it
+                refused the write.
+            CameraNoAnswerError: The camera did not answer in time.
+        """
+        if not is_integer_number(size_bytes) or size_bytes <= 0:
+            raise CameraWriteFailedError(
+                f'set_gev_packet_size: size_bytes must be a positive int, not {size_bytes!r}; '
+                f'nothing was written'
+            )
+        _cam_log.info(f'pylon GevSCPSPacketSize.SetValue({size_bytes})')
+        self.write_node('GevSCPSPacketSize', size_bytes)
+
+    def set_gev_inter_packet_delay(self, delay_ticks: int) -> None:
         """Set GevSCPD inter-packet delay in clock ticks (GigE only).
 
         Per Basler `network-related-parameters.md`: throttles per-camera
-        throughput so multiple cameras can share a GigE link. 0 = no delay.
-        USB3 cameras silently return False so the bench sweep can call
-        unconditionally. Raises HardwareError on SDK failure.
-        """
-        if not self.active:
-            return False
-        if not isinstance(delay_ticks, int) or delay_ticks < 0:
-            _cam_log.error(
-                f'[CAM Class ] set_gev_inter_packet_delay: delay_ticks '
-                f'must be a non-negative int; got {delay_ticks!r}'
-            )
-            return False
-        try:
-            node = self.active.GetNodeMap().GetNode('GevSCPD')
-            if node is None:
-                return False
-            _cam_log.info(f'pylon GevSCPD.SetValue({delay_ticks})')
-            node.SetValue(int(delay_ticks))
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'pylon set_gev_inter_packet_delay({delay_ticks}) FAILED: {e}')
-            _cam_log.error(
-                f'[CAM Class ] Camera communication error in set_gev_inter_packet_delay: {e}'
-            )
-            raise CameraWriteFailedError(
-                f'set_gev_inter_packet_delay({delay_ticks}) failed: {e}'
-            ) from e
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_gev_inter_packet_delay: {e}')
-            return False
+        bandwidth on a shared link.
 
-    def set_pixel_format(self, pixel_format: str) -> bool:
-        """Set the camera pixel format.
+        Raises:
+            CameraWriteFailedError: ``delay_ticks`` is not a non-negative
+                int, the camera does not offer the node (a USB3 camera), or
+                it refused the write.
+            CameraNoAnswerError: The camera did not answer in time.
+        """
+        if not is_integer_number(delay_ticks) or delay_ticks < 0:
+            raise CameraWriteFailedError(
+                f'set_gev_inter_packet_delay: delay_ticks must be a non-negative int, '
+                f'not {delay_ticks!r}; nothing was written'
+            )
+        _cam_log.info(f'pylon GevSCPD.SetValue({delay_ticks})')
+        self.write_node('GevSCPD', delay_ticks)
+
+    def set_pixel_format(self, pixel_format: str) -> None:
+        """Set the camera pixel format (``Camera.set_pixel_format``).
 
         Args:
             pixel_format: Pylon pixel format symbolic name (e.g. 'Mono8').
 
-        Returns:
-            bool: True on success. False only when the camera is inactive
-                or the requested format is unsupported (caller-correctable
-                guards). Hardware-level failure raises HardwareError.
-
         Raises:
-            CameraNoAnswerError: The PixelFormat write, or the read of the
-                supported formats it needs, timed out; the camera is not
-                marked disconnected, and the caller may send it again.
-            HardwareError: Any other SDK failure (CameraWriteFailedError).
-                The camera is not marked removed: one failed write is not
-                evidence it is gone.
+            CameraWriteFailedError: The camera does not offer the format, or
+                did not take it. The camera is not marked removed: one
+                failed write is not evidence it is gone.
+            CameraReadFailedError: The read of the supported formats, or the
+                grab state the write needs, failed; nothing was written.
+            CameraNoAnswerError: The read of the supported formats or the
+                PixelFormat write timed out; the camera is not marked
+                disconnected, and the caller may send it again.
         """
-        if not self.active:
-            return False
-
-        try:
-            supported = self._read_supported_pixel_formats()
-        except genicam.TimeoutException as e:
-            raise _no_answer(
-                f'set_pixel_format({pixel_format})', e, read='the supported pixel formats'
-            ) from e
-        if pixel_format not in supported:
-            _cam_log.error(f'[CAM Class ] Unsupported pixel format: {pixel_format}')
-            return False
-
+        if pixel_format not in self._entries('PixelFormat'):
+            raise CameraWriteFailedError(
+                f'The camera does not offer the pixel format {pixel_format}; nothing was written'
+            )
         # Short-circuit redundant SetValue: update_camera_config() bounces
         # the grab loop. init_camera_config + channel-select hit this
         # setter multiple times with the same target across threads.
-        try:
-            if self.active.PixelFormat.GetValue() == pixel_format:
-                _cam_log.info(
-                    f'pylon PixelFormat.SetValue({pixel_format!r}) short-circuited (already active)'
-                )
-                self._pixel_format_cache = pixel_format
-                return True
-        except (genicam.RuntimeException, genicam.TimeoutException) as e:
-            logger.debug(
-                f'[CAM Class ] PixelFormat short-circuit read failed; '
-                f'falling through to SetValue path: {e}'
+        if self._already('PixelFormat', pixel_format):
+            _cam_log.info(
+                f'pylon PixelFormat.SetValue({pixel_format!r}) short-circuited (already active)'
             )
-
-        try:
-            _cam_log.info(f'pylon PixelFormat.SetValue({pixel_format!r}) (geometry-realloc)')
-            with self.update_camera_config():
-                self.active.PixelFormat.SetValue(pixel_format)
-                # Inside the config guard, while the grab is stopped: its
-                # __exit__ restarts grabbing and logs the delivered format
-                # from this cache, which would otherwise still name the old one.
-                self._pixel_format_cache = pixel_format
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'pylon PixelFormat.SetValue({pixel_format!r}) FAILED: {e}')
-            _cam_log.error(
-                '[CAM Class ] Camera communication error during '
-                f'set_pixel_format({pixel_format}): {e}'
-            )
-            raise CameraWriteFailedError(
-                f'set_pixel_format({pixel_format}) failed: {type(e).__name__}: {e}'
-            ) from e
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'set_pixel_format({pixel_format})', e) from e
-        except Exception as e:
-            _cam_log.error(f'pylon PixelFormat.SetValue({pixel_format!r}) FAILED: {e}')
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_pixel_format: {e}')
-            raise CameraWriteFailedError(
-                f'set_pixel_format({pixel_format}) failed: {type(e).__name__}: {e}'
-            ) from e
+            self._pixel_format_cache = pixel_format
+            return
+        _cam_log.info(f'pylon PixelFormat.SetValue({pixel_format!r}) (geometry-realloc)')
+        with self.update_camera_config():
+            self.write_node('PixelFormat', pixel_format)
+            # Inside the config guard, while the grab is stopped: its
+            # __exit__ restarts grabbing and logs the delivered format
+            # from this cache, which would otherwise still name the old one.
+            self._pixel_format_cache = pixel_format
 
     def get_pixel_format(self) -> str | None:
-        """Return active PixelFormat (e.g. 'Mono8'); None on inactive / read failure.
+        """Return active PixelFormat (e.g. 'Mono8'); None when not connected.
 
-        None is the failed-read sentinel shared by all camera drivers --
-        distinct from every real format name, so a consumer that forgets to
-        handle it fails loudly instead of silently treating the failure as
-        a legal format. Served from the cache populated on first read and
-        on every set_pixel_format(); PixelFormat only changes through that
-        setter, so the cache stays valid. get_camera_info() reads this once
-        per saved frame, so a live GenICam node read here would touch the
-        SDK on every capture.
+        Served from the cache populated on first read and on every
+        set_pixel_format(); PixelFormat only changes through that setter, so
+        the cache stays valid. The format is read once per saved frame, so a
+        live GenICam node read here would touch the SDK on every capture.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
         if not self.active:
             return None
@@ -2391,149 +2318,102 @@ class PylonCamera(Camera):
             return self._pixel_format_cache
 
         try:
-            value = self.active.PixelFormat.GetValue()
-            self._pixel_format_cache = value
-            return value
-        except genicam.RuntimeException as e:
+            value = self._node('PixelFormat').GetValue()
+        except genicam.GenericException as e:
             # Intentionally NO disconnect teardown: latching device-removed
             # from a possibly-transient node read silently killed the live
             # stream until a manual reconnect. Removal stays owned by the SDK
             # removal callback + the grab loop's definitive paths (still fire
             # on a real unplug); this failure only means the format is
-            # unreadable right now, which the None sentinel already says.
-            _cam_log.error(f'[CAM Class ] Failed to read pixel format: {e}')
-            return None
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error reading pixel format: {e}')
-            return None
+            # unreadable right now.
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of PixelFormat: {e}'
+            ) from e
+        self._pixel_format_cache = value
+        return value
 
     def get_supported_pixel_formats(self) -> tuple:
-        """Return every PixelFormat the camera advertises; () on inactive / read failure."""
-        try:
-            return self._read_supported_pixel_formats()
-        except genicam.TimeoutException as e:
-            _cam_log.error(f'[CAM Class ] The camera did not answer the pixel formats read: {e}')
-            return ()
-
-    def _read_supported_pixel_formats(self) -> tuple:
-        """Every PixelFormat the camera advertises; () on a failed read.
+        """Return every PixelFormat the camera advertises; () when not connected.
 
         Raises:
-            genicam.TimeoutException: The camera did not answer the read. A
-                write that needs the list answers it as no answer; a reader
-                that only lists the formats answers ().
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. A write that needs the list is refused
+                for it, nothing sent.
         """
+        if not self.active:
+            return ()
         try:
-            return self.active.PixelFormat.GetSymbolics()
-        except genicam.TimeoutException:
-            raise
-        except genicam.RuntimeException as e:
+            return self._node('PixelFormat').GetSymbolics()
+        except genicam.GenericException as e:
             # Intentionally NO disconnect teardown (latching device-removed on
             # a transient node read killed the stream); removal is owned by
             # the SDK removal callback + the grab loop's definitive paths.
-            _cam_log.error(f'[CAM Class ] Failed to read pixel formats: {e}')
-            return ()
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error reading pixel formats: {e}')
-            return ()
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of PixelFormat entries: {e}'
+            ) from e
 
-    def _set_hardware_binning(self, size: int) -> bool:
-        """Set camera pixel binning size.
+    def _set_hardware_binning(self, size: int) -> None:
+        """Set camera pixel binning size, summing the binned pixels.
 
         Args:
             size: Binning factor (1 = no binning; up to 4 supported).
 
-        Returns:
-            bool: True on success. False only when the camera is inactive
-                or size is out of range (caller-correctable guards).
-                Hardware-level failure raises HardwareError.
-
         Raises:
+            CameraWriteFailedError: ``size`` is outside 1-4, or the camera
+                did not take a binning write. The camera is not marked
+                removed: one failed write is not evidence it is gone.
+            CameraReadFailedError: The grab-state read the config guard needs
+                failed; nothing was written.
             CameraNoAnswerError: A binning write timed out. Transient: the
                 camera is not marked disconnected, and the caller may send
                 it again.
-            HardwareError: Any other SDK failure (CameraWriteFailedError).
-                The camera is not marked removed: one failed write is not
-                evidence it is gone.
         """
-        if not self.active:
-            return False
-
         if size < 1 or size > 4:
-            _cam_log.error(f'[CAM Class ] Unsupported bin size: {size}')
-            return False
-
-        try:
-            logger.debug(f'[CAM Class ] Binning -> {size}')
-            _cam_log.info(
-                f'pylon BinningVertical/Horizontal.SetValue({size}) Sum (geometry-realloc)'
-            )
-            with self.update_camera_config():
-                self.active.BinningVertical.SetValue(size)
-                self.active.BinningVerticalMode.SetValue('Sum')
-                self.active.BinningHorizontal.SetValue(size)
-                self.active.BinningHorizontalMode.SetValue('Sum')
-
-            logger.debug(f'[CAM Class ] Binning set to {size}')
-
-            return True
-        except genicam.TimeoutException as e:
-            # USB roundtrip timed out. Transient -- do NOT mark disconnected,
-            # single timeouts can recover. Caller can choose to retry.
-            raise _no_answer(f'set_binning_size({size})', e) from e
-        except genicam.RuntimeException as e:
-            _cam_log.error(
-                f'[CAM Class ] Camera communication error during set_binning_size({size}): {e}'
-            )
             raise CameraWriteFailedError(
-                f'set_binning_size({size}) failed: {type(e).__name__}: {e}'
-            ) from e
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_binning_size: {e}')
-            raise CameraWriteFailedError(
-                f'set_binning_size({size}) failed: {type(e).__name__}: {e}'
-            ) from e
+                f'Binning {size} is not offered (1 to 4); nothing was written'
+            )
+        logger.debug(f'[CAM Class ] Binning -> {size}')
+        _cam_log.info(f'pylon BinningVertical/Horizontal.SetValue({size}) Sum (geometry-realloc)')
+        with self.update_camera_config():
+            self.write_node('BinningVertical', size)
+            self.write_node('BinningVerticalMode', 'Sum')
+            self.write_node('BinningHorizontal', size)
+            self.write_node('BinningHorizontalMode', 'Sum')
+        logger.debug(f'[CAM Class ] Binning set to {size}')
 
     def get_binning_size(self) -> int:
-        """Return current binning factor; 1 on inactive, -1 on read failure.
+        """Return current binning factor; 1 when not connected.
 
-        The read-failure sentinel is -1, not 1: 1 is a legal binning factor
-        (1x = no binning), so returning 1 on a failed read would be
-        indistinguishable from a real 1x camera -- a value-validating caller
-        would accept the in-band 1 and silently de-bin a 2x camera, whereas
-        -1 is rejected (binning must be >= 1). Inactive stays 1: no camera
-        means no binning, and callers treat inactive as the 1x default.
-        Vertical wins on asymmetric mismatch (operator misconfig).
+        No camera means no binning, and callers treat not connected as the
+        1x default. Vertical wins on asymmetric mismatch (operator misconfig).
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
         if not self.active:
             return 1
 
         try:
-            vert_bin = self.active.BinningVertical.GetValue()
-            horiz_bin = self.active.BinningHorizontal.GetValue()
-
-            if horiz_bin != vert_bin:
-                _cam_log.warning(
-                    '[CAM Class ] Binning mismatch detected between '
-                    f'horizontal ({horiz_bin}) and vertical ({vert_bin})'
-                )
-
-            return vert_bin
-        except genicam.RuntimeException as e:
+            vert_bin = self._node('BinningVertical').GetValue()
+            horiz_bin = self._node('BinningHorizontal').GetValue()
+        except genicam.GenericException as e:
             # Intentionally NO disconnect teardown (latching device-removed on
             # a transient node read killed the stream); removal is owned by
             # the SDK removal callback + the grab loop's definitive paths.
-            # -1 is out-of-band (binning must be >= 1) so validate-before-store
-            # callers REJECT a failed read instead of committing an in-band 1
-            # that silently de-bins a 2x camera. Same contract as the IDS
-            # driver.
-            _cam_log.error(f'[CAM Class ] Failed to read binning size: {e}')
-            return -1
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error reading binning size: {e}')
-            return -1
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of BinningVertical/BinningHorizontal: {e}'
+            ) from e
 
-    def set_conversion_gain_mode(self, mode: str) -> bool:
+        if horiz_bin != vert_bin:
+            _cam_log.warning(
+                '[CAM Class ] Binning mismatch detected between '
+                f'horizontal ({horiz_bin}) and vertical ({vert_bin})'
+            )
+
+        return vert_bin
+
+    def set_conversion_gain_mode(self, mode: str) -> None:
         """Set the sensor conversion gain mode.
 
         High conversion gain raises the pixel charge-to-voltage gain so
@@ -2545,55 +2425,24 @@ class PylonCamera(Camera):
         Args:
             mode: 'High' (low noise) or 'Low' (wide dynamic range).
 
-        Returns:
-            bool: True on success. False when the camera is inactive, the
-                mode is invalid, or the camera doesn't expose the node
-                (caller-correctable / capability guards). Hardware-level
-                failure raises HardwareError.
-
         Raises:
-            CameraNoAnswerError: The write, or the node probe it needs,
-                timed out (after the probe nothing was written); the camera
-                is not marked disconnected, and the caller may send it again.
-            HardwareError: Any other SDK failure (CameraWriteFailedError).
-                The camera is not marked removed: one failed write is not
-                evidence it is gone.
+            CameraWriteFailedError: The mode is not 'High' or 'Low', the
+                camera does not offer the node, or it did not take the
+                write. The camera is not marked removed.
+            CameraReadFailedError: The grab-state read the config guard needs
+                failed; nothing was written.
+            CameraNoAnswerError: The write timed out; the camera is not
+                marked disconnected, and the caller may send it again.
         """
-        if not self.active:
-            return False
         if mode not in ('Low', 'High'):
-            _cam_log.error(f'[CAM Class ] Unsupported conversion gain mode: {mode}')
-            return False
-        try:
-            has_node = self._has_node(self.active.GetNodeMap(), 'BslConversionGainMode')
-        except genicam.TimeoutException as e:
-            raise _no_answer(
-                f'set_conversion_gain_mode({mode})', e, read='the BslConversionGainMode node'
-            ) from e
-        if not has_node:
-            return False
-        try:
-            _cam_log.info(f'pylon BslConversionGainMode.SetValue({mode!r})')
-            with self.update_camera_config():
-                self.active.BslConversionGainMode.SetValue(mode)
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(
-                '[CAM Class ] Camera communication error during '
-                f'set_conversion_gain_mode({mode}): {e}'
+            raise CameraWriteFailedError(
+                f'Conversion gain mode {mode!r} is not offered (Low or High); nothing was written'
             )
-            raise CameraWriteFailedError(
-                f'set_conversion_gain_mode({mode}) failed: {type(e).__name__}: {e}'
-            ) from e
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'set_conversion_gain_mode({mode})', e) from e
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_conversion_gain_mode: {e}')
-            raise CameraWriteFailedError(
-                f'set_conversion_gain_mode({mode}) failed: {type(e).__name__}: {e}'
-            ) from e
+        _cam_log.info(f'pylon BslConversionGainMode.SetValue({mode!r})')
+        with self.update_camera_config():
+            self.write_node('BslConversionGainMode', mode)
 
-    def set_line_noise_reduction(self, enabled: bool, strength: float = 0.5) -> bool:
+    def set_line_noise_reduction(self, enabled: bool, strength: float = 0.5) -> None:
         """Enable or disable the camera line-noise reduction filter.
 
         A camera-side digital filter that smooths horizontal stripe
@@ -2605,104 +2454,59 @@ class PylonCamera(Camera):
             enabled: True turns the filter on at `strength`; False off.
             strength: Reduction amount 0.0-1.0, applied when enabled.
 
-        Returns:
-            bool: True on success. False when the camera is inactive or
-                doesn't expose the nodes (capability guards). Hardware-
-                level failure raises HardwareError.
-
         Raises:
-            CameraNoAnswerError: A write, or the node probe they need,
-                timed out (after the probe nothing was written); the camera
-                is not marked disconnected, and the caller may send it again.
-            HardwareError: Any other SDK failure (CameraWriteFailedError).
-                The camera is not marked removed: one failed write is not
-                evidence it is gone.
+            CameraWriteFailedError: The camera does not offer a node, or did
+                not take a write. The camera is not marked removed.
+            CameraReadFailedError: The grab-state read the config guard needs
+                failed; nothing was written.
+            CameraNoAnswerError: A write timed out; the camera is not marked
+                disconnected, and the caller may send it again.
         """
-        if not self.active:
-            return False
-        try:
-            node_map = self.active.GetNodeMap()
-            has_nodes = self._has_node(node_map, 'BslLineNoiseReductionEnable') and self._has_node(
-                node_map, 'BslLineNoiseReduction'
-            )
-        except genicam.TimeoutException as e:
-            raise _no_answer(
-                f'set_line_noise_reduction({enabled})', e, read='the BslLineNoiseReduction nodes'
-            ) from e
-        if not has_nodes:
-            return False
-        try:
-            _cam_log.info(
-                f'pylon BslLineNoiseReductionEnable.SetValue({enabled}) strength={strength}'
-            )
-            with self.update_camera_config():
-                self.active.BslLineNoiseReductionEnable.SetValue(enabled)
-                if enabled:
-                    self.active.BslLineNoiseReduction.SetValue(strength)
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(
-                '[CAM Class ] Camera communication error during '
-                f'set_line_noise_reduction({enabled}): {e}'
-            )
-            raise CameraWriteFailedError(
-                f'set_line_noise_reduction({enabled}) failed: {type(e).__name__}: {e}'
-            ) from e
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'set_line_noise_reduction({enabled})', e) from e
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_line_noise_reduction: {e}')
-            raise CameraWriteFailedError(
-                f'set_line_noise_reduction({enabled}) failed: {type(e).__name__}: {e}'
-            ) from e
+        _cam_log.info(f'pylon BslLineNoiseReductionEnable.SetValue({enabled}) strength={strength}')
+        with self.update_camera_config():
+            self.write_node('BslLineNoiseReductionEnable', enabled)
+            if enabled:
+                self.write_node('BslLineNoiseReduction', strength)
+
+    # The three feature probes. A failed probe raises and does not tear the
+    # camera down: latching device-removed on a transient probe read killed
+    # the stream; removal is owned by the SDK removal callback + the grab
+    # loop's definitive paths.
 
     def supports_conversion_gain_mode(self) -> bool:
-        """True if the camera exposes the conversion-gain-mode node."""
+        """True if the camera exposes the conversion-gain-mode node.
+        See ``Camera.supports_conversion_gain_mode``."""
         if not self.active:
             return False
         try:
-            return self._has_node(self.active.GetNodeMap(), 'BslConversionGainMode')
-        except genicam.RuntimeException as e:
-            # Intentionally NO disconnect teardown (latching device-removed on
-            # a transient probe read killed the stream); removal is owned by
-            # the SDK removal callback + the grab loop's definitive paths.
-            _cam_log.error(f'[CAM Class ] Failed to probe conversion gain mode support: {e}')
-            return False
+            return self._node('BslConversionGainMode') is not None
         except Exception as e:
-            _cam_log.exception(
-                f'[CAM Class ] Unexpected error probing conversion gain mode support: {e}'
-            )
-            return False
+            raise CameraReadFailedError(
+                f'BslConversionGainMode probe failed: {type(e).__name__}: {e}'
+            ) from e
 
     def supports_line_noise_reduction(self) -> bool:
-        """True if the camera exposes the line-noise-reduction nodes."""
+        """True if the camera exposes the line-noise-reduction nodes.
+        See ``Camera.supports_line_noise_reduction``."""
         if not self.active:
             return False
         try:
-            node_map = self.active.GetNodeMap()
-            return self._has_node(node_map, 'BslLineNoiseReductionEnable') and self._has_node(
-                node_map, 'BslLineNoiseReduction'
+            return (
+                self._node('BslLineNoiseReductionEnable') is not None
+                and self._node('BslLineNoiseReduction') is not None
             )
-        except genicam.RuntimeException as e:
-            # Intentionally NO disconnect teardown (latching device-removed on
-            # a transient probe read killed the stream); removal is owned by
-            # the SDK removal callback + the grab loop's definitive paths.
-            _cam_log.error(f'[CAM Class ] Failed to probe line noise reduction support: {e}')
-            return False
         except Exception as e:
-            _cam_log.exception(
-                f'[CAM Class ] Unexpected error probing line noise reduction support: {e}'
-            )
-            return False
+            raise CameraReadFailedError(
+                f'BslLineNoiseReduction probe failed: {type(e).__name__}: {e}'
+            ) from e
 
     def supports_black_level(self) -> bool:
         """True if the camera exposes the BlackLevel node."""
         if not self.active:
             return False
         try:
-            return self._has_node(self.active.GetNodeMap(), 'BlackLevel')
+            return self._node('BlackLevel') is not None
         except Exception as e:
-            # No disconnect teardown, as in the probes above.
             raise CameraReadFailedError(f'BlackLevel probe failed: {type(e).__name__}: {e}') from e
 
     def get_black_level(self) -> float | None:
@@ -2714,74 +2518,42 @@ class PylonCamera(Camera):
         if not self.active:
             return None
         try:
-            if not self._has_node(self.active.GetNodeMap(), 'BlackLevel'):
+            node = self._node('BlackLevel')
+            if node is None:
                 return None
-            return float(self.active.BlackLevel.GetValue())
+            return float(node.GetValue())
         except Exception as e:
             raise CameraReadFailedError(f'BlackLevel read failed: {type(e).__name__}: {e}') from e
 
-    def get_black_level_range(self) -> tuple[float, float] | None:
-        """BlackLevel's minimum and maximum, live. See ``Camera.get_black_level_range``."""
+    def read_black_level_range(self) -> tuple[float, float] | None:
+        """BlackLevel's minimum and maximum, live. See ``Camera.read_black_level_range``."""
         if not self.active:
             return None
         try:
-            if not self._has_node(self.active.GetNodeMap(), 'BlackLevel'):
+            node = self._node('BlackLevel')
+            if node is None:
                 return None
-            node = self.active.BlackLevel
             return float(node.GetMin()), float(node.GetMax())
         except Exception as e:
             raise CameraReadFailedError(
                 f'BlackLevel range read failed: {type(e).__name__}: {e}'
             ) from e
 
-    def set_black_level(self, value: float) -> float | bool | None:
+    def set_black_level(self, value: float) -> float | None:
         """Set BlackLevel, with BlackLevelSelector 'All' where the body has
-        the selector (Basler black-level.html). Returns as ``gain`` does.
+        the selector (Basler black-level.html). Returns as ``gain`` does:
+        the level read back, the node may snap to its increment.
 
         Raises:
-            CameraNoAnswerError: The selector probe, the selector write or
-                the BlackLevel write timed out; the camera is not marked
-                disconnected.
-            CameraWriteFailedError: Any other failure but a RuntimeException.
+            CameraWriteFailedError: The camera does not offer BlackLevel, or
+                did not take the selector or the level.
+            CameraNoAnswerError: The selector or the BlackLevel write timed
+                out; the camera is not marked disconnected.
         """
-        if self.active is None:
-            _cam_log.warning(f'[CAM Class ] Cannot set black level {value}: camera inactive')
-            return None
-        try:
-            try:
-                has_selector = self._has_node(self.active.GetNodeMap(), 'BlackLevelSelector')
-            except genicam.TimeoutException as e:
-                raise _no_answer(
-                    f'set_black_level({value})', e, read='the BlackLevelSelector node'
-                ) from e
-            if has_selector:
-                self.active.BlackLevelSelector.SetValue('All')
-            _cam_log.info(f'pylon BlackLevel.SetValue({float(value):g})')
-            self.active.BlackLevel.SetValue(float(value))
-            # Read back, as gain does: the node may snap to its increment. A
-            # read-back the camera does not answer follows a write it took, so
-            # it answers applied-unconfirmed, as gain's does.
-            try:
-                return float(self.active.BlackLevel.GetValue())
-            except genicam.TimeoutException as e:
-                _cam_log.warning(
-                    f'[CAM Class ] BlackLevel {value} written but the read-back timed out; '
-                    f'the black level in effect is unconfirmed: {e}'
-                )
-                return True
-        except HardwareError:
-            raise
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'set_black_level({value})', e) from e
-        except genicam.RuntimeException as e:
-            _cam_log.error(
-                f'[CAM Class ] Camera communication error setting BlackLevel {value}: {e}'
-            )
-            return False
-        except Exception as e:
-            raise CameraWriteFailedError(
-                f'BlackLevel {value} write failed: {type(e).__name__}: {e}'
-            ) from e
+        self.write_node('BlackLevelSelector', 'All', if_present=True)
+        _cam_log.info(f'pylon BlackLevel.SetValue({float(value):g})')
+        self.write_node('BlackLevel', float(value))
+        return self._read_back('BlackLevel', value)
 
     def get_resulting_frame_rate(self) -> float | None:
         """Read the resulting frame rate live. See ``Camera.get_resulting_frame_rate``.
@@ -2793,16 +2565,8 @@ class PylonCamera(Camera):
         """
         if not self.active:
             return None
-        try:
-            nodemap = self.active.GetNodeMap()
-            for name in ('BslResultingAcquisitionFrameRate', 'ResultingFrameRate'):
-                if self._has_node(nodemap, name):
-                    return float(getattr(self.active, name).GetValue())
-            return None
-        except Exception as e:
-            raise CameraReadFailedError(
-                f'Resulting frame rate read failed: {type(e).__name__}: {e}'
-            ) from e
+        rate = self._read_first_offered(self._RESULTING_FRAME_RATE_NODES)
+        return None if rate is None else float(rate)
 
     def get_link_info(self) -> dict | None:
         """The device class, DeviceLinkSpeed and, on GigE, the stream packet
@@ -2810,22 +2574,20 @@ class PylonCamera(Camera):
         if not self.active:
             return None
         try:
-            nodemap = self.active.GetNodeMap()
 
             def _read(name):
-                if not self._has_node(nodemap, name):
-                    return None
-                return getattr(self.active, name).GetValue()
+                node = self._node(name)
+                return None if node is None else node.GetValue()
 
             speed = None
-            if self._has_node(nodemap, 'DeviceLinkSpeed'):
-                node = self.active.DeviceLinkSpeed
+            node = self._node('DeviceLinkSpeed')
+            if node is not None:
                 speed = declared_speed(node.GetValue(), node.GetUnit())
             return link_info(
                 transport=self.active.GetDeviceInfo().GetDeviceClass(),
                 link_speed=speed,
                 packet_size_bytes=_read('GevSCPSPacketSize'),
-                inter_packet_delay=_read('GevSCPD'),
+                inter_packet_delay_ticks=_read('GevSCPD'),
             )
         except Exception as e:
             raise CameraReadFailedError(f'Link info read failed: {type(e).__name__}: {e}') from e
@@ -2844,7 +2606,8 @@ class PylonCamera(Camera):
         brightness on BF where light is bright + consistent; longer
         exposure / lower noise on fluorescence is also the right
         tradeoff), and applies caller-supplied gain bounds (or the
-        camera's reported min/max when `None`).
+        camera's reported min/max when `None`) through the setters that
+        write them at any other time.
 
         Args:
             auto_target_brightness: Target brightness in 0..1, fed to
@@ -2855,260 +2618,151 @@ class PylonCamera(Camera):
                 camera's reported maximum.
 
         Raises:
-            CameraWriteFailedError: A write the camera did not take, so the
-                connect-time step that runs this is named as not applied.
-                The camera is not marked removed: one failed write is not
-                evidence it is gone.
+            HardwareError: A write the camera did not take, or a read it
+                needs, so the connect-time step that runs this is named as
+                not applied. The camera is not marked removed: one failed
+                write is not evidence it is gone.
         """
-        try:
-            # AG/AE BF stability fix (#551): shrink AutoFunction ROI to
-            # ~50%x50% centered. Full-frame ROI samples plate edges + dust
-            # + uneven illumination on BF, which drives the auto-gain
-            # controller into oscillation. A 50% centered crop keeps the
-            # controller focused on the well center where illumination is
-            # uniform. Width / Height steps on Basler ace 2 / dart are
-            # multiples of 16 -- _align_down enforces.
-            def _align_down(value: int, granularity: int = 16) -> int:
-                return (max(int(value), granularity) // granularity) * granularity
 
-            self.active.AutoFunctionROISelector.SetValue('ROI1')
+        # AG/AE BF stability fix (#551): shrink AutoFunction ROI to
+        # ~50%x50% centered. Full-frame ROI samples plate edges + dust
+        # + uneven illumination on BF, which drives the auto-gain
+        # controller into oscillation. A 50% centered crop keeps the
+        # controller focused on the well center where illumination is
+        # uniform. Width / Height steps on Basler ace 2 / dart are
+        # multiples of 16 -- _align_down enforces.
+        def _align_down(value: int, granularity: int = 16) -> int:
+            return (max(int(value), granularity) // granularity) * granularity
 
-            # Pylon node interdependency: each AutoFunctionROIOffset*.Max
-            # equals (sensor bound) - (current AutoFunctionROIWidth/Height).
-            # An existing non-zero offset caps the achievable Width/Height
-            # below their nominal sensor Max, AND the centered-offset
-            # setpoint we want (~ Width.Max / 4) is rejected if computed
-            # against sensor Width.Max while OffsetX.Max is still
-            # constrained by the previous Width. The dart daA3840-45um
-            # reports AutoFunctionROIOffsetX.Max = 20 by default; ace 2
-            # reports the full sensor extent. Zero the offsets first to
-            # unlock the full Width / Height range, then re-center.
-            self.active.AutoFunctionROIOffsetX.SetValue(0)
-            self.active.AutoFunctionROIOffsetY.SetValue(0)
+        self.write_node('AutoFunctionROISelector', 'ROI1')
 
-            # Clamp each setpoint against the AutoFunctionROI* node's own
-            # Max -- some cameras (the dart family) report tighter bounds
-            # on these nodes than on Width / Height proper.
-            roi_width = _align_down(
-                min(
-                    self.active.Width.Max // 2,
-                    int(self.active.AutoFunctionROIWidth.Max),
-                )
-            )
-            roi_height = _align_down(
-                min(
-                    self.active.Height.Max // 2,
-                    int(self.active.AutoFunctionROIHeight.Max),
-                )
-            )
-            self.active.AutoFunctionROIWidth.SetValue(roi_width)
-            self.active.AutoFunctionROIHeight.SetValue(roi_height)
+        # Pylon node interdependency: each AutoFunctionROIOffset*.Max
+        # equals (sensor bound) - (current AutoFunctionROIWidth/Height).
+        # An existing non-zero offset caps the achievable Width/Height
+        # below their nominal sensor Max, AND the centered-offset
+        # setpoint we want (~ Width.Max / 4) is rejected if computed
+        # against sensor Width.Max while OffsetX.Max is still
+        # constrained by the previous Width. The dart daA3840-45um
+        # reports AutoFunctionROIOffsetX.Max = 20 by default; ace 2
+        # reports the full sensor extent. Zero the offsets first to
+        # unlock the full Width / Height range, then re-center.
+        self.write_node('AutoFunctionROIOffsetX', 0)
+        self.write_node('AutoFunctionROIOffsetY', 0)
 
-            roi_offset_x = _align_down(
-                min(
-                    (self.active.Width.Max - roi_width) // 2,
-                    int(self.active.AutoFunctionROIOffsetX.Max),
-                )
-            )
-            roi_offset_y = _align_down(
-                min(
-                    (self.active.Height.Max - roi_height) // 2,
-                    int(self.active.AutoFunctionROIOffsetY.Max),
-                )
-            )
-            self.active.AutoFunctionROIOffsetX.SetValue(roi_offset_x)
-            self.active.AutoFunctionROIOffsetY.SetValue(roi_offset_y)
-            self.active.AutoFunctionROIUseBrightness = True
-            self.active.AutoTargetBrightness.SetValue(auto_target_brightness)
+        # Clamp each setpoint against the AutoFunctionROI* node's own
+        # Max -- some cameras (the dart family) report tighter bounds
+        # on these nodes than on Width / Height proper.
+        width_max = int(self._bounds('Width')[1])
+        height_max = int(self._bounds('Height')[1])
+        roi_width = _align_down(min(width_max // 2, int(self._bounds('AutoFunctionROIWidth')[1])))
+        roi_height = _align_down(
+            min(height_max // 2, int(self._bounds('AutoFunctionROIHeight')[1]))
+        )
+        self.write_node('AutoFunctionROIWidth', roi_width)
+        self.write_node('AutoFunctionROIHeight', roi_height)
 
-            if min_gain is None:
-                min_gain = self.active.AutoGainLowerLimit.Min
-
-            if max_gain is None:
-                max_gain = self.active.AutoGainUpperLimit.Max
-
-            self.active.AutoGainLowerLimit.SetValue(min_gain)
-            self.active.AutoGainUpperLimit.SetValue(max_gain)
-
-            # AG/AE BF stability fix (#551): switch from
-            # 'MinimizeExposureTime' to 'MinimizeGain'. MinimizeGain pins
-            # gain at the lower limit and adjusts exposure first,
-            # yielding stable brightness on BF where light is bright and
-            # consistent. For fluorescence channels this trades higher
-            # exposure time for lower read noise, which is also the right
-            # tradeoff. The previous MinimizeExposureTime preference
-            # caused gain to track noise and bounce, especially on Red BF
-            # where the customer reported the instability.
-            self.active.AutoFunctionProfile.SetValue('MinimizeGain')
-        except Exception as e:
-            raise CameraWriteFailedError(
-                f'init_auto_gain_focus failed: {type(e).__name__}: {e}'
-            ) from e
+        roi_offset_x = _align_down(
+            min((width_max - roi_width) // 2, int(self._bounds('AutoFunctionROIOffsetX')[1]))
+        )
+        roi_offset_y = _align_down(
+            min((height_max - roi_height) // 2, int(self._bounds('AutoFunctionROIOffsetY')[1]))
+        )
+        self.write_node('AutoFunctionROIOffsetX', roi_offset_x)
+        self.write_node('AutoFunctionROIOffsetY', roi_offset_y)
+        self.write_node('AutoFunctionROIUseBrightness', True)
+        self.update_auto_gain_target_brightness(auto_target_brightness)
+        self.update_auto_gain_min_max(min_gain, max_gain)
 
     def update_auto_gain_target_brightness(
         self,
         auto_target_brightness: float,
-    ) -> bool | None:
+    ) -> None:
         """Update `AutoTargetBrightness` without an over-stop cycle.
 
         Live-writable per Basler -- no `update_camera_config()` wrap
         needed. The previous wrap forced a stop/start cycle on every
-        call (the same anti-pattern as STALL-1).
+        call (the same anti-pattern as STALL-1). A write that would change
+        nothing is skipped, which avoids redundant writes serialized
+        against the grab thread during LED-toggle storms.
 
         Args:
             auto_target_brightness: Target brightness in 0..1.
 
         Raises:
-            CameraNoAnswerError: The AutoTargetBrightness write timed out;
-                the camera is not marked disconnected.
+            CameraWriteFailedError: The camera did not take the write.
+            CameraNoAnswerError: The write timed out; the camera is not
+                marked disconnected.
         """
-        # Basler runtime-modifiable parameter -- AutoTargetBrightness can
-        # be changed while StartGrabbing is active. The previous wrap
-        # in update_camera_config() forced a stop_grabbing /
-        # start_grabbing cycle on every call -- a needless over-stop
-        # of the same structural class as wrapping any other
-        # live-writable parameter.
-        # Short-circuit when already at target. Matches the e042c7f pattern
-        # on gain / exposure_t -- avoids redundant SetValue serialization
-        # against the grab thread during LED-toggle storms.
-        try:
-            current = float(self.active.AutoTargetBrightness.GetValue())
-            if abs(current - float(auto_target_brightness)) < 1e-3:
-                _cam_log.info(
-                    f'pylon AutoTargetBrightness.SetValue'
-                    f'({auto_target_brightness:.3f}) short-circuited'
-                )
-                return True
-        except (genicam.RuntimeException, genicam.TimeoutException) as e:
-            logger.debug(
-                f'[CAM Class ] AutoTargetBrightness short-circuit read failed; '
-                f'falling through to SetValue path: {e}'
+        if self._already('AutoTargetBrightness', float(auto_target_brightness), within=1e-3):
+            _cam_log.info(
+                f'pylon AutoTargetBrightness.SetValue({auto_target_brightness:.3f}) short-circuited'
             )
-
-        try:
-            _cam_log.info(f'pylon AutoTargetBrightness.SetValue({auto_target_brightness:.3f})')
-            self.active.AutoTargetBrightness.SetValue(auto_target_brightness)
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(
-                f'pylon AutoTargetBrightness.SetValue({auto_target_brightness}) FAILED: {e}'
-            )
-            _cam_log.error(
-                '[CAM Class ] Camera communication error during '
-                f'update_auto_gain_target_brightness({auto_target_brightness}): {e}'
-            )
-            return False
-        except genicam.TimeoutException as e:
-            raise _no_answer(
-                f'update_auto_gain_target_brightness({auto_target_brightness})', e
-            ) from e
-        except Exception as e:
-            _cam_log.error(
-                f'pylon AutoTargetBrightness.SetValue({auto_target_brightness}) FAILED: {e}'
-            )
-            _cam_log.exception(
-                f'[CAM Class ] Unexpected error in update_auto_gain_target_brightness: {e}'
-            )
-            return False
+            return
+        _cam_log.info(f'pylon AutoTargetBrightness.SetValue({auto_target_brightness:.3f})')
+        self.write_node('AutoTargetBrightness', auto_target_brightness)
 
     def update_auto_gain_min_max(
         self,
         min_gain_db: float | None,
         max_gain_db: float | None,
-    ) -> bool | None:
+    ) -> None:
         """Update auto-gain min/max bounds without an over-stop cycle.
 
-        Live-writable per Basler. ``None`` for either bound is treated
-        as "leave that side at its current value"; only the explicit
-        ones are written.
+        Live-writable per Basler: AutoGainLowerLimit / AutoGainUpperLimit
+        can be changed while grabbing, so no ``update_camera_config()``
+        wrap (auto_gain() calls this and the target setter, and a wrap here
+        stop/started the grab twice per arm). A bound that is ``None`` is
+        the camera's own end of the limit's range, read live. A write that
+        would change neither bound is skipped.
 
         Args:
-            min_gain_db: Lower bound in dB, or ``None`` to leave unchanged.
-            max_gain_db: Upper bound in dB, or ``None`` to leave unchanged.
-
-        Returns:
-            True when the bounds are in effect, False when the camera did
-            not take them; None when the camera is inactive.
+            min_gain_db: Lower bound in dB, or ``None`` for the camera's
+                minimum.
+            max_gain_db: Upper bound in dB, or ``None`` for the camera's
+                maximum.
 
         Raises:
+            CameraWriteFailedError: The camera did not take a limit.
+            CameraReadFailedError: The read of a limit's range failed;
+                nothing was written.
             CameraNoAnswerError: A limit write, or the read of a limit's
                 range it needs, timed out; the camera is not marked
                 disconnected.
         """
-        if not self.active:
-            return None
-
-        # Basler runtime-modifiable parameters -- AutoGainLowerLimit /
-        # AutoGainUpperLimit can be changed while StartGrabbing is
-        # active. The previous wrap in update_camera_config() forced a
-        # stop_grabbing / start_grabbing cycle on every call -- a
-        # needless over-stop of the same structural class as wrapping
-        # any other live-writable parameter. auto_gain() calls this
-        # method AND update_auto_gain_target_brightness, so the prior
-        # wrapped form stop/started twice per auto_gain invocation;
-        # both wraps removed so the whole chain stays online.
-        try:
-            if min_gain_db is None:
-                min_gain_db = self.active.AutoGainLowerLimit.Min
-
-            if max_gain_db is None:
-                max_gain_db = self.active.AutoGainUpperLimit.Max
-        except genicam.TimeoutException as e:
-            raise _no_answer(
-                f'update_auto_gain_min_max({min_gain_db}, {max_gain_db})',
-                e,
-                read="the AutoGain limits' range",
-            ) from e
-        except Exception as e:
-            _cam_log.error(f"[CAM Class ] Could not read the AutoGain limits' range: {e}")
-            return False
-        try:
-            # Short-circuit when both bounds already at target. Matches
-            # the e042c7f pattern on gain / exposure_t.
-            try:
-                cur_min = float(self.active.AutoGainLowerLimit.GetValue())
-                cur_max = float(self.active.AutoGainUpperLimit.GetValue())
-                if (
-                    abs(cur_min - float(min_gain_db)) < 1e-3
-                    and abs(cur_max - float(max_gain_db)) < 1e-3
-                ):
-                    _cam_log.info(
-                        f'pylon AutoGainLowerLimit/UpperLimit.SetValue'
-                        f'({min_gain_db}, {max_gain_db}) short-circuited'
-                    )
-                    return True
-            except (genicam.RuntimeException, genicam.TimeoutException) as e:
-                logger.debug(
-                    f'[CAM Class ] AutoGain min/max short-circuit read failed; '
-                    f'falling through to SetValue path: {e}'
-                )
-
+        if min_gain_db is None:
+            min_gain_db = self._bounds('AutoGainLowerLimit')[0]
+        if max_gain_db is None:
+            max_gain_db = self._bounds('AutoGainUpperLimit')[1]
+        if self._already('AutoGainLowerLimit', float(min_gain_db), within=1e-3) and self._already(
+            'AutoGainUpperLimit', float(max_gain_db), within=1e-3
+        ):
             _cam_log.info(
-                f'pylon AutoGainLowerLimit.SetValue({min_gain_db}) '
-                f'AutoGainUpperLimit.SetValue({max_gain_db})'
+                f'pylon AutoGainLowerLimit/UpperLimit.SetValue'
+                f'({min_gain_db}, {max_gain_db}) short-circuited'
             )
-            self.active.AutoGainLowerLimit.SetValue(min_gain_db)
-            self.active.AutoGainUpperLimit.SetValue(max_gain_db)
-            return True
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'update_auto_gain_min_max({min_gain_db}, {max_gain_db})', e) from e
-        except genicam.RuntimeException as e:
-            _cam_log.error(
-                '[CAM Class ] Camera communication error during '
-                f'update_auto_gain_min_max(min_db={min_gain_db}, max_db={max_gain_db}): {e}'
-            )
-            return False
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in update_auto_gain_min_max: {e}')
-            return False
+            return
+        _cam_log.info(
+            f'pylon AutoGainLowerLimit.SetValue({min_gain_db}) '
+            f'AutoGainUpperLimit.SetValue({max_gain_db})'
+        )
+        self._write_limits_in_order(
+            'AutoGainUpperLimit',
+            min_gain_db,
+            lambda: self.write_node('AutoGainLowerLimit', min_gain_db),
+            lambda: self.write_node('AutoGainUpperLimit', max_gain_db),
+        )
 
-    def _set_auto_exposure_time_bounds(self, max_exposure_ms: float | None = None) -> bool | None:
+    def _set_auto_exposure_time_bounds(
+        self, max_exposure_ms: float | None = None, min_exposure_ms: float | None = None
+    ) -> None:
         """Set AutoExposureTime bounds for the auto-exposure loop.
 
-        Lower bound is opened to the sensor minimum so AG can drop
+        The lower bound is ``min_exposure_ms`` (the API resolves it against
+        the camera's range), or the sensor minimum when None, so AG can drop
         exposure on bright scenes. The UPPER bound is the per-channel
-        AG/AE ceiling (`max_exposure_ms`, converted to microseconds and
-        clamped to the node's physical range), NOT the sensor max.
+        AG/AE ceiling (`max_exposure_ms`, converted to microseconds; the
+        API resolves it against the camera's range before it arrives),
+        NOT the sensor max.
         Capping the upper bound keeps AG from driving exposure to the
         sensor maximum on dim scenes -- which washes out brightfield
         and makes the live auto loop hunt (the flicker / "both go to
@@ -3120,161 +2774,103 @@ class PylonCamera(Camera):
         per Basler; no stop_grabbing wrap needed. A sensor without these
         nodes has no exposure bound to set: AG works on the gain axis.
 
-        Returns:
-            True when the bounds are in effect or the sensor has none, False
-            when the camera did not take them; None when it is inactive.
-
         Raises:
+            CameraWriteFailedError: The camera did not take a bound.
+            CameraReadFailedError: The node probe or the read of a bound's
+                range failed; nothing was written.
             CameraNoAnswerError: A bound write, the node probe or the read
                 of a bound's range timed out; the camera is not marked
                 disconnected.
         """
-        if not self.active:
-            return None
-        write = f'_set_auto_exposure_time_bounds({max_exposure_ms})'
-        try:
-            has_bounds = self._has_node(self.active.GetNodeMap(), 'AutoExposureTimeUpperLimit')
-        except genicam.TimeoutException as e:
-            raise _no_answer(write, e, read='the AutoExposureTime limit nodes') from e
-        if not has_bounds:
+        if not self._offers('AutoExposureTimeUpperLimit'):
             _cam_log.info('[CAM Class ] No AutoExposureTime limits on this sensor; none set')
-            return True
-        try:
-            exp_min = self.active.AutoExposureTimeLowerLimit.Min
-            node_max = self.active.AutoExposureTimeUpperLimit.Max
-            if max_exposure_ms is not None:
-                requested_us = max_exposure_ms * 1000.0
-                node_min = self.active.AutoExposureTimeUpperLimit.Min
-                exp_max = min(max(requested_us, node_min), node_max)
-            else:
-                exp_max = node_max
-            self.active.AutoExposureTimeLowerLimit.SetValue(exp_min)
-            self.active.AutoExposureTimeUpperLimit.SetValue(exp_max)
-            _cam_log.info(
-                f'pylon AutoExposureTimeLowerLimit.SetValue({exp_min}) '
-                f'AutoExposureTimeUpperLimit.SetValue({exp_max}) '
-                f'(cap={max_exposure_ms}ms)'
-            )
-            return True
-        except genicam.TimeoutException as e:
-            raise _no_answer(write, e) from e
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'[CAM Class ] The camera did not take the AutoExposureTime bounds: {e}')
-            return False
-        except Exception as e:
-            _cam_log.exception(
-                f'[CAM Class ] Unexpected error in _set_auto_exposure_time_bounds: {e}'
-            )
-            return False
+            return
+        if min_exposure_ms is not None:
+            exp_min = min_exposure_ms * 1000.0
+        else:
+            exp_min = self._bounds('AutoExposureTimeLowerLimit')[0]
+        if max_exposure_ms is not None:
+            exp_max = max_exposure_ms * 1000.0
+        else:
+            exp_max = self._bounds('AutoExposureTimeUpperLimit')[1]
+        _cam_log.info(
+            f'pylon AutoExposureTimeLowerLimit.SetValue({exp_min}) '
+            f'AutoExposureTimeUpperLimit.SetValue({exp_max}) '
+            f'(floor={min_exposure_ms}ms cap={max_exposure_ms}ms)'
+        )
+        self._write_limits_in_order(
+            'AutoExposureTimeUpperLimit',
+            exp_min,
+            lambda: self.write_node('AutoExposureTimeLowerLimit', exp_min),
+            lambda: self.write_node('AutoExposureTimeUpperLimit', exp_max),
+        )
 
-    # grab() inherited from Camera base class
+    def _write_limits_in_order(
+        self,
+        upper_node: str,
+        lower: float,
+        write_lower: Callable[[], object],
+        write_upper: Callable[[], object],
+    ) -> None:
+        """Run a limit pair's two writes, the upper first when the new lower
+        lies above the upper the camera holds in ``upper_node``.
 
-    def grab_new_capture(self, timeout_s: float) -> Frame | None:
-        """Drain queued frames, then block for a genuinely new one.
+        A camera refuses a lower limit above its upper one, so written lower
+        then upper, a pair raised past the held upper (a fluorescence arm's
+        1 ms floor after an arm whose ceiling was under it) is refused at
+        its first write. Lowered pairs keep the lower-first order, which is
+        the one that never puts the upper below the held lower.
 
-        Drops every frame already queued in the image handler, then
-        blocks up to ``timeout_s`` seconds waiting for the next callback.
-        Used by AF / characterization paths that need the freshest
-        possible frame -- previously dropped only one queued frame,
-        which could return a stale frame when the consumer had fallen
-        behind.
-
-        Args:
-            timeout_s: Wall-clock seconds to wait for a new frame after
-                draining queued frames.
-
-        Returns:
-            The stored ``Frame`` that arrived after the call, or None if
-            the handler is missing or no frame arrived within ``timeout_s``.
+        Raises:
+            CameraReadFailedError: The held upper could not be read; nothing
+                was written.
+            CameraWriteFailedError: The camera did not take a limit.
+            CameraNoAnswerError: A write or the read timed out.
         """
-        # Per-grab duration trace; zero overhead when
-        # ENABLE_PROFILE_TRACE is unset (production builds).
-        _trace_enabled = profile_trace.ENABLE_PROFILE_TRACE
-        _t0 = time.perf_counter() if _trace_enabled else None
-        _outcome = 'unknown'
-        dropped = 0
-        try:
-            if not self.cam_image_handler:
-                _outcome = 'no_handler'
-                return None
+        held = self.read_node(upper_node, 'device')
+        if not isinstance(held, CameraNodeValue):
+            raise CameraReadFailedError(
+                f'{upper_node} holds no value to order the limit writes by; '
+                'neither limit was written'
+            )
+        first, second = (
+            (write_upper, write_lower)
+            if float(lower) > float(held.value)
+            else (write_lower, write_upper)
+        )
+        first()
+        second()
 
-            try:
-                # Drain all frames captured before this call -- we only want
-                # the next one produced after we started waiting.
-                while True:
-                    try:
-                        self.cam_image_handler._frame_queue.get_nowait()
-                        dropped += 1
-                    except queue.Empty:
-                        break
-                if dropped > 1:
-                    logger.debug(f'[CAM Class ] grab_new_capture drained {dropped} stale frames')
-
-                frame = self.cam_image_handler._frame_queue.get(block=True, timeout=timeout_s)
-                _outcome = 'success'
-                return frame
-
-            except queue.Empty:
-                # Expected outcome when no frame arrives within `timeout_s`.
-                # WARNING (not ERROR), no traceback -- the wait simply
-                # expired, no SDK fault to attribute.
-                _outcome = 'timeout'
-                _cam_log.warning(
-                    f'[CAM Class ] grab_new_capture timed out after '
-                    f'{timeout_s:.1f}s (no frame queued; dropped {dropped} stale)'
-                )
-                return None
-            except Exception as ex:
-                _outcome = 'exception'
-                _cam_log.exception(
-                    f'[CAM Class ] grab_new_capture raised {type(ex).__name__}: {ex}'
-                )
-                return None
-        finally:
-            if _trace_enabled and _t0 is not None:
-                _dt_ms = (time.perf_counter() - _t0) * 1000.0
-                profile_trace.trace(
-                    'pylon_grab_trace.csv',
-                    'ts_ms,duration_ms,dropped_count,outcome,timeout_s',
-                    [
-                        int(time.time() * 1000),
-                        f'{_dt_ms:.3f}',
-                        dropped,
-                        _outcome,
-                        f'{timeout_s:.3f}',
-                    ],
-                    recording_id=profile_trace.NO_RECORDING,
-                )
+    # grab() and grab_new_capture() inherited from Camera base class
 
     def _frame_grid(self) -> FrameGrid | None:
         """The Width / Height nodes' grid at the current binning.
 
-        None when the camera is inactive or the nodes cannot be read.
+        None when the camera is not connected.
 
         Raises:
-            CameraNoAnswerError: The camera did not answer a read in time;
-                the frame size cannot be planned without the grid, so no
-                write is sent.
+            CameraReadFailedError: The camera did not answer a read, a
+                timeout included; the frame size cannot be planned without
+                the grid, so no write is sent.
         """
-        camera = self.active
-        if camera is None:
+        if not self.active:
             return None
         try:
+            width, height = self._node('Width'), self._node('Height')
             return FrameGrid(
-                step=(camera.Width.GetInc(), camera.Height.GetInc()),
-                max_size=(camera.Width.GetMax(), camera.Height.GetMax()),
-                size_min=(camera.Width.GetMin(), camera.Height.GetMin()),
+                step=(width.GetInc(), height.GetInc()),
+                max_size=(width.GetMax(), height.GetMax()),
+                size_min=(width.GetMin(), height.GetMin()),
             )
-        except genicam.RuntimeException as e:
+        except genicam.GenericException as e:
             # Intentionally NO disconnect teardown, as for the other node
             # reads: removal is owned by the SDK removal callback and the grab
             # loop's definitive paths.
-            _cam_log.error(f'[CAM Class ] Failed to read the frame size grid: {e}')
-            return None
-        except genicam.TimeoutException as e:
-            raise _no_answer('set_frame_size', e, read='the Width/Height grid') from e
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of the Width/Height grid: {e}'
+            ) from e
 
-    def _set_hardware_window(self, plan) -> bool:
+    def _set_hardware_window(self, plan) -> None:
         """Set Width and Height to the planned acquisition and recenter the ROI.
 
         The ``BslCenterX`` / ``BslCenterY`` execute calls keep the ROI
@@ -3282,129 +2878,78 @@ class PylonCamera(Camera):
         ``update_camera_config()`` because Width/Height require a
         buffer realloc.
 
-        Returns:
-            True once the window is set (or already in place); False when
-            the camera is inactive or the apply fails.
-
         Raises:
-            CameraNoAnswerError: A Width / Height write or a recentre timed
+            CameraWriteFailedError: The camera did not take a Width / Height
+                write or a recenter, or no camera is open.
+            CameraReadFailedError: The grab-state read the config guard needs
+                failed; nothing was written.
+            CameraNoAnswerError: A Width / Height write or a recenter timed
                 out; the camera is not marked disconnected.
         """
-        camera = self.active
-        if camera is None:
-            return False
-        w, h = plan.acq_width, plan.acq_height
-
-        try:
-            width, height = w, h
-
-            # Short-circuit when geometry already matches: Width/Height SetValue
-            # requires update_camera_config() buffer realloc + grab-loop bounce.
-            # init + bring-up call this multiple times with the same clamped
-            # dims. BslCenterX/Y.Execute is also skipped because we don't write
-            # OffsetX/OffsetY directly elsewhere, so the ROI stays centered.
-            try:
-                if camera.Width.GetValue() == width and camera.Height.GetValue() == height:
-                    _cam_log.log(
-                        VERBOSE,
-                        f'pylon Width.SetValue({width}) Height.SetValue({height}) short-circuited',
-                    )
-                    return True
-            except (genicam.RuntimeException, genicam.TimeoutException) as e:
-                logger.debug(
-                    f'[CAM Class ] Frame-size short-circuit read failed; '
-                    f'falling through to SetValue path: {e}'
-                )
-
-            _cam_log.info(
-                f'pylon Width.SetValue({width}) Height.SetValue({height}) '
-                'BslCenterX/Y.Execute() (geometry-realloc)'
+        width, height = plan.acq_width, plan.acq_height
+        # Short-circuit when geometry already matches: Width/Height SetValue
+        # requires update_camera_config() buffer realloc + grab-loop bounce.
+        # init + bring-up call this multiple times with the same clamped
+        # dims. BslCenterX/Y.Execute is also skipped because we don't write
+        # OffsetX/OffsetY directly elsewhere, so the ROI stays centered.
+        if self._already('Width', width) and self._already('Height', height):
+            _cam_log.log(
+                VERBOSE,
+                f'pylon Width.SetValue({width}) Height.SetValue({height}) short-circuited',
             )
-            with self.update_camera_config():
-                camera.Width.SetValue(width)
-                camera.Height.SetValue(height)
-                camera.BslCenterX.Execute()
-                camera.BslCenterY.Execute()
-
-            _log_cam('info', f'[CAM Class ] Frame size set to {width}x{height}')
-            return True
-        except genicam.RuntimeException as e:
-            _cam_log.error(
-                f'[CAM Class ] Camera communication error during set_frame_size({w}x{h}): {e}'
-            )
-            # One failed write is not the camera gone; only a definite signal
-            # marks it removed. The explicit False (instead of an implicit
-            # None) is load-bearing: the camera-write authority upstream reads
-            # False as the rejection signal, while None counts as applied and
-            # would cache geometry the hardware never took.
-            return False
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'set_frame_size({w}x{h})', e) from e
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_frame_size: {e}')
-            return False
-
-    def get_min_frame_size(self) -> dict:
-        """Return min frame dims as {'width': int, 'height': int}; {} on inactive / read failure."""
-        camera = self.active
-        if camera is None:
-            return {}
-        try:
-            return {
-                'width': camera.Width.GetMin(),
-                'height': camera.Height.GetMin(),
-            }
-        except genicam.RuntimeException as e:
-            # Intentionally NO disconnect teardown (latching device-removed on
-            # a transient node read killed the stream); removal is owned by
-            # the SDK removal callback + the grab loop's definitive paths.
-            _cam_log.error(f'[CAM Class ] Failed to read min frame size: {e}')
-            return {}
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error reading min frame size: {e}')
-            return {}
+            return
+        _cam_log.info(
+            f'pylon Width.SetValue({width}) Height.SetValue({height}) '
+            'BslCenterX/Y.Execute() (geometry-realloc)'
+        )
+        with self.update_camera_config():
+            self.write_node('Width', width)
+            self.write_node('Height', height)
+            self.write_node('BslCenterX', self.RUN)
+            self.write_node('BslCenterY', self.RUN)
+        _log_cam('info', f'[CAM Class ] Frame size set to {width}x{height}')
 
     def get_max_frame_size(self) -> dict:
-        """Return sensor-driven max frame dims; {} on inactive / read failure.
+        """Return sensor-driven max frame dims; {} when not connected.
 
         A model whose lens images less than the sensor declares its own
         ceiling in `data/scopes.json` ``MaxFrame``; the API takes the smaller.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
-        camera = self.active
-        if camera is None:
+        if not self.active:
             return {}
         try:
             return {
-                'width': camera.Width.GetMax(),
-                'height': camera.Height.GetMax(),
+                'width': self._node('Width').GetMax(),
+                'height': self._node('Height').GetMax(),
             }
-        except genicam.RuntimeException as e:
+        except genicam.GenericException as e:
             # Intentionally NO disconnect teardown (latching device-removed on
             # a transient node read killed the stream); removal is owned by
             # the SDK removal callback + the grab loop's definitive paths.
-            _cam_log.error(f'[CAM Class ] Failed to read max frame size: {e}')
-            return {}
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error reading max frame size: {e}')
-            return {}
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of the Width/Height maximum: {e}'
+            ) from e
 
     def _hardware_frame_size(self) -> dict | None:
-        """Return active dims as {'width': int, 'height': int}; None on inactive / read failure."""
-        camera = self.active
-        if camera is None:
-            return
+        """Return active dims as {'width': int, 'height': int}; None when not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
+        if not self.active:
+            return None
 
         try:
-            width = camera.Width.GetValue()
-            height = camera.Height.GetValue()
-
-            return {
-                'width': width,
-                'height': height,
-            }
-        except genicam.RuntimeException as e:
+            width = self._node('Width').GetValue()
+            height = self._node('Height').GetValue()
+        except genicam.GenericException as e:
             # Driver-wide policy (every pure getter): NO disconnect teardown
-            # from a caught node-read error. A RuntimeException here is
+            # from a caught node-read error. An SDK exception here is
             # ambiguous -- the teardown helper has no signal to tell transient
             # from fatal, so the distinction lives with the callers that DO
             # have definitive evidence (the SDK removal callback, the
@@ -3412,35 +2957,32 @@ class PylonCamera(Camera):
             # which keep sole disconnect authority and still fire on a real
             # unplug. Tearing down from here latched device-removed (no reset
             # short of reconnect) and killed the live stream on one flaky read.
-            _cam_log.error(f'[CAM Class ] Failed to read frame size: {e}')
-            return None
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error reading frame size: {e}')
-            return None
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of Width/Height: {e}'
+            ) from e
+        return {
+            'width': width,
+            'height': height,
+        }
 
     def get_gain(self) -> float:
-        """Return current Gain (dB); -1.0 on any error so callers can treat < 0 as failure."""
-        if self.active is None:
+        """Return current Gain (dB); -1 when not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
+        if not self.active:
             _cam_log.warning('[CAM Class ] Cannot read gain: camera inactive')
             return -1
 
         try:
-            return float(self.active.Gain.GetValue())
-        except genicam.TimeoutException as e:
-            # USB roundtrip timed out (transient). Don't mark disconnected; caller can retry.
-            _cam_log.warning(f'[CAM Class ] get_gain timed out: {e}')
-            return -1
-        except genicam.RuntimeException as e:
+            return float(self._node('Gain').GetValue())
+        except genicam.GenericException as e:
             # Intentionally NO disconnect teardown (latching device-removed on
             # a transient node read killed the stream); removal is owned by
             # the SDK removal callback + the grab loop's definitive paths.
-            # Same transient treatment the TimeoutException branch above
-            # always had -- the two error classes are equally retryable here.
-            _cam_log.error(f'[CAM Class ] Failed to read gain value: {e}')
-            return -1
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error reading gain: {e}')
-            return -1
+            raise CameraReadFailedError(f'The camera did not answer a read of Gain: {e}') from e
 
     def get_auto_gain_mode(self) -> str:
         """Read ``GainAuto`` from the camera, past GenApi's node cache.
@@ -3462,141 +3004,101 @@ class PylonCamera(Camera):
     def _read_auto_mode(self, name: str) -> str:
         """The mode node ``name`` holds on the camera now (``IgnoreCache``).
 
-        The lookup is inside the ``try``: the SDK raises there, before the
-        read, when the node is unavailable.
+        The lookup is inside the ``try``: an SDK failure there, or a node
+        the camera does not offer, is a failed read.
         """
         try:
-            node = getattr(self.active, name)
+            node = self._node(name)
             return str(node.GetCurrentEntry(False, True).GetSymbolic())
         except Exception as e:
             raise CameraReadFailedError(f'{name} read failed: {type(e).__name__}: {e}') from e
 
-    def is_connected(self) -> bool:
-        """Return True if connected, from the removal flag and the open camera.
+    def gain(self, value: float) -> float | None:
+        """Set Gain in dB, with GainSelector 'All' first where the body has
+        the selector (Basler gain.html three-step).
 
-        Asks the SDK nothing. A grab stop holds the camera's SDK lock for as
-        long as the camera takes to stop, which has been 11 s, and this is
-        asked from the UI thread and per displayed frame; any SDK call here
-        would wait that out. A removal is marked only on definite evidence:
-        the removal handler connect() requires, a grab result of
-        DEVICE_NOT_FOUND, and the consecutive failed-grab cascade.
-        """
-        if self._device_removed:
-            self._mark_disconnected()
-            return False
-        if self.active is None:
-            self._mark_disconnected()
-            return False
-        return True
-
-    def gain(self, value: float) -> float | bool | None:
-        """Set Gain in dB. Asserts GainSelector='All' first (Basler gain.html three-step).
-
-        Caller is responsible for ``GainAuto=Off``. GainSelector write
-        failures are tolerated (cameras without the selector).
-
-        The GenICam classes a refused value arrives as -- OutOfRange,
-        Access, InvalidArgument, LogicalError -- are siblings of
-        RuntimeException, not subclasses, so they land in the general
-        handler below with the camera still live and streaming. That
-        handler reports the refusal rather than falling through it.
-
-        A RuntimeException on the write is that write not taken, answered
-        False, and the camera is not marked removed: one failed node access
-        is not evidence the camera is gone, and a removal refuses every later
-        command until a reconnect. Removal is decided only by the definite
-        signals (the SDK's removal callback, a grab result of
-        DEVICE_NOT_FOUND, the consecutive failed-grab cascade).
-
-        A failure on the short-circuit read falls through to the write, and
-        one on the read-back after the write answers applied-unconfirmed:
-        neither is the access that decides whether the write happened.
+        Caller is responsible for ``GainAuto=Off``. A write that would
+        change nothing is skipped, answering the gain already in effect.
+        Otherwise the gain is read back rather than the request echoed:
+        bodies with a Gain increment snap an off-increment value, and the
+        caller records this answer as the gain in effect.
 
         Returns:
-            float | bool | None: See ``Camera.gain``. The dB written, or the
-                dB already in effect on the short-circuit path.
+            float | None: See ``Camera.gain``.
 
         Raises:
-            CameraNoAnswerError: The Gain write timed out; the camera is not
-                marked disconnected.
+            CameraWriteFailedError: The camera did not take the selector or
+                the gain. The camera is not marked removed: one failed node
+                access is not evidence the camera is gone.
+            CameraNoAnswerError: The selector or the Gain write timed out;
+                the camera is not marked disconnected.
         """
-        if self.active is None:
-            _cam_log.warning(f'pylon Gain.SetValue({value}) SKIPPED: active=None')
-            _cam_log.warning(f'[CAM Class ] Cannot set gain {value}: camera inactive')
-            return
-
-        try:
-            try:
-                self.active.GainSelector.SetValue('All')
-            except Exception as e_sel:
-                logger.debug(f'[CAM Class ] GainSelector.SetValue(All) skipped: {e_sel}')
-            # Short-circuit when already at target. Selector is 'All' (asserted
-            # above) so the read matches the requested write. Tolerance 1e-3 dB
-            # is below GenICam Gain increment on ace 2 / dart.
-            try:
-                current = float(self.active.Gain.GetValue())
-                if abs(current - float(value)) < 1e-3:
-                    _cam_log.log(
-                        VERBOSE, f'pylon Gain.SetValue({float(value):.3f}) short-circuited'
-                    )
-                    return current
-            except (genicam.RuntimeException, genicam.TimeoutException) as e:
-                logger.debug(
-                    f'[CAM Class ] Gain short-circuit read failed; '
-                    f'falling through to SetValue path: {e}'
-                )
-            _cam_log.log(VERBOSE, f'pylon Gain.SetValue({float(value):.3f})')
-            self.active.Gain.SetValue(float(value))
-            # Read back rather than echo the request: bodies with a Gain
-            # increment snap an off-increment value, and the caller records
-            # this answer as the gain in effect. A read that fails after the
-            # write succeeded is not a refusal -- the node took the write --
-            # so it answers applied-unconfirmed.
-            try:
-                applied = float(self.active.Gain.GetValue())
-            except Exception as e:
-                _cam_log.warning(
-                    f'[CAM Class ] Gain {value} written but the read-back failed; '
-                    f'the gain in effect is unconfirmed: {e}'
-                )
-                return True
+        self.write_node('GainSelector', 'All', if_present=True)
+        # Selector is 'All' (written above), so the read matches the
+        # requested write. 1e-3 dB is below the Gain increment on ace 2 / dart.
+        if self._already('Gain', float(value), within=1e-3):
+            _cam_log.log(VERBOSE, f'pylon Gain.SetValue({float(value):.3f}) short-circuited')
+            return float(value)
+        _cam_log.log(VERBOSE, f'pylon Gain.SetValue({float(value):.3f})')
+        self.write_node('Gain', float(value))
+        applied = self._read_back('Gain', value)
+        if applied is not None:
             _log_cam('debug', f'[CAM Class ] Gain set to {applied} (requested {value})')
-            return applied
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'pylon Gain.SetValue({value}) FAILED: {e}')
-            _cam_log.error(f'[CAM Class ] Camera communication error during gain({value}): {e}')
-            return False
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'gain({value})', e) from e
-        except Exception as e:
-            _cam_log.error(f'pylon Gain.SetValue({value}) FAILED: {e}')
-            _cam_log.exception(f'[CAM Class ] Unexpected error in gain: {e}')
-            return False
+        return applied
 
-    def _arm_limits_applied(
+    def _write_arm_limits(
         self,
         target_brightness: float,
         min_gain_db: float | None,
         max_gain_db: float | None,
         ae_max_exposure_ms: float | None,
-    ) -> bool:
-        """Write an arm's target and limits; True when the camera took all three.
+        ae_min_exposure_ms: float | None,
+        profile: AutoGainProfile,
+    ) -> None:
+        """Write an arm's profile, target and limits, each through its one setter.
+
+        The profile is written on every arm, so each arm runs under its own
+        and none inherits the last one's. A profile the camera already holds
+        is not written again.
 
         Raises:
-            CameraNoAnswerError: One of the writes, or a read it needs, was
-                not answered.
+            HardwareError: One of the writes, or a read it needs, failed; the
+                arm is then not made.
         """
-        if not self.update_auto_gain_target_brightness(auto_target_brightness=target_brightness):
-            return False
-        if not self.update_auto_gain_min_max(min_gain_db=min_gain_db, max_gain_db=max_gain_db):
-            return False
+        node_value = _PROFILE_NODE_VALUES[profile]
+        if not self._already('AutoFunctionProfile', node_value):
+            _cam_log.info(f'pylon AutoFunctionProfile.SetValue({node_value})')
+            self.write_node('AutoFunctionProfile', node_value)
+        self.update_auto_gain_target_brightness(auto_target_brightness=target_brightness)
+        self.update_auto_gain_min_max(min_gain_db=min_gain_db, max_gain_db=max_gain_db)
         # Bound AutoExposureTime before enabling AG. Upper bound is the
         # per-class AG/AE ceiling, not the sensor max -- an uncapped bound
         # lets AG drive exposure to the sensor maximum on dim scenes, washing
         # out brightfield and making the live auto loop hunt (issue #655).
-        # Lower bound opened so AG can still drop exposure on saturating
-        # scenes.
-        return bool(self._set_auto_exposure_time_bounds(max_exposure_ms=ae_max_exposure_ms))
+        # The lower bound is the arm's: the sensor minimum, so AG can still
+        # drop exposure on saturating scenes, or the class floor of a
+        # gain-first arm, which would otherwise spend gain before exposure
+        # down to the sensor minimum.
+        self._set_auto_exposure_time_bounds(
+            max_exposure_ms=ae_max_exposure_ms, min_exposure_ms=ae_min_exposure_ms
+        )
+
+    def _write_auto_modes(self, gain_mode: str | None, exposure_mode: str | None) -> None:
+        """Write ``GainAuto``, then ``ExposureAuto``: the one writer of both modes.
+
+        ``None`` leaves that mode as it is. Each mode is ``'Off'``,
+        ``'Once'`` or ``'Continuous'``.
+
+        Raises:
+            CameraWriteFailedError: The camera did not take a mode.
+            CameraNoAnswerError: A mode write timed out; the camera is not
+                marked disconnected.
+        """
+        if gain_mode is not None:
+            self.write_node('GainAuto', gain_mode)
+        if exposure_mode is not None:
+            self.write_node('ExposureAuto', exposure_mode)
+        _cam_log.info(f'pylon GainAuto={gain_mode} ExposureAuto={exposure_mode}')
 
     def auto_gain(
         self,
@@ -3605,79 +3107,59 @@ class PylonCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
-    ) -> bool | None:
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
+    ) -> None:
         """Enable or disable continuous auto-gain + auto-exposure.
 
         When enabled, ``GainAuto`` and ``ExposureAuto`` are set to
         ``Continuous`` -- the camera continuously adjusts based on the
-        live image's brightness. When disabled, both are set to
-        ``Off``. Caller-supplied ``target_brightness`` / ``min_gain_db``
-        / ``max_gain_db`` are applied via ``update_auto_gain_*`` helpers
-        before enabling.
+        live image's brightness -- after the caller's target and limits.
+        When disabled, both are set to ``Off``.
 
         Args:
             state: ``True`` to enable Continuous mode, ``False`` to
                 disable.
             target_brightness: Target brightness in 0..1.
-            min_gain_db: Lower bound in dB, or ``None`` to leave
-                unchanged.
-            max_gain_db: Upper bound in dB, or ``None`` to leave
-                unchanged.
+            min_gain_db: Lower bound in dB, or ``None`` for the camera's
+                minimum.
+            max_gain_db: Upper bound in dB, or ``None`` for the camera's
+                maximum.
             ae_max_exposure_ms: Per-channel-class upper bound (ms) on the
                 exposure AG/AE may drive to, or ``None`` to open the
                 bound to the sensor max. Caller (which knows the layer)
                 supplies the class cap.
-
-        Returns:
-            True when the camera took the mode; False when it did not take
-            the mode, or the target or a limit written before it (the mode
-            is then not set); None when the camera is inactive.
+            ae_min_exposure_ms: Lower bound (ms) on that exposure, or
+                ``None`` for the sensor minimum.
+            profile: Which axis the loop moves first
+                (``AutoFunctionProfile``).
 
         Raises:
-            CameraNoAnswerError: The GainAuto / ExposureAuto write, or a
-                target or limit write before it, timed out; the camera is
-                not marked disconnected.
+            HardwareError: A mode, target or limit write, or a read one
+                needs, failed (``Camera.auto_gain``). The arm is what its
+                target and limits make it: one the camera did not take
+                leaves an arm it would not have chosen, so the modes are
+                then not written.
         """
-
-        if self.active is None:
-            _cam_log.warning(f'[CAM Class ] Cannot set auto_gain({state}): camera inactive')
-            return
-
-        try:
-            _cam_log.info(
-                f'pylon auto_gain(state={state}, target={target_brightness}, '
-                f'min_db={min_gain_db}, max_db={max_gain_db}, '
-                f'ae_max_exp_ms={ae_max_exposure_ms})'
+        _cam_log.info(
+            f'pylon auto_gain(state={state}, target={target_brightness}, '
+            f'min_db={min_gain_db}, max_db={max_gain_db}, '
+            f'ae_max_exp_ms={ae_max_exposure_ms}, ae_min_exp_ms={ae_min_exposure_ms}, '
+            f'profile={profile})'
+        )
+        if state:
+            self._write_arm_limits(
+                target_brightness,
+                min_gain_db,
+                max_gain_db,
+                ae_max_exposure_ms,
+                ae_min_exposure_ms,
+                profile,
             )
-            if state:
-                # The arm is what its target and limits make it: one the camera
-                # did not take leaves an arm it would not have chosen, so the
-                # arm is not made (the caller is told it was refused).
-                if not self._arm_limits_applied(
-                    target_brightness, min_gain_db, max_gain_db, ae_max_exposure_ms
-                ):
-                    return False
-                self.active.GainAuto.SetValue('Continuous')  # 'Off' 'Once' 'Continuous'
-                self.active.ExposureAuto.SetValue('Continuous')  # 'Off' 'Once' 'Continuous'
-                _cam_log.info(
-                    'pylon GainAuto.SetValue(Continuous) ExposureAuto.SetValue(Continuous)'
-                )
-            else:
-                self.active.GainAuto.SetValue('Off')
-                self.active.ExposureAuto.SetValue('Off')
-                _cam_log.info('pylon GainAuto.SetValue(Off) ExposureAuto.SetValue(Off)')
-            _log_cam('info', f'[CAM Class ] Auto gain {"enabled" if state else "disabled"}')
-            return True
-        except HardwareError:
-            raise
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'auto_gain({state})', e) from e
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'[CAM Class ] Auto gain({state}) failed: {e}')
-            return False
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in auto_gain: {e}')
-            return False
+            self._write_auto_modes('Continuous', 'Continuous')
+        else:
+            self._write_auto_modes('Off', 'Off')
+        _log_cam('info', f'[CAM Class ] Auto gain {"enabled" if state else "disabled"}')
 
     def auto_gain_once(
         self,
@@ -3686,7 +3168,9 @@ class PylonCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
-    ) -> bool | None:
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
+    ) -> None:
         """Run a single-shot auto-gain + auto-exposure pass.
 
         ``GainAuto`` and ``ExposureAuto`` are set to ``Once`` -- the
@@ -3698,139 +3182,67 @@ class PylonCamera(Camera):
             state: ``True`` to fire a single Once-mode adjustment,
                 ``False`` to disable.
             target_brightness: Target brightness in 0..1.
-            min_gain_db: Lower bound in dB, or ``None`` to leave
-                unchanged.
-            max_gain_db: Upper bound in dB, or ``None`` to leave
-                unchanged.
+            min_gain_db: Lower bound in dB, or ``None`` for the camera's
+                minimum.
+            max_gain_db: Upper bound in dB, or ``None`` for the camera's
+                maximum.
             ae_max_exposure_ms: Per-channel-class upper bound (ms) on the
                 exposure AG/AE may drive to, or ``None`` for the sensor
                 max.
-
-        Returns:
-            True when the camera took the mode; False when it did not take
-            the mode, or the target or a limit written before it (the mode
-            is then not set); None when the camera is inactive.
+            ae_min_exposure_ms: As ``auto_gain``'s.
+            profile: As ``auto_gain``'s.
 
         Raises:
-            CameraNoAnswerError: The GainAuto / ExposureAuto write, or a
-                target or limit write before it, timed out; the camera is
-                not marked disconnected.
+            HardwareError: As ``auto_gain``.
         """
+        if state:
+            self._write_arm_limits(
+                target_brightness,
+                min_gain_db,
+                max_gain_db,
+                ae_max_exposure_ms,
+                ae_min_exposure_ms,
+                profile,
+            )
+            self._write_auto_modes('Once', 'Once')
+        else:
+            self._write_auto_modes('Off', 'Off')
+        _log_cam('info', f'[CAM Class ] Auto gain once {"enabled" if state else "disabled"}')
 
-        if self.active is None:
-            _cam_log.warning(f'[CAM Class ] Cannot set auto_gain_once({state}): camera inactive')
-            return
-
-        try:
-            if state:
-                # The arm is what its target and limits make it: one the camera
-                # did not take leaves an arm it would not have chosen, so the
-                # arm is not made (the caller is told it was refused).
-                if not self._arm_limits_applied(
-                    target_brightness, min_gain_db, max_gain_db, ae_max_exposure_ms
-                ):
-                    return False
-                self.active.GainAuto.SetValue('Once')  # 'Off' 'Once' 'Continuous'
-                self.active.ExposureAuto.SetValue('Once')  # 'Off' 'Once' 'Continuous'
-            else:
-                self.active.GainAuto.SetValue('Off')
-                self.active.ExposureAuto.SetValue('Off')
-            _log_cam('info', f'[CAM Class ] Auto gain once {"enabled" if state else "disabled"}')
-            return True
-        except HardwareError:
-            raise
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'auto_gain_once({state})', e) from e
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'[CAM Class ] Auto gain once({state}) failed: {e}')
-            return False
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in auto_gain_once: {e}')
-            return False
-
-    def exposure_t(self, exposure_ms: float) -> float | bool | None:
+    def exposure_t(self, exposure_ms: float) -> float:
         """Set the camera's exposure time in milliseconds.
 
         Pylon's ``ExposureTime`` node uses microseconds; this method
-        accepts milliseconds and converts. Values exceeding
-        ``self.max_exposure`` are rejected with a warning. Sub-minimum
-        values are clamped to ``ExposureTime.Min``.
+        accepts milliseconds and converts. The range is the API's to judge
+        (``CameraAPI.set_exposure_ms``); a value the camera will not take
+        is refused by the SDK, which raises.
 
-        Because the clamp means the applied value can differ from the
-        request, the microseconds actually in effect are RETURNED -- the
-        caller stamps them as the frame-validity chunk target, and a
-        request-derived target would never match the chunk the camera
-        reports.
+        The microseconds written are RETURNED -- the caller stamps them as
+        the frame-validity chunk target.
 
         Args:
             exposure_ms: Exposure time in milliseconds.
 
         Returns:
-            float | bool | None: See ``Camera.exposure_t``. Microseconds
-                in effect on both the write and short-circuit paths;
-                ``False`` where the write was refused or failed.
+            float: See ``Camera.exposure_t``. Microseconds in effect on both
+                the write and short-circuit paths.
 
         Raises:
-            CameraNoAnswerError: The ExposureTime write, or the
-                ExposureTime.Min read its clamp needs, timed out (after the
-                read nothing was written); the camera is not marked
-                disconnected.
+            CameraWriteFailedError: The camera did not take the write.
+            CameraNoAnswerError: The ExposureTime write timed out; the
+                camera is not marked disconnected.
         """
-        if self.active is None:
-            _cam_log.warning(f'pylon ExposureTime.SetValue({exposure_ms}ms) SKIPPED: active=None')
-            _cam_log.warning(f'[CAM Class ] Cannot set exposure {exposure_ms}ms: camera inactive')
-            return False
-
-        if exposure_ms > self.max_exposure:
-            _cam_log.warning(
-                f'pylon ExposureTime.SetValue({exposure_ms}ms) SKIPPED: '
-                f'exceeds max {self.max_exposure}ms'
-            )
-            _cam_log.warning(
-                f'[CAM Class ] Exposure {exposure_ms}ms exceeds max ({self.max_exposure}ms)'
-            )
-            return False
-
-        # Pylon takes time in microseconds, so multiply by 1000 to convert
-        try:
-            try:
-                floor_us = self.active.ExposureTime.Min
-            except genicam.TimeoutException as e:
-                raise _no_answer(f'exposure_t({exposure_ms}ms)', e, read='ExposureTime.Min') from e
-            us_value = max(float(exposure_ms) * 1000, floor_us)
-            # Short-circuit when already at target us. SDK rounds to its clock
-            # grid so same target ms maps to same us count; 1 us tolerance is
-            # below ExposureTime increment on ace 2 / dart.
-            try:
-                if abs(float(self.active.ExposureTime.GetValue()) - us_value) < 1.0:
-                    _cam_log.log(
-                        VERBOSE, f'pylon ExposureTime.SetValue({us_value:.0f}us) short-circuited'
-                    )
-                    return us_value
-            except (genicam.RuntimeException, genicam.TimeoutException) as e:
-                logger.debug(
-                    f'[CAM Class ] ExposureTime short-circuit read failed; '
-                    f'falling through to SetValue path: {e}'
-                )
-            _cam_log.log(
-                VERBOSE, f'pylon ExposureTime.SetValue({us_value:.0f}us) (={exposure_ms}ms)'
-            )
-            self.active.ExposureTime.SetValue(us_value)
-            _log_cam('debug', f'[CAM Class ] Exposure set to {exposure_ms}ms')
+        us_value = float(exposure_ms) * 1000
+        # Short-circuit when already at target us. SDK rounds to its clock
+        # grid so same target ms maps to same us count; 1 us tolerance is
+        # below ExposureTime increment on ace 2 / dart.
+        if self._already('ExposureTime', us_value, within=1.0):
+            _cam_log.log(VERBOSE, f'pylon ExposureTime.SetValue({us_value:.0f}us) short-circuited')
             return us_value
-        except HardwareError:
-            raise
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'exposure_t({exposure_ms}ms)', e) from e
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'pylon ExposureTime.SetValue({exposure_ms}ms) FAILED: {e}')
-            _cam_log.error(
-                f'[CAM Class ] Camera communication error during exposure_t({exposure_ms}ms): {e}'
-            )
-            return False
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in exposure_t: {e}')
-            return False
+        _cam_log.log(VERBOSE, f'pylon ExposureTime.SetValue({us_value:.0f}us) (={exposure_ms}ms)')
+        self.write_node('ExposureTime', us_value)
+        _log_cam('debug', f'[CAM Class ] Exposure set to {exposure_ms}ms')
+        return us_value
 
     def get_exposure_t(self) -> float:
         """Read the camera's currently-active exposure time in ms.
@@ -3841,67 +3253,36 @@ class PylonCamera(Camera):
         set value) on legacy ace cameras that do not expose the
         Bsl-prefixed node.
 
-        Pure getter: a failed read reports failure via the documented
-        sentinel and never mutates connection state. Disconnect
-        authority lives solely with the callers holding definitive
-        evidence (the SDK removal callback, the DEVICE_NOT_FOUND grab
-        path, the consecutive-failure cascade), which still fire on a
-        real unplug; tearing down from a read latched device-removed
-        (no reset short of reconnect) and killed the live stream on
-        one flaky node read.
+        Pure getter: a failed read never mutates connection state.
+        Disconnect authority lives solely with the callers holding
+        definitive evidence (the SDK removal callback, the
+        DEVICE_NOT_FOUND grab path, the consecutive-failure cascade),
+        which still fire on a real unplug; tearing down from a read
+        latched device-removed (no reset short of reconnect) and killed
+        the live stream on one flaky node read.
 
         Returns:
-            float: Exposure time in milliseconds. Returns ``-1.0`` on
-                any error path (inactive camera, both nodes
-                unreadable) so callers can treat ``< 0`` as "read
-                failed" without needing a try/except.
+            float: Exposure time in milliseconds; ``-1`` when the camera
+                is not connected.
+
+        Raises:
+            CameraReadFailedError: The read failed, a timeout included, or
+                the camera offers neither node. Every camera LVP drives
+                has ``ExposureTime``.
         """
 
-        if self.active is None:
+        if not self.active:
             _cam_log.warning('[CAM Class ] Cannot read exposure: camera inactive')
             return -1
 
-        try:
-            # ace 2, boost R, and dart R/M expose BslEffectiveExposureTime
-            # as the read-only "value the camera actually used" (per
-            # Basler doc exposure-time.html: "It takes factors like
-            # internal offsets or clock speed requirements into account
-            # that may cause the exposure time to differ from the
-            # exposure time set."). Fall back to ExposureTime (the set
-            # value) if the Bsl-prefixed effective node is absent
-            # (legacy ace cameras don't expose it).
-            microsec = self._node_attr_get(
-                self.active,
-                'BslEffectiveExposureTime',
-                'ExposureTime',
+        microsec = self._read_first_offered(self._EFFECTIVE_EXPOSURE_NODES)
+        if microsec is None:
+            raise CameraReadFailedError(
+                'The camera offers neither BslEffectiveExposureTime nor ExposureTime.'
             )
-            if microsec is None:
-                # Both nodes unreadable is still only a READ failure:
-                # intentionally no disconnect teardown (latching
-                # device-removed on a transient read killed the stream). If
-                # the camera is really gone, the SDK removal callback + the
-                # grab loop's definitive paths fire within frames.
-                _cam_log.error(
-                    '[CAM Class ] Failed to read exposure time: both '
-                    'BslEffectiveExposureTime and ExposureTime nodes '
-                    'unavailable.'
-                )
-                return -1
-            return microsec / 1000  # microseconds -> milliseconds
-        except (genicam.TimeoutException, genicam.RuntimeException) as e:
-            # Both error classes are transient at a single node read: return
-            # the documented sentinel, don't mark disconnected (the caller
-            # can retry). Removal detection belongs to the SDK removal
-            # callback + the grab loop's definitive paths, which still fire
-            # on a real unplug -- tearing down from here latched
-            # device-removed and killed the live stream on one flaky read.
-            _cam_log.error(f'[CAM Class ] Failed to read exposure time: {e}')
-            return -1
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error reading exposure time: {e}')
-            return -1
+        return microsec / 1000  # microseconds -> milliseconds
 
-    def auto_exposure_t(self, state: bool = True) -> bool | None:
+    def auto_exposure_t(self, state: bool = True) -> None:
         """Enable or disable continuous auto-exposure.
 
         When ``state=True``, ``ExposureAuto`` is set to ``Continuous``;
@@ -3914,169 +3295,12 @@ class PylonCamera(Camera):
                 disable.
 
         Raises:
+            CameraWriteFailedError: The camera did not take the mode.
             CameraNoAnswerError: The ExposureAuto write timed out; the camera
                 is not marked disconnected.
         """
-
-        if self.active is None:
-            _cam_log.warning(f'[CAM Class ] Cannot set auto_exposure({state}): camera inactive')
-            return
-
-        try:
-            if state:
-                self.active.ExposureAuto.SetValue('Continuous')  # 'Off' 'Once' 'Continuous'
-            else:
-                self.active.ExposureAuto.SetValue('Off')
-            _log_cam('info', f'[CAM Class ] Auto exposure {"enabled" if state else "disabled"}')
-            return True
-        except genicam.TimeoutException as e:
-            raise _no_answer(f'auto_exposure_t({state})', e) from e
-        except genicam.RuntimeException as e:
-            _cam_log.error(f'[CAM Class ] Auto exposure({state}) failed: {e}')
-            return False
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in auto_exposure_t: {e}')
-            return False
-
-    def set_test_pattern(
-        self,
-        enabled: bool = False,
-        pattern: str = 'Black',
-    ) -> None:
-        """Apply a Pylon ``TestPattern``; the frames delivered after it carry it.
-
-        Per-camera supported patterns include ``'Black'``, ``'White'``,
-        ``'GreyHorizontalRamp'``, ``'GreyVerticalRamp'``,
-        ``'ColorDiagonalSawtooth8'``, etc. (per Basler
-        ``test-images.html``). ``enabled`` is currently a no-op marker
-        kept for API compatibility -- writes are unconditional when
-        called.
-
-        Args:
-            enabled: Reserved for future use.
-            pattern: Pylon symbolic test-pattern name.
-        """
-        if self.active is None:
-            return
-
-        try:
-            self.active.TestPattern.SetValue(pattern)
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] Unexpected error in set_test_pattern: {e}')
-
-    # Chunks consumed by chunk-driven validity in _lumascope.modules.frame_validity.
-    # LED has no chunk equivalent; motion is firmware-gated; these three
-    # cover gain / exposure / per-frame identity.
-    _CHUNK_TARGETS_FOR_VALIDITY = ('ExposureTime', 'Gain', 'FrameID')
-
-    def probe_chunk_capabilities(self) -> dict:
-        """Probe per-frame chunk support via activation-acceptance.
-
-        For each ChunkSelector entry, sets ChunkEnable=True and reads back
-        to confirm support. ChunkModeActive is locked while grabbing, so
-        the probe stops grabbing if needed and restores prior config.
-
-        Returns dict with keys: 'model', 'firmware', 'serial', 'advertised'
-        (sorted list of selector symbols), 'enabled' (selector -> bool),
-        'errors' (list).
-        """
-        result = {
-            'model': getattr(self, 'model_name', None),
-            'firmware': None,
-            'serial': None,
-            'advertised': [],
-            'enabled': {},
-            'errors': [],
-        }
-        camera = self.active
-        if camera is None:
-            result['errors'].append('camera not connected')
-            return result
-
-        for genicam_attr, key in (
-            ('DeviceFirmwareVersion', 'firmware'),
-            ('DeviceSerialNumber', 'serial'),
-        ):
-            try:
-                node = camera.GetNodeMap().GetNode(genicam_attr)
-                if node is not None:
-                    result[key] = node.GetValue()
-            except Exception as e:
-                logger.debug(f'[CAM Class ] chunk_data_probe could not read {genicam_attr}: {e}')
-
-        was_grabbing = False
-        try:
-            was_grabbing = bool(camera.IsGrabbing())
-        except Exception as e:
-            logger.debug(f'[CAM Class ] chunk_data_probe IsGrabbing() check failed: {e}')
-        if was_grabbing:
-            self.stop_grabbing()
-
-        prior_chunk_mode = None
-        prior_per_chunk: dict = {}
-        try:
-            try:
-                nm = camera.GetNodeMap()
-                selector_node = nm.GetNode('ChunkSelector')
-                if selector_node is None:
-                    result['errors'].append('ChunkSelector node missing')
-                    return result
-                for entry in selector_node.GetEntries():
-                    try:
-                        result['advertised'].append(entry.GetSymbolic())
-                    except Exception as e:
-                        logger.debug(
-                            f'[CAM Class ] chunk_data_probe entry GetSymbolic() failed: {e}'
-                        )
-                result['advertised'].sort()
-            except Exception as e:
-                result['errors'].append(f'introspection failed: {e}')
-                return result
-
-            try:
-                prior_chunk_mode = camera.ChunkModeActive.Value
-                camera.ChunkModeActive.Value = True
-            except Exception as e:
-                result['errors'].append(f'could not enable ChunkModeActive: {e}')
-                return result
-
-            for sel in self._CHUNK_TARGETS_FOR_VALIDITY:
-                if sel not in result['advertised']:
-                    result['enabled'][sel] = False
-                    continue
-                try:
-                    camera.ChunkSelector.Value = sel
-                    prior_per_chunk[sel] = camera.ChunkEnable.Value
-                    camera.ChunkEnable.Value = True
-                    result['enabled'][sel] = bool(camera.ChunkEnable.Value)
-                except Exception as e:
-                    result['enabled'][sel] = False
-                    result['errors'].append(f'could not enable Chunk{sel}: {e}')
-        finally:
-            for sel, prior in prior_per_chunk.items():
-                try:
-                    camera.ChunkSelector.Value = sel
-                    camera.ChunkEnable.Value = prior
-                except Exception as e:
-                    _cam_log.warning(
-                        f'[CAM Class ] chunk_data_probe could not restore '
-                        f'Chunk{sel} prior state ({prior}): {e}'
-                    )
-            if prior_chunk_mode is not None:
-                try:
-                    camera.ChunkModeActive.Value = prior_chunk_mode
-                except Exception as e:
-                    _cam_log.warning(
-                        f'[CAM Class ] chunk_data_probe could not restore '
-                        f'ChunkModeActive prior state ({prior_chunk_mode}): {e}'
-                    )
-            if was_grabbing:
-                try:
-                    self.start_grabbing()
-                except Exception as e:
-                    result['errors'].append(f'could not restart streaming: {e}')
-
-        return result
+        self._write_auto_modes(None, 'Continuous' if state else 'Off')
+        _log_cam('info', f'[CAM Class ] Auto exposure {"enabled" if state else "disabled"}')
 
     # Stream-grabber stat node names probed in read_diagnostic_snapshot.
     # All read defensively via _safe_node so missing nodes record
@@ -4107,33 +3331,108 @@ class PylonCamera(Camera):
         'Statistic_Failed_Packet_Count',
     )
 
-    @staticmethod
-    def _has_node(nodemap, name: str) -> bool:
-        """True if the nodemap exposes a node by this name.
+    # The instant camera's nodemaps, by the name a caller asks for: the
+    # camera's own, the device transport layer's, the stream grabber's, the
+    # SDK's view of the camera (its buffer counts), the event grabber's. A
+    # node is on one map or several (``MaxNumBuffer`` is on the stream's and
+    # the instant camera's), never found by searching them.
+    _NODE_MAPS: ClassVar[dict[str, str]] = {
+        'device': 'GetNodeMap',
+        'transport': 'GetTLNodeMap',
+        'stream': 'GetStreamGrabberNodeMap',
+        'instant_camera': 'GetInstantCameraNodeMap',
+        'event': 'GetEventGrabberNodeMap',
+    }
 
-        pypylon's GetNode RAISES genicam.LogicalErrorException for a node that
-        is not in the map -- it does not return None. An absent optional node
-        is the EXPECTED case for cameras that do not implement the feature
-        (Basler darts lack the Bsl* nodes; other vendors lack them entirely),
-        so a missing node is a quiet False, not an error. Comms failures
-        (RuntimeException) and any other error propagate to the caller,
-        which answers them as its own failure.
-        """
+    def node_maps(self) -> tuple[str, ...]:
+        """The instant camera's five nodemaps (``Camera.node_maps``)."""
+        return tuple(self._NODE_MAPS)
+
+    def read_node(self, name: str, node_map: str) -> CameraNodeValue | CameraNodeHasNoValue | None:
+        """Read one node from one of the instant camera's nodemaps (``Camera.read_node``)."""
         try:
-            return nodemap.GetNode(name) is not None
-        except genicam.LogicalErrorException:
-            return False
+            nodemap = self._nodemap(node_map)
+        except genicam.GenericException as e:
+            raise CameraReadFailedError(
+                f'The camera did not give its {node_map} node map: {e}'
+            ) from e
+        return self._read_node_in(nodemap, name)
+
+    def _nodemap(self, node_map: str):
+        """The active instant camera's nodemap of this name (``_NODE_MAPS``)."""
+        return getattr(self.active, self._NODE_MAPS[node_map])()
+
+    def _node(self, name: str, node_map: str = 'device'):
+        """The node of this name on one of the active camera's nodemaps (``Camera._node``)."""
+        return self._node_in(self._nodemap(node_map), name)
 
     @staticmethod
-    def _safe_node(nodemap, *names: str):
-        """Read a nodemap node defensively, trying each name in order.
+    def _node_in(nodemap, name: str):
+        """``_node`` on a nodemap already in hand: the node, or None when the map has none.
 
-        pypylon's GetNode may raise ``genicam.LogicalErrorException``
-        ("Node not existing") -- or, on some nodemaps / SDK versions,
-        return None -- for a name the map does not expose. This helper
-        handles both (the ``is None`` skip plus the broad except below)
-        and folds any miss into a sentinel string so it never propagates
-        an exception out of an optional read.
+        A stop's or a snapshot's reads take the nodemaps of the camera they
+        were handed, which teardown may already have taken off ``active``.
+
+        pypylon's GetNode answers a placeholder for a name the map lacks,
+        which fails only at its first read or write, so whether the map
+        holds the node is ``Contains``'s answer, never GetNode's. Any error
+        is the camera's or the SDK's failure and propagates.
+        """
+        if not nodemap.Contains(name):
+            return None
+        return nodemap.GetNode(name)
+
+    # ``write_node``'s and ``_bounds``'s driver parts (``Camera``).
+    _SDK_ERRORS: ClassVar[tuple[type[BaseException], ...]] = (genicam.GenericException,)
+
+    def _put(self, node, value: object) -> None:
+        """Set ``node`` to ``value`` (an enumeration by its symbolic name), or run it."""
+        if value is self.RUN:
+            node.Execute()
+        else:
+            node.SetValue(value)
+
+    def _is_timeout(self, error: BaseException) -> bool:
+        """pypylon raises a timeout as its own class."""
+        return isinstance(error, genicam.TimeoutException)
+
+    def _limits_of(self, node) -> tuple[float, float]:
+        return node.Min, node.Max
+
+    def _entries_of(self, node) -> tuple[str, ...]:
+        return tuple(node.GetSymbolics())
+
+    # Node types that hold no value, by what they are. Every other node is
+    # one of genicam's value types (IInteger, IFloat, IBoolean, IString,
+    # IEnumeration); an enumeration's GetValue answers its symbolic name.
+    _NO_VALUE_TYPES = (
+        (genicam.ICommand, CameraNodeHasNoValue.COMMAND),
+        (genicam.ICategory, CameraNodeHasNoValue.CATEGORY),
+        (genicam.IRegister, CameraNodeHasNoValue.REGISTER),
+        (genicam.IPort, CameraNodeHasNoValue.PORT),
+        (genicam.IEnumEntry, CameraNodeHasNoValue.ENUM_ENTRY),
+    )
+
+    @classmethod
+    def _read_node_in(cls, nodemap, name: str) -> CameraNodeValue | CameraNodeHasNoValue | None:
+        """``read_node`` on a nodemap already in hand."""
+        try:
+            node = cls._node_in(nodemap, name)
+            if node is None:
+                return None
+            for node_type, kind in cls._NO_VALUE_TYPES:
+                if isinstance(node, node_type):
+                    return kind
+            if not genicam.IsReadable(node):
+                return CameraNodeHasNoValue.NOT_READABLE_NOW
+            unit = node.GetUnit() if isinstance(node, (genicam.IFloat, genicam.IInteger)) else ''
+            return CameraNodeValue(node.GetValue(), unit)
+        except genicam.GenericException as e:
+            raise CameraReadFailedError(f'The camera did not answer a read of {name}: {e}') from e
+
+    @classmethod
+    def _safe_node(cls, nodemap, *names: str):
+        """A diagnostic snapshot's or log line's entry for one setting (``node_snapshot_value``).
 
         Multiple names support the case where different camera families
         expose the same logical parameter under different canonical
@@ -4145,47 +3444,35 @@ class PylonCamera(Camera):
         the helper falls back to the unprefixed form if the camera
         doesn't expose the Bsl variant.
         """
-        last_sentinel = '<missing>'
-        for name in names:
-            try:
-                n = nodemap.GetNode(name)
-                if n is None:
-                    last_sentinel = '<not present>'
-                    continue
-                try:
-                    return n.GetValue()
-                except Exception as e:
-                    last_sentinel = f'<read err: {type(e).__name__}>'
-                    continue
-            except Exception:
-                continue
-        return last_sentinel
+        return node_snapshot_value(lambda name: cls._read_node_in(nodemap, name), *names)
 
-    @staticmethod
-    def _node_attr_get(camera, *names: str):
-        """Read camera.<name>.GetValue() trying each name in order.
+    # One setting under the names camera families give it: ace 2 / boost /
+    # dart M/R name it Bsl-prefixed, legacy ace unprefixed (Basler
+    # resulting-acquisition-frame-rate.html, exposure-time.html). The
+    # effective exposure is the value the camera used, after its clock
+    # rounding; ExposureTime is the value set.
+    _RESULTING_FRAME_RATE_NODES = ('BslResultingAcquisitionFrameRate', 'ResultingFrameRate')
+    _EFFECTIVE_EXPOSURE_NODES = ('BslEffectiveExposureTime', 'ExposureTime')
 
-        Used at attribute-access call sites (live read paths) where
-        going through GetNodeMap().GetNode() adds overhead. Companion
-        to _safe_node which serves the diagnostic-snapshot probe path.
-        Returns None if no name resolves to a readable value.
+    def _read_first_offered(self, names: tuple[str, ...], node_map: str = 'device'):
+        """The value of the first of ``names`` the camera offers, read live.
+
+        A live reader's contract, where the diagnostic snapshot's
+        (``_safe_node``) reports every answer: a name the camera does not
+        offer tries the next, and none offered answers None.
+
+        Raises:
+            CameraReadFailedError: The read failed, or the node offered
+                holds no value now (``CameraNodeHasNoValue``), which is not
+                the value asked for.
         """
         for name in names:
-            try:
-                node = getattr(camera, name, None)
-            except Exception:
-                # pypylon's InstantCamera.__getattr__ raises
-                # genicam.LogicalErrorException for missing nodes instead
-                # of letting Python's default-arg fallback fire. Treat as
-                # "not present" and try the next name. Bench-verified
-                # 2026-05-08: 1540 tracebacks per protocol run before fix.
+            answer = self.read_node(name, node_map)
+            if answer is None:
                 continue
-            if node is None:
-                continue
-            try:
-                return node.GetValue()
-            except Exception:
-                continue
+            if isinstance(answer, CameraNodeHasNoValue):
+                raise CameraReadFailedError(f'{name} holds no value to read ({answer})')
+            return answer.value
         return None
 
     def read_diagnostic_snapshot(
@@ -4290,7 +3577,7 @@ class PylonCamera(Camera):
             (('Height',), 'height'),
             (('SensorWidth',), 'sensor_width'),
             (('SensorHeight',), 'sensor_height'),
-            (('BslEffectiveExposureTime', 'ExposureTime'), 'exposure_us'),
+            (self._EFFECTIVE_EXPOSURE_NODES, 'exposure_us'),
             (('Gain',), 'gain_db'),
             (('BlackLevel',), 'black_level'),
             (('DeviceLinkThroughputLimitMode',), 'dltl_mode'),
@@ -4298,7 +3585,7 @@ class PylonCamera(Camera):
             (('BslDeviceLinkCurrentThroughput',), 'current_throughput_bps'),
             (('AcquisitionFrameRateEnable',), 'acquisition_frame_rate_enable'),
             (('AcquisitionFrameRate',), 'acquisition_frame_rate'),
-            (('BslResultingAcquisitionFrameRate', 'ResultingFrameRate'), 'resulting_frame_rate'),
+            (self._RESULTING_FRAME_RATE_NODES, 'resulting_frame_rate'),
             # GigE network-related parameters per Basler doc
             # network-related-parameters.md. Read-only entries
             # (assigned bandwidth, max throughput, frame jitter max,
@@ -4380,7 +3667,7 @@ class PylonCamera(Camera):
         for name in self._DIAG_STAT_COUNTERS:
             pre = result['stats_pre'].get(name)
             post = result['stats_post'].get(name)
-            if isinstance(pre, (int, float)) and isinstance(post, (int, float)):
+            if is_finite_number(pre) and is_finite_number(post):
                 result['deltas'][name] = post - pre
             else:
                 result['deltas'][name] = None
@@ -4390,26 +3677,28 @@ class PylonCamera(Camera):
         failed_d = result['deltas'].get('Statistic_Failed_Buffer_Count')
         resync_d = result['deltas'].get('Statistic_Resynchronization_Count')
         missed_d = result['deltas'].get('Statistic_Missed_Frame_Count')
-        if isinstance(total_d, (int, float)) and dt > 0:
+        if is_finite_number(total_d) and dt > 0:
             result['derived']['observed_fps'] = total_d / dt
-            if total_d > 0 and isinstance(failed_d, (int, float)):
+            if total_d > 0 and is_finite_number(failed_d):
                 result['derived']['fail_rate_pct'] = 100.0 * failed_d / total_d
-        if isinstance(failed_d, (int, float)) and dt > 0:
+        if is_finite_number(failed_d) and dt > 0:
             result['derived']['failures_per_second'] = failed_d / dt
-        if isinstance(resync_d, (int, float)) and dt > 0:
+        if is_finite_number(resync_d) and dt > 0:
             result['derived']['resyncs_per_second'] = resync_d / dt
-        if isinstance(missed_d, (int, float)) and dt > 0:
+        if is_finite_number(missed_d) and dt > 0:
             result['derived']['misses_per_second'] = missed_d / dt
 
         # Camera-side error log drain (capped to prevent runaway loop
         # on a malformed firmware response)
         if drain_camera_side_errors:
             try:
-                err_present = nm.GetNode('BslErrorPresent')
-                code_node = nm.GetNode('BslErrorReportValue')
-                next_cmd = nm.GetNode('BslErrorReportNext')
+                err_present = self._node_in(nm, 'BslErrorPresent')
+                code_node = self._node_in(nm, 'BslErrorReportValue')
+                next_cmd = self._node_in(nm, 'BslErrorReportNext')
                 if err_present is not None and code_node is not None and next_cmd is not None:
-                    errs = []
+                    # The codes drained before a failed read are kept,
+                    # and the failure is recorded beside them.
+                    errs = result['camera_side_errors'] = []
                     # 64-iteration cap: bound the drain so a wedged
                     # firmware that reports BslErrorPresent=True
                     # forever can't infinite-loop the snapshot. 64 is
@@ -4419,24 +3708,15 @@ class PylonCamera(Camera):
                     # 64 errors, the camera is in a catastrophic state
                     # AND the snapshot logs the truncation.
                     for _ in range(64):
-                        try:
-                            present = err_present.GetValue()
-                        except Exception:
+                        if not err_present.GetValue():
                             break
-                        if not present:
-                            break
-                        try:
-                            code = code_node.GetValue()
-                        except Exception:
-                            break
+                        code = code_node.GetValue()
                         if code == 0:
                             break
                         errs.append(int(code))
-                        try:
-                            next_cmd.Execute()
-                        except Exception:
-                            break
-                    result['camera_side_errors'] = errs
+                        # The map in hand, not the active camera's: the
+                        # snapshot's, which teardown may have taken off it.
+                        self._put(next_cmd, self.RUN)
             except Exception as e:
                 result['errors'].append(f'BslErrorPresent drain raised: {type(e).__name__}: {e}')
 
@@ -4489,21 +3769,20 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
     base surface is present here. ``Camera`` reads its handler through that
     surface, and a hand-maintained subset of it went stale every time the
     base grew. The two bases coexist: the SWIG proxy's metaclass is ``type``
-    and it defines none of the base's names (verified on pypylon 26.4.1).
+    and it defines none of the base's names (verified on pypylon 26.10).
     The SDK ``__init__`` does not forward along the MRO, so both bases are
-    initialised explicitly.
+    initialized explicitly.
     """
 
     def __init__(self, parent_cam: PylonCamera):
         pylon.ImageEventHandler.__init__(self)
         ImageHandlerBase.__init__(self)
-        self._frame_queue = queue.Queue(maxsize=1)
         self._parent = parent_cam
         # Stage B worker for the OnImageGrabbed two-stage split. Created
         # here so it shares lifetime with the handler; start() / stop()
         # are driven from PylonCamera.connect / disconnect at the ordering
         # the SDK contract requires.
-        self._worker = _PylonImageGrabWorker(parent_cam, self, self._frame_queue)
+        self._worker = _PylonImageGrabWorker(parent_cam, self)
 
     def OnImagesSkipped(self, camera: pylon.InstantCamera, countOfSkippedImages: int) -> None:
         """Pylon SDK callback fired when the grab strategy drops frames.
@@ -4542,9 +3821,8 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
         """Stage A native-thread fast-path: state checks + enqueue to worker.
 
         Heavy work (16 MB GetArray copy, chunk reads, _store_frame,
-        per-frame callback fanout, legacy frame_queue publish, generic
-        failure classification + counter) runs on Stage B's
-        _PylonImageGrabWorker. The native-thread exposure surface here
+        per-frame callback fanout, generic failure classification +
+        counter) runs on Stage B's _PylonImageGrabWorker. The native-thread exposure surface here
         targets ~100us p99; the BaseException outer guard catches
         anything escaping into Pylon's grab thread per
         `class_pylon_1_1_c_image_event_handler.html` ("exceptions will
@@ -4609,35 +3887,6 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                     _outcome = 'queue_full_dropped_failure'
                 return
 
-            # H2/H3 diagnostic: Stage A is otherwise silent on the success
-            # enqueue path. Log the GrabSucceeded value + grabResult identity
-            # for the first 5 frames so a "GetArray() failed on worker"
-            # warning in Stage B (see _process_frame re-check) can be
-            # correlated against what Stage A saw at handoff. Capped to 5
-            # frames to keep the noise floor manageable on long runs; the
-            # cap is exposed via _stage_a_frame_count for future tuning.
-            try:
-                if getattr(self, '_stage_a_frame_count', 0) < 5:
-                    self._stage_a_frame_count = getattr(self, '_stage_a_frame_count', 0) + 1
-                    try:
-                        _bid = grabResult.GetBlockID()
-                    except Exception:
-                        _bid = None
-                    try:
-                        _gid = grabResult.GetID()
-                    except Exception:
-                        _gid = None
-                    _log_cam(
-                        'info',
-                        f'[CAM Class ] Stage A frame #{self._stage_a_frame_count}: '
-                        f'GrabSucceeded={grab_succeeded} BlockID={_bid} GrabID={_gid}',
-                    )
-            except Exception as _e_diag:
-                # Diagnostic logging must never break the callback path.
-                # _log_safely is the bench-safe logger for native-thread
-                # contexts (best-effort, swallows its own failures).
-                _log_safely(f'Stage A first-frame diagnostic raised: {_e_diag}')
-
             if grab_succeeded:
                 try:
                     # SWIG director hands OnImageGrabbed a non-owning wrapper
@@ -4656,8 +3905,9 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                     self._worker.enqueue('frame', owned, self.hand_over())
                     _outcome = 'success_enqueued_frame'
                 except queue.Full:
-                    # Stage B is wedged; drop this frame rather than
-                    # block the native thread. Bench-monitored via the
+                    # Stage B is wedged and the queue holds only failed
+                    # grabs, which a frame never displaces; drop this frame
+                    # rather than block the native thread. Bench-monitored via the
                     # pylon_stage_a_worker_queue_full_per_min budget, read
                     # from the worker's drop-burst summaries.
                     _outcome = 'queue_full_dropped_frame'
@@ -4741,37 +3991,10 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
             except BaseException as e:
                 _log_safely(f'handle_trace tick raised {type(e).__name__}: {e}')
 
-    def reset(self) -> None:
-        """Clear frame buffer, drain the queue, and reset failure counter."""
-        try:
-            while not self._frame_queue.empty():
-                try:
-                    self._frame_queue.get_nowait()
-                except queue.Empty:
-                    break
-        except Exception as e:
-            _cam_log.warning(f'[CAM Class ] handler reset queue-drain failed: {e}')
-        ImageHandlerBase.reset(self)
-
-    def _detached(self) -> bool:
-        """True once the device is removed or its handle released.
-
-        The base's readers consult this before answering, so a frame or its
-        chunk metadata buffered from a no-longer-attached device is reported
-        as absent rather than handed out as current. A parent that cannot
-        answer the question is treated as detached.
-        """
-        try:
-            if self._parent._device_removed:
-                return True
-            return self._parent.active is None
-        except Exception:
-            return True
-
 
 def _error_code_words(code: int | str | None) -> str:
     """A failed grab's error code as Basler documents it: hex, or what stood in for one."""
-    if isinstance(code, int):
+    if is_integer_number(code):
         return f'0x{code:08X}'
     return 'unknown' if code is None else code
 
@@ -4833,14 +4056,20 @@ class _PylonImageGrabWorker:
     native grab thread; it does only the enqueue + fail-fast work and
     hands the grab-result smart pointer to Stage B (this worker) for
     the heavy memcpy + chunk parsing + callback fanout. Handoff is via
-    the bounded `_worker_queue`.
+    the bounded `_items`, under `_cond`.
+
+    A full handoff drops its oldest queued frame for the new item, so
+    the frames Stage B delivers after a stall are the newest; a failed
+    grab is never dropped for a frame, since the failed-grab cascade
+    counts it, and a handoff holding only failed grabs drops the new
+    item.
 
     Single-thread invariant on the SDK's `CGrabResultData`: Stage A is
     the SOLE reader of `GrabSucceeded()` (and `GetErrorCode()` /
-    `GetErrorDescription()` on the failure branch). After `put_nowait`
+    `GetErrorDescription()` on the failure branch). After `enqueue`
     Stage B becomes the SOLE reader of `GetArray()` + the chunk
-    node-map accessors. The put / get pair provides happens-before; no
-    lock required.
+    node-map accessors. The condition's lock, taken by the append and
+    the pop, provides happens-before.
 
     Per `class_pylon_1_1_c_grab_result_ptr.html`: cross-thread smart-
     pointer retention is officially supported provided the result is
@@ -4855,31 +4084,26 @@ class _PylonImageGrabWorker:
 
     # Bounded queue depth. 8 gives ~264 ms of headroom at 30 FPS, large
     # enough that brief Stage B stalls (16 MB memcpy + chunk reads +
-    # callback fanout) don't trip Stage A's queue.Full drop path, small
-    # enough that a stalled consumer can't OOM the host. Bench-tunable
+    # callback fanout) don't drop a frame, small enough that a stalled
+    # consumer can't OOM the host. Bench-tunable
     # via the queue_depth kwarg to __init__.
     _DEFAULT_QUEUE_DEPTH = 8
-
-    # Poll interval inside _run's get(). Bounds the wakeup latency for
-    # a stop() that loses the sentinel-enqueue race (queue.Full at stop
-    # time). At 0.5 s the worst-case stop latency is ~0.5 s + per-item
-    # processing time, well under the 1.0 s default join timeout.
-    _GET_POLL_TIMEOUT_S = 0.5
 
     def __init__(
         self,
         parent,
         base,
-        frame_queue,
         *,
         queue_depth: int | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._parent = parent  # PylonCamera instance
         self._base = base  # ImageHandlerBase instance
-        self._frame_queue = frame_queue  # legacy maxsize=1 consumer queue
-        depth = self._DEFAULT_QUEUE_DEPTH if queue_depth is None else int(queue_depth)
-        self._worker_queue: queue.Queue = queue.Queue(maxsize=depth)
+        self._depth = self._DEFAULT_QUEUE_DEPTH if queue_depth is None else int(queue_depth)
+        # (kind, grabResult, handed_over), oldest first; read and written
+        # under _cond alone.
+        self._items: deque[tuple[str, pylon.GrabResult, HandOver | None]] = deque()
+        self._cond = threading.Condition()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         # The drops of the stall in progress; None while the queue takes every grab.
@@ -4914,17 +4138,20 @@ class _PylonImageGrabWorker:
     ) -> None:
         """Hand a Stage A item off to Stage B.
 
-        Raises `queue.Full` if the worker queue is at capacity -- Stage A
-        catches this and drops the frame rather than blocking the native
+        At capacity, the oldest queued frame is dropped and the new item
+        taken, and this returns normally. Raises `queue.Full` when the
+        queue is at capacity with failed grabs alone -- the new item is
+        dropped, and Stage A records that rather than blocking the native
         grab thread. Returns silently if the worker is shutting down
         (stop_event already set); the caller's `grabResult` local will
         release the SDK buffer when Stage A returns.
 
-        The drops are logged as bursts: a burst's first drop is said once,
-        later drops are counted, and the first grab the queue takes once it
-        has gone ``_DropBurst.QUIET_S`` without a drop closes the burst with
-        one summary (its frames, its failed grabs by error code, its length
-        from first drop to last).
+        The drops are logged as bursts, each drop counted as the item
+        dropped (the evicted frame, or the new item): a burst's first drop
+        is said once, later drops are counted, and the first grab the
+        queue takes without a drop once it has gone ``_DropBurst.QUIET_S``
+        without one closes the burst with one summary (its frames, its
+        failed grabs by error code, its length from first drop to last).
 
         Args:
             kind: 'frame' for a successful grab, 'fail' for a failure
@@ -4941,19 +4168,33 @@ class _PylonImageGrabWorker:
         """
         if self._stop_event.is_set():
             return
-        try:
-            self._worker_queue.put_nowait((kind, grabResult, handed_over))
-        except queue.Full:
-            now = self._clock()
-            if self._drop_burst is None:
-                self._drop_burst = _DropBurst(now)
-                _log_safely(
-                    f'Stage A: worker queue full -- dropping a '
-                    f'{"frame" if kind == "frame" else "failed grab"}; further drops '
-                    f'are counted until the queue goes {_DropBurst.QUIET_S:.1f} s without one'
+        # The item dropped to make room, as (kind, error_code); None when
+        # the queue had room.
+        dropped = None
+        evicted = None
+        with self._cond:
+            if len(self._items) >= self._depth:
+                oldest_frame = next(
+                    (i for i, item in enumerate(self._items) if item[0] == 'frame'), None
                 )
-            self._drop_burst.add(kind, error_code, now)
-            raise
+                if oldest_frame is None:
+                    dropped = (kind, error_code)
+                else:
+                    evicted = self._items[oldest_frame]
+                    del self._items[oldest_frame]
+                    dropped = ('frame', None)
+            if dropped is None or evicted is not None:
+                self._items.append((kind, grabResult, handed_over))
+                self._cond.notify()
+        if dropped is not None:
+            self._count_drop(*dropped)
+            if evicted is None:
+                raise queue.Full
+            # The evicted frame's grab result is released here, on Stage
+            # A's thread and outside the lock, as a dropped new item's is
+            # when Stage A returns.
+            del evicted
+            return
         if self._drop_burst is not None and self._drop_burst.is_over(self._clock()):
             _log_safely(
                 self._drop_burst.summary(
@@ -4962,8 +4203,20 @@ class _PylonImageGrabWorker:
             )
             self._drop_burst = None
 
+    def _count_drop(self, kind: str, error_code: int | str | None) -> None:
+        """Count one dropped item in the burst, opening the burst with its one line."""
+        now = self._clock()
+        if self._drop_burst is None:
+            self._drop_burst = _DropBurst(now)
+            _log_safely(
+                f'Stage A: worker queue full -- dropping a '
+                f'{"frame" if kind == "frame" else "failed grab"}; further drops '
+                f'are counted until the queue goes {_DropBurst.QUIET_S:.1f} s without one'
+            )
+        self._drop_burst.add(kind, error_code, now)
+
     def stop(self, timeout: float = 1.0) -> None:
-        """Signal stop, post sentinel, join with bounded timeout.
+        """Signal stop, wake the worker, join with bounded timeout.
 
         Ordering contract: the caller MUST invoke `camera.StopGrabbing()`
         BEFORE this so the SDK stops firing callbacks, and MUST invoke
@@ -4984,47 +4237,29 @@ class _PylonImageGrabWorker:
         if self._drop_burst is not None:
             _log_safely(self._drop_burst.summary('the worker stopped with a burst still open'))
             self._drop_burst = None
-        self._stop_event.set()
-        try:
-            self._worker_queue.put_nowait(('stop', None, None))
-        except queue.Full:
-            # Sentinel doesn't fit; the event flag plus the
-            # _GET_POLL_TIMEOUT_S inside _run ensures exit within one
-            # poll interval after the next item is processed.
-            logger.debug(
-                '[CAM Class ] worker.stop: queue full, sentinel dropped; '
-                'exit will run via stop_event fallback'
-            )
+        with self._cond:
+            self._stop_event.set()
+            self._cond.notify_all()
         if self._thread is not None:
             self._thread.join(timeout=timeout)
 
     def _run(self) -> None:
-        # Loop structure: always drain a pending item before checking
-        # the stop event. The event check at the *top* of the while loop
-        # would race with the producer -- if stop() set the event AFTER
-        # Stage A enqueued the last batch but BEFORE the worker came
-        # back from processing the previous item, the next iteration
-        # would exit without draining the rest. The SDK input queue
-        # would then underrun on the next connect cycle per
+        # Loop structure: always take a pending item before checking the
+        # stop event. Exiting on the event while items remain -- stop()
+        # setting it AFTER Stage A enqueued the last batch but BEFORE the
+        # worker came back from processing the previous item -- would
+        # leave the rest unreleased, and the SDK input queue would then
+        # underrun on the next connect cycle per
         # `class_pylon_1_1_c_grab_result_ptr.html`: "grabbing will stop
         # with an input queue underrun, when the grab results are never
-        # released." Only consult the event when get() comes back empty.
+        # released." The event is consulted only once the queue is empty.
         while True:
-            try:
-                kind, grabResult, handed_over = self._worker_queue.get(
-                    timeout=self._GET_POLL_TIMEOUT_S
-                )
-            except queue.Empty:
-                if self._stop_event.is_set():
-                    # Sentinel was dropped (queue.Full at stop time) or
-                    # never enqueued. Nothing left to drain.
+            with self._cond:
+                while not self._items and not self._stop_event.is_set():
+                    self._cond.wait()
+                if not self._items:
                     return
-                continue
-            if kind == 'stop':
-                # Drain remaining items + release their grabResults so
-                # the SDK input queue doesn't underrun on shutdown.
-                self._drain_and_release()
-                return
+                kind, grabResult, handed_over = self._items.popleft()
             try:
                 if self._parent._device_removed:
                     # Drop quietly; the finally below releases the
@@ -5059,14 +4294,12 @@ class _PylonImageGrabWorker:
             # .copy() would be a redundant second full-frame memmove per frame.
             img = grabResult.GetArray()
         except Exception as e:
-            # H2/H3 diagnostic: Stage A enqueued this with GrabSucceeded=True.
-            # Re-read GrabSucceeded + GetErrorCode/Description on Stage B's
-            # side. The re-check distinguishes (a) race conditions where SDK
-            # state flipped between threads (GrabSucceeded was True, now False
-            # or unreadable) from (b) Stage A misclassification (GrabSucceeded
-            # was wrong from the start). Also reads BlockID / GrabID if
-            # available so the failure can be matched to the Stage A
-            # first-frames diagnostic by frame identity.
+            # Stage A enqueued this with GrabSucceeded=True. Re-read
+            # GrabSucceeded + GetErrorCode/Description on Stage B's side. The
+            # re-check distinguishes (a) race conditions where SDK state
+            # flipped between threads (GrabSucceeded was True, now False or
+            # unreadable) from (b) Stage A misclassification (GrabSucceeded
+            # was wrong from the start). BlockID / GrabID name the frame.
             try:
                 _gs_now = grabResult.GrabSucceeded()
             except Exception as _ee:
@@ -5094,6 +4327,11 @@ class _PylonImageGrabWorker:
             )
             self._count_failed_grab()
             return
+        # A reverse the sensor did not take is turned in a second copy, paid
+        # only on a body that owes one.
+        owed = self._parent.owed_reverse
+        if owed != NOTHING_OWED:
+            img = copy_oriented(img, owed)
         chunks = _read_validity_chunks(grabResult)
         # Read the depth from the frame's OWN pixel type -- the format the SDK
         # delivered this buffer in -- so the depth stays bound to the frame.
@@ -5101,31 +4339,13 @@ class _PylonImageGrabWorker:
         # switch cannot make this buffered frame downconvert at the wrong depth,
         # because the depth came from the frame, not the camera's current state.
         significant_bits = pylon.BitDepth(grabResult.GetPixelType())
-        frame = self._base._store_frame(
+        self._base._store_frame(
             img,
             chunks=chunks,
             handed_over=handed_over,
             significant_bits=significant_bits,
             wire_bytes=grabResult.GetPayloadSize(),
         )
-        # The capture's queue carries the record the store built: the stored,
-        # cropped frame, never the delivered array beside it, and nothing for
-        # a frame the store refused (made under another window).
-        if frame is None:
-            return
-        try:
-            if not self._frame_queue.empty():
-                with contextlib.suppress(queue.Empty):
-                    self._frame_queue.get_nowait()
-            self._frame_queue.put_nowait(frame)
-        except queue.Full:
-            # latest-wins; older drop is intended (legacy consumer can
-            # only hold one frame). Log at debug so the cause stays in
-            # the post-mortem trace without raising the noise floor.
-            logger.debug(
-                '[CAM Class ] worker frame_queue full after drain attempt; '
-                'dropping latest frame (legacy maxsize=1 consumer race)'
-            )
 
     def _process_failure(self, grabResult) -> None:
         """Stage B failure path: classify + record + auto-stop on cascade.
@@ -5150,7 +4370,7 @@ class _PylonImageGrabWorker:
             # undocumented removal-time err_code would otherwise count
             # toward MAX_CONSECUTIVE_FAILURES.
             logger.debug(
-                f'[CAM Class ] Grab cancelled (SDK lifecycle, '
+                f'[CAM Class ] Grab canceled (SDK lifecycle, '
                 f'not a failure) err_code={err_code} desc={err_desc!r} '
                 f'device_removed={self._parent._device_removed}'
             )
@@ -5195,21 +4415,6 @@ class _PylonImageGrabWorker:
         _cam_log.error('[CAM Class ] Too many grab failures; the camera is removed')
         self._parent._mark_disconnected()
         self._parent._schedule_async_teardown()
-
-    def _drain_and_release(self) -> None:
-        """Drain the worker queue and release each grabResult.
-
-        Called only from the stop-sentinel branch in `_run`. Per
-        CGrabResultPtr docs the SDK input queue underruns if results
-        are never released; this loop satisfies the release contract
-        on shutdown.
-        """
-        while True:
-            try:
-                _, gr, _ = self._worker_queue.get_nowait()
-                del gr
-            except queue.Empty:
-                return
 
 
 # Handle camera removal events to flag device disconnect

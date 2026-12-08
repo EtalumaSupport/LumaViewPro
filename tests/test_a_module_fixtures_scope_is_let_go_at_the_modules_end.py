@@ -65,6 +65,11 @@ def test_a_later_module_finds_nothing_an_earlier_module_fixture_built(tmp_path):
             '0',
             '-p',
             'no:cacheprovider',
+            # The suite's own opt-out (pyproject.toml addopts), which a run
+            # rooted elsewhere does not read: platformdirs' plugin would load
+            # after the conftest's stand-in and fail to import.
+            '-p',
+            'no:platformdirs',
             '-p',
             'tests.conftest',
             '--rootdir',

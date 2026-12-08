@@ -4,7 +4,8 @@
 ``image_utils.read_file_record`` is the one reader: a shaped, ImageJ or OME
 still, and every recorded frame LVP has shipped, read into the same record
 keys. Every case writes through the writer the release used and reads back
-from disk.
+from disk. It is published as ``lumascope.read_file_record``, so a caller
+reads back what a capture saved without parsing the file.
 """
 
 from __future__ import annotations
@@ -18,10 +19,15 @@ import pandas as pd
 import pytest
 import tifffile as tf
 
+import lumascope
 from _lumascope.modules import image_utils
+from _lumascope.modules.common_utils import max_decimal_precision
 from _lumascope.modules.exceptions import InputFramesUnusableError
-from _lumascope.modules.layer_record import GREY, release_colors
+from _lumascope.modules.channel_record import GRAY, release_colors
+from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.stack_builder import StackBuilder
+from tests.scope_fakes import home_sim_scope
+from tests.settings_fixtures import complete_settings
 from tests.ome_schema import q, valid_description
 from tests.stock_channels import LED1
 
@@ -39,16 +45,16 @@ def _a_record(**overrides) -> dict:
         'datetime': _A_TIME,
         'objective': {'id': '20x Oly', 'magnification': 20, 'working_distance_mm': 8.1},
         'plate_pos_mm': {'x': 12.5, 'y': 30.25},
-        'z_pos_um': 4321.0,
-        'exposure_time_ms': 50.0,
+        'z_um': 4321.0,
+        'exposure_ms': 50.0,
         'gain_db': 3.0,
         'illumination_ma': 120.0,
         'frames_summed': 2,
-        'binning_size': 1,
+        'binning': 1,
         'timestamp_iso': _A_TIME.isoformat(timespec='microseconds'),
         'timestamp_source': 'host_wallclock',
         'instrument': {'manufacturer': 'Etaluma', 'model': 'LS850', 'camera_model': 'cam'},
-        'plate': {'name': '96 well microplate', 'rows': 8, 'columns': 12, 'well_label': 'A1'},
+        'labware': {'id': '96 well microplate', 'rows': 8, 'columns': 12, 'well_label': 'A1'},
         **overrides,
     }
 
@@ -59,7 +65,7 @@ def _write(path, record, *, dtype=np.uint16, ome=False) -> pathlib.Path:
         file_loc=path,
         metadata=record,
         ome=ome,
-        color=GREY,
+        color=GRAY,
         significant_bits=8 if dtype == np.uint8 else 12,
         save_encoding='8bit' if dtype == np.uint8 else 'right_aligned',
         white_bits=None,
@@ -130,7 +136,7 @@ def test_an_ome_still_with_no_position_or_exposure_states_its_scale_and_objectiv
     """With no schema Plane attribute to write, tifffile writes no Plane
     element; the file still states its scale, channel and objective."""
     record = _a_record()
-    for key in ('plate_pos_mm', 'z_pos_um', 'exposure_time_ms'):
+    for key in ('plate_pos_mm', 'z_um', 'exposure_ms'):
         del record[key]
     path = _write(tmp_path / 'o.ome.tiff', record, ome=True)
 
@@ -159,7 +165,7 @@ def _plane_times(tmp_path, times) -> list[float]:
         rows.append(
             {
                 'Filepath': name,
-                'Color': LED1,
+                'channel': LED1,
                 'Scan Count': t,
                 'Z-Slice': 0,
                 'X': 12.5,
@@ -224,11 +230,11 @@ def test_a_hyperstack_built_from_ome_stills_states_what_a_derived_file_does(tmp_
     rows = []
     for z in range(2):
         name = f'frame_z{z}.ome.tiff'
-        _write(tmp_path / name, _a_record(z_pos_um=100.0 * z), ome=True)
+        _write(tmp_path / name, _a_record(z_um=100.0 * z), ome=True)
         rows.append(
             {
                 'Filepath': name,
-                'Color': LED1,
+                'channel': LED1,
                 'Scan Count': 0,
                 'Z-Slice': z,
                 'X': 12.5,
@@ -250,8 +256,8 @@ def test_a_hyperstack_built_from_ome_stills_states_what_a_derived_file_does(tmp_
 
     assert root.find(f'{q("Instrument")}/{q("Microscope")}').get('Model') == 'LS850'
     stated = _a_record()
-    shared = ('instrument', 'plate', 'objective', 'filterset', 'binning_size')
-    on_its_channel = ('exposure_time_ms', 'gain_db', 'excitation_nm', 'channel_display')
+    shared = ('instrument', 'labware', 'objective', 'filterset', 'binning')
+    on_its_channel = ('exposure_ms', 'gain_db', 'excitation_nm', 'channel_display')
     assert {key: record.get(key) for key in shared + on_its_channel} == {
         key: image_utils.read_file_record(tmp_path / 'frame_z0.ome.tiff')[key]
         for key in shared + on_its_channel
@@ -280,7 +286,7 @@ def _hyperstack(path, record, *, channels, z_positions, positions=True):
         image_utils.build_hyperstack_output_metadata(
             [record],
             channel_names=channels,
-            channel_colors=[GREY] * len(channels),
+            channel_colors=[GRAY] * len(channels),
             plane_positions={
                 'PositionX': [12.5] * planes if positions else unknown,
                 'PositionY': [30.25] * planes if positions else unknown,
@@ -317,12 +323,12 @@ def test_a_hyperstacks_record_states_only_what_all_its_planes_agree_on(tmp_path)
     roots = {case: valid_description(path) for case, path in paths.items()}
     read = {case: image_utils.read_file_record(path) for case, path in paths.items()}
 
-    assert 'z_pos_um' not in read['two Z']
+    assert 'z_um' not in read['two Z']
     assert read['two Z']['plate_pos_mm'] == {'x': 12.5, 'y': 30.25}
     assert read['two Z']['channel'] == LED1
     assert 'channel' not in read['two channels']
-    assert 'exposure_time_ms' not in read['two channels']
-    assert read['two channels']['z_pos_um'] == 1500.0
+    assert 'exposure_ms' not in read['two channels']
+    assert read['two channels']['z_um'] == 1500.0
     assert roots['no Plane'].find(f'{q("Image")}/{q("Pixels")}/{q("Plane")}') is None
     assert read['no Plane']['plate_pos_mm'] == record['plate_pos_mm']
     assert (read['no Plane']['pixel_size_um'], read['no Plane']['instrument']) == (
@@ -346,8 +352,11 @@ def _legacy_frame(path, description, *, datetime_tag) -> pathlib.Path:
 
 def test_a_recorded_frame_of_every_shipped_shape_reads_its_scale_and_time(tmp_path):
     """v2.3 and v3.0.0 wrote ``timestamp`` and ``frame_num``; v4.0.0-beta29
-    and beta30 added ``timestamp_iso`` and the scale. Each reads back its
-    time and its number, and its scale where it states one."""
+    and beta30 added ``timestamp_iso``, the scale and the camera's ticks,
+    tick rate and frame id. Each reads back its time and its number under
+    today's keys, and its scale and camera facts where it states them; its
+    ``datetime``, the tag's text in the flat dict, reads as the time the tag
+    states."""
     v2 = _legacy_frame(
         tmp_path / 'v2.tiff',
         {
@@ -366,6 +375,7 @@ def test_a_recorded_frame_of_every_shipped_shape_reads_its_scale_and_time(tmp_pa
             'frame_num': 4,
             'pixel_size_um': 0.65,
             'timestamp_camera_ticks': 123,
+            'timestamp_camera_tick_hz': 1_000_000_000,
             'frame_id': 9,
         },
         datetime_tag=_A_TIME.strftime('%Y:%m:%d %H:%M:%S'),
@@ -377,7 +387,83 @@ def test_a_recorded_frame_of_every_shipped_shape_reads_its_scale_and_time(tmp_pa
 
     assert {name: r['pixel_size_um'] for name, r in read.items()} == {'v2': None, 'b30': 0.65}
     assert {name: r['recording_frame'] for name, r in read.items()} == {'v2': 3, 'b30': 4}
+    assert {
+        key: read['b30'][key]
+        for key in ('camera_timestamp_ticks', 'camera_timestamp_tick_hz', 'frame_id')
+    } == {'camera_timestamp_ticks': 123, 'camera_timestamp_tick_hz': 1_000_000_000, 'frame_id': 9}
+    assert {name: r['datetime'] for name, r in read.items()} == {
+        name: _A_TIME.replace(microsecond=0) for name in read
+    }
     assert [image_utils.load_pixels_with_timestamp(p)[3] for p in (v2, beta30)] == [_A_TIME] * 2
+
+
+def test_an_ome_file_naming_its_labware_plate_reads_back_as_today_s(tmp_path):
+    """From beta38 until beta48 an OME file stated its labware in its LVP
+    annotation as ``plate``, its catalogue id as ``name`` (the shipped
+    4.0.0-beta among them). Such a file reads back into the record a file
+    written today states, ``labware`` with ``id``, its well and every other
+    fact the same: read by today's key alone, it lost its labware and its
+    well without a word, and a count of it wrote no well."""
+    today = _write(tmp_path / 'today.ome.tiff', _a_record(), ome=True)
+    description = tf.TiffFile(str(today)).pages[0].description
+    as_shipped = description.replace('<M K="labware">{"id": ', '<M K="plate">{"name": ')
+    as_shipped = as_shipped.replace('labware.id', 'plate.name').replace('labware.', 'plate.')
+    assert as_shipped.count('<M K="plate">{"name": ') == 1, 'the file is the shipped shape'
+    shipped = tmp_path / 'beta43.ome.tiff'
+    shipped.write_bytes(today.read_bytes())
+    tf.tiffcomment(str(shipped), as_shipped.encode())
+
+    read = image_utils.read_file_record(shipped)
+
+    assert read['labware'] == {
+        'id': '96 well microplate',
+        'rows': 8,
+        'columns': 12,
+        'well_label': 'A1',
+    }
+    assert read == image_utils.read_file_record(today)
+
+
+def test_every_key_a_shipped_file_states_spells_one_fact():
+    """A former key is one fact's alone, never a fact's own key or another's
+    former key; every key read back from a shipped recorded frame names a
+    fact; and a field a former key renames is read into a field its fact
+    has: each break reads a file's value as the wrong fact or as none, and
+    the table is refused where it is built."""
+    planted = {
+        'reused': {
+            'recording_frame': image_utils.FILE_FACTS['recording_frame'],
+            'frame_num': image_utils.FILE_FACTS['frame_id'],
+        },
+        'claimed twice': {
+            'recording_frame': image_utils.FILE_FACTS['recording_frame'],
+            'frame_id': image_utils.FileFact(
+                image_utils.FactKind.CAPTURE,
+                formerly=(image_utils.FormerKey('frame_num', 'a build'),),
+            ),
+        },
+        'renamed into nothing': {
+            'labware': image_utils.FileFact(
+                image_utils.FactKind.SHARED,
+                fields=('id', 'well_label'),
+                formerly=(image_utils.FormerKey('plate', 'a build', fields=(('name', 'ident'),)),),
+            ),
+        },
+    }
+    refused = {}
+    for name, facts in planted.items():
+        with pytest.raises(ValueError) as caught:
+            image_utils._spellings(facts, ())
+        refused[name] = str(caught.value)
+    with pytest.raises(ValueError) as unread:
+        image_utils._spellings(image_utils.FILE_FACTS, ('frame_no',))
+
+    assert refused == {
+        'reused': "'frame_num' spells both 'recording_frame' and 'frame_num'",
+        'claimed twice': "'frame_num' spells both 'recording_frame' and 'frame_id'",
+        'renamed into nothing': "'plate'.name is read as 'labware'.ident, a field it does not have",
+    }
+    assert str(unread.value) == "['frame_no'] are read back but name no fact"
 
 
 def test_an_unreadable_file_is_refused_and_a_file_with_no_record_answers_none(tmp_path):
@@ -392,5 +478,81 @@ def test_an_unreadable_file_is_refused_and_a_file_with_no_record_answers_none(tm
     with pytest.raises(InputFramesUnusableError) as refused:
         image_utils.read_file_record(cut_short)
 
-    assert refused.value.reason == 'unreadable'
+    assert refused.value.reason == 'image_unreadable'
     assert image_utils.read_file_record(bare) is None
+
+
+def test_a_record_whose_facts_do_not_parse_is_refused_by_both_record_readers(tmp_path):
+    """A file whose record states a time or a scale that is no time or scale
+    has a broken record, not a record stating nothing: the record's reader,
+    and the pixel read that takes the frame's time with them, each refuse it
+    as unreadable, naming it."""
+    shaped = {'Channel': {'Name': ['BF']}}
+    broken = {
+        'scale.tiff': {**shaped, 'Plane': {}, 'PhysicalSizeX': 'wide'},
+        'datetime.tiff': {**shaped, 'Plane': {}, 'DateTime': 'noon'},
+        'plane_time.tiff': {**shaped, 'Plane': {'Timestamp': 'noon'}},
+        'frame_time.tiff': {'timestamp': 'noon', 'frame_num': 3},
+    }
+    paths = [
+        _legacy_frame(tmp_path / name, description, datetime_tag=None)
+        for name, description in broken.items()
+    ]
+
+    misread = []
+    for read in (image_utils.read_file_record, image_utils.load_pixels_with_timestamp):
+        for path in paths:
+            try:
+                answer = read(path)
+            except InputFramesUnusableError as refused:
+                if refused.reason != 'image_unreadable' or path.name not in str(refused):
+                    misread.append(f'{read.__name__} {path.name}: {refused.reason}: {refused}')
+            except Exception as other:  # the answer under test, recorded
+                misread.append(
+                    f'{read.__name__} {path.name}: raised {type(other).__name__}: {other}'
+                )
+            else:
+                misread.append(f'{read.__name__} {path.name}: read as {answer!r:.80}')
+
+    assert misread == []
+
+
+def test_a_saved_still_reads_back_its_record_through_the_published_reader(tmp_path):
+    """A caller reads a still's record from its file through ``lumascope``,
+    each fact typed as the capture knew it, with no TIFF parsing of its own."""
+    session = ScopeSession.create(
+        complete_settings(
+            BF={'exposure_ms': 2.0, 'gain_db': 1.0, 'auto_gain': False},
+            live_folder=str(tmp_path),
+            separate_folder_per_channel=False,
+        ),
+        simulate=True,
+    )
+    try:
+        home_sim_scope(session.scope)
+        session.show_channel('BF')
+        session.light_shown_channel(True)
+        (still,) = session.manual_capture.start_save_still().result(timeout=30)
+        session.light_shown_channel(False)
+        scale = session.scope.runtime_state.pixel_size_um
+
+        record = lumascope.read_file_record(still.file)
+    finally:
+        session.shutdown()
+
+    assert {key: record[key] for key in ('channel', 'dark', 'exposure_ms', 'gain_db')} == {
+        'channel': 'BF',
+        'dark': False,
+        'exposure_ms': 2.0,
+        'gain_db': 1.0,
+    }
+    # The file states the scale to the precision the writer keeps.
+    assert record['pixel_size_um'] == round(scale, max_decimal_precision('pixel_size'))
+    assert isinstance(record['datetime'], datetime.datetime)
+
+
+def test_a_caller_catches_the_published_readers_refusal_by_its_published_class(tmp_path):
+    with pytest.raises(lumascope.InputFramesUnusableError) as refused:
+        lumascope.read_file_record(tmp_path / 'never_saved.tiff')
+
+    assert refused.value.reason == 'image_unreadable'

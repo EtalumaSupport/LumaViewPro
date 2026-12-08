@@ -14,11 +14,15 @@ import logging
 
 import pytest
 
+import _lumascope.modules.lumascope_api._lumascope as lumascope_module
+from _lumascope.drivers.null_ledboard import NullLEDBoard
+from _lumascope.drivers.null_motorboard import NullMotionBoard
+from _lumascope.modules.exceptions import CatalogNameRefusedError
 from _lumascope.modules.lumascope_api.simulation import SimulatedModelAnswer, SimulatedScope
 from _lumascope.modules.scope_session import ScopeSession
 from tests.log_capture import records_of
-from tests.settings_fixtures import complete_settings
-from tests.scope_fakes import build_scope
+from tests.settings_fixtures import complete_settings, installation_of_its_own
+from tests.scope_fakes import build_scope, simulated_camera_on_a_real_scope
 
 
 def _sim_scope(**kwargs):
@@ -40,20 +44,18 @@ def session_log(caplog):
 
 
 class TestASimulatedScopeReportsItsDeclaredModel:
-    def test_configured_model_outranks_the_module_global(self, monkeypatch):
-        import _lumascope.modules.settings_init as settings_init
-
-        monkeypatch.setattr(settings_init, 'settings', {'microscope': 'LS850T'})
-        scope = _sim_scope(configured_model='LS850')
+    def test_configured_model_outranks_the_templates(self):
+        # The shipped template declares LS850.
+        scope = _sim_scope(configured_model='LS850T')
         try:
-            assert scope.diagnostics.get_motor_info().model == 'LS850'
+            assert scope.diagnostics.motor_info.model == 'LS850T'
         finally:
             scope.disconnect()
 
     def test_sim_model_still_outranks_configured_model(self):
         scope = _sim_scope(sim_model='LS850T', configured_model='LS850')
         try:
-            assert scope.diagnostics.get_motor_info().model == 'LS850T'
+            assert scope.diagnostics.motor_info.model == 'LS850T'
         finally:
             scope.disconnect()
 
@@ -64,32 +66,34 @@ class TestASimulatedScopeReportsItsDeclaredModel:
         session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
         try:
             assert session.settings['microscope'] == 'LS850'
-            assert session.scope.diagnostics.get_motor_info().model == 'LS850'
+            assert session.scope.diagnostics.motor_info.model == 'LS850'
             assert session.scope.capabilities.has_turret is False
         finally:
             session.shutdown()
             session.scope.disconnect()
 
 
-class TestTheBringUpAdoptsTheReportedModel:
-    """Bring-up's step 0: the model the motor board reports lands in
-    the session's settings before anything reads the stored one."""
+class TestTheBringUpRunsAsTheReportedModel:
+    """Bring-up configures for the model the motor board reports, and the
+    stored selection stands: it is the model chosen for a scope that does
+    not report its own."""
 
     def _created(self, tmp_path, *, sim_model=None, sim_model_answer=None, **settings_overrides):
         return ScopeSession.create(
             complete_settings(live_folder=str(tmp_path), **settings_overrides),
             simulate=True,
-            simulated=SimulatedScope(model=sim_model, model_answer=sim_model_answer),
+            simulated_scope=SimulatedScope(model=sim_model, model_answer=sim_model_answer),
             warn_pre_release=False,
         )
 
-    def test_a_catalogued_model_is_written_before_the_turret_is_decided(
+    def test_a_catalogued_reported_model_decides_the_turret_and_the_stored_one_stands(
         self, tmp_path, session_log
     ):
         # The file says LS850 (no turret) with a stored objective; the board
         # is an LS850T. Whether the objective is stored or derived from the
-        # slot depends on the model having a turret, so the write must
-        # precede that decision.
+        # slot depends on the model having a turret, so the scope is
+        # configured as the board's model, while the stored selection is
+        # kept for a scope that does not report its own.
         session = self._created(
             tmp_path,
             sim_model='LS850T',
@@ -98,14 +102,15 @@ class TestTheBringUpAdoptsTheReportedModel:
             turret_objectives={1: '10x Oly', 2: None, 3: None, 4: None},
         )
         try:
-            assert session.settings['microscope'] == 'LS850T'
+            assert session.scope.channel_identity.model == 'LS850T'
+            assert session.settings['microscope'] == 'LS850'
             assert session.scope.capabilities.has_turret, (
-                'the turret decided against the ADOPTED model'
+                "the turret decided against the stored model, not the board's"
             )
             # Derived from a slot no turret command has named yet, so
             # unknown -- never the stored turretless selection.
             assert session.scope.runtime_state.get_current_objective_id() is None
-            assert any('the hardware wins' in r.getMessage() for r in session_log())
+            assert any('and runs as it' in r.getMessage() for r in session_log())
         finally:
             session.shutdown()
 
@@ -115,7 +120,7 @@ class TestTheBringUpAdoptsTheReportedModel:
         )
         try:
             assert session.settings['microscope'] == 'LS850T'
-            assert any('not in the catalogue' in r.getMessage() for r in session_log())
+            assert any('not in the catalog' in r.getMessage() for r in session_log())
         finally:
             session.shutdown()
 
@@ -124,7 +129,7 @@ class TestTheBringUpAdoptsTheReportedModel:
             tmp_path, sim_model_answer=SimulatedModelAnswer(None), microscope='LS850T'
         )
         try:
-            assert session.scope.diagnostics.get_motor_info().model is None
+            assert session.scope.diagnostics.motor_info.model is None
             assert session.settings['microscope'] == 'LS850T'
         finally:
             session.shutdown()
@@ -139,6 +144,35 @@ class TestTheBringUpAdoptsTheReportedModel:
         finally:
             session.shutdown()
 
+    def test_a_board_reporting_a_model_no_catalogue_lists_describes_the_scope(self, tmp_path):
+        # An OEM board names itself (its branding), which no catalogue lists;
+        # its own enabled axes describe the scope, so an unlisted stored
+        # model is not refused under it. Green before the change too: it
+        # guards the refusal below from reaching a board that spoke.
+        session = self._created(
+            tmp_path,
+            sim_model='LS850',
+            sim_model_answer=SimulatedModelAnswer('OEM-200'),
+            microscope='LS999',
+        )
+        try:
+            assert session.scope.diagnostics.motor_info.model == 'OEM-200'
+            assert session.scope.capabilities.axes == ('X', 'Y', 'Z')
+            assert session.settings['microscope'] == 'LS999'
+        finally:
+            session.shutdown()
+
+    def test_a_listed_reported_model_runs_over_an_unlisted_stored_one(self, tmp_path):
+        # The board's word is taken before the stored model is judged, so an
+        # unlisted one is not refused under a board that names its model;
+        # it is left as it is, as every stored selection is.
+        session = self._created(tmp_path, sim_model='LS850', microscope='LS999')
+        try:
+            assert session.scope.channel_identity.model == 'LS850'
+            assert session.settings['microscope'] == 'LS999'
+        finally:
+            session.shutdown()
+
     def test_a_declared_model_survives_a_simulated_create(self, tmp_path):
         # A regression guard, green before and after: the sim reports the
         # declaration, so step 0 has nothing to correct.
@@ -150,3 +184,36 @@ class TestTheBringUpAdoptsTheReportedModel:
         finally:
             session.shutdown()
             session.scope.disconnect()
+
+
+def test_with_no_board_to_say_what_the_scope_is_an_unlisted_stored_model_is_refused(monkeypatch):
+    """A real scope whose motor board reports no model (none is plugged in: an
+    FX2 Classic, a manual scope) is described by its stored model alone, so
+    one the catalogue does not list is refused at bring-up, as the simulator
+    already refuses it. That the refused bring-up's threads end is
+    ``test_a_refused_create_leaves_nothing_running.py``'s.
+    """
+    # a stand-in by design: the registries' port scans, which the suite never
+    # runs; the boards are production's null drivers, the camera the simulated one.
+    monkeypatch.setattr(
+        lumascope_module.motor_registry,
+        'create_with_fallback',
+        lambda name='auto', **_kwargs: (NullMotionBoard(), None),
+    )
+    monkeypatch.setattr(
+        lumascope_module.led_registry,
+        'create_with_fallback',
+        lambda name='auto', **_kwargs: (NullLEDBoard(), None),
+    )
+    simulated_camera_on_a_real_scope(monkeypatch)
+
+    with pytest.raises(CatalogNameRefusedError) as refused:
+        ScopeSession.create(
+            complete_settings(microscope='LS999'),
+            installation_path=str(installation_of_its_own()),
+            simulate=False,
+            warn_pre_release=False,
+        )
+    assert refused.value.reason == 'model_unknown'
+    assert refused.value.argument == 'microscope'
+    assert refused.value.value == 'LS999'

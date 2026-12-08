@@ -25,7 +25,7 @@ import pytest
 import tifffile as tf
 
 from _lumascope.modules import image_utils
-from _lumascope.modules.layer_record import GREY, release_catalogue, release_color
+from _lumascope.modules.channel_record import GRAY, release_catalog, release_color
 from tests.ome_schema import q, valid_description
 from tests.stock_channels import LED0, LED1, LED2
 
@@ -42,10 +42,10 @@ def _make_metadata():
         'channel': LED1,
         'significant_bits': 8,
         'objective': {'id': '10x'},
-        'exposure_time_ms': 50.0,
+        'exposure_ms': 50.0,
         'gain_db': 0.0,
         'illumination_ma': 100.0,
-        'z_pos_um': 1000.0,
+        'z_um': 1000.0,
         'plate_pos_mm': {'x': 10.0, 'y': 20.0},
         'datetime': datetime.datetime(2026, 3, 16, 12, 0, 0),
         'well_site': '1',
@@ -737,8 +737,8 @@ class TestTimestampMetadata:
     def test_camera_ticks_emitted_when_provided(self, img_8bit, metadata):
         metadata['timestamp_iso'] = '2026-05-09T14:23:01.123456'
         metadata['timestamp_source'] = 'camera_frame_start'
-        metadata['timestamp_camera_ticks'] = 1234567890123
-        metadata['timestamp_camera_tick_hz'] = 1_000_000_000
+        metadata['camera_timestamp_ticks'] = 1234567890123
+        metadata['camera_timestamp_tick_hz'] = 1_000_000_000
         result = image_utils.generate_tiff_data(
             data=img_8bit,
             metadata=metadata,
@@ -817,7 +817,7 @@ class TestWindowsPreviewCompat:
     def _written(img_16bit, metadata, tmp_tiff, *, ome):
         """Each catalogue channel's 16-bit file, read back, by channel."""
         written = {}
-        for channel in release_catalogue():
+        for channel in release_catalog():
             path = tmp_tiff()
             image_utils.write_tiff(
                 data=img_16bit,
@@ -866,7 +866,7 @@ class TestGetTiffColormap:
         assert cmap[2].sum() == 0  # Blue = 0
 
     def test_gray_all_channels_equal(self):
-        cmap = image_utils.get_tiff_colormap(GREY, np.uint8)
+        cmap = image_utils.get_tiff_colormap(GRAY, np.uint8)
         np.testing.assert_array_equal(cmap[0], cmap[1])
         np.testing.assert_array_equal(cmap[1], cmap[2])
 
@@ -880,7 +880,7 @@ class TestGetTiffColormap:
             release_color(LED2),
             release_color(LED1),
             release_color(LED0),
-            GREY,
+            GRAY,
         ],
     )
     def test_colormap_spans_tiff_full_scale(self, colormap):
@@ -957,7 +957,7 @@ class TestGetImagejLut:
         assert lut[2].sum() == 0  # Blue = 0
 
     def test_gray_lut_all_equal(self):
-        lut = image_utils.get_imagej_lut(GREY)
+        lut = image_utils.get_imagej_lut(GRAY)
         np.testing.assert_array_equal(lut[0], lut[1])
         np.testing.assert_array_equal(lut[1], lut[2])
 
@@ -1035,8 +1035,8 @@ class TestOmeMetadataReadback:
         assert recovered is not None, 'OME-TIFF input must recover via the OME fallback'
         assert recovered['plate_pos_mm']['x'] == pytest.approx(metadata['plate_pos_mm']['x'])
         assert recovered['plate_pos_mm']['y'] == pytest.approx(metadata['plate_pos_mm']['y'])
-        assert recovered['z_pos_um'] == pytest.approx(metadata['z_pos_um'])
-        assert recovered['exposure_time_ms'] == pytest.approx(metadata['exposure_time_ms'])
+        assert recovered['z_um'] == pytest.approx(metadata['z_um'])
+        assert recovered['exposure_ms'] == pytest.approx(metadata['exposure_ms'])
         assert recovered['pixel_size_um'] == pytest.approx(metadata['pixel_size_um'])
 
 
@@ -1064,7 +1064,7 @@ class TestStructuredReadbackOptionalGainExposure:
     def test_missing_gain_exposure_still_recovers_positions(self, img_8bit, metadata, tmp_tiff):
         path = tmp_tiff()
         md = dict(metadata)
-        del md['exposure_time_ms']
+        del md['exposure_ms']
         del md['gain_db']
         self._write(img_8bit, md, path)
 
@@ -1075,9 +1075,9 @@ class TestStructuredReadbackOptionalGainExposure:
         )
         assert recovered['plate_pos_mm']['x'] == pytest.approx(md['plate_pos_mm']['x'])
         assert recovered['plate_pos_mm']['y'] == pytest.approx(md['plate_pos_mm']['y'])
-        assert recovered['z_pos_um'] == pytest.approx(md['z_pos_um'])
+        assert recovered['z_um'] == pytest.approx(md['z_um'])
         assert recovered['pixel_size_um'] == pytest.approx(md['pixel_size_um'])
-        assert 'exposure_time_ms' not in recovered, (
+        assert 'exposure_ms' not in recovered, (
             'An omitted (unknown) exposure must stay omitted, not be fabricated on read-back'
         )
         assert 'gain_db' not in recovered, (
@@ -1090,7 +1090,7 @@ class TestStructuredReadbackOptionalGainExposure:
 
         recovered = image_utils.read_file_record(path)
         assert recovered is not None
-        assert recovered['exposure_time_ms'] == pytest.approx(metadata['exposure_time_ms'])
+        assert recovered['exposure_ms'] == pytest.approx(metadata['exposure_ms'])
         assert recovered['gain_db'] == pytest.approx(metadata['gain_db'])
 
     def test_black_level_round_trips_and_its_absence_stays_absent(
@@ -1304,7 +1304,7 @@ class TestPostprocMetadataRoundTrip:
         md = {
             **metadata,
             'plate_pos_mm': {'x': np.float64(10.0), 'y': np.float64(20.0)},
-            'z_pos_um': np.float64(1000.0),
+            'z_um': np.float64(1000.0),
         }
         path = tmp_tiff()
         self._write(
@@ -1358,7 +1358,7 @@ _PER_CHANNEL = (
     'illumination_ma',
     'illumination_by_channel_ma',
     'illumination_timing',
-    'exposure_time_ms',
+    'exposure_ms',
     'gain_db',
     'black_level',
     'frames_summed',
@@ -1381,7 +1381,7 @@ def _a_full_still(
     ``labware`` in ``well_label``, judged as ``judgments`` say: the record the
     save built, and the file it wrote."""
     from _lumascope.modules import image_save
-    from _lumascope.modules.layer_record import release_colors
+    from _lumascope.modules.channel_record import release_colors
     from tests.frame_records import frame_record, plate
     from tests.scope_fakes import bind_settings_like_a_session
 
@@ -1391,12 +1391,12 @@ def _a_full_still(
     bf_address = scope.channel_identity.find('BF').led_addresses[0]
     record = frame_record(
         black_level=0.0,
-        illumination_ma={bf_address: 50.0},
+        illumination_by_address_ma={bf_address: 50.0},
         frame_significant_bits=significant_bits,
         camera_timestamp_ticks=123,
-        camera_tick_hz=1_000_000_000,
+        camera_timestamp_tick_hz=1_000_000_000,
         frame_id=7,
-        binning_size=2,
+        binning=2,
         camera_model='daA3840-45um',
         saturated_fraction=0.25,
         dark=False,
@@ -1463,7 +1463,7 @@ def test_every_key_a_save_records_reads_back_from_the_file(
     read = image_utils.read_file_record(path)
     lost = sorted(set(recorded) - set(read) - set(_IN_THE_FILE_AS))
     assert lost == [], f'recorded but not in the file: {lost}'
-    assert (read['binning_size'], read['camera_held_a_channel'], read['camera_held_channel']) == (
+    assert (read['binning'], read['held_a_channel'], read['held_channel']) == (
         2,
         True,
         'BF',
@@ -1501,15 +1501,15 @@ def test_a_stills_record_reads_back_value_for_value_from_ome_and_imagej(
                 **where,
             )
             read[case, output_format] = image_utils.read_file_record(path)
-        stated = {key: recorded.get(key) for key in ('instrument', 'plate')}
+        stated = {key: recorded.get(key) for key in ('instrument', 'labware')}
         assert {key: read[case, 'TIFF'].get(key) for key in stated} == stated, case
 
     assert {case: read[case, 'OME-TIFF'] for case in cases} == {
         case: read[case, 'TIFF'] for case in cases
     }
     assert 'serial_number' not in read['no serial, no standard', 'TIFF']['instrument']
-    assert 'standard' not in read['no serial, no standard', 'TIFF']['plate']
-    assert 'plate' not in read['blank', 'TIFF']
+    assert 'standard' not in read['no serial, no standard', 'TIFF']['labware']
+    assert 'labware' not in read['blank', 'TIFF']
 
 
 def test_a_stills_well_is_stated_inside_its_plate_in_every_container(sim_scope, tmp_path):
@@ -1534,10 +1534,10 @@ def test_a_stills_well_is_stated_inside_its_plate_in_every_container(sim_scope, 
             output_format=output_format,
             well_label='B7',
         )
-        read[container] = image_utils.read_file_record(path).get('plate')
+        read[container] = image_utils.read_file_record(path).get('labware')
 
-    assert recorded['plate']['well_label'] == 'B7'
-    assert read == dict.fromkeys(containers, recorded['plate'])
+    assert recorded['labware']['well_label'] == 'B7'
+    assert read == dict.fromkeys(containers, recorded['labware'])
 
 
 def test_a_derived_file_states_a_well_only_with_the_plate_every_input_was_on(sim_scope, tmp_path):
@@ -1568,7 +1568,7 @@ def test_a_derived_file_states_a_well_only_with_the_plate_every_input_was_on(sim
                 inputs, 'BF', significant_bits=8, adds_frames=False
             ),
             ome=False,
-            color=GREY,
+            color=GRAY,
             significant_bits=8,
             save_encoding='8bit',
             white_bits=None,
@@ -1578,9 +1578,9 @@ def test_a_derived_file_states_a_well_only_with_the_plate_every_input_was_on(sim
     one_well = derived('one_well', [records['A1'], records['A1']])
     two_wells = derived('two_wells', [records['A1'], records['A2']])
 
-    assert one_well['plate'] == records['A1']['plate']
-    assert one_well['plate']['well_label'] == 'A1'
-    assert 'plate' not in two_wells
+    assert one_well['labware'] == records['A1']['labware']
+    assert one_well['labware']['well_label'] == 'A1'
+    assert 'labware' not in two_wells
 
 
 def test_every_key_a_derived_file_keeps_reads_back_and_a_composite_keeps_no_layers_setting(
@@ -1623,7 +1623,7 @@ def test_every_key_a_derived_file_keeps_reads_back_and_a_composite_keeps_no_laye
             file_loc=path,
             metadata=metadata,
             ome=ome,
-            color=GREY,
+            color=GRAY,
             significant_bits=metadata['significant_bits'],
             save_encoding='right_aligned',
             white_bits=None,
@@ -1648,15 +1648,15 @@ def test_a_stills_objective_names_its_id_and_units_and_an_older_file_still_reads
         dtype=np.uint8,
         output_format='OME-TIFF',
     )
-    catalogue = sim_scope.objectives['4x Oly']
+    catalog = sim_scope.objectives['4x Oly']
     stated = image_utils.read_file_record(still)['objective']
     assert (stated['id'], stated['working_distance_mm']) == (
         '4x Oly',
-        catalogue.working_distance_mm,
+        catalog.working_distance_mm,
     )
     rendered = valid_description(still).find(f'{q("Instrument")}/{q("Objective")}')
     assert (float(rendered.get('WorkingDistance')), rendered.get('WorkingDistanceUnit')) == (
-        catalogue.working_distance_mm,
+        catalog.working_distance_mm,
         'mm',
     )
 
@@ -1671,7 +1671,7 @@ def test_a_stills_objective_names_its_id_and_units_and_an_older_file_still_reads
             'objective': {'aperture': 0.16, 'working_distance': 13.0, 'DOF': 40.0},
         },
         ome=False,
-        color=GREY,
+        color=GRAY,
         significant_bits=8,
         save_encoding='8bit',
         white_bits=None,
@@ -1724,7 +1724,7 @@ def test_a_derived_file_and_a_hyperstack_state_their_time_in_the_tiff_form(sim_s
             [image_utils.read_file_record(still)], 'BF', significant_bits=8, adds_frames=False
         ),
         ome=False,
-        color=GREY,
+        color=GRAY,
         significant_bits=8,
         save_encoding='8bit',
         white_bits=None,
@@ -1738,7 +1738,7 @@ def test_a_derived_file_and_a_hyperstack_state_their_time_in_the_tiff_form(sim_s
         hyperstack_metadata=image_utils.build_hyperstack_output_metadata(
             [image_utils.read_file_record(still)],
             channel_names=['BF'],
-            channel_colors=[GREY],
+            channel_colors=[GRAY],
             plane_positions={
                 'PositionX': [None],
                 'PositionY': [None],
@@ -1886,7 +1886,7 @@ def test_a_still_shows_its_whole_record_where_fiji_reads_its_container(
     assert [pair for pair in view if pair[0] != 'datetime'] == [
         pair for pair in _flattened_record(written) if pair[0] != 'datetime'
     ]
-    assert ('plate.well_label', 'A1') in view
+    assert ('labware.well_label', 'A1') in view
     assert (
         datetime.datetime.fromisoformat(dict(view)['datetime']).replace(microsecond=0)
         == image_utils.read_file_record(path)['datetime']
@@ -1909,7 +1909,7 @@ def test_a_hyperstack_shows_its_record_and_its_build_time(sim_scope, tmp_path):
     metadata = image_utils.build_hyperstack_output_metadata(
         [image_utils.read_file_record(still)],
         channel_names=['BF'],
-        channel_colors=[GREY],
+        channel_colors=[GRAY],
         plane_positions={
             'PositionX': [10.0],
             'PositionY': [20.0],
@@ -1939,7 +1939,7 @@ def test_a_hyperstack_shows_its_record_and_its_build_time(sim_scope, tmp_path):
     assert stamped == built_at.strftime('%Y:%m:%d %H:%M:%S')
     assert view == _flattened_record(metadata['record'])
     assert ('channel', 'BF') in view
-    assert ('plate.well_label', 'A1') in view
+    assert ('labware.well_label', 'A1') in view
 
 
 def test_a_derived_file_shows_the_record_it_states(sim_scope, tmp_path):
@@ -1963,14 +1963,14 @@ def test_a_derived_file_shows_the_record_it_states(sim_scope, tmp_path):
         file_loc=derived,
         metadata=metadata,
         ome=True,
-        color=GREY,
+        color=GRAY,
         significant_bits=12,
         save_encoding='right_aligned',
         white_bits=None,
     )
 
     assert _the_view(derived) == _flattened_record(metadata)
-    assert ('plate.well_label', 'A1') in _the_view(derived)
+    assert ('labware.well_label', 'A1') in _the_view(derived)
 
 
 def test_the_view_is_plain_text_and_a_plain_tiffs_is_ascii(tmp_path):
@@ -1983,9 +1983,9 @@ def test_the_view_is_plain_text_and_a_plain_tiffs_is_ascii(tmp_path):
         'objective': {'id': '20x Oly', 'magnification': 20},
         'pixel_size_um': None,
         'channel': 'BF',
-        'exposure_time_ms': 50.0,
-        'frame_validity': [{'source': 'led', 'counts': True}, {'source': 'gain', 'counts': False}],
-        'plate': {'name': '96 well \u00b5plate', 'well_label': 'D6'},
+        'exposure_ms': 50.0,
+        'judgments': [{'source': 'led', 'counts': True}, {'source': 'gain', 'counts': False}],
+        'labware': {'id': '96 well \u00b5plate', 'well_label': 'D6'},
         'datetime': datetime.datetime(2026, 10, 30, 9, 15, 2, 250000),
     }
     shown = {}
@@ -1998,7 +1998,7 @@ def test_the_view_is_plain_text_and_a_plain_tiffs_is_ascii(tmp_path):
             file_loc=tmp_path / name,
             metadata=record,
             ome=ome,
-            color=GREY,
+            color=GRAY,
             significant_bits=bits,
             save_encoding=encoding,
             white_bits=None,
@@ -2008,32 +2008,33 @@ def test_the_view_is_plain_text_and_a_plain_tiffs_is_ascii(tmp_path):
     plain = [
         ('objective.id', '20x Oly'),
         ('objective.magnification', '20'),
-        ('exposure_time_ms', '50.0'),
-        ('frame_validity.0.source', 'led'),
-        ('frame_validity.0.counts', 'true'),
-        ('frame_validity.1.source', 'gain'),
-        ('frame_validity.1.counts', 'false'),
+        ('exposure_ms', '50.0'),
+        ('judgments.0.source', 'led'),
+        ('judgments.0.counts', 'true'),
+        ('judgments.1.source', 'gain'),
+        ('judgments.1.counts', 'false'),
         ('channel', 'BF'),
     ]
     assert shown['plain.tiff'] == [
         *plain,
-        ('plate.name', '96 well \\u00b5plate'),
-        ('plate.well_label', 'D6'),
+        ('labware.id', '96 well \\u00b5plate'),
+        ('labware.well_label', 'D6'),
         ('datetime', '2026-10-30T09:15:02.250000'),
         ('significant_bits', '8'),
     ]
     assert shown['frame.ome.tiff'] == [
         *plain,
-        ('plate.name', '96 well \u00b5plate'),
-        ('plate.well_label', 'D6'),
+        ('labware.id', '96 well \u00b5plate'),
+        ('labware.well_label', 'D6'),
         ('datetime', '2026-10-30T09:15:02.250000'),
         ('significant_bits', '12'),
     ]
 
 
 def _a_judgment_of_a_change_and_a_move():
-    """A gain change, and a settled Z move: between them every field a
-    judgment can state (a move's in-force time the gain change has none of)."""
+    """A gain change, a settled Z move and an ended auto-gain arm: between
+    them every field a judgment can state (a move's in-force time and an
+    arm's end, which the gain change has none of)."""
     from _lumascope.modules.frame_validity import FrameValidity
     from tests.test_a_capture_records_whether_its_frame_counts import _frame
 
@@ -2043,15 +2044,18 @@ def _a_judgment_of_a_change_and_a_move():
     move = fv.invalidate('z_move', began_ns=None)
     fv.motion_settled('z_move', at_ns=move.written_ns + 1_000_000, moving_seen_ns=None)
     move = fv.changes()['z_move']
+    fv.invalidate('auto_gain', began_ns=None)
+    fv.end('auto_gain')
     return (
         fv.judge(_frame(3), gain),
         fv.judge(_frame(2, arrived_ns=move.in_force_ns + 4_000_000), move),
+        fv.judge(_frame(1), fv.changes()['auto_gain']),
     )
 
 
 def test_the_facts_table_names_every_field_a_save_states(sim_scope, tmp_path):
     """The published facts table listed a structured fact as one row, so a
-    caller could not learn that the well is ``plate.well_label``. Each
+    caller could not learn that the well is ``labware.well_label``. Each
     structured fact declares its fields and the table lists them, and a
     record the save builds states exactly those: a field the save adds and
     the table lacks, or one the table names and no save states, fails here.
@@ -2070,11 +2074,28 @@ def test_the_facts_table_names_every_field_a_save_states(sim_scope, tmp_path):
 
     unmeasured = {'objective': {'focus_peak_fwhm_dense_um'}}
     structured = {key: fact for key, fact in image_utils.FILE_FACTS.items() if fact.fields}
-    assert set(structured) == {'objective', 'plate_pos_mm', 'frame_validity', 'instrument', 'plate'}
+    assert set(structured) == {'objective', 'plate_pos_mm', 'judgments', 'instrument', 'labware'}
     for key, fact in structured.items():
         entries = recorded[key] if isinstance(recorded[key], list) else [recorded[key]]
         stated = set().union(*entries)
         assert stated == set(fact.fields) - unmeasured.get(key, set()), key
     rows = {line.split(' | ')[0]: line for line in _file_facts_table().splitlines()}
-    assert '`well_label`' in rows['| `plate`']
-    assert 'keyed by layer name' in rows['| `illumination_by_channel_ma`']
+    assert '`well_label`' in rows['| `labware`']
+    assert 'keyed by channel name' in rows['| `illumination_by_channel_ma`']
+
+
+def test_the_facts_table_says_what_every_fact_means():
+    """The published facts table gave each key's kind, Plane key and unit but
+    not what it is, so `fallback_focus` or `stage_moving` told a reader
+    nothing. Each row says it once: the ``FrameRecord`` field of its key,
+    linked, or the fact's own ``means`` where that record has none."""
+    from tests.api_reference import _file_facts_table
+
+    lines = _file_facts_table().splitlines()
+    header = next(line for line in lines if line.startswith('| Key |')).split(' | ')
+    assert 'Means' in header, f'the facts table has no Means column: {header}'
+    column = header.index('Means')
+    rows = [line.split(' | ') for line in lines if line.startswith('| `')]
+    assert len(rows) == len(image_utils.FILE_FACTS)
+    unsaid = [row[0] for row in rows if row[column].strip() in ('', '--')]
+    assert not unsaid, f'facts the table does not say the meaning of: {unsaid}'

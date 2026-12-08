@@ -6,7 +6,7 @@ settings, executors and the protocol runner into one object per client,
 and L2 callers (REST / SDK / MATLAB / micromanager) reach the hardware
 only through it. It had no test file of its own, so what coverage existed
 was incidental -- including one test that asserted
-`run_application_session` exists and that its name appears in a
+`startup_motion` exists and that its name appears in a
 docstring, which passes for a method that does nothing.
 
 Everything here composes a REAL `Lumascope(simulate=True)` into a REAL
@@ -21,9 +21,9 @@ Deliberately NOT covered: the ~20 zero-caller convenience forwarders
 file for no gain, and a forwarder's behavior is its target's behavior,
 tested where that lives.
 
-`run_application_session` is covered where its motion lives:
+`startup_motion` is covered where its motion lives:
 `test_motion_state_gate.py` (the home-then-turret sequence and the
-failed-home gate) and `test_session_bringup.py` (homing disabled means
+failed-home gate) and `test_session_bringup.py` (`skip_motion` means
 no startup motion).
 """
 
@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import pathlib
 import threading
+from collections.abc import Mapping, MutableMapping
 
 import pytest
 
@@ -43,7 +44,7 @@ from tests.settings_fixtures import complete_settings
 def headless_session(tmp_path):
     """A real headless session, torn down whatever the test does."""
     session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path)), source_path='.', simulate=True
+        complete_settings(live_folder=str(tmp_path)), installation_path='.', simulate=True
     )
     try:
         yield session
@@ -86,7 +87,7 @@ class TestCreateHeadlessComposesARealSession:
         it does not release the start gate every capture times out --
         which is the reason the release is in the factory at all.
         """
-        assert headless_session.scope.imaging.is_streaming()
+        assert headless_session.scope.imaging.read_streaming()
 
     def test_the_session_s_lanes_are_the_scope_s(self, headless_session):
         """The scope's commands and the session's run go through one IO and
@@ -108,16 +109,17 @@ class TestCreateHeadlessComposesARealSession:
         )
 
     def test_source_path_is_registered(self, headless_session):
-        assert headless_session.source_path == pathlib.Path('.')
+        assert headless_session.installation_path == pathlib.Path('.')
 
-    def test_settings_is_a_dict(self, headless_session):
+    def test_settings_are_a_read_only_mapping(self, headless_session):
         """Resolved from current.json, then settings.json, then empty.
 
         Only the type is asserted: the CONTENT depends on what the
         machine running the suite has on disk, so asserting values here
         would make the test pass or fail on local state.
         """
-        assert isinstance(headless_session.settings, dict)
+        settings = headless_session.settings
+        assert isinstance(settings, Mapping) and not isinstance(settings, MutableMapping)
 
 
 class TestExecutorLifecycle:

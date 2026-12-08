@@ -41,14 +41,14 @@ def test_a_change_inside_the_block_waits_the_held_count_and_one_after_it_the_ins
     sim_scope,
 ):
     installation = sim_scope.capabilities.frame_rules['gain']
-    assert installation.count != 6, 'precondition: the held count differs from the installation'
+    assert installation.skip != 6, 'precondition: the held count differs from the installation'
 
     with sim_scope.imaging.held_frame_rules(_record({'gain': {'up': [_MEASURED]}})):
         inside = _gain_change(sim_scope)
     after = _gain_change(sim_scope)
 
-    assert (inside.skip, inside.rule.provenance['run_id']) == (6, 'run-verify')
-    assert (after.skip, after.rule) == (installation.count, installation)
+    assert (inside.rule.skip, inside.rule.provenance['run_id']) == (6, 'run-verify')
+    assert (after.rule.skip, after.rule) == (installation.skip, installation)
 
 
 def test_the_installations_counts_are_back_after_a_block_that_raised(sim_scope):
@@ -78,7 +78,7 @@ def test_a_hold_is_refused_while_someone_else_holds_control_and_nothing_is_held(
     claim = ActivityClaim()
     sim_scope.set_activity_claim(claim)
     with calling(Caller.REST):
-        claim.take_control('plate reader', finishing=lambda: False)
+        claim.take_control('plate reader', finishing=lambda: None)
 
     with (
         pytest.raises(ControlSessionRefusedError) as refused,
@@ -87,4 +87,4 @@ def test_a_hold_is_refused_while_someone_else_holds_control_and_nothing_is_held(
         pass
 
     assert refused.value.reason == 'control_session_held'
-    assert sim_scope.imaging.frame_validity.rules() == sim_scope.capabilities.frame_rules
+    assert sim_scope.imaging._frame_validity.rules() == sim_scope.capabilities.frame_rules

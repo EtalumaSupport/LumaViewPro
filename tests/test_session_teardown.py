@@ -19,12 +19,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from _lumascope.modules.live_work import SessionLifecycle
 import _lumascope.modules.scope_session as scope_session_module
-from _lumascope.modules.exceptions import ScopeDisconnectError
+from _lumascope.modules.exceptions import ScopeDisconnectFailedError
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import IOTask
 from tests.log_capture import messages, records_of
-from tests.scope_fakes import build_scope, real_executor_bundle, spec_scope
+from tests.scope_fakes import build_scope
 from tests.settings_fixtures import complete_settings
 
 
@@ -64,7 +65,7 @@ def _spy_lane(lane):
 
 
 def _drain_before_lane_shutdown(events):
-    puts = [i for i, e in enumerate(events) if e[0] == 'put' and e[1] == '_leds_off_if_present']
+    puts = [i for i, e in enumerate(events) if e[0] == 'put' and e[1] == 'force_off']
     shuts = [i for i, e in enumerate(events) if e[0] == 'shutdown']
     return bool(puts) and bool(shuts) and puts[0] < shuts[0]
 
@@ -88,7 +89,7 @@ class TestAFactoryBuiltScopeIsTornDown:
             session.shutdown()
             monitor = scope.motion._motion_monitor_thread
             _wait_dead(monitor)
-            assert scope.imaging.is_streaming() is False, 'shutdown() left the camera streaming'
+            assert scope.imaging.read_streaming() is False, 'shutdown() left the camera streaming'
             assert monitor is None or not monitor.is_alive(), (
                 'shutdown() left the motion monitor alive'
             )
@@ -125,29 +126,19 @@ class TestAFactoryBuiltScopeIsTornDown:
         scope = session.scope
         monkeypatch.setattr(scope.motion, '_stop', MagicMock(side_effect=RuntimeError('bus gone')))
         try:
-            with pytest.raises(ScopeDisconnectError) as excinfo:
+            with pytest.raises(ScopeDisconnectFailedError) as excinfo:
                 session.shutdown()
             assert isinstance(excinfo.value.__cause__, RuntimeError)
-            assert session._shut_down is False, 'a pass that raised is not a completed pass'
+            assert session.live_work.lifecycle == SessionLifecycle.OPEN, (
+                'a pass that raised is not a completed pass'
+            )
             monkeypatch.setattr(scope.motion, '_stop', MagicMock())
             session.shutdown()
-            assert session._shut_down is True
+            assert session.live_work.lifecycle == SessionLifecycle.CLOSED
             assert scope.motor_connected is False
             assert not any('called again' in m for m in messages(session_log()))
         finally:
             scope.disconnect()
-
-
-class TestACallersScopeIsLeftAlone:
-    def test_a_directly_constructed_session_is_the_same_row(self):
-        scope = spec_scope()
-        session = ScopeSession(
-            settings=complete_settings(), scope=scope, executor_bundle=real_executor_bundle()
-        )
-        session.shutdown()
-        scope.disconnect.assert_not_called()
-        scope.motion._stop.assert_not_called()
-        session.io_executor.put.assert_not_called()
 
 
 class TestASecondShutdown:

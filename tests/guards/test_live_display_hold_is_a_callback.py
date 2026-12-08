@@ -4,10 +4,10 @@ After every saved protocol frame the GUI holds that frame on screen for a
 moment, so the user sees what was saved before the live preview overwrites
 it. The writer used to find the display by reading the GUI's application
 context from inside the engine; then it called a hold hook the GUI handed in
-by name. Now the run publishes ``frame_captured(image, frames_summed,
-frame_significant_bits)`` once the frame's write is the batch's, and every GUI
-run starter subscribes ``show_captured_frame``, which renders the frame and
-holds it. The engine names no display. The dead ``update_scope_display``
+by name. Now the run publishes ``frame_captured`` with a ``FrameCaptured`` (image,
+frames_summed, frame_significant_bits, channel) once the frame's write is the batch's, and every GUI
+run starter subscribes ``show_captured_frame``, which hands the frame to the
+display to render on its own thread and hold. The engine names no display. The dead ``update_scope_display``
 field, which nothing read, stays gone.
 """
 
@@ -26,8 +26,9 @@ from _lumascope.modules.protocol_image_writer import RunWriteBatch
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.protocol_image_writer import ProtocolImageWriter
-from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.run_events import FrameCaptured, RunEvents
 from tests.ast_seams import iter_package_modules, parse_module
+from tests.stock_channels import LED0
 from tests.scope_fakes import spec_scope
 
 # ui.ui_helpers imports Kivy's clock and a widget; conftest mocks ``kivy`` but
@@ -38,8 +39,9 @@ for _name in ('kivy.clock', 'kivy.uix', 'kivy.uix.scrollview'):
 
 
 from _lumascope.modules.run_outcome import EndingLatch
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
+from tests.protocol_drives import a_frame_sizing
 
 
 def _writer(events):
@@ -49,7 +51,7 @@ def _writer(events):
         aborted=threading.Event(),
         write_batch=RunWriteBatch(MagicMock()),
         abort_fn=lambda: None,
-        end_run_fatally=lambda reason, message: None,
+        end_run_fatally=lambda ending: None,
         fatal_abort_event=threading.Event(),
         ending=EndingLatch(),
         execution_record=None,
@@ -59,6 +61,7 @@ def _writer(events):
         timestamp_overlay=True,
         video_max_fps=0,
         video_sizing_fps=None,
+        frame_sizing=a_frame_sizing(),
         engineering_mode=False,
         run_claim=lent_run_claim(),
         labware=plate(),
@@ -82,9 +85,9 @@ def _writer(events):
     return writer
 
 
-def _capture_one_still(writer):
+def _capture_one_still(writer, channel='BF'):
     protocol = MagicMock()
-    protocol.capture_root.return_value = ''
+    protocol.file_name_prefix = ''
     writer.capture(
         scan_count=0,
         curr_step=0,
@@ -94,7 +97,7 @@ def _capture_one_still(writer):
             'Label': '',
             'Acquire': 'image',
             'Auto_Gain': False,
-            'Color': 'BF',
+            'channel': channel,
             'Gain': 2.0,
             'Exposure': 10.0,
             'Objective': '4x',
@@ -117,23 +120,31 @@ def no_context(monkeypatch):
 
 class TestFrameCapturedCarriesTheSavedFrame:
     def test_a_saved_frame_reaches_the_event_with_no_context_in_the_process(self, no_context):
-        """The writer hands the frame, its sum count and its depth to the
-        event, after the frame's write was submitted, with nothing in the
-        process for it to read a display from."""
+        """The writer hands the frame, its sum count, its depth and the
+        step's channel to the event, after the frame's write was submitted,
+        with nothing in the process for it to read a display from."""
         seen = []
         writer = _writer(None)
 
-        def _captured(image, frames_summed, bits):
-            seen.append((image, frames_summed, bits, writer._write_batch._executor.put.called))
+        def _captured(captured):
+            seen.append(
+                (
+                    captured.image,
+                    captured.frames_summed,
+                    captured.frame_significant_bits,
+                    captured.channel,
+                    writer._write_batch._executor.put.called,
+                )
+            )
 
         writer._events = RunEvents(frame_captured=_captured)
 
-        _capture_one_still(writer)
+        _capture_one_still(writer, channel=LED0)
 
         assert len(seen) == 1, seen
-        image, frames_summed, bits, submitted = seen[0]
+        image, frames_summed, bits, channel, submitted = seen[0]
         assert image.shape == (4, 4)
-        assert (frames_summed, bits) == (1, 8)
+        assert (frames_summed, bits, channel) == (1, 8, LED0)
         assert submitted, 'frame_captured must follow the write being handed to the batch'
 
     def test_the_handler_holds_the_captures_own_read_only_frame(self, no_context):
@@ -142,7 +153,7 @@ class TestFrameCapturedCarriesTheSavedFrame:
         it returns read-only), never a writeable copy a handler could
         change."""
         seen = []
-        writer = _writer(RunEvents(frame_captured=lambda image, *_: seen.append(image)))
+        writer = _writer(RunEvents(frame_captured=lambda captured: seen.append(captured.image)))
 
         _capture_one_still(writer)
 
@@ -172,7 +183,7 @@ class TestFrameCapturedCarriesTheSavedFrame:
         monkeypatch.setattr(notifications, 'report_outcome', lambda e, **k: reported.append((e, k)))
         failure = FrameDepthError(4095, 8)
 
-        def _captured(image, frames_summed, bits):
+        def _captured(_captured):
             raise failure
 
         writer = _writer(RunEvents(frame_captured=_captured))
@@ -210,44 +221,66 @@ class TestTheGuiHandlerLooksTheDisplayUpLate:
         monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope_display=display))
         image = np.full((2, 2), 200, dtype=np.uint8)
 
-        show_captured_frame(image, 1, 8)
+        show_captured_frame(FrameCaptured(image, 1, 8, LED0))
 
-        ((held, bits), _kw) = display.hold_protocol_saved_image.call_args
-        assert bits == 8 and held.dtype == np.uint8
-        assert np.array_equal(held, image)
+        ((held, frames_summed, bits), kw) = display.hold_protocol_saved_image.call_args
+        assert held is image, 'the frame is handed over as saved, unrendered'
+        assert (frames_summed, bits) == (1, 8)
+        assert kw['held'].channel == LED0, 'the frame is drawn in its own channel colour'
 
 
 def _subscribes_the_handler(call: ast.Call) -> bool:
-    return any(
-        kw.arg == 'frame_captured'
-        and isinstance(kw.value, ast.Name)
-        and kw.value.id == 'show_captured_frame'
-        for kw in call.keywords
+    return _the_handler(call) == 'show_captured_frame'
+
+
+def _the_handler(call: ast.Call) -> str | None:
+    """The name a ``RunEvents(...)`` call subscribes as its ``frame_captured``."""
+    for kw in call.keywords:
+        if kw.arg == 'frame_captured' and isinstance(kw.value, ast.Name):
+            return kw.value.id
+    return None
+
+
+def _given_to_a_still(call: ast.Call, parents: dict) -> bool:
+    """Whether ``call`` is written as the ``events`` of a ``start_save_still(...)``."""
+    keyword = parents.get(call)
+    starter = parents.get(keyword)
+    return (
+        isinstance(keyword, ast.keyword)
+        and keyword.arg == 'events'
+        and isinstance(starter, ast.Call)
+        and isinstance(starter.func, ast.Attribute)
+        and starter.func.attr == 'start_save_still'
     )
 
 
 class TestEveryGuiRunStarterSubscribesTheHandler:
-    def test_every_run_events_the_gui_builds_subscribes_show_captured_frame(self):
-        """Source-level: a GUI run started without the handler would silently
-        lose the hold. Every ``RunEvents(...)`` built under ui/ subscribes
-        ``show_captured_frame`` as its ``frame_captured``."""
+    def test_every_run_events_the_gui_builds_subscribes_its_starters_hold(self):
+        """Source-level: a GUI start without its hold would silently show
+        nothing, and a run given the still's would hold every frame for the
+        user's still time. Every ``RunEvents(...)`` built under ui/ subscribes
+        ``show_captured_still`` when written as a still's ``events``, and
+        ``show_captured_frame`` everywhere else."""
         built = []
         offenders = []
         for rel, tree in iter_package_modules(('ui',)):
+            parents = {
+                child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
+            }
             for n in ast.walk(tree):
                 if (
                     isinstance(n, ast.Call)
                     and isinstance(n.func, ast.Name)
                     and n.func.id == 'RunEvents'
                 ):
-                    built.append(f'{rel}:{n.lineno}')
-                    if not _subscribes_the_handler(n):
-                        offenders.append(f'{rel}:{n.lineno}')
-        assert built, 'no GUI run starter builds RunEvents; the guard would be vacuous'
-        assert not offenders, (
-            f'these GUI run starters build RunEvents without frame_captured=show_captured_frame: '
-            f'{offenders}'
-        )
+                    still = _given_to_a_still(n, parents)
+                    built.append(('still' if still else 'run', f'{rel}:{n.lineno}'))
+                    wanted = 'show_captured_still' if still else 'show_captured_frame'
+                    if _the_handler(n) != wanted:
+                        offenders.append(f'{rel}:{n.lineno} wants frame_captured={wanted}')
+        kinds = {kind for kind, _where in built}
+        assert kinds == {'still', 'run'}, f'the guard would be vacuous for a kind: {built}'
+        assert not offenders, offenders
 
     def test_the_dead_display_key_is_gone_everywhere(self):
         """``update_scope_display`` was a field nothing read and three no-op
@@ -301,8 +334,10 @@ class TestEveryGuiRunStarterSubscribesTheHandler:
         )
 
 
-class TestTheHoldShowsASumAsItIsShown:
-    def test_a_sum_reaches_the_display_rendered_against_one_frames_white(self, monkeypatch):
+class TestTheHoldGetsASumWithItsCount:
+    def test_a_sum_reaches_the_display_with_its_count_and_frame_depth(self, monkeypatch):
+        """The display renders a sum against one frame's white, so it is
+        handed the sum as captured, how many frames it holds and their depth."""
         from ui.ui_helpers import show_captured_frame
 
         display = MagicMock()
@@ -316,6 +351,6 @@ class TestTheHoldShowsASumAsItIsShown:
 
         _capture_one_still(writer)
 
-        ((image, bits), _kw) = display.hold_protocol_saved_image.call_args
-        assert image.dtype == np.uint8 and bits == 8
-        assert int(image.min()) == 255
+        ((image, frames_summed, bits), _kw) = display.hold_protocol_saved_image.call_args
+        assert image.dtype == np.uint16 and int(image.min()) == 255
+        assert (frames_summed, bits) == (3, 8)

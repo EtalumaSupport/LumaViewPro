@@ -42,13 +42,15 @@ def session(tmp_path):
 
 def _start_held(session, tmp_path):
     """Start a one-step scan whose X move halts part of the way; return the run and X's target."""
-    held = session.scope.simulation.hold_axis('X')
-    step = {**_make_single_step_protocol().step_row(step_index=0), 'X': 60.0, 'Y': 20.0}
-    run = session.protocol_runner().start_single_scan(
+    held = session.scope.simulation.start_hold_axis('X')
+    # Plate X 40 is stage X 82 mm, about 22 mm from where the homed stage
+    # stands, so the hold has room to stop the move well short of it.
+    step = {**_make_single_step_protocol().step_row(step_index=0), 'X': 40.0, 'Y': 20.0}
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol([step]), parent_dir=str(tmp_path)
     )
-    assert held.wait(_HOLD_WAIT_S), "the run's move never got part of the way"
-    return run, session.scope.motion.get_target_positions()['X']
+    held.result(_HOLD_WAIT_S)
+    return run, session.scope.motion.target_positions['X']
 
 
 def _where_the_board_drives_x(session):
@@ -71,6 +73,11 @@ def test_a_stopped_run_halts_its_move(session, tmp_path):
     assert (outcome.status, outcome.reason) == ('aborted', 'stopped')
     assert _where_the_board_drives_x(session) < target - 1000.0, (
         'the stopped run left its move driving'
+    )
+    # The run's end is the stage at rest: a client that starts its next
+    # run at once is not refused on an axis the halt has not yet settled.
+    assert not session.scope.motion.is_any_axis_moving(), (
+        'the stopped run ended while the stage it halted still read moving'
     )
 
 
@@ -103,38 +110,35 @@ def test_a_stop_halts_the_move_while_a_video_step_s_frames_still_drain(
     """
     import threading
 
-    import _lumascope.modules.protocol_recording as protocol_recording
+    from _lumascope.modules.common_utils import DiskCheckInterval
 
     # A stand-in by design: a slow disk, which the simulator cannot yet make.
-    # The video step asks the disk once before it records, then its frame
-    # writes ask it on the write lane; those wait here until the test lets
-    # them go, so the step's frames are still draining when the run moves on.
+    # The video step's frame writes ask the recording's disk check on the
+    # write lane; those wait here until the test lets them go, so the step's
+    # frames are still draining when the run moves on.
     disk = threading.Event()
-    real_probe = protocol_recording.check_disk_space_ok
-    asked = []
+    real_check = DiskCheckInterval.room_to_write
     recording = threading.Event()
 
-    def slow_disk(*args, **kwargs):
-        asked.append(args)
-        if len(asked) > 1:
-            recording.set()
-            disk.wait(COMPLETION_TIMEOUT)
-        return real_probe(*args, **kwargs)
+    def slow_disk(self, *args, **kwargs):
+        recording.set()
+        disk.wait(COMPLETION_TIMEOUT)
+        return real_check(self, *args, **kwargs)
 
-    monkeypatch.setattr(protocol_recording, 'check_disk_space_ok', slow_disk)
+    monkeypatch.setattr(DiskCheckInterval, 'room_to_write', slow_disk)
     base = _make_single_step_protocol().step_row(step_index=0)
     video = {**base, 'X': 20.0, 'Y': 20.0, 'Acquire': 'video', 'Name': 'video', 'Step Index': 0}
     image = {**base, 'X': 60.0, 'Y': 20.0, 'Name': 'image', 'Step Index': 1}
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol([video, image]), parent_dir=str(tmp_path)
     )
     try:
         # Armed once the video step's first frame is being written, past its
         # own move: the next X move is the image step's.
         assert recording.wait(_HOLD_WAIT_S), "the video step's frames never reached the disk"
-        held = session.scope.simulation.hold_axis('X')
-        assert held.wait(_HOLD_WAIT_S * 3), "the image step's move never got part of the way"
-        target = session.scope.motion.get_target_positions()['X']
+        held = session.scope.simulation.start_hold_axis('X')
+        held.result(_HOLD_WAIT_S * 3)
+        target = session.scope.motion.target_positions['X']
 
         run.stop()
         deadline = time.monotonic() + _HOLD_WAIT_S
@@ -149,3 +153,26 @@ def test_a_stop_halts_the_move_while_a_video_step_s_frames_still_drain(
         disk.set()
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
     assert (outcome.status, outcome.reason) == ('aborted', 'stopped')
+
+
+def test_only_the_run_halts_its_move(session, tmp_path):
+    """``halt`` from outside the run is refused before anything is sent.
+
+    The halt skips the press listeners, so it is the run's alone: a caller
+    acting under no taking while the run holds the scope is refused
+    ``'not_the_activity'``, and the run's move keeps the step's target. Its
+    stop is ``stop_motion``, which the run hears.
+    """
+    from _lumascope.modules.exceptions import HardwareCommandRefusedError
+
+    run, target = _start_held(session, tmp_path)
+
+    with pytest.raises(HardwareCommandRefusedError) as refused:
+        session.scope.motion.halt()
+
+    assert refused.value.reason == 'not_the_activity'
+    assert _where_the_board_drives_x(session) == pytest.approx(target), (
+        "a refused halt stopped the run's move"
+    )
+    run.stop()
+    assert run.result(timeout=COMPLETION_TIMEOUT).status == 'aborted'

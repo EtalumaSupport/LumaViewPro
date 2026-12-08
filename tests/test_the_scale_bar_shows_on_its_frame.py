@@ -129,6 +129,20 @@ def test_the_colour_is_chosen_from_what_is_under_the_bar_not_the_whole_frame():
 
 
 @pytest.mark.usefixtures('_scale')
+def test_the_bar_is_at_the_bottom_right_of_the_picture_with_its_text_above_it():
+    """A frame's row 0 is the top of the picture, so the bottom is its last rows."""
+    drawn = _bar_pixels((400, 400), np.uint8)
+    rows = np.flatnonzero(drawn.any(axis=1))
+    cols = np.flatnonzero(drawn.any(axis=0))
+    # The bar is the row drawn widest; its text is the rows above it.
+    bar_row = int(np.argmax(drawn.sum(axis=1)))
+
+    assert rows[-1] >= 400 * 0.9 and cols[0] >= 200, (rows[[0, -1]], cols[[0, -1]])
+    assert rows[0] < bar_row <= rows[-1], (rows[[0, -1]], bar_row)
+    assert drawn[rows[0] : bar_row - 3].any(), 'no text above the bar'
+
+
+@pytest.mark.usefixtures('_scale')
 def test_a_black_bar_is_drawn():
     image = np.full((400, 400), 200, dtype=np.uint8)
     # A black bar introduces a run of 0-valued pixels on a frame with none.
@@ -157,7 +171,7 @@ def test_a_capture_draws_the_bar_its_frame_needs_with_no_gui(sim_scope, pattern,
     bind_settings_like_a_session(sim_scope, scale_bar={'enabled': True})
     sim_scope._camera_driver.set_test_pattern(enabled=True, pattern=pattern)
 
-    image = sim_scope.imaging.get_image(force_to_8bit=True, force_new_capture=True)
+    image = sim_scope.imaging.capture_image(force_to_8bit=True)
 
     frame_value = 255 if pattern == 'white' else 0
     bar = image != frame_value
@@ -169,17 +183,17 @@ def test_a_capture_draws_the_bar_its_frame_needs_with_no_gui(sim_scope, pattern,
 def test_the_setting_is_refused_while_the_scope_is_held(sim_session, kind):
     """A run's stills, a diagnostic's and a recording's live view keep the bar they started under."""
     before = sim_session.scale_bar_enabled
-    held = sim_session.activity_claim.try_claim(
+    held = sim_session._activity_claim.try_claim(
         kind, run=run_identity() if kind == 'protocol' else None
     )
     try:
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            sim_session.set_scale_bar(not before)
+            sim_session.set_scale_bar_enabled(not before)
         # The setting it already has is no change, and is admitted.
-        sim_session.set_scale_bar(before)
+        sim_session.set_scale_bar_enabled(before)
     finally:
         held.release()
-    assert (refused.value.reason, refused.value.holder) == ('exclusive_activity_running', kind)
+    assert (refused.value.reason, refused.value.holder) == ('scope_held', kind)
     assert sim_session.scale_bar_enabled is before
-    sim_session.set_scale_bar(not before)
+    sim_session.set_scale_bar_enabled(not before)
     assert sim_session.scale_bar_enabled is (not before)

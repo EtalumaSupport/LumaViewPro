@@ -4,7 +4,7 @@
 Behavior
 --------
 New Protocol resets every step to its channel's saved focus baseline
-(layer_config['focus']). A per-(well, channel) Z carry-over from the prior
+(channel_config['focus_z_um']). A per-(well, channel) Z carry-over from the prior
 in-memory protocol was added on an external request, but it harvested
 autofocus-refined Z along with user-tuned Z and overrode a freshly-saved
 focus, so it was removed as the default. Per-well focus is re-established on
@@ -18,7 +18,7 @@ Test approach
 -------------
 1. Functional tests on Protocol.from_config lock the dormant opt-in
    machinery: an explicit previous_well_z map is applied; an empty/missing
-   map falls back to layer_config['focus'].
+   map falls back to channel_config['focus_z_um'].
 2. AST structural lock on ProtocolSettings.new_protocol: it must NOT build a
    previous_well_z carry-over (New resets to the per-channel baseline).
 """
@@ -44,10 +44,10 @@ def _build_input_config(previous_well_z=None):
     cfg = {
         'labware_id': '96 well microplate',
         'objective_id': '4x Oly',
-        'zstack_params': {'range': 0, 'step_size': 0, 'z_reference': 'center'},
+        'zstack_params': {'range_um': 0, 'step_size_um': 0, 'z_reference': 'center'},
         'use_zstacking': False,
         'tiling': '1x1',
-        'layer_configs': {
+        'channel_configs': {
             'BF': {
                 'acquire': 'image',
                 'autofocus': False,
@@ -56,17 +56,15 @@ def _build_input_config(previous_well_z=None):
                 'gain_db': 1.0,
                 'auto_gain': False,
                 'exposure_ms': 10.0,
-                'sum': 1,
-                'focus': 100.0,
-                'video_config': {'duration': 30},
-                'stim_config': None,
+                'frames_summed': 1,
+                'focus_z_um': 100.0,
+                'video_duration_s': 30,
             },
         },
         'period': None,
         'duration': None,
         'frame_dimensions': {'width': 2048, 'height': 2048},
-        'binning_size': 1,
-        'stim_config': {},
+        'binning': 1,
     }
     if previous_well_z is not None:
         cfg['previous_well_z'] = previous_well_z
@@ -103,7 +101,7 @@ def test_protocol_from_config_applies_previous_well_z(scale_capabilities):
 
 
 def test_protocol_from_config_no_previous_well_z_falls_through(scale_capabilities):
-    """No previous_well_z key -> every well uses layer_config focus."""
+    """No previous_well_z key -> every well uses channel_config focus."""
     from _lumascope.modules.protocol import Protocol
 
     cfg = _build_input_config()  # no previous_well_z

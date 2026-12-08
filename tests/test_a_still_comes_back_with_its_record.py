@@ -11,6 +11,7 @@ depth that record gives, whatever is captured after it.
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import threading
@@ -69,7 +70,7 @@ class TestTheStillIsHandedBackWithItsRecord:
 
         still = session.capture_still()
 
-        assert list(still.record.illumination_ma.values()) == [100.0]
+        assert list(still.record.illumination_by_address_ma.values()) == [100.0]
 
     def test_its_pixels_cannot_be_changed(self, session):
         still = session.capture_still('BF')
@@ -80,7 +81,7 @@ class TestTheStillIsHandedBackWithItsRecord:
     def test_its_depth_is_its_own_after_another_capture(self, session):
         """A sum's depth is the bits it can reach, and stays that after a
         single-frame capture replaces the scope's last-capture slots."""
-        summed = session.capture_still('BF', force_to_8bit=False, sum_count=4)
+        summed = session.capture_still('BF', force_to_8bit=False, frames_summed=4)
         session.scope.imaging.capture_still(force_to_8bit=False)
 
         bits = summed.record.frame_significant_bits
@@ -88,6 +89,19 @@ class TestTheStillIsHandedBackWithItsRecord:
         assert summed.significant_bits == (4 * ((1 << bits) - 1)).bit_length()
         assert summed.full_scale == 4 * ((1 << bits) - 1)
         assert int(summed.image.max()) <= summed.full_scale
+
+    def test_a_still_is_at_the_cameras_own_depth_unless_8_bits_are_asked(self, session):
+        """The default keeps what the camera captured; a still is cut to 8
+        bits only when its caller asks, as a wire client's never is."""
+        session.scope.camera.set_image_mode('12bit_scientific')
+        # Lit, so the pixels have values above 8 bits to keep.
+        session.scope.simulation.light_outside(40.0)
+
+        still = session.capture_still('BF')
+
+        assert still.image.dtype == np.uint16
+        assert still.significant_bits == 12
+        assert 255 < int(still.image.max()) < 2**12
 
     def test_an_8_bit_rendering_is_8_bits(self, session):
         still = session.capture_still('BF', force_to_8bit=True)
@@ -102,14 +116,14 @@ class TestTheStillIsHandedBackWithItsRecord:
         assert still != session.capture_still('BF')
 
     def test_a_locked_auto_gain_states_where_it_landed(self, session):
-        session.set_channel_auto_gain('BF', True)
+        session.set_channel_settings('BF', auto_gain=True)
 
         still = session.capture_still('BF')
 
-        assert isinstance(still.record.auto_gain, AutoGainConvergence)
+        assert isinstance(still.record.auto_gain_convergence, AutoGainConvergence)
 
     def test_a_still_with_no_auto_gain_states_none(self, session):
-        assert session.capture_still('BF').record.auto_gain is None
+        assert session.capture_still('BF').record.auto_gain_convergence is None
 
     def test_below_the_session_the_scope_has_one_capture(self, session):
         """A caller below the Session -- autofocus, the engineering plugin, a
@@ -127,13 +141,13 @@ class TestTheStillIsHandedBackWithItsRecord:
 
 class TestTheStillIsRefusedBeforeAnythingIsCaptured:
     def test_a_name_that_is_no_layer_is_refused(self, session):
-        before = session.scope.camera.get_held_layer()
+        before = session.scope.camera.get_held_channel()
 
         with pytest.raises(ArgumentRefusedError) as refused:
             session.capture_still('Not a layer')
 
         assert refused.value.reason == 'channel_unknown'
-        assert session.scope.camera.get_held_layer() == before
+        assert session.scope.camera.get_held_channel() == before
 
     def test_a_layer_not_shown_is_refused(self, session):
         """BF shown: a still of LED 0 would leave the camera on LED 0's
@@ -142,7 +156,7 @@ class TestTheStillIsRefusedBeforeAnythingIsCaptured:
             session.capture_still(LED0)
 
         assert refused.value.reason == 'channel_not_shown'
-        assert session.scope.camera.get_held_layer() == 'BF'
+        assert session.scope.camera.get_held_channel() == 'BF'
 
     def test_another_led_lit_is_refused(self, session):
         session.scope.illumination.led_on(LED0, 100.0)
@@ -152,12 +166,12 @@ class TestTheStillIsRefusedBeforeAnythingIsCaptured:
 
         assert refused.value.reason == 'other_led_lit'
 
-    def test_another_led_lit_during_the_grab_is_refused(self, session):
+    def test_another_led_lit_during_the_grab_is_refused(self, session, monkeypatch):
         """Lit between two summed frames: the frame the still hands back was
         lit by it, and its record says so."""
         lit = []
 
-        def light_another():
+        def light_another(_progress):
             # On the camera's worker, which may not block on an LED command
             # itself; the light is waited for so it is lit before the next frame.
             if not lit:
@@ -167,8 +181,16 @@ class TestTheStillIsRefusedBeforeAnythingIsCaptured:
                 lighting.start()
                 lighting.join()
 
+        # Between two summed frames is the scope's sum callback, which the
+        # Session's still leaves unset; the scope's capture is handed it here.
+        imaging = session.scope.imaging
+        monkeypatch.setattr(
+            imaging,
+            'capture_still',
+            functools.partial(imaging.capture_still, sum_iteration_callback=light_another),
+        )
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            session.capture_still('BF', sum_count=2, sum_iteration_callback=light_another)
+            session.capture_still('BF', frames_summed=2)
 
         assert lit
         assert refused.value.reason == 'other_led_lit'

@@ -29,19 +29,39 @@ class WorkKind(enum.StrEnum):
     so a holder's kind is its item's kind.
     """
 
-    PROTOCOL = 'protocol'
-    RECORDING = 'recording'
-    HOME = 'home'
-    DIAGNOSTIC = 'diagnostic'
-    RECORDING_FINISH = 'recording_finish'
-    RUN_VIDEO_FINISH = 'run_video_finish'
-    RUN_FILES = 'run_files'
-    POST_PROCESSING = 'post_processing'
-    POST_PROCESSING_QUEUED = 'post_processing_queued'
-    SUPPORT_REPORT = 'support_report'
-    LOGS_ZIP = 'logs_zip'
-    PLUGIN_RUN = 'plugin_run'
-    STILL = 'still'
+    meaning: str
+
+    def __new__(cls, value: str, meaning: str) -> WorkKind:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.meaning = meaning
+        return member
+
+    PROTOCOL = 'protocol', 'a run, which holds the scope'
+    RECORDING = 'recording', 'a recording, which holds the scope'
+    HOME = 'home', 'a home, which holds the scope'
+    DIAGNOSTIC = 'diagnostic', 'a diagnostic, which holds the scope'
+    RECORDING_FINISH = (
+        'recording_finish',
+        'a recording that has stopped taking frames, still writing them or closing its file',
+    )
+    RUN_VIDEO_FINISH = (
+        'run_video_finish',
+        "a run's video, still writing its frames or closing its file after its recording ended",
+    )
+    RUN_FILES = 'run_files', "a run's images, still being written after the run ended"
+    POST_PROCESSING = 'post_processing', 'a build running on the post-processing lane'
+    POST_PROCESSING_QUEUED = (
+        'post_processing_queued',
+        'builds waiting to start on the post-processing lane, ``left`` of them',
+    )
+    SUPPORT_REPORT = 'support_report', 'a support report being written'
+    LOGS_ZIP = 'logs_zip', 'a logs zip being written'
+    PLUGIN_RUN = 'plugin_run', "a plugin's run, from its start to its end"
+    STILL = (
+        'still',
+        'a still being captured; a summed still counts its frames still to take in ``left``',
+    )
 
 
 # The kinds that hold the scope: a holder's item, or a run acting under a
@@ -51,7 +71,22 @@ SCOPE_HOLDERS = frozenset(
 )
 
 
-@api_fields('kind', 'name', 'left', 'progress_pct', 'discardable')
+class SessionLifecycle(enum.StrEnum):
+    """Where a session stands in its close.
+
+    ``OPEN`` until the close begins, and again after a close that raised
+    part-way, which can be called again; ``CLOSING`` while it runs, when
+    nothing new takes the scope; ``CLOSED`` once it finished, for good.
+    """
+
+    OPEN = 'open'
+    CLOSING = 'closing'
+    CLOSED = 'closed'
+
+
+@api_fields(
+    'kind', 'name', 'left', 'progress_pct', 'elapsed_s', 'total_s', 'discardable', 'stuck_write'
+)
 @dataclasses.dataclass(frozen=True)
 class WorkItem:
     """One piece of work the session is still doing.
@@ -63,19 +98,31 @@ class WorkItem:
             when it counts them; None when it does not.
         progress_pct: How far a build has got, as its own progress last said;
             None before it has said, or for work that reports none.
-        discardable: True when ``ScopeSession.discard_close_drain`` drops
+        elapsed_s: Seconds a recording has recorded so far, a manual one's or
+            a run's video step's; None for all other work.
+        total_s: How long that recording records, when it has a length (a
+            run's video step); None otherwise.
+        discardable: True when ``ScopeSession.discard_pending_video`` drops
             what this work has left; a host offers that discard only while
             some item says so.
+        stuck_write: The write in flight, named for a person, once it is
+            stuck rather than slow: from the moment a new run would be
+            refused ``'files_writing_stalled'`` for it, never before. Only a run's
+            images (``RUN_FILES``) are ever stuck; None while their writes
+            make progress, and for all other work.
     """
 
     kind: WorkKind
     name: str
     left: int | None = None
     progress_pct: float | None = None
+    elapsed_s: float | None = None
+    total_s: float | None = None
     discardable: bool = False
+    stuck_write: str | None = None
 
 
-@api_fields('work', 'closing', 'closed')
+@api_fields('work', 'lifecycle')
 @dataclasses.dataclass(frozen=True)
 class LiveWork:
     """Everything a session is still doing, read once.
@@ -87,14 +134,14 @@ class LiveWork:
     Attributes:
         work: The work still under way, in the order the session asked:
             what holds the scope first, then what finishes after.
-        closing: True while the session's close runs: nothing new takes
-            the scope, and the close waits for this work.
-        closed: True once the session has shut down.
+        lifecycle: Where the session stands: ``OPEN`` while it takes
+            work; ``CLOSING`` once its close has begun, when nothing new
+            takes the scope and the close waits for this work; ``CLOSED``
+            once it has shut down.
     """
 
     work: tuple[WorkItem, ...]
-    closing: bool
-    closed: bool
+    lifecycle: SessionLifecycle
 
     def has(self, kind: WorkKind) -> bool:
         """Whether any item of the work is of ``kind``.

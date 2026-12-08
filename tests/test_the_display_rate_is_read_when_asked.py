@@ -50,7 +50,7 @@ _real_base_module('kivy.uix.widget', Widget=_StubWidget)
 
 import ui.scope_display as scope_display_module
 from _lumascope.modules import app_context
-from ui.scope_display import ScopeDisplay
+from ui.scope_display import HeldFrame, ScopeDisplay
 
 
 class _Clock:
@@ -74,7 +74,15 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def display(monkeypatch, clock):
-    monkeypatch.setattr(app_context, 'ctx', None)
+    # a stand-in by design: the viewer is a Kivy widget; the subject is the
+    # display's rate, not the colour it tells the viewer. No session: a live
+    # draw is judged as a slow frame, and with no session's heartbeat no
+    # stretch is one the process did not run.
+    monkeypatch.setattr(
+        app_context,
+        'ctx',
+        SimpleNamespace(viewer=MagicMock(), settings={'debug_mode': False}, session=None),
+    )
     # The constructor draws its overlays on the canvas and binds Kivy
     # properties; the stub base has neither, so the instance gets them first.
     widget = ScopeDisplay.__new__(ScopeDisplay)
@@ -88,7 +96,7 @@ def _draw_live(display, n, clock, spacing_s):
     frame = np.zeros((4, 4), dtype=np.uint8)
     for _ in range(n):
         clock.now += spacing_s
-        display.create_and_set_texture(frame.tobytes(), frame.shape, generation=0, live=True)
+        display.create_and_set_texture(frame.tobytes(), frame.shape, generation=0, held=None)
 
 
 class TestTheRateIsTheLastSecondsDraws:
@@ -104,8 +112,9 @@ class TestTheRateIsTheLastSecondsDraws:
         assert display.display_fps() == 0
 
     def test_a_saved_image_put_on_the_screen_is_not_a_live_frame(self, display, clock):
-        # With no UI dispatcher set, the hold's blit runs at once.
         image = np.zeros((4, 4), dtype=np.uint8)
-        display.hold_protocol_saved_image(image, 8)
-        assert display.frames_shown == 1, 'the hold did not put the image on the screen'
+        display.create_and_set_texture(
+            image.tobytes(), image.shape, generation=0, held=HeldFrame(1.0, 'BF', label=None)
+        )
+        assert display.frames_shown == 1, 'the held image was not put on the screen'
         assert display.display_fps() == 0

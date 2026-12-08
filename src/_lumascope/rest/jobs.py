@@ -11,15 +11,25 @@ answer the call would have given. A running call a member hands back (an
 
 A job is ``{id, member, status, requested, ended, progress}`` and, once it
 has ended, ``result`` or ``error``: ``status`` goes ``running`` ->
-``completed`` | ``failed``, ``progress`` is how far it has got -- the
-member's own report, or the operation's ``progress()`` -- and ``error`` is
-the problem the call ended in. Reading a failed job is 200: the read
-succeeded. A run's job also names ``files``, the job of its operation's
-``files``: the run's job ends as the run lets go of the scope, and its
-files' job once its images are on disk. ``DELETE`` on a running job is its
-operation's stop, which only asks; a call adopted as a job holds no
-operation and cannot be stopped there. A finished job is kept until a
-client forgets it, or until a new job finds it past the count or age bound.
+``completed`` | ``failed`` | ``stopped``, ``progress`` is how far it has got
+-- the member's own report, or the operation's ``progress()`` -- and
+``error`` is the problem the call ended in. ``stopped`` is a call a stop
+ended (``Answer.stopped``), its ``result`` or ``error`` kept as it ended.
+Reading a job is 200 whatever its status: the read succeeded. A run's job
+also names ``files``, the job of its operation's ``files``: the run's job
+ends as the run lets go of the scope, and its files' job once its images
+are on disk. ``POST /api/v1/jobs/<id>/stop`` is its operation's stop, which
+only asks, and answers the job, ``202`` while it runs and ``200`` once it
+has ended; a call adopted as a job holds no operation and cannot be
+stopped there. ``DELETE`` only forgets, and only an ended job. A finished
+job is kept until a client forgets it, or until a new job finds it past
+the count or age bound; an operation named again is its job held again.
+
+A job's end is the registry's record, set by the thread that ends the job;
+an event loop is handed only the wake of a client waiting on it, which
+waits only while its loop runs. A job that ends after every loop it was
+read on has closed tells no one, and is read ended by the next client of
+the same application.
 """
 
 from __future__ import annotations
@@ -32,6 +42,7 @@ import time
 import weakref
 from collections.abc import Callable
 
+from _lumascope.lib.real_numbers import whole_number_in
 from _lumascope.modules import wall_time
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.exceptions import ServerRefusedError
@@ -46,6 +57,9 @@ WAIT_CAP_S = 60.0
 RETRY_AFTER_S = 1
 # The most calls running at once: a call past it is refused before it runs.
 LIVE_LIMIT = 256
+# The most file uploads at once: each is held whole while it is read, so
+# four at the upload ceiling bound what uploads hold.
+UPLOAD_PLACES = 4
 # Finished jobs are kept until forgotten, up to this many and this old.
 FINISHED_LIMIT = 1000
 FINISHED_AGE = datetime.timedelta(hours=24)
@@ -80,8 +94,10 @@ class Wait:
             value = value.strip().strip('"')
             if name == 'respond-async':
                 return cls(0.0, 'respond-async')
-            if name == 'wait' and value.isdigit() and asked is None:
-                seconds = min(float(value), WAIT_CAP_S)
+            whole = whole_number_in(value)
+            if name == 'wait' and whole is not None and asked is None:
+                # Cut before converting: a long whole number has no float.
+                seconds = float(min(whole, WAIT_CAP_S))
                 asked = cls(seconds, f'wait={int(seconds)}')
         return asked or cls(WAIT_DEFAULT_S, None)
 
@@ -107,28 +123,32 @@ class Progress:
 
 
 class Job:
-    """A call a client was told is still running, and the answer it ends in.
+    """A call running on a thread of its own, and the answer it ends in; listed, with an id, once a client is told it is still running.
 
     Attributes:
-        operation: The running call a member handed back, whose stop a
-            ``DELETE`` asks; None for a call adopted as a job, which holds
+        operation: The running call a member handed back, whose stop the
+            job's stop asks; None for a call adopted as a job, which holds
             none.
     """
 
     def __init__(
         self,
-        job_id: str,
         member: str,
         requested: datetime.datetime,
-        answered: asyncio.Future[Answer],
         progress: Callable[[], object],
         operation: Operation | None,
         files: Callable[[], object] | None = None,
     ) -> None:
-        self.id = job_id
+        # Given when the registry lists the job; a call answered inside its
+        # client's wait is never listed.
+        self.id: str | None = None
         self.member = member
         self.requested = requested
-        self.answered = answered
+        # The registry's record of the job's end and of who waits for it,
+        # each written under the registry's lock.
+        self._answer: Answer | None = None
+        self._waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Future[None]]] = set()
+        self._listed = False
         self._progress = progress
         self.operation = operation
         # Names the job of the operation's files, for an operation that has them.
@@ -137,12 +157,13 @@ class Job:
     @property
     def finished(self) -> bool:
         """Whether the call has ended."""
-        return self.answered.done()
+        return self._answer is not None
 
     @property
     def ended(self) -> datetime.datetime | None:
         """When the call ended, as its answer says; None while it runs."""
-        return self.answered.result().ended if self.finished else None
+        answer = self._answer
+        return None if answer is None else answer.ended
 
     def view(self) -> dict[str, object]:
         """The job as a client reads it, its progress read now.
@@ -151,25 +172,59 @@ class Job:
         the run's), so a caller on the event loop reads a job that holds
         one through a thread.
         """
-        if not self.finished:
+        # Read once: the job may end while its view is built.
+        answer = self._answer
+        if answer is None:
             status = 'running'
+        elif answer.stopped:
+            status = 'stopped'
         else:
-            answer = self.answered.result()
             status = 'failed' if answer.is_problem else 'completed'
         view = {
             'id': self.id,
             'member': self.member,
             'status': status,
             'requested': self.requested.isoformat(),
-            'ended': self.ended.isoformat() if self.ended else None,
+            'ended': None if answer is None else answer.ended.isoformat(),
             'progress': self._progress(),
         }
         if self._files is not None:
             view['files'] = self._files()
-        if self.finished:
-            answer = self.answered.result()
+        if answer is not None:
             view['error' if answer.is_problem else 'result'] = answer.body
         return view
+
+
+def _woken(woken: asyncio.Future[None]) -> None:
+    # On the waiter's loop: its wait may have ended on its own meanwhile.
+    if not woken.done():
+        woken.set_result(None)
+
+
+class UploadPlace:
+    """An upload's live call and its place among ``UPLOAD_PLACES``, taken together before its body is read.
+
+    Taken before the read, so the live limit counts the upload while its
+    body arrives and a refusal comes before the client sends it. Given back
+    once: by the route, on every exit before its write runs
+    (``give_back``), or, once handed to ``JobRegistry.run``, when the
+    write's thread ends.
+    """
+
+    def __init__(self, end: Callable[[], None]) -> None:
+        self._end = end
+        self._route_holds = True
+
+    def give_back(self) -> None:
+        """Give the place and its live call back, unless ``run`` has taken them. Called on the server's loop."""
+        if self._route_holds:
+            self._route_holds = False
+            self._end()
+
+    def _taken_by_run(self) -> Callable[[], None]:
+        """Hand the place to ``run``: the route's ``give_back`` then does nothing, and *run* ends it."""
+        self._route_holds = False
+        return self._end
 
 
 class JobRegistry:
@@ -179,7 +234,9 @@ class JobRegistry:
         """Make a registry that holds no job yet.
 
         Args:
-            ended: Told each job once it has ended, on the server's loop.
+            ended: Told each listed job once it has ended, on the thread
+                that ended it (or on ``adopt``'s, for a job that ended
+                before it was listed), with the registry's lock let go.
         """
         self._ended = ended
         self._lock = threading.Lock()
@@ -189,6 +246,7 @@ class JobRegistry:
         self._of_future: weakref.WeakKeyDictionary[Operation, Job] = weakref.WeakKeyDictionary()
         self._next = 1
         self._live_calls = 0
+        self._uploads = 0
         # The calls' threads, each until it has ended, so the server's close can join them.
         self._threads: set[threading.Thread] = set()
 
@@ -209,20 +267,60 @@ class JobRegistry:
                 f'{LIVE_LIMIT} calls are running: ask again when one has ended.', RETRY_AFTER_S
             )
 
-    def run(self, work: Callable[[], Answer], name: str, request_id: str) -> asyncio.Future[Answer]:
-        """Start *work* on a thread of its own; the future it settles holds its answer.
+    def take_upload(self) -> UploadPlace:
+        """An upload's live call and one of ``UPLOAD_PLACES``, held from now, before its body is read.
+
+        Raises:
+            ServerRefusedError: ``overloaded``, with ``Retry-After``: the
+                live limit is held, or every upload place is.
+        """
+        with self._lock:
+            if self._live_calls >= LIVE_LIMIT:
+                detail = f'{LIVE_LIMIT} calls are running: ask again when one has ended.'
+            elif self._uploads >= UPLOAD_PLACES:
+                detail = f'{UPLOAD_PLACES} uploads are being read: ask again when one has ended.'
+            else:
+                self._live_calls += 1
+                self._uploads += 1
+                return UploadPlace(self._end_upload)
+        raise problems.overloaded(detail, RETRY_AFTER_S)
+
+    def _end_upload(self) -> None:
+        with self._lock:
+            self._live_calls -= 1
+            self._uploads -= 1
+
+    def _end_call(self) -> None:
+        with self._lock:
+            self._live_calls -= 1
+
+    def run(
+        self,
+        work: Callable[[], Answer],
+        name: str,
+        request_id: str,
+        *,
+        member: str,
+        requested: datetime.datetime,
+        progress: Progress | None,
+        place: UploadPlace | None = None,
+    ) -> Job:
+        """Start *work* on a thread of its own; the job it ends, not yet listed.
 
         *work* answers rather than raises, so whoever reads its answer --
-        the route, or a job read later -- reads the same one.
+        the route through ``answer``, or a job read later -- reads the same
+        one. *member*, *requested* and *progress* are what the job says once
+        ``adopt`` lists it. A call is counted live until its thread ends; an
+        upload's *place*, taken before its read, is that count, and ``run``
+        owns it from here.
         """
-        loop = asyncio.get_running_loop()
-        answered: asyncio.Future[Answer] = loop.create_future()
-        with self._lock:
-            self._live_calls += 1
-
-        def settle(answer: Answer) -> None:
-            if not answered.cancelled():
-                answered.set_result(answer)
+        job = Job(member, requested, lambda: progress.last if progress else None, None)
+        if place is None:
+            with self._lock:
+                self._live_calls += 1
+            end = self._end_call
+        else:
+            end = place._taken_by_run()
 
         def run() -> None:
             try:
@@ -237,10 +335,10 @@ class JobRegistry:
                 fault.__cause__ = e
                 answer = problems.answered_by_member(fault, request_id)
             finally:
+                end()
                 with self._lock:
-                    self._live_calls -= 1
                     self._threads.discard(threading.current_thread())
-            loop.call_soon_threadsafe(settle, answer)
+            self._end(job, answer)
 
         thread = threading.Thread(target=run, name=f'rest {name}')
         with self._lock:
@@ -248,11 +346,60 @@ class JobRegistry:
         try:
             thread.start()
         except BaseException:
+            end()
             with self._lock:
-                self._live_calls -= 1
                 self._threads.discard(thread)
             raise
-        return answered
+        return job
+
+    def _end(self, job: Job, answer: Answer) -> None:
+        """Record *job*'s end, on the thread that ended it; wake who waits, and tell who is told.
+
+        A waiter is registered only while its loop runs (``answer``), so its
+        wake never meets a closed loop. ``ended`` is told after the lock is
+        let go: it reads the job's view, and a run's view names its files'
+        job through ``of_future``, which takes the lock.
+        """
+        with self._lock:
+            if job._answer is not None:
+                return
+            job._answer = answer
+            for loop, woken in job._waiters:
+                loop.call_soon_threadsafe(_woken, woken)
+            listed = job._listed
+        if listed:
+            self._ended(job)
+
+    async def answer(
+        self,
+        job: Job,
+        timeout_s: float | None = None,
+        also: asyncio.Future[None] | None = None,
+    ) -> Answer | None:
+        """*job*'s answer once it has ended, waiting up to *timeout_s* (None: until it ends) or until *also* settles; None if it has not.
+
+        On the server's loop. The waiter is registered on the job while it
+        waits and removed, on this loop, however the wait ends -- a loop's
+        owner cancels its tasks before it closes it -- so whoever ends the
+        job hands only to a loop that runs.
+        """
+        loop = asyncio.get_running_loop()
+        woken: asyncio.Future[None] = loop.create_future()
+        waiter = (loop, woken)
+        with self._lock:
+            if job._answer is not None:
+                return job._answer
+            job._waiters.add(waiter)
+        try:
+            await asyncio.wait(
+                {woken} if also is None else {woken, also},
+                timeout=timeout_s,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            with self._lock:
+                job._waiters.discard(waiter)
+        return job._answer
 
     def join(self, timeout_s: float) -> list[str]:
         """Wait up to *timeout_s* for every call's thread to end; the names of those still running."""
@@ -263,22 +410,18 @@ class JobRegistry:
             thread.join(max(0.0, deadline - time.monotonic()))
         return [t.name for t in threads if t.is_alive()]
 
-    def adopt(
-        self,
-        answered: asyncio.Future[Answer],
-        *,
-        member: str,
-        requested: datetime.datetime,
-        progress: Progress | None,
-    ) -> Job:
-        """Hold a call that outlived the client's wait as a job."""
-        return self._add(
-            member,
-            requested,
-            answered,
-            lambda: progress.last if progress else None,
-            operation=None,
-        )
+    def adopt(self, job: Job) -> Job:
+        """List a call ``run`` started that outlived the client's wait, as a job.
+
+        A call that ended meanwhile is told ended here, since its end found
+        it unlisted.
+        """
+        with self._lock:
+            self._list_locked(job)
+            ended = job._answer is not None
+        if ended:
+            self._ended(job)
+        return job
 
     def of_future(
         self,
@@ -287,7 +430,6 @@ class JobRegistry:
         member: str,
         answer: Callable[[Operation], Answer],
         progress: Callable[[], object],
-        loop: asyncio.AbstractEventLoop,
         files: Callable[[], object] | None = None,
     ) -> dict[str, object]:
         """The job a running call a member handed back is, in its wire form.
@@ -297,67 +439,39 @@ class JobRegistry:
         wire form; ``files``, for an operation with files, names their job
         in wire form. The same operation is the same job, however many times
         it is named, and from however many threads at once: a run's files
-        are named each time its job is read.
+        are named each time its job is read. A job a client forgot, or the
+        bounds let go, is held again when its operation is named again (the
+        last run's, read after it ended), so the id it answers can be read.
         """
         with self._lock:
             known = self._of_future.get(future)
-            if known is None:
-                answered: asyncio.Future[Answer] = loop.create_future()
-                job = self._add_locked(
-                    member, wall_time.now(), answered, progress, operation=future, files=files
-                )
+            if known is not None:
+                self._jobs.setdefault(known.id, known)
+            else:
+                job = Job(member, wall_time.now(), progress, future, files)
+                self._list_locked(job)
                 self._of_future[future] = job
         if known is not None:
             return known.view()
 
         def finished(done: Operation) -> None:
-            reply = answer(done)
-            loop.call_soon_threadsafe(
-                lambda: None if answered.done() else answered.set_result(reply)
-            )
+            self._end(job, answer(done))
 
-        self._tell_when_ended(job)
-        future.add_done_callback(finished)
+        if future.done():
+            # Ended here, before its view is read: an operation's callbacks run
+            # on its callback thread, so a job read from one would still say
+            # running when it is answered.
+            finished(future)
+        else:
+            future.add_done_callback(finished)
         return job.view()
 
-    def _add(
-        self,
-        member: str,
-        requested: datetime.datetime,
-        answered: asyncio.Future[Answer],
-        progress: Callable[[], object],
-        *,
-        operation: Operation | None,
-    ) -> Job:
-        with self._lock:
-            job = self._add_locked(member, requested, answered, progress, operation=operation)
-        self._tell_when_ended(job)
-        return job
-
-    def _add_locked(
-        self,
-        member: str,
-        requested: datetime.datetime,
-        answered: asyncio.Future[Answer],
-        progress: Callable[[], object],
-        *,
-        operation: Operation | None,
-        files: Callable[[], object] | None = None,
-    ) -> Job:
-        job_id = str(self._next)
+    def _list_locked(self, job: Job) -> None:
+        job.id = str(self._next)
         self._next += 1
-        job = Job(job_id, member, requested, answered, progress, operation, files)
-        self._jobs[job_id] = job
+        job._listed = True
+        self._jobs[job.id] = job
         self._prune()
-        return job
-
-    def _tell_when_ended(self, job: Job) -> None:
-        answered = job.answered
-        # A job is made on the loop or on its call's thread, and a future
-        # takes its callbacks only on its loop.
-        answered.get_loop().call_soon_threadsafe(
-            answered.add_done_callback, lambda _answered: self._ended(job)
-        )
 
     def _prune(self) -> None:
         finished = sorted(
@@ -382,52 +496,82 @@ class JobRegistry:
             raise problems.not_found(f'No job {job_id} is held.')
         return job
 
-    def operation(self, job_id: str) -> Operation:
-        """The operation the job with id *job_id* is, for a client that passes it by its id.
+    def operation(self, job_id: str, loc: tuple[str, ...]) -> Operation:
+        """The operation the job with id *job_id* is, sent by a client as the argument at *loc*.
 
         Raises:
-            ServerRefusedError: ``not_found``; ``invalid_request``, the job
-                is a call held as a job when it outlived its wait, which is
-                no operation.
+            ServerRefusedError: ``invalid_request``, its ``errors`` naming
+                the argument: no job *job_id* is held, or the job is a call
+                held as a job when it outlived its wait, which is no
+                operation.
         """
-        job = self.get(job_id)
+        with self._lock:
+            job = self._jobs.get(job_id)
+        if job is None:
+            raise problems.not_held(loc, f'No job {job_id} is held.')
         if job.operation is None:
-            raise problems.invalid_request(
+            raise problems.not_held(
+                loc,
                 f'Job {job_id} is a call held as a job when it outlived its wait: it is no '
-                'operation.'
+                'operation.',
             )
         return job.operation
 
-    def delete(self, job_id: str) -> Job | None:
-        """Forget a finished job, or ask a running one's operation to stop.
+    def stop(self, job_id: str) -> Job:
+        """Ask the job's operation to stop; the job, whether or not it has ended.
 
-        Blocks while the stop is sent. Returns None when the job was
-        forgotten; the job, still held, when its stop was asked -- the
-        operation ends on its own, and once ended the job is forgotten by
-        the next ``delete``. A stop asked once its operation's work has
-        ended, or of an operation with no stop (a still), does nothing.
+        Blocks while the stop is sent. The operation ends on its own, as the
+        stop leaves it; a stop asked once its operation's work has ended, or
+        of an operation with no stop (a still), does nothing, and an ended
+        job is kept with its answer.
 
         Raises:
-            ServerRefusedError: ``not_found``; ``not_cancellable`` (409), the
+            ServerRefusedError: ``not_found``; ``not_stoppable`` (409), the
                 job is a call adopted as one, which holds no operation to
                 stop.
             Exception: what the operation's stop raised -- a refusal of the
                 stop (a home on a board that cannot stop one).
         """
         job = self.get(job_id)
-        if job.finished:
-            with self._lock:
-                self._jobs.pop(job_id, None)
-            return None
         if job.operation is None:
             raise ServerRefusedError(
-                'not_cancellable',
+                'not_stoppable',
                 f'Job {job_id} is a call held as a job when it outlived its wait: it '
-                'holds no operation to stop, and is forgotten once it has ended.',
+                'holds no operation to stop.',
             )
         with calling(Caller.REST):
             job.operation.stop()
         return job
+
+    def delete(self, job_id: str, *, as_a_write: Callable[[Callable[[], None]], None]) -> None:
+        """Forget an ended job.
+
+        Args:
+            job_id: The job's id.
+            as_a_write: Runs the forget as the server's writes run, so a
+                client outside a held control session cannot take another's
+                result.
+
+        Raises:
+            ServerRefusedError: ``not_found``; ``job_running`` (409), the job
+                has not ended: its stop is ``stop``, and it is forgotten once
+                it has ended.
+            Exception: what ``as_a_write`` raised, the job kept -- a
+                ``ControlSessionRefusedError``.
+        """
+        job = self.get(job_id)
+        if not job.finished:
+            raise ServerRefusedError(
+                'job_running',
+                f'Job {job_id} is running: stop it with POST /api/v1/jobs/{job_id}/stop, '
+                'and forget it once it has ended.',
+            )
+
+        def forget() -> None:
+            with self._lock:
+                self._jobs.pop(job_id, None)
+
+        as_a_write(forget)
 
     def listing(self) -> list[dict[str, object]]:
         """Every job held, newest first."""

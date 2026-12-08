@@ -31,6 +31,7 @@ import pytest
 
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.run_events import RunEvents
+from tests.stock_channels import LED0, LED1
 from tests.test_composite_run_e2e import (
     composite_session,  # noqa: F401  -- imported as a fixture, used by name
     headless_settings,
@@ -69,7 +70,7 @@ class _StepGate:
     def events(self):
         return RunEvents(step_started=self._on_step)
 
-    def _on_step(self, _step_idx):
+    def _on_step(self, _started):
         self.reached.set()
         self.release.wait(timeout=60)
 
@@ -85,9 +86,9 @@ def _plain_scan_protocol(session):
     import _lumascope.modules.config_helpers as config_helpers
 
     input_config = config_helpers.get_composite_capture_config_from_settings(
-        session.settings,
+        session.settings_snapshot,
         session.scope.objective_helper,
-        position=session.get_current_plate_position(),
+        position=session.plate_position,
     )
     return session.scope.protocols.create_protocol(input_config=input_config)
 
@@ -101,14 +102,13 @@ def _record_led_calls(monkeypatch, led):
     """
     calls = []
 
-    for name in ('led_on', 'led_on_fast'):
-        real = getattr(led, name)
+    real = led.led_on
 
-        def _observed(*args, _real=real, _name=name, **kwargs):
-            calls.append((_name, args, kwargs))
-            return _real(*args, **kwargs)
+    def _observed(*args, **kwargs):
+        calls.append(('led_on', args, kwargs))
+        return real(*args, **kwargs)
 
-        monkeypatch.setattr(led, name, _observed)
+    monkeypatch.setattr(led, 'led_on', _observed)
 
     return calls
 
@@ -129,17 +129,16 @@ class TestARivalRunRefusesTheComposite:
         gate = _StepGate()
 
         outcome = runner.start_composite(
-            sequence_name='rival_incumbent',
             parent_dir=str(tmp_path),
             events=gate.events(),
         )
         try:
             assert gate.reached.wait(timeout=60), 'the first composite never reached a step'
-            assert session.activity_claim.run_holder is not None, (
+            assert session._activity_claim.run_holder is not None, (
                 'the parked run does not hold the claim'
             )
             with pytest.raises(ProtocolRunRefusedError) as refusal:
-                runner.start_composite(sequence_name='rival_second', parent_dir=str(tmp_path))
+                runner.start_composite(parent_dir=str(tmp_path))
         finally:
             gate.release.set()
 
@@ -149,7 +148,7 @@ class TestARivalRunRefusesTheComposite:
         )
 
         settled = outcome.result(timeout=120)
-        assert settled is not None and settled.merged, (
+        assert settled is not None and settled.artifact_path is not None, (
             f'the refused second click cost the first run its merge: {settled}'
         )
         assert pathlib.Path(settled.artifact_path).exists()
@@ -168,17 +167,16 @@ class TestARivalRunRefusesTheComposite:
 
         pending = runner.start_single_scan(
             _plain_scan_protocol(session),
-            sequence_name='scan_incumbent',
             parent_dir=str(tmp_path),
             events=gate.events(),
         )
         try:
             assert gate.reached.wait(timeout=60), 'the scan never reached a step'
-            assert session.activity_claim.run_holder is not None, (
+            assert session._activity_claim.run_holder is not None, (
                 'the parked scan does not hold the claim'
             )
             with pytest.raises(ProtocolRunRefusedError) as refusal:
-                runner.start_composite(sequence_name='composite_second', parent_dir=str(tmp_path))
+                runner.start_composite(parent_dir=str(tmp_path))
         finally:
             gate.release.set()
 
@@ -192,7 +190,7 @@ class TestARivalRunRefusesTheComposite:
         assert settled is not None and settled.status == 'completed', (
             f'the scan never completed: {settled}'
         )
-        assert session.activity_claim.run_holder is None, (
+        assert session._activity_claim.run_holder is None, (
             'the scan finished still holding the claim'
         )
         # The scan's own directory, and only it.
@@ -215,12 +213,12 @@ class TestADisconnectedCameraRefusesTheComposite:
         )
 
         with pytest.raises(ProtocolRunRefusedError) as refusal:
-            runner.start_composite(sequence_name='camera_off', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
 
         assert refusal.value.reason == 'not_connected', (
             f'a composite with no camera was refused for {refusal.value.reason!r}'
         )
-        assert session.activity_claim.run_holder is None, (
+        assert session._activity_claim.run_holder is None, (
             'the refused run left the activity claim held'
         )
         assert _run_dirs(tmp_path) == [], (
@@ -238,9 +236,9 @@ class TestADisconnectedCameraRefusesTheComposite:
         session.scope._camera_driver.disconnect()
 
         with pytest.raises(ProtocolRunRefusedError):
-            runner.start_composite(sequence_name='camera_off_1', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
         with pytest.raises(ProtocolRunRefusedError) as second:
-            runner.start_composite(sequence_name='camera_off_2', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
 
         assert second.value.reason == 'not_connected', (
             f'the second click was refused for {second.value.reason!r} -- the first '
@@ -256,14 +254,12 @@ class TestADisconnectedCameraRefusesTheComposite:
         session.scope._camera_driver.disconnect()
 
         with pytest.raises(ProtocolRunRefusedError):
-            runner.start_composite(sequence_name='camera_off', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
 
         session.scope._camera_driver.connect()
         session.scope.imaging.enable_streaming()
 
-        artifact = pathlib.Path(
-            runner.run_composite(sequence_name='after', parent_dir=str(tmp_path)).artifact_path
-        )
+        artifact = pathlib.Path(runner.run_composite(parent_dir=str(tmp_path)).artifact_path)
         assert artifact.exists(), 'the composite produced no file after the camera came back'
 
 
@@ -280,7 +276,7 @@ class TestFewerThanTwoChannels:
             open_composite_session(settings) as (_session, runner),
             pytest.raises(ProtocolRunRefusedError) as refusal,
         ):
-            runner.start_composite(sequence_name='too_few', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
 
         assert counted in str(refusal.value), str(refusal.value)
 
@@ -308,16 +304,51 @@ class TestFewerThanTwoChannels:
             led_calls = _record_led_calls(monkeypatch, session.scope._led_driver)
 
             with pytest.raises(ProtocolRunRefusedError) as refusal:
-                runner.start_composite(sequence_name='too_few', parent_dir=str(tmp_path))
+                runner.start_composite(parent_dir=str(tmp_path))
 
             assert refusal.value.reason == 'composite_needs_two_channels', (
                 f'{len(acquiring)} acquiring channel(s) refused for '
                 f'{refusal.value.reason!r}, not for the channel count'
             )
             assert led_calls == [], f'the refused composite lit the board: {led_calls}'
-            assert session.activity_claim.run_holder is None, (
+            assert session._activity_claim.run_holder is None, (
                 'the refused run left the activity claim held'
             )
             assert _run_dirs(tmp_path) == [], (
                 f'the refused run created a run directory: {_run_dirs(tmp_path)}'
             )
+
+
+class TestEveryChannelSetToCaptureIsInTheComposite:
+    """A channel set to capture is in the composite or the composite is refused.
+
+    A composite has one transmitted plane and takes no video. A second
+    transmitted channel, or a channel set to Video, was cut from the run
+    before prepare() saw it, so the composite was made without it and
+    nobody was told.
+    """
+
+    def test_two_transmitted_channels_are_refused_not_cut_to_one(self, tmp_path, monkeypatch):
+        settings = headless_settings(tmp_path, acquiring=('BF', 'PC', 'DF', LED0))
+        with open_composite_session(settings) as (session, runner):
+            led_calls = _record_led_calls(monkeypatch, session.scope._led_driver)
+            with pytest.raises(ProtocolRunRefusedError) as refusal:
+                runner.start_composite(parent_dir=str(tmp_path))
+
+        assert refusal.value.reason == 'composite_two_transmitted_channels', refusal.value.reason
+        assert 'BF, DF and PC are set to capture' in str(refusal.value), str(refusal.value)
+        assert led_calls == [], f'the refused composite lit the board: {led_calls}'
+        assert _run_dirs(tmp_path) == [], _run_dirs(tmp_path)
+
+    def test_a_channel_set_to_video_is_refused_by_name_not_left_out(self, tmp_path):
+        settings = headless_settings(tmp_path, acquiring=('BF', LED0))
+        settings[LED1]['acquire'] = 'video'
+        with (
+            open_composite_session(settings) as (_session, runner),
+            pytest.raises(ProtocolRunRefusedError) as refusal,
+        ):
+            runner.start_composite(parent_dir=str(tmp_path))
+
+        assert refusal.value.reason == 'composite_video_channel', refusal.value.reason
+        assert LED1 in str(refusal.value), str(refusal.value)
+        assert _run_dirs(tmp_path) == [], _run_dirs(tmp_path)

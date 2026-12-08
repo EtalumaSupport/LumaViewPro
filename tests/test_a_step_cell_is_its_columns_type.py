@@ -73,6 +73,7 @@ TWO_STEPS = [
         ('Z', 'high'),
         ('Exposure', '10 ms'),
         ('Sum', '2.5'),
+        ('Sum', '9223372036854775808'),
         ('Z-Slice', 'top'),
         ('Z-Slice', ''),
         ('Tile Group ID', 'first'),
@@ -80,7 +81,6 @@ TWO_STEPS = [
         ('Auto_Gain', ''),
         ('Acquire', 'photo'),
         ('Video Config', '{fps: 5'),
-        ('Stim_Config', '[1, 2]'),
     ],
 )
 def test_a_file_with_one_mistyped_cell_is_refused_naming_file_step_and_column(
@@ -109,6 +109,20 @@ def test_a_saved_false_autofocus_is_false_once_the_file_is_typed(tmp_path):
 
     assert protocol.step_row(step_index=0)['Auto_Focus'] is True
     assert protocol.step_row(step_index=1)['Auto_Focus'] is False
+
+
+def test_a_whole_number_cell_reads_back_as_written_past_a_floats_precision(tmp_path):
+    """2**53 + 1 is the first whole number a float cannot hold; read through one it is 2**53.
+
+    A runnable load reads every whole-number column by one reader, and the
+    post-processing load reads Z-Slice by it too before keeping a blank as -1.
+    """
+    past_a_float = 2**53 + 1
+    path = _with_cell(_saved(tmp_path, TWO_STEPS), 0, 'Tile Group ID', str(past_a_float))
+    path = _with_cell(path, 1, 'Z-Slice', str(past_a_float))
+
+    assert _load(path).steps()['Tile Group ID'].tolist()[0] == past_a_float
+    assert _load(path, StoredNames.KEPT).steps()['Z-Slice'].tolist()[1] == past_a_float
 
 
 def test_a_typed_file_loads_with_the_schemas_dtypes(tmp_path):
@@ -164,35 +178,38 @@ WRITES = {
         'Auto_Focus',
         lambda p, v: p.modify_autofocus(step_index=0, enabled=v),
     ),
+    'modify_autofocus_all_steps': (
+        'Auto_Focus',
+        lambda p, v: p.modify_autofocus_all_steps(enabled=v),
+    ),
     'modify_step_z_height': ('Z', lambda p, v: p.modify_step_z_height(step_index=0, z=v)),
     'apply_zstack_group_focus': (
         'Z',
         lambda p, v: p.apply_zstack_group_focus(reference_step_idx=0, z=v),
     ),
-    'apply_focus_all_layer_steps': (
+    'apply_focus_all_channel_steps': (
         'Z',
-        lambda p, v: p.apply_focus_all_layer_steps(layer='BF', z=v),
+        lambda p, v: p.apply_focus_all_channel_steps(channel='BF', z=v),
     ),
     'modify_step': (
         'Exposure',
         lambda p, v: p.modify_step(
             turret_slot=-1,
             step_index=0,
-            layer='BF',
-            layer_config={
+            channel='BF',
+            channel_config={
                 'autofocus': False,
                 'false_color': False,
                 'illumination_ma': 50.0,
                 'gain_db': 1.0,
                 'auto_gain': False,
                 'exposure_ms': v,
-                'sum': 1,
+                'frames_summed': 1,
                 'acquire': 'image',
-                'video_config': {'duration': 5},
+                'video_duration_s': 5,
             },
             plate_position=PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0),
             objective_id='10x Oly',
-            stim_configs={},
         ),
     ),
 }
@@ -224,14 +241,16 @@ def test_no_step_frame_write_sits_outside_the_typed_writers():
     # modify_name and _regenerate_step_name write text they build.
     typed_writers = {
         'Protocol.modify_autofocus',
+        'Protocol.modify_autofocus_all_steps',
         'Protocol.modify_step_z_height',
         'Protocol.apply_zstack_group_focus',
-        'Protocol.apply_focus_all_layer_steps',
+        'Protocol.apply_focus_all_channel_steps',
         'Protocol.modify_step',
         'Protocol.modify_name',
         'Protocol._regenerate_step_name',
         'Protocol.insert_step',
         'Protocol.set_turret_slot',
+        'Protocol.hold_steps_to',
     }
     writing = set()
     for qualname, node in walk_defs(parse_module('src/_lumascope/modules/protocol.py').body):
@@ -296,21 +315,51 @@ def test_a_runs_copy_reads_its_cells_as_its_source_does():
             channel_group_id=copy.new_channel_group_id(),
             turret_slot=-1,
             step_name='added',
-            layer='BF',
-            layer_config={
+            channel='BF',
+            channel_config={
                 'autofocus': 'maybe',
                 'false_color': False,
                 'illumination_ma': 50.0,
                 'gain_db': 1.0,
                 'auto_gain': False,
                 'exposure_ms': 10.0,
-                'sum': 1,
+                'frames_summed': 1,
                 'acquire': 'image',
-                'video_config': {'duration': 5},
-                'focus': None,
+                'video_duration_s': 5,
+                'focus_z_um': None,
             },
             plate_position=PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0),
             objective_id='10x Oly',
-            stim_configs={},
             after_step_index=1,
         )
+
+
+def test_a_step_built_from_a_channel_holds_its_recording_length_as_the_files_duration():
+    """A channel's ``video_duration_s`` is the step's Video Config ``duration``.
+
+    The setting is named for its field; the protocol file's cell keeps the
+    word every saved protocol holds, so a file written before the rename and
+    one written after read the same.
+    """
+    protocol = _build_protocol(TWO_STEPS)
+
+    protocol.modify_step(
+        turret_slot=-1,
+        step_index=0,
+        channel='BF',
+        channel_config={
+            'autofocus': False,
+            'false_color': False,
+            'illumination_ma': 50.0,
+            'gain_db': 1.0,
+            'auto_gain': False,
+            'exposure_ms': 2.0,
+            'frames_summed': 1,
+            'acquire': 'video',
+            'video_duration_s': 8,
+        },
+        plate_position=PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0),
+        objective_id='10x Oly',
+    )
+
+    assert protocol.step_row(0)['Video Config'] == {'duration': 8}

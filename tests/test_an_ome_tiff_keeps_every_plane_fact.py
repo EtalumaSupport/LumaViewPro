@@ -26,7 +26,7 @@ import numpy as np
 import tifffile as tf
 
 from _lumascope.modules import image_utils
-from _lumascope.modules.layer_record import release_color
+from _lumascope.modules.channel_record import release_color
 from tests.stock_channels import LED1
 
 _OME_NS = '{http://www.openmicroscopy.org/Schemas/OME/2016-06}'
@@ -44,22 +44,22 @@ def _every_plane_field() -> dict:
         'excitation_nm': 470.0,
         'datetime': datetime.datetime(2026, 10, 19, 12, 0, 0),
         'plate_pos_mm': {'x': 12.5, 'y': 30.25},
-        'z_pos_um': 4321.0,
+        'z_um': 4321.0,
         'illumination_ma': 120.0,
-        'exposure_time_ms': 50.0,
+        'exposure_ms': 50.0,
         'gain_db': 3.0,
         'black_level': 4,
         'frames_summed': 4,
-        'binning_size': 2,
+        'binning': 2,
         'timestamp_iso': '2026-10-19T12:00:00.123',
         'timestamp_source': 'camera_rebased',
         'illumination_timing': 'on_arrival',
         'recording_frame': 3,
         'stage_moving': True,
-        'timestamp_camera_ticks': 123456789,
-        'timestamp_camera_tick_hz': 1_000_000_000,
+        'camera_timestamp_ticks': 123456789,
+        'camera_timestamp_tick_hz': 1_000_000_000,
         'frame_id': 7,
-        'frame_validity': [
+        'judgments': [
             {
                 'source': 'led',
                 'counts': True,
@@ -71,8 +71,8 @@ def _every_plane_field() -> dict:
         ],
         'saturated_fraction': 0.0,
         'dark': False,
-        'camera_held_a_channel': True,
-        'camera_held_channel': LED1,
+        'held_a_channel': True,
+        'held_channel': LED1,
         'fallback_focus': 'Autofocus found no focus: the focus curve is flat.',
     }
 
@@ -140,7 +140,7 @@ def test_lvp_reads_an_ome_file_as_it_reads_an_imagej_file(tmp_path):
 
     assert ome == imagej
     assert ome['frames_summed'] == 4
-    assert ome['exposure_time_ms'] == 50.0
+    assert ome['exposure_ms'] == 50.0
 
 
 def test_a_numpy_value_is_kept_as_its_number(tmp_path):

@@ -16,7 +16,7 @@ import tifffile
 
 from _lumascope.modules import image_utils
 from _lumascope.modules.image_utils import mono_to_rgb_falsecolor
-from _lumascope.modules.layer_record import GREY, parse_display_color, release_color
+from _lumascope.modules.channel_record import GRAY, parse_display_color, release_color
 from tests.stock_channels import LED0, LED1, LED2
 
 
@@ -104,6 +104,47 @@ class TestSourcePreservation:
         assert (mono == mono_copy).all()
 
 
+def test_each_plane_is_the_mono_times_its_weight_rounded_for_every_layout():
+    """Every dtype, size, memory layout and colour gives each plane the mono
+    times its weight, rounded: odd and one-pixel sizes, strided, reversed and
+    Fortran-ordered views, whole and fractional weights."""
+    rng = np.random.default_rng(7)
+    monos = [
+        rng.integers(0, 256, (31, 37)).astype(np.uint8),
+        rng.integers(0, 4096, (31, 37)).astype(np.uint16),
+        rng.integers(0, 65536, (31, 37)).astype(np.uint16),
+    ]
+    views = {
+        'contiguous': lambda m: m,
+        'one pixel': lambda m: m[:1, :1],
+        'strided': lambda m: m[::2, ::3],
+        'reversed': lambda m: m[::-1],
+        'fortran': np.asfortranarray,
+    }
+    colours = [
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        (1.0, 1.0, 0.0),
+        GRAY,
+        (0.0, 0.0, 0.0),
+        parse_display_color('#ff8000'),
+    ]
+    wrong = []
+    for mono in monos:
+        for view_name, view in views.items():
+            source = view(mono)
+            for colour in colours:
+                rgb = mono_to_rgb_falsecolor(source, colour)
+                expected = np.stack(
+                    [np.rint(source.astype(np.float64) * w).astype(source.dtype) for w in colour],
+                    axis=-1,
+                )
+                if rgb.dtype != source.dtype or not np.array_equal(rgb, expected):
+                    wrong.append(f'{source.dtype} {view_name} {colour}')
+    assert wrong == []
+
+
 class TestAColourIsAValue:
     """A colour is the weights each writer multiplies by, so a channel need
     not be red, green or blue: a magenta or an orange channel is coloured,
@@ -173,7 +214,7 @@ class TestAColourIsAValue:
             file_loc=reference,
             metadata={**_METADATA, 'channel': 'BF'},
             ome=True,
-            color=GREY,
+            color=GRAY,
             significant_bits=8,
             save_encoding='right_aligned',
             white_bits=None,
@@ -197,10 +238,10 @@ class TestAColourIsAValue:
 _METADATA = {
     'pixel_size_um': 0.5,
     'objective': {'id': '20x Oly'},
-    'exposure_time_ms': 2.0,
+    'exposure_ms': 2.0,
     'gain_db': 1.0,
     'illumination_ma': 5.0,
-    'z_pos_um': 5000.0,
+    'z_um': 5000.0,
     'plate_pos_mm': {'x': 1.0, 'y': 2.0},
     'datetime': datetime.datetime(2026, 10, 13, 12, 0, 0),
 }

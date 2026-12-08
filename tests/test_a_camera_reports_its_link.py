@@ -17,16 +17,17 @@ from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.modules.lumascope_api.diagnostics import CameraLink
 from _lumascope.modules.scope_session import ScopeSession
 from tests.camera_fakes import bare_ids_camera, bare_pylon_camera
+from tests.pypylon_stub import PlaceholderParameter
 from tests.settings_fixtures import complete_settings
 
 
 def test_the_simulated_camera_is_on_usb3_and_reports_nothing_more(sim_scope):
-    assert sim_scope.diagnostics.get_camera_link_info() == CameraLink(
+    assert sim_scope.diagnostics.read_camera_link() == CameraLink(
         transport='USB3',
         link_speed=None,
         link_speed_unit=None,
         packet_size_bytes=None,
-        inter_packet_delay=None,
+        inter_packet_delay_ticks=None,
     )
 
 
@@ -40,12 +41,12 @@ def fx2_session():
 
 
 def test_the_fx2_is_usb2_at_the_speed_it_negotiated(fx2_session):
-    assert fx2_session.scope.diagnostics.get_camera_link_info() == CameraLink(
+    assert fx2_session.scope.diagnostics.read_camera_link() == CameraLink(
         transport='USB2',
         link_speed=480.0,
         link_speed_unit='Mbps',
         packet_size_bytes=None,
-        inter_packet_delay=None,
+        inter_packet_delay_ticks=None,
     )
 
 
@@ -57,7 +58,7 @@ def test_an_fx2_whose_speed_libusb_does_not_know_reports_no_speed_and_no_unit(
     fx2 = fx2_session.scope._camera_driver._fx2
     monkeypatch.setattr(fx2, 'link_speed_mbps', lambda: None)
 
-    info = fx2_session.scope.diagnostics.get_camera_link_info()
+    info = fx2_session.scope.diagnostics.read_camera_link()
 
     assert (info.link_speed, info.link_speed_unit) == (None, None)
 
@@ -74,7 +75,7 @@ def test_a_defect_in_the_fx2_link_read_is_lumaviewpros_not_the_cameras(fx2_sessi
     monkeypatch.setattr(fx2, 'link_speed_mbps', defect)
 
     with pytest.raises(TypeError, match='a defect in the speed read'):
-        fx2_session.scope.diagnostics.get_camera_link_info()
+        fx2_session.scope.diagnostics.read_camera_link()
 
 
 @pytest.mark.parametrize('libusb_speed, mbps', [(0, None), (2, 12.0), (3, 480.0), (4, 5000.0)])
@@ -102,8 +103,8 @@ def _pylon(values, device_class='BaslerUsb', speed_unit='bps'):
 
     def get_node(name):
         if name not in values:
-            raise genicam.LogicalErrorException('Node not existing')
-        return MagicMock()
+            return PlaceholderParameter(name)
+        return getattr(cam.active, name)
 
     cam.active.GetNodeMap.return_value.GetNode.side_effect = get_node
     cam.active.GetDeviceInfo.return_value.GetDeviceClass.return_value = device_class
@@ -120,7 +121,7 @@ def test_pylon_usb3_reports_its_link_speed_in_the_unit_it_declares():
         'link_speed': 5_000_000_000,
         'link_speed_unit': 'bps',
         'packet_size_bytes': None,
-        'inter_packet_delay': None,
+        'inter_packet_delay_ticks': None,
     }
 
 
@@ -143,7 +144,7 @@ def test_pylon_gige_reports_its_stream_packet_settings():
         'link_speed': 125_000_000,
         'link_speed_unit': 'Bps',
         'packet_size_bytes': 9000,
-        'inter_packet_delay': 1000,
+        'inter_packet_delay_ticks': 1000,
     }
 
 
@@ -179,7 +180,7 @@ def test_ids_usb3_reports_its_transport_and_link_speed():
         'link_speed': 400_000_000,
         'link_speed_unit': 'Bps',
         'packet_size_bytes': None,
-        'inter_packet_delay': None,
+        'inter_packet_delay_ticks': None,
     }
 
 

@@ -18,22 +18,35 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from _lumascope.drivers.exceptions import BoardNoReplyError, HardwareError
+from _lumascope.lib.real_numbers import is_finite_number
+from _lumascope.drivers.camera import CameraNodeHasNoValue, CameraNodeValue
+from _lumascope.drivers.usb_driver_binding import UsbIdentityState
 from _lumascope.lvp_logger import log_dir, logger
 from _lumascope.modules.finite_number import refuse_outside, refuse_unless_wait_s
 from _lumascope.modules.api_surface import Admission, ProgressCallback, api, api_fields
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
+    CameraNodeNotReadableError,
+    CameraSettingUnsupportedError,
     CaptureFailedError,
     HardwareCommandRefusedError,
     MissingPart,
 )
+from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.axes import Axis
 from _lumascope.drivers import host_clock
 from _lumascope.modules import wall_time
 
 if TYPE_CHECKING:
+    from _lumascope.drivers.protocols import (
+        LEDBoardProtocol,
+        MotorBoardProtocol,
+        TakesTextCommands,
+    )
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
+
+# A fan's PWM duty, in percent, ends included.
+FAN_DUTY_PCT_RANGE = (0, 100)
 
 # Motor-board verbs that move a motor, stop one, or rewrite a position
 # register. Sent raw they change the hardware behind MotionAPI, which then
@@ -48,10 +61,24 @@ _MOTOR_VERBS_ANYWHERE = ('ACTUAL_W', 'TARGET_W')
 # TMC5072 read half; bit 7 set is a register write) and a decimal payload.
 _SPI_READ = re.compile(r'SPI[A-Z]0X([0-7][0-9A-F])\d+')
 
-# What the diagnostics channel answers in place of a board's reply. They
-# come back as strings so a report can write them where the reply would
-# have gone; anything that times, parses or counts a reply tells them from
-# one with ``is_board_reply``.
+# LED-board commands that change what an LED emits: a channel's light, off
+# or output enable, a raw DAC value, the selftest's and calibration's ramps,
+# a calibration write, which changes what a current lights, and the
+# bootloader reboot. Sent raw they change the board behind IlluminationAPI,
+# which then reports LEDs lit or dark that are not. Matched as each firmware
+# dispatches them, after upper-casing and stripping the command: the v2
+# firmware compares the selftest, calibration and reboot whole and reads a
+# channel command from its LED or RAW prefix; the field firmware finds LED,
+# RAW, FIGHT and its legacy {TON / {TOF anywhere in the command.
+_LED_VERBS_WHOLE = frozenset(
+    {'SELFTEST', 'SELFTESTSLOW', 'CALIBRATE', 'CALSAVE', 'CALCLEAR', 'FWUPDATE'}
+)
+_LED_VERBS_ANYWHERE = ('LED', 'RAW', 'FIGHT', '{TON', '{TOF')
+# The one LED form carried: a channel read. Its R sits where both firmwares
+# read a set command's channel, and no channel is named R, so a firmware
+# that does not take it as a read refuses it without lighting anything.
+_LED_READ = re.compile(r'LEDREAD(\d*|S)')
+
 # What the camera benchmarks take: generous for any characterization, and
 # short of a lane wait the host cannot hold (a huge one overflowed it).
 _BENCHMARK_CYCLES = (1, 10_000)
@@ -63,17 +90,23 @@ _PROBE_DURATION_S = (0, 3_600)
 
 
 @api_fields(
-    'instance_id', 'present', 'service', 'provider', 'inf', 'version', 'date', 'problem_code'
+    'service',
+    'provider',
+    'inf',
+    'version',
+    'date',
+    'problem_code',
+    'problem_status',
+    'parent',
+    'interface_guids',
+    'ours',
+    'unreadable',
 )
 @dataclass(frozen=True)
-class UsbDeviceBinding:
-    """One device of a USB identity and the driver Windows has bound to it.
+class UsbBoundDriver:
+    """The driver Windows has bound to a USB device, and whether it started it.
 
     Attributes:
-        instance_id: Windows' instance ID: the identity, a backslash, then
-            the device's serial or port.
-        present: False for a device seen before on another port or at
-            another time, which keeps its binding until it is matched afresh.
         service: The bound driver's service (``WinUSB``, ``libusbK``,
             ``libusb0``); None when no driver is bound, and the package
             fields with it.
@@ -81,20 +114,68 @@ class UsbDeviceBinding:
         inf: The bound package's published INF (``oem12.inf``).
         version: The bound package's version.
         date: The bound package's date.
-        problem_code: Device Manager's problem code; None for none.
+        problem_code: Device Manager's problem code; None or 0 for none.
+            A driver bound with a problem code was not started by Windows
+            (31: its driver could not be loaded).
+        problem_status: The Windows status behind the problem code, its
+            32 bits unsigned; None or 0 for none.
+        parent: The instance ID of the hub the device is on; None when
+            Windows names none.
+        interface_guids: The device interface GUIDs the bound package
+            registered for the device; None when no package registered any.
+        ours: Whether the bound package is LumaViewPro's.
+        unreadable: Each property Windows gave in a type LumaViewPro does
+            not read, with that type; empty when every one was read.
     """
 
-    instance_id: str
-    present: bool
     service: str | None
     provider: str | None
     inf: str | None
     version: str | None
     date: str | None
     problem_code: int | None
+    problem_status: int | None
+    parent: str | None
+    interface_guids: tuple[str, ...] | None
+    ours: bool
+    unreadable: tuple[str, ...]
 
 
-@api_fields('hardware_id', 'name', 'needs', 'usable', 'devices')
+@api_fields(
+    'instance_id',
+    'present',
+    'service',
+    'provider',
+    'inf',
+    'version',
+    'date',
+    'problem_code',
+    'problem_status',
+    'location',
+    'parent',
+    'interface_guids',
+    'ours',
+    'unreadable',
+)
+@dataclass(frozen=True)
+class UsbDeviceBinding(UsbBoundDriver):
+    """One device of a USB identity and the driver Windows has bound to it.
+
+    Attributes:
+        instance_id: Windows' instance ID: the identity, a backslash, then
+            the device's serial or port.
+        present: False for a device seen before on another port or at
+            another time, which keeps its binding until it is matched afresh.
+        location: The port and hub Windows names (``Port_#0002.Hub_#0001``);
+            None when it names none.
+    """
+
+    instance_id: str
+    present: bool
+    location: str | None
+
+
+@api_fields('hardware_id', 'name', 'state', 'devices')
 @dataclass(frozen=True)
 class UsbIdentityBindings:
     """A USB identity of a Lumascope Classic and each of its devices' drivers.
@@ -103,21 +184,97 @@ class UsbIdentityBindings:
         hardware_id: ``USB\\VID_04B4&PID_8613`` (the bootloader) or
             ``USB\\VID_04B4&PID_EA17`` (the running firmware).
         name: Its name in Device Manager.
-        needs: The drivers LumaViewPro can use it on, lower case.
-        usable: False when a present device is on none of them; a device
+        state: ``NO_DEVICE`` when no device of it is plugged in (a device
             seen before does not count, since it is matched afresh when
-            plugged.
+            plugged); ``OURS_STARTED`` when every device plugged in is on
+            LumaViewPro's driver, started by Windows; ``NOT_USABLE`` when one
+            is on no driver, on a package not LumaViewPro's, or on
+            LumaViewPro's and not started by Windows (a problem code), which
+            the camera's connect refuses whatever else could drive it.
         devices: Every device of it, present or seen before.
     """
 
     hardware_id: str
     name: str
-    needs: tuple[str, ...]
-    usable: bool
+    state: UsbIdentityState
     devices: tuple[UsbDeviceBinding, ...]
 
 
-@api_fields('transport', 'link_speed', 'link_speed_unit', 'packet_size_bytes', 'inter_packet_delay')
+@api_fields(
+    'vendor_id',
+    'product_id',
+    'vendor',
+    'instance_id',
+    'location',
+    'present',
+    'driver',
+    'speed_mbps',
+    'port_best_mbps',
+    'unreadable',
+)
+@dataclass(frozen=True)
+class UsbCensusDevice:
+    """One device on the USB bus, each layer the host could read.
+
+    Attributes:
+        vendor_id: The USB vendor ID, four hex digits upper case; None
+            where Windows names none (a hub).
+        product_id: The USB product ID, as ``vendor_id``.
+        vendor: Which part of a Lumascope its vendor makes (``'Basler'``,
+            ``'Cypress (the Lumascope Classic)'``); None for a device of
+            another vendor, listed for its problem code.
+        instance_id: Windows' instance ID; None off Windows.
+        location: Where it is: Windows' port and hub, or the USB library's
+            bus and port path; None when neither is given.
+        present: False for a device Windows saw before and does not see now.
+        driver: The driver Windows bound to it, whose package, and whether
+            Windows started it; None off Windows, or when a property it is
+            decided by could not be read (named in ``unreadable``).
+        speed_mbps: The speed it negotiated, in Mb/s; None when not read.
+        port_best_mbps: The fastest speed its port supports, in Mb/s; None
+            when not read, as off Windows.
+        unreadable: Each layer the host could not read for it, with why.
+    """
+
+    vendor_id: str | None
+    product_id: str | None
+    vendor: str | None
+    instance_id: str | None
+    location: str | None
+    present: bool
+    driver: UsbBoundDriver | None
+    speed_mbps: float | None
+    port_best_mbps: float | None
+    unreadable: tuple[str, ...]
+
+
+@api_fields('source', 'devices', 'unreadable')
+@dataclass(frozen=True)
+class UsbBusCensus:
+    """What is on the USB bus of each vendor a Lumascope is built from.
+
+    Attributes:
+        source: What the host read the bus through: ``"Windows' device
+            list"``, the USB library and its version, or ``'the simulated
+            bus'``.
+        devices: Each device of a Lumascope vendor (Cypress, Basler, IDS,
+            Microchip, Raspberry Pi), present or seen before, then each
+            other present device Windows has a problem code for, in the
+            order the host listed them; empty when ``unreadable``.
+        unreadable: Why the host's device list could not be read (Windows'
+            device list failed, or off Windows the USB library is not in
+            use); None when it was read. What is on the bus is then not
+            known, never empty.
+    """
+
+    source: str
+    devices: tuple[UsbCensusDevice, ...]
+    unreadable: str | None
+
+
+@api_fields(
+    'transport', 'link_speed', 'link_speed_unit', 'packet_size_bytes', 'inter_packet_delay_ticks'
+)
 @dataclass(frozen=True)
 class CameraLink:
     """The camera's link to the host, read live; each field None where the
@@ -133,18 +290,18 @@ class CameraLink:
             could read.
         link_speed_unit: The unit the camera declares for ``link_speed``.
         packet_size_bytes: GigE's stream packet size.
-        inter_packet_delay: GigE's inter-packet delay, in the camera's ticks.
+        inter_packet_delay_ticks: GigE's inter-packet delay, in the camera's ticks.
     """
 
     transport: str | None
     link_speed: float | None
     link_speed_unit: str | None
     packet_size_bytes: int | None
-    inter_packet_delay: int | None
+    inter_packet_delay_ticks: int | None
 
 
 class MotorCommandSet(enum.StrEnum):
-    """The motor board's text command set, as ``get_motor_info().command_set`` names it.
+    """The motor board's text command set, as ``motor_info.command_set`` names it.
 
     The EL-0940's (INFO, FULLINFO, ACTUAL_R, SPI and the rest). A board
     with no text command channel (the TMCM-6110, which speaks binary
@@ -155,7 +312,7 @@ class MotorCommandSet(enum.StrEnum):
 
 
 class LedCommandSet(enum.StrEnum):
-    """The LED board's text command set, as ``get_led_info().command_set`` names it.
+    """The LED board's text command set, as ``led_info.command_set`` names it.
 
     INFO predates the v2 firmware; SELFTEST, I2CSCAN and the LEDREAD
     current reads came with it. A board with no text command channel at
@@ -175,13 +332,10 @@ class MotorBoardInfo:
     answer, or a reply that could not be read.
 
     Attributes:
-        model: The scope model the board reports (``'LS850T'``), the board's
-            own report and not ``channel_identity.model``, which falls back to
-            the operator's selection.
+        model: The scope model the board itself reports (``'LS850T'``).
         serial_number: The board's serial number.
-        firmware_version: The parsed version, or ``ORIGINAL_FIRMWARE``
-            (``'original'``) for a board that answered INFO with no version
-            string.
+        firmware_version: The parsed version, or ``'original'`` for a
+            board that answered INFO with no version string.
         firmware_date: The date INFO carried.
         command_set: ``MotorCommandSet.TEXT`` for a board with a text command
             channel; None for one without (the TMCM-6110, which speaks binary
@@ -202,7 +356,7 @@ class LedBoardInfo:
 
     Each field is None when it is unknown: no board, a board that did not
     answer, or one with no firmware of its own (an FX2 scope's LED
-    peripheral). Whether a board is connected is ``led_connected``.
+    peripheral).
 
     Attributes:
         firmware_version: As ``MotorBoardInfo.firmware_version``.
@@ -217,18 +371,13 @@ class LedBoardInfo:
     command_set: LedCommandSet | None
 
 
-NOT_CONNECTED = 'Board not connected'
-NO_REPLY = 'None'  # a single-line read that timed out
-NO_RESPONSE = 'No response'  # a multi-line read that returned nothing
-ERROR_PREFIX = 'Error: '
-
 # What ``firmware_version`` names for a board that answered INFO with no
 # version string: the original firmware, which predates version numbers and
 # is told apart by its date. None is kept for a board that did not answer.
 ORIGINAL_FIRMWARE = 'original'
 
 
-def _firmware_identity(driver) -> dict:
+def _firmware_identity(driver: MotorBoardProtocol | LEDBoardProtocol) -> dict:
     """A board's firmware as the API names it: version and date.
 
     The driver parses INFO; the original firmware carries a date but no
@@ -242,11 +391,10 @@ def _firmware_identity(driver) -> dict:
     return {'firmware_version': version, 'firmware_date': driver.firmware_date}
 
 
-def is_board_reply(response: str | list[str] | None) -> bool:
-    """True when ``response`` is a board's reply, not the channel's stand-in for one."""
-    if not response or response in (NOT_CONNECTED, NO_REPLY, NO_RESPONSE):
-        return False
-    return not (isinstance(response, str) and response.startswith(ERROR_PREFIX))
+def _lacking(part: Part, member: str) -> HardwareCommandRefusedError:
+    """The refusal of ``member`` because this scope's board lacks ``part``."""
+    missing = MissingPart(part)
+    return HardwareCommandRefusedError(missing.reason, member, missing=missing)
 
 
 def _refuse_motor_verb(command: str) -> None:
@@ -264,20 +412,31 @@ def _refuse_motor_verb(command: str) -> None:
         )
 
 
-class DiagnosticsAPI:
-    """Diagnostics sub-API. Forwards to Lumascope composition root.
+def _refuse_led_verb(command: str) -> None:
+    """Raise if ``command`` would change what an LED emits."""
+    verb = command.strip().upper()
+    if verb in _LED_VERBS_WHOLE or (
+        any(v in verb for v in _LED_VERBS_ANYWHERE) and not _LED_READ.fullmatch(verb)
+    ):
+        raise ValueError(
+            f'{command!r} changes what an LED emits and is not carried by the '
+            f'diagnostics channel: use the illumination API (led_on, led_off, '
+            f'leds_off) or run_led_selftest, which keep the LED record'
+        )
 
-    Every member that transmits runs on its device's lane, so while a run, a
-    diagnostic or a home holds the scope it is refused to anyone not acting under
-    the holder's taking. The one exception is the camera temperature read,
-    which the lane admits whatever holds: it changes nothing a holder
-    depends on, and the temperature log keeps running through a run. The
-    board commands go on the IO lane through the motion API's dispatcher,
-    the lane's one blocking dispatch with a wait bound.
+
+class DiagnosticsAPI:
+    """Reads for support and monitoring: the boards' identity, the camera's
+    link and temperatures, the host's USB devices.
+
+    Each answers while a run, a diagnostic or a home holds the scope: the
+    boards' identity is the one they reported when they connected, the
+    camera's reads are admitted on its lane whatever holds the scope, and
+    the USB census asks the host, not the scope.
     """
 
     # Wait bounds past the command's own serial timeout: queue time behind
-    # the IO lane's other work, which is a liveness margin, not a budget.
+    # the board's lane's other work, which is a liveness margin, not a budget.
     _BOARD_QUEUE_MARGIN_S = 30.0
     # A grab stop or start has been measured near 11 s on a Pylon body; a
     # cycle is one of each, so this bounds one cycle with room to spare.
@@ -288,14 +447,10 @@ class DiagnosticsAPI:
 
     # --- Camera probes ---
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
-    def get_camera_temperatures_degc(self) -> dict[str, float] | None:
+    def read_camera_temperatures_degc(self) -> dict[str, float] | None:
         """Get all camera temperature sensor readings.
 
-        Runs on the camera lane, admitted whatever holds the scope: the read
-        sets the camera's temperature selector, which must not interleave
-        with another camera write, but a run does not stop it. It waits
-        behind what is queued there, up to 170 s, which a long summed capture
-        or an engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Returns:
             dict[str, float] | None: Each sensor's temperature in degC, by
@@ -303,8 +458,9 @@ class DiagnosticsAPI:
             ``'FpgaCore'``; ``'Device'`` on an IDS body with one sensor). Empty
             only for a camera with no temperature sensor
             (``capabilities.camera_reports_temperature`` False). None when no
-            camera is connected, after ``disconnect()`` too: a read with no
-            camera to describe.
+            camera is connected, after the scope's shutdown too: a read with no
+            camera to describe. A temperature probe that failed as the
+            camera came up does not stop the read, which is live.
 
         Raises:
             CameraReadFailedError: ``'camera_read_failed'``, a camera is
@@ -312,49 +468,167 @@ class DiagnosticsAPI:
         """
         return self._scope.camera._read_on_lane(
             self._get_camera_temperatures_degc_impl,
-            'get_camera_temperatures_degc',
+            'read_camera_temperatures_degc',
             satisfied_when_absent=None,
         )
 
     def _get_camera_temperatures_degc_impl(self) -> dict[str, float] | None:
         driver = self._scope._camera_driver
-        if not driver or not driver.active:
+        if not self._scope.camera_connected:
             return None
         return driver.get_all_temperatures()
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
-    def get_camera_link_info(self) -> CameraLink | None:
+    def read_camera_link(self) -> CameraLink | None:
         """Read the camera's link, live.
 
-        Runs on the camera lane, admitted whatever holds the scope, like the
-        temperature read: the reads are node reads that must not interleave
-        with a camera write, and a run does not stop them. It waits behind
-        what is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Returns:
             CameraLink | None: The link, each field None where the camera
                 does not report it. None when no camera is connected, after
-                ``disconnect()`` too.
+                the scope's shutdown too.
 
         Raises:
             CameraReadFailedError: ``'camera_read_failed'``, a field the
                 camera reports could not be read.
         """
         return self._scope.camera._read_on_lane(
-            self._get_camera_link_info_impl, 'get_camera_link_info', satisfied_when_absent=None
+            self._get_camera_link_info_impl, 'read_camera_link', satisfied_when_absent=None
         )
 
     def _get_camera_link_info_impl(self) -> CameraLink | None:
         driver = self._scope._camera_driver
-        if not driver or not driver.active:
+        if not self._scope.camera_connected:
             return None
         # Built by name, so a field the drivers' link_info gains or loses
         # fails here rather than going unpublished.
         return CameraLink(**driver.get_link_info())
 
-    @api(reads=True)
-    def get_camera_usb_bindings(self) -> tuple[UsbIdentityBindings, ...] | None:
+    def read_camera_uptime_s(self) -> float | None:
+        """Read how long the camera has been powered, live: the seconds since
+        its last power-up or reset.
+
+        The camera's own clock counts from its power-up, and a reset
+        (``DeviceReset``) restarts it; a reconnect does not. So a few seconds
+        at bring-up says the camera was just powered on, and minutes or hours
+        that it kept running from before, except on a Basler USB camera,
+        which LumaViewPro resets at every connect: there it counts from that
+        reset. The clock is the one a capture maps onto the host's
+        (``imaging.map_camera_clock``), latched now.
+
+        Waits behind queued camera work, up to 170 s.
+
+        Returns:
+            float | None: The seconds since the camera's last power-up or
+                reset. None for a camera without a clock latch
+                (``capabilities.camera_has_clock_latch``), and when the latch
+                probe failed as the camera came up; None when no camera is
+                connected, after the scope's shutdown too.
+
+        Raises:
+            CameraReadFailedError: ``'camera_read_failed'``, the latch or the
+                read of what it latched failed.
+        """
+        return self._scope.camera._read_on_lane(
+            self._read_camera_uptime_impl, 'read_camera_uptime_s', satisfied_when_absent=None
+        )
+
+    def _read_camera_uptime_impl(self) -> float | None:
+        mapping = self._scope.imaging._clock_mapping_for_record()
+        if mapping is None:
+            return None
+        return mapping.camera_ticks / mapping.tick_hz
+
+    @api(in_process=True, reads=True, engineering=True, admitted_by=(Admission.LANE_OVERRIDE,))
+    def read_camera_node(self, name: str, node_map: str = 'device') -> CameraNodeValue | None:
+        """Read one of the camera's settings by the camera's own name, live.
+
+        A bench and support read. The name is the camera's (a GenICam
+        node: ``Gain``, ``DeviceTemperature``,
+        ``BslChunkTimestampSelector``), so any setting the camera has is
+        read without a member of its own; the answer is the camera's, in
+        the camera's units. A node that a selector indexes
+        (``DeviceTemperature`` under ``DeviceTemperatureSelector``) reads at
+        the selector's present entry.
+
+        A setting the API names has its own read, in the API's units:
+        gain ``camera.read_gain_db``, exposure ``camera.read_exposure_ms``,
+        auto-gain and auto-exposure ``camera.read_auto_gain`` /
+        ``read_auto_exposure``, binning ``camera.read_binning``, frame size
+        ``camera.read_frame_size``, pixel format
+        ``camera.read_pixel_format``, black level
+        ``camera.read_black_level``, frame rate
+        ``camera.read_frame_rate_fps``, the sensor's temperatures
+        ``diagnostics.read_camera_temperatures_degc``.
+
+        Waits behind queued camera work, up to 170 s.
+
+        Args:
+            name: The node's name, as the camera's SDK names it.
+            node_map: Which of the camera's maps holds it, one of
+                ``capabilities.camera_node_maps``: ``'device'``, the
+                camera's own, holds its settings; on a Basler,
+                ``'stream'`` holds the stream grabber's statistics and
+                ``'instant_camera'`` the SDK's buffer counts.
+
+        Returns:
+            CameraNodeValue | None: The value and the unit the node states
+                (an enumeration's value is its symbolic name); None when
+                the map has no node of that name.
+
+        Raises:
+            CameraSettingUnsupportedError: ``'camera_node_unsupported'``,
+                the camera has no named settings
+                (``capabilities.camera_node_maps`` is empty: a Classic's,
+                the simulated camera's). Nothing reaches the camera.
+            ArgumentRefusedError: ``'not_offered'``, ``node_map`` is not one
+                of ``capabilities.camera_node_maps``; ``'wrong_kind'``,
+                ``name`` is not a node name. Nothing reaches the camera.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none connected; ``'scope_disconnected'`` after
+                the scope's shutdown.
+            CameraNodeNotReadableError: The node holds no value to read, the
+                reason its kind: ``'command'``, ``'category'``,
+                ``'register'``, ``'port'``, ``'enum_entry'``; or
+                ``'not_readable_now'``, a value node the camera does not
+                offer for reading in its present state.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera did
+                not answer the read.
+        """
+        # A scope that came up with no camera has no maps; it is refused for
+        # the camera's absence, not as a camera without named settings.
+        self._scope.camera.refuse_camera_not_connected('read_camera_node')
+        maps = self._scope.capabilities.camera_node_maps
+        if not maps:
+            raise CameraSettingUnsupportedError(
+                'camera_node',
+                name,
+                (),
+                message='This camera has no named settings to read by name.',
+            )
+        if node_map not in maps:
+            raise ArgumentRefusedError(
+                'not_offered', argument='node_map', value=node_map, offered=maps
+            )
+        if not name.isidentifier():
+            raise ArgumentRefusedError(
+                'wrong_kind',
+                argument='name',
+                value=name,
+                takes='a node name: letters, digits and underscores, not starting with a digit',
+            )
+        return self._scope.camera._read_on_lane(
+            self._read_camera_node_impl, 'read_camera_node', args=(name, node_map)
+        )
+
+    def _read_camera_node_impl(self, name: str, node_map: str) -> CameraNodeValue | None:
+        answer = self._scope._camera_driver.read_node(name, node_map)
+        if isinstance(answer, CameraNodeHasNoValue):
+            raise CameraNodeNotReadableError(name, node_map, answer)
+        return answer
+
+    def read_camera_usb_bindings(self) -> tuple[UsbIdentityBindings, ...] | None:
         """Which driver Windows has bound to each USB identity of a Lumascope Classic.
 
         The FX2 is two USB devices in turn, the bootloader and the running
@@ -375,8 +649,7 @@ class DiagnosticsAPI:
             DEVICE_NAMES,
             FX2_BOOTLOADER,
             FX2_FIRMWARE,
-            USABLE_SERVICES,
-            unusable,
+            identity_state,
         )
 
         answer = []
@@ -388,14 +661,52 @@ class DiagnosticsAPI:
                 UsbIdentityBindings(
                     hardware_id=identity,
                     name=DEVICE_NAMES[identity],
-                    needs=tuple(sorted(USABLE_SERVICES[identity])),
-                    usable=not unusable(identity, devices),
+                    state=identity_state(devices),
                     # Built field by field, so a field the driver's record
                     # gains or loses fails here rather than going unpublished.
                     devices=tuple(UsbDeviceBinding(**dataclasses.asdict(d)) for d in devices),
                 )
             )
         return tuple(answer)
+
+    @api(reads=True)
+    def read_usb_census(self) -> UsbBusCensus:
+        """Every device of each vendor a Lumascope is built from, on this host's USB bus, read now.
+
+        For each: where it is, the driver Windows bound to it and whether
+        Windows started it, the speed it negotiated and the best its port
+        can do, each layer the host can read; on Windows, every other
+        present device with a problem code too. The census bring-up logs,
+        read again, so a device plugged since is in it. Read without
+        elevation; takes no lane: it asks the host's device list, not the
+        scope. A simulated scope's is its own parts, never the host's. A
+        host whose device list cannot be read answers a census that says why.
+
+        Raises:
+            Nothing.
+        """
+        census = self._scope._read_usb_census()
+        return UsbBusCensus(
+            source=census.source,
+            devices=tuple(
+                UsbCensusDevice(
+                    # Built field by field, so a field the driver's record
+                    # gains or loses fails here rather than going unpublished.
+                    **{
+                        field.name: getattr(device, field.name)
+                        for field in dataclasses.fields(device)
+                        if field.name != 'driver'
+                    },
+                    driver=(
+                        None
+                        if device.driver is None
+                        else UsbBoundDriver(**dataclasses.asdict(device.driver))
+                    ),
+                )
+                for device in census.devices
+            ),
+            unreadable=census.unreadable,
+        )
 
     @api(in_process=True, engineering=True)
     def run_camera_bandwidth_test(
@@ -407,7 +718,7 @@ class DiagnosticsAPI:
     ) -> dict:
         """Run an N-frame camera throughput test through the production capture path.
 
-        Every frame is grabbed through ``ImagingAPI.get_image``, so the
+        Every frame is grabbed through ``ImagingAPI.capture_image``, so the
         numbers are those of the path a protocol and the live view capture
         through.
 
@@ -472,7 +783,7 @@ class DiagnosticsAPI:
             try:
                 # force_to_8bit=False keeps native depth so frame size
                 # reflects the actual bytes the SDK delivered.
-                frame = self._scope.imaging.get_image(force_to_8bit=False, force_new_capture=True)
+                frame = self._scope.imaging.capture_image(force_to_8bit=False)
             except CaptureFailedError as failed:
                 results['num_frames_failed'] += 1
                 by_reason = results['failed_by_reason']
@@ -646,9 +957,9 @@ class DiagnosticsAPI:
             'written_to': None,
         }
 
-        if not self._scope._camera_driver or not self._scope._camera_driver.active:
-            results['errors'].append('Camera not active')
-            return results
+        # The lane asked before the body ran; a camera gone since is the
+        # refusal its siblings raise, never a result with an error line.
+        self._scope.camera.refuse_camera_not_connected('run_grab_lifecycle_benchmark')
 
         results['camera_model'] = self._scope.capabilities.camera_model
         results['pylon_version'] = self._scope.capabilities.camera_sdk_version
@@ -815,9 +1126,8 @@ class DiagnosticsAPI:
 
         Returns:
             dict: The camera's snapshot with the host, the times and the
-                ``output_path``; ``{'connected': False, 'errors': [...]}``
-                with no camera active, and ``'supported': False`` besides for
-                a camera whose driver has no probe.
+                ``output_path``; ``{'connected': False, 'supported': False,
+                'errors': [...]}`` for a camera whose driver has no probe.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -877,11 +1187,13 @@ class DiagnosticsAPI:
 
         Returns:
             dict: Snapshot from driver plus host / timestamps /
-                output_path metadata. Returns
-                ``{'connected': False, 'errors': [...]}`` if no
-                camera is active, and ``{'connected': False, 'supported':
+                output_path metadata; ``{'connected': False, 'supported':
                 False, 'errors': [...]}`` for a camera whose driver has no
                 probe.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none connected.
         """
         if progress_cb is not None:
             try:
@@ -889,8 +1201,8 @@ class DiagnosticsAPI:
             except Exception:
                 pass
 
-        if not self._scope._camera_driver or not self._scope._camera_driver.active:
-            return {'connected': False, 'errors': ['Camera not active']}
+        # The lane asked before the body ran; a camera gone since is refused.
+        self._scope.camera.refuse_camera_not_connected('run_pylon_diagnostic_probe')
 
         if not hasattr(self._scope._camera_driver, 'read_diagnostic_snapshot'):
             return {
@@ -1016,38 +1328,35 @@ class DiagnosticsAPI:
                 driver's default.
 
         Returns:
-            str: Response from the board, ``'None'`` when it did not answer,
-                ``'Board not connected'`` with no board connected
-                (``_board_connected``), or ``'Error: <msg>'`` if its port
-                failed.
+            str: The board's reply, as it sent it: a firmware ``ERROR:``
+                line is a reply.
 
         Raises:
             ValueError: A motor command that moves, stops or repositions a
-                motor; the motion API carries those.
+                motor, which the motion API carries; an LED command that
+                changes what an LED emits, which the illumination API and
+                ``run_led_selftest`` carry; or a target that is neither
+                ``'led'`` nor ``'motor'``. Nothing was sent.
             HardwareCommandRefusedError: a run, a diagnostic or a home holds the
-                scope and this call is not made under its taking; the
-                command is not sent. An exchange that fails once sent is
-                still answered with ``'Error: <msg>'``. Or
-                ``'not_on_this_scope'``, ``MissingPart.TEXT_COMMANDS``: the
-                board takes no text commands (a TMCM-6110, a Classic's FX2
-                LED controller); nothing is sent.
+                scope and this call is not made under its taking. Or the
+                board is not there, as every command for it is refused:
+                ``'not_connected'``, naming the motor or LED controller;
+                ``'axis_absent'``, ``MissingPart(Part.MOTORS)``, for a motor
+                command on a manual scope. Or ``'not_on_this_scope'``,
+                ``MissingPart(Part.TEXT_COMMANDS)``: the board takes no text
+                commands (a TMCM-6110, a Classic's FX2 LED controller).
+                Nothing was sent.
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 ``timeout_s`` is not a wait from 0 to 30 days. Nothing was
                 sent.
+            BoardNoReplyError: the board did not answer, or the port failed
+                after the command was sent.
+            BoardPortFailedError: the port is closed, or failed before the
+                command was sent.
         """
-        if isinstance(target, str) and target.lower() in ('motor', 'motion'):
-            _refuse_motor_verb(command)
         if timeout_s is not None:
             refuse_unless_wait_s(timeout_s, 'timeout_s')
-        try:
-            board = self._diagnostic_target_board(target)
-        except ValueError as e:
-            logger.warning(f'[SCOPE API ] send_diagnostic_command: {e}')
-            return f'{ERROR_PREFIX}{e}'
-
-        if not self._board_connected(board):
-            return NOT_CONNECTED
-        self._refuse_no_text_commands(board, 'send_diagnostic_command')
+        role, board = self._diagnostic_board(target, command, 'send_diagnostic_command')
 
         logger.debug(
             f'[SCOPE API ] send_diagnostic_command(target={target}, command={command!r}, '
@@ -1059,32 +1368,15 @@ class DiagnosticsAPI:
         if timeout_s is not None:
             # driver exchange_command keeps bare `timeout` (pyserial-shaped)
             kwargs['timeout'] = timeout_s
-        return self._scope.motion._dispatch_motion(
-            self._exchange_command_impl,
+        return self._scope._call_on_board(
+            role,
+            board.exchange_command,
             'send_diagnostic_command',
-            args=(board, target, command),
+            args=(command,),
             kwargs=kwargs,
             timeout_s=(timeout_s or 0.0) + self._BOARD_QUEUE_MARGIN_S,
             slow_task_threshold_sec=timeout_s,
         )
-
-    @staticmethod
-    def _refuse_no_text_commands(board, member: str) -> None:
-        if not board.takes_text_commands:
-            part = MissingPart.TEXT_COMMANDS
-            raise HardwareCommandRefusedError(part.reason, member, missing=part)
-
-    @staticmethod
-    def _exchange_command_impl(board, target: str, command: str, **kwargs) -> str:
-        try:
-            return board.exchange_command(command, **kwargs)
-        except BoardNoReplyError:
-            return NO_REPLY
-        except HardwareError as e:
-            logger.warning(
-                f'[SCOPE API ] send_diagnostic_command({target}, {command!r}) failed: {e}'
-            )
-            return f'{ERROR_PREFIX}{e}'
 
     def send_diagnostic_command_multiline(
         self,
@@ -1096,7 +1388,7 @@ class DiagnosticsAPI:
     ) -> str | list[str]:
         """Send a firmware diagnostic command expected to return multiple lines.
 
-        For SELFTEST, INFO with multi-line output, etc. Wraps the driver's
+        For INFO with multi-line output, LEDREADS, etc. Wraps the driver's
         ``exchange_multiline`` with API-layer logging.
 
         Args:
@@ -1107,35 +1399,27 @@ class DiagnosticsAPI:
                 ``['PASS', 'FAIL', 'COMPLETE', 'DONE', 'ERROR']``.
 
         Returns:
-            Response (driver-defined; typically str or list[str]),
-            ``'No response'`` when the board did not answer, ``'Board not
-            connected'``, or ``'Error: <msg>'`` if its port failed.
+            The board's reply (driver-defined; typically str or list[str]),
+            as it sent it: a firmware ``ERROR:`` line is a reply.
 
         Raises:
-            ValueError: A motor command that moves, stops or repositions a
-                motor; the motion API carries those.
-            HardwareCommandRefusedError: a run, a diagnostic or a home holds the
-                scope and this call is not made under its taking; the
-                command is not sent. An exchange that fails once sent is
-                still answered with ``'Error: <msg>'``. Or
-                ``'not_on_this_scope'``, ``MissingPart.TEXT_COMMANDS``: the
-                board takes no text commands; nothing is sent.
+            ValueError: As ``send_diagnostic_command``: a motor command that
+                moves a motor, an LED command that changes what an LED
+                emits, or a target that is neither ``'led'`` nor
+                ``'motor'``. Nothing was sent.
+            HardwareCommandRefusedError: as ``send_diagnostic_command``: the
+                scope held by another activity, the board not there, or a
+                board that takes no text commands. Nothing was sent.
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 ``timeout_s`` is not a wait from 0 to 30 days. Nothing was
                 sent.
+            BoardNoReplyError: no line arrived, or the port failed after
+                the command was sent.
+            BoardPortFailedError: the port is closed, or failed before the
+                command was sent.
         """
-        if isinstance(target, str) and target.lower() in ('motor', 'motion'):
-            _refuse_motor_verb(command)
         refuse_unless_wait_s(timeout_s, 'timeout_s')
-        try:
-            board = self._diagnostic_target_board(target)
-        except ValueError as e:
-            logger.warning(f'[SCOPE API ] send_diagnostic_command_multiline: {e}')
-            return f'{ERROR_PREFIX}{e}'
-
-        if not self._board_connected(board):
-            return NOT_CONNECTED
-        self._refuse_no_text_commands(board, 'send_diagnostic_command_multiline')
+        role, board = self._diagnostic_board(target, command, 'send_diagnostic_command_multiline')
 
         if end_markers is None:
             end_markers = ['PASS', 'FAIL', 'COMPLETE', 'DONE', 'ERROR']
@@ -1144,31 +1428,22 @@ class DiagnosticsAPI:
             f'[SCOPE API ] send_diagnostic_command_multiline(target={target}, '
             f'command={command!r}, timeout_s={timeout_s}, end_markers={end_markers})'
         )
-        return self._scope.motion._dispatch_motion(
-            self._exchange_multiline_impl,
+        return self._scope._call_on_board(
+            role,
+            board.exchange_multiline,
             'send_diagnostic_command_multiline',
-            args=(board, target, command, timeout_s, end_markers),
+            args=(command,),
+            # driver exchange_multiline keeps bare `timeout` (pyserial-shaped)
+            kwargs={'timeout': timeout_s, 'end_markers': end_markers},
             timeout_s=timeout_s + self._BOARD_QUEUE_MARGIN_S,
             slow_task_threshold_sec=timeout_s,
         )
 
-    @staticmethod
-    def _exchange_multiline_impl(board, target, command, timeout_s, end_markers):
-        try:
-            # driver exchange_multiline keeps bare `timeout` (pyserial-shaped)
-            return board.exchange_multiline(command, timeout=timeout_s, end_markers=end_markers)
-        except BoardNoReplyError:
-            return NO_RESPONSE
-        except HardwareError as e:
-            logger.warning(
-                f'[SCOPE API ] send_diagnostic_command_multiline({target}, {command!r}) failed: {e}'
-            )
-            return f'{ERROR_PREFIX}{e}'
-
     # --- Motor driver / fan diagnostics ---
     # Each read returns parsed values or None when the firmware does not
     # support the command (legacy 2024-09-10 firmware did not include
-    # DRVSTAT_<axis> / FANSPEED / FAN). Per Eric: the driver
+    # DRVSTAT_<axis> / FANSPEED / FAN); a board that is not there is
+    # refused, as every motor command is, never a None. Per Eric: the driver
     # owns firmware-version gating; callers (TSR, future REST
     # diagnostic endpoint) read None as "INCONCLUSIVE -- firmware
     # does not support this probe." The fan setter differs on purpose: a
@@ -1180,7 +1455,7 @@ class DiagnosticsAPI:
         """Read TMC5072 DRV_STATUS register for an axis.
 
         Returns the raw register value as int (caller decodes bits),
-        or None when the firmware does not implement DRVSTAT_<axis>.
+        or None when the board's firmware does not offer DRVSTAT_<axis>.
 
         Args:
             axis: The axis whose driver chip to read.
@@ -1188,28 +1463,44 @@ class DiagnosticsAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, ``axis`` is no axis
                 name; nothing was read.
+            HardwareCommandRefusedError: ``'not_connected'`` (the motor
+                controller), or ``'axis_absent'``, ``MissingPart(Part.MOTORS)`` on
+                a manual scope; or ``'not_on_this_scope'``,
+                ``MissingPart(Part.MOTOR_DRIVER_STATUS)``, a controller that
+                reports no driver status (the TMCM-6110); nothing was read.
+            BoardNoReplyError: the board did not answer.
+            BoardReplyUnreadableError: the board answered without the
+                axis's word.
         """
-        drv = getattr(self._scope, '_motion_driver', None)
-        if drv is None or not hasattr(drv, 'read_drv_status'):
-            return None
+        self._scope.motion.refuse_absent('read_motor_drv_status')
+        drv = self._scope._motion_driver
+        if not hasattr(drv, 'read_drv_status'):
+            raise _lacking(Part.MOTOR_DRIVER_STATUS, 'read_motor_drv_status')
         return drv.read_drv_status(axis)
 
     @api(in_process=True, reads=True, engineering=True)
     def read_motor_fan_rpm(self) -> int | None:
         """Read motor-board fan tachometer RPM.
 
-        Returns RPM as int (0 if no tach wire) or None when firmware
-        does not implement FANSPEED.
+        Returns RPM as int (0 if no tach wire) or None when the board's
+        firmware does not offer FANSPEED.
 
         Raises:
-            Nothing.
+            HardwareCommandRefusedError: ``'not_connected'`` (the motor
+                controller), or ``'axis_absent'``, ``MissingPart(Part.MOTORS)`` on
+                a manual scope; or ``'not_on_this_scope'``,
+                ``MissingPart(Part.FAN_CONTROL)``, a controller with no fan
+                tachometer read (the TMCM-6110), the part a fan write is
+                refused for on that board; nothing was read.
         """
-        drv = getattr(self._scope, '_motion_driver', None)
-        if drv is None or not hasattr(drv, 'read_fanspeed'):
-            return None
+        self._scope.motion.refuse_absent('read_motor_fan_rpm')
+        drv = self._scope._motion_driver
+        if not hasattr(drv, 'read_fanspeed'):
+            raise _lacking(Part.FAN_CONTROL, 'read_motor_fan_rpm')
         return drv.read_fanspeed()
 
-    @api(in_process=True, reads=True, engineering=True)
+    @api(in_process=True, engineering=True)
+    @property
     def motor_fan_spin_times(self) -> dict[str, float] | None:
         """How long the motor-board fan takes to reach a new duty, in seconds.
 
@@ -1239,21 +1530,22 @@ class DiagnosticsAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` (the motor
-                controller); ``'axis_absent'``, ``MissingPart.MOTORS`` on a
-                manual scope; or ``'not_on_this_scope'``, ``MissingPart.FAN_CONTROL``
+                controller); ``'axis_absent'``, ``MissingPart(Part.MOTORS)`` on a
+                manual scope; or ``'not_on_this_scope'``, ``MissingPart(Part.FAN_CONTROL)``
                 for a controller without fan control. Nothing was sent.
-            ArgumentRefusedError: ``'fan_duty_out_of_range'``, ``duty_pct``
-                is outside 0..100. Asked after the hardware, before anything
-                is sent.
+            ArgumentRefusedError: ``'not_a_number'``, ``duty_pct`` is not a
+                finite number; ``'out_of_range'``, it is outside 0 to 100
+                (``limits``). Asked after the hardware, before anything is
+                sent.
             BoardNoReplyError: ``'board_no_reply'``, the board did not answer
                 the write.
             BoardReportedError: ``'board_reported_error'``, the board answered
                 the write with an error.
         """
         self._scope.motion.refuse_absent('set_motor_fan_duty')
-        if not 0 <= duty_pct <= 100:
-            raise ArgumentRefusedError('fan_duty_out_of_range', argument='duty_pct', value=duty_pct)
-        self._scope.motion._dispatch_motion(
+        refuse_outside(duty_pct, 'duty_pct', FAN_DUTY_PCT_RANGE)
+        self._scope._call_on_board(
+            Board.MOTOR,
             self._set_motor_fan_duty_impl,
             'set_motor_fan_duty',
             args=(self._scope._motion_driver, duty_pct),
@@ -1261,11 +1553,10 @@ class DiagnosticsAPI:
         )
 
     @staticmethod
-    def _set_motor_fan_duty_impl(drv, duty_pct: int) -> None:
+    def _set_motor_fan_duty_impl(drv: MotorBoardProtocol, duty_pct: int) -> None:
         # Asked on the lane: the support probe is a board exchange.
         if not drv.supports_fan():
-            part = MissingPart.FAN_CONTROL
-            raise HardwareCommandRefusedError(part.reason, 'set_motor_fan_duty', missing=part)
+            raise _lacking(Part.FAN_CONTROL, 'set_motor_fan_duty')
         drv.set_fan_duty(duty_pct)
 
     # --- LED engineering mode (LEDREADS / SELFTEST handshake) ---
@@ -1285,8 +1576,7 @@ class DiagnosticsAPI:
         """
         self._scope.illumination.refuse_controller_not_connected(member)
         if not hasattr(self._scope._led_driver, 'enter_engineering_mode'):
-            part = MissingPart.LED_ENGINEERING_MODE
-            raise HardwareCommandRefusedError(part.reason, member, missing=part)
+            raise _lacking(Part.LED_ENGINEERING_MODE, member)
 
     @api(in_process=True, engineering=True)
     def enter_led_engineering_mode(self, timeout_s: float = 5.0) -> None:
@@ -1299,7 +1589,7 @@ class DiagnosticsAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` (the LED
                 controller) or ``'not_on_this_scope'``
-                (``MissingPart.LED_ENGINEERING_MODE``, a controller without
+                (``MissingPart(Part.LED_ENGINEERING_MODE)``, a controller without
                 the handshake). Nothing was sent.
             BoardNoReplyError: ``'board_no_reply'``, the board did not answer
                 FACTORY.
@@ -1316,7 +1606,8 @@ class DiagnosticsAPI:
         """
         self._refuse_no_led_engineering_mode('enter_led_engineering_mode')
         refuse_unless_wait_s(timeout_s, 'timeout_s')
-        self._scope.motion._dispatch_motion(
+        self._scope._call_on_board(
+            Board.LED,
             self._enter_led_engineering_mode_impl,
             'enter_led_engineering_mode',
             args=(self._scope._led_driver, timeout_s),
@@ -1335,13 +1626,17 @@ class DiagnosticsAPI:
         actually transitions out of eng mode.
 
         Raises:
-            HardwareCommandRefusedError: as ``enter_led_engineering_mode``.
+            HardwareCommandRefusedError: ``'not_connected'`` (the LED
+                controller) or ``'not_on_this_scope'`` (a controller without
+                the handshake), as ``enter_led_engineering_mode``. Nothing
+                was sent.
             LedFirmwareWedgedError: ``'led_firmware_wedged'``, Q failed and
                 the board's soft reset did not bring its firmware back; it
                 needs a power cycle.
         """
         self._refuse_no_led_engineering_mode('exit_led_engineering_mode')
-        self._scope.motion._dispatch_motion(
+        self._scope._call_on_board(
+            Board.LED,
             self._exit_led_engineering_mode_impl,
             'exit_led_engineering_mode',
             args=(self._scope._led_driver,),
@@ -1354,13 +1649,13 @@ class DiagnosticsAPI:
 
     # --- Board identity ---
 
-    @api(reads=True)
-    def get_motor_info(self) -> MotorBoardInfo:
+    @api
+    @property
+    def motor_info(self) -> MotorBoardInfo:
         """The motor board's identity.
 
-        Served from what FULLINFO and INFO cached at connect, never re-queried
-        over the serial bus: identity is fixed for the life of a connection,
-        and this is read for every saved frame's metadata.
+        The identity the board reported when it connected, with no board
+        read: it is fixed for the life of a connection.
 
         Returns:
             MotorBoardInfo: Each field None when unknown, all of them with
@@ -1387,8 +1682,9 @@ class DiagnosticsAPI:
             command_set=MotorCommandSet.TEXT if driver.takes_text_commands else None,
         )
 
-    @api(reads=True)
-    def get_led_info(self) -> LedBoardInfo:
+    @api
+    @property
+    def led_info(self) -> LedBoardInfo:
         """The LED board's firmware and command set.
 
         Returns:
@@ -1414,33 +1710,95 @@ class DiagnosticsAPI:
     def read_led_currents_ma(self) -> dict[int, float | None]:
         """Read the measured current of every LED channel, in mA.
 
-        One pass over the board's channels on the IO lane. The v2 firmware
+        One pass over the board's channels on the LED board's lane. The v2 firmware
         answers these reads only in engineering mode; the caller enters it.
 
         Returns:
-            dict: Channel -> mA, or None for every channel of a board with
-                no current sensing. Empty when no LED board is connected.
+            dict: Channel -> mA, or None for every channel of a board that
+                reads no current.
 
         Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` (the LED
+                controller); nothing was read.
             BoardNoReplyError: the board did not answer a channel's read.
             BoardPortFailedError: the board's port is closed, or failed
                 before a read was sent.
             BoardReplyUnreadableError: the board answered a read with no
                 current in it.
         """
-        drv = self._scope._led_driver
-        if not self._scope.led_connected:
-            return {}
-        return self._scope.motion._dispatch_motion(
+        self._scope.illumination.refuse_controller_not_connected('read_led_currents_ma')
+        return self._scope._call_on_board(
+            Board.LED,
             self._read_led_currents_impl,
             'read_led_currents_ma',
-            args=(drv,),
+            args=(self._scope._led_driver,),
             timeout_s=self._BOARD_QUEUE_MARGIN_S,
         )
 
     @staticmethod
     def _read_led_currents_impl(drv) -> dict[int, float | None]:
         return {ch: drv.read_led_current(ch) for ch in drv.available_channels()}
+
+    @api(in_process=True, engineering=True)
+    def run_led_selftest(self, timeout_s: float = 90) -> str:
+        """Run the LED board's SELFTEST, leave every LED dark and able to light, and wait for it.
+
+        The v2 firmware's selftest ramps each channel up to 500 mA and
+        switches it off, a channel the API had lit included, and ends with
+        every channel's output disabled, which no later light enables. So
+        after it, in the same task on the LED board's lane, the board's outputs are enabled and
+        its all-off is written through the LED owner: the board and the
+        API's record agree that every LED is dark, and a frame taken under
+        the ramp does not count. Both are written even when the selftest
+        raised, since one cut short can leave a channel lit.
+
+        Args:
+            timeout_s: Max seconds to wait for the whole selftest.
+
+        Returns:
+            str: The board's selftest output, as it sent it.
+
+        Raises:
+            HardwareCommandRefusedError: a run, a diagnostic or a home holds
+                the scope and this call is not made under its taking; or
+                ``'not_connected'`` (the LED controller); or
+                ``'not_on_this_scope'``, ``MissingPart(Part.TEXT_COMMANDS)``: a
+                board that takes no text commands; or ``'not_on_this_scope'``,
+                ``MissingPart(Part.LED_SELFTEST)``: firmware older than v2,
+                which has no selftest. Nothing was sent.
+            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
+                ``timeout_s`` is not a wait from 0 to 30 days. Nothing was
+                sent.
+            BoardNoReplyError: the board did not answer the selftest, the
+                enable or the all-off; after an all-off it did not answer,
+                whether each LED is lit is unknown.
+            BoardPortFailedError: the port is closed, or failed during one
+                of the three.
+        """
+        refuse_unless_wait_s(timeout_s, 'timeout_s')
+        board = self._led_text_board('run_led_selftest')
+        if self.led_info.command_set != LedCommandSet.V2:
+            raise _lacking(Part.LED_SELFTEST, 'run_led_selftest')
+        return self._scope._call_on_board(
+            Board.LED,
+            self._run_led_selftest_impl,
+            'run_led_selftest',
+            args=(board, timeout_s),
+            timeout_s=timeout_s + self._BOARD_QUEUE_MARGIN_S,
+            slow_task_threshold_sec=timeout_s,
+        )
+
+    def _run_led_selftest_impl(self, drv, timeout_s: float) -> str:
+        try:
+            # The selftest's own last line; a channel's ERROR row is not the end.
+            return drv.exchange_multiline(
+                'SELFTEST', timeout=timeout_s, end_markers=['Self-Test Complete']
+            )
+        finally:
+            try:
+                drv.leds_enable()
+            finally:
+                self._scope.illumination._leds_off_impl()
 
     # --- Phase 5 helper forwarders (5b-introduced; bodies co-relocate 5c) ---
     # These four helpers are exclusive to diagnostic methods. 5b adds
@@ -1449,38 +1807,8 @@ class DiagnosticsAPI:
     # imports avoid the diagnostics.py <-> _lumascope.py cycle.
 
     @staticmethod
-    def _safe_pylon_versions() -> dict:
-        """Best-effort capture of pypylon + pylon SDK runtime versions.
-
-        Both reads are wrapped: pypylon may not be installed (FX2-only
-        installs), or the runtime version helper may have been renamed
-        between SDK versions.
-        """
-        out = {'pypylon_version': None, 'pylon_sdk_version': None}
-        try:
-            import pypylon as _pyp
-
-            out['pypylon_version'] = getattr(_pyp, '__version__', None)
-        except Exception:
-            pass
-        try:
-            from pypylon import pylon as _pylon
-
-            for fn_name in ('GetPylonVersion', 'GetVersionString'):
-                fn = getattr(_pylon, fn_name, None)
-                if callable(fn):
-                    try:
-                        out['pylon_sdk_version'] = str(fn())
-                        break
-                    except Exception:
-                        continue
-        except Exception:
-            pass
-        return out
-
-    @staticmethod
     def _human_os_version() -> str:
-        """Render OS version in a form humans can recognise.
+        """Render OS version in a form humans can recognize.
 
         ``platform.release()`` on macOS returns the Darwin kernel
         version (e.g. ``24.6.0``) which nobody can map to "macOS 14.x"
@@ -1523,32 +1851,52 @@ class DiagnosticsAPI:
         if isinstance(mode, str) and mode.lower() == 'off':
             return 'dltloff'
         value = config.get('dltl_value_bps')
-        if isinstance(value, (int, float)) and value > 0:
+        if is_finite_number(value) and value > 0:
             return f'dltl{round(value / 1_000_000)}M'
         return 'dltlunknown'
 
-    @staticmethod
-    def _board_connected(board) -> bool:
-        """Whether a diagnostic may reach ``board``: found at bring-up, and not lost since.
+    def _diagnostic_board(
+        self, target: str, command: str, member: str
+    ) -> tuple[Board, TakesTextCommands]:
+        """The board a diagnostic command for ``target`` goes to, and its driver, once it may be sent.
 
-        A board lost mid-session stays lost until LumaViewPro restarts, as
-        every other command treats it, so a diagnostic is answered with the
-        loss rather than sent to a port that is closed.
-        """
-        return board is not None and getattr(board, 'found', False) and board.is_connected()
+        The board names the lane the command runs on, the one every other
+        command for that board takes.
 
-    def _diagnostic_target_board(self, target: str):
-        """Resolve a diagnostic-target string ('led' | 'motor') to a driver board.
+        The board's presence is the question every command for it asks, in
+        the same words: a board lost mid-session stays lost until
+        LumaViewPro restarts, so the command is refused rather than sent to
+        a port that is closed.
 
-        Internal helper for ``send_diagnostic_command*``. Raises
-        ``ValueError`` for an unknown target so a typo in tech-support
-        code fails loudly rather than silently picking the wrong board.
+        Raises:
+            ValueError: a motor command that moves a motor, an LED command
+                that changes what an LED emits, or a target that is neither
+                ``'led'`` nor ``'motor'``.
+            HardwareCommandRefusedError: the board is not there, or takes
+                no text commands.
         """
         target = target.lower() if isinstance(target, str) else target
         if target == 'led':
-            return self._scope._led_driver
+            _refuse_led_verb(command)
+            return Board.LED, self._led_text_board(member)
         if target in ('motor', 'motion'):
-            return self._scope._motion_driver
-        raise ValueError(
-            f"send_diagnostic_command: unknown target {target!r} (expected 'led' or 'motor')"
-        )
+            _refuse_motor_verb(command)
+            self._scope.motion.refuse_absent(member)
+            return Board.MOTOR, self._text_board(self._scope._motion_driver, member)
+        raise ValueError(f"{member}: unknown target {target!r} (expected 'led' or 'motor')")
+
+    def _led_text_board(self, member: str):
+        """The LED board, once a command may be sent to it: connected, and taking text.
+
+        Raises:
+            HardwareCommandRefusedError: the board is not there, or takes
+                no text commands.
+        """
+        self._scope.illumination.refuse_controller_not_connected(member)
+        return self._text_board(self._scope._led_driver, member)
+
+    @staticmethod
+    def _text_board(board: MotorBoardProtocol | LEDBoardProtocol, member: str) -> TakesTextCommands:
+        if not board.takes_text_commands:
+            raise _lacking(Part.TEXT_COMMANDS, member)
+        return board

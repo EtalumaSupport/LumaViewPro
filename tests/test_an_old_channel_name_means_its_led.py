@@ -30,12 +30,12 @@ import tifffile
 from _lumascope.modules import image_utils
 from _lumascope.modules.common_utils import recover_step_label
 from _lumascope.modules.exceptions import InstallationFileError, PostProcessingOperation
-from _lumascope.modules.layer_record import (
-    GREY,
-    load_layer_catalogue,
+from _lumascope.modules.channel_record import (
+    GRAY,
+    load_channel_catalog,
     load_old_channel_names,
     read_scope_models,
-    resolve_layer_identity,
+    resolve_channel_identity,
     stored_key,
 )
 from _lumascope.modules.post_processing_api import Stitch, ZProject
@@ -63,15 +63,15 @@ def _release(installation: pathlib.Path) -> dict:
 
 def _identity(installation, model, board_block=None):
     contents = _release(installation)
-    catalogue = load_layer_catalogue(contents, 'scopes.json')
-    old_names = load_old_channel_names(contents, 'scopes.json', catalogue)
-    return resolve_layer_identity(
+    catalog = load_channel_catalog(contents, 'scopes.json')
+    old_names = load_old_channel_names(contents, 'scopes.json', catalog)
+    return resolve_channel_identity(
         board_block=board_block,
         board_config_read_ok=True,
         motor_model=model,
         configured_model=None,
-        models=read_scope_models(contents, 'scopes.json', catalogue, old_names),
-        catalogue=catalogue,
+        models=read_scope_models(contents, 'scopes.json', catalog, old_names),
+        catalog=catalog,
         report=lambda notice: None,
     )
 
@@ -88,7 +88,7 @@ def test_a_table_that_cannot_be_true_is_refused(installation):
     old name that is a key of this release, a stock key the release lacks or
     that is no fluorescence key, or one LED address twice."""
     contents = _release(installation)
-    catalogue = load_layer_catalogue(contents, 'scopes.json')
+    catalog = load_channel_catalog(contents, 'scopes.json')
     ex405 = {'led_address': 0, 'stock_key': 'Ex405'}
     cases = [
         (None, 'has no usable OldChannelNames'),
@@ -105,7 +105,7 @@ def test_a_table_that_cannot_be_true_is_refused(installation):
         if table is not None:
             data['OldChannelNames'] = table
         with pytest.raises(InstallationFileError) as caught:
-            load_old_channel_names(data, 'scopes.json', catalogue)
+            load_old_channel_names(data, 'scopes.json', catalog)
         assert words in str(caught.value) and 'scopes.json' in str(caught.value)
 
     assert failing_cases(cases, refused) == {}
@@ -120,11 +120,11 @@ def test_a_model_row_off_its_old_names_address_is_refused(installation):
         {**row, 'led_channel': {0: 1, 1: 0}.get(row['led_channel'], row['led_channel'])}
         for row in contents['Models']['LS850']['Layers']
     ]
-    catalogue = load_layer_catalogue(contents, 'scopes.json')
-    old_names = load_old_channel_names(contents, 'scopes.json', catalogue)
+    catalog = load_channel_catalog(contents, 'scopes.json')
+    old_names = load_old_channel_names(contents, 'scopes.json', catalog)
 
     with pytest.raises(InstallationFileError, match=r"'LS850'.*Ex405.*LED address 1.*Blue"):
-        read_scope_models(contents, 'scopes.json', catalogue, old_names)
+        read_scope_models(contents, 'scopes.json', catalog, old_names)
 
 
 def test_each_unit_names_an_old_name_for_its_own_led(installation):
@@ -164,7 +164,7 @@ def test_an_old_step_name_is_a_machine_name_before_and_after_its_rename(installa
     ]
     recovered = {
         case: recover_step_label(
-            {'Name': case[0], 'Well': 'A1', 'Color': case[1], 'Tile': '', 'Z-Slice': ''}
+            {'Name': case[0], 'Well': 'A1', 'channel': case[1], 'Tile': '', 'Z-Slice': ''}
         )
         for case in cases
     }
@@ -181,7 +181,7 @@ def old_session(run_folder, installation, tmp_path):
 
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path / 'live')),
-        source_path=str(installation),
+        installation_path=str(installation),
         simulate=True,
     )
     yield session
@@ -228,16 +228,16 @@ def test_an_old_names_image_is_written_as_fluorescence(installation, tmp_path):
             'pixel_size_um': 0.5,
             'channel': 'Blue',
             'objective': {'id': '20x Oly'},
-            'exposure_time_ms': 2.0,
+            'exposure_ms': 2.0,
             'gain_db': 1.0,
             'illumination_ma': 5.0,
-            'z_pos_um': 5000.0,
+            'z_um': 5000.0,
             'plate_pos_mm': {'x': 12.0, 'y': 12.0},
             'datetime': datetime.datetime(2026, 10, 25, 12, 0, 0),
             'significant_bits': 12,
         },
         ome=False,
-        color=GREY,
+        color=GRAY,
         significant_bits=12,
         save_encoding='right_aligned',
         white_bits=None,
@@ -264,10 +264,10 @@ def test_an_old_folder_per_channel_is_read_from_its_old_names_folders(old_sessio
             moved.append(name)
     record.write_text(''.join(lines))
 
-    result = old_session.post_processing.zproject(run_folder, method='Max')
+    result = old_session.post_processing.zproject(run_folder, method='max')
 
     assert len(moved) == 24
-    assert result.new_count == 8
+    assert len(result.artifact_paths) == 8
 
 
 def _bake_blue(run_folder: pathlib.Path) -> dict[str, np.ndarray]:
@@ -293,8 +293,10 @@ def test_an_old_runs_false_colour_images_stack_as_baked(old_session, run_folder)
     old_session.post_processing.run_hyperstack(
         run_folder,
         save_encoding='right_aligned',
-        channel_colors=old_session.channel_colors(),
+        channel_colors=old_session.channel_colors,
         written=lambda: None,
+        stills=True,
+        recordings=False,
     ).result(timeout=60)
 
     with tifffile.TiffFile(run_folder / 'Hyperstack' / 'custom0000_TA1_hyperstack.ome.tiff') as tif:

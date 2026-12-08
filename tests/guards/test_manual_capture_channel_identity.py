@@ -23,7 +23,7 @@ import tifffile as tf
 
 from tests.ast_seams import parse_module, tracked_files
 from tests.scope_fakes import bind_settings_like_a_session
-from _lumascope.modules.layer_record import release_catalogue, release_colors
+from _lumascope.modules.channel_record import release_catalog, release_colors
 from tests.stock_channels import LED0, LED1, LED2
 
 
@@ -49,7 +49,7 @@ def _read_channel_name(path) -> str:
         return description['Channel']['Name'][0]
 
 
-def _run_manual_capture(tmp_path, scope, *, shown_layer, false_color_on, separate_folders):
+def _run_manual_capture(tmp_path, scope, *, shown_channel, false_color_on, separate_folders):
     """Drive the one manual-capture path with the shown layer the Session hands it.
 
     The save underneath is real: the defect lived in what reached the disk,
@@ -66,18 +66,19 @@ def _run_manual_capture(tmp_path, scope, *, shown_layer, false_color_on, separat
         image_output_format={'live': 'TIFF', 'sequenced': 'TIFF'},
         image_mode='8bit',
     )
-    for name in release_catalogue():
-        settings[name].update({'exposure_ms': 10, 'sum': 1, 'illumination_ma': 0})
+    for name in release_catalog():
+        settings[name].update({'exposure_ms': 10, 'frames_summed': 1, 'illumination_ma': 0})
+    # How the file is rendered is the shown channel's stored choice.
+    settings[shown_channel]['false_color'] = false_color_on
     capture = ManualCaptureController(
+        on_saved=lambda folder: None,
         scope=scope,
         settings_snapshot=lambda: settings,
-        shown_layer=lambda: shown_layer,
-        # No layer is put on this camera, so the still's hold writes nothing.
-        layer_camera_request=lambda layer: None,
+        shown_channel=lambda: shown_channel,
         engineering_mode=lambda: False,
         channel_colors=release_colors,
     )
-    reported = capture.capture(false_color_on=false_color_on).result(timeout=30)
+    reported = capture.start_save_still().result(timeout=30)
 
     return sorted((tmp_path / 'Manual').rglob('*.tiff')), reported
 
@@ -94,7 +95,7 @@ def test_the_shown_lit_channel_names_and_colours_the_still(identity_scope, tmp_p
     identity_scope.illumination.led_on(channel=LED2, illumination_ma=100)
 
     written, _ = _run_manual_capture(
-        tmp_path, identity_scope, shown_layer=LED2, false_color_on=True, separate_folders=False
+        tmp_path, identity_scope, shown_channel=LED2, false_color_on=True, separate_folders=False
     )
 
     assert len(written) == 1
@@ -123,7 +124,7 @@ def test_the_shown_lit_channel_names_and_colours_the_still(identity_scope, tmp_p
 def _illumination(*readings):
     # a stand-in by design: the subject is the other-light check, and these readings
     # are its interchangeable input, built to each clause
-    return SimpleNamespace(get_led_states=lambda: readings)
+    return SimpleNamespace(led_states=readings)
 
 
 def _lit(address, name):
@@ -155,7 +156,7 @@ def test_another_light_clauses():
     assert lit_other_than(two_lit, LED1) == [LED0, LED2]
     unnamed_lit = _illumination(_lit(6, None), _dark(2, LED2))
     assert lit_other_than(unnamed_lit, LED1) == ['LED address 6']
-    no_board = SimpleNamespace(get_led_states=lambda: None)
+    no_board = SimpleNamespace(led_states=None)
     assert lit_other_than(no_board, LED1) == []
     assert lit_other_than(none_lit, LED1, {2: 100.0}) == [LED2]
 
@@ -195,7 +196,7 @@ def test_both_manual_outputs_share_the_resolver():
     for rel in _production_modules():
         for n in ast.walk(parse_module(rel)):
             if isinstance(n, ast.Assign) and any(
-                isinstance(t, ast.Name) and t.id == 'DEFAULT_LAYER' for t in n.targets
+                isinstance(t, ast.Name) and t.id == 'DEFAULT_CHANNEL' for t in n.targets
             ):
                 defined_in.append(rel)
             if isinstance(n, ast.FunctionDef) and n.name == 'get_opened_layer_obj':
@@ -228,7 +229,7 @@ def _production_modules():
 
 
 def test_specific_layers_is_always_handed_a_list():
-    """`get_layer_configs(specific_layers=...)` filters with `in`; a bare string
+    """`get_channel_configs(specific_channels=...)` filters with `in`; a bare string
     matches by substring. Every call site passes a list display or a name bound
     to a call in the same function."""
     offenders = []
@@ -248,7 +249,7 @@ def test_specific_layers_is_always_handed_a_list():
                 if not isinstance(call, ast.Call):
                     continue
                 for kw in call.keywords:
-                    if kw.arg != 'specific_layers':
+                    if kw.arg != 'specific_channels':
                         continue
                     ok = isinstance(kw.value, ast.List) or (
                         isinstance(kw.value, ast.Name) and kw.value.id in bound_to_call
@@ -274,7 +275,7 @@ def _first_open_scan_loops():
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             for loop in ast.walk(fn):
-                if not (isinstance(loop, ast.For) and 'get_layers(' in ast.unparse(loop.iter)):
+                if not (isinstance(loop, ast.For) and 'get_channels(' in ast.unparse(loop.iter)):
                     continue
                 body = ast.unparse(loop)
                 if 'accordion_item_lookup' in body and '.collapse' in body:

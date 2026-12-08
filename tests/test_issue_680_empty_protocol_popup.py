@@ -4,7 +4,7 @@
 Protocol.from_config skips any layer that does not acquire, so with every
 layer skipped the Protocol is legally constructed and empty. The click
 that meant steps is refused before the build, by the protocols API's
-no_acquiring_layer refusal through ScopeSession.new_protocol
+no_acquiring_channel refusal through ScopeSession.new_protocol
 (tests/test_creating_a_protocol_is_an_api_capability.py); this file pins
 the builder's half, the precondition that refusal exists for.
 """
@@ -23,7 +23,7 @@ PROTOCOL_SETTINGS_SRC = REPO / 'ui' / 'protocol_settings.py'
 def _from_config_input(acquire_by_layer: dict[str, str]) -> dict:
     """Minimal valid input_config for Protocol.from_config with one layer
     per entry, each with the given acquire mode."""
-    layer_configs = {
+    channel_configs = {
         layer: {
             'acquire': acquire,
             'autofocus': False,
@@ -32,25 +32,23 @@ def _from_config_input(acquire_by_layer: dict[str, str]) -> dict:
             'gain_db': 1.0,
             'auto_gain': False,
             'exposure_ms': 10.0,
-            'sum': 1,
-            'focus': 100.0,
-            'video_config': {'duration': 30},
-            'stim_config': None,
+            'frames_summed': 1,
+            'focus_z_um': 100.0,
+            'video_duration_s': 30,
         }
         for layer, acquire in acquire_by_layer.items()
     }
     return {
         'labware_id': '96 well microplate',
         'objective_id': '4x Oly',
-        'zstack_params': {'range': 0, 'step_size': 0, 'z_reference': 'center'},
+        'zstack_params': {'range_um': 0, 'step_size_um': 0, 'z_reference': 'center'},
         'use_zstacking': False,
         'tiling': '1x1',
-        'layer_configs': layer_configs,
+        'channel_configs': channel_configs,
         'period': None,
         'duration': None,
         'frame_dimensions': {'width': 2048, 'height': 2048},
-        'binning_size': 1,
-        'stim_config': {},
+        'binning': 1,
     }
 
 
@@ -71,9 +69,9 @@ def test_protocol_from_config_filters_non_acquire_layers(scale_capabilities):
         objective_helper=ObjectiveLoader(),
         wellplate_loader=WellPlateLoader(),
     )
-    assert all_disabled.num_steps() == 0, (
+    assert all_disabled.num_steps == 0, (
         'every-layer-disabled must construct an EMPTY protocol (the #680 '
-        f'guard precondition); got {all_disabled.num_steps()} steps'
+        f'guard precondition); got {all_disabled.num_steps} steps'
     )
 
     one_enabled = Protocol.from_config(
@@ -83,8 +81,8 @@ def test_protocol_from_config_filters_non_acquire_layers(scale_capabilities):
         objective_helper=ObjectiveLoader(),
         wellplate_loader=WellPlateLoader(),
     )
-    assert one_enabled.num_steps() > 0, 'an image layer must still produce steps'
-    step_colors = set(one_enabled.steps()['Color'].unique())
+    assert one_enabled.num_steps > 0, 'an image layer must still produce steps'
+    step_colors = set(one_enabled.steps()['channel'].unique())
     assert step_colors == {'BF'}, (
         f'only the acquiring layer may contribute steps; got {step_colors}'
     )

@@ -9,6 +9,10 @@ record carrying the plugin's own traceback, and one notice under its
 class's title whose words name the plugin. Discovery reports once, when it
 ends, naming every plugin that did not load, so plugins failing together
 are not merged into one notice that names only the first.
+
+The main loop's handler that catches a plugin's raise also decides LVP's
+own: reported once the start has finished, an exit before then. Its tests
+are here because its body runs only through this file's harness.
 """
 
 from __future__ import annotations
@@ -39,7 +43,7 @@ def _faults(caplog):
 
 
 def _plugin_logger_errors(caplog):
-    return [r for r in caplog.records if r.name == 'lvp_logger' and r.levelno >= logging.WARNING]
+    return [r for r in caplog.records if r.name == 'LVP' and r.levelno >= logging.WARNING]
 
 
 class _EntryPoint:
@@ -72,12 +76,12 @@ def _module(name, *, requires='>=4.0.0', register=None, spec=True, **spec_kw):
 
 def _load(ctx, *eps):
     with patch('importlib.metadata.entry_points', return_value=list(eps)):
-        ctx.plugins.load(ctx, '4.0.0')
+        ctx.plugins.load(ctx, '4.0.0', no_engineering=False)
 
 
 def _assert_one_report(centre_posts, caplog, kind, plugin, *, cause=None):
     assert [(n.severity, n.title) for n in centre_posts] == [(Severity.ERROR, kind.title)]
-    assert f'"{plugin}"' in centre_posts[0].message, centre_posts[0].message
+    assert f'"{plugin}"' in centre_posts[0].detail, centre_posts[0].detail
     faults = _faults(caplog)
     assert len(faults) == 1, [r.getMessage() for r in faults]
     reported = faults[0].exc_info[1]
@@ -118,7 +122,7 @@ def test_a_package_that_is_not_a_plugin_is_reported(harness_ctx, centre_posts, o
     _load(harness_ctx, _EntryPoint('not_a_plugin', _module('not_a_plugin', spec=False)))
 
     _assert_one_report(centre_posts, outcome_records, PluginNotLoadedError, 'not_a_plugin')
-    assert 'PluginSpec' in centre_posts[0].message
+    assert 'PluginSpec' in centre_posts[0].detail
 
 
 def test_a_plugin_for_another_version_is_reported(harness_ctx, centre_posts, outcome_records):
@@ -126,7 +130,7 @@ def test_a_plugin_for_another_version_is_reported(harness_ctx, centre_posts, out
     _load(harness_ctx, _EntryPoint('too_new', mod))
 
     _assert_one_report(centre_posts, outcome_records, PluginNotLoadedError, 'too_new')
-    assert '>=5.0.0' in centre_posts[0].message and '4.0.0' in centre_posts[0].message
+    assert '>=5.0.0' in centre_posts[0].detail and '4.0.0' in centre_posts[0].detail
     assert 'too_new' in [s.name for s in harness_ctx.plugins.not_loaded()]
 
 
@@ -151,7 +155,7 @@ def test_a_plugin_whose_register_raises_is_reported(harness_ctx, centre_posts, o
         'bad_register',
         cause=boom,
     )
-    assert 'register exploded' in centre_posts[0].message
+    assert 'register exploded' in centre_posts[0].detail
 
 
 def test_two_plugins_failing_together_are_one_notice_naming_both(harness_ctx, centre_posts):
@@ -162,7 +166,7 @@ def test_two_plugins_failing_together_are_one_notice_naming_both(harness_ctx, ce
     )
 
     assert [n.title for n in centre_posts] == ['Plugin Not Loaded']
-    assert '"alpha"' in centre_posts[0].message and '"beta"' in centre_posts[0].message
+    assert '"alpha"' in centre_posts[0].detail and '"beta"' in centre_posts[0].detail
 
 
 def test_a_discovery_that_raises_still_reports_what_did_not_load(harness_ctx, centre_posts):
@@ -176,7 +180,7 @@ def test_a_discovery_that_raises_still_reports_what_did_not_load(harness_ctx, ce
         _load(harness_ctx, _EntryPoint('alpha', raises=ImportError('a')), _EntryPoint('beta'))
 
     assert [n.title for n in centre_posts] == ['Plugin Not Loaded']
-    assert '"alpha"' in centre_posts[0].message
+    assert '"alpha"' in centre_posts[0].detail
 
 
 # ---------------------------------------------------------------------------
@@ -207,7 +211,7 @@ def test_a_ui_crash_or_a_failed_mount_is_reported(harness_ctx, centre_posts, out
     harness_ctx.plugins.record_runtime_error('crashy', hook, boom)
 
     _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'crashy', cause=boom)
-    failures = harness_ctx.plugins.post_processing.health().last_runtime_failures
+    failures = harness_ctx.plugins.post_processing.health().runtime_failures
     assert [(f.plugin_name, f.hook, f.exc_type) for f in failures] == [
         ('crashy', hook, 'ValueError')
     ]
@@ -219,11 +223,11 @@ def test_a_plugin_in_no_namespace_is_still_reported(harness_ctx, centre_posts, o
     harness_ctx.plugins.record_runtime_error('homeless', 'unregister', RuntimeError('no namespace'))
 
     assert [n.title for n in centre_posts] == ['Plugin Error']
-    assert '"homeless"' in centre_posts[0].message
+    assert '"homeless"' in centre_posts[0].detail
 
 
 def _run_complete(ctx, tmp_path):
-    ctx.plugins.run_protocol_complete_processors(str(tmp_path), {}, str(tmp_path), 'written')
+    ctx.plugins.run_protocol_complete_processors(str(tmp_path), {}, 'written')
 
 
 def test_a_post_run_processor_that_raises_is_reported(
@@ -249,7 +253,7 @@ def test_a_post_run_processor_returning_the_wrong_type_is_reported(
     _run_complete(harness_ctx, tmp_path)
 
     _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'auto_wrong')
-    assert 'str' in centre_posts[0].message
+    assert 'str' in centre_posts[0].detail
 
 
 def test_a_post_run_processor_reporting_failure_is_shown_in_its_words(
@@ -264,7 +268,7 @@ def test_a_post_run_processor_reporting_failure_is_shown_in_its_words(
     _run_complete(harness_ctx, tmp_path)
 
     _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'auto_failed')
-    assert 'no tiles found in the run folder' in centre_posts[0].message
+    assert 'no tiles found in the run folder' in centre_posts[0].detail
 
 
 def test_a_post_run_processor_that_succeeds_is_not_reported(harness_ctx, centre_posts, tmp_path):
@@ -289,25 +293,31 @@ class _ExceptionManager:
     PASS = 'pass'
 
 
-def _crash_guard(session):
-    """The REAL handle_exception body, compiled out of lumaviewpro.py.
+def _crash_guard(session, *, started=False):
+    """The REAL handle_exception body, compiled out of lumaviewpro.py, as the loop calls it.
 
-    The guard is a class nested in build(), and lumaviewpro.py is not
+    The guard is a class nested in the fit step, and lumaviewpro.py is not
     importable under the harness, so its FunctionDef is compiled with only
     the module names it closes over supplied: the GUI's context, which
-    reaches the plugins through its session.
+    reaches the plugins through its session, and the GUI's unasked
+    reporter. The guard itself is a stand-in carrying only whether the
+    start has finished, the one thing the body reads from it.
     """
+    from _lumascope.modules.gui_request import report_unasked
+
     node = find_def('lumaviewpro.py', 'handle_exception', class_name='_PluginCrashGuard')
     assert node is not None, 'lumaviewpro.py: _PluginCrashGuard.handle_exception is gone'
     namespace = {
         'ctx': types.SimpleNamespace(session=session),
         'sys': sys,
         'ExceptionManager': _ExceptionManager,
-        'logger': logging.getLogger('lvp_logger'),
+        'logger': logging.getLogger('LVP'),
+        'report_unasked': report_unasked,
     }
     module = ast.Module(body=[node], type_ignores=[])
     exec(compile(module, str(REPO_ROOT / 'lumaviewpro.py'), 'exec'), namespace)
-    return namespace['handle_exception']
+    guard = types.SimpleNamespace(started=started)
+    return lambda inst: namespace['handle_exception'](guard, inst)
 
 
 def test_the_crash_guard_reports_a_plugin_crash_through_the_recorder(
@@ -321,34 +331,73 @@ def test_the_crash_guard_reports_a_plugin_crash_through_the_recorder(
         raise ValueError('button handler bug')
     except ValueError as crash:
         caught = crash
-        answer = handle(None, crash)
+        answer = handle(crash)
 
     assert answer == _ExceptionManager.PASS
     _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'crashy', cause=caught)
 
 
-def test_the_crash_guard_leaves_our_own_crashes_to_raise(harness_ctx, centre_posts, monkeypatch):
+def test_once_started_the_crash_guard_reports_our_own_crash_and_the_app_goes_on(
+    harness_ctx, centre_posts, outcome_records, monkeypatch
+):
+    """After the start, LVP's own raise that no call caught is reported once,
+    unasked, its record carrying the traceback, and the loop goes on."""
     monkeypatch.setattr(harness_ctx.plugins, 'attribute_exception', lambda tb: None)
-    handle = _crash_guard(harness_ctx)
+    handle = _crash_guard(harness_ctx, started=True)
 
     try:
         raise ValueError('core bug')
     except ValueError as crash:
-        answer = handle(None, crash)
+        caught = crash
+        answer = handle(crash)
+
+    assert answer == _ExceptionManager.PASS
+    assert [n.category for n in centre_posts] == ['UI:UNCAUGHT']
+    faults = _faults(outcome_records)
+    assert len(faults) == 1, [r.getMessage() for r in faults]
+    assert faults[0].exc_info[1] is caught
+    assert faults[0].exc_info[2] is not None
+
+
+def test_before_the_start_finishes_our_own_crash_ends_the_app(
+    harness_ctx, centre_posts, monkeypatch
+):
+    """A raise before the start has finished is a start that failed: the
+    guard leaves it to end the app, through the crash hook, and reports nothing."""
+    monkeypatch.setattr(harness_ctx.plugins, 'attribute_exception', lambda tb: None)
+    handle = _crash_guard(harness_ctx, started=False)
+
+    try:
+        raise ValueError('core bug')
+    except ValueError as crash:
+        answer = handle(crash)
+
+    assert answer == _ExceptionManager.RAISE
+    assert centre_posts == []
+
+
+def test_an_exit_request_ends_the_app_even_once_started(harness_ctx, centre_posts, monkeypatch):
+    monkeypatch.setattr(harness_ctx.plugins, 'attribute_exception', lambda tb: None)
+    handle = _crash_guard(harness_ctx, started=True)
+
+    try:
+        raise KeyboardInterrupt
+    except KeyboardInterrupt as stop:
+        answer = handle(stop)
 
     assert answer == _ExceptionManager.RAISE
     assert centre_posts == []
 
 
 def test_a_failed_mount_goes_to_the_recorder():
-    """The mount loop runs inside build(), with the widget tree; what can be
-    held is its shape: the handler around a plugin's builder() hands the
+    """The mount loop runs inside the fit step, with the widget tree; what can
+    be held is its shape: the handler around a plugin's builder() hands the
     failure to the recorder and does nothing else with it."""
-    build = find_def('lumaviewpro.py', 'build', class_name='LumaViewProApp')
-    assert build is not None
+    fit = find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
+    assert fit is not None
     handlers = [
         node
-        for node in ast.walk(build)
+        for node in ast.walk(fit)
         if isinstance(node, ast.Try)
         and any(
             isinstance(call, ast.Call) and getattr(call.func, 'id', None) == 'builder'
@@ -373,6 +422,6 @@ def test_a_plugin_that_never_loaded_is_in_no_namespace(harness_ctx, centre_posts
 
     not_loaded = harness_ctx.plugins.not_loaded()
     assert [entry.name for entry in not_loaded] == ['no_register']
-    assert not_loaded[0].reason
+    assert not_loaded[0].message
     for health in harness_ctx.plugins.all_health():
         assert 'no_register' not in [status.name for status in health.loaded]

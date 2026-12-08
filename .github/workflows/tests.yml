@@ -9,18 +9,18 @@
 # exist on `main` yet, so a `main` job today would fail for the wrong reason
 # and teach everyone to ignore it. Add `main` when 4.0.0 promotes.
 #
-# Two depths. A push to the trunk gets the FAST check: one Python, 3.13,
-# every test not marked slow -- a clean Linux checkout that installs, imports
-# and passes, in minutes. The local push suite already ran every test on the
-# other interpreter (its summary names which). The FULL suite, every test on
-# both Pythons, runs on a push to 4.0.0-beta, on a pull request, and nightly
-# on the trunk: `nightly.yml` on main calls this file with `full`, because
-# GitHub schedules only from the default branch. A slow, shared runner is
-# where timing races show (a z-stack's autofocus centred on the floor,
-# 2026-11-02, was found only here), so the full depth still runs every day;
-# on every push it cost 45-50 minutes a run, and the next push cancelled most
-# of them. A failed run emails the pusher. Only the newest push's run is
-# wanted, so a newer push on the same branch cancels the run in progress.
+# Two depths. A push to the trunk gets the FAST check: one Python, 3.13, every
+# test not marked slow -- a clean Linux checkout that installs, imports and
+# passes, in minutes. The local push suite already ran every test on the other
+# interpreter (its summary names which). The FULL suite, every test on each
+# Python from 3.12 to 3.14, runs on a push to 4.0.0-beta, on a pull request,
+# and nightly on the trunk: `nightly.yml` on main calls this file with `full`,
+# because GitHub schedules only from the default branch. A slow, shared runner
+# is where timing races show (a z-stack's autofocus centred on the floor,
+# 2026-11-02, was found only here), so the full depth still runs every day; on
+# every push it cost 45-50 minutes a run, and the next push cancelled most of
+# them. A failed run emails the pusher. Only the newest push's run is wanted,
+# so a newer push on the same branch cancels the run in progress.
 #
 # FIRST-RUN RISK, named in advance so a red first run is diagnosed rather than
 # guessed at. It cannot be settled without executing this on a real runner,
@@ -30,6 +30,14 @@
 # split the camera SDKs into a separate optional requirements file rather than
 # dropping the whole install step, so the rest of the install still gets
 # exercised.
+#
+# The audit job checks every pinned package against the published security
+# advisories (pip-audit, PyPI's advisory database): the app lock,
+# requirements.txt, which is what ships, on every run; the dev lock, the
+# test, lint and profiling tools that never reach a user, only in the
+# nightly's call, so an advisory against pytest does not turn every track's
+# push red. Red names the package, the advisory and the fixed version; the
+# fix is `python tools/lock_requirements.py --upgrade` and its commit.
 #
 # NOT a risk, though it looks like one: pyenchant needs the system libenchant
 # library on Linux, which this runner does not have. It installs anyway -- the
@@ -59,26 +67,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      # pip-audit and what it pulls in, at the versions the dev lock states.
+      - name: Install pip-audit
+        run: pip install -c requirements-dev.txt pip-audit
+
+      # Every line of each lock, its environment marker removed first: pip-audit
+      # skips a line whose marker is false on its own host, so on this Linux
+      # runner it would never audit pywin32 or the kivy-deps the Windows
+      # installer ships. --no-deps: each lock already names every package.
+      # A package the lock forks by marker (kivy-deps-angle, one version below
+      # Python 3.14 and one from it) is two lines once the markers go, and
+      # pip-audit refuses a file naming a package twice, so the lines are
+      # audited in rounds: a package's Nth line goes in round N.
+      # Only the nightly's call passes a ref, so only it audits the dev lock.
+      - name: Audit
+        run: |
+          files=requirements.txt
+          if [ -n "${{ inputs.ref }}" ]; then files="$files requirements-dev.txt"; fi
+          rc=0
+          for f in $files; do
+            grep -E '^[A-Za-z0-9]' "$f" | sed -E 's/ *;.*$//' \
+              | awk -v out="$RUNNER_TEMP/$f" '{name = tolower($0); sub(/==.*/, "", name); print > (out "." (++seen[name]))}'
+            for part in "$RUNNER_TEMP/$f".*; do
+              echo "== $f, round ${part##*.}: $(wc -l < "$part") packages"
+              pip-audit --no-deps --disable-pip -r "$part" || rc=1
+            done
+          done
+          exit $rc
+
   test:
     runs-on: ubuntu-latest
     # A hung run ends here, not at GitHub's six-hour default: on 2026-10-30
     # both jobs reached 99% in 53 minutes and then sat silent for four hours.
     timeout-minutes: 90
     # 3.12 is the FLOOR: the oldest interpreter we promise to work on, so it
-    # fails first. 3.13 is the newest the installers accept and what
-    # development runs.
+    # fails first. 3.13 is the newest the installers accept, what the
+    # Windows installer is built on and what development runs. 3.14 runs
+    # here ahead of the install scripts accepting it, so the code keeps
+    # running on it while it is tried on hardware.
     # Keep the floor in step with scripts/_find_python.py, both install
     # scripts, and lumaviewpro.py's startup gate; a dependency floor that
     # outruns these is what made this job unable to install anything at all.
-    # fail-fast off: a red on one interpreter must not cancel the other's
-    # answer. A trunk push runs 3.13 alone (the header), its test files
-    # split across four jobs, shard 0 to 3, so the answer comes in minutes;
-    # a full run is one job per interpreter, shard `all`.
+    # fail-fast off: a red on one interpreter must not cancel the others'
+    # answers. A trunk push runs 3.13 alone (the header). Every run splits
+    # its test files across four jobs per interpreter, shard 0 to 3, so the
+    # answer comes in minutes: the full suite as one job per interpreter
+    # took about an hour (2026-11-28 to 12-06), the trunk push's fast check
+    # in four about 15 minutes.
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/dev/4.0.0' && '["3.13"]' || '["3.12", "3.13"]') }}
-        shard: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/dev/4.0.0' && '["0", "1", "2", "3"]' || '["all"]') }}
+        python-version: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/dev/4.0.0' && '["3.13"]' || '["3.12", "3.13", "3.14"]') }}
+        shard: ["0", "1", "2", "3"]
     env:
       # The fast check's selection; empty selects every test.
       MARKS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev/4.0.0' && 'not slow' || '' }}
@@ -110,24 +164,36 @@ jobs:
       - name: Simulator runtime
         run: src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh
 
+      # The window tests need a display: the real-Kivy tests marked
+      # needs_display, which conftest skips on a Linux host with no DISPLAY,
+      # and the Tk root of the startup window's tests, skipped where Tk
+      # cannot start. The runner has no display, so until this they never ran
+      # here, only in the local push suite on a desktop. Xvfb is the display
+      # and Mesa the OpenGL a Kivy window needs; the Tests step runs pytest
+      # under it, so every xdist worker inherits its DISPLAY.
+      - name: Virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1 libegl1 libgl1-mesa-dri
+
       # No extra -q: pyproject addopts already carries `-q --tb=short`, and a
       # second one makes -qq, which suppresses the failure summary and leaves
       # a red run with nothing to read. -rfE restores the short summary of
-      # failures and errors. -n auto runs the suite across the runner's cores
-      # under pytest-xdist, as every local run does; serially it took 12 min
-      # on 2026-09-14, before the suite reached 11,000 tests.
+      # failures and errors. -n logical runs the suite under pytest-xdist on
+      # every logical CPU of the runner: -n auto counts physical cores through
+      # psutil, two on the four-vCPU runner, so it ran two workers (only gw0
+      # and gw1 in the 2026-12-04 to 12-06 nightlies). Serially the suite took
+      # 12 min on 2026-09-14, before it reached 11,000 tests.
       # A shard takes every fourth test file in git's order, so the four
-      # together run each file exactly once; `all` runs the whole tree.
+      # together run each file exactly once: the files pytest collects from
+      # `tests` (testpaths, its default test_*.py and *_test.py).
       - name: Tests
         run: |
-          if [ "${{ matrix.shard }}" = all ]; then
-            python -m pytest -n auto -rfE -m "$MARKS"
-          else
-            git ls-files tests | grep -E '/test_[^/]*\.py$|_test\.py$' \
-              | awk -v n="$SHARDS" -v i="${{ matrix.shard }}" 'NR % n == i' > "$RUNNER_TEMP/shard_files.txt"
-            echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < "$RUNNER_TEMP/shard_files.txt") test files"
-            python -m pytest -n auto -rfE -m "$MARKS" $(cat "$RUNNER_TEMP/shard_files.txt")
-          fi
+          git ls-files tests | grep -E '/test_[^/]*\.py$|_test\.py$' \
+            | awk -v n="$SHARDS" -v i="${{ matrix.shard }}" 'NR % n == i' > "$RUNNER_TEMP/shard_files.txt"
+          echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < "$RUNNER_TEMP/shard_files.txt") test files"
+          xvfb-run -a -s '-screen 0 1920x1080x24' \
+            python -m pytest -n logical -rfE -m "$MARKS" $(cat "$RUNNER_TEMP/shard_files.txt")
 
       # A red probe's logs are written under pytest's temporary folder, which
       # the runner discards with the job; kept here, a red is read from its

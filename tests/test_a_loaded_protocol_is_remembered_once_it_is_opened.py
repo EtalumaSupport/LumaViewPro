@@ -31,7 +31,7 @@ def test_an_opened_protocol_is_on_its_plate_and_remembered(session, tmp_path):
 
     protocol = session.open_protocol(path)
 
-    assert protocol.labware_id() == FILE_PLATE
+    assert protocol.labware_id == FILE_PLATE
     assert session.settings['protocol']['labware'] == FILE_PLATE
     assert _remembered(session) == str(path)
 
@@ -52,7 +52,7 @@ def test_a_refused_file_leaves_the_remembered_path(session, tmp_path):
     session.set_protocol_filepath(PREVIOUS)
 
     with pytest.raises(ProtocolFormatError):
-        session.open_protocol(_protocol_file(tmp_path, 'A plate no catalogue has'))
+        session.open_protocol(_protocol_file(tmp_path, 'A plate no catalog has'))
 
     assert _remembered(session) == PREVIOUS
 

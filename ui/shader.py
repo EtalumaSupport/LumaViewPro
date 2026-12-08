@@ -10,10 +10,11 @@ from kivy.properties import ObjectProperty, StringProperty
 from kivy.uix.scatter import Scatter
 
 import _lumascope.modules.app_context as _app_ctx
-from _lumascope.modules import gui_logger
-from _lumascope.modules.coord_transformations import PlatePosition
-from _lumascope.modules.layer_record import Color, format_display_color
-from ui.ui_helpers import fixed_number, run_unasked
+from _lumascope.modules import gui_logger, live_work
+from _lumascope.modules.coord_transformations import PlateLocation
+from _lumascope.modules.exceptions import Refusal
+from _lumascope.modules.channel_record import GRAY, Color, format_display_color
+from ui.ui_helpers import schedule_ui_interval, work_item_text
 
 logger = logging.getLogger('LVP.ui.shader')
 
@@ -67,72 +68,68 @@ uniform vec4       color;
 """
 
 
-def frame_rate_title(capture_fps: float, display_fps: float, *, engineering: bool) -> str:
-    """The status line's frame-rate part: tenths in engineering mode, whole
-    numbers otherwise, each at the width of 99 so the line holds still."""
-    decimals = 1 if engineering else 0
-    capture = fixed_number(capture_fps, whole_digits=2, decimals=decimals)
-    display = fixed_number(display_fps, whole_digits=2, decimals=decimals)
-    return f'Capture: {capture} | Display: {display} FPS'
+# The readouts are on the status line, never the window title: the operating
+# system draws the title in its own font, whose digits differ in width on
+# macOS, so a changing number slides the title sideways. The status line's
+# Roboto draws every digit at one width, so a number needs no padding.
+def frame_rate_title(
+    camera_fps: float, display_fps: float, *, megabytes_per_s: float | None = None
+) -> str:
+    """The status line's frame-rate part, which opens the line.
+
+    Each rate to a tenth, unpadded; ``megabytes_per_s``, the camera's data
+    rate (engineering mode), is said in the camera's part when given.
+    """
+    camera = f'{camera_fps:.1f} fps'
+    if megabytes_per_s is not None:
+        camera += f', {megabytes_per_s:.1f} MB/s'
+    return f'Camera: {camera} | Display: {display_fps:.1f} fps'
 
 
-def cursor_title(pixel: tuple[int, int] | None, plate: PlatePosition | None) -> str:
+def work_title(work: tuple[live_work.WorkItem, ...], *, hold: tuple[str, float] | None) -> str:
+    """The status line's part saying what the session is doing: empty when nothing.
+
+    ``hold`` is the display's named hold (``ScopeDisplayThread.named_hold``),
+    said after the work with its seconds counting down; None for none.
+    """
+    pieces = [work_item_text(item) for item in work]
+    if hold is not None:
+        label, left_s = hold
+        pieces.append(f'Showing {label} ({left_s:.1f}s)')
+    doing = ' | '.join(pieces)
+    return f' | {doing}' if doing else ''
+
+
+def work_stage(
+    work: tuple[live_work.WorkItem, ...], *, hold: tuple[str, float] | None
+) -> str | None:
+    """What ``work_title`` says without its figures, so its record names each change once."""
+    names = [item.name for item in work]
+    if hold is not None:
+        names.append(f'Showing {hold[0]}')
+    return ' | '.join(names) or None
+
+
+def cursor_title(pixel: tuple[int, int] | None, plate: PlateLocation | Refusal | None) -> str:
     """The status line's cursor part: empty off the image.
 
     ``pixel`` is the sensor pixel under the cursor, None off the image;
-    ``plate`` its plate position in mm, None when it is not known
-    (``cursor_plate``), when only the pixel shows.
+    ``plate`` the API's answer for its plate position, in mm
+    (``FramePointPlate.location``): the refusal that says why it is
+    not known, or None off the image, shows the pixel alone. Unpadded; the
+    plate position to a hundredth of a mm, with no sign on a value that
+    rounds to zero.
     """
     if pixel is None:
         return ''
     px, py = pixel
-    text = (
-        f' | Pixel: ({fixed_number(px, whole_digits=4, decimals=0)}, '
-        f'{fixed_number(py, whole_digits=4, decimals=0)})'
-    )
-    if plate is not None:
-        sx, sy = plate.x_mm, plate.y_mm
-        text += (
-            f' | Plate: ({fixed_number(sx, whole_digits=3, decimals=2, signed=True)}, '
-            f'{fixed_number(sy, whole_digits=3, decimals=2, signed=True)}) mm'
-        )
+    text = f' | Pixel: ({px:.0f}, {py:.0f})'
+    if isinstance(plate, PlateLocation):
+        # Rounded first, and +0.0 turns the -0.0 a small negative rounds to
+        # into 0.0, so the readout never says "-0.00".
+        sx, sy = (round(v, 2) + 0.0 for v in (plate.x_mm, plate.y_mm))
+        text += f' | Plate: ({sx:.2f}, {sy:.2f}) mm'
     return text
-
-
-def cursor_plate(
-    scope, pixel: tuple[int, int], frame_size: tuple[int, int]
-) -> PlatePosition | None:
-    """The plate position, in mm, of the sensor pixel under the cursor; None when it is not known.
-
-    The cursor's offset from the frame's centre is converted into a stage
-    distance from where the stage is, so it needs an XY stage whose X and Y
-    the API knows, and a known pixel size (which needs a known objective).
-    Without one, the pixel readout stands alone -- never a position
-    converted from a number nobody established, or an invented distance.
-    X and Y are read from ``axis_positions`` because it answers no position
-    for an axis that homes or has lost its reference (a lost motor board
-    included), where the other position reads still answer its last number.
-
-    Args:
-        scope: The scope the cursor's image is from.
-        pixel: The sensor pixel under the cursor, full-frame coordinates.
-        frame_size: The full-resolution frame's width and height, in
-            pixels: the offset is from its centre, not the preview's.
-    """
-    if not scope.capabilities.has_xy_stage:
-        return None
-    stage = scope.motion.axis_positions()
-    x_um, y_um = stage['X'].position_um, stage['Y'].position_um
-    if x_um is None or y_um is None:
-        return None
-    pixel_size_um = scope.runtime_state.get_pixel_size_um()
-    if pixel_size_um is None:
-        return None
-    frame_w, frame_h = frame_size
-    px, py = pixel
-    dx_um = (px - frame_w / 2) * pixel_size_um
-    dy_um = (py - frame_h / 2) * pixel_size_um
-    return scope.runtime_state.stage_to_plate(x_um + dx_um, y_um - dy_um)
 
 
 # ============================================================================
@@ -178,23 +175,16 @@ void main (void) {
         self.white = 1.0
         self.black = 0.0
 
-        # Status bar update interval. Drives FPS readout AND cursor
-        # XY/Plate readouts in the window title (#638 follow-up: 1 Hz
-        # was too sluggish for stage-position feedback during motion).
-        # 10 Hz keeps cursor XY responsive without saturating
-        # Window.set_title() on SDL2/Windows.
-        # Drawn through the GUI's boundary: nothing waits on the title, and a
-        # raise out of a clock callback closes the application, so a fault is
-        # reported where it stops and the next tick draws again.
-        def _status_bar_tick(dt):
-            # Returns nothing: an interval callback that returns False is
-            # cancelled, and run_unasked answers False for a fault.
-            run_unasked(lambda: self._update_status_bar(dt), 'STATUS_BAR')
-
-        self._status_bar_trigger = Clock.create_trigger(_status_bar_tick, 0.1, interval=True)
-        self._status_bar_trigger()
+        # Status bar update interval. Drives the FPS readout, the cursor
+        # XY/Plate readouts and what the session is doing on the status
+        # line; 1 Hz was too sluggish for stage-position feedback during
+        # motion, and 10 Hz keeps the cursor readout responsive.
+        self._status_bar_tick = schedule_ui_interval(self._update_status_bar, 0.1, 'STATUS_BAR')
         self._mouse_pixel_x = -1
         self._mouse_pixel_y = -1
+        # The cursor as fractions of the shown frame, in the API's frame
+        # convention (row 0 at the top), for the plate readout.
+        self._mouse_fraction = (0.5, 0.5)
         self._mouse_over_image = False
         Window.bind(mouse_pos=self._on_mouse_pos)
         # The window sends no mouse position once the pointer has left it, so
@@ -317,52 +307,50 @@ void main (void) {
 
         # Get the ScopeDisplay's rendered image bounds within the widget
         norm_w, norm_h = scope_display.norm_image_size
-        img_x_min = scope_display.center_x - norm_w / 2
-        img_y_min = scope_display.center_y - norm_h / 2
-        img_x_max = scope_display.center_x + norm_w / 2
-        img_y_max = scope_display.center_y + norm_h / 2
+        # The cursor as fractions of the shown image, and the hit test on
+        # those same numbers, so a point the test passes is one the API's
+        # conversion takes (fractions from 0 to 1). Kivy's y is bottom-up and
+        # the frame's row 0 is its top, so y is turned here, once.
+        x_fraction = (local_x - (scope_display.center_x - norm_w / 2)) / norm_w
+        y_fraction = 1.0 - (local_y - (scope_display.center_y - norm_h / 2)) / norm_h
 
-        if img_x_min <= local_x <= img_x_max and img_y_min <= local_y <= img_y_max:
+        if 0.0 <= x_fraction <= 1.0 and 0.0 <= y_fraction <= 1.0:
             # Full-resolution sensor frame, not the downscaled preview texture,
             # so the reported pixel coordinate is in sensor pixels.
             frame_w, frame_h = scope_display.full_resolution_frame_size()
-            self._mouse_pixel_x = int((local_x - img_x_min) * frame_w / norm_w)
-            # Kivy Y is bottom-up, image Y is top-down
-            self._mouse_pixel_y = frame_h - 1 - int((local_y - img_y_min) * frame_h / norm_h)
+            self._mouse_pixel_x = int(x_fraction * frame_w)
+            self._mouse_pixel_y = int(y_fraction * frame_h)
             self._mouse_pixel_x = max(0, min(self._mouse_pixel_x, frame_w - 1))
             self._mouse_pixel_y = max(0, min(self._mouse_pixel_y, frame_h - 1))
+            self._mouse_fraction = (x_fraction, y_fraction)
             self._mouse_over_image = True
         else:
             self._mouse_over_image = False
 
     def _update_status_bar(self, dt):
-        """Periodic status update (10 Hz). SOLE owner of Window.set_title().
+        """Periodic status update (10 Hz): the status line, the one writer of ``status_text``.
 
-        The status line (``status_text``) composes 'Capture: X | Display: Y FPS
-        [ | Camera: Z MB/s ] [ | Pixel: (px, py) [ | Plate: (sx, sy) mm ] ]';
-        the title is 'LumaViewPro {ver} [ -- {event_text} ]'. Other call sites
-        push their event text into ui_helpers.set_title_event_text() instead of
-        writing the title directly, which prevents product-name spelling
-        oscillation.
+        It composes 'Camera: X fps[, Z MB/s] | Display: Y fps
+        [ | Pixel: (px, py) [ | Plate: (sx, sy) mm ] ]', then what the session
+        is doing (``ScopeSession.live_work``), each piece as ``work_item_text``
+        words it, then the held image the display names. The window's title
+        is the product name and version, set once at startup, and nothing
+        here writes it.
         """
         ctx = _app_ctx.ctx
         if ctx is None:
             return
 
-        from kivy.core.window import Window
-        from ui.ui_helpers import get_title_event_text
-
         scope_display = self.ids.get('scope_display_id')
         if scope_display:
-            delivered = ctx.scope.imaging.get_delivered_rate()
+            delivered = ctx.scope.imaging.delivered_rate
             status = frame_rate_title(
                 delivered.frame_rate_fps,
                 scope_display.display_fps(),
-                engineering=ctx.session.engineering_mode,
+                megabytes_per_s=(
+                    delivered.megabytes_per_s if ctx.session.engineering_mode else None
+                ),
             )
-            if ctx.session.engineering_mode:
-                mbps = fixed_number(delivered.megabytes_per_s, whole_digits=3, decimals=1)
-                status += f' | Camera: {mbps} MB/s'
 
             # Cursor XY readouts -- pixel + plate coords when mouse
             # hovers the live view. Restored after d423d3c's
@@ -370,22 +358,70 @@ void main (void) {
             pixel = plate = None
             if self._mouse_over_image:
                 pixel = (self._mouse_pixel_x, self._mouse_pixel_y)
-                # Anything that fails beyond what cursor_plate answers None
-                # for is a fault, and is not hidden here.
-                plate = cursor_plate(
-                    ctx.lumaview.scope, pixel, scope_display.full_resolution_frame_size()
-                )
-            self.status_text = status + cursor_title(pixel, plate)
+                # Anything that fails beyond the refusals the read answers
+                # is a fault, and is not hidden here.
+                plate = ctx.lumaview.scope.runtime_state.frame_point_plate(
+                    *self._mouse_fraction
+                ).location
+            work = ctx.session.live_work.work
+            hold = ctx.scope_display_thread.named_hold
+            doing = work_title(work, hold=hold)
+            self.status_text = status + cursor_title(pixel, plate) + doing
+            # Named once per change of what is being done, not per tick of
+            # its figures.
+            gui_logger.display(
+                'STATUS_WORK',
+                doing.removeprefix(' | ') or None,
+                stage=work_stage(work, hold=hold),
+            )
 
-            title = f'LumaViewPro {ctx.version}'
-            event_text = get_title_event_text()
-            if event_text:
-                title += f' -- {event_text}'
-            Window.set_title(title)
+    # The colour a live mono frame is shown in, the colour of what is drawn
+    # now (None: a live mono frame, so the live colour) and the colour the
+    # canvas was last given.
+    _live_color: Color = GRAY
+    _drawn_color: Color | None = None
+    _shown_color: Color | None = None
 
-    def update_shader(self, color: Color):
+    def set_live_color(self, color: Color):
+        """Show live mono frames in ``color``: at once while one is on
+        screen; a held frame or an RGB image keeps its own until the next
+        live frame is drawn."""
+        self._live_color = color
+        self._show_what_is_drawn()
+
+    def show_drawn(self, colorfmt: str, held_channel: str | None = None):
+        """Show the view in the color of what was just drawn into the display.
+
+        A texture whose pixels carry their color (``'rgb'``, ``'bgr'``: the
+        bullseye, a derived image, a composite) is shown untinted; a held
+        mono frame in its own channel's shown color, so a run's frame is
+        not drawn in the step that followed it; a live mono frame in the
+        live color.
+
+        Args:
+            colorfmt: The drawn texture's format.
+            held_channel: The channel a held mono frame was taken for; None
+                for a live frame.
+        """
+        if colorfmt in ('rgb', 'bgr'):
+            self._drawn_color = GRAY
+        elif held_channel is not None:
+            self._drawn_color = _app_ctx.ctx.image_settings.channel_control_lookup(
+                channel=held_channel
+            ).shown_color()
+        else:
+            self._drawn_color = None
+        self._show_what_is_drawn()
+
+    def _show_what_is_drawn(self):
+        color = self._live_color if self._drawn_color is None else self._drawn_color
+        if color != self._shown_color:
+            self._shown_color = color
+            self._show_in(color)
+
+    def _show_in(self, color: Color):
         """Show the view in ``color``: each plane's white point is the view's
-        white times the colour's weight on that plane (``GREY`` shows mono)."""
+        white times the color's weight on that plane (``GRAY`` shows mono)."""
         c = self.canvas
         c['time'] = Clock.get_boottime()
         c['resolution'] = list(map(float, self.size))

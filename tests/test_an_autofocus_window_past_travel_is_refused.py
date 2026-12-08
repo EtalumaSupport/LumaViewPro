@@ -24,6 +24,7 @@ from _lumascope.modules.autofocus_runner import AutofocusRunner
 from _lumascope.modules.autofocus_thread import AutofocusThread
 from _lumascope.modules.exceptions import AutofocusFailedError, CaptureError, RefusalCause
 from _lumascope.modules.notification_center import OutcomeKind, outcome_of
+from _lumascope.modules.run_outcome import EndingLatch
 from tests.af_drives import af_runner_on, park_z, sweep, z_asked
 from tests.protocol_drives import held_run_claim, run_identity
 from tests.scope_fakes import home_sim_scope
@@ -55,10 +56,12 @@ def _autofocus_from(scope, z, monkeypatch, peak):
             run=run_identity(),
             objective_id='10x Oly',
             center_um=scope.motion.get_current_position('Z'),
+            from_the_floor=False,
             led_color='BF',
             led_illumination=5.0,
             camera_gain=1.0,
             camera_exposure=50.0,
+            run_ending=EndingLatch(),
             led_lease=scope.illumination.acquire_led_lease('protocol', claim=held_run_claim()),
         ).result(timeout=15.0)
     finally:
@@ -70,7 +73,7 @@ def test_a_first_window_past_travel_is_refused_before_the_stage_moves(scope, mon
     # Started at a travel limit, the first window reaches past it. The
     # bottom used to be clamped to 0 and the top ran on until a sweep
     # move was refused as an unexpected error.
-    limit = getattr(scope.motion.get_axis_limits('Z'), edge)
+    limit = getattr(scope.motion.axis_limits('Z'), edge)
     with pytest.raises(CaptureError) as refused:
         _autofocus_from(scope, limit, monkeypatch, peak=limit)
 
@@ -91,7 +94,7 @@ def test_a_sweep_led_past_travel_is_refused_and_z_goes_back(scope, monkeypatch, 
     # the bottom the refined window opens below it, at the top the
     # extension runs past it. Either is refused before the stage moves
     # there, and Z returns to where the autofocus started.
-    limit = getattr(scope.motion.get_axis_limits('Z'), edge)
+    limit = getattr(scope.motion.axis_limits('Z'), edge)
     af_range = scope.objectives['10x Oly'].autofocus_half_range_um
     start = limit + (af_range + 5.0) * (1 if edge == 'min_um' else -1)
     with pytest.raises(AutofocusFailedError) as refused:
@@ -129,7 +132,7 @@ def test_a_final_approach_past_the_travel_minimum_is_refused(sim_scope, monkeypa
     # travel. Started lower, the final window itself reaches past the floor
     # and is refused before the approach is asked.
     runner = af_runner_on(sim_scope)
-    floor = sim_scope.motion.get_axis_limits('Z').min_um
+    floor = sim_scope.motion.axis_limits('Z').min_um
     peak = floor + 2.0
     monkeypatch.setattr(
         '_lumascope.modules.autofocus_functions.autofocus_score',
@@ -157,7 +160,7 @@ def test_a_refusal_is_reported_once_as_itself(sim_scope, reported):
     """
     runner = af_runner_on(sim_scope)
     # At the floor, the first window (centre +- AF_range) reaches below it.
-    park_z(sim_scope, sim_scope.motion.get_axis_limits('Z').min_um)
+    park_z(sim_scope, sim_scope.motion.axis_limits('Z').min_um)
 
     with pytest.raises(CaptureError) as raised:
         sweep(runner, sim_scope)

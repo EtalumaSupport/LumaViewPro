@@ -1,19 +1,27 @@
 # Installing LumaViewPro and connecting {#sec-installing}
 
 Install LumaViewPro before you connect the microscope to the computer for
-the first time: the installer puts the camera's driver on the computer, so
-the camera is recognized the moment it is plugged in.
+the first time. The installer adds the camera's driver, so the camera is
+recognized as soon as you plug it in.
 
-## Your computer {#sec-computer}
+## What your computer needs {#sec-computer}
 
-LumaViewPro runs on Windows 10 or 11. A desktop or a laptop will do.
-The monitor does not change the images LumaViewPro saves; a poor monitor
-only makes focus harder to judge by eye.
+LumaViewPro runs on Windows 10 or 11, on a desktop or a laptop. The
+monitor doesn't affect the images LumaViewPro saves; a poor monitor just
+makes focus harder to judge by eye.
+
+A computer short of memory, short of free space on the drive LumaViewPro
+saves to, or busy with other programs makes LumaViewPro slow and can make
+the camera seem to drop out. So does a laptop with two graphics chips
+that draws LumaViewPro on the slower one. Each time LumaViewPro starts, it
+checks for these, and a "This PC May Slow LumaViewPro" message names what
+it found. Close the other programs it names, free some space, or set the
+graphics chip (@sec-two-gpus) before you start a long run.
 
 LumaViewPro can also be run from its source code on Windows, macOS or Linux,
 with Python 3.12 or 3.13. The `README.md` on the
 [LumaViewPro GitHub page](https://github.com/EtalumaSupport/LumaViewPro)
-says how.
+explains how.
 
 ## Downloading and installing {#sec-download}
 
@@ -23,26 +31,34 @@ Download LumaViewPro from either place:
 - the [LumaViewPro releases on GitHub](https://github.com/EtalumaSupport/LumaViewPro/releases).
 
 The download is a zip file holding the setup program,
-`LumaViewPro-<version>-setup.exe`. One setup program serves every Lumascope
-model.
+`LumaViewPro-<version>-setup.exe`. The same setup program works for every
+Lumascope model.
 
 1. Open the zip file and run the setup program.
 2. Follow its steps. It installs LumaViewPro and the drivers the Lumascope
    cameras need.
 
-The installer puts LumaViewPro in `Program Files\LumaViewPro` and makes two
-shortcuts named LumaViewPro, with the orange Etaluma icon: one on the
+The installer puts LumaViewPro in `Program Files\LumaViewPro` and creates
+two shortcuts named LumaViewPro, with the orange Etaluma icon: one on the
 desktop and one in the Start menu. Start LumaViewPro from either, or pin it
-to the taskbar.
+to the taskbar. It also puts a LumaViewPro Manual shortcut on the desktop,
+which opens this manual.
 
-LumaViewPro keeps your settings, protocols and logs in a folder of your
+LumaViewPro keeps your settings, protocols and logs in a folder in
 Documents named for the version, for example `Documents\LumaViewPro 4.0.0`.
+Each new version starts with a new folder and carries nothing over from the
+old one. To keep your settings, start the new version once so it creates
+its folder, close it, and copy `data\current.json` from the old folder into
+the new folder's `data` folder; any settings the new version added are
+filled in the next time it starts. Add your own labware to the new
+`labware.json` (@sec-custom-labware) rather than copying the old file,
+which won't have any labware the new version added.
 
 ## Connecting the microscope {#sec-connecting}
 
 1. Plug the microscope end of the supplied USB cable into the port labeled
-   **COMPUTER** on the microscope (@sec-cables), if it is not already.
-2. Plug the other end into a USB3 port on the computer, directly: not into a
+   **COMPUTER** on the microscope (@sec-cables), if it isn't already.
+2. Plug the other end directly into a USB3 port on the computer, not into a
    USB hub.
 3. Plug the power supply's barrel connector into the port labeled
    **POWER INPUT 24V DC**, and the power supply into an AC outlet.
@@ -51,35 +67,35 @@ Place the computer on a flat, stable surface within reach of the 3 meter
 USB cable.
 
 ::: {.callout-warning title="Use only the supplied USB cable"}
-Do not extend the USB cable or replace it with another: the connection to
+Don't extend the USB cable or replace it with another; the connection to
 the microscope will fail. To work farther from the microscope, extend the
 monitor, keyboard and mouse instead (@sec-extending).
 :::
 
-### Through an incubator port {#sec-incubator-port}
+### Running the cable through an incubator port {#sec-incubator-port}
 
 For live-cell imaging in an incubator (@sec-incubator), pass the USB cable
 and the 24 V DC cable through the incubator's port, which is often on the
 upper back wall.
 
 - Keep the power supply outside the incubator: only its 24 V DC cable goes
-  in. Do not leave the power supply hanging by its DC
+  in. Don't leave the power supply hanging by its DC
   cable; support it, or fix it to the back of the incubator.
 - Seal around the cables with the foam plug supplied, or adapt the port's
   own plug or stopper.
 - Leave enough slack in the cables inside the incubator for the shelf to
   slide out.
 
-## Troubleshooting {#sec-troubleshooting}
+## Troubleshooting tips {#sec-troubleshooting}
 
-### The microscope is not found {#sec-not-found}
+### LumaViewPro can't find the microscope {#sec-not-found}
 
 When LumaViewPro starts, it looks for the microscope's camera, its LED board
-and, on a Lumascope with motors, its motor controller. If nothing is found it
-says so once, "No hardware detected", and offers to go on in software-only
-mode: you can design protocols and see the controls, but nothing is
-captured. If one part is missing it names that part, for example "Camera not
-found. Check USB cable and power." While no camera is connected, the image
+and, on a Lumascope with motors, its motor controller. If none of them is
+found, you'll see "No Hardware Detected" once, with an offer to continue in
+software-only mode: you can design protocols and look through the controls,
+but nothing is captured. If just one part is missing, the message names it,
+for example "Camera not found. Check USB cable and power." While no camera is connected, the image
 area shows a picture of a camera and a USB cable.
 
 Check, then restart LumaViewPro:
@@ -89,12 +105,15 @@ Check, then restart LumaViewPro:
 2. The USB cable is plugged in at both ends.
 3. The USB cable is in a USB3 port (below).
 
-### A USB2 port {#sec-usb2}
+### The camera doesn't work on a USB2 port {#sec-usb2}
 
-On a USB2 port the camera does not work: Windows finds it but loads no
-driver for it. In Device Manager it is then listed under "Other devices"
-(@fig-usb2), where on a USB3 port it is listed under "Basler USB3 Vision
-Cameras" (@fig-usb3). Move the cable to a USB3 port, often marked SS or colored
+*Every model except the LS460, LS560, LS620 and LS720, which work on
+either port.*
+
+The camera needs a USB3 port. On a USB2 port, Windows finds it but doesn't
+load a driver for it. In Device Manager a Basler camera then appears under "Other devices"
+(@fig-usb2), instead of under "Basler USB3 Vision Cameras" as it does on a
+USB3 port (@fig-usb3). Move the cable to a USB3 port, often marked SS or colored
 blue, and restart LumaViewPro.
 
 ::: {layout-ncol=2}
@@ -103,20 +122,45 @@ blue, and restart LumaViewPro.
 ![On a USB3 port: the camera under "Basler USB3 Vision Cameras"](images/device-manager-usb3.png){#fig-usb3}
 :::
 
-### A panel taller than the window {#sec-display-scale}
+### A panel doesn't fit in the window {#sec-display-scale}
 
 A side panel taller than the LumaViewPro window scrolls, and the
 Protocol panel's run buttons stay in view below it. If the text is larger
 than you want, lower Windows' display scale: Settings, System, Display,
 Scale.
 
+### The live view is slow on a laptop with two graphics chips {#sec-two-gpus}
+
+Many laptops have two graphics chips: a power-saving one built into the
+processor (often Intel) and a faster one (often NVIDIA or AMD). If Windows
+draws LumaViewPro on the power-saving chip, the live view can show far
+fewer frames than the camera takes, most of all with the window maximized.
+When LumaViewPro starts, it says so if it is drawing on the slower chip.
+
+The installer sets LumaViewPro to the faster chip. To set it yourself:
+
+1. Open Settings, System, Display, Graphics.
+2. Find LumaViewPro in the list. If it isn't there, choose Browse and pick
+   `lumaviewpro.exe` in the folder LumaViewPro is installed in.
+3. Choose Options (or select the app), then High performance, and save.
+4. Close LumaViewPro and start it again.
+
+If you run LumaViewPro from its source code, the program to set is the
+`python.exe` that runs it. The install script `install_windows.bat` sets it
+for you, which also sets every other program run with that Python. After
+you install a new version of Python, run the install script again.
+
 ### Sending a support report {#sec-support-report}
 
-When asking Etaluma for help, attach a support report. In the
+When you ask Etaluma for help, attach a support report. In the
 [Microscope Settings]{.guilabel} panel, [Generate Support Report]{.guilabel}
 tests the microscope and saves a zip of the results and LumaViewPro's logs
-to your desktop. On a Lumascope with motors it homes and moves the stage, so
-take any sample off the stage first. It can take a few minutes.
-[Zip Logs Only]{.guilabel} saves the logs alone, quickly, and moves nothing.
+to your desktop. On a Lumascope with motors, it homes every axis, as
+[Home Stage]{.guilabel} does (@sec-xy-stage), and leaves them there: the focus
+near its lowest point and the turret, if there is one, at position 1. Take
+any sample off the stage first. Afterwards, put the sample back, refocus,
+and check which objective is in the light path. It can take a few minutes.
+[Zip Logs Only]{.guilabel} saves just the logs; it's quick and moves
+nothing.
 
 Send the zip to Etaluma Technical Support at support@etaluma.com.

@@ -11,20 +11,24 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from _lumascope.drivers import host_clock
 from _lumascope.lib.lumascope_error import LumascopeError
+from _lumascope.lib.stage_interlock import STOPPED_MID_MOVE
 from _lumascope.lvp_logger import logger
 
-from _lumascope.modules.common_utils import MIN_REQUIRED_DISK_MB, check_disk_space_ok
+from _lumascope.modules.common_utils import room_to_write
 from _lumascope.modules.lumascope_api.illumination import LedTransition, LedTransitionCtx
+from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.protocol_state_machine import ProtocolState
-from _lumascope.modules import wall_time
 from _lumascope.modules.exceptions import (
     INTERLOCK_REASONS,
+    INTERNAL_FAULT_SENTENCE,
     HardwareCommandRefusedError,
+    MoveStoppedError,
     describe_unknown_positions,
 )
-from _lumascope.modules.run_events import deliver
-from _lumascope.modules.run_outcome import RunEnding, RunStatus, hardware_disconnected_ending
+from _lumascope.modules.run_events import ScanEnded, ScanStarted, deliver
+from _lumascope.modules.run_outcome import RunEnding, RunStatus, lost_parts_ending
 
 if TYPE_CHECKING:
     from _lumascope.modules.sequenced_capture_runner import EngineRun, SequencedCaptureRunner
@@ -47,7 +51,7 @@ MAX_CONSECUTIVE_SCAN_FAILURES = 3
 # either having run every scan or having been told to stop, and both exits
 # report through the same record.
 RUN_COMPLETED = RunEnding(RunStatus.COMPLETED, 'completed', 'The run finished normally.')
-RUN_STOPPED = RunEnding(RunStatus.ABORTED, 'stopped', 'Stopped')
+RUN_STOPPED = RunEnding(RunStatus.ABORTED, 'stopped', 'The run was stopped.')
 
 
 class ProtocolRunLoop:
@@ -77,12 +81,11 @@ class ProtocolRunLoop:
             ending = RunEnding(
                 RunStatus.FAILED,
                 'run_loop_crashed',
-                'The protocol stopped: LumaViewPro failed while running it. '
-                'The log has the details.',
+                f'The protocol stopped. {INTERNAL_FAULT_SENTENCE}',
             )
             # Through the funnel, as every run-killing fault: a crashed run
             # is shown, and a fault already shown stays the one shown.
-            self._p.abort_run_fatal(ending.reason, ending.message)
+            self._p.abort_run_fatal(ending)
         finally:
             if ending is not None and ending.status == RunStatus.FAILED_AT_START:
                 self._p.end_run_not_begun(ending, run)
@@ -170,13 +173,18 @@ class ProtocolRunLoop:
         consecutive_scan_failures = 0
 
         # The per-step write estimate is a per-run invariant -- the protocol
-        # steps and the video_as_frames mode do not change mid-run -- so compute
+        # steps and the recording format do not change mid-run -- so compute
         # the required free space once on the first scan that checks and reuse
         # it, instead of re-walking every step on each scan's disk check. Stays
         # None (and unevaluated) until a scan with an output dir actually needs
         # it.
-        run_required_mb = None
+        scan_mb = None
         num_steps = 0
+
+        # When the next scan is due (monotonic seconds), decided once the
+        # loop is back at its gate after a scan and held until that scan
+        # starts; None between.
+        due = None
 
         # The camera becomes the run's only once the lane has finished what
         # it already held. A Stop during that wait returns with no ending
@@ -191,18 +199,17 @@ class ProtocolRunLoop:
             try:
                 # Periodic hardware connection check (every 30 seconds)
                 now = time.monotonic()
-                if now - last_connection_check > HW_CHECK_INTERVAL_S:
+                if now - last_connection_check >= HW_CHECK_INTERVAL_S:
                     last_connection_check = now
                     # The probe's handler computes a fact and nothing else: an
                     # abort raised or swallowed in here would leave the run
                     # going with the hardware gone.
-                    gone = p._scope.unconnected_parts()
-                    if gone:
+                    ending = lost_parts_ending(p._scope, at_start=False)
+                    if ending is not None:
                         logger.error(
                             '[PROTOCOL] Hardware disconnected during run -- aborting protocol'
                         )
-                        ending = hardware_disconnected_ending(gone)
-                        p.end_run_fatally(ending.reason, ending.message)
+                        p.end_run_fatally(ending)
                         return ending
 
                 # Check if we've completed all scans
@@ -210,69 +217,71 @@ class ProtocolRunLoop:
                 if remaining_scans <= 0:
                     return RUN_COMPLETED
 
-                # Check if enough time has elapsed for the next scan
-                # Skip this check for the first scan (scan_count == 0)
+                # Wait for the next scan to be due; the first scan
+                # (scan_count == 0) starts at once.
+                started_due = None
                 if p._scan_count > 0:
-                    # Monotonic pacing (see _start_t init): elapsed and period
-                    # are both in seconds, immune to wall-clock jumps.
-                    current_time = time.monotonic()
-                    elapsed_time = current_time - p._start_t
-
-                    if elapsed_time < p._protocol.period_s():
-                        time.sleep(0.1)
+                    # Monotonic pacing (see _start_pacing): the anchor and the
+                    # period are both in seconds, immune to wall-clock jumps.
+                    # A scan that fit its period makes the next one due a
+                    # period after it started; one that overran makes the
+                    # next due at once, its period's spacing resuming from
+                    # there. Decided when the loop first reaches here after a
+                    # scan, before any wait, so a wait that wakes late never
+                    # moves the schedule. The schedule's due time is the
+                    # engine's one answer, the one the run's progress states.
+                    if due is None:
+                        _scanning, scheduled = p._scan_schedule()
+                        due = max(scheduled, time.monotonic())
+                    wait_s = due - time.monotonic()
+                    if wait_s > 0:
+                        # On the Stop event, so a Stop is seen at once; cut at
+                        # the next hardware check, which the loop's top makes.
+                        until_check = last_connection_check + HW_CHECK_INTERVAL_S - time.monotonic()
+                        p._aborted.wait(max(0.0, min(wait_s, until_check)))
                         continue
 
-                    p._start_t = current_time
+                    started_due = due
+                    due = None
 
                 # Time for next scan
                 deliver(
                     p._events,
                     'scan_started',
-                    p._scan_count,
-                    remaining_scans,
-                    p._protocol.period_s(),
+                    ScanStarted(p._scan_count, remaining_scans, p._protocol_period_s()),
                 )
 
                 # Initialize per-scan state (curr_step, AF pointer).
                 p._reset_scan_state()
+                # Running from here, the first step's move included; a later
+                # scan anchored at its due time. After the reset, so a re-run
+                # of scan 1 states no capture of the attempt that failed.
+                p._begin_scan(started_due)
 
-                # Check disk space once per scan, against the per-run estimate
-                # summed once on the first check and reused thereafter.
-                # As with the connection probe: the handler computes the
-                # numbers, the abort happens outside it. The estimate is
-                # outside the catch: prepare() sized the run, so a failure of
+                # Check disk space once per scan, against one scan's estimate,
+                # summed on the first check and reused thereafter: prepare()
+                # refused a run whose whole size did not fit, and this is the
+                # backstop for space something else takes during the run. A
+                # run that saves no images is not sized. The estimate is
+                # outside the judge: prepare() sized the run, so a failure of
                 # it is LumaViewPro's own and ends the run where it happens
                 # instead of switching the disk guard off.
-                disk_ok, free_mb = True, 0.0
-                if p._parent_dir is not None:
-                    if run_required_mb is None:
-                        num_steps = p._protocol.num_steps()
-                        run_required_mb = max(
-                            MIN_REQUIRED_DISK_MB,
-                            p._protocol.estimate_write_mb(
-                                video_as_frames=p._video_as_frames,
-                                video_fps=p._video_sizing_fps,
-                            ),
+                no_room = None
+                if p._parent_dir is not None and p._frame_sizing is not None:
+                    if scan_mb is None:
+                        num_steps = p._protocol.num_steps
+                        scan_mb = p._protocol.estimate_write_mb(
+                            sizing=p._frame_sizing,
+                            recording_format=p._recording_format,
+                            video_fps=p._video_sizing_fps,
                         )
-                    try:
-                        disk_ok, free_mb = check_disk_space_ok(p._parent_dir, run_required_mb)
-                    except OSError as e:
-                        # The probe's own failure: the folder's free space
-                        # cannot be read, and the scan proceeds unguarded,
-                        # said where it is seen.
-                        logger.warning(
-                            f'[PROTOCOL] Free disk at {p._parent_dir} could not be read '
-                            f'(proceeding without the disk check this scan): {e}'
-                        )
-                if not disk_ok:
-                    msg = (
-                        f'Insufficient disk space: {free_mb:.0f} MB free, '
-                        f'need ~{run_required_mb:.0f} MB for {num_steps} steps.'
+                    no_room = room_to_write(
+                        p._parent_dir, f'a scan of {num_steps:,} steps', scan_mb
                     )
-                    logger.error(f'[PROTOCOL] {msg} -- aborting protocol')
+                if no_room is not None:
                     # The funnel sets the abort this site used to set by hand,
                     # so the next iteration still exits and cleanup still runs.
-                    p.abort_run_fatal('disk_space_critical', msg)
+                    p.abort_run_fatal(RunEnding(RunStatus.FAILED, 'disk_space_critical', no_room))
                     break
 
                 # No nuclear leds_off before step 0: each step's capture makes
@@ -293,33 +302,18 @@ class ProtocolRunLoop:
                 # once per step (scan_iterate keys the one-shot on curr_step).
                 p._auto_gain_armed_step = -1
 
-                start_scan_time = wall_time.now()
+                start_scan_ns = host_clock.steady_ns()
                 p._step_executor.scan_loop()
-                end_scan_time = wall_time.now()
-                scan_duration = end_scan_time - start_scan_time
+                scan_duration_s = (host_clock.steady_ns() - start_scan_ns) / 1e9
 
                 scan_aborted = p._aborted.is_set()
                 scan_outcome = 'aborted after' if scan_aborted else 'completed in'
                 logger.info(
-                    f'Protocol scan {p._scan_count + 1} {scan_outcome} '
-                    f'{scan_duration.total_seconds():.2f} seconds'
+                    f'Protocol scan {p._scan_count + 1} {scan_outcome} {scan_duration_s:.2f} seconds'
                 )
 
-                # The pacing anchor has two lifecycle events: it is
-                # ESTABLISHED at the run's first acquisition (here, once the
-                # opening scan has captured), then MAINTAINED at gate-open for
-                # every later scan (above). Before this point _start_t holds
-                # the run()-entry fallback, which includes run setup + initial
-                # motion + step-0 AF -- anchoring the period there shortens
-                # the first interval by that lead-in (toward zero at short
-                # periods). Deliberately NOT re-established from acquisition
-                # on later scans: their gate-open anchor keeps start-to-start
-                # cadence fixed instead of drifting by the per-scan lead-in.
-                # The fallback remains the anchor only when the opening scan
-                # completed no capture at all.
-                if p._scan_count == 0 and p._scan_first_capture_t is not None:
-                    p._start_t = p._scan_first_capture_t
-
+                # Counted, no longer running, and scan 1's period re-anchored at
+                # its first acquisition, in one hold (advance_scan_count).
                 new_count = p.advance_scan_count()
                 # A scan that ran clears the strike count here, before the
                 # between-scan move below: that move can now fail into the
@@ -335,9 +329,7 @@ class ProtocolRunLoop:
                     'scan_ended',
                     # The scan that ended, by its index: the count has
                     # already been advanced past it.
-                    new_count - 1,
-                    p._remaining_scans(),
-                    p._protocol.period_s(),
+                    ScanEnded(new_count - 1, p._remaining_scans(), p._protocol_period_s()),
                 )
 
                 p._scan_in_progress.clear()
@@ -364,7 +356,7 @@ class ProtocolRunLoop:
                 # the protocol from making progress; transient errors
                 # (one bad LED ack, one frame timeout, etc.) are
                 # exactly what a periodic protocol is supposed to ride
-                # out. The 30s periodic unconnected_parts() check
+                # out. The 30s periodic unconnected_parts check
                 # earlier in this loop covers between-scan
                 # disconnects; this branch covers during-scan ones.
                 # Handle-state check only (cached connected flags), NOT a
@@ -373,30 +365,33 @@ class ProtocolRunLoop:
                 # transient. The consecutive-failure cap below bounds that case;
                 # a true liveness probe (a hardware round-trip) is deferred --
                 # it needs bench validation before it can change classification.
-                gone = p._scope.unconnected_parts()
-                if gone:
+                ending = lost_parts_ending(p._scope, at_start=False)
+                if ending is not None:
                     logger.error(
                         f'[Protocol] Hardware disconnect during scan: {ex}',
                         exc_info=True,
                     )
-                    ending = hardware_disconnected_ending(gone)
-                    p.end_run_fatally(ending.reason, ending.message)
+                    p.end_run_fatally(ending)
                     return ending
 
-                # A move the stage's interlock refused is not transient: the
-                # lid stays open until someone closes it, so every retry is
-                # refused the same way, and the strike ceiling would end the
-                # run three periods later blaming the cable. Decided by the
-                # refusal's type; the refused axis keeps its position, so the
-                # lost-position check below would not see it.
-                if isinstance(ex, HardwareCommandRefusedError) and ex.reason in INTERLOCK_REASONS:
-                    logger.error(f'[Protocol] Stage interlock refused a move during scan: {ex}')
+                # A move the stage's interlock refused, or one it stopped
+                # while it moved, is not transient: the lid stays open until
+                # someone closes it, so every retry is refused the same way,
+                # and the strike ceiling would end the run three periods
+                # later blaming the cable. Nor is a stopped one a person's
+                # Stop. Decided by the error's type and reason; the axis
+                # keeps its position, so the lost-position check below would
+                # not see it.
+                if (
+                    isinstance(ex, HardwareCommandRefusedError) and ex.reason in INTERLOCK_REASONS
+                ) or (isinstance(ex, MoveStoppedError) and ex.reason in STOPPED_MID_MOVE.values()):
+                    logger.error(f'[Protocol] Stage interlock ended a move during scan: {ex}')
                     ending = RunEnding(
                         RunStatus.FAILED,
                         'interlock',
                         f'The run stopped. {ex}',
                     )
-                    p.end_run_fatally(ending.reason, ending.message)
+                    p.end_run_fatally(ending)
                     return ending
 
                 # A lost axis position is not transient: nothing in a run
@@ -405,7 +400,7 @@ class ProtocolRunLoop:
                 # disconnect's words. Asked of the axis state rather than the
                 # exception, because the fault arrives as the move's own
                 # error first and as the position refusal only after.
-                lost_axes = p._scope.motion.axes_without_position()
+                lost_axes = p._scope.motion.axes_without_position
                 if lost_axes:
                     logger.error(
                         f'[Protocol] Axis position lost during scan: {ex}',
@@ -416,9 +411,22 @@ class ProtocolRunLoop:
                         'position_lost',
                         f'The run stopped: {describe_unknown_positions(lost_axes)}. '
                         'Home the scope before running the protocol again.',
+                        axes_without_position=lost_axes,
                     )
-                    p.end_run_fatally(ending.reason, ending.message)
+                    p.end_run_fatally(ending)
                     return ending
+
+                # A move of the run that a STOP cut is not transient either:
+                # the STOP was someone's, heard by the run or not (a client's
+                # stop of its own move, a press whose tell found no run yet),
+                # and the run ends as a person's Stop ends it. Decided by the
+                # error's type and after the lost-position check: a stall's
+                # own STOP ends every other moving axis 'stopped', and that
+                # run ended on the lost position.
+                if isinstance(ex, MoveStoppedError) and ex.reason == 'stopped':
+                    logger.info(f'[Protocol] A move of the run was stopped: {ex}')
+                    p._end_the_live_run_for_stop()
+                    return p._ending.get()
 
                 # Transient: log warning, do NOT increment scan_count,
                 # do NOT break. The outer while loop's next iteration
@@ -430,18 +438,19 @@ class ProtocolRunLoop:
                     exc_info=True,
                 )
                 p._scan_in_progress.clear()
+                p._end_failed_scan()
                 p.end_scan()
 
                 consecutive_scan_failures += 1
                 if consecutive_scan_failures >= MAX_CONSECUTIVE_SCAN_FAILURES:
                     message = (
                         f'The scan failed {consecutive_scan_failures} times '
-                        'in a row. Check the USB cable and power connections '
-                        'and the log for the cause, save the protocol, then '
-                        'restart LumaViewPro and the protocol.'
+                        f'in a row; the last: {cause_in_words(ex).rstrip(".")}. '
+                        'Check the USB cable and power connections, save the '
+                        'protocol, then restart LumaViewPro and the protocol.'
                     )
                     ending = RunEnding(RunStatus.FAILED, 'consecutive_scan_failures', message)
-                    p.end_run_failed(ending.reason, ending.message)
+                    p.end_run_failed(ending)
                     return ending
 
                 # The failed scan may have died with a channel lit (an

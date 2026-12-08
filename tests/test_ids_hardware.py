@@ -22,8 +22,8 @@ import pytest
 # mock so the real SDK can load here. When the flag is NOT set, this
 # import succeeds against the conftest mock and the marker below skips
 # the tests at collection time.
+from _lumascope.drivers.exceptions import CameraWriteFailedError
 from _lumascope.drivers.idscamera import IDSCamera
-from _lumascope.modules.image_utils import convert_to_8bit
 
 
 @pytest.mark.ids_hardware
@@ -73,7 +73,7 @@ class TestIDS(unittest.TestCase):
         supported = self.camera.get_supported_pixel_formats()
         if not any(s.startswith('Mono8') for s in supported):
             self.skipTest(f'camera has no Mono8-class entry (supported={list(supported)})')
-        self.assertTrue(self.camera.set_pixel_format('Mono8'))
+        self.camera.set_pixel_format('Mono8')
         active = self.camera.get_pixel_format()
         self.assertTrue(
             active.startswith('Mono8'), f'Logical Mono8 resolved to non-Mono8 entry: {active}'
@@ -84,14 +84,14 @@ class TestIDS(unittest.TestCase):
         self.assertAlmostEqual(self.camera.get_exposure_t(), 15.0, delta=0.01)
 
     def test_binning_size(self):
-        self.assertTrue(self.camera.set_binning_size(1))
+        self.camera.set_binning_size(1)
         self.assertEqual(self.camera.get_binning_size(), 1)
-        self.assertTrue(self.camera.set_binning_size(2))
+        self.camera.set_binning_size(2)
         self.assertEqual(self.camera.get_binning_size(), 2)
-        self.assertFalse(self.camera.set_binning_size(3))
-        self.assertEqual(self.camera.get_binning_size(), 2)
-        self.assertFalse(self.camera.set_binning_size(0))
-        self.assertEqual(self.camera.get_binning_size(), 2)
+        for refused in (3, 0):
+            with self.assertRaisesRegex(CameraWriteFailedError, 'not offered'):
+                self.camera.set_binning_size(refused)
+            self.assertEqual(self.camera.get_binning_size(), 2)
 
     def test_binned_aoi_space_max_halves(self):
         """Resolve whether the AOI maxima are reported in binned or native px.
@@ -119,13 +119,12 @@ class TestIDS(unittest.TestCase):
 
     def test_grab_frame(self):
         time.sleep(1)  # Allow time for the camera to start grabbing
-        result, timestamp, _seq = self.camera.grab()
-        self.assertTrue(result)
-        # The grabbed array's row count must match the delivered frame height
+        frame = self.camera.grab()
+        self.assertIsNotNone(frame)
+        # The grabbed frame's row count must match the delivered frame height
         # (assert against the configured size, not a hard-coded resolution that
         # goes stale the moment the default frame size changes).
-        self.assertEqual(len(self.camera.array), self.camera.get_frame_size()['height'])
-        self.assertIsNotNone(timestamp)
+        self.assertEqual(len(frame.image), self.camera.get_frame_size()['height'])
 
     def _feature_node(self, group, name):
         """Read one optional-feature node's probe record (presence / access /
@@ -148,7 +147,10 @@ class TestIDS(unittest.TestCase):
             self.skipTest(f'TestPattern absent on this body (probe={tp})')
         original = tp.get('current')
 
-        self.camera.set_test_pattern(enabled=True, pattern='ColorBar')
+        try:
+            self.camera.set_test_pattern(enabled=True, pattern='ColorBar')
+        except CameraWriteFailedError as refused:
+            print(f'[test-pattern-write] refused while grabbing: {refused}')
         applied_while_grabbing = (
             self._feature_node('remote', 'TestPattern').get('current') == 'ColorBar'
         )
@@ -159,10 +161,7 @@ class TestIDS(unittest.TestCase):
             # Locked during acquisition -- release the stream lock and retry.
             self.camera.stop_grabbing()
             try:
-                self.assertTrue(
-                    self.camera.set_test_pattern(enabled=True, pattern='ColorBar'),
-                    'TestPattern write rejected even with the stream stopped',
-                )
+                self.camera.set_test_pattern(enabled=True, pattern='ColorBar')
                 self.assertEqual(
                     self._feature_node('remote', 'TestPattern').get('current'), 'ColorBar'
                 )
@@ -180,9 +179,10 @@ class TestIDS(unittest.TestCase):
         )
 
     def _exercise_test_pattern_entries(self):
-        """A bogus entry is rejected (False, not a raise); disabling restores Off."""
-        self.assertFalse(self.camera.set_test_pattern(enabled=True, pattern='NotAPattern'))
-        self.assertTrue(self.camera.set_test_pattern(enabled=False))
+        """A bogus entry is refused, naming the node; disabling restores Off."""
+        with self.assertRaisesRegex(CameraWriteFailedError, 'TestPattern'):
+            self.camera.set_test_pattern(enabled=True, pattern='NotAPattern')
+        self.camera.set_test_pattern(enabled=False)
         self.assertEqual(self._feature_node('remote', 'TestPattern').get('current'), 'Off')
 
     def test_set_max_transfer_size_write(self):
@@ -209,15 +209,18 @@ class TestIDS(unittest.TestCase):
             self.skipTest(f'{node_name} absent on this body (probe={node})')
         original = node.get('value')
 
-        applied_while_grabbing = setter(int(original))
+        try:
+            setter(int(original))
+            applied_while_grabbing = True
+        except CameraWriteFailedError as refused:
+            print(f'[stream-param-write] {node_name} refused while grabbing: {refused}')
+            applied_while_grabbing = False
 
         # Stop acquisition to release the TLParamsLocked transport lock, then the
         # write must take on a ReadWrite node.
         self.camera.stop_grabbing()
         try:
-            self.assertTrue(
-                setter(int(original)), f'{node_name}: write rejected even with the stream stopped'
-            )
+            setter(int(original))
             read_back = self._feature_node('stream', node_name).get('value')
             self.assertEqual(read_back, original)
         finally:
@@ -295,8 +298,7 @@ class TestIDS(unittest.TestCase):
         pixel fits in the low significant_bits of the uint16. If the SDK
         left-aligns instead, pixel values ride in the high bits and overflow
         that range -- the assertion below catches it, settling the #1
-        undocumented unpack unknown. src/_lumascope/drivers/ids_unpack.py is the cross-check
-        for the expected layout.
+        undocumented unpack unknown.
 
         Needs light on the sensor: a near-dark frame can't distinguish the two
         alignments (small values stay small either way), so the test skips
@@ -314,17 +316,16 @@ class TestIDS(unittest.TestCase):
         native12 = next((f for f in supported if f.startswith('Mono12')), None)
         if native12 is None:
             self.skipTest(f'body advertises no Mono12 native format (supported={list(supported)})')
-        self.assertTrue(self.camera.set_pixel_format(native12), f'could not set {native12}')
+        self.camera.set_pixel_format(native12)
 
         time.sleep(1)  # let the grab loop store a native-depth frame post-reconfigure
-        result, timestamp, _seq = self.camera.grab()
-        self.assertTrue(result)
-        self.assertIsNotNone(timestamp)
+        grabbed = self.camera.grab()
+        self.assertIsNotNone(grabbed)
 
-        frame = self.camera.array
+        frame = grabbed.image
         self.assertEqual(frame.dtype, np.uint16, 'native-depth frame must be a uint16 container')
 
-        sig = self.camera.last_significant_bits
+        sig = grabbed.significant_bits
         self.assertEqual(sig, 12, f'Mono12 native wire must deliver significant_bits=12; got {sig}')
 
         peak = int(frame.max())
@@ -341,93 +342,6 @@ class TestIDS(unittest.TestCase):
             f'must shift. This is the alignment unknown the rebuild flagged.',
         )
         self.assertGreaterEqual(int(frame.min()), 0)
-
-    def test_unpack_benchmark(self):
-        """Head-to-head: the SDK ConvertTo unpack vs the numpy ids_unpack path,
-        on real packed frames. Two questions in one run:
-
-          1. Correctness -- ConvertTo is the oracle. A zero-mismatch result
-             proves the derived packed-bit layout (and right-alignment) is
-             correct, since IDS documents the layout only as a figure.
-          2. Speed -- the per-frame timings show whether the numpy unpack is
-             actually faster than ConvertTo on this host (the ~18 fps display
-             cap is the ConvertTo throughput).
-
-        Run with output visible:
-            pytest tests/test_ids_hardware.py -k unpack_benchmark --run-ids-hardware -s
-
-        Needs light on the sensor so a real (non-zero) image exercises the
-        full-scale bits; an all-dark frame would match trivially on both paths.
-        """
-        time.sleep(1)  # let acquisition settle
-        res = self.camera.benchmark_unpack(n_frames=200)
-
-        print('\n[IDS unpack benchmark]')
-        for k in (
-            'wire_format',
-            'width',
-            'height',
-            'available_formats',
-            'packed_dtype',
-            'n_compared',
-            'mismatches',
-            'first_mismatch',
-            'convert',
-            'numpy',
-            'icv',
-        ):
-            print(f'  {k}: {res.get(k)}')
-
-        self.assertGreater(res['n_compared'], 0, f'no frames were compared: {res.get("error")}')
-        self.assertEqual(
-            res['mismatches'],
-            0,
-            f'numpy unpack disagrees with ConvertTo on {res["mismatches"]}/'
-            f'{res["n_compared"]} frames -- the derived layout is wrong: '
-            f'{res.get("first_mismatch")}',
-        )
-
-    def test_afl_packed_process_acceptance(self):
-        """Bench probe: does ids_peak_afl.Manager.Process() accept a PACKED
-        image, or must it be fed an unpacked one?
-
-        The IMX676 body has no camera-side auto-exposure/gain; a host auto
-        routine must run through ids_peak_afl. Process() takes an IPL image,
-        but IDS does not document whether the packed Mono10g40IDS/Mono12g24IDS
-        wire formats are accepted. This answers it empirically so the future
-        auto routine knows whether it can feed the raw buffer or must unpack
-        each frame first. The probe also dumps the real ids_peak_afl API
-        surface (module/Manager/Controller) since the Python binding spelling
-        is not pinned. Informational -- reads the answer, does not pass/fail on
-        it.
-
-        Run with output visible:
-            pytest tests/test_ids_hardware.py -k afl_packed --run-ids-hardware -s --driver-log
-        """
-        time.sleep(1)  # let acquisition settle
-        res = self.camera.probe_afl_packed_acceptance()
-
-        print('\n[AFL packed-Process probe]')
-        for k in sorted(res):
-            print(f'  {k}: {res.get(k)}')
-
-        if not res.get('afl_importable'):
-            self.skipTest(f'ids_peak_afl not importable: {res.get("afl_import_errors")}')
-
-        # The headline datapoint: whether the PACKED image was accepted. Not an
-        # assertion -- either answer is valid and printed above. Fail only if the
-        # probe could not set up the manager at all (nothing was learned).
-        packed = res.get('packed')
-        print(
-            f'  ==> PACKED accepted: {packed.get("accepted") if packed else None} '
-            f'(exception={packed.get("exception") if packed else None}); '
-            f'UNPACKED accepted: {(res.get("unpacked") or {}).get("accepted")}'
-        )
-        self.assertTrue(
-            res.get('packed') is not None
-            or any(k in res for k in ('error', 'lib_init_error', 'manager_setup_error')),
-            f'AFL probe returned neither a packed result nor a recorded reason: {res}',
-        )
 
     def test_camera_capability_nodemap_probe(self):
         """Read-only bench probe: dump the presence/access/entries of the nodes
@@ -525,47 +439,6 @@ class TestIDS(unittest.TestCase):
 
         # Sanity: the remote nodemap read path works (PixelFormat is always there).
         self.assertTrue(remote.HasNode('PixelFormat'))
-
-    def test_8bit_direct_unpack_matches_rescale(self):
-        """Bench gate for the direct 10->8 delivery (8-bit mode): the SDK's
-        packed->Mono8 ConvertTo must match the prior native-then-host-rescale
-        within 1 LSB on real frames.
-
-        8-bit image mode now unpacks the Mono10 wire straight to 8-bit in one
-        pass (no uint16 intermediate, no display-thread downconvert). That trades
-        the host's exact linear rescale for the SDK's bit-shift; this asserts the
-        swap is <=1 LSB so saved/displayed 8-bit pixels are unchanged in practice.
-
-        Run on a Mono10 wire (8-bit mode) with light on the sensor:
-            pytest tests/test_ids_hardware.py -k 8bit_direct --run-ids-hardware -s
-        """
-        time.sleep(1)  # let acquisition settle
-        res = self.camera.crosscheck_8bit_unpack(convert_to_8bit, n_frames=100)
-
-        print('\n[IDS 8-bit direct-unpack cross-check]')
-        for k in (
-            'wire_format',
-            'skipped',
-            'n_compared',
-            'max_abs_diff',
-            'pixels_over_1lsb',
-            'error',
-        ):
-            print(f'  {k}: {res.get(k)}')
-
-        if res.get('skipped'):
-            self.skipTest(res['skipped'])  # not a Mono10/8-bit-mode wire
-
-        self.assertGreater(res['n_compared'], 0, f'no frames were compared: {res.get("error")}')
-        # max_abs_diff <= 1 already implies pixels_over_1lsb == 0, so one assertion
-        # covers the whole-frame bound.
-        self.assertLessEqual(
-            res['max_abs_diff'],
-            1,
-            f'direct ConvertTo(Mono8) drifts {res["max_abs_diff"]} LSB from the rescale '
-            f'oracle ({res["pixels_over_1lsb"]} pixels over 1 LSB) -- the SDK downconvert is '
-            f'not a simple bit-shift; keep the rescale path',
-        )
 
 
 class TestIDSPixelFormatResolver(unittest.TestCase):
@@ -756,7 +629,7 @@ class TestIDSDefaultProfile(unittest.TestCase):
         # pixel formats + pixel size are left for the live nodemap to fill;
         # never fabricate a pixel size (would corrupt the micron scale).
         self.assertEqual(p.pixel_formats, [])
-        self.assertEqual(p.pixel_size_um, 0.0)
+        self.assertEqual(p.sensor_pitch_um, 0.0)
         self.assertEqual(p.alignment, {'width': 2, 'height': 2})
 
 

@@ -15,9 +15,10 @@ drivers answer from the hardware that is actually attached.
 
 import ast
 
+from _lumascope.drivers.null_ledboard import NullLEDBoard
 from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
-from _lumascope.modules.layer_record import UNRESOLVED
+from _lumascope.modules.channel_record import UNRESOLVED
 from _lumascope.modules.scope_capabilities import ScopeCapabilities
 from tests.ast_seams import REPO_ROOT, Words, tracked_files
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
@@ -33,7 +34,7 @@ DUPLICATED_FLAGS = Words({'XYStage', 'Turret', 'Focus'})
 def _caps_for(motion):
     return ScopeCapabilities.from_drivers(
         motion=motion,
-        led=None,
+        led=NullLEDBoard(),
         camera=None,
         channel_identity=UNRESOLVED,
         scope_models={},

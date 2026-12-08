@@ -23,15 +23,17 @@ import _lumascope.drivers.camera_profiles as camera_profiles
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.modules.exceptions import CameraSettingUnsupportedError
-from _lumascope.modules.lumascope_api.camera import CameraAutoMode
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
-AG_SETTINGS = {'target_brightness': 0.3, 'min_gain_db': 0.0, 'max_gain_db': 20.0}
+AG_SETTINGS = AutoGainSettings(
+    target_brightness=0.3,
+    min_gain_db=0.0,
+    max_gain_db=20.0,
+)
 _AUTO_MODE_MEMBERS = (
     'auto_gain',
     'auto_gain_once',
-    'update_auto_gain_target_brightness',
-    'update_auto_gain_min_max',
     'auto_exposure_t',
     'get_auto_gain_mode',
     'get_auto_exposure_mode',
@@ -87,8 +89,7 @@ class TestTheLayerApply:
         applied = ag_less_camera.apply(
             gain_db=5.0,
             exposure_ms=10.0,
-            auto_gain=False,
-            auto_gain_settings=AG_SETTINGS,
+            auto_gain=CameraAutoMode.OFF,
             channel='BF',
         )
 
@@ -99,7 +100,7 @@ class TestTheLayerApply:
         applied = ag_less_camera.apply(
             gain_db=5.0,
             exposure_ms=10.0,
-            auto_gain=True,
+            auto_gain=CameraAutoMode.CONTINUOUS,
             auto_gain_settings=AG_SETTINGS,
             channel='BF',
         )
@@ -112,14 +113,14 @@ class TestTheLayerApply:
 class TestTheAnswerTheGuiDisplays:
     def test_a_stored_preference_is_off_on_a_camera_without_auto_gain(self, ag_less_camera):
         held = ag_less_camera.applied_auto_gain_for(True)
-        assert (held.stored, held.applied, held.capped) == (True, False, True)
+        assert (held.stored, held.applied, held.clamped) == (True, False, True)
         off = ag_less_camera.applied_auto_gain_for(False)
-        assert (off.stored, off.applied, off.capped) == (False, False, False)
+        assert (off.stored, off.applied, off.clamped) == (False, False, False)
 
     def test_a_stored_preference_stands_on_a_camera_with_auto_gain(self, sim_scope):
         camera = sim_scope.camera
         on = camera.applied_auto_gain_for(True)
-        assert (on.stored, on.applied, on.capped) == (True, True, False)
+        assert (on.stored, on.applied, on.clamped) == (True, True, False)
         assert camera.applied_auto_gain_for(False).applied is False
 
 
@@ -128,7 +129,7 @@ class TestThePublicSetters:
         writes = []
         monkeypatch.setattr(ag_less_camera, '_camera_write', lambda *a, **kw: writes.append(kw))
 
-        ag_less_camera.set_auto_gain(False, AG_SETTINGS)
+        ag_less_camera.set_auto_gain(CameraAutoMode.OFF)
 
         assert asked == []
         # Off is such a camera's state, not a write: no validity invalidation,
@@ -150,7 +151,11 @@ class TestThePublicSetters:
     @pytest.mark.parametrize(
         ('member', 'call', 'setting'),
         [
-            ('set_auto_gain', lambda camera: camera.set_auto_gain(True, AG_SETTINGS), 'auto_gain'),
+            (
+                'set_auto_gain',
+                lambda camera: camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS),
+                'auto_gain',
+            ),
             (
                 'set_auto_exposure',
                 lambda camera: camera.set_auto_exposure(CameraAutoMode.CONTINUOUS),
@@ -159,7 +164,7 @@ class TestThePublicSetters:
             (
                 'auto_gain_once',
                 lambda camera: camera.auto_gain_once(
-                    state=True, target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+                    AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
                 ),
                 'auto_gain',
             ),
@@ -182,7 +187,7 @@ class TestARun:
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             assert session.scope.capabilities.camera_supports_auto_gain is False
 
-            outcome = runner.start_composite(sequence_name='ag_less', parent_dir=str(tmp_path))
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
             result = outcome.result(timeout=30.0)
 
         assert result is not None and result.status == 'completed', result
@@ -212,7 +217,7 @@ def test_the_layer_apply_says_when_the_camera_held_auto_gain_down(ag_less_camera
         ag_less_camera.apply(
             gain_db=5.0,
             exposure_ms=10.0,
-            auto_gain=True,
+            auto_gain=CameraAutoMode.CONTINUOUS,
             auto_gain_settings=AG_SETTINGS,
             channel='BF',
         )
@@ -222,7 +227,7 @@ def test_the_layer_apply_says_when_the_camera_held_auto_gain_down(ag_less_camera
 
     (line,) = [m for m in collector.messages if m.startswith('camera.apply ')]
     assert 'auto_gain=False' in line, line
-    assert 'capped(stored auto_gain=True: no hardware auto-gain)' in line, line
+    assert 'clamped(stored auto_gain=True: no hardware auto-gain)' in line, line
 
 
 def test_a_video_step_marked_auto_gain_records_manual_on_such_a_camera(
@@ -230,7 +235,7 @@ def test_a_video_step_marked_auto_gain_records_manual_on_such_a_camera(
 ):
     from tests.video_step_drives import video_step_on
 
-    recorder = video_step_on(sim_scope, tmp_path, autogain_settings=dict(AG_SETTINGS))
+    recorder = video_step_on(sim_scope, tmp_path, autogain_settings=AG_SETTINGS)
 
     assert recorder._prologue({'Exposure': 10.0, 'Auto_Gain': True}) is None
     assert asked == []
@@ -242,8 +247,6 @@ def test_a_video_step_marked_auto_gain_records_manual_on_such_a_camera(
         lambda cam: cam.auto_exposure_t(True),
         lambda cam: cam.auto_gain(False),
         lambda cam: cam.auto_gain_once(True),
-        lambda cam: cam.update_auto_gain_target_brightness(0.5),
-        lambda cam: cam.update_auto_gain_min_max(0.0, 20.0),
     ],
 )
 def test_the_ids_driver_raises_rather_than_answer_for_a_write_it_never_made(call):

@@ -30,11 +30,10 @@ import serial
 
 import _lumascope.drivers.serialboard as serialboard
 from _lumascope.lib.log_helpers import VERBOSE
-from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, PartAbsentError
+from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, _PartAbsentError
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.serialboard import SerialBoard
 from _lumascope.drivers.sim_wire.mp.tmc5072 import XACTUAL, XTARGET
-from tests.log_capture import messages, records_of
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.scripted_port import LED_PID, LED_VID, ScriptedBackend, ScriptedLink
 from tests.wire_boards import led_on_the_wire, motor_on_the_wire
@@ -118,17 +117,6 @@ class TestTheLedExchange:
         board, _sim = led
         assert board.exchange_command('LED0_100') == 'LED 0 set to 100 mA.'
 
-    def test_a_write_only_command_waits_for_an_exchange_in_flight(self, led):
-        board, sim = led
-        port = board.driver
-        thread, answers, landed = _exchange_in_flight(board, sim, 'LED0_100')
-        board.led_on_fast(channel=1, mA=50)
-        # The fast write had the lock only once the exchange had its reply.
-        assert port.lines_landed() >= landed + 2
-        thread.join(5)
-        assert answers == ['LED 0 set to 100 mA.']
-        assert port.wait_for_lines(landed + 4), "the fast write's reply never landed"
-
     def test_concurrent_exchanges_each_get_their_own_answer(self, led):
         board, _sim = led
         answers = {}
@@ -179,47 +167,8 @@ class TestTheMotorExchange:
 # ---------------------------------------------------------------------------
 
 
-def _fast(board, call, lines=2):
-    """Make a write-only *call* and wait for the board's *lines* of answer to
-    land, its echo among them: the DAC's state is reported before each line
-    of the answer is."""
-    port = board.driver
-    landed = port.lines_landed()
-    call()
-    assert port.wait_for_lines(landed + lines), "the fast write's reply never landed"
-
-
 @pytest.mark.firmware_tier
 class TestTheLedWrites:
-    def test_led_on_fast_drives_what_led_on_drives(self, led):
-        board, sim = led
-        board.led_on(channel=1, mA=50)
-        answered = sim.state('DAC')[1]
-        board.led_off(channel=1)
-        _fast(board, lambda: board.led_on_fast(channel=1, mA=50))
-        assert sim.state('DAC')[1] == answered
-
-    def test_led_off_fast_drives_what_led_off_drives(self, led):
-        board, sim = led
-        board.led_on(channel=4, mA=50)
-        board.led_off(channel=4)
-        answered = sim.state('DAC')[4]
-        board.led_on(channel=4, mA=50)
-        _fast(board, lambda: board.led_off_fast(channel=4))
-        assert sim.state('DAC')[4] == answered
-
-    def test_leds_off_fast_drives_what_leds_off_drives(self, led):
-        board, sim = led
-        board.led_on(channel=1, mA=50)
-        board.led_on(channel=3, mA=20)
-        board.leds_off()
-        answered = sim.state('DAC')
-        board.led_on(channel=1, mA=50)
-        board.led_on(channel=3, mA=20)
-        # The field firmware answers LEDS_OFF a line a channel, 0 to 5.
-        _fast(board, board.leds_off_fast, lines=7)
-        assert sim.state('DAC') == answered
-
     def test_get_status_is_none_and_asks_the_board_nothing(self, led):
         # The LED firmware has no STATUS command.
         board, _sim = led
@@ -359,17 +308,17 @@ class TestTheMotorWrites:
         board, sim = motor
         sim.take_writes()
         board.move_abs_pos('Z', 99999)
-        assert _writes_to(sim, 'Z', XTARGET) == [board.z_um2ustep(99999)]
+        assert _writes_to(sim, 'Z', XTARGET) == [board.position_to_steps('Z', 99999)]
 
     def test_a_target_below_travel_is_driven_not_clamped(self, motor):
         board, sim = motor
         sim.take_writes()
         board.move_abs_pos('Z', -100)
-        assert _writes_to(sim, 'Z', XTARGET) == [board.z_um2ustep(-100) + 0x100000000]
+        assert _writes_to(sim, 'Z', XTARGET) == [board.position_to_steps('Z', -100) + 0x100000000]
 
     def test_a_move_on_an_axis_the_board_lacks_is_refused(self, motor):
         board, _sim = motor
-        with pytest.raises(PartAbsentError, match=r'Unsupported axis \(Q\)'):
+        with pytest.raises(_PartAbsentError, match=r'Unsupported axis \(Q\)'):
             board.move_abs_pos('Q', 100)
 
     def test_spi_read_returns_the_registers_value(self, motor):
@@ -404,12 +353,12 @@ class TestAMoveUnderWay:
 class TestTheMotorBoardsConfig:
     def test_get_axis_limits(self, motor):
         board, _sim = motor
-        assert board.get_axis_limits('Z') == {'min': 0.0, 'max': 14000.0}
+        assert board.axis_limits('Z') == {'min': 0.0, 'max': 14000.0}
 
     def test_get_axis_limits_on_an_axis_the_board_lacks_is_refused(self, motor):
         board, _sim = motor
-        with pytest.raises(PartAbsentError, match=r'Unsupported axis \(Q\)'):
-            board.get_axis_limits('Q')
+        with pytest.raises(_PartAbsentError, match=r'Unsupported axis \(Q\)'):
+            board.axis_limits('Q')
 
     def test_get_axes_config_has_all_four_axes_of_a_turret_scope(self, motor):
         board, _sim = motor
@@ -429,35 +378,53 @@ class TestMotorBoardConversions:
     def test_z_roundtrip(self, motor):
         board, _sim = motor
         for um in (0, 100, 5000, 14000):
-            um_back = board.z_ustep2um(board.z_um2ustep(um))
+            um_back = board.steps_to_position('Z', board.position_to_steps('Z', um))
             assert abs(um - um_back) < 0.01, f'Z roundtrip failed for {um}: got {um_back}'
 
     def test_xy_roundtrip(self, motor):
         board, _sim = motor
-        for um in (0, 1000, 60000, 120000):
-            um_back = board.xy_ustep2um(board.xy_um2ustep(um))
-            assert abs(um - um_back) < 0.1, f'XY roundtrip failed for {um}: got {um_back}'
+        for axis in ('X', 'Y'):
+            for um in (0, 1000, 60000, 120000):
+                um_back = board.steps_to_position(axis, board.position_to_steps(axis, um))
+                assert abs(um - um_back) < 0.1, f'{axis} roundtrip failed for {um}: got {um_back}'
 
     def test_turret_roundtrip(self, motor):
         board, _sim = motor
         for pos in (1, 2, 3, 4):
-            pos_back = board.t_ustep2pos(board.t_pos2ustep(pos))
+            pos_back = board.steps_to_position('T', board.position_to_steps('T', pos))
             assert pos == pos_back, f'Turret roundtrip failed for pos {pos}: got {pos_back}'
 
     def test_z_known_values(self, motor):
         board, _sim = motor
-        assert board.z_um2ustep(1000) == 170666
-        assert abs(board.z_ustep2um(170666) - 1000) < 0.01
+        assert board.position_to_steps('Z', 1000) == 170666
+        assert abs(board.steps_to_position('Z', 170666) - 1000) < 0.01
 
     def test_xy_known_values(self, motor):
         board, _sim = motor
-        assert board.xy_um2ustep(1000) == 20157
+        assert board.position_to_steps('X', 1000) == 20157
+        assert board.position_to_steps('Y', 1000) == 20157
 
-    def test_turret_degrees(self, motor):
-        """Position 1 = 0 deg, position 2 = 90 deg."""
+    def test_a_turret_slot_is_its_row_of_the_slot_table(self, motor):
+        """Slot 1 at 0, slot 2 at 80000 microsteps: the config's TurretPosition."""
         board, _sim = motor
-        assert board.t_pos2ustep(1) == 0
-        assert board.t_pos2ustep(2) == 80000
+        assert board.position_to_steps('T', 1) == 0
+        assert board.position_to_steps('T', 2) == 80000
+
+    def test_a_turret_slot_the_table_lacks_is_refused(self, motor):
+        """A slot with no row is the part absent, never a slot computed
+        from an assumed spacing."""
+        board, _sim = motor
+        with pytest.raises(_PartAbsentError, match='turret slot 5'):
+            board.position_to_steps('T', 5)
+
+    def test_an_axis_no_board_has_converts_nothing(self, motor):
+        """An axis letter outside X, Y, Z and T is refused both ways, never
+        read as the turret."""
+        board, _sim = motor
+        with pytest.raises(_PartAbsentError, match=r'Unsupported axis \(Q\)'):
+            board.steps_to_position('Q', 80000)
+        with pytest.raises(_PartAbsentError, match=r'Unsupported axis \(Q\)'):
+            board.position_to_steps('Q', 1000)
 
 
 @pytest.mark.firmware_tier
@@ -578,23 +545,6 @@ class TestAPortThatFails:
                 board.connect()
         assert len(_lines(caplog, '-> EXCEPTION')) == 1
 
-    def test_a_fast_write_failing_again_inside_the_log_window_is_not_logged_again(self, caplog):
-        caplog.set_level(logging.DEBUG)
-        link = ScriptedLink(_ANSWERING)
-        board = _connected(link, LEDBoard)
-        for _ in range(2):
-            link.write_fault = _PORT_LOST
-            with pytest.raises(BoardPortFailedError):
-                board.leds_off_fast()
-            link.write_fault = None
-            board.connect()
-        failed = [
-            m
-            for m in messages(records_of(caplog, serialboard))
-            if '_write_command_fast(LEDS_OFF) failed' in m
-        ]
-        assert len(failed) == 1
-
 
 class TestABoardThatSendsNothing:
     """#619: a board that sends no byte through the whole connect is hung
@@ -685,14 +635,12 @@ class TestTheDurationsSerialLogStates:
             board = _connected(link, LEDBoard)
             board.exchange_command('PING')
             board.exchange_multiline('FULLINFO', timeout=1)
-            board.leds_off_fast()
         lines = {
             'a raw write': _ms(caplog, r'WRITE .* in (\d+)ms'),
             'the detect step': _ms(caplog, r'RESET step3 detect result: .* in (\d+)ms'),
             'the reset total': _ms(caplog, r'RESET done .*total=(\d+)ms'),
             'an exchange': _ms(caplog, r"PING -> 'PONG' \(([\d.]+)ms\)"),
             'a multi-line exchange': _ms(caplog, r'FULLINFO -> 2 lines: .* \(([\d.]+)ms\)'),
-            'a fast write': _ms(caplog, r'FAST LEDS_OFF: .* write=([\d.]+)ms'),
         }
         # Each line spans at least one 2 ms write; a second is the coarse
         # clock's step, never a real duration here.
@@ -916,7 +864,7 @@ class TestCameraStateLock:
             def _stop_grabbing(self):
                 pass
 
-            def is_grabbing(self):
+            def _is_grabbing(self):
                 return False
 
             def _frame_grid(self):
@@ -924,9 +872,6 @@ class TestCameraStateLock:
 
             def _set_hardware_window(self, plan):
                 return True
-
-            def get_min_frame_size(self):
-                return {'w': 1, 'h': 1}
 
             def get_max_frame_size(self):
                 return {'w': 4096, 'h': 4096}
@@ -954,9 +899,6 @@ class TestCameraStateLock:
 
             def get_all_temperatures(self):
                 return {}
-
-            def set_max_acquisition_frame_rate(self, enabled, fps=1.0):
-                pass
 
             def _set_hardware_binning(self, size):
                 return True
@@ -1027,7 +969,7 @@ class TestCameraStateLock:
             def _stop_grabbing(self):
                 pass
 
-            def is_grabbing(self):
+            def _is_grabbing(self):
                 return False
 
             def _frame_grid(self):
@@ -1035,9 +977,6 @@ class TestCameraStateLock:
 
             def _set_hardware_window(self, plan):
                 return True
-
-            def get_min_frame_size(self):
-                return {'w': 1, 'h': 1}
 
             def get_max_frame_size(self):
                 return {'w': 4096, 'h': 4096}
@@ -1065,9 +1004,6 @@ class TestCameraStateLock:
 
             def get_all_temperatures(self):
                 return {}
-
-            def set_max_acquisition_frame_rate(self, enabled, fps=1.0):
-                pass
 
             def _set_hardware_binning(self, size):
                 return True
@@ -1133,7 +1069,7 @@ class TestCameraStateLock:
             def _stop_grabbing(self):
                 pass
 
-            def is_grabbing(self):
+            def _is_grabbing(self):
                 return False
 
             def _frame_grid(self):
@@ -1141,9 +1077,6 @@ class TestCameraStateLock:
 
             def _set_hardware_window(self, plan):
                 return True
-
-            def get_min_frame_size(self):
-                return {'w': 1, 'h': 1}
 
             def get_max_frame_size(self):
                 return {'w': 4096, 'h': 4096}
@@ -1171,9 +1104,6 @@ class TestCameraStateLock:
 
             def get_all_temperatures(self):
                 return {}
-
-            def set_max_acquisition_frame_rate(self, enabled, fps=1.0):
-                pass
 
             def _set_hardware_binning(self, size):
                 return True

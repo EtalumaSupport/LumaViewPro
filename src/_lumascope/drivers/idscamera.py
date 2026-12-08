@@ -1,10 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 import atexit
+import contextlib
 import math
-import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Iterator
 from typing import Any, ClassVar, NoReturn
 
 # ids_peak_ipl first: its package __init__ registers the DLL directory the
@@ -19,23 +19,34 @@ from ids_peak import ids_peak_ipl_extension
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.log_helpers import VERBOSE
+from _lumascope.lib.real_numbers import is_finite_number
 
 from _lumascope.drivers.camera import (
+    AutoGainProfile,
     Camera,
-    Frame,
+    CameraNodeHasNoValue,
+    CameraNodeValue,
     FrameGrid,
     HandOver,
     ImageHandlerBase,
+    NOTHING_OWED,
+    OwedReverse,
+    copy_oriented,
     declared_speed,
     link_info,
     no_hardware_auto_mode,
+    node_snapshot_value,
+    orientation_owed,
 )
 from _lumascope.drivers.exceptions import (
     CameraNoAnswerError,
     CameraReadFailedError,
+    CameraSetupFailedError,
+    CameraStreamStartFailedError,
     CameraUsbOpenFailedError,
     CameraWriteFailedError,
-    PartAbsentError,
+    HardwareError,
+    _PartAbsentError,
 )
 from _lumascope.drivers.registry import camera_registry
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
@@ -53,6 +64,10 @@ class _IDSAbsentError(Fault, RuntimeError):
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'ids_absent': None}
     title = 'Camera Not Found'
+    person_words = (
+        "No camera was found on USB. Check its USB cable and the microscope's power, "
+        'then restart LumaViewPro.'
+    )
 
 
 # IDS Library.Close() shuts down the entire SDK (not per-device).
@@ -128,6 +143,11 @@ _TEARDOWN_ASSUME_DEAD_STALL_S = 15.0
 # complete frame resets the count.
 _MAX_BAD_FRAMES_BEFORE_WEDGE = 120
 
+# How far a dB->factor round trip of a Gain limit can land from the limit: a
+# few float ulps (about 1e-15 relative). 1e-9 is wide of that and a millionth of
+# a 0.01 dB difference (1.2e-3 relative), so it snaps only a round trip.
+_GAIN_ROUND_TRIP_REL_TOL = 1e-9
+
 # Frame time added to the free-run rate's period when the camera bins. The
 # U3-34L has no image memory, and binned at the exact AcquisitionFrameRate
 # maximum it skips whole sensor slots (measured on two bodies, Mono10 and
@@ -150,71 +170,12 @@ def _ids_library_cleanup():
 atexit.register(_ids_library_cleanup)
 
 
-def ids_significant_bits(wire_format_name: str) -> int:
-    """Native payload depth of the given wire PixelFormat (the oracle counterpart
-    of _ids_ipl_target).
-
-    Derived from the GenICam format name so the depth tracks the sensor's
-    real format rather than the (16-bit) container the unpacked frame rides
-    in: Mono12* -> 12, Mono10* -> 10, Mono8* -> 8. Falls back to the leading
-    bit count in the name, then to 8. Pure logic -- no SDK call -- so it is
-    unit-testable without a camera.
-
-    NOTE: this is the WIRE's native depth, not necessarily what the production
-    unpack DELIVERS -- 8-bit mode delivers the Mono10 wire reduced to 8-bit (see
-    _ids_delivery_significant_bits). Use this for native-depth reasoning (the
-    unpack benchmark oracle); use the delivery helper for the depth stamp on a
-    live/still frame.
-    """
-    # Empty/None is a failed-read sentinel from get_pixel_format(), not a format:
-    # default to 8 QUIETLY (a warning here would misreport a transient read glitch
-    # as a color/packed camera). Also keeps the startswith calls below None-safe.
-    if not wire_format_name:
-        return 8
-    if wire_format_name.startswith('Mono12'):
-        return 12
-    if wire_format_name.startswith('Mono10'):
-        return 10
-    if wire_format_name.startswith('Mono8'):
-        return 8
-    match = re.search(r'Mono(\d+)', wire_format_name)
-    if match:
-        return int(match.group(1))
-    # A non-empty, non-Mono name. This driver's cameras are mono-only, so a
-    # color / packed name is unexpected -- and its trailing bit count does not map
-    # to significant bits the way Mono<N> does (IDS's own Mono12g24IDS packs 12
-    # significant bits into a 24-bit wire), so a naive "last digits" read would
-    # mislabel it. Default to 8 but WARN, so a color camera ever reaching here is
-    # loud rather than silently stamped 8-bit.
-    _cam_log.warning(
-        f'[CAM Class ] Unrecognized wire format {wire_format_name!r} for '
-        'significant-bits derivation; defaulting to 8 (mono formats expected)'
-    )
-    return 8
-
-
-def _ids_ipl_target(wire_format_name: str):
-    """IPL ConvertTo target that unpacks a wire format to its NATIVE depth.
-
-    Mono10/Mono12 unpack to a right-aligned uint16; Mono8 stays 8-bit. This is
-    the oracle target used by the unpack benchmark (it compares ConvertTo to the
-    numpy reference at full native depth); the production live/still unpack uses
-    _ids_delivery_target instead. The SDK does the unpack (faster than a
-    hand-unpacker and the alignment is the SDK's own); src/_lumascope/drivers/ids_unpack.py is
-    the bench cross-check for the target.
-    """
-    if wire_format_name.startswith('Mono12'):
-        return ids_peak_ipl.PixelFormatName_Mono12
-    if wire_format_name.startswith('Mono10'):
-        return ids_peak_ipl.PixelFormatName_Mono10
-    return ids_peak_ipl.PixelFormatName_Mono8
-
-
 def _ids_delivery_target(wire_format_name: str):
     """IPL ConvertTo target for the PRODUCTION live/still unpack.
 
-    Differs from _ids_ipl_target (native depth) for the Mono10 wire: this body
-    has no native Mono8 wire format, so 8-bit image mode captures the
+    The SDK does the unpack (faster than a hand-unpacker, and the alignment is
+    the SDK's own). For the Mono10 wire the target is not the native depth: this
+    body has no native Mono8 wire format, so 8-bit image mode captures the
     lowest-bandwidth native (Mono10) and reduces to 8-bit on the host (see
     _lumascope.modules.image_mode.select_capture_pixel_format). Mono10 is therefore only
     ever the 8-bit-mode wire, so unpack it straight to Mono8 in ONE ConvertTo
@@ -223,9 +184,9 @@ def _ids_delivery_target(wire_format_name: str):
     uint16 so the full depth survives to save/analysis.
 
     The Mono10->Mono8 reduction is the SDK's bit-shift, within <=1 LSB of the
-    host rescale LUT it replaces (tests/test_ids_hardware.py cross-checks this on
-    real frames). If a future image mode ever drives Mono10 wire while wanting
-    >8-bit output, this coupling must become an explicit delivered-depth the
+    host rescale LUT it replaces (cross-checked on real frames: 100 frames, max
+    difference 1 LSB, on the 2026-11-10 bench at beta47). If a future image
+    mode ever drives Mono10 wire while wanting >8-bit output, this coupling must become an explicit delivered-depth the
     camera config sets; no such mode exists today.
     """
     if wire_format_name.startswith('Mono12'):
@@ -242,19 +203,23 @@ def _ids_delivery_significant_bits(wire_format_name: str) -> int:
     return 8
 
 
-def _unpack_buffer(buffer, wire_format_name: str):
+def _unpack_buffer(buffer, wire_format_name: str, owed: OwedReverse):
     """Unpack one finished IDS buffer to its delivered array.
 
     BufferToImage + ConvertTo to the delivery target (native uint16 for the
     12-bit modes; 8-bit uint8 directly for the 8-bit-mode Mono10 wire, see
     _ids_delivery_target), then copy to a contiguous array that outlives the
-    SDK image and the re-queued buffer.
+    SDK image and the re-queued buffer, turning in that copy the reverses
+    the sensor did not take (``owed``).
     """
     target = _ids_delivery_target(wire_format_name)
     img = ids_peak_ipl_extension.BufferToImage(buffer)
     if img.PixelFormat() != target:
+        # Bound to a name before get_numpy(): the view it returns does not keep
+        # the IPL image alive, so a chained ConvertTo(...).get_numpy() frees the
+        # converted buffer before the copy reads it (an access violation).
         img = img.ConvertTo(target)
-    return img.get_numpy().copy()
+    return copy_oriented(img.get_numpy(), owed)
 
 
 # GenTL SFNC-standard DataStream statistics counters read by the diagnostic
@@ -287,7 +252,7 @@ _NODE_ACCESS_STATUS_NAMES = {
 
 def _access_status_name(raw) -> str:
     """Symbolic name for an ids_peak NodeAccessStatus value; falls back to a
-    labelled integer (unknown code) or its string form (non-integer)."""
+    labeled integer (unknown code) or its string form (non-integer)."""
     try:
         code = int(raw)
     except (TypeError, ValueError):
@@ -393,15 +358,14 @@ class IDSCamera(Camera):
         # of the wrapper auto-deregisters the callback -- so they are held as
         # attrs. _device_key (the GenTL key captured at open) filters the
         # manager-wide DeviceLost down to our device; _async_teardown_started
-        # guards the one-shot deferred close/destroy off the SDK callback thread.
+        # (the base sets it) guards the one-shot deferred close/destroy off the
+        # SDK callback thread. _device_serial (the base sets it) is the stable
+        # device identity across re-enumeration (the GenTL descriptor/key are
+        # not): the unplug presence probe and a denied-open retry both re-match
+        # by it.
         self._device_key = None
         self._device_lost_callback = None
         self._device_lost_callback_handle = None
-        self._async_teardown_started = False
-        # _device_serial is the stable device identity across re-enumeration
-        # (the GenTL descriptor/key are not): the unplug presence probe and a
-        # denied-open retry both re-match by it.
-        self._device_serial = None
         # Capability values resolved live from the nodemap at connect, not
         # hardcoded per model: the analog GainSelector enum entry this body
         # actually exposes, and its maximum square binning factor. Defaults are
@@ -436,12 +400,16 @@ class IDSCamera(Camera):
         try:
             descriptor = self._find_device()
         except _IDSAbsentError as er:
-            _cam_log.warning(f'[CAM Class ] IDS camera connect failed: {er}')
+            # No IDS camera is not a fault: the registry tries the next driver
+            # and owns the absence verdict. This line is the driver's one
+            # report of it, with the SDK's reason.
+            _cam_log.info(f'[CAM Class ] IDS camera connect failed: {er}')
             self._cleanup_partial_connect()
             return False
         # A camera is on the bus from here on: a failure is that camera's,
         # raised to the registry, never told as no camera.
         step = 'the open'
+        opened = False
         try:
             self.active, descriptor = self._open_device_with_retry(
                 descriptor,
@@ -457,6 +425,7 @@ class IDSCamera(Camera):
             step = 'its node map'
             self.remote_nodemap = self.active.RemoteDevice().NodeMaps()[0]
             step = 'its set-up'
+            opened = True
             self._device_removed = False
             self._async_teardown_started = False
 
@@ -475,9 +444,7 @@ class IDSCamera(Camera):
                 self._device_serial = descriptor.SerialNumber()
                 logger.info(f'[CAM Class ] Camera Model: {self.model_name}')
                 logger.info(f'[CAM Class ] Camera Serial Number: {self._device_serial}')
-                self._device_firmware = self.remote_nodemap.FindNode(
-                    'DeviceFirmwareVersion'
-                ).Value()
+                self._device_firmware = self._node('DeviceFirmwareVersion').Value()
                 logger.info(f'[CAM Class ] Camera Firmware Version: {self._device_firmware}')
             except Exception:
                 _cam_log.warning('[CAM Class ] Could not read all IDS camera information')
@@ -492,6 +459,7 @@ class IDSCamera(Camera):
             # same instance does not silently stop delivering frames to them.
             self._reapply_frame_callbacks()
 
+            step = 'its configuration'
             self.init_camera_config()
             # connect() returns CONFIGURED but NOT grabbing; the single
             # start fires later via open_and_start() (the start gate).
@@ -503,7 +471,8 @@ class IDSCamera(Camera):
             failure = f'IDS camera found, {step} failed: {type(ex).__name__}: {ex}'
             _cam_log.error(f'[CAM Class ] {failure}')
             self._cleanup_partial_connect()
-            raise CameraUsbOpenFailedError(failure) from ex
+            fault = CameraSetupFailedError if opened else CameraUsbOpenFailedError
+            raise fault(failure) from ex
 
     def _find_device(self):
         """The first enumerated device's descriptor; ``_IDSAbsentError`` when none is reachable.
@@ -660,13 +629,18 @@ class IDSCamera(Camera):
                     # are self-guarded).
                     if not grab_stop_ran and self.cam_image_handler is not None:
                         self.cam_image_handler.stop()
+                handler = self.cam_image_handler
+                dropped = (
+                    f'handler={id(handler):#x} stream={id(self.data_stream):#x} '
+                    f'threads quiesced={handler.threads_quiesced() if handler else None}'
+                )
                 self.active = None
                 self.remote_nodemap = None
                 self.data_stream = None
                 self.device_manager = None
                 self._pixel_format_cache = None
                 # Library.Close() deferred to atexit -- don't call here
-                logger.info('[CAM Class ] Disconnected from IDS camera')
+                logger.info(f'[CAM Class ] Disconnected from IDS camera ({dropped})')
                 return True
             else:
                 logger.info('[CAM Class ] IDS camera not connected')
@@ -871,32 +845,132 @@ class IDSCamera(Camera):
     # the callback thread, so the close/destroy runs on the base's teardown
     # thread while _mark_disconnected runs inline.
 
-    def is_connected(self) -> bool:
-        if self.active in (False, None):
-            # A released handle; the flag is set only through the helper,
-            # which takes the state lock and logs the edge once.
-            self._mark_disconnected()
-            return False
-        return not self._device_removed
+    def node_maps(self) -> tuple[str, ...]:
+        """The remote device's nodemap and the data stream's (``Camera.node_maps``)."""
+        # The device's transport-layer maps (``device.NodeMaps()``) are not
+        # offered until a bench shows what an IDS body's hold.
+        return ('device', 'stream')
 
-    def _diag_node_value(self, name: str, enum: bool = False, maximum: bool = False):
-        """Read one remote-nodemap value for the snapshot, sentinel on failure.
+    def read_node(self, name: str, node_map: str) -> CameraNodeValue | CameraNodeHasNoValue | None:
+        """Read one node from the device's or the data stream's nodemap (``Camera.read_node``)."""
+        try:
+            nodemap = self._nodemap(node_map)
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(f'The camera did not give its stream node map: {e}') from e
+        return self._read_node_in(nodemap, name)
 
-        Mirrors the Pylon snapshot's ``_safe_node``: a missing/unreadable node
-        records a ``<missing>`` string instead of raising, so one absent node
-        never aborts the whole snapshot. ``enum=True`` reads the current
-        symbolic entry (PixelFormat, throughput component); ``maximum=True``
-        reads the node's maximum instead of its value.
+    def _nodemap(self, node_map: str):
+        """The remote device's nodemap (``'device'``) or the data stream's (``'stream'``).
+
+        Raises:
+            CameraReadFailedError: The camera has no such nodemap now (one
+                not yet opened, or a data stream without one).
+        """
+        if node_map == 'device':
+            if self.remote_nodemap is None:
+                raise CameraReadFailedError('The camera did not give its node map: it has none')
+            return self.remote_nodemap
+        if self.data_stream is None:
+            raise CameraReadFailedError('The camera did not give its stream node map: no stream')
+        maps = self.data_stream.NodeMaps()
+        if not maps:
+            raise CameraReadFailedError('The camera did not give its stream node map: it has none')
+        return maps[0]
+
+    def _node(self, name: str, node_map: str = 'device'):
+        """The node of this name on the device's or the stream's nodemap (``Camera._node``)."""
+        return self._node_in(self._nodemap(node_map), name)
+
+    @staticmethod
+    def _node_in(nodemap, name: str):
+        """``_node`` on a nodemap already in hand: the node, or None when the map has none.
+
+        Absence is ``HasNode``'s answer: ``FindNode`` raises for an absent
+        name (``NotFoundException``), which is not the camera failing. Any
+        error is the camera's or the SDK's failure and propagates.
+        """
+        if not nodemap.HasNode(name):
+            return None
+        return nodemap.FindNode(name)
+
+    # ``write_node``'s and ``_bounds``'s driver parts (``Camera``).
+    _SDK_ERRORS: ClassVar[tuple[type[BaseException], ...]] = (ids_peak.Exception,)
+
+    def _put(self, node, value: object) -> None:
+        """Set ``node`` to ``value``, or run it to completion.
+
+        An enumeration is set by its entry's name, and LVP writes no IDS
+        string node, so a name is an entry. A command runs to completion,
+        as the SDK's examples run ``UserSetLoad``.
+        """
+        if value is self.RUN:
+            node.Execute()
+            node.WaitUntilDone()
+        elif isinstance(value, str):
+            node.SetCurrentEntry(value)
+        else:
+            node.SetValue(value)
+
+    def _is_timeout(self, error: BaseException) -> bool:
+        """By the SDK's class where the build has it, or by its words whatever
+        its class (``_exc_is``)."""
+        return _exc_is(error, 'TimeoutException', 'timeout')
+
+    def _limits_of(self, node) -> tuple[float, float]:
+        return node.Minimum(), node.Maximum()
+
+    def _entries_of(self, node) -> tuple[str, ...]:
+        return tuple(entry.SymbolicValue() for entry in node.AvailableEntries())
+
+    # Node types that hold no value, by what they are. Every other node but
+    # the port (``_read_node_in``) is one of the value types (IntegerNode,
+    # FloatNode, BooleanNode, StringNode, EnumerationNode).
+    _NO_VALUE_TYPES = (
+        (ids_peak.CommandNode, CameraNodeHasNoValue.COMMAND),
+        (ids_peak.CategoryNode, CameraNodeHasNoValue.CATEGORY),
+        (ids_peak.RegisterNode, CameraNodeHasNoValue.REGISTER),
+        (ids_peak.EnumerationEntryNode, CameraNodeHasNoValue.ENUM_ENTRY),
+    )
+
+    @classmethod
+    def _read_node_in(cls, nodemap, name: str) -> CameraNodeValue | CameraNodeHasNoValue | None:
+        """``read_node`` on a nodemap already in hand."""
+        try:
+            node = cls._node_in(nodemap, name)
+            if node is None:
+                return None
+            for node_type, kind in cls._NO_VALUE_TYPES:
+                if isinstance(node, node_type):
+                    return kind
+            # The binding has a class for every GenICam node type but the
+            # port (ids_peak 1.17: no PortNode, no NodeType_Port), which it
+            # hands back as its base Node: DevicePort, StreamPort.
+            if type(node) is ids_peak.Node:
+                return CameraNodeHasNoValue.PORT
+            if not node.IsReadable():
+                return CameraNodeHasNoValue.NOT_READABLE_NOW
+            if isinstance(node, ids_peak.EnumerationNode):
+                return CameraNodeValue(node.CurrentEntry().SymbolicValue(), '')
+            unit = (
+                node.Unit() if isinstance(node, (ids_peak.FloatNode, ids_peak.IntegerNode)) else ''
+            )
+            return CameraNodeValue(node.Value(), unit)
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(f'The camera did not answer a read of {name}: {e}') from e
+
+    def _diag_node_value(self, name: str):
+        """One remote-nodemap setting for the snapshot (``node_snapshot_value``)."""
+        return node_snapshot_value(lambda n: self._read_node_in(self.remote_nodemap, n), name)
+
+    def _diag_node_maximum(self, name: str):
+        """One remote-nodemap node's maximum for the snapshot, sentinel on failure.
+
+        A bound is not a value, so it is read here rather than by the
+        reader; a missing or unreadable node records a ``<missing: T>``
+        string, so one absent node never aborts the whole snapshot.
         """
         try:
-            node = self.remote_nodemap.FindNode(name)
-            if node is None:
-                return '<missing>'
-            if enum:
-                return node.CurrentEntry().SymbolicValue()
-            if maximum:
-                return node.Maximum()
-            return node.Value()
+            return self._node(name).Maximum()
         except Exception as e:
             return f'<missing: {type(e).__name__}>'
 
@@ -911,9 +985,16 @@ class IDSCamera(Camera):
         absent or read-only on a given camera. This lets a single bench snapshot
         confirm a node is actually usable here before any setter is wired to it.
         Never raises: a missing node records ``present=False``.
+
+        The value is the driver's one node reader's (``_read_node_in``): an
+        enumeration records its entries and its ``current`` entry, any other
+        value node its ``value``, and a node that holds no value (a command,
+        a category, a register, a port, or a value node not readable now) records
+        ``holds_no_value`` with why, so a dump of a whole node map reads
+        every node.
         """
         try:
-            node = nodemap.FindNode(name)
+            node = self._node_in(nodemap, name)
         except Exception as e:
             return {'present': False, 'detail': f'{type(e).__name__}: {e}'}
         if node is None:
@@ -927,25 +1008,24 @@ class IDSCamera(Camera):
             )
         except Exception as e:
             info['access'] = f'<error: {type(e).__name__}>'
-        # Enum nodes report symbolic entries; scalar nodes a value. Resolve the
-        # enum shape first and fall back to a scalar read on any failure, so a
-        # node is never left both entry- and value-shaped (a non-enum node that
-        # happens to expose AvailableEntries falls through cleanly to Value()).
+        # The node's type decides its shape, so a node is never left both
+        # entry- and value-shaped.
+        is_enum = isinstance(node, ids_peak.EnumerationNode)
+        if is_enum:
+            try:
+                info['entries'] = list(self._entries_of(node))
+            except ids_peak.Exception as e:
+                info['entries'] = f'<error: {type(e).__name__}>'
         try:
-            entries = [entry.SymbolicValue() for entry in node.AvailableEntries()]
-        except Exception:
-            entries = None
-        if entries is not None:
-            info['entries'] = entries
-            try:
-                info['current'] = node.CurrentEntry().SymbolicValue()
-            except Exception as e:
-                info['current'] = f'<error: {type(e).__name__}>'
+            read = self._read_node_in(nodemap, name)
+        except CameraReadFailedError as e:
+            read = f'<error: {type(e).__name__}>'
+        if isinstance(read, CameraNodeHasNoValue):
+            info['holds_no_value'] = read.value
         else:
-            try:
-                info['value'] = node.Value()
-            except Exception as e:
-                info['value'] = f'<error: {type(e).__name__}>'
+            info['current' if is_enum else 'value'] = (
+                read.value if isinstance(read, CameraNodeValue) else read
+            )
         return info
 
     def _probe_feature_nodes(self) -> dict:
@@ -1003,7 +1083,7 @@ class IDSCamera(Camera):
         stats: dict = {}
         for name in _DIAG_STREAM_COUNTERS:
             try:
-                node = stream_nm.FindNode(name)
+                node = self._node_in(stream_nm, name)
                 stats[name] = node.Value() if node is not None else '<missing>'
             except Exception as e:
                 stats[name] = f'<missing: {type(e).__name__}>'
@@ -1066,26 +1146,26 @@ class IDSCamera(Camera):
         ):
             result['camera'][key] = self._diag_node_value(name)
 
-        for name, key, is_enum in (
-            ('PixelFormat', 'pixel_format', True),
-            ('Width', 'width', False),
-            ('Height', 'height', False),
-            ('ExposureTime', 'exposure_us', False),
-            ('Gain', 'gain', False),
-            ('DeviceLinkThroughputLimit', 'dltl_value_bps', False),
-            ('DeviceLinkThroughputLimitComponent', 'dltl_component', True),
-            ('AcquisitionFrameRate', 'acquisition_frame_rate', False),
-            ('PayloadSize', 'payload_size_bytes', False),
-            ('BinningVertical', 'binning_vertical', False),
-            ('BinningHorizontal', 'binning_horizontal', False),
-            ('SensorOperationMode', 'sensor_operation_mode', True),
+        # An enumeration (PixelFormat, the throughput component, the sensor
+        # mode) reads as its symbolic entry.
+        for name, key in (
+            ('PixelFormat', 'pixel_format'),
+            ('Width', 'width'),
+            ('Height', 'height'),
+            ('ExposureTime', 'exposure_us'),
+            ('Gain', 'gain'),
+            ('DeviceLinkThroughputLimit', 'dltl_value_bps'),
+            ('DeviceLinkThroughputLimitComponent', 'dltl_component'),
+            ('AcquisitionFrameRate', 'acquisition_frame_rate'),
+            ('PayloadSize', 'payload_size_bytes'),
+            ('BinningVertical', 'binning_vertical'),
+            ('BinningHorizontal', 'binning_horizontal'),
+            ('SensorOperationMode', 'sensor_operation_mode'),
         ):
-            result['config'][key] = self._diag_node_value(name, enum=is_enum)
+            result['config'][key] = self._diag_node_value(name)
         # The ceilings a measured rate runs against, so a reading names what
         # bounded it.
-        result['config']['dltl_max_bps'] = self._diag_node_value(
-            'DeviceLinkThroughputLimit', maximum=True
-        )
+        result['config']['dltl_max_bps'] = self._diag_node_maximum('DeviceLinkThroughputLimit')
         try:
             result['config']['acquisition_frame_rate_max'] = self.get_resulting_frame_rate()
         except Exception as e:
@@ -1129,7 +1209,7 @@ class IDSCamera(Camera):
         for name in _DIAG_STREAM_COUNTERS:
             pre = result['stats_pre'].get(name)
             post = result['stats_post'].get(name)
-            if isinstance(pre, (int, float)) and isinstance(post, (int, float)) and post >= pre:
+            if is_finite_number(pre) and is_finite_number(post) and post >= pre:
                 result['deltas'][name] = post - pre
             else:
                 result['deltas'][name] = None
@@ -1142,23 +1222,23 @@ class IDSCamera(Camera):
         lost_d = result['deltas'].get('StreamLostFrameCount')
         dropped_d = result['deltas'].get('StreamDroppedFrameCount')
         if duration_s > 0 and dt > 0:
-            if isinstance(delivered_d, (int, float)):
+            if is_finite_number(delivered_d):
                 result['derived']['observed_fps'] = delivered_d / dt
                 # A frame the host lost for want of a free buffer, or dropped,
                 # never reaches the delivered count: only a window with
                 # neither is the camera's own rate. None when either count was
                 # unread. (StreamUnderrunCount is not among them: the U3-34L
                 # has no such node.)
-                if isinstance(lost_d, (int, float)) and isinstance(dropped_d, (int, float)):
+                if is_finite_number(lost_d) and is_finite_number(dropped_d):
                     result['derived']['observed_fps_is_camera_rate'] = (
                         lost_d == 0 and dropped_d == 0
                     )
                 else:
                     result['derived']['observed_fps_is_camera_rate'] = None
-                total = delivered_d + lost_d if isinstance(lost_d, (int, float)) else None
-                if isinstance(total, (int, float)) and total > 0:
+                total = delivered_d + lost_d if is_finite_number(lost_d) else None
+                if is_finite_number(total) and total > 0:
                     result['derived']['loss_rate_pct'] = 100.0 * lost_d / total
-            if isinstance(lost_d, (int, float)):
+            if is_finite_number(lost_d):
                 result['derived']['losses_per_second'] = lost_d / dt
 
         return result
@@ -1207,31 +1287,36 @@ class IDSCamera(Camera):
 
     def _resolve_gain_selector(self):
         """Resolve the analog GainSelector entry from the live nodemap enum, or
-        None if the body has no GainSelector / the read fails.
+        None if the body has no GainSelector.
 
         Raises:
-            The SDK's exception when the camera did not answer the read
-            (``_exc_is`` timeout): a gain write that needs the selector
-            answers it as no answer, not as a body without one.
+            CameraReadFailedError: The camera did not answer the read: a gain
+                write that needs the selector is refused for it, not told the
+                body has none.
+            CameraNoAnswerError: Nor in time.
         """
-        try:
-            entries = tuple(
-                e.SymbolicValue()
-                for e in self.remote_nodemap.FindNode('GainSelector').AvailableEntries()
-            )
-            preferred = 'AnalogAll'
-            gain = getattr(self.profile, 'gain', None)
-            if gain and getattr(gain, 'gain_selector', None):
-                preferred = gain.gain_selector
-            return self._select_gain_selector_name(entries, preferred)
-        except Exception as e:
-            if _exc_is(e, 'TimeoutException', 'timeout'):
-                raise
-            _cam_log.info(f'[CAM Class ] Could not resolve GainSelector: {e}')
+        if not self._offers('GainSelector'):
             return None
+        entries = self._entries('GainSelector')
+        preferred = 'AnalogAll'
+        gain = getattr(self.profile, 'gain', None)
+        if gain and getattr(gain, 'gain_selector', None):
+            preferred = gain.gain_selector
+        return self._select_gain_selector_name(entries, preferred)
+
+    def _select_gain(self, entry: str) -> None:
+        """Select the GainSelector entry the Gain node's range and writes are for.
+
+        The one writer of GainSelector: connect selects it before reading the
+        gain range, and every gain write selects it first.
+
+        Raises:
+            HardwareError: As ``write_node``.
+        """
+        self.write_node('GainSelector', entry)
 
     def _query_dynamic_capabilities(self):
-        """Query IDS SDK for gain/exposure ranges and merge into profile."""
+        """Query the IDS SDK for the gain selector, formats and pixel pitch, and log its ranges."""
         if not self.active or not self.remote_nodemap:
             return
 
@@ -1242,57 +1327,35 @@ class IDSCamera(Camera):
             # it is left for gain() to resolve, whose write needs it.
             try:
                 self._gain_selector = self._resolve_gain_selector()
-            except Exception as e:
+            except HardwareError as e:
                 _cam_log.warning(
                     f'[CAM Class ] The camera did not answer the GainSelector read: {e}'
                 )
                 self._gain_selector = None
             if self._gain_selector:
                 try:
-                    self.remote_nodemap.FindNode('GainSelector').SetCurrentEntry(
-                        self._gain_selector
-                    )
-                except Exception as e:
+                    self._select_gain(self._gain_selector)
+                except HardwareError as e:
                     logger.debug(f'[CAM Class ] Could not pre-select GainSelector: {e}')
 
-            # Gain range. The IDS Gain node is a linear multiplier (min ~1.0x)
-            # on the IMX676 bodies, but LVP's gain model is dB (shared with the
-            # Pylon driver), so the profile range is reported in dB:
-            # dB = 20 * log10(factor). The linear-multiplier assumption is
-            # per-body: SFNC permits Gain to be expressed natively in dB, and a
-            # body that does so would be double-converted here. Reading the Gain
-            # node's reported unit to branch the conversion is the robust fix but
-            # needs a bench body to confirm the unit string -- deferred until one
-            # is available; gain stays correct on the IMX676 bodies meanwhile.
+            # The gain and exposure ranges are not stored: they move with the
+            # readout (binning 2 lowers the exposure floor on the U3-34LxXLS-M),
+            # so they are read from the camera when asked (min_gain, max_gain,
+            # min_exposure, max_exposure). The range the camera came
+            # up with is logged, the record of the camera as it connected.
             try:
-                gain_node = self.remote_nodemap.FindNode('Gain')
-                min_factor = gain_node.Minimum()
-                max_factor = gain_node.Maximum()
-                self.profile.gain.total_min_db = (
-                    20.0 * math.log10(min_factor) if min_factor > 0 else 0.0
-                )
-                self.profile.gain.total_max_db = (
-                    20.0 * math.log10(max_factor) if max_factor > 0 else 0.0
-                )
                 logger.info(
-                    f'[CAM Class ] Gain range: {self.profile.gain.total_min_db:.1f} - '
-                    f'{self.profile.gain.total_max_db:.1f} dB '
-                    f'({min_factor:.2f}-{max_factor:.2f}x)'
+                    f'[CAM Class ] Gain range: {self.min_gain:.1f} - {self.max_gain:.1f} dB'
                 )
-            except Exception as e:
-                logger.debug(f'[CAM Class ] Could not query gain range: {e}')
-
-            # Exposure range
+            except CameraReadFailedError as e:
+                _cam_log.warning(f'[CAM Class ] Could not query gain range: {e}')
             try:
-                exp_node = self.remote_nodemap.FindNode('ExposureTime')
-                self.profile.exposure_min_us = exp_node.Minimum()
-                self.profile.exposure_max_us = exp_node.Maximum()
                 logger.info(
-                    f'[CAM Class ] Exposure range: {self.profile.exposure_min_us:.0f} - '
-                    f'{self.profile.exposure_max_us:.0f} us'
+                    f'[CAM Class ] Exposure range: {self.get_min_exposure() * 1000:.0f} - '
+                    f'{self.get_max_exposure() * 1000:.0f} us'
                 )
-            except Exception as e:
-                logger.debug(f'[CAM Class ] Could not query exposure range: {e}')
+            except CameraReadFailedError as e:
+                _cam_log.warning(f'[CAM Class ] Could not query exposure range: {e}')
 
             # Sensor pixel pitch (micrometers). Read live so the micron scale
             # bar and click-to-center distance are correct for ANY IDS body,
@@ -1302,10 +1365,10 @@ class IDSCamera(Camera):
             # carries 0.0) -- never override a curated, bench-validated value --
             # but always log the hardware value so a mismatch is visible.
             try:
-                sensor_px_um = self.remote_nodemap.FindNode('SensorPixelWidth').Value()
+                sensor_px_um = self.read_node('SensorPixelWidth', 'device').value
                 logger.info(f'[CAM Class ] SensorPixelWidth: {sensor_px_um:.4f} um')
-                if sensor_px_um and sensor_px_um > 0 and not self.profile.pixel_size_um:
-                    self.profile.pixel_size_um = float(sensor_px_um)
+                if sensor_px_um and sensor_px_um > 0 and not self.profile.sensor_pitch_um:
+                    self.profile.sensor_pitch_um = float(sensor_px_um)
             except Exception as e:
                 logger.debug(f'[CAM Class ] Could not query SensorPixelWidth: {e}')
 
@@ -1318,8 +1381,8 @@ class IDSCamera(Camera):
             self._max_binning = max(self.profile.binning_sizes) if self.profile.binning_sizes else 1
             if self._profile_is_generic:
                 try:
-                    bv_max = int(self.remote_nodemap.FindNode('BinningVertical').Maximum())
-                    bh_max = int(self.remote_nodemap.FindNode('BinningHorizontal').Maximum())
+                    bv_max = int(self._bounds('BinningVertical')[1])
+                    bh_max = int(self._bounds('BinningHorizontal')[1])
                     max_bin = min(bv_max, bh_max)
                     if max_bin >= 1:
                         self._max_binning = max_bin
@@ -1328,22 +1391,14 @@ class IDSCamera(Camera):
                             f'[CAM Class ] Binning ceiling {max_bin}x '
                             f'(sizes {self.profile.binning_sizes})'
                         )
-                except Exception as e:
+                except HardwareError as e:
                     logger.debug(f'[CAM Class ] Could not query binning range: {e}')
 
-            # Two Pylon-parity capabilities are deliberately NOT resolved here:
-            # they are Basler-proprietary (Bsl*) nodes with no SFNC-standard (or
-            # IDS) equivalent the live nodemap advertises, so they are genuinely
-            # absent from the IDS surface -- a capability-derived absence, not a
-            # stubbed model assumption:
-            #   - conversion-gain mode (pylon set_conversion_gain_mode /
-            #     BslConversionGainMode): a dual high/low charge-to-voltage gain
-            #     select. The IMX676 exposes only the standard Gain node (resolved
-            #     above); there is no advertised conversion-gain selector to bind.
-            #   - line-noise reduction (pylon set_line_noise_reduction /
-            #     BslLineNoiseReductionEnable): a Basler readout-FPN filter. No
-            #     equivalent IDS node, and the production unpack does no host-side
-            #     line-noise correction.
+            # One Pylon-parity capability is deliberately NOT resolved here:
+            # line-noise reduction (pylon set_line_noise_reduction /
+            # BslLineNoiseReductionEnable), a Basler readout-FPN filter. No
+            # equivalent IDS node, and the production unpack does no host-side
+            # line-noise correction.
             # Consistent with every capability above, a future IDS body that
             # advertised an equivalent node would be wired in here alongside
             # gain/exposure/pixel-pitch/binning -- never assumed from the model
@@ -1358,21 +1413,34 @@ class IDSCamera(Camera):
         Each step runs whatever an earlier one did: a step the camera did
         not take is logged and named in ``config_not_applied``, which
         bring-up reports, and the camera stays connected with the rest
-        applied.
+        applied. The image orientation (``orientation_owed``) is not such a
+        step: a camera whose frame could arrive either way up does not come
+        up.
+
+        Raises:
+            CameraReadFailedError: The config guard's grab-state read failed,
+                before any step ran; or the orientation could not be read.
+            CameraWriteFailedError: The orientation was not taken.
         """
         if not self.active:
             return
         self.config_not_applied = ()
+        self.owed_reverse = NOTHING_OWED
 
         def load_default_user_set():
-            self.remote_nodemap.FindNode('UserSetSelector').SetCurrentEntry('Default')
-            self.remote_nodemap.FindNode('UserSetLoad').Execute()
-            self.remote_nodemap.FindNode('UserSetLoad').WaitUntilDone()
+            self.write_node('UserSetSelector', 'Default')
+            self.write_node('UserSetLoad', self.RUN)
             # UserSetLoad reset the hardware PixelFormat to the user-set
             # default; drop the cache so the set_pixel_format() below
             # actually applies -- its same-value short-circuit must not
             # match a stale cached value against freshly-reset hardware.
             self._pixel_format_cache = None
+            # The user set leaves the window off zero (the U3-34L's Default
+            # does), and Width/Height .Maximum() shrinks by the offset; the
+            # first frame grid caches the sensor max on the premise that the
+            # offsets are at zero here.
+            self.write_node('OffsetX', 0)
+            self.write_node('OffsetY', 0)
 
         def pixel_format():
             # Log the camera's actual PixelFormat options once at init --
@@ -1380,59 +1448,43 @@ class IDSCamera(Camera):
             # Mono10g40IDS / Mono12g24IDS, and not all sensors expose
             # Mono8). Operators need this in the log to diagnose any future
             # logical-to-camera mismatch.
-            supported = self.get_supported_pixel_formats()
-            logger.info(f'[CAM Class ] Supported PixelFormat entries: {list(supported)}')
             # Couple to the live nodemap, not a model-keyed static profile:
             # any IDS body is driven by what its PixelFormat node actually
             # advertises, the same way gain / exposure / AOI are read live.
             # Record the real formats on the profile so a body whose model
             # string matched no static profile entry still reports hardware
             # truth downstream and selects a valid format here.
-            if supported:
-                self.profile.pixel_formats = list(supported)
-                preferred = self._select_default_pixel_format(supported)
-            else:
-                # The live AvailableEntries read returned nothing (transient
-                # SDK error). Fall back to the curated profile's formats
-                # rather than leaving the format unset -- an unset format
-                # streams at the UserSet default depth and would feed the
-                # unpack pipeline the wrong bit depth.
+            try:
+                supported = self.get_supported_pixel_formats()
+            except HardwareError as e:
+                # The live AvailableEntries read failed. Fall back to the
+                # curated profile's formats rather than leaving the format
+                # unset -- an unset format streams at the UserSet default depth
+                # and would feed the unpack pipeline the wrong bit depth.
                 _cam_log.warning(
-                    '[CAM Class ] Live PixelFormat read empty; falling back to the profile formats'
+                    f'[CAM Class ] PixelFormat entries unreadable ({e}); falling back to '
+                    f'the profile formats {self.profile.pixel_formats}'
                 )
                 preferred = self._select_default_pixel_format(self.profile.pixel_formats)
-            if not preferred:
-                _cam_log.error(
-                    '[CAM Class ] No usable mono PixelFormat available; leaving the format unset'
-                )
-                return False
-            return self.set_pixel_format(preferred)
-
-        def orientation():
-            # Apply the horizontal flip only when this body advertises
-            # ReverseX as writable -- a capability check via the node's
-            # access status, not an assumption every body has it. Orientation
-            # nodes vary by body/mount.
-            _reverse_x = self._diag_probe_node(self.remote_nodemap, 'ReverseX')
-            if _reverse_x.get('access') in ('ReadWrite', 'WriteOnly'):
-                self.remote_nodemap.FindNode('ReverseX').SetValue(True)
             else:
-                logger.info(
-                    f'[CAM Class ] ReverseX not writable on this body '
-                    f'({_reverse_x.get("access", "absent")}); leaving default orientation'
+                logger.info(f'[CAM Class ] Supported PixelFormat entries: {list(supported)}')
+                self.profile.pixel_formats = list(supported)
+                preferred = self._select_default_pixel_format(supported)
+            if not preferred:
+                raise CameraWriteFailedError(
+                    'No usable mono PixelFormat is offered; the format is left unset'
                 )
+            self.set_pixel_format(preferred)
 
         def trigger_off():
             # Ensure freerun mode (no external trigger)
-            try:
-                self.remote_nodemap.FindNode('TriggerMode').SetCurrentEntry('Off')
-            except Exception:
-                pass
+            self.write_node('TriggerMode', 'Off', if_present=True)
 
         steps = [
             ('the Default user set', load_default_user_set),
             ('the pixel format', pixel_format),
-            ('the image orientation (ReverseX)', orientation),
+        ]
+        steps_after = [
             ('free-run trigger off', trigger_off),
             # Set geometry and exposure BEFORE configuring the rate -- the
             # throughput ceiling and the AcquisitionFrameRate max both
@@ -1448,17 +1500,55 @@ class IDSCamera(Camera):
             # what it is, beginning with the limiter the camera reports.
             ('the free-run state log', self._log_free_run_state),
         ]
+        # Each step's own failure is _apply_config_steps'; the guard's own
+        # entry and exit (the grab-state read, the stop, the restart) are not
+        # a step, and a failure there reaches connect()'s handler, which
+        # reports a found camera whose configuration failed. So does the
+        # orientation's, which runs between the steps, in its place.
+        with self.update_camera_config():
+            not_applied = self._apply_config_steps(steps)
+            self.owed_reverse = orientation_owed(
+                lambda name: self._read_node_in(self.remote_nodemap, name),
+                self._reverse_is_writable,
+                self._write_reverse,
+            )
+            self.config_not_applied = not_applied + self._apply_config_steps(steps_after)
+
+    def _reverse_is_writable(self, name: str) -> bool:
+        """Whether the camera takes a write of the reverse node ``name`` (``orientation_owed``).
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the node's access.
+        """
         try:
-            with self.update_camera_config():
-                self.config_not_applied = self._apply_config_steps(steps)
-        except Exception as e:
-            _cam_log.error(f'[CAM Class ] init_camera_config failed: {e}')
+            return self._node(name).IsWriteable()
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(
+                f'The camera did not answer the access of {name}: {e}'
+            ) from e
 
-    def is_grabbing(self):
-        if not self.data_stream:
+    def _write_reverse(self, name: str, value: bool) -> None:
+        """Write the reverse node ``name`` (``orientation_owed``).
+
+        Raises:
+            CameraWriteFailedError: The camera refused the write.
+            CameraNoAnswerError: The camera did not answer it.
+        """
+        self.write_node(name, value)
+
+    def _is_grabbing(self) -> bool:
+        """Whether the data stream is acquiring; False when the camera is not connected.
+
+        Raises:
+            CameraReadFailedError: The SDK did not answer the grab state.
+                The camera is kept.
+        """
+        if not self.active or not self.data_stream:
             return False
-
-        return self.data_stream.IsGrabbing()
+        try:
+            return self.data_stream.IsGrabbing()
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(f'The camera did not answer its grab state: {e}') from e
 
     def _assume_dead_stall_s(self) -> float:
         """The stall age past which teardown treats the device as dead.
@@ -1511,17 +1601,20 @@ class IDSCamera(Camera):
             if self.cam_image_handler:
                 threads_quiesced = self.cam_image_handler.stop()
 
+            # The camera's stop alone is timed, never the thread joins above,
+            # which wait on LVP's threads, not on the camera.
+            t0 = time.perf_counter()
             if not device_suspect:
-                self.remote_nodemap.FindNode('AcquisitionStop').Execute()
-                self.remote_nodemap.FindNode('AcquisitionStop').WaitUntilDone()
+                self.write_node('AcquisitionStop', self.RUN)
             self.data_stream.StopAcquisition()
+            self._record_stop(time.perf_counter() - t0)
 
             # Release the transport-layer parameter lock taken in start_grabbing
             # (IDS brackets acquisition with TLParamsLocked 1/0).
             if not device_suspect:
                 try:
-                    self.remote_nodemap.FindNode('TLParamsLocked').SetValue(0)
-                except Exception as e:
+                    self.write_node('TLParamsLocked', 0)
+                except HardwareError as e:
                     logger.debug(f'[CAM Class ] TLParamsLocked=0 not available: {e}')
 
             # Revoke ONLY once the poll + worker threads are provably dead.
@@ -1626,25 +1719,32 @@ class IDSCamera(Camera):
         if self.active is None or self.remote_nodemap is None or self.data_stream is None:
             _cam_log.warning('[CAM Class ] start_grabbing skipped: camera not connected')
             return
-        if self.is_grabbing():
-            _cam_log.info('ids start_grabbing SKIPPED: already grabbing')
-            return
-        # A prior stop() whose grab threads never quiesced leaves the stream
-        # wedged: its buffer pool is un-revoked AND its threads still hold the data
-        # stream. Announcing a fresh pool on top is the leak that grows the
-        # announced count every cycle, and a fresh consumer cannot start under the
-        # live one. Abort cleanly instead of stacking; the wedge ceilings own the
-        # escalation to the removal drop. (Not hit in normal reconfigure:
-        # stop_grabbing blocks on the join ceiling, so a returning stop means
-        # threads already died.)
-        if self.cam_image_handler is not None and not self.cam_image_handler.threads_quiesced():
-            _cam_log.error(
-                '[CAM Class ] start_grabbing aborted: prior grab threads have not '
-                'quiesced (stream wedged); not stacking a fresh buffer pool'
-            )
-            return
-        _cam_log.info('ids start_grabbing: alloc buffers + StartAcquisition + AcquisitionStart')
+        # The grab-state read is inside the start's try: a read that fails is
+        # the start's failure, rolled back and raised like every other. The
+        # config guard runs this after a write's body and keeps the start's
+        # failure as the failed restart, so it never reaches the write as the
+        # write's own failure: the write took.
         try:
+            if self.is_grabbing():
+                _cam_log.info('ids start_grabbing SKIPPED: already grabbing')
+                return
+            # A prior stop() whose grab threads never quiesced leaves the stream
+            # wedged: its buffer pool is un-revoked AND its threads still hold the data
+            # stream. Announcing a fresh pool on top is the leak that grows the
+            # announced count every cycle, and a fresh consumer cannot start under the
+            # live one. Abort cleanly instead of stacking; the wedge ceilings own the
+            # escalation to the removal drop. (Not hit in normal reconfigure:
+            # stop_grabbing blocks on the join ceiling, so a returning stop means
+            # threads already died.)
+            if self.cam_image_handler is not None and not self.cam_image_handler.threads_quiesced():
+                raise CameraStreamStartFailedError(
+                    'The camera stream did not start: the prior grab threads have not '
+                    'quiesced (stream wedged), so no fresh buffer pool was stacked'
+                )
+            _cam_log.info(
+                'ids start_grabbing: free run + TLParamsLocked + alloc buffers + '
+                'StartAcquisition + AcquisitionStart'
+            )
             # Reclaim any pool a prior unclean-but-now-quiesced stop left announced
             # BEFORE allocating fresh, so the announced count cannot grow cycle over
             # cycle (the mid-suite wedge). Safe: threads are confirmed dead above.
@@ -1652,51 +1752,59 @@ class IDSCamera(Camera):
             # do not announce a fresh pool on top of it -- abort like the
             # not-quiesced case rather than stack and leak.
             if not self._reclaim_stale_pool():
-                _cam_log.error(
-                    '[CAM Class ] start_grabbing aborted: could not reclaim the prior '
-                    'buffer pool (data stream unhappy); not stacking a fresh pool'
+                raise CameraStreamStartFailedError(
+                    'The camera stream did not start: the prior buffer pool could not be '
+                    'reclaimed (data stream unhappy), so no fresh pool was stacked'
                 )
-                return
+
+            # Re-assert free-run -- a stop/start cycle resets the rate config,
+            # and AcquisitionFrameRate's max depends on the current resolution.
+            # Before the lock, so none of its writes meets a locked node.
+            self._configure_free_run()
+
+            # Lock the transport-layer params before the buffers are sized and
+            # announced, as IDS's USB3 Vision firmware 4.0 requires: from 4.0
+            # AcquisitionStart is refused without the lock, and the pool is
+            # sized from a PayloadSize the camera can no longer change. A lock
+            # the camera refuses fails the start here, naming the lock.
+            self.write_node('TLParamsLocked', 1)
 
             # Allocate buffers -- minimum + extra so the pool never starves while
             # the unpack worker holds a buffer through ConvertTo. In flight at
             # once: the worker's buffer, the newest-wins slot's buffer, and the
             # poll thread's just-grabbed buffer; the margin keeps free buffers
             # for the camera to fill at the (now uncapped) acquisition rate.
-            payload_size = self.remote_nodemap.FindNode('PayloadSize').Value()
+            payload_size = self.read_node('PayloadSize', 'device').value
             num_buffers = self.data_stream.NumBuffersAnnouncedMinRequired() + 5
             for _ in range(num_buffers):
                 buffer = self.data_stream.AllocAndAnnounceBuffer(payload_size)
                 self.data_stream.QueueBuffer(buffer)
 
-            # Re-assert free-run -- a stop/start cycle resets the rate config,
-            # and AcquisitionFrameRate's max depends on the current resolution.
-            self._configure_free_run()
-
-            # Lock transport-layer params for the streaming session, then start
-            # the host stream before the device (IDS example ordering).
-            try:
-                self.remote_nodemap.FindNode('TLParamsLocked').SetValue(1)
-            except Exception as e:
-                logger.debug(f'[CAM Class ] TLParamsLocked=1 not available: {e}')
-
+            # Start the host stream before the device (IDS example ordering).
             self.data_stream.StartAcquisition()
-            self.remote_nodemap.FindNode('AcquisitionStart').Execute()
-            self.remote_nodemap.FindNode('AcquisitionStart').WaitUntilDone()
+            self.write_node('AcquisitionStart', self.RUN)
 
             if self.cam_image_handler:
                 self.cam_image_handler.start()
 
             logger.info('[CAM Class ] start_grabbing succeeded')
+        except CameraStreamStartFailedError as e:
+            # An abort above: nothing was allocated or started, so nothing is
+            # rolled back, and the pool is left for the wedge ceilings.
+            _cam_log.warning(f'[CAM Class ] start_grabbing aborted: {e}')
+            raise
         except Exception as e:
             _cam_log.warning(f'[CAM Class ] start_grabbing failed, rolling back: {e}')
             self._rollback_failed_start()
+            if isinstance(e, (ids_peak.Exception, HardwareError)):
+                raise CameraStreamStartFailedError(f'The camera stream did not start: {e}') from e
+            raise
 
     def _rollback_failed_start(self):
         """Return to a clean stopped state after start_grabbing raised partway.
 
-        start_grabbing announces a buffer pool and takes the transport-layer lock
-        (TLParamsLocked=1) before StartAcquisition. If a later step raises, the
+        start_grabbing takes the transport-layer lock (TLParamsLocked=1), then
+        announces a buffer pool, before StartAcquisition. If a later step raises, the
         camera is left half-started: the lock stays set and the announced buffers
         stay in the pool, yet is_grabbing() is False -- so disconnect() skips
         stop_grabbing() and never releases either, and the next start_grabbing()
@@ -1727,7 +1835,7 @@ class IDSCamera(Camera):
                 logger.debug(f'[CAM Class ] rollback StopAcquisition ignored: {e}')
         if self.remote_nodemap is not None:
             try:
-                self.remote_nodemap.FindNode('TLParamsLocked').SetValue(0)
+                self.write_node('TLParamsLocked', 0)
             except Exception as e:
                 logger.debug(f'[CAM Class ] rollback TLParamsLocked=0 ignored: {e}')
         if self.data_stream is not None:
@@ -1753,6 +1861,9 @@ class IDSCamera(Camera):
             disabling it and pushing the rate to its max lets the camera
             free-run at whatever the throughput ceiling allows.
 
+        Each throttle not lifted is logged and the next is still tried: the
+        start this runs in goes on with the rate the camera allows.
+
         ``DeviceLinkThroughputLimitComponent`` is not a throttle: it is a
         read-only report of which component limits the rate, the USB link or
         the sensor readout (IDS manual, IDS peak 26.06), so nothing is written
@@ -1762,27 +1873,31 @@ class IDSCamera(Camera):
             return
 
         try:
-            node = self.remote_nodemap.FindNode('DeviceLinkThroughputLimit')
-            node.SetValue(node.Maximum())
-            logger.info(f'[CAM Class ] DeviceLinkThroughputLimit set to {node.Maximum()} B/s')
-        except Exception as e:
+            limit = self._bounds('DeviceLinkThroughputLimit')[1]
+            self.write_node('DeviceLinkThroughputLimit', limit)
+            logger.info(f'[CAM Class ] DeviceLinkThroughputLimit set to {limit} B/s')
+        except HardwareError as e:
             logger.debug(f'[CAM Class ] DeviceLinkThroughputLimit not available: {e}')
 
         # Drop the rate-target limiter, then push the acquisition rate to max.
-        self.set_max_acquisition_frame_rate(False)
+        try:
+            self.set_max_acquisition_frame_rate(False)
+        except HardwareError as e:
+            _cam_log.error(f'[CAM Class ] AcquisitionFrameRateTarget limiter not dropped: {e}')
         rate = self._set_free_run_frame_rate()
         if rate is not None:
             logger.info(f'[CAM Class ] AcquisitionFrameRate set to {rate:.2f} fps (free run)')
 
     def _set_free_run_frame_rate(self):
         """Set AcquisitionFrameRate to the free-run rate and return it, or None
-        when the node is unavailable or the camera refused the rate.
+        when the camera does not offer the node, refused the rate, or did not
+        answer.
 
         Unbinned, the free-run rate is the current maximum (no software cap).
         Binned, it is the maximum's period plus ``_BINNED_FRAME_TIME_MARGIN_S``:
         at the exact binned maximum the camera skips sensor slots. A failed
-        binning read (-1, logged by ``get_binning_size``) takes the maximum on
-        purpose: 1x1 is nearly every image, and the margin would cost it frames.
+        binning read leaves the rate where it was, said at WARNING, as a
+        refused rate does: the margin cannot be chosen without the binning.
 
         The maximum is EXPOSURE-COUPLED: a long exposure lowers it and the camera
         clamps the current rate down to it, while a later shorter exposure raises
@@ -1795,16 +1910,14 @@ class IDSCamera(Camera):
         if not self.active or self.remote_nodemap is None:
             return None
         try:
-            fr = self.remote_nodemap.FindNode('AcquisitionFrameRate')
-        except Exception as e:
-            logger.debug(f'[CAM Class ] AcquisitionFrameRate not available: {e}')
-            return None
-        try:
-            rate = fr.Maximum()
+            if not self._offers('AcquisitionFrameRate'):
+                logger.debug('[CAM Class ] AcquisitionFrameRate not offered by this camera')
+                return None
+            rate = self._bounds('AcquisitionFrameRate')[1]
             if self.get_binning_size() > 1:
                 rate = 1.0 / (1.0 / rate + _BINNED_FRAME_TIME_MARGIN_S)
-            fr.SetValue(rate)
-        except Exception as e:
+            self.write_node('AcquisitionFrameRate', rate)
+        except HardwareError as e:
             # The rate stays where it was, which an earlier long exposure may
             # have clamped low.
             _cam_log.warning(f'[CAM Class ] AcquisitionFrameRate not set: {e}')
@@ -1822,7 +1935,7 @@ class IDSCamera(Camera):
             return
 
         try:
-            comp = self.remote_nodemap.FindNode('DeviceLinkThroughputLimitComponent')
+            comp = self._node('DeviceLinkThroughputLimitComponent')
             limiter = comp.CurrentEntry().SymbolicValue()
             logger.info(f'[CAM Class ] Free-run: the camera reports its rate limited by {limiter}')
         except Exception as e:
@@ -1833,14 +1946,14 @@ class IDSCamera(Camera):
 
         def _value_and_max(name):
             try:
-                node = self.remote_nodemap.FindNode(name)
+                node = self._node(name)
                 return node.Value(), node.Maximum()
             except Exception as e:
                 return None, f'<unavailable: {type(e).__name__}>'
 
         dltl, dltl_max = _value_and_max('DeviceLinkThroughputLimit')
         rate, rate_max = _value_and_max('AcquisitionFrameRate')
-        frame = self.get_acquired_aoi() or {}
+        frame = self.get_acquired_aoi()
         # State the DELIVERED depth, not just the wire format: the Mono10 wire is
         # delivered as 8-bit (8-bit mode), Mono12 as native uint16. Logging only
         # the wire format left a bundle unable to say whether a frame arrived as
@@ -1867,11 +1980,10 @@ class IDSCamera(Camera):
         and hand each completed (non-incomplete) buffer's IPL image to
         per_frame(img); always re-queue the buffer and restore the grab pipeline.
 
-        Shared spine for the bench scaffolds (benchmark_unpack /
-        crosscheck_8bit_unpack): they differ only in the per-frame comparison,
-        so the worker-pause + WaitForFinishedBuffer drain + teardown lives here
-        once. The live unpack path is untouched. ``label`` tags the warning/debug
-        lines so a log shows which scaffold drove the stream.
+        The bench drain-rate script (``tests/capability/camera_p11_drain_rate.py``)
+        drives it to time the drain with the worker out of the loop. The live
+        unpack path is untouched. ``label`` tags the warning/debug lines so a log
+        shows what drove the stream.
         """
         # Pause the worker so this loop owns the finished-buffer flow, and clear
         # any KillWait the stop posted so the first wait is not aborted on arrival.
@@ -1901,420 +2013,11 @@ class IDSCamera(Camera):
             if handler is not None:
                 handler.start()
 
-    def probe_afl_packed_acceptance(self) -> dict:
-        """One-shot bench probe: does ids_peak_afl accept a PACKED image?
-
-        The IMX676 body has no camera-side auto-exposure/gain, so a future host
-        auto-brightness routine must run through ids_peak_afl. Its Process()
-        takes an IPL image, but IDS does not document whether the packed
-        Mono10g40IDS / Mono12g24IDS wire formats are accepted or must be
-        unpacked first. This drives one packed frame -- and its unpacked copy --
-        through afl Process() and records which the library accepts: the single
-        fact that decides whether the auto routine can feed the raw buffer or
-        must unpack every frame first (an INVALID_IMAGE_FORMAT on the packed
-        image is the "must unpack" answer).
-
-        Introspective and defensive: the ids_peak_afl surface (module, Manager,
-        Controller) is captured, and the controller-type enum is resolved by
-        trying the known binding spellings, so a wrong assumption still yields
-        the real API rather than a bare failure. ExposureTime is snapshot and
-        restored because Process() writes that node itself. The live unpack
-        worker is paused and restored by the shared drain spine; the display
-        path is untouched.
-        """
-        result = {
-            'afl_importable': False,
-            'afl_module': None,
-            'afl_version': None,
-            'afl_import_errors': [],
-            'wire_format': None,
-            'packed': None,
-            'unpacked': None,
-        }
-        if not self.active or not self.data_stream:
-            result['error'] = 'camera not connected / no data stream'
-            return result
-
-        # AFL is optional and not on the live path -- import lazily so a host
-        # without the auto-features library still loads the driver. The binding
-        # has shipped under more than one import path; try the known ones.
-        afl = None
-        for path in ('ids_peak_afl.ids_peak_afl', 'ids_peak_afl', 'ids_peak.ids_peak_afl'):
-            try:
-                afl = __import__(path, fromlist=['_'])
-                result['afl_module'] = path
-                break
-            except Exception as e:
-                result['afl_import_errors'].append(f'{path}: {type(e).__name__}: {e}')
-        if afl is None:
-            return result
-        result['afl_importable'] = True
-        result['afl_version'] = getattr(afl, '__version__', '?')
-        result['afl_module_names'] = [n for n in dir(afl) if not n.startswith('__')]
-
-        def _try_process(mgr, image, tag):
-            # Record acceptance, and on rejection the exact exception/status so
-            # a format rejection is distinguishable from an unrelated failure.
-            try:
-                mgr.Process(image)
-                return {'tag': tag, 'accepted': True}
-            except Exception as e:
-                info = {
-                    'tag': tag,
-                    'accepted': False,
-                    'exception': type(e).__name__,
-                    'message': str(e),
-                }
-                for attr in ('code', 'Code', 'status', 'Status'):
-                    member = getattr(e, attr, None)
-                    if member is None:
-                        continue
-                    try:
-                        info['status'] = member() if callable(member) else member
-                    except Exception:
-                        continue
-                    break
-                return info
-
-        # Snapshot exposure AND gain first: the brightness controller drives BOTH,
-        # so if either cannot be captured we must NOT run Process -- we could not
-        # put the camera back, and this probe must leave live state unchanged.
-        def _snap(node_name):
-            try:
-                node = self.remote_nodemap.FindNode(node_name)
-                return node, node.Value()
-            except Exception as e:
-                result.setdefault('snapshot_errors', {})[node_name] = f'{type(e).__name__}: {e}'
-                return None, None
-
-        exposure_node, exposure_before = _snap('ExposureTime')
-        gain_node, gain_before = _snap('Gain')
-        if exposure_before is None or gain_before is None:
-            result['error'] = (
-                'could not snapshot exposure/gain; skipping Process to avoid '
-                'leaving the camera at an auto-nudged setting'
-            )
-            return result
-
-        lib_inited = False
-        try:
-            try:
-                afl.Library.Init()
-                lib_inited = True
-            except Exception as e:
-                # Do NOT proceed to Manager/Process on an uninitialized native
-                # library -- an unpinned binding may hard-crash rather than raise.
-                result['lib_init_error'] = f'{type(e).__name__}: {e}'
-                return result
-
-            mgr = None
-            try:
-                mgr = afl.Manager(self.remote_nodemap)
-                result['manager_names'] = [n for n in dir(mgr) if not n.startswith('_')]
-                ctype = None
-                for name in (
-                    'PEAK_AFL_CONTROLLER_TYPE_BRIGHTNESS',
-                    'CONTROLLER_TYPE_BRIGHTNESS',
-                    'ControllerType_Brightness',
-                ):
-                    if hasattr(afl, name):
-                        ctype = getattr(afl, name)
-                        result['controller_type_attr'] = name
-                        break
-                if ctype is not None:
-                    ctrl = mgr.CreateController(ctype)
-                    mgr.AddController(ctrl)
-                    result['controller_names'] = [n for n in dir(ctrl) if not n.startswith('_')]
-                else:
-                    # No controller means Process() would run on an empty Manager
-                    # and likely 'accept' without touching the pixel path -- a false
-                    # positive. Refuse to conclude rather than report a wrong answer.
-                    result['controller_type_attr'] = 'NONE_MATCHED'
-                    result['error'] = (
-                        'no brightness controller-type enum matched; cannot probe '
-                        '(Process without a controller would be a false positive)'
-                    )
-                    return result
-            except Exception as e:
-                result['manager_setup_error'] = f'{type(e).__name__}: {e}'
-
-            if mgr is None:
-                return result
-
-            wire = self.get_pixel_format()
-            result['wire_format'] = wire
-            if wire is None:
-                # get_pixel_format() returns None on a nodemap read failure;
-                # _ids_ipl_target(None) would raise. Degrade to a recorded error.
-                result['error'] = 'could not read pixel format'
-                return result
-            target = _ids_ipl_target(wire)
-
-            # Probe only the FIRST complete frame (processing more frames would
-            # repeatedly nudge exposure/gain); within it, try the packed image then
-            # an unpacked copy. Both nudges are undone by the finally restore.
-            probed = {'done': False}
-
-            def _probe(img):
-                if probed['done']:
-                    return
-                probed['done'] = True
-                result['packed'] = _try_process(mgr, img, f'packed:{wire}')
-                try:
-                    unpacked = img.ConvertTo(target)
-                    result['unpacked'] = _try_process(mgr, unpacked, 'unpacked')
-                except Exception as e:
-                    result['unpacked'] = {
-                        'tag': 'unpacked',
-                        'error': f'convert failed: {type(e).__name__}: {e}',
-                    }
-
-            # Request several frames so an incomplete first buffer (which the
-            # drain spine skips) does not leave the probe with no frame.
-            self._drain_finished_buffers(5, _probe, label='afl-probe')
-            if not probed['done']:
-                result['error'] = 'no complete frame arrived to probe'
-        finally:
-            # Restore BOTH exposure and gain -- the brightness controller drives
-            # both, and this probe must leave live state unchanged.
-            for node, before, key in (
-                (exposure_node, exposure_before, 'exposure'),
-                (gain_node, gain_before, 'gain'),
-            ):
-                if node is not None and before is not None:
-                    try:
-                        node.SetValue(before)
-                    except Exception as e:
-                        result[f'{key}_restore_error'] = f'{type(e).__name__}: {e}'
-            # Drop the Manager/Controller BEFORE Library.Exit() so their C++-backed
-            # destructors do not run against a torn-down library (use-after-free).
-            ctrl = None
-            mgr = None
-            if lib_inited:
-                try:
-                    afl.Library.Exit()
-                except Exception as e:
-                    logger.debug(f'[CAM Class ] afl-probe: Library.Exit unavailable: {e}')
-        # Emit the verdict through the driver log so it is captured by --driver-log
-        # (the returned dict is print()ed by the test, which the log bundle drops).
-        packed = result.get('packed') or {}
-        unpacked = result.get('unpacked') or {}
-        _cam_log.info(
-            '[CAM Class ] afl-probe RESULT: '
-            f'importable={result.get("afl_importable")} wire={result.get("wire_format")!r} '
-            f'PACKED_accepted={packed.get("accepted")} (exc={packed.get("exception")} '
-            f'status={packed.get("status")}) UNPACKED_accepted={unpacked.get("accepted")} '
-            f'reason={result.get("error") or result.get("manager_setup_error") or result.get("lib_init_error")}'
-        )
-        return result
-
-    def benchmark_unpack(self, n_frames: int = 200) -> dict:
-        """Decode each packed buffer by BOTH the SDK ConvertTo and the numpy
-        ids_unpack path, comparing them for correctness and speed.
-
-        The IMX676 body delivers packed Mono10g40IDS / Mono12g24IDS; every frame
-        must be unpacked to a right-aligned uint16 before anything can use it.
-        The SDK ConvertTo is the host throughput bottleneck that holds live
-        display below the sensor rate; a hand-rolled numpy unpack (src/_lumascope/drivers/
-        ids_unpack) is the candidate replacement. ConvertTo is the correctness
-        ORACLE: IDS gives the packed layout only as a figure with no per-bit
-        text, so the numpy decode is derived -- a bit-for-bit match against
-        ConvertTo on real frames proves the layout and the right-alignment. The
-        per-frame timings then say whether numpy is actually faster on this host.
-
-        Pauses the unpack worker and drives the data stream directly so each
-        finished buffer is decoded by both paths before it is re-queued, then
-        restores the normal grab pipeline. Returns a results dict; the live
-        unpack path is untouched.
-        """
-        import time
-
-        import numpy as np
-
-        from _lumascope.drivers import ids_unpack
-
-        results = {
-            'n_requested': n_frames,
-            'n_compared': 0,
-            'mismatches': 0,
-            'first_mismatch': None,
-            'packed_dtype': None,
-            'wire_format': None,
-            'width': None,
-            'height': None,
-            'available_formats': [],
-            'icv': {},
-        }
-        if not self.active or not self.data_stream:
-            results['error'] = 'camera not connected / no data stream'
-            return results
-        # The device's real PixelFormat menu: a newer SDK could expose an
-        # unpacked format that removes the need for any host unpack at all.
-        try:
-            results['available_formats'] = [
-                e.SymbolicValue()
-                for e in self.remote_nodemap.FindNode('PixelFormat').AvailableEntries()
-            ]
-        except Exception as e:
-            _cam_log.warning(f'[CAM Class ] benchmark: PixelFormat enum read failed: {e}')
-
-        # Yes/no datapoint on whether the newer IDS ICV conversion library is
-        # importable on this install -- not itself a benchmark.
-        for _icv_import in ('ids_peak_icv', 'ids_peak.ids_peak_icv'):
-            try:
-                mod = __import__(_icv_import, fromlist=['_'])
-                results['icv'] = {
-                    'importable': True,
-                    'as': _icv_import,
-                    'version': getattr(mod, '__version__', '?'),
-                }
-                break
-            except Exception as e:
-                results['icv'] = {'importable': False, 'error': f'{type(e).__name__}: {e}'}
-
-        wire = self.get_pixel_format()
-        frame = self.get_acquired_aoi() or {}
-        width, height = frame.get('width'), frame.get('height')
-        results.update(wire_format=wire, width=width, height=height)
-        if not width or not height:
-            results['error'] = 'could not read frame size'
-            return results
-        target = _ids_ipl_target(wire)
-
-        convert_ms, numpy_ms = [], []
-
-        def _compare(img):
-            # ConvertTo path (the current production unpack + the oracle).
-            # Bind the converted image to a local before get_numpy(): get_numpy()
-            # returns a view that does NOT keep the IPL image alive, so a chained
-            # ConvertTo(...).get_numpy().copy() frees the converted buffer the
-            # instant get_numpy() returns and copy() then reads freed memory
-            # (access violation). Use a SEPARATE name from img -- img stays the
-            # packed source the numpy path reads just below.
-            t0 = time.perf_counter()
-            conv_img = img.ConvertTo(target)
-            conv = conv_img.get_numpy().copy()
-            convert_ms.append((time.perf_counter() - t0) * 1000.0)
-
-            # numpy path: the raw packed wire bytes (uint8 since SDK 2.21)
-            # decoded by our own unpacker. ConvertTo does not mutate img, so the
-            # original is still the packed source here.
-            packed = img.get_numpy_1D()
-            if results['packed_dtype'] is None:
-                results['packed_dtype'] = str(packed.dtype)
-            t1 = time.perf_counter()
-            np_arr = ids_unpack.unpack(wire, packed, width, height)
-            numpy_ms.append((time.perf_counter() - t1) * 1000.0)
-
-            results['n_compared'] += 1
-            if not np.array_equal(conv, np_arr):
-                results['mismatches'] += 1
-                if results['first_mismatch'] is None:
-                    diff = np.argwhere(conv != np_arr)
-                    results['first_mismatch'] = {
-                        'differing_pixels': int(diff.shape[0]),
-                        'first_at': diff[0].tolist() if diff.shape[0] else None,
-                    }
-
-        self._drain_finished_buffers(n_frames, _compare, label='benchmark')
-
-        def _stat(xs):
-            if not xs:
-                return None
-            s = sorted(xs)
-            mean = sum(xs) / len(xs)
-            return {
-                'mean_ms': round(mean, 3),
-                'median_ms': round(s[len(s) // 2], 3),
-                'min_ms': round(s[0], 3),
-                'max_ms': round(s[-1], 3),
-                'implied_fps': round(1000.0 / mean, 1) if mean else None,
-            }
-
-        results['convert'] = _stat(convert_ms)
-        results['numpy'] = _stat(numpy_ms)
-        return results
-
-    def crosscheck_8bit_unpack(
-        self, reference_8bit: Callable[[Any, int], Any], n_frames: int = 100
-    ) -> dict:
-        """Bench gate for the direct 10->8 delivery: prove the SDK's
-        packed->Mono8 ConvertTo matches the prior native-then-rescale path.
-
-        The production unpack now delivers the 8-bit-mode Mono10 wire straight to
-        8-bit (one ConvertTo pass) instead of unpacking to native uint16 and
-        running the host rescale LUT. That swaps the host's exact linear rescale
-        (value/max*255) for the SDK's bit-shift, which should differ by <=1 LSB.
-        This loop verifies that on REAL frames before the direct path is trusted:
-
-          A (new): img.ConvertTo(Mono8)
-          B (old): reference_8bit(img.ConvertTo(native), native_significant_bits)
-
-        ``reference_8bit`` is the host's rescale (``_lumascope.modules.image_utils.
-        convert_to_8bit``), handed in by the caller: a driver imports nothing
-        from the layer above it.
-
-        Returns the per-pixel max abs diff and the count of pixels exceeding
-        1 LSB. The hardware test asserts max_abs_diff <= 1 and over_1lsb == 0.
-        Only meaningful on a packed Mono10/Mono12 wire (an already-8-bit wire is
-        a no-op match).
-        """
-        import numpy as np
-
-        results = {
-            'n_requested': n_frames,
-            'n_compared': 0,
-            'max_abs_diff': 0,
-            'pixels_over_1lsb': 0,
-            'wire_format': None,
-            'skipped': None,
-            'error': None,
-        }
-        if not self.active or not self.data_stream:
-            results['error'] = 'camera not connected / no data stream'
-            return results
-
-        wire = self.get_pixel_format()
-        results['wire_format'] = wire
-        direct_target = _ids_delivery_target(wire)
-        native_target = _ids_ipl_target(wire)
-        native_bits = ids_significant_bits(wire)
-
-        # Only the Mono10 wire reduces (direct Mono8 vs native Mono10): there the
-        # SDK bit-shift must match the host rescale. On Mono12/Mono8 the delivery
-        # target already equals the native target, so there is no 10->8 reduction
-        # to validate -- comparing a uint16 'direct' against an 8-bit oracle would
-        # be a guaranteed false mismatch. Skip rather than false-alarm.
-        if direct_target == native_target:
-            results['skipped'] = (
-                f'no 8-bit reduction on wire {wire!r} (delivery target == native); '
-                f'run in 8-bit mode (Mono10 wire) to exercise the cross-check'
-            )
-            return results
-
-        def _compare(img):
-            # Bind each ConvertTo result before get_numpy() (the view does not
-            # keep the IPL image alive) and copy out, same lifetime rule
-            # benchmark_unpack documents.
-            direct_img = img.ConvertTo(direct_target)
-            direct = direct_img.get_numpy().copy()
-            native_img = img.ConvertTo(native_target)
-            native = native_img.get_numpy().copy()
-            oracle = reference_8bit(native, native_bits)
-
-            diff = np.abs(direct.astype(np.int16) - oracle.astype(np.int16))
-            results['n_compared'] += 1
-            results['max_abs_diff'] = max(results['max_abs_diff'], int(diff.max()))
-            results['pixels_over_1lsb'] += int((diff > 1).sum())
-
-        self._drain_finished_buffers(n_frames, _compare, label='crosscheck')
-        return results
-
     def _frame_grid(self) -> FrameGrid | None:
-        """The AOI nodes' grid at the current binning; None when inactive or unreadable.
+        """The AOI nodes' grid at the current binning; None when not connected.
 
         The IMX676 AOI snaps to a coarse grid (48 px wide, 4 px tall), so the
-        base acquires the next legal AOI up, centred on the optical axis, and
+        base acquires the next legal AOI up, centered on the sensor, and
         crops back to the request. Each node's Minimum is the grid PHASE, not
         just a request floor: the legal set is Min + k*Inc, and a binned Height
         reports Min=418 with Inc=4 -- off the plain-multiple grid, so a
@@ -2322,18 +2025,20 @@ class IDSCamera(Camera):
         nodemap, not the profile: the hardware increment is authoritative, and
         an unrecognized model falls back to a default profile whose alignment
         (4) the SDK rejects.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer a read of the
+                AOI nodes, a timeout included; the frame size cannot be
+                planned without the grid, so no write is sent.
         """
         if not self.active:
-            # Expected during disconnect/teardown; log so a dropped resize is
-            # visible in a bundle rather than a silent no-op.
-            _cam_log.info('[CAM Class ] set_frame_size skipped: camera inactive')
+            # Expected during disconnect/teardown; set_frame_size raises it.
             return None
         try:
-            nodemap = self.remote_nodemap
-            width_node = nodemap.FindNode('Width')
-            height_node = nodemap.FindNode('Height')
-            offset_x_node = nodemap.FindNode('OffsetX')
-            offset_y_node = nodemap.FindNode('OffsetY')
+            width_node = self._node('Width')
+            height_node = self._node('Height')
+            offset_x_node = self._node('OffsetX')
+            offset_y_node = self._node('OffsetY')
             if self._sensor_max is None:
                 # The offsets are at zero here (connect, or a binning change,
                 # which zeroes them), so Maximum() is the true sensor max and
@@ -2343,19 +2048,22 @@ class IDSCamera(Camera):
             step = (width_node.Increment(), height_node.Increment())
             size_min = (width_node.Minimum(), height_node.Minimum())
             offset_step = (offset_x_node.Increment(), offset_y_node.Increment())
-            bias = self._optical_center_bias()
-        except Exception as e:
-            _raise_if_unanswered(e, 'read', 'Frame size (the Width/Height/Offset grid)')
-            _cam_log.error(f'[CAM Class ] set_frame_size could not read the AOI nodes: {e}')
-            return None
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of the Width/Height/Offset grid: {e}'
+            ) from e
         # The live Width/Height node bounds: min is the grid phase, inc the
         # alignment step, max the offset-zeroed sensor max. The 1x minimum is
         # otherwise only inferred from the delivered size -- logging it makes
-        # the real hardware floor observable in a bundle.
+        # the real hardware floor observable in a bundle. The offsets' minimum
+        # and increment are logged beside them: they decide whether every
+        # window the plan centres is centred, which nothing else records.
         _cam_log.info(
             f'[CAM Class ] set_frame_size nodes '
             f'W[min={size_min[0]} inc={step[0]} max={self._sensor_max[0]}] '
-            f'H[min={size_min[1]} inc={step[1]} max={self._sensor_max[1]}]'
+            f'H[min={size_min[1]} inc={step[1]} max={self._sensor_max[1]}] '
+            f'OX[min={self._offset_min[0]} inc={offset_step[0]}] '
+            f'OY[min={self._offset_min[1]} inc={offset_step[1]}]'
         )
         return FrameGrid(
             step=step,
@@ -2363,75 +2071,41 @@ class IDSCamera(Camera):
             size_min=size_min,
             offset_step=offset_step,
             offset_min=self._offset_min,
-            bias=bias,
         )
 
-    def _set_hardware_window(self, plan) -> bool:
-        """Set the planned AOI and its centring offsets.
-
-        Returns False when the camera is inactive or the apply fails.
+    def _set_hardware_window(self, plan) -> None:
+        """Set the planned AOI and its centering offsets.
 
         Raises:
+            CameraWriteFailedError: The camera did not take a write, or no
+                camera is open; or the high conversion gain was not put back
+                after the window landed (``_keeping_conversion_gain``).
+            CameraReadFailedError: The grab-state read the config guard needs,
+                or the read of the conversion gain it keeps, failed; nothing
+                was written.
             CameraNoAnswerError: the camera did not answer one of the writes.
         """
-        if not self.active:
-            return False
-        try:
-            nodemap = self.remote_nodemap
-            with self.update_camera_config():
-                # Zero the offsets first so Width/Height range over the full
-                # sensor (an AOI's max width shrinks as its X offset grows).
-                nodemap.FindNode('OffsetX').SetValue(0)
-                nodemap.FindNode('OffsetY').SetValue(0)
-                nodemap.FindNode('Width').SetValue(plan.acq_width)
-                nodemap.FindNode('Height').SetValue(plan.acq_height)
-                nodemap.FindNode('OffsetX').SetValue(plan.offset_x)
-                nodemap.FindNode('OffsetY').SetValue(plan.offset_y)
-            _cam_log.info(
-                f'[CAM Class ] set_frame_size acq={plan.acq_width}x{plan.acq_height} '
-                f'off=({plan.offset_x},{plan.offset_y})'
-            )
-            return True
-        except Exception as e:
-            _raise_if_unanswered(
-                e,
-                'write',
-                f'Frame size (Width x Height {plan.acq_width}x{plan.acq_height}, '
-                f'offset {plan.offset_x},{plan.offset_y})',
-            )
-            _cam_log.error(f'[CAM Class ] set_frame_size failed: {e}')
-            return False
-
-    def _optical_center_bias(self) -> tuple[int, int]:
-        """The optical-center AOI offset bias, in displayed pixels.
-
-        Neutral (0, 0) today: the AOI centers geometrically, which is correct for
-        every unit. _frame_grid already hands the return value to plan_aoi as
-        ``bias``, so the optical-center work (planned ~2 weeks out)
-        implements only this method's body -- read the per-unit optical center
-        (motorconfig ImageCenter, sensor pixels), reorient it into the delivered
-        array frame (aoi_geometry.reorient_image_center, with the sensor's
-        mounted orientation pinned by a one-time bench collimator calibration),
-        and divide by the active binning. It must return without raising:
-        _frame_grid catches exceptions, so a raise would swallow into a silent
-        failure to resize.
-        """
-        return (0, 0)
-
-    def get_min_frame_size(self) -> dict:
-        if not self.active:
-            return {}
-
-        # Oversize-then-crop delivers any aligned size BELOW the hardware AOI
-        # minimum (set_frame_size acquires the AOI floor and crops down), so the
-        # DELIVERABLE minimum is the alignment granularity -- the same deliverable
-        # space get_pixel_alignment reports -- NOT the Width/Height node Minimum
-        # (the smallest ACQUIRABLE AOI, e.g. 1056x418 at 2x binning). Reporting
-        # the AOI minimum made the UI clamp a half-resolution request up to it,
-        # delivering a non-square frame (1056x950 for a 950x950 request at 2x).
-        return dict(self.profile.alignment)
+        with self.update_camera_config(), self._keeping_conversion_gain():
+            # Zero the offsets first so Width/Height range over the full
+            # sensor (an AOI's max width shrinks as its X offset grows).
+            self.write_node('OffsetX', 0)
+            self.write_node('OffsetY', 0)
+            self.write_node('Width', plan.acq_width)
+            self.write_node('Height', plan.acq_height)
+            self.write_node('OffsetX', plan.offset_x)
+            self.write_node('OffsetY', plan.offset_y)
+        _cam_log.info(
+            f'[CAM Class ] set_frame_size acq={plan.acq_width}x{plan.acq_height} '
+            f'off=({plan.offset_x},{plan.offset_y})'
+        )
 
     def get_max_frame_size(self) -> dict:
+        """The sensor's maximum frame; {} when not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
         if not self.active:
             return {}
 
@@ -2448,31 +2122,39 @@ class IDSCamera(Camera):
             # still at their zero default, so a live Maximum() read is the true
             # sensor max.
             return {
-                'width': self.remote_nodemap.FindNode('Width').Maximum(),
-                'height': self.remote_nodemap.FindNode('Height').Maximum(),
+                'width': self._node('Width').Maximum(),
+                'height': self._node('Height').Maximum(),
             }
-        except Exception as e:
-            _cam_log.error(f'[CAM Class ] get_max_frame_size failed: {e}')
-            return {}
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of the Width/Height maximum: {e}'
+            ) from e
 
     def _hardware_frame_size(self):
         return self.get_acquired_aoi()
 
-    def get_acquired_aoi(self):
+    def get_acquired_aoi(self) -> dict | None:
         """The hardware AOI actually set on the sensor (the oversized
-        acquisition before the software crop). Diagnostic only -- the public
-        frame size is the cropped target from get_frame_size()."""
+        acquisition before the software crop); None when not connected.
+        Diagnostic only -- the public frame size is the cropped target from
+        get_frame_size().
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
         if not self.active:
-            return
+            return None
 
         try:
             return {
-                'width': self.remote_nodemap.FindNode('Width').Value(),
-                'height': self.remote_nodemap.FindNode('Height').Value(),
+                'width': self._node('Width').Value(),
+                'height': self._node('Height').Value(),
             }
-        except Exception as e:
-            _cam_log.error(f'[CAM Class ] get_acquired_aoi failed: {e}')
-            return None
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of Width/Height: {e}'
+            ) from e
 
     @staticmethod
     def _select_default_pixel_format(supported) -> str | None:
@@ -2481,12 +2163,12 @@ class IDSCamera(Camera):
         static profile, so ANY IDS body is driven by what it really exposes.
 
         MONO ONLY: this driver's unpack/blit path delivers a single-channel
-        frame, so a colour (Bayer/RGB) entry is never a valid default -- return
+        frame, so a color (Bayer/RGB) entry is never a valid default -- return
         None rather than feed the mono pipeline a mosaic. Among mono entries,
         prefer lowest delivered bandwidth: by bit depth (8 < 10 < 12), then a
         PACKED entry (IDS 'g..IDS' / 'p' grouped names, fewer bytes on the wire)
         over an unpacked one of the same depth. Returns None when the body
-        advertises no mono entry (a colour-only body, or an empty/failed read).
+        advertises no mono entry (a color-only body, or an empty/failed read).
 
         Pure-logic + staticmethod for unit-testability without an SDK
         connection (same pattern as _resolve_logical_format_name).
@@ -2514,10 +2196,15 @@ class IDSCamera(Camera):
         """Pure-logic resolver: map a logical PixelFormat name to a camera-native
         SymbolicValue from the given supported list.
 
-        Factored out from _resolve_logical_format for unit-testability without
-        an SDK connection. Caller passes the camera's actual supported tuple
-        (from get_supported_pixel_formats); this returns the chosen name or
-        None.
+        IDS Peak cameras don't expose a literal "Mono8" entry on every model:
+        they use sensor-specific suffixed names like "Mono10g40IDS" /
+        "Mono12g24IDS". Pylon accepts "Mono8" / "Mono12" as wire names
+        directly. To keep callers (UI, characterization tool) driver-agnostic
+        we accept the same logical names on both and map per-driver here.
+
+        Pure logic, for unit-testability without an SDK connection. Caller
+        passes the camera's actual supported tuple (from
+        get_supported_pixel_formats); this returns the chosen name or None.
 
         Mapping rules:
           'Mono8'  -> first entry whose SymbolicValue starts with 'Mono8'
@@ -2540,63 +2227,38 @@ class IDSCamera(Camera):
                     return entry
         return None
 
-    def _resolve_logical_format(self, logical: str) -> str | None:
-        """Map a logical PixelFormat name to the camera's actual SymbolicValue.
-
-        IDS Peak cameras don't expose a literal "Mono8" entry on every model:
-        they use sensor-specific suffixed names like "Mono10g40IDS" /
-        "Mono12g24IDS". Pylon accepts "Mono8" / "Mono12" as wire names
-        directly. To keep callers (UI, characterization tool) driver-agnostic
-        we accept the same logical names on both and map per-driver here.
-
-        Raises:
-            The SDK's exception when the camera did not answer the read of the
-            supported formats (``_read_supported_pixel_formats``).
-        """
-        return self._resolve_logical_format_name(logical, self._read_supported_pixel_formats())
-
-    def set_pixel_format(self, pixel_format: str) -> bool:
+    def set_pixel_format(self, pixel_format: str) -> None:
         """Set the camera pixel format.
 
         Args:
             pixel_format: Symbolic pixel format name (e.g. 'Mono8'). May be
                 a logical name; resolves to the camera-specific entry.
 
-        Returns:
-            bool: True on success. False only when the camera is inactive
-                or the format cannot be resolved (caller-correctable
-                guards). Hardware-level failure raises HardwareError.
-
         Raises:
-            HardwareError: SDK call failed (CameraWriteFailedError). The
-                camera is not marked disconnected: removal is the DeviceLost
-                callback's.
-            CameraNoAnswerError: the camera did not answer the write, or the
-                read of the supported formats it needs.
+            CameraWriteFailedError: The format cannot be resolved to one the
+                camera offers (e.g. an 8-bit image mode asks for Mono8 on the
+                IMX676, which exposes only Mono10/12), or the camera did not
+                take it. The camera is not marked disconnected: removal is
+                the DeviceLost callback's. Also the high conversion gain not
+                put back after the format landed (``_keeping_conversion_gain``).
+            CameraReadFailedError: The read of the supported formats, the
+                grab state the write needs or the conversion gain it keeps
+                failed; nothing was written.
+            CameraNoAnswerError: the camera did not answer the read of its
+                formats or the write.
         """
-        if not self.active:
-            return False
-
-        try:
-            resolved = self._resolve_logical_format(pixel_format)
-        except Exception as e:
-            _raise_if_unanswered(e, 'read', f'PixelFormat {pixel_format}')
-            raise
+        supported = self._entries('PixelFormat')
+        resolved = self._resolve_logical_format_name(pixel_format, supported)
         if resolved is None:
-            supported = self.get_supported_pixel_formats()
-            # Caller-correctable (returns False; callers fall back to a
-            # supported format), so WARNING not ERROR -- e.g. an 8-bit image
-            # mode asks for Mono8 on the IMX676, which exposes only Mono10/12.
-            _cam_log.warning(
-                f'[CAM Class ] Unsupported pixel format: {pixel_format} '
-                f'(camera supports: {list(supported)})'
+            raise CameraWriteFailedError(
+                f'The camera does not offer the pixel format {pixel_format} '
+                f'(it offers {list(supported)}); nothing was written'
             )
-            return False
 
         if resolved == self._pixel_format_cache:
             # Already at this format: skip the grab-loop stop/realloc/start that
             # update_camera_config() would otherwise force for a no-op write.
-            return True
+            return
 
         if resolved != pixel_format:
             logger.info(
@@ -2604,27 +2266,14 @@ class IDSCamera(Camera):
                 f'(logical-to-camera mapping)'
             )
 
-        try:
-            with self.update_camera_config():
-                self.remote_nodemap.FindNode('PixelFormat').SetCurrentEntry(resolved)
-                # Update the cache INSIDE the config guard, while the grab loop
-                # is still paused. update_camera_config()'s __exit__ restarts
-                # grabbing; caching after it would leave a window where frames
-                # flow under the new format but get_pixel_format()/
-                # get_camera_info() still report the old cached value.
-                self._pixel_format_cache = resolved
-            return True
-        except Exception as e:
-            # A transient PixelFormat write failure is not a removal: raise
-            # HardwareError so it propagates, but do NOT _mark_disconnected --
-            # that drops the camera mid-resize over a recoverable fault.
-            # set_binning_size (same update_camera_config machinery) handles it
-            # this way; matching keeps the geometry setters consistent.
-            _raise_if_unanswered(e, 'write', f'PixelFormat {resolved}')
-            _cam_log.error(f'[CAM Class ] set_pixel_format({resolved}) failed: {e}')
-            raise CameraWriteFailedError(
-                f'set_pixel_format({resolved}) failed: {type(e).__name__}: {e}'
-            ) from e
+        with self.update_camera_config(), self._keeping_conversion_gain():
+            self.write_node('PixelFormat', resolved)
+            # Update the cache INSIDE the config guard, while the grab loop
+            # is still paused. update_camera_config()'s __exit__ restarts
+            # grabbing; caching after it would leave a window where frames
+            # flow under the new format but get_pixel_format()/
+            # get_camera_info() still report the old cached value.
+            self._pixel_format_cache = resolved
 
     def significant_bits_for_format(self, pixel_format: str | None) -> int:
         """The depth this driver delivers for ``pixel_format``, by its unpack.
@@ -2635,38 +2284,38 @@ class IDSCamera(Camera):
         """
         return _ids_delivery_significant_bits(pixel_format or '')
 
-    def get_pixel_format(self):
-        # Served from the cache populated on first read and on every
-        # set_pixel_format(); PixelFormat only changes through that setter.
-        # get_camera_info() reads this once per saved frame, so a live
-        # node-map read here would touch the SDK on every capture.
+    def get_pixel_format(self) -> str | None:
+        """The active PixelFormat; None when not connected.
+
+        Served from the cache populated on first read and on every
+        set_pixel_format(); PixelFormat only changes through that setter.
+        The format is read once per saved frame, so a live node-map read
+        here would touch the SDK on every capture.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
+        if not self.active:
+            return None
         if self._pixel_format_cache is not None:
             return self._pixel_format_cache
         try:
-            value = self.remote_nodemap.FindNode('PixelFormat').CurrentEntry().SymbolicValue()
-            self._pixel_format_cache = value
-            return value
-        except Exception as e:
-            _cam_log.error(f'[CAM Class ] get_pixel_format failed: {e}')
-            return None
+            value = self._node('PixelFormat').CurrentEntry().SymbolicValue()
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of PixelFormat: {e}'
+            ) from e
+        self._pixel_format_cache = value
+        return value
 
     def get_supported_pixel_formats(self) -> tuple:
-        """Every PixelFormat the camera advertises; () on inactive / read failure."""
-        try:
-            return self._read_supported_pixel_formats()
-        except Exception as e:
-            _cam_log.error(
-                f'[CAM Class ] get_supported_pixel_formats: the camera did not answer ({e})'
-            )
-            return ()
-
-    def _read_supported_pixel_formats(self) -> tuple:
-        """Every PixelFormat the camera advertises; () on a failed read.
+        """Every PixelFormat the camera advertises; () when not connected.
 
         Raises:
-            The SDK's exception when the camera did not answer the read
-            (``_exc_is`` timeout). A write that needs the list answers it as no
-            answer; a reader that only lists the formats answers ().
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. A write that needs the list is refused for
+                it, nothing sent.
         """
         # Guard on _device_removed, not just active: _mark_disconnected() sets the
         # removed flag but deliberately leaves active set (the handle release is
@@ -2676,130 +2325,143 @@ class IDSCamera(Camera):
         if not self.active or self._device_removed:
             return ()
         try:
-            return tuple(
-                pf.SymbolicValue()
-                for pf in self.remote_nodemap.FindNode('PixelFormat').AvailableEntries()
-            )
-        except Exception as e:
-            if _exc_is(e, 'TimeoutException', 'timeout'):
-                raise
-            # An empty tuple is indistinguishable from "no formats" at the call
-            # site -- a caller doing formats[0] then raises IndexError far from the
-            # real cause. Name a removal or a wedged nodemap distinctly so the log
-            # carries the reason, but still return () (removal stays owned by the
-            # DeviceLost callback, so this query never marks disconnected itself).
-            if _exc_is(e, 'DeviceLostException', 'removed'):
-                _cam_log.error(f'[CAM Class ] get_supported_pixel_formats: device removed ({e})')
-            elif _exc_is(e, 'InvalidInstanceException', 'invalid', 'nodemap', 'bufferhandle'):
-                _cam_log.error(
-                    f'[CAM Class ] get_supported_pixel_formats: nodemap/stream wedged ({e})'
-                )
-            else:
-                _cam_log.error(f'[CAM Class ] get_supported_pixel_formats failed: {e}')
-            return ()
+            return tuple(pf.SymbolicValue() for pf in self._node('PixelFormat').AvailableEntries())
+        except ids_peak.Exception as e:
+            # Removal stays owned by the DeviceLost callback, so this query
+            # never marks disconnected itself; the SDK's words name a removal
+            # or a wedged nodemap.
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of PixelFormat entries: {e}'
+            ) from e
 
-    def exposure_t(self, exposure_ms: float) -> float | bool:
-        """Set exposure. Returns the microseconds actually in effect, or
-        False on a confirmed hardware rejection -- per-frame chunk metadata is
-        not yet wired, so a swallowed write failure here would stream frames at
-        the stale exposure with no downstream backstop; the caller needs the
-        failure signal.
+    def exposure_t(self, exposure_ms: float) -> float:
+        """Set exposure. Returns the microseconds actually in effect.
 
-        The applied value is returned rather than a bare success flag because
-        the request is clamped up to the live node minimum below: a caller that
-        recorded the REQUEST as its chunk-match target would reject every frame
-        the camera then stamped with the clamped value.
+        The range is the API's to judge (``CameraAPI.set_exposure_ms``); the
+        request is written as asked, and a value the camera will not take is
+        refused by the SDK (OUT_OF_RANGE), which raises.
 
         Raises:
+            CameraWriteFailedError: The camera did not take the write.
             CameraNoAnswerError: the camera did not answer the ExposureTime
-                write, so whether it was applied is not known; or did not
-                answer the read of the node's minimum the write is clamped
-                to, so nothing was written."""
-        if not self.active:
-            _cam_log.warning(f'[CAM Class ] Cannot set exposure {exposure_ms}ms: camera inactive')
-            return False
-
-        if exposure_ms > self.max_exposure:
-            _cam_log.warning(
-                f'[CAM Class ] Exposure {exposure_ms}ms exceeds max ({self.max_exposure}ms)'
-            )
-            return False
-
+                write, so whether it was applied is not known."""
         # IDS allows changing exposure while acquisition is running --
         # no need for update_camera_config() stop/start cycle.
-        access = 'read'
+        us_value = float(exposure_ms) * 1000
+        self.write_node('ExposureTime', us_value)
+        rate_note = ''
+        if self.cam_image_handler:
+            # Update grab timeout so long exposures don't cause perpetual timeouts.
+            self.cam_image_handler.timeout_ms = max(2000, int(exposure_ms * 2 + 500))
+            # Re-assert the free-run frame rate: AcquisitionFrameRate's maximum
+            # is exposure-coupled, so a long exposure clamps the rate down and a
+            # later shorter exposure does NOT restore it on its own. Without this
+            # the live fps stays stuck at the slow rate set during the long
+            # exposure (the "fps does not recover" symptom).
+            rate = self._set_free_run_frame_rate()
+            if rate is not None:
+                rate_note = f' AcquisitionFrameRate->{rate:.1f}fps'
+        _cam_log.log(
+            VERBOSE,
+            f'ids ExposureTime.SetValue({us_value:.0f}us) (={exposure_ms}ms){rate_note}',
+        )
+        logger.debug(f'[CAM Class ] Exposure set to {exposure_ms}ms')
+        return us_value
+
+    def _read_node_bounds(self, name: str, what: str) -> tuple[float, float]:
+        """The (Minimum, Maximum) the node reports now, read from the camera.
+
+        Raises:
+            CameraReadFailedError: The node read failed.
+        """
         try:
-            # Clamp UP to the live node minimum, mirroring the Pylon driver.
-            # The live-view slider initializes to its 0.01ms default and is
-            # applied at startup before the saved exposure loads; that 10us
-            # request is below the camera's live ExposureTime.Minimum() (which
-            # also drifts up as AOI / frame rate change), and an unclamped
-            # SetValue throws OUT_OF_RANGE. Reconcile the request to the
-            # hardware's reported floor so it lands at the nearest valid value
-            # instead of erroring. The max bound stays a reject above.
-            exp_node = self.remote_nodemap.FindNode('ExposureTime')
-            us_value = max(float(exposure_ms) * 1000, exp_node.Minimum())
-            access = 'write'
-            exp_node.SetValue(us_value)
-            self._last_exposure_ms = us_value / 1000.0
-            rate_note = ''
-            if self.cam_image_handler:
-                # Update grab timeout so long exposures don't cause perpetual timeouts.
-                self.cam_image_handler.timeout_ms = max(2000, int(exposure_ms * 2 + 500))
-                # Re-assert the free-run frame rate: AcquisitionFrameRate's maximum
-                # is exposure-coupled, so a long exposure clamps the rate down and a
-                # later shorter exposure does NOT restore it on its own. Without this
-                # the live fps stays stuck at the slow rate set during the long
-                # exposure (the "fps does not recover" symptom).
-                rate = self._set_free_run_frame_rate()
-                if rate is not None:
-                    rate_note = f' AcquisitionFrameRate->{rate:.1f}fps'
-            _cam_log.log(
-                VERBOSE,
-                f'ids ExposureTime.SetValue({us_value:.0f}us) (={exposure_ms}ms){rate_note}',
-            )
-            logger.debug(f'[CAM Class ] Exposure set to {exposure_ms}ms')
-            return us_value
+            node = self._node(name)
+            return float(node.Minimum()), float(node.Maximum())
         except Exception as e:
-            _raise_if_unanswered(e, access, f'Exposure {exposure_ms} ms')
-            _cam_log.error(f'ids ExposureTime.SetValue({exposure_ms}ms) FAILED: {e}')
-            _cam_log.error(f'[CAM Class ] Exposure set failed (likely out of bounds): {e}')
-            return False
+            raise CameraReadFailedError(f'{what} read failed: {type(e).__name__}: {e}') from e
 
-    def get_min_exposure(self) -> float | None:
-        """Return the camera's LIVE minimum exposure in milliseconds.
+    @property
+    def min_exposure(self) -> float | None:
+        """Return the shortest exposure the camera takes now, in milliseconds.
 
-        The ExposureTime node minimum drifts above the connect-time value once
-        other settings change (pixel clock, frame rate, AOI), so read it live
-        each call rather than trusting the value cached in the profile at
-        connect. A read that fails raises: the cached floor in its place
-        would be answered as the live one, and could be the stale value the
-        live read exists to replace.
+        Read from the ExposureTime node each call: its minimum moves with the
+        readout (on the U3-34LxXLS-M it falls at binning 2). A read that
+        fails raises: a held floor in its place could be the stale value the
+        read exists to replace.
 
         Raises:
             CameraReadFailedError: The node read failed.
         """
         if not self.active:
-            return super().get_min_exposure()
-        try:
-            return self.remote_nodemap.FindNode('ExposureTime').Minimum() / 1000.0
-        except Exception as e:
-            raise CameraReadFailedError(
-                f'Minimum exposure read failed: {type(e).__name__}: {e}'
-            ) from e
+            return super().min_exposure
+        return self._read_node_bounds('ExposureTime', 'Exposure range')[0] / 1000.0
 
-    def get_exposure_t(self):
+    @property
+    def max_exposure(self) -> float:
+        """Return the longest exposure the camera takes now, in milliseconds,
+        read as ``min_exposure`` is.
+
+        Raises:
+            CameraReadFailedError: The node read failed.
+        """
+        if not self.active:
+            return super().max_exposure
+        return self._read_node_bounds('ExposureTime', 'Exposure range')[1] / 1000.0
+
+    # The IDS Gain node is a linear multiplier (min ~1.0x) on the IMX676
+    # bodies, but LVP's gain model is dB (shared with the Pylon driver), so
+    # the range is answered in dB: dB = 20 * log10(factor). The
+    # linear-multiplier assumption is per-body: SFNC permits Gain to be
+    # expressed natively in dB, and a body that does so would be
+    # double-converted here. Reading the Gain node's reported unit to branch
+    # the conversion is the robust fix but needs a bench body to confirm the
+    # unit string -- deferred until one is available; gain stays correct on
+    # the IMX676 bodies meanwhile. The range is the selected GainSelector
+    # entry's: connect selects the analog entry, and every gain write
+    # selects it again before writing.
+
+    @property
+    def min_gain(self) -> float | None:
+        """The least gain the camera takes now, in dB, read from the Gain node.
+
+        Raises:
+            CameraReadFailedError: The node read failed.
+        """
+        if not self.active:
+            return super().min_gain
+        factor = self._read_node_bounds('Gain', 'Gain range')[0]
+        return 20.0 * math.log10(factor) if factor > 0 else 0.0
+
+    @property
+    def max_gain(self) -> float:
+        """The most gain the camera takes now, in dB, read as ``min_gain`` is.
+
+        Raises:
+            CameraReadFailedError: The node read failed.
+        """
+        if not self.active:
+            return super().max_gain
+        factor = self._read_node_bounds('Gain', 'Gain range')[1]
+        return 20.0 * math.log10(factor) if factor > 0 else 0.0
+
+    def get_exposure_t(self) -> float:
+        """The exposure time in ms; -1 when not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
         if not self.active:
             _cam_log.warning('[CAM Class ] Cannot read exposure: camera inactive')
             return -1
 
         try:
-            microsec = self.remote_nodemap.FindNode('ExposureTime').Value()
-            millisec = microsec / 1000
-            return millisec
-        except Exception as e:
-            _cam_log.error(f'[CAM Class ] get_exposure_t failed: {e}')
-            return -1
+            microsec = self._node('ExposureTime').Value()
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of ExposureTime: {e}'
+            ) from e
+        return microsec / 1000
 
     def auto_exposure_t(self, state: bool = True) -> NoReturn:
         raise no_hardware_auto_mode('IDS', 'auto_exposure_t', 'auto-exposure')
@@ -2835,27 +2497,26 @@ class IDSCamera(Camera):
         node. See ``Camera.get_all_temperatures``.
         """
         if not self.active or self.remote_nodemap is None:
-            raise PartAbsentError('Camera temperature read: no camera is active')
+            raise _PartAbsentError('Camera temperature read: no camera is active')
         try:
-            if not self.remote_nodemap.HasNode('DeviceTemperature'):
+            temp = self._node('DeviceTemperature')
+            if temp is None:
                 return {}
-            temp = self.remote_nodemap.FindNode('DeviceTemperature')
             temps: dict[str, float] = {}
             # The selector is optional -- a single-sensor body may expose only
             # DeviceTemperature. With a selector, read every available entry.
-            if self.remote_nodemap.HasNode('DeviceTemperatureSelector'):
-                selector = self.remote_nodemap.FindNode('DeviceTemperatureSelector')
+            selector = self._node('DeviceTemperatureSelector')
+            if selector is not None:
                 # Restore the selector afterwards so a later DeviceTemperature
                 # read (or a concurrent reader) is not left pointed at the last
                 # iterated sensor.
                 original = selector.CurrentEntry().SymbolicValue()
                 try:
-                    for entry in selector.AvailableEntries():
-                        name = entry.SymbolicValue()
-                        selector.SetCurrentEntry(name)
+                    for name in self._entries('DeviceTemperatureSelector'):
+                        self.write_node('DeviceTemperatureSelector', name)
                         temps[name] = float(temp.Value())
                 finally:
-                    selector.SetCurrentEntry(original)
+                    self.write_node('DeviceTemperatureSelector', original)
             # Fall back to the bare DeviceTemperature when there is no selector
             # OR the selector lists no entries (a vestigial/empty selector
             # still leaves a single sensor readable).
@@ -2872,166 +2533,74 @@ class IDSCamera(Camera):
         if not self.active or self.remote_nodemap is None:
             return False
         try:
-            return bool(self.remote_nodemap.HasNode('DeviceTemperature'))
+            return self._node('DeviceTemperature') is not None
         except Exception as e:
             raise CameraReadFailedError(f'Temperature probe failed: {type(e).__name__}: {e}') from e
 
-    def set_device_link_throughput_limit(
-        self,
-        mode: str,
-        value_bps: int | None = None,
-    ) -> bool:
-        """IDS Peak SDK exposes only DeviceLinkThroughputLimit (no
-        DeviceLinkThroughputLimitMode) per the per-IDS-camera nodemap.
-        Setting the value to its Maximum() at init disables effective
-        throttling -- which is what init_camera_config already does.
-        Mode='Off' here maps to "set to Maximum()"; Mode='On' with
-        value_bps maps to "set to value_bps".
+    def set_gev_packet_size(self, size_bytes: int) -> None:
+        """Set GevSCPSPacketSize (GigE-Vision stream packet size / MTU).
 
-        Returns True on success, False if camera inactive or the node
-        is not present on this IDS body. Does not raise.
+        Present on a GigE (uEye+ GV) body, absent on a USB3 one: a capability
+        of the body, not a hardcoded transport verdict (mirrors the Pylon
+        driver).
+
+        Raises:
+            HardwareError: As ``write_node``; a USB3 body does not offer it.
         """
-        if not self.active or self.remote_nodemap is None:
-            return False
-        try:
-            node = self.remote_nodemap.FindNode('DeviceLinkThroughputLimit')
-            if node is None:
-                return False
-            if mode == 'Off':
-                node.SetValue(node.Maximum())
-            elif mode == 'On':
-                if value_bps is not None:
-                    node.SetValue(int(value_bps))
-                # if value_bps is None we leave the existing value alone
-            else:
-                return False
-            return True
-        except Exception as e:
-            _cam_log.warning(
-                f'[CAM Class ] IDS set_device_link_throughput_limit('
-                f'{mode}, {value_bps}) failed: {e}'
-            )
-            return False
+        self.write_node('GevSCPSPacketSize', int(size_bytes))
 
-    def set_acquisition_stop_mode(self, mode: str) -> bool:
-        """IDS Peak SDK does not expose BslAcquisitionStopMode (Basler-
-        specific node). Stub returns False on all input so the API
-        method's hasattr-and-call shape is identical for both drivers.
+    def set_gev_inter_packet_delay(self, delay_ticks: int) -> None:
+        """Set GevSCPD (GigE-Vision inter-packet delay), as
+        ``set_gev_packet_size`` sets the packet size.
+
+        Raises:
+            HardwareError: As ``write_node``; a USB3 body does not offer it.
         """
-        return False
+        self.write_node('GevSCPD', int(delay_ticks))
 
-    def set_bandwidth_reserve_mode(self, mode: str) -> bool:
-        """IDS does not expose Pylon BandwidthReserveMode. Stub False."""
-        return False
+    def set_max_transfer_size(self, value_bytes: int) -> None:
+        """Set the DataStream U3vStreamChannelBulkTransferSize -- the IDS
+        analog of Pylon's StreamGrabber MaxTransferSize (bytes per USB
+        transfer the SDK requests). Bench-confirmed ReadWrite on the
+        U3-34L0XCP-M; locked while the stream is grabbing, as
+        ``set_num_max_queued_urbs``'s node is.
 
-    def _set_remote_node(self, node_name: str, value, method_label: str) -> bool:
-        """Write a value to an OPTIONAL remote-device node iff this body exposes
-        it, returning whether it was applied.
-
-        Orientation (ReverseX) and GigE-transport (GevSCPS*/GevSCPD) nodes are
-        present on some IDS bodies and absent on others. The IDS binding raises
-        from FindNode when a node is absent, so presence detection requires the
-        catch; this returns the applied/not-applied status so callers treat the
-        node as a capability to query, not a node to assume. Same status-return
-        contract as _set_data_stream_int_node (the DataStream-nodemap analogue).
-        Never raises.
+        Raises:
+            HardwareError: As ``write_node``.
         """
-        if not self.active or self.remote_nodemap is None:
-            return False
-        try:
-            node = self.remote_nodemap.FindNode(node_name)
-            if node is None:
-                return False
-            node.SetValue(value)
-            return True
-        except Exception as e:
-            _cam_log.info(
-                f'[CAM Class ] {method_label}: optional node {node_name} not '
-                f'applied ({type(e).__name__}: {e})'
-            )
-            return False
+        self.write_node('U3vStreamChannelBulkTransferSize', int(value_bytes), 'stream')
 
-    def set_gev_packet_size(self, size_bytes: int) -> bool:
-        """Set GevSCPSPacketSize (GigE-Vision stream packet size / MTU) iff this
-        body exposes it. Returns False on a USB3 body (node absent) and writes
-        it on a GigE (uEye+ GV) body -- capability, queried from the nodemap,
-        not a hardcoded transport verdict (mirrors the Pylon driver)."""
-        return self._set_remote_node('GevSCPSPacketSize', int(size_bytes), 'set_gev_packet_size')
-
-    def set_gev_inter_packet_delay(self, delay_ticks: int) -> bool:
-        """Set GevSCPD (GigE-Vision inter-packet delay) iff this body exposes it.
-        Returns False on a USB3 body (node absent); writes it on a GigE body."""
-        return self._set_remote_node('GevSCPD', int(delay_ticks), 'set_gev_inter_packet_delay')
-
-    def _set_data_stream_int_node(self, node_name: str, value: int, method_label: str) -> bool:
-        """Write an integer to a DataStream-nodemap node (the USB3 transfer-
-        tuning channel parameters). Returns True on success; False if the camera
-        is inactive, the DataStream nodemap is unavailable, the node is absent on
-        this body, or the SDK rejects the write -- the channel parameters are
-        typically locked while the stream is grabbing, so a runtime write can
-        fail and the caller must stop the stream first if it needs the change to
-        take. Never raises.
-        """
-        if not self.active or self.data_stream is None:
-            return False
-        try:
-            nodemaps = self.data_stream.NodeMaps()
-            stream_nm = nodemaps[0] if nodemaps else None
-            if stream_nm is None:
-                return False
-            node = stream_nm.FindNode(node_name)
-            if node is None:
-                return False
-            node.SetValue(int(value))
-            return True
-        except Exception as e:
-            _cam_log.warning(
-                f'[CAM Class ] IDS {method_label}({value}) failed: {type(e).__name__}: {e}'
-            )
-            return False
-
-    def set_max_transfer_size(self, value_bytes: int) -> bool:
-        """Set the DataStream U3vStreamChannelBulkTransferSize -- the IDS analogue
-        of Pylon's StreamGrabber MaxTransferSize (bytes per USB transfer the SDK
-        requests). Bench-confirmed ReadWrite on the U3-34L0XCP-M. Returns False
-        if inactive / node absent / the SDK rejects (e.g. locked while grabbing).
-        """
-        return self._set_data_stream_int_node(
-            'U3vStreamChannelBulkTransferSize', int(value_bytes), 'set_max_transfer_size'
-        )
-
-    def set_num_max_queued_urbs(self, value: int) -> bool:
+    def set_num_max_queued_urbs(self, value: int) -> None:
         """Set the DataStream U3vStreamChannelTransferRequestCount -- the IDS
-        analogue of Pylon's StreamGrabber NumMaxQueuedUrbs (count of in-flight
+        analog of Pylon's StreamGrabber NumMaxQueuedUrbs (count of in-flight
         USB transfer requests). Bench-confirmed ReadWrite on the U3-34L0XCP-M
-        (observed range up to 6). Returns False if inactive / node absent / the
-        SDK rejects the write.
+        (observed range up to 6). The channel parameters are typically locked
+        while the stream is grabbing, so a write then is refused.
+
+        Raises:
+            HardwareError: As ``write_node``.
         """
-        return self._set_data_stream_int_node(
-            'U3vStreamChannelTransferRequestCount', int(value), 'set_num_max_queued_urbs'
-        )
+        self.write_node('U3vStreamChannelTransferRequestCount', int(value), 'stream')
 
     def set_max_acquisition_frame_rate(self, enabled: bool, fps: float = 1.0) -> None:
-        if not self.active:
-            _cam_log.warning('[CAM Class ] set_max_acquisition_frame_rate(): inactive camera')
-            return
+        """Turn the camera's acquisition frame rate target on at ``fps``, or off.
 
-        # IDS allows changing AcquisitionFrameRateTargetEnable +
-        # AcquisitionFrameRateTarget while acquisition is running (same
-        # runtime-parameter class as ExposureTime, see exposure_t above).
-        try:
-            _cam_log.info(
-                f'ids AcquisitionFrameRateTargetEnable.SetValue({enabled})'
-                + (f' AcquisitionFrameRateTarget.SetValue({fps})' if enabled else '')
-            )
-            self.remote_nodemap.FindNode('AcquisitionFrameRateTargetEnable').SetValue(enabled)
-            if enabled:
-                self.remote_nodemap.FindNode('AcquisitionFrameRateTarget').SetValue(fps)
-        except Exception as e:
-            _cam_log.error(f'ids AcquisitionFrameRateTarget*({enabled}, {fps}) FAILED: {e}')
-            _cam_log.error(f'[CAM Class ] set_max_acquisition_frame_rate failed: {e}')
+        IDS allows changing AcquisitionFrameRateTargetEnable +
+        AcquisitionFrameRateTarget while acquisition is running (same
+        runtime-parameter class as ExposureTime, see exposure_t above).
 
-    def _set_hardware_binning(self, size: int) -> bool:
+        Raises:
+            HardwareError: As ``write_node``.
+        """
+        _cam_log.info(
+            f'ids AcquisitionFrameRateTargetEnable.SetValue({enabled})'
+            + (f' AcquisitionFrameRateTarget.SetValue({fps})' if enabled else '')
+        )
+        self.write_node('AcquisitionFrameRateTargetEnable', enabled)
+        if enabled:
+            self.write_node('AcquisitionFrameRateTarget', fps)
+
+    def _set_hardware_binning(self, size: int) -> None:
         """Set camera pixel binning size.
 
         Args:
@@ -3039,186 +2608,231 @@ class IDSCamera(Camera):
                 node maximum at connect (self._max_binning), not hardcoded, so a
                 body that supports 4x is not refused.
 
-        Returns:
-            bool: True on success. False only when the camera is inactive
-                or size is out of range (caller-correctable guards).
-                Hardware-level failure raises HardwareError.
-
         Raises:
-            HardwareError: SDK call failed.
+            CameraWriteFailedError: ``size`` is past the ceiling, or the camera
+                did not take a write; or the high conversion gain was not put
+                back after the binning landed (``_keeping_conversion_gain``).
+            CameraReadFailedError: The grab-state read the config guard needs,
+                or the read of the conversion gain it keeps, failed; nothing
+                was written.
             CameraNoAnswerError: the camera did not answer one of the writes.
         """
-        if not self.active:
-            return False
-
         if size < 1 or size > self._max_binning:
-            _cam_log.error(f'[CAM Class ] Unsupported bin size: {size} (max {self._max_binning})')
-            return False
-
-        try:
-            logger.debug(f'[CAM Class ] Binning -> {size}')
-            with self.update_camera_config():
-                self.remote_nodemap.FindNode('BinningVertical').SetValue(size)
-                self.remote_nodemap.FindNode('BinningHorizontal').SetValue(size)
-                # Zero the offsets: frames pass at the full binned AOI until
-                # set_frame_size re-centers, and a leftover centering offset
-                # would make the next live read of Width.Maximum() = sensor -
-                # offset, i.e. under-report the binned sensor max.
-                self.remote_nodemap.FindNode('OffsetX').SetValue(0)
-                self.remote_nodemap.FindNode('OffsetY').SetValue(0)
-                # A binning change halves the sensor max; the next frame grid
-                # reads it again.
-                self._sensor_max = None
-
-            logger.debug(f'[CAM Class ] Binning set to {size}')
-            return True
-        except Exception as e:
-            _raise_if_unanswered(e, 'write', f'Binning {size}')
-            _cam_log.error(f'[CAM Class ] set_binning_size failed: {e}')
             raise CameraWriteFailedError(
-                f'set_binning_size({size}) failed: {type(e).__name__}: {e}'
-            ) from e
+                f'Binning {size} is not offered (1 to {self._max_binning}); nothing was written'
+            )
+        logger.debug(f'[CAM Class ] Binning -> {size}')
+        with self.update_camera_config(), self._keeping_conversion_gain():
+            # Zero the offsets first: frames pass at the full binned AOI until
+            # set_frame_size re-centers, and a leftover centering offset
+            # would make the next live read of Width.Maximum() = sensor -
+            # offset, i.e. under-report the binned sensor max. First, so a
+            # binning write refused after them leaves the frame grid read
+            # from zero offsets whichever binning the camera holds.
+            self.write_node('OffsetX', 0)
+            self.write_node('OffsetY', 0)
+            # A binning change halves the sensor max; the next frame grid
+            # reads it again. Cleared before the binning writes, so one that
+            # lands before another is refused leaves no stale maximum.
+            self._sensor_max = None
+            self.write_node('BinningVertical', size)
+            self.write_node('BinningHorizontal', size)
+        logger.debug(f'[CAM Class ] Binning set to {size}')
 
     def get_binning_size(self) -> int:
-        # READ-FAILURE sentinel is -1, not 1: 1 is a legal binning factor (1x =
-        # no binning), so returning 1 on a failed read would be indistinguishable
-        # from a real 1x camera -- any caller that validates getters by value
-        # would accept the in-band 1 and silently de-bin a 2x camera, whereas
-        # -1 is rejected (binning must be >= 1). The INACTIVE case stays 1: no
-        # camera means no binning, and callers already treat inactive as the
-        # 1x default.
+        """The binning factor; 1 when not connected (no camera means no binning).
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
         if not self.active:
             return 1
 
         try:
-            vert_bin = self.remote_nodemap.FindNode('BinningVertical').Value()
-            horiz_bin = self.remote_nodemap.FindNode('BinningHorizontal').Value()
+            vert_bin = self._node('BinningVertical').Value()
+            horiz_bin = self._node('BinningHorizontal').Value()
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of BinningVertical/BinningHorizontal: {e}'
+            ) from e
 
-            if horiz_bin != vert_bin:
-                _cam_log.error(
-                    f'[CAM Class ] Binning mismatch detected between horizontal ({horiz_bin}) and vertical ({vert_bin})'
-                )
+        if horiz_bin != vert_bin:
+            _cam_log.error(
+                f'[CAM Class ] Binning mismatch detected between horizontal ({horiz_bin}) and vertical ({vert_bin})'
+            )
 
-            return vert_bin
-        except Exception as e:
-            _cam_log.error(f'[CAM Class ] get_binning_size failed: {e}')
-            return -1
+        return vert_bin
 
-    # grab() inherited from Camera base class
+    # grab() and grab_new_capture() inherited from Camera base class
 
-    def grab_new_capture(self, timeout_s: float) -> Frame | None:
-        """Return a frame captured AFTER this call, via the shared latest-frame
-        path -- never by driving the data stream directly.
+    def get_gain(self) -> float:
+        """Return gain in dB; -1 when not connected. The IDS Gain node is a
+        linear factor; convert via dB = 20 * log10(factor) (factor >= 1.0 on
+        this body, so dB >= 0) to match LVP's dB gain model.
 
-        The handler's poll thread is the single WaitForFinishedBuffer consumer and
-        _requeue the single QueueBuffer; a still capture that ran its own
-        WaitForFinishedBuffer + QueueBuffer (the prior implementation) raced the
-        live poll/worker on the same stream -- stealing finished buffers and
-        re-queueing outside _requeue_lock, which the SDK does not promise is
-        concurrency-safe. Instead, snapshot the worker's frame-generation, wait for
-        it to advance (a genuinely new frame, unpacked + cropped + depth-stamped by
-        the worker), then read that frame's record through grab(). This mirrors
-        the Pylon driver, which also consumes the handler's frame rather than
-        the stream.
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included, or answered a factor no camera holds
+                (``<= 0``), which has no gain in dB. The camera is kept.
         """
-        handler = self.cam_image_handler
-        if not handler:
-            return None
-        since = handler.frame_generation()
-        if not handler.wait_for_new_frame(since, timeout_s):
-            return None
-        return self.grab()
-
-    def update_auto_gain_target_brightness(self, auto_target_brightness: float) -> NoReturn:
-        raise no_hardware_auto_mode('IDS', 'update_auto_gain_target_brightness', 'auto-gain')
-
-    def update_auto_gain_min_max(
-        self, min_gain_db: float | None = None, max_gain_db: float | None = None
-    ) -> NoReturn:
-        raise no_hardware_auto_mode('IDS', 'update_auto_gain_min_max', 'auto-gain')
-
-    def get_gain(self):
-        """Return gain in dB. The IDS Gain node is a linear factor; convert via
-        dB = 20 * log10(factor) (factor >= 1.0 on this body, so dB >= 0) to
-        match LVP's dB gain model."""
         if not self.active:
             _cam_log.warning('[CAM Class ] Cannot read gain: camera inactive')
             return -1
 
         try:
-            factor = self.remote_nodemap.FindNode('Gain').Value()
-            return 20.0 * math.log10(factor) if factor > 0 else 0.0
-        except Exception as e:
-            _cam_log.error(f'[CAM Class ] Read gain failed: {e}')
-            return -1
+            factor = self._node('Gain').Value()
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(f'The camera did not answer a read of Gain: {e}') from e
+        if factor <= 0:
+            raise CameraReadFailedError(
+                f'The camera answered a Gain factor of {factor}, which has no gain in dB'
+            )
+        return 20.0 * math.log10(factor)
 
-    def gain(self, value: float) -> float | bool:
+    def gain(self, value: float) -> float:
         """Set gain. `value` is in dB (LVP's gain unit, shared with the Pylon
         driver). The IDS Gain node is a linear multiplier, so convert
         factor = 10 ** (dB / 20) before writing -- the app's 0 dB floor maps to
         the node's 1.0x unity minimum, which is why the previous unconverted
         write of 0.0 was rejected as out-of-range. The valid dB range is
-        published through the profile (see _query_dynamic_capabilities). The
-        converted factor is reconciled to the Gain node's reported [Minimum,
-        Maximum] before writing: the dB->factor round-trip overshoots the node
-        maximum by a float epsilon exactly at the cap, so without this the camera
-        rejects its own reported maximum gain (the same self-clamp the FX2
-        register conversion does). A genuine SDK failure still returns False.
+        read from the camera when asked (``min_gain``, ``max_gain``), and the
+        range is the API's to judge. A factor within a float epsilon of the
+        Gain node's reported Minimum or Maximum is written as that limit: the
+        dB->factor round trip of the reported cap lands an epsilon off it, and
+        the camera rejects its own reported maximum gain without the snap.
+        Anything past it is written as asked, and the camera refuses it.
 
-        Returns the gain in dB actually written -- the factor after that
-        reconciliation, converted back -- so a request the node clamps is
-        answered with the clamped gain, not the one asked for. False on a
-        confirmed hardware rejection: per-frame chunk metadata is not yet
-        wired, so a swallowed write failure here would stream frames at the
-        stale gain with no downstream backstop; the caller needs the failure
-        signal.
+        Returns the gain in dB actually written, converted back from the
+        factor.
 
         Raises:
+            CameraWriteFailedError: No GainSelector entry is offered for
+                analog gain, or the camera did not take the selector or the
+                gain.
+            CameraReadFailedError: the GainSelector read, or the read of the
+                Gain range the factor is reconciled to, failed; Gain was not
+                written.
             CameraNoAnswerError: the camera did not answer the GainSelector or
                 Gain write, so whether the gain was applied is not known; or
-                did not answer the read of the Gain range the factor is
-                reconciled to, so Gain was not written."""
-        if not self.active:
-            _cam_log.warning(f'ids Gain.SetValue({value}) SKIPPED: active=None')
-            _cam_log.warning(f'[CAM Class ] Cannot set gain {value}: camera inactive')
-            return False
-
-        access = 'write'
-        try:
-            factor = 10.0 ** (float(value) / 20.0)
-            # Select the analog gain entry this body actually exposes (resolved
-            # at connect; re-resolve if missing) BEFORE reading the range and
-            # writing -- the Gain Min/Max depend on the active selector. If none
-            # can be resolved, fail loud rather than write the factor against
-            # whatever selector is currently active (that would land analog gain
-            # on the wrong amplifier and still report success).
-            access = 'read'
-            selector = self._gain_selector or self._resolve_gain_selector()
-            access = 'write'
-            if not selector:
-                _cam_log.error(
-                    '[CAM Class ] Cannot set gain: no GainSelector entry resolved on this body'
-                )
-                return False
-            self.remote_nodemap.FindNode('GainSelector').SetCurrentEntry(selector)
-            gain_node = self.remote_nodemap.FindNode('Gain')
-            access = 'read'
-            # Reconcile to the node's reported range: the dB->factor conversion
-            # overshoots Gain.Maximum() by a float epsilon at the cap, so the
-            # camera rejects its own reported maximum gain without this clamp.
-            factor = min(max(factor, gain_node.Minimum()), gain_node.Maximum())
-            _cam_log.log(
-                VERBOSE, f'ids GainSelector={selector} Gain.SetValue({factor:.3f}) (={value} dB)'
+                did not answer a read Gain's write needs, so Gain was not
+                written."""
+        factor = 10.0 ** (float(value) / 20.0)
+        # Select the analog gain entry this body actually exposes (resolved
+        # at connect; re-resolve if missing) BEFORE reading the range and
+        # writing -- the Gain Min/Max depend on the active selector. If none
+        # can be resolved, fail loud rather than write the factor against
+        # whatever selector is currently active (that would land analog gain
+        # on the wrong amplifier and still report success).
+        selector = self._gain_selector or self._resolve_gain_selector()
+        if not selector:
+            raise CameraWriteFailedError(
+                f'Gain {value} dB was not written: no GainSelector entry is offered on this body'
             )
-            access = 'write'
-            gain_node.SetValue(factor)
-            logger.debug(f'[CAM Class ] Gain set to {value} dB ({factor:.3f}x)')
-            return 20.0 * math.log10(factor)
-        except Exception as e:
-            _raise_if_unanswered(e, access, f'Gain {value} dB')
-            _cam_log.error(f'ids Gain.SetValue({value} dB) FAILED: {e}')
-            _cam_log.error(f'[CAM Class ] Gain set failed (likely out of bounds): {e}')
+        self._select_gain(selector)
+        # Snap the round trip of a reported limit onto the limit itself: the
+        # dB->factor conversion lands a float epsilon off Gain.Maximum() at
+        # the cap, and the camera rejects its own reported maximum gain.
+        for limit in self._bounds('Gain'):
+            if math.isclose(factor, limit, rel_tol=_GAIN_ROUND_TRIP_REL_TOL):
+                factor = limit
+        _cam_log.log(
+            VERBOSE, f'ids GainSelector={selector} Gain.SetValue({factor:.3f}) (={value} dB)'
+        )
+        self.write_node('Gain', factor)
+        logger.debug(f'[CAM Class ] Gain set to {value} dB ({factor:.3f}x)')
+        return 20.0 * math.log10(factor)
+
+    # HighConversionGain is a boolean where the firmware has it: present on a
+    # U3-34L at 3.95.28444, absent at 3.93.27929. Whether it takes a write
+    # while streaming is unread, so the write stops the grab, as Pylon's does.
+
+    def supports_conversion_gain_mode(self) -> bool:
+        """True if the camera exposes the HighConversionGain node.
+        See ``Camera.supports_conversion_gain_mode``."""
+        if not self.active or self.remote_nodemap is None:
             return False
+        try:
+            return self._node('HighConversionGain') is not None
+        except Exception as e:
+            raise CameraReadFailedError(
+                f'HighConversionGain probe failed: {type(e).__name__}: {e}'
+            ) from e
+
+    def set_conversion_gain_mode(self, mode: str) -> None:
+        """Set the sensor conversion gain: ``'High'`` writes HighConversionGain
+        true, ``'Low'`` false. See ``Camera.set_conversion_gain_mode``.
+
+        A node that does not read as a boolean is not the documented node, so
+        it is reported, not driven.
+
+        Raises:
+            CameraWriteFailedError: The mode is not 'High' or 'Low', the
+                node does not read as a boolean, or the camera does not
+                offer it, so nothing was written; or it did not take the
+                write. The camera is not marked removed.
+            CameraReadFailedError: The node's read, or the grab-state read
+                the config guard needs, failed; nothing was written.
+            CameraNoAnswerError: The write timed out; the camera is not
+                marked disconnected, and the caller may send it again.
+        """
+        if mode not in ('Low', 'High'):
+            raise CameraWriteFailedError(
+                f'Conversion gain mode {mode!r} is not offered (Low or High); nothing was written'
+            )
+        held = self.read_node('HighConversionGain', 'device')
+        if isinstance(held, CameraNodeHasNoValue):
+            raise CameraWriteFailedError(
+                f'HighConversionGain was not written: it holds no value to read ({held})'
+            )
+        if held is not None and not isinstance(held.value, bool):
+            raise CameraWriteFailedError(
+                f'HighConversionGain was not written: it reads {held.value!r}, not a boolean'
+            )
+        _cam_log.info(f'ids HighConversionGain.SetValue({mode == "High"})')
+        with self.update_camera_config():
+            self.write_node('HighConversionGain', mode == 'High')
+
+    @contextlib.contextmanager
+    def _keeping_conversion_gain(self) -> Iterator[None]:
+        """Leave HighConversionGain as it was across a readout write.
+
+        The U3-34L (firmware 4.0, ids_peak 1.17) resets the node to False
+        when its pixel format is written, and across a binning write; which
+        of the binning's and the window's nodes does it is not recorded, so
+        the window's write keeps the mode too. Without this, a camera held at
+        high conversion gain would image at low while every reader says high.
+        The mode is read before the write and the value read is written back
+        once after it lands; nothing is stored. A body without the node is
+        left alone. A write that raises goes out as it is, with nothing more
+        written.
+
+        Raises:
+            CameraReadFailedError: The node's read failed, holds no value or
+                does not read as a boolean; nothing was written.
+            CameraWriteFailedError: The readout write landed and the camera
+                did not take the mode back, or did not answer it.
+        """
+        held = self.read_node('HighConversionGain', 'device')
+        if held is None:
+            yield
+            return
+        if isinstance(held, CameraNodeHasNoValue) or not isinstance(held.value, bool):
+            raise CameraReadFailedError(
+                f'HighConversionGain, read to keep it across the write, answered '
+                f'{held if isinstance(held, CameraNodeHasNoValue) else repr(held.value)}, '
+                f'not a boolean; nothing was written'
+            )
+        yield
+        try:
+            self.write_node('HighConversionGain', held.value)
+        except (CameraWriteFailedError, CameraNoAnswerError) as e:
+            # A write failure, never a no-answer: the readout write's own
+            # cache is updated, so a resend of it would send nothing.
+            raise CameraWriteFailedError(
+                f'The readout write landed, and HighConversionGain was not put back '
+                f'to {held.value}: {e}'
+            ) from e
 
     # BlackLevel is a float in DN of the current pixel format; the SDK rescales
     # it on a format change. Written to the IDS peak documentation, unbenched.
@@ -3228,7 +2842,7 @@ class IDSCamera(Camera):
         if not self.active or self.remote_nodemap is None:
             return False
         try:
-            return bool(self.remote_nodemap.HasNode('BlackLevel'))
+            return self._node('BlackLevel') is not None
         except Exception as e:
             raise CameraReadFailedError(f'BlackLevel probe failed: {type(e).__name__}: {e}') from e
 
@@ -3237,20 +2851,21 @@ class IDSCamera(Camera):
         if not self.active or self.remote_nodemap is None:
             return None
         try:
-            if not self.remote_nodemap.HasNode('BlackLevel'):
+            node = self._node('BlackLevel')
+            if node is None:
                 return None
-            return float(self.remote_nodemap.FindNode('BlackLevel').Value())
+            return float(node.Value())
         except Exception as e:
             raise CameraReadFailedError(f'BlackLevel read failed: {type(e).__name__}: {e}') from e
 
-    def get_black_level_range(self) -> tuple[float, float] | None:
-        """BlackLevel's minimum and maximum, live. See ``Camera.get_black_level_range``."""
+    def read_black_level_range(self) -> tuple[float, float] | None:
+        """BlackLevel's minimum and maximum, live. See ``Camera.read_black_level_range``."""
         if not self.active or self.remote_nodemap is None:
             return None
         try:
-            if not self.remote_nodemap.HasNode('BlackLevel'):
+            node = self._node('BlackLevel')
+            if node is None:
                 return None
-            node = self.remote_nodemap.FindNode('BlackLevel')
             return float(node.Minimum()), float(node.Maximum())
         except Exception as e:
             raise CameraReadFailedError(
@@ -3265,9 +2880,10 @@ class IDSCamera(Camera):
         if not self.active or self.remote_nodemap is None:
             return None
         try:
-            if not self.remote_nodemap.HasNode('AcquisitionFrameRate'):
+            node = self._node('AcquisitionFrameRate')
+            if node is None:
                 return None
-            return float(self.remote_nodemap.FindNode('AcquisitionFrameRate').Maximum())
+            return float(node.Maximum())
         except Exception as e:
             raise CameraReadFailedError(
                 f'AcquisitionFrameRate maximum read failed: {type(e).__name__}: {e}'
@@ -3278,71 +2894,53 @@ class IDSCamera(Camera):
         and inter-packet delay, live. See ``Camera.get_link_info``."""
         if not self.active or self.remote_nodemap is None:
             return None
-        nodemap = self.remote_nodemap
         try:
 
             def _read(name):
-                return nodemap.FindNode(name).Value() if nodemap.HasNode(name) else None
+                node = self._node(name)
+                return None if node is None else node.Value()
 
             transport = None
-            if nodemap.HasNode('DeviceTLType'):
-                transport = nodemap.FindNode('DeviceTLType').CurrentEntry().SymbolicValue()
+            node = self._node('DeviceTLType')
+            if node is not None:
+                transport = node.CurrentEntry().SymbolicValue()
             speed = None
-            if nodemap.HasNode('DeviceLinkSpeed'):
-                node = nodemap.FindNode('DeviceLinkSpeed')
+            node = self._node('DeviceLinkSpeed')
+            if node is not None:
                 speed = declared_speed(node.Value(), node.Unit())
             return link_info(
                 transport=transport,
                 link_speed=speed,
                 packet_size_bytes=_read('GevSCPSPacketSize'),
-                inter_packet_delay=_read('GevSCPD'),
+                inter_packet_delay_ticks=_read('GevSCPD'),
             )
         except Exception as e:
             raise CameraReadFailedError(f'Link info read failed: {type(e).__name__}: {e}') from e
 
-    def set_black_level(self, value: float) -> float | bool | None:
-        """Set BlackLevel. Returns as ``gain`` does.
+    def set_black_level(self, value: float) -> float | None:
+        """Set BlackLevel. Returns as ``gain`` does: the level read back.
 
         Refused while BlackLevelAuto is not Off: a camera holding its black
         level automatically would overwrite the value, so it is not written.
 
         Raises:
+            CameraWriteFailedError: BlackLevelAuto is not Off, so nothing was
+                written; or the camera does not offer BlackLevel, or did not
+                take the write.
+            CameraReadFailedError: the BlackLevelAuto read the write waits on
+                failed, a timeout included; nothing was written.
             CameraNoAnswerError: the camera did not answer the BlackLevel
-                write, so whether it was applied is not known; or did not
-                answer the BlackLevelAuto read the write waits on, so nothing
-                was written.
-            CameraWriteFailedError: any other SDK failure.
+                write, so whether it was applied is not known.
         """
-        if not self.active or self.remote_nodemap is None:
-            _cam_log.warning(f'[CAM Class ] Cannot set black level {value}: camera inactive')
-            return None
-        access = 'read'
-        try:
-            if self.remote_nodemap.HasNode('BlackLevelAuto'):
-                auto = self.remote_nodemap.FindNode('BlackLevelAuto').CurrentEntry().SymbolicValue()
-                if auto != 'Off':
-                    _cam_log.warning(
-                        f'[CAM Class ] BlackLevel {value} not set: BlackLevelAuto is {auto}'
-                    )
-                    return False
-            node = self.remote_nodemap.FindNode('BlackLevel')
-            _cam_log.info(f'ids BlackLevel.SetValue({float(value):g})')
-            access = 'write'
-            node.SetValue(float(value))
-            access = 'read_back'
-            return float(node.Value())
-        except Exception as e:
-            if access == 'read_back' and _exc_is(e, 'TimeoutException', 'timeout'):
-                # The write was answered, so it was applied; only the camera's
-                # own rounding of it is unknown, and the value written stands.
-                _cam_log.warning(
-                    f'[CAM Class ] BlackLevel {value} written; its read-back was not answered: {e}'
-                )
-                return float(value)
-            _raise_if_unanswered(e, access, f'BlackLevel {value}')
+        auto = self.read_node('BlackLevelAuto', 'device')
+        if auto is not None and not (isinstance(auto, CameraNodeValue) and auto.value == 'Off'):
+            held = auto.value if isinstance(auto, CameraNodeValue) else auto
             raise CameraWriteFailedError(
-                f'BlackLevel {value} write failed: {type(e).__name__}: {e}'
-            ) from e
+                f'BlackLevel {value} was not written: BlackLevelAuto is {held}'
+            )
+        _cam_log.info(f'ids BlackLevel.SetValue({float(value):g})')
+        self.write_node('BlackLevel', float(value))
+        return self._read_back('BlackLevel', value)
 
     def auto_gain(
         self,
@@ -3351,6 +2949,8 @@ class IDSCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> NoReturn:
         raise no_hardware_auto_mode('IDS', 'auto_gain', 'auto-gain')
 
@@ -3361,39 +2961,20 @@ class IDSCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> NoReturn:
         raise no_hardware_auto_mode('IDS', 'auto_gain_once', 'auto-gain')
-
-    def set_test_pattern(self, enabled: bool = False, pattern: str = 'Black') -> bool:
-        """Apply the IDS TestPattern node: 'Off' when disabled, else the named
-        pattern. Bench-confirmed ReadWrite on the U3-34L0XCP-M with entries
-        Off / Black / White / ColorBar / ColorBarVertical / Gray / LightGrey;
-        a pattern outside that set is rejected by the SDK. Returns True on
-        success, False if inactive / node absent / the SDK rejects the entry
-        (the bool signals the caller, matching the driver's other setters).
-        Takes effect on subsequent free-run frames."""
-        if not self.active or self.remote_nodemap is None:
-            return False
-        entry = pattern if enabled else 'Off'
-        try:
-            self.remote_nodemap.FindNode('TestPattern').SetCurrentEntry(entry)
-            _cam_log.info(f'[CAM Class ] ids TestPattern.SetCurrentEntry({entry})')
-            return True
-        except Exception as e:
-            _cam_log.warning(
-                f'[CAM Class ] IDS set_test_pattern(enabled={enabled}, pattern={pattern}) '
-                f'failed: {type(e).__name__}: {e}'
-            )
-            return False
 
 
 def _exc_is(exc: Exception, type_name: str, *substrings: str) -> bool:
     """True when `exc` is the named ids_peak exception type (if this SDK build
-    exposes it) or, for builds that don't, its message matches any substring.
+    exposes it) or its message matches any substring, whatever its type.
 
     Typed-first so an intentional teardown abort or a host stall is recognized
     by class, not by message text alone; the substring fallback keeps the
-    classification working where the typed name is absent. When ids_peak is the
+    classification working where the typed name is absent, and also matches
+    an exception of another type whose words carry a substring. When ids_peak is the
     test MagicMock the attribute is not a real type, so only the substring path
     runs -- which is what the unit tests exercise.
     """
@@ -3402,28 +2983,6 @@ def _exc_is(exc: Exception, type_name: str, *substrings: str) -> bool:
         return True
     message = str(exc).lower()
     return any(s in message for s in substrings)
-
-
-def _raise_if_unanswered(exc: Exception, access: str, setting: str) -> None:
-    """Raise what a setting write's access the camera did not answer means.
-
-    ``access`` is the access ``exc`` came from, and only changes the words.
-    A timeout on a ``'write'`` leaves it unknown whether the value was
-    applied; a timeout on a ``'read'`` the write cannot be computed without
-    means nothing was written. Either way the camera is still on the bus, so
-    it is not a removal, and the caller may send the write again. Any other
-    exception returns, for the writer's own handling of a refusal.
-    """
-    if not _exc_is(exc, 'TimeoutException', 'timeout'):
-        return
-    if access == 'read':
-        raise CameraNoAnswerError(
-            f'{setting} not written: the camera did not answer the read the write needs: '
-            f'{type(exc).__name__}: {exc}'
-        ) from exc
-    raise CameraNoAnswerError(
-        f'{setting}: the camera did not answer the write: {type(exc).__name__}: {exc}'
-    ) from exc
 
 
 class _LatestBufferSlot:
@@ -3537,13 +3096,12 @@ class ImageHandler(ImageHandlerBase):
         self._slot = _LatestBufferSlot(self._requeue)
         self._poll_thread = None
         self._worker_thread = None
-        # Frame-generation gate: the worker bumps this each time it stores a
-        # frame; a still capture (grab_new_capture) snapshots it and waits for it
-        # to advance, so it returns a genuinely-new frame WITHOUT driving the data
-        # stream itself -- the poll thread stays the single WaitForFinishedBuffer
-        # consumer and _requeue the single QueueBuffer.
-        self._frame_generation = 0
-        self._frame_gen_cond = threading.Condition()
+        self._started_at = None
+        # A still capture (grab_new_capture) waits on the store, never on the
+        # data stream: a capture that ran its own WaitForFinishedBuffer +
+        # QueueBuffer raced this poll/worker pair on the same stream, stealing
+        # finished buffers and re-queueing outside _requeue_lock, and the SDK
+        # does not promise QueueBuffer is concurrency-safe.
         # Sustained-stall tracking for the active device-presence probe. Touched
         # only by the poll thread: _stall_started is the monotonic time of the
         # first timeout in the current no-frame run (None once a frame arrives);
@@ -3561,7 +3119,7 @@ class ImageHandler(ImageHandlerBase):
         # ceiling or it freezes forever. Reset by a complete frame.
         self._bad_frames_since_complete = 0
 
-    def start(self):
+    def start(self) -> None:
         # Never launch a second consumer while EITHER grab thread is still alive
         # -- a live thread racing a fresh one on the same data stream / slot
         # corrupts the pipeline. A non-None ref whose thread has already EXITED is
@@ -3589,8 +3147,14 @@ class ImageHandler(ImageHandlerBase):
         # WaitForFinishedBuffer of this session is not aborted on arrival.
         try:
             self.data_stream.FlushPendingKillWaits()
+            flushed = 'flushed'
         except Exception as e:
-            logger.debug(f'[CAM Class ] FlushPendingKillWaits unavailable: {e}')
+            flushed = f'not flushed: {type(e).__name__}: {e!r}'
+        self._started_at = time.monotonic()
+        _cam_log.info(
+            f'[CAM Class ] IDS grab threads starting: handler={id(self):#x} '
+            f'stream={id(self.data_stream):#x}; pending KillWaits {flushed}'
+        )
         self._worker_thread = threading.Thread(
             target=self._worker_loop, name='IDSUnpackWorker', daemon=True
         )
@@ -3745,6 +3309,18 @@ class ImageHandler(ImageHandlerBase):
         self._parent._handle_device_lost()
         return True
 
+    def _identity(self) -> str:
+        """Who met a lost stream, against the camera's current handles: a
+        thread or stream of an earlier connection reads apart from them."""
+        started = self._started_at
+        since = f'{time.monotonic() - started:.3f}s' if started is not None else 'never'
+        return (
+            f'thread={threading.current_thread().name} handler={id(self):#x} '
+            f'stream={id(self.data_stream):#x} '
+            f'camera handler={id(self._parent.cam_image_handler):#x} '
+            f'camera stream={id(self._parent.data_stream):#x} since start={since}'
+        )
+
     def _handle_wait_error(self, e: Exception) -> bool:
         """Classify a WaitForFinishedBuffer error; return True to stop the loop.
 
@@ -3800,7 +3376,7 @@ class ImageHandler(ImageHandlerBase):
             # reconnecting. Mirrors _handle_buffer_error.
             _cam_log.error(
                 '[CAM Class ] IDS data-stream handle invalid in wait (stream wedged): '
-                f'{type(e).__name__}: {e!r} -- routing to the removal drop'
+                f'{type(e).__name__}: {e!r} ({self._identity()}) -- routing to the removal drop'
             )
             self._parent._handle_device_lost()
             return True
@@ -3837,7 +3413,7 @@ class ImageHandler(ImageHandlerBase):
         if _exc_is(e, 'InvalidInstanceException', 'invalid', 'bufferhandle'):
             _cam_log.error(
                 '[CAM Class ] IDS finished-buffer handle invalid (stream wedged): '
-                f'{type(e).__name__}: {e!r} -- routing to the removal drop'
+                f'{type(e).__name__}: {e!r} ({self._identity()}) -- routing to the removal drop'
             )
             self._parent._handle_device_lost()
             return True
@@ -3965,29 +3541,6 @@ class ImageHandler(ImageHandlerBase):
         )
         _cam_log.warning(f'[CAM Class ] IDS buffer.IsIncomplete()=True {fill}')
 
-    def frame_generation(self) -> int:
-        """Current frame-store counter. Snapshot it before a still capture, then
-        wait_for_new_frame() past it to get a frame stored after that point."""
-        with self._frame_gen_cond:
-            return self._frame_generation
-
-    def wait_for_new_frame(self, since: int, timeout_s: float) -> bool:
-        """Block until the worker stores a frame newer than ``since`` (or timeout).
-
-        Returns True if a newer frame is available, False on timeout. This is the
-        still-capture path's hook into the live worker: it never touches the data
-        stream, so a still capture cannot race the poll/worker on WaitForFinished-
-        Buffer or QueueBuffer.
-        """
-        deadline = time.monotonic() + timeout_s
-        with self._frame_gen_cond:
-            while self._frame_generation <= since:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    return False
-                self._frame_gen_cond.wait(remaining)
-            return True
-
     def _worker_loop(self):
         """Stage B: unpack the freshest buffer, store it, and re-queue it."""
         while True:
@@ -4009,9 +3562,6 @@ class ImageHandler(ImageHandlerBase):
                     significant_bits=significant_bits,
                     wire_bytes=buffer.DeliveredDataSize(),
                 )
-                with self._frame_gen_cond:
-                    self._frame_generation += 1
-                    self._frame_gen_cond.notify_all()
             except Exception as e:
                 # One bad frame must not kill the worker; the next stores
                 # normally. Log so the cause stays visible without throttling.
@@ -4026,11 +3576,12 @@ class ImageHandler(ImageHandlerBase):
         """Unpack one finished buffer to its delivered array + that array's depth.
 
         Delegates to _unpack_buffer: BufferToImage + ConvertTo to the delivery
-        target, copy out; the camera base crops it to the window when it is
-        stored. The depth is _ids_delivery_significant_bits (paired with the
-        delivery target): 12 for the 12-bit modes' native uint16, 8 for the
-        8-bit-mode Mono10 wire delivered directly as uint8. Worker-only.
+        target, copy out turned as the sensor owes; the camera base crops it to
+        the window when it is stored. The depth is _ids_delivery_significant_bits
+        (paired with the delivery target): 12 for the 12-bit modes' native
+        uint16, 8 for the 8-bit-mode Mono10 wire delivered directly as uint8.
+        Worker-only.
         """
         wire = self._parent.get_pixel_format()
-        array = _unpack_buffer(buffer, wire)
+        array = _unpack_buffer(buffer, wire, self._parent.owed_reverse)
         return array, _ids_delivery_significant_bits(wire)

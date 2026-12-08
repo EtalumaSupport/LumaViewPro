@@ -19,7 +19,7 @@ from _lumascope.modules.config_helpers import (
     get_sequenced_capture_config_from_settings,
     get_zstack_params_from_settings,
 )
-from _lumascope.modules.exceptions import CatalogueNameRefusedError, ConfigError
+from _lumascope.modules.exceptions import CatalogNameRefusedError, ConfigError
 from _lumascope.modules.objectives_loader import ObjectiveLoader
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.notification_center import Severity
@@ -79,7 +79,7 @@ class TestGetFrameDimensions:
 
 class TestGetProtocolTimeParams:
     def test_reads_params(self):
-        settings = {'protocol': {'period': 5, 'duration': 2}}
+        settings = {'protocol': {'period_minutes': 5, 'duration_hours': 2}}
         result = get_protocol_time_params_from_settings(settings)
         assert result['period'] == datetime.timedelta(minutes=5)
         assert result['duration'] == datetime.timedelta(hours=2)
@@ -92,7 +92,7 @@ class TestGetProtocolTimeParams:
 
         with pytest.raises(ProtocolScheduleRefusedError) as err:
             get_protocol_time_params_from_settings(
-                {'protocol': {'period': 'not-a-number', 'duration': '1'}}
+                {'protocol': {'period_minutes': 'not-a-number', 'duration_hours': '1'}}
             )
         assert 'period' in str(err.value)
 
@@ -101,7 +101,7 @@ class TestGetProtocolTimeParams:
 
         with pytest.raises(ProtocolScheduleRefusedError) as err:
             get_protocol_time_params_from_settings(
-                {'protocol': {'period': '1', 'duration': 'not-a-number'}}
+                {'protocol': {'period_minutes': '1', 'duration_hours': 'not-a-number'}}
             )
         assert 'duration' in str(err.value)
 
@@ -113,7 +113,7 @@ class TestGetImageCaptureConfig:
         # distinguishable. 'PNG' stood in the live slot until the config
         # learned to refuse a format this build cannot write.
         settings = complete_settings(
-            image_output_format={'live': 'OME-TIFF', 'sequenced': 'TIFF'},
+            image_output_format={'live': 'OME-TIFF', 'run': 'TIFF'},
             image_mode='12bit_scientific',
         )
         result = get_image_capture_config_from_settings(settings)
@@ -145,7 +145,7 @@ class TestGetSelectedLabware:
 
     def test_an_unknown_plate_is_refused_by_name(self):
         with pytest.raises(
-            CatalogueNameRefusedError, match=r"labware catalogue.*'nonexistent' is not one"
+            CatalogNameRefusedError, match=r"labware catalog.*'nonexistent' is not one"
         ) as refused:
             get_selected_labware_from_settings(
                 {'protocol': {'labware': 'nonexistent'}}, _wellplate_loader()
@@ -162,7 +162,7 @@ class TestGetSelectedLabware:
         assert [n for n in centre_posts if n.severity == Severity.WARNING] == []
 
     def test_an_empty_name_is_refused_not_defaulted(self):
-        with pytest.raises(CatalogueNameRefusedError, match=r"labware catalogue.*'' is not one"):
+        with pytest.raises(CatalogNameRefusedError, match=r"labware catalog.*'' is not one"):
             get_selected_labware_from_settings({'protocol': {'labware': ''}}, _wellplate_loader())
 
 
@@ -178,10 +178,10 @@ class TestGetZstackParams:
     """
 
     def test_reads_the_stack_the_gui_wrote(self):
-        settings = complete_settings(zstack={'range': 50, 'step_size': 5, 'position': 'top'})
+        settings = complete_settings(zstack={'range_um': 50, 'step_size_um': 5, 'position': 'top'})
         assert get_zstack_params_from_settings(settings) == {
-            'range': 50.0,
-            'step_size': 5.0,
+            'range_um': 50.0,
+            'step_size_um': 5.0,
             'z_reference': 'top',
         }
 
@@ -192,13 +192,13 @@ class TestGetZstackParams:
         rather than none, which is what ``number_of_steps()`` then answered.
         """
         result = get_zstack_params_from_settings(complete_settings())
-        assert result['range'] == 0.0
-        assert result['step_size'] == 0.0
+        assert result['range_um'] == 0.0
+        assert result['step_size_um'] == 0.0
         assert result['z_reference'] == 'center'
         assert (
             ZStackConfig(
-                range=result['range'],
-                step_size=result['step_size'],
+                range=result['range_um'],
+                step_size=result['step_size_um'],
                 current_z_reference=result['z_reference'],
                 current_z_value=0.0,
             ).number_of_steps()
@@ -224,11 +224,11 @@ class TestHeadlessTilingOverlap:
     def test_reads_the_top_level_key_the_template_ships(self):
         """Read from under ``protocol`` this found nothing and gave every
         headless run 0% overlap regardless of configuration."""
-        settings = complete_settings(tiling_overlap_percent=25.0)
+        settings = complete_settings(tiling_overlap_pct=25.0)
         config = get_sequenced_capture_config_from_settings(
             settings,
             objective_helper=_objective_helper_for(settings),
             wellplate_loader=_wellplate_loader(),
             current_z=0.0,
         )
-        assert config['tiling_overlap_percent'] == 25.0
+        assert config['tiling_overlap_pct'] == 25.0

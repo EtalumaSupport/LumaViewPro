@@ -9,7 +9,7 @@ Tests for the GUI-independent scope API modules:
 Uses mock objects + Lumascope(simulate=True) -- no hardware or Kivy needed.
 """
 
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, PropertyMock
 
 import pytest
 
@@ -24,6 +24,7 @@ from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from tests.scope_fakes import (
     build_scope,
+    construct_session,
     led_reading,
     real_executor_bundle,
     swap_lanes,
@@ -40,45 +41,36 @@ def _make_layer_settings(**overrides):
     """Build a minimal layer settings dict."""
     defaults = {
         'acquire': True,
-        'video_config': {'enabled': False},
+        'video_duration_s': 5,
         'autofocus': False,
         'false_color': [1, 1, 1, 1],
         'illumination_ma': 50.123456,
         'gain_db': 1.23456,
         'auto_gain': False,
         'exposure_ms': 10.56789,
-        'sum': 1,
-        'focus': 0.0,
+        'frames_summed': 1,
+        'focus_z_um': 0.0,
     }
     defaults.update(overrides)
     return defaults
 
 
-def _make_settings(layers=None, with_stim=False):
+def _make_settings(layers=None):
     """Build a minimal settings dict with the standard layers."""
-    from _lumascope.modules.common_utils import get_layers
+    from _lumascope.modules.common_utils import get_channels
 
     if layers is None:
-        layers = get_layers()
+        layers = get_channels()
 
     settings = {}
     for layer in layers:
-        s = _make_layer_settings()
-        if with_stim:
-            s['stim_config'] = {
-                'enabled': True,
-                'illumination_ma': 0,
-                'frequency': 1,
-            }
-        settings[layer] = s
+        settings[layer] = _make_layer_settings()
 
-    settings['protocol'] = {
-        'autogain': {
-            'target_brightness': 0.3,
-            'min_gain_db': 0.0,
-            'max_gain_db': 20.0,
-        },
-        'labware': '96 well microplate',
+    settings['protocol'] = {'labware': '96 well microplate'}
+    settings['auto_gain'] = {
+        'target_brightness': 0.3,
+        'min_gain_db': 0.0,
+        'max_gain_db': 20.0,
     }
     settings['objective_id'] = '4x Oly'
     settings['stage_offset'] = {'x': 0, 'y': 0}
@@ -159,19 +151,19 @@ def _shutdown_recording_rigs():
 class TestGetLayerConfigs:
     def test_returns_all_layers(self):
         settings = _make_settings()
-        configs = config_helpers.get_layer_configs(settings)
-        from _lumascope.modules.common_utils import get_layers
+        configs = config_helpers.get_channel_configs(settings)
+        from _lumascope.modules.common_utils import get_channels
 
-        assert set(configs.keys()) == set(get_layers())
+        assert set(configs.keys()) == set(get_channels())
 
     def test_specific_layers_filter(self):
         settings = _make_settings()
-        configs = config_helpers.get_layer_configs(settings, specific_layers=['BF', LED2])
+        configs = config_helpers.get_channel_configs(settings, specific_channels=['BF', LED2])
         assert set(configs.keys()) == {'BF', LED2}
 
     def test_illumination_rounded(self):
         settings = _make_settings()
-        configs = config_helpers.get_layer_configs(settings)
+        configs = config_helpers.get_channel_configs(settings)
         from _lumascope.modules.common_utils import max_decimal_precision
 
         precision = max_decimal_precision('illumination')
@@ -181,7 +173,7 @@ class TestGetLayerConfigs:
 
     def test_gain_rounded(self):
         settings = _make_settings()
-        configs = config_helpers.get_layer_configs(settings)
+        configs = config_helpers.get_channel_configs(settings)
         from _lumascope.modules.common_utils import max_decimal_precision
 
         precision = max_decimal_precision('gain')
@@ -190,92 +182,58 @@ class TestGetLayerConfigs:
 
     def test_exposure_rounded(self):
         settings = _make_settings()
-        configs = config_helpers.get_layer_configs(settings)
+        configs = config_helpers.get_channel_configs(settings)
         from _lumascope.modules.common_utils import max_decimal_precision
 
         precision = max_decimal_precision('exposure')
         for cfg in configs.values():
             assert cfg['exposure_ms'] == round(10.56789, precision)
 
-    def test_stim_config_none_when_absent(self):
-        settings = _make_settings(with_stim=False)
-        configs = config_helpers.get_layer_configs(settings)
-        for cfg in configs.values():
-            assert cfg['stim_config'] is None
-
-    def test_stim_config_illumination_independent(self):
-        """Stim illumination is independent from imaging illumination.
-
-        The stim brightness slider controls stim_config['illumination_ma']
-        directly -- it is NOT force-synced to the layer's imaging illumination.
-        Both carry the _ma suffix because both are LED current in milliamps;
-        they are the same unit on independent controls, not the same value.
-        """
-        settings = _make_settings(with_stim=True)
-        # Set stim illumination to a different value than layer illumination
-        for layer in settings:
-            if isinstance(settings[layer], dict) and 'stim_config' in settings[layer]:
-                settings[layer]['stim_config']['illumination_ma'] = 200
-        configs = config_helpers.get_layer_configs(settings)
-        for cfg in configs.values():
-            assert cfg['stim_config']['illumination_ma'] == 200
-            # Layer illumination is different (50.123456 rounded)
-            assert cfg['illumination_ma'] != 200
-
     def test_auto_gain_bool_conversion(self):
         settings = _make_settings()
         settings['BF']['auto_gain'] = 'True'
-        configs = config_helpers.get_layer_configs(settings, specific_layers=['BF'])
+        configs = config_helpers.get_channel_configs(settings, specific_channels=['BF'])
         assert configs['BF']['auto_gain'] is True
 
     def test_empty_specific_layers(self):
         settings = _make_settings()
-        configs = config_helpers.get_layer_configs(settings, specific_layers=[])
+        configs = config_helpers.get_channel_configs(settings, specific_channels=[])
         assert configs == {}
 
     def test_config_keys(self):
         settings = _make_settings()
-        configs = config_helpers.get_layer_configs(settings, specific_layers=['BF'])
+        configs = config_helpers.get_channel_configs(settings, specific_channels=['BF'])
         expected_keys = {
             'acquire',
-            'video_config',
-            'stim_config',
+            'video_duration_s',
             'autofocus',
             'false_color',
             'illumination_ma',
             'gain_db',
             'auto_gain',
             'exposure_ms',
-            'sum',
-            'focus',
+            'frames_summed',
+            'focus_z_um',
         }
         assert set(configs['BF'].keys()) == expected_keys
 
 
-class TestGetStimConfigs:
-    def test_returns_stim_layers_only(self):
-        settings = _make_settings(with_stim=True)
-        # Remove stim from BF to verify filtering
-        del settings['BF']['stim_config']
-        stim = config_helpers.get_stim_configs(settings)
-        assert 'BF' not in stim
-        assert LED2 in stim
-
-    def test_no_stim_returns_empty(self):
-        settings = _make_settings(with_stim=False)
-        stim = config_helpers.get_stim_configs(settings)
-        assert stim == {}
-
-
 class TestGetAutoGainSettings:
-    def test_answers_a_copy_of_the_stored_settings(self):
+    def test_answers_the_stored_settings_as_a_record_no_caller_can_change(self):
+        import dataclasses
+
+        from _lumascope.modules.lumascope_api.camera import AutoGainSettings
+
         settings = _make_settings()
+        stored = settings['auto_gain']
         result = config_helpers.get_auto_gain_settings(settings)
-        assert result == settings['protocol']['autogain']
-        result['min_gain_db'] = 5.0
-        assert settings['protocol']['autogain']['min_gain_db'] == 0.0, (
-            'a change to the answer reached the store'
+        assert result == AutoGainSettings(
+            target_brightness=stored['target_brightness'],
+            min_gain_db=stored['min_gain_db'],
+            max_gain_db=stored['max_gain_db'],
         )
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            result.min_gain_db = 5.0
 
 
 class TestFindNearestStep:
@@ -284,14 +242,14 @@ class TestFindNearestStep:
 
     def test_returns_minus_one_for_empty_protocol(self):
         proto = MagicMock()
-        proto.num_steps.return_value = 0
+        proto.num_steps = 0
         assert config_helpers.find_nearest_step(0, 0, proto) == -1
 
     def test_finds_nearest(self):
         import pandas as pd
 
         proto = MagicMock()
-        proto.num_steps.return_value = 3
+        proto.num_steps = 3
         proto.steps.return_value = pd.DataFrame(
             {
                 'X': [0, 10, 20],
@@ -311,25 +269,25 @@ class TestGetCurrentPlatePosition:
 
         scope = MagicMock()
         type(scope).motor_connected = PropertyMock(return_value=False)
-        type(scope).motion_expected = PropertyMock(return_value=True)
+        type(scope).has_motor_board = PropertyMock(return_value=True)
         # The real presence question, asked of this scope.
         from _lumascope.modules.lumascope_api.motion import MotionAPI
 
         scope.motion = MotionAPI.__new__(MotionAPI)
         scope.motion._scope = scope
         # Not disconnected: the lanes are open.
-        scope._io_executor.pending_shutdown = False
+        scope._lane_for.return_value.pending_shutdown = False
         with pytest.raises(HardwareCommandRefusedError) as refused:
             config_helpers.get_current_plate_position(scope, '96 well microplate')
         assert refused.value.reason == 'not_connected'
 
     def test_an_unknown_plate_is_refused_not_answered_in_stage_coordinates(self, tmp_path):
-        from _lumascope.modules.exceptions import CatalogueNameRefusedError
+        from _lumascope.modules.exceptions import CatalogNameRefusedError
         from tests.test_manual_capture_member import _open_session, _settings
 
         with (
             _open_session(_settings(tmp_path)) as session,
-            pytest.raises(CatalogueNameRefusedError) as refused,
+            pytest.raises(CatalogNameRefusedError) as refused,
         ):
             session.plate_position_on('nonexistent')
         assert refused.value.reason == 'labware_unknown'
@@ -344,38 +302,9 @@ class TestGetCurrentPlatePosition:
         settings['microscope'] = 'LS820'
         with _open_session(settings) as session:
             session.scope.motion.move_z(500.0)
-            result = session.get_current_plate_position()
+            result = session.plate_position
             z = session.scope.motion.get_current_position('Z')
         assert result.z_um == pytest.approx(z, abs=0.01)
-
-
-class TestLogSystemMetrics:
-    def test_calls_system_metrics(self, sim_scope):
-        settings = complete_settings(live_folder='/tmp')
-        with (
-            patch('_lumascope.modules.common_utils.system_metrics') as mock_metrics,
-            patch('_lumascope.modules.common_utils.check_disk_space') as mock_disk,
-            patch('_lumascope.modules.common_utils.get_extra_disks_info') as mock_extra,
-        ):
-            mock_metrics.return_value = {
-                'cpu_percent_total': 25.0,
-                'ram_available_gb': 8.0,
-                'ram_percent_total': 50.0,
-                'disk_free_gb': 100.0,
-                'disk_used_percent': 30.0,
-                'cpu_percent_python': 5.0,
-                'ram_used_python_mb': 200.0,
-                'ram_used_python_percent': 2.5,
-            }
-            mock_disk.return_value = 100000  # plenty of space
-            mock_extra.return_value = None
-            config_helpers.log_system_metrics(
-                settings, scope=sim_scope, executors=real_executor_bundle()
-            )
-            import pathlib
-
-            expected_path = str(pathlib.Path('/tmp').resolve())
-            mock_metrics.assert_called_once_with(path=expected_path, collect_open_files=False)
 
 
 # ===========================================================================
@@ -401,13 +330,14 @@ class TestLumascopeLedAPI:
         # no-op at the driver while the state cache went on claiming the
         # channel was on.
         from _lumascope.modules.exceptions import HardwareCommandRefusedError, MissingPart
+        from _lumascope.modules.scope_parts import Part
 
         scope, io_ex, _ = _make_real_scope_with_recording_executors(led=False)
         with pytest.raises(HardwareCommandRefusedError) as refused:
             scope.illumination.led_on_by_address(0, 50)
         assert (refused.value.reason, refused.value.missing) == (
             'not_connected',
-            MissingPart.LED_CONTROLLER,
+            MissingPart(Part.LED),
         )
         assert len(io_ex.submitted) == 1
         assert scope.illumination._led_state == {}
@@ -469,7 +399,7 @@ class TestScopeSession:
             'executor_bundle': real_executor_bundle(),
         }
         defaults.update(kwargs)
-        return ScopeSession(**defaults)
+        return construct_session(**defaults)
 
     def test_a_simulated_create_releases_camera_start_gate(self):
         # connect() leaves the camera configured but NOT grabbing (the
@@ -486,27 +416,27 @@ class TestScopeSession:
     def test_init_stores_all_fields(self):
         settings = _make_settings()
         scope, io, cam = _make_real_scope_with_recording_executors()
-        session = ScopeSession(
+        session = construct_session(
             settings=settings,
             scope=scope,
             executor_bundle=real_executor_bundle(),
         )
-        assert session.settings is settings
+        assert session.settings == settings
         assert session.scope is scope
         assert session.io_executor is io
         assert session.camera_executor is cam
-        assert session.source_path == scope.source_path
+        assert session.installation_path == scope.installation_path
 
     def test_get_layer_configs_delegates(self):
         session = self._make_session()
-        configs = session.get_layer_configs()
-        from _lumascope.modules.common_utils import get_layers
+        configs = session.get_channel_configs()
+        from _lumascope.modules.common_utils import get_channels
 
-        assert set(configs.keys()) == set(get_layers())
+        assert set(configs.keys()) == set(get_channels())
 
     def test_get_layer_configs_with_filter(self):
         session = self._make_session()
-        configs = session.get_layer_configs(specific_layers=[LED2])
+        configs = session.get_channel_configs(specific_channels=[LED2])
         assert set(configs.keys()) == {LED2}
 
     def test_the_current_objective_is_the_runtime_states(self):

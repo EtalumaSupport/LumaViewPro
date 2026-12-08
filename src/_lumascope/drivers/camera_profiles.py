@@ -16,7 +16,7 @@ Adding a new camera model
    extract (with field names in parentheses):
 
    - Sensor manufacturer and model    (sensor)
-   - Pixel pitch in micrometers       (pixel_size_um)
+   - Pixel pitch in micrometers       (sensor_pitch_um)
    - Native resolution in pixels      (native_resolution)
    - Shutter type: rolling or global  (shutter)
    - Supported pixel formats          (pixel_formats)
@@ -45,11 +45,11 @@ Adding a new camera model
    below, following the existing examples. Use the datasheet values for
    static fields. Set `exposure_max_us` to the sensor-datasheet ceiling
    (in microseconds) -- it's the single source of truth for the maximum
-   exposure cap. `_query_dynamic_capabilities()` may overwrite it at
-   connect time with an SDK-queried value or a driver-narrowed cap
-   (e.g. FX2's 1000 ms ceiling). Leave dynamic gain fields
-   (gain.total_min_db, total_max_db) and exposure_min_us as None --
-   they will be populated at connect time.
+   exposure cap a camera that reports no range is held to. A driver whose
+   camera reports its gain and exposure range reads it from the camera
+   when asked (overriding min_exposure, max_exposure, min_gain, max_gain),
+   since the range moves with the readout; the profile's are the
+   documented fallback.
 
 3. REGISTER IT
    Add a (substring, profile) entry to the _PROFILES list. The substring
@@ -63,8 +63,8 @@ Adding a new camera model
    file in src/_lumascope/drivers/ following the pattern of pyloncamera.py or idscamera.py:
    - Inherit from Camera base class
    - Call self._load_profile() in connect() after setting self.model_name
-   - Override _query_dynamic_capabilities() to read gain/exposure ranges
-     from the SDK
+   - Override min_exposure, max_exposure, min_gain and max_gain to read
+     the camera's ranges from the SDK when asked
    - Set driver='new_sdk_name' in the profile
 
 5. ADD TESTS
@@ -82,7 +82,6 @@ Adding a new camera model
 """
 
 import copy
-import json
 import pathlib
 from dataclasses import dataclass, field, replace
 
@@ -97,7 +96,8 @@ class GainInfo:
     analog_max_db: float | None = None  # Max analog gain before digital kicks in
     has_digital: bool = False  # Whether camera has digital gain
     gain_selector: str = 'All'  # GainSelector value: 'All', 'AnalogAll', etc.
-    # Dynamic -- populated at connect time from SDK
+    # The documented range, answered by a driver whose camera reports none
+    # (a driver that reads its camera answers that: its min_gain / max_gain).
     total_min_db: float | None = None
     total_max_db: float | None = None
 
@@ -111,7 +111,7 @@ class CameraProfile:
     # The sensor's name and its shutter ('rolling' or 'global'), as the model's
     # datasheet states them; None for a camera no curated entry describes.
     sensor: str | None = None
-    pixel_size_um: float = 0.0  # Pixel pitch in micrometers
+    sensor_pitch_um: float = 0.0  # Pixel pitch in micrometers
     shutter: str | None = None
     native_resolution: dict = field(default_factory=dict)  # {'width': int, 'height': int}
     pixel_formats: list[str] = field(default_factory=list)
@@ -131,13 +131,12 @@ class CameraProfile:
     # and the drains are frame validity's shipped counts.
     timing_model: str = ''
 
-    # --- Exposure ceiling (microseconds) ---
-    # Single source of truth for the maximum exposure cap. Default it
-    # to the sensor-datasheet ceiling per profile entry below;
-    # _query_dynamic_capabilities() may overwrite it at connect time
-    # with an SDK-queried value or a driver-narrowed cap.
+    # --- Exposure range (microseconds) ---
+    # The documented range, answered by a driver whose camera reports none;
+    # a driver that reads its camera's range answers that instead (its
+    # min_exposure / max_exposure). The ceiling defaults to the
+    # sensor-datasheet value per profile entry below; the floor is optional.
     exposure_max_us: float | None = None
-    # --- Other dynamic (populated at connect time from SDK) ---
     exposure_min_us: float | None = None
 
 
@@ -150,7 +149,7 @@ _daA3840_45um = CameraProfile(
     model_name='daA3840-45um',
     timing_model='daA3840-45um',
     sensor='Sony IMX334LLR-C',
-    pixel_size_um=2.0,
+    sensor_pitch_um=2.0,
     shutter='rolling',
     native_resolution={'width': 3840, 'height': 2160},
     pixel_formats=['Mono8', 'Mono12', 'Mono12p'],
@@ -179,7 +178,7 @@ _daA3840_45um = CameraProfile(
 _dmA3536_9gm = CameraProfile(
     model_name='dmA3536-9gm',
     sensor='Sony IMX676-AAMR1-C',
-    pixel_size_um=2.0,
+    sensor_pitch_um=2.0,
     shutter='rolling',
     native_resolution={'width': 3536, 'height': 3552},
     # MIPI pixel-format set listed conservatively as Mono8/Mono10
@@ -205,7 +204,7 @@ _a2A3536_31umBAS = CameraProfile(
     model_name='a2A3536-31umBAS',
     timing_model='a2A3536-31umBAS',
     sensor='Sony IMX676-AAMR1-C',
-    pixel_size_um=2.0,
+    sensor_pitch_um=2.0,
     shutter='rolling',
     native_resolution={'width': 3536, 'height': 3552},
     pixel_formats=['Mono8', 'Mono10', 'Mono10p', 'Mono12', 'Mono12p'],
@@ -227,7 +226,7 @@ _a2A3536_31umBAS = CameraProfile(
 _U3_34L0XCP_M = CameraProfile(
     model_name='U3-34L0XCP-M',
     sensor='Sony IMX676-AAMR1-C',
-    pixel_size_um=2.0,
+    sensor_pitch_um=2.0,
     shutter='rolling',
     native_resolution={'width': 3552, 'height': 3552},
     # IDS Peak SDK on this body exposes only packed 10-/12-bit. NOTE:
@@ -258,8 +257,9 @@ _U3_34L0XCP_M = CameraProfile(
 # ships, so a script, REST client or GUI meets in the simulator the limits it
 # meets on the bench. Built from that profile, so every field an API caller
 # reads is the dart's by construction; replaced are the identity, the ranges
-# the real camera fills at connect (given as what it advertises: 0-48 dB,
-# 14 us - 1 s), the formats the simulator renders (it has no packed
+# the real camera reports (given as what it advertises: 0-48 dB, up to 1 s;
+# the exposure floor follows the format, the simulated camera's
+# min_exposure), the formats the simulator renders (it has no packed
 # Mono12p), and the timing record: the simulated sensor's delays are its own,
 # so a measurement of it never stands as the dart's, nor the dart's as its.
 # The simulated camera reads its size, name and formats from here.
@@ -270,7 +270,6 @@ _simulated = replace(
     sensor='Simulated',
     driver='simulated',
     pixel_formats=['Mono8', 'Mono12'],
-    exposure_min_us=14.0,
     exposure_max_us=1_000_000,
 )
 _simulated.gain = replace(_simulated.gain, total_min_db=0.0, total_max_db=48.0)
@@ -279,19 +278,19 @@ _simulated.gain = replace(_simulated.gain, total_min_db=0.0, total_max_db=48.0)
 # Aptina MT9P031 -- Lumascope Classic LS620 / LS560 / LS460 / LS720 via Cypress FX2
 # Native sensor is 2592x1944 but the driver crops/centers a 1900x1900
 # window. The gain range is the driver's, set at connect from the gain
-# settings it writes (0-42.144 dB, DS Table 15). The static max
-# exposure below is 65535 rows at a 0.1124 ms row, a clock model the sensor
-# does not follow (the data sheet gives 7934.6 ms at the full window); the
-# driver replaces it with its own cap at every connect. The sensor's timing
+# settings it writes (0-42.144 dB, DS Table 15). The profile states no
+# maximum exposure: the driver answers its own cap (fx2driver.py,
+# max_exposure), and a static one (65535 rows at a 0.1124 ms row) would
+# follow a clock model the sensor does not follow (the data sheet gives
+# 7934.6 ms at the full window). The sensor's timing
 # is src/_lumascope/drivers/fx2driver.py's (row_time_s, exposure_s, frame_time_s).
 _MT9P031_LS620 = CameraProfile(
     model_name='MT9P031-LS620',
     sensor='Aptina MT9P031',
-    pixel_size_um=2.2,
+    sensor_pitch_um=2.2,
     shutter='rolling',
     native_resolution={'width': 1900, 'height': 1900},
     pixel_formats=['Mono8'],  # 12-bit sensor, FX2 streams top 8 bits
-    exposure_max_us=7_366_000,  # replaced by the driver's cap at connect (see above)
     binning_sizes=[1],  # driver doesn't wire up sensor binning
     binning_modes=['Sum'],
     gain=GainInfo(
@@ -302,10 +301,11 @@ _MT9P031_LS620 = CameraProfile(
     has_auto_gain=False,  # no hardware AE/AG on MT9P031
     has_auto_exposure=False,
     driver='fx2',
+    timing_model='MT9P031-LS620',
     notes='Cypress FX2 USB + Aptina MT9P031 sensor. 4 LED channels via '
     'I2C at 0x2A. No hardware auto gain/exposure. No binning. '
-    'Mono8 only (top 8 bits of 12-bit ADC). Exposure changes '
-    'have a 2-frame pipeline delay. Hardware-validated at 4.5 fps '
+    'Mono8 only (top 8 bits of 12-bit ADC). The frames a capture '
+    'waits after a change are measured in the timing record. Hardware-validated at 4.5 fps '
     'on LS620 macOS (63/63 frames).',
 )
 
@@ -354,19 +354,6 @@ def timing_record_path(profile: CameraProfile) -> pathlib.Path:
     return build_root() / 'data' / 'camera_timing' / f'{profile.timing_model}.json'
 
 
-def timing_record(profile: CameraProfile) -> dict | None:
-    """``profile``'s measured timing record, or None when it names none.
-
-    A record the profile names is shipped with the installation, so a
-    missing or unreadable one raises (``OSError``, ``ValueError``): a
-    measurement the installation claims to carry is not silently absent.
-    """
-    if not profile.timing_model:
-        return None
-    with open(timing_record_path(profile), encoding='utf-8') as f:
-        return json.load(f)
-
-
 def ids_default_profile(model_name: str) -> CameraProfile:
     """Generic IDS profile for a body whose model name matched no static entry.
 
@@ -374,17 +361,17 @@ def ids_default_profile(model_name: str) -> CameraProfile:
     is wrong for an IDS body (packed Mono10/12, IDS AOI granularity). The IDS
     driver substitutes this when ``lookup_profile`` falls through, then fills the
     capability fields from the live nodemap at connect (pixel formats, gain /
-    exposure range, binning ceiling, ``pixel_size_um`` from ``SensorPixelWidth``).
+    exposure range, binning ceiling, ``sensor_pitch_um`` from ``SensorPixelWidth``).
     So an unrecognized IDS body is still driven AS IDS; the only thing it lacks
     is curated sensor metadata, which a real profile entry would supply.
 
-    ``pixel_size_um`` is left 0.0 here on purpose -- the driver reads the true
+    ``sensor_pitch_um`` is left 0.0 here on purpose -- the driver reads the true
     value from the ``SensorPixelWidth`` node; a fabricated default would silently
     corrupt the micron scale bar and stage-distance math.
     """
     return CameraProfile(
         model_name=model_name,
-        pixel_size_um=0.0,  # filled from SensorPixelWidth at connect
+        sensor_pitch_um=0.0,  # filled from SensorPixelWidth at connect
         pixel_formats=[],  # filled from the live PixelFormat node at connect
         binning_sizes=[1],  # widened from the live binning ceiling at connect
         binning_modes=['Sum'],

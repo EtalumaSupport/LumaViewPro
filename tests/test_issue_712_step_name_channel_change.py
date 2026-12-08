@@ -45,7 +45,7 @@ def test_regenerated_name_replaces_channel_not_appends():
     # replaces, carrying ONLY the new channel. (The parse leg lives at the
     # legacy load boundary now; the runtime pipeline carries columns.)
     new = build_step_name(
-        dataclasses.replace(parse_legacy_step_name(old, known_layers=['BF', LED0]), channel=LED0)
+        dataclasses.replace(parse_legacy_step_name(old, known_channels=['BF', LED0]), channel=LED0)
     )
     assert new == f'A2_{LED0}_2xOly'
     assert 'BF' not in new
@@ -67,9 +67,9 @@ def _modify_layer_config(acquire='image'):
         'gain_db': 10.0,
         'auto_gain': False,
         'exposure_ms': 5.0,
-        'sum': 1,
+        'frames_summed': 1,
         'acquire': acquire,
-        'video_config': {'duration': 5},
+        'video_duration_s': 5,
     }
 
 
@@ -78,11 +78,10 @@ def _modify_channel(proto, *, layer, label=None):
         turret_slot=-1,
         step_index=0,
         label=label,
-        layer=layer,
-        layer_config=_modify_layer_config(),
+        channel=layer,
+        channel_config=_modify_layer_config(),
         plate_position=PlateLocation(x_mm=0.0, y_mm=0.0, z_um=5000.0),
         objective_id='4x Oly',
-        stim_configs={},
     )
     return proto.step_row(step_index=0)
 

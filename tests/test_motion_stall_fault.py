@@ -24,7 +24,7 @@ from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     MoveFaultError,
 )
-from _lumascope.modules.lumascope_api import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
@@ -56,7 +56,7 @@ def session(tmp_path):
 
 
 def _faults(centre_posts):
-    return [(n.title, n.message) for n in centre_posts if n.severity == Severity.ERROR]
+    return [(n.title, n.detail) for n in centre_posts if n.severity == Severity.ERROR]
 
 
 def _ended(operation, timeout_s=_GIVE_UP_WAIT_S):
@@ -82,9 +82,9 @@ def _stop_count(motion):
 def test_a_held_axis_is_given_up_stalled_and_halted(session, centre_posts):
     motion = session.scope.motion
     halts = _stop_count(motion)
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     operation = motion.start_move_xy(x_um=60000.0)
-    assert held.wait(_GIVE_UP_WAIT_S), 'the move never reached its hold'
+    held.result(_GIVE_UP_WAIT_S)
     held_at = time.monotonic()
 
     assert _ended(operation) == 'stalled'
@@ -104,12 +104,12 @@ def test_a_move_that_keeps_moving_is_never_given_up(session, monkeypatch, centre
     motion = session.scope.motion
     monkeypatch.setattr(motion, '_MOVE_STALL_WINDOW_S', 0.5)
     start = time.monotonic()
-    motion.move_z(motion.get_axis_limits('Z').max_um)
+    motion.move_z(motion.axis_limits('Z').max_um)
     motion.move_z(0.0)
     assert time.monotonic() - start > 2 * 0.5, 'the moves were too short to show anything'
     motion.move_turret(2)
 
-    assert motion.turret_status().slot == 2
+    assert motion.turret_status.slot == 2
     assert _faults(centre_posts) == []
 
 
@@ -148,15 +148,15 @@ def test_a_turret_home_whose_z_park_stalls_ends_in_the_parks_fault(session, cent
     thread."""
     motion = session.scope.motion
     motion.move_z(3000.0)
-    turret_before = motion.turret_status()
-    session.scope.simulation.hold_axis('Z')
+    turret_before = motion.turret_status
+    session.scope.simulation.start_hold_axis('Z')
 
     with pytest.raises(MoveFaultError) as raised:
         motion.start_home('T').result(timeout=_GIVE_UP_WAIT_S + 4.0)
     session.scope.simulation.clear()
 
     assert (raised.value.axis, raised.value.reason) == ('Z', 'stalled')
-    assert motion.turret_status() == turret_before
+    assert motion.turret_status == turret_before
 
     assert motion._motion_monitor_thread.is_alive()
     home_sim_scope(session.scope)

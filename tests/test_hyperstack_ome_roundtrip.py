@@ -23,7 +23,7 @@ from _lumascope.modules import image_utils, recording_frames, wall_time
 from _lumascope.modules.stack_builder import StackBuilder
 from tests.test_hyperstack_video_grouping import _frame_path, _stack_df
 from _lumascope.modules.lumascope_api.frame_record import FrameTime, TimestampSource
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.frame_records import recorded_record, write_recorded
 from tests.ome_schema import schema_errors
 from tests.stock_channels import LED1, LED2
@@ -40,7 +40,7 @@ def _write_timestamped_frames(scope, tmp_path, df, base_s=1_755_000_000.0, spaci
             scope,
             np.full((4, 4), n, dtype=np.uint8),
             loc,
-            channel=row['Color'],
+            channel=row['channel'],
             record=recorded_record(
                 captured_at=FrameTime(
                     at=wall_time.local_time(round((base_s + n * spacing_s) * 1e9)),
@@ -61,6 +61,9 @@ def _build(tmp_path, df, out_name='out.ome.tiff'):
         output_file_loc=pathlib.Path(out_name),
         save_encoding='right_aligned',
         channel_colors=release_colors(),
+        on_progress=None,
+        total_groups=1,
+        current_group=1,
     )
     assert result.status, f'stack build failed: {result.error}'
     with tf.TiffFile(str(tmp_path / out_name)) as tif:

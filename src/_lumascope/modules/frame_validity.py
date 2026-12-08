@@ -18,15 +18,17 @@ arrived after the stop.
 A frame only counts toward a change it could actually show: each pending
 source records which frame the camera had already delivered when its
 register was written, and a frame credits it only if it arrived later.
-Without that, a frame the live preview grabbed before the write but
-counted after it would retire part of the wait it was never subject to.
+Without that, a frame delivered before the write but counted after it
+would retire part of the wait it was never subject to.
 
 Whether one frame counts for one change is ``FrameValidity.judge``, on
 every camera and for every source by counting frames: a frame counts once
 the source's frame count (``FrameRule``) was met by frames before it, a
-move's counted from its stop. The count is the one the camera's timing
-record measured, else the shipped count (``SKIP_FRAMES``); each source's is
-decided at bring-up and published as ``capabilities.frame_rules``.
+move's counted from its stop, or once the change ended before it (the
+auto-gain loop turned off: ``FrameValidity.end``). The count is the one
+the camera's timing record measured, else the shipped count
+(``SKIP_FRAMES``); each source's is decided at bring-up and published as
+``capabilities.frame_rules``.
 
 Usage:
     fv = FrameValidity(lambda: camera.frames_delivered)
@@ -59,6 +61,7 @@ from typing import ClassVar
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import Frame
 from _lumascope.lib import profile_trace
+from _lumascope.lib.real_numbers import is_count, is_finite_number, is_integer_number
 from _lumascope.modules.api_surface import api_fields
 
 # The camera timing record's version this release reads, and what its
@@ -72,13 +75,8 @@ TIMING_PROVENANCE = ('run_id', 'host', 'os', 'lvp_version', 'plugin_version', 'm
 TIMING_MICROSCOPE = 'microscope'
 
 
-def _is_amount(value) -> bool:
-    """Whether a timing record's measured number is a number, 0 or more."""
-    return isinstance(value, int | float) and not isinstance(value, bool) and value >= 0
-
-
 class FrameValiditySource(enum.StrEnum):
-    """What changed, for a capture to wait out: each a key of ``FrameValidity.SKIP_FRAMES``."""
+    """What changed, for a capture to wait out."""
 
     LED = 'led'
     GAIN = 'gain'
@@ -91,13 +89,18 @@ class FrameValiditySource(enum.StrEnum):
     FRAME_SIZE = 'frame_size'
     BINNING = 'binning'
     BLACK_LEVEL = 'black_level'
-    CONVERSION_GAIN_MODE = 'conversion_gain_mode'
+    HIGH_CONVERSION_GAIN = 'high_conversion_gain'
     LINE_NOISE_REDUCTION = 'line_noise_reduction'
+    # A change the caller made outside LVP, declared at the call
+    # (``capture_still``'s ``exposed_after_call``).
+    CALLER = 'caller'
 
 
 class Counter(enum.StrEnum):
     """Who counted a frame toward a change: the capture's drain, a grab
-    (a capture's own, or an ungated ``get_image``), or the live preview.
+    (a capture's own, or the engineering grab, which waits for no change),
+    or its delivery, which counts every frame the camera hands over,
+    whatever host reads it.
 
     A capture's wait can be met by frames another consumer counted, so the
     record of a wait names who counted each frame.
@@ -105,46 +108,47 @@ class Counter(enum.StrEnum):
 
     DRAIN = 'drain'
     GRAB = 'grab'
-    PREVIEW = 'preview'
+    DELIVERY = 'delivery'
 
 
 @api_fields('seq', 'by')
 @dataclasses.dataclass(frozen=True)
 class Credit:
-    """One frame counted toward a change, and who counted it."""
+    """One frame counted toward a change, and who counted it.
+
+    Attributes:
+        seq: The frame's arrival ordinal, from the grab that produced it.
+        by: Who counted it: the capture's drain, a grab, or its delivery.
+    """
 
     seq: int
     by: Counter
 
 
-@api_fields('count', 'provenance')
+@api_fields('skip', 'provenance')
 @dataclasses.dataclass(frozen=True)
 class FrameRule:
     """The frames a source's changes wait, and where the count came from.
 
     Attributes:
-        count: The frames a change of the source needs counted after it,
-            before the first that counts: the largest
-            ``delivered_frames.max`` the camera's timing record holds for
-            the source, over its directions and the microscopes it was
-            measured on, a move taking the largest over every move; else
-            the shipped count (``SKIP_FRAMES``).
+        skip: The frames a change of the source needs counted after it,
+            before the first that counts: the most this camera's measured
+            timing record shows for the source, over its directions and the
+            microscopes it was measured on, a move taking the most over
+            every move; else the shipped count.
         provenance: The run that measured the count, naming the microscope
-            it was measured on (``TIMING_MICROSCOPE``); None for a shipped
-            count.
+            it was measured on; None for a shipped count.
 
     Raises:
         ValueError: a count that is not a whole number, 0 or more.
     """
 
-    count: int
+    skip: int
     provenance: Mapping[str, str] | None
 
     def __post_init__(self):
-        if not (
-            isinstance(self.count, int) and not isinstance(self.count, bool) and self.count >= 0
-        ):
-            raise ValueError(f'a frame count of {self.count!r}, not a whole number 0 or more')
+        if not (is_integer_number(self.skip) and self.skip >= 0):
+            raise ValueError(f'a frame count of {self.skip!r}, not a whole number 0 or more')
 
 
 @api_fields(
@@ -152,72 +156,82 @@ class FrameRule:
     'at_seq',
     'written_ns',
     'earliest_ns',
-    'skip',
     'rule',
     'credits',
     'needs_in_force',
     'in_force_ns',
+    'ended_seq',
 )
 @dataclasses.dataclass(frozen=True)
 class Change:
     """The last recorded change of one source, and the facts a frame is judged against.
 
-    Frames do not consume it: it stays the source's change until the next
-    ``invalidate`` replaces it, so a capture long after can still say how
-    long after the change its frame came.
+    Frames do not consume it: it stays the source's change until the
+    source's next change replaces it, so a capture long after can still say
+    how long after the change its frame came.
 
     Attributes:
         source: What changed.
         at_seq: The last frame the camera's driver had been handed when the
             change was recorded, a frame still in a host queue included; for
-            a move, once in force, when its stop was stamped
-            (``FrameValidity.motion_settled``). A frame already in
-            the camera's pipeline when the
-            register was written cannot show the new state, so crediting it
-            would retire the skip count against frames that predate the
-            change -- and the capture then returns a frame from before the
-            write. An ordinal rather than a clock reading, because the
-            comparison has to survive the clock moving: wall time runs
-            backwards across a DST fall-back, an NTP correction or a host
-            resume, and a settle count measured against a timestamp that
-            jumped forward never completes. Frame numbers only go up.
-        written_ns: The scope's steady clock (``host_clock.steady_ns``) when
-            the change was recorded. Every recorder calls ``invalidate`` after
-            a camera register or LED write returns, and before a move starts.
-        earliest_ns: The scope's steady clock (``host_clock.steady_ns``) of the
+            a move, once in force, when its stop was stamped. A frame at or
+            before it predates the change and is not counted. An ordinal, not
+            a clock reading: it only goes up.
+        written_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) when
+            the change was recorded: after a camera register or LED write
+            returns, and before a move starts.
+        earliest_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) of the
             earliest moment the change could have reached the hardware: a
             write's start, as its writer stamped it, since the register may
             change anywhere inside the write; for a move, once in force, the
             start of the last read that saw its axis still moving, else
             ``written_ns``. A lag measured from here is never short.
-        skip: The frames the change needed, its rule's count when it was
-            recorded.
         rule: Its source's count and where it came from, as they stood when
             the change was recorded.
         credits: The frames counted toward it, in the order counted, until
-            ``skip`` was met.
+            its rule's ``skip`` was met.
         needs_in_force: A motion source the axis must also settle for: the
             frame count alone does not end its wait.
-        in_force_ns: The scope's steady clock (``host_clock.steady_ns``) when
+        in_force_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) when
             the axis state the settle check reads became settled, stamped by
-            the motion API (``FrameValidity.motion_settled``); None until then,
+            the motion API; None until then,
             and for a change that does not wait on an axis.
+        ended_seq: The last frame the camera's driver had been handed when
+            what the change waits for ended before its count was met:
+            turning the auto-gain loop off ends the settle its arm recorded,
+            since there is no loop left to settle. None while it has not
+            ended.
     """
 
     source: FrameValiditySource
     at_seq: int
     written_ns: int
     earliest_ns: int
-    skip: int
     rule: FrameRule
     credits: tuple[Credit, ...]
     needs_in_force: bool
     in_force_ns: int | None
+    ended_seq: int | None = None
+
+    def met_before(self, frame_seq: int | None) -> bool:
+        """Whether the change was met before the frame ``frame_seq``: its
+        count by frames that arrived before it, or its end before it; with
+        None, by every frame counted so far, or its end.
+
+        The one test of a change met: ``judge`` asks it of a frame,
+        ``remaining`` (so ``owed`` and the settle) of the change as it stands.
+        """
+        if self.ended_seq is not None and (frame_seq is None or self.ended_seq < frame_seq):
+            return True
+        counted = sum(1 for credit in self.credits if frame_seq is None or credit.seq < frame_seq)
+        return counted >= self.rule.skip
 
     @property
     def remaining(self) -> int:
-        """Frames the change still needs counted; 0 once the count is met."""
-        return max(0, self.skip - len(self.credits))
+        """Frames the change still needs counted; 0 once it is met."""
+        if self.met_before(None):
+            return 0
+        return self.rule.skip - len(self.credits)
 
 
 @api_fields(
@@ -243,9 +257,9 @@ class Judgment:
             frame's arrival.
         after_in_force_ms: Milliseconds from the change's in-force time to
             the frame's arrival; None when it has none.
-        counts: The frame arrived after the change, the change's count was
-            met by frames before it, and an axis the change waits on had
-            settled before it arrived.
+        counts: The frame arrived after the change, the change was met
+            before it (its count by frames before it, or its end), and an
+            axis the change waits on had settled before it arrived.
     """
 
     change: Change
@@ -256,19 +270,23 @@ class Judgment:
     counts: bool
 
     def fields(self) -> dict:
-        """The judgment as plain fields, the one shape a saved file and the
-        capture's log line both carry. A time the judgment has none of is
-        absent, never a stand-in."""
+        """The judgment as plain fields, the shape a saved file carries
+        whole. A time the judgment has none of is absent, never a
+        stand-in, and so is an end the change never had: ``ended_after``,
+        the frames handed over after the change when it ended, says the
+        change was met by its end, not by ``skip`` frames."""
         out = {
             'source': self.change.source.value,
             'counts': self.counts,
             'frames_after': self.frames_after,
             'after_write_ms': round(self.after_write_ms, 3),
-            'skip': self.change.skip,
+            'skip': self.change.rule.skip,
             'counted_by': [f'{credit.seq}:{credit.by.value}' for credit in self.change.credits],
         }
         if self.after_in_force_ms is not None:
             out['after_in_force_ms'] = round(self.after_in_force_ms, 3)
+        if self.change.ended_seq is not None:
+            out['ended_after'] = self.change.ended_seq - self.change.at_seq
         return out
 
 
@@ -333,9 +351,11 @@ class FrameValidity:
         # Sensor settings that change the next frames like gain does. Unmeasured;
         # gain's count until a bench measurement goes into camera_timing.
         FrameValiditySource.BLACK_LEVEL: 2,
-        FrameValiditySource.CONVERSION_GAIN_MODE: 2,
+        FrameValiditySource.HIGH_CONVERSION_GAIN: 2,
         FrameValiditySource.LINE_NOISE_REDUCTION: 2,
     }
+    # A caller's change waits the LED's count (``COUNTED_AS_LED``).
+    SKIP_FRAMES[FrameValiditySource.CALLER] = SKIP_FRAMES[FrameValiditySource.LED]
 
     # One shape for every trace row this class writes. A row records the
     # comparison the gate actually made: the frame's arrival ordinal against
@@ -349,6 +369,22 @@ class FrameValidity:
     MOTION_SOURCES = frozenset(
         {FrameValiditySource.XY_MOVE, FrameValiditySource.Z_MOVE, FrameValiditySource.TURRET}
     )
+
+    # The moves that wait the camera's measured move count: the frames from
+    # a motor's stop to a stable image, measured on Z. A turret change ends
+    # in Z's restore, so it waits Z's count. XY is not one of them: it moves
+    # the sample, whose own settling no camera measurement predicts, so it
+    # keeps its shipped count and a record never states one for it.
+    MEASURED_MOVE_SOURCES = MOTION_SOURCES - {FrameValiditySource.XY_MOVE}
+
+    # The changes that wait the LED's count, shipped or measured. A
+    # caller's change (an outside light, its shutter already settled when
+    # the capture is asked for) needs the camera's own pipeline flushed from
+    # the call, which is what the LED's count measures from the board
+    # write's return; the LED's own rise is in that count too, so it errs
+    # long. A record never states a count of its own for one, so the
+    # count is the LED's alone.
+    COUNTED_AS_LED = frozenset({FrameValiditySource.CALLER})
 
     # Sources carrying per-frame chunk metadata, used to REJECT a frame at
     # capture time -- never to accept one. A chunk reports the register value
@@ -373,7 +409,7 @@ class FrameValidity:
     # on multiple Basler USB3 cameras (a2A3536-31umBAS ace 2; daA3840-45um
     # dart with firmware 1.1.0 and 2.6.0): observed deltas were bit-
     # identical across hardware and firmware -- quantization happens at
-    # the Pylon SDK / genicam nodemap layer, not in camera firmware.
+    # the Pylon SDK / genicam nodemap channel, not in camera firmware.
     # Gain round-trip error peaked at ~5e-5 dB (float epsilon), exposure was
     # bit-exact in microseconds. Tolerances set ~20x above observed max
     # for safety across future firmware revisions.
@@ -438,7 +474,7 @@ class FrameValidity:
         """Every source at its shipped count: the rules of a camera with no record."""
         return types.MappingProxyType(
             {
-                source: FrameRule(count=count, provenance=None)
+                source: FrameRule(skip=count, provenance=None)
                 for source, count in cls.SKIP_FRAMES.items()
             }
         )
@@ -452,7 +488,9 @@ class FrameValidity:
         microscope's, with that entry's provenance: a capture waits the most
         frames any microscope the camera ships in needs, whichever way the
         change went. A move's count is the camera's whatever the axis, so
-        every move takes the largest over the moves the record holds. A
+        every measured move (``MEASURED_MOVE_SOURCES``) takes the largest
+        over the moves the record holds; XY keeps its shipped count. A
+        caller's change (``COUNTED_AS_LED``) takes the LED's rule. A
         source the record measured no count for keeps its shipped count,
         with no provenance.
 
@@ -472,14 +510,17 @@ class FrameValidity:
             ]
 
         counted = {
-            source: entries((source,)) for source in rules if source not in cls.MOTION_SOURCES
+            source: entries((source,))
+            for source in rules
+            if source not in cls.MOTION_SOURCES | cls.COUNTED_AS_LED
         }
-        counted.update(dict.fromkeys(cls.MOTION_SOURCES, entries(cls.MOTION_SOURCES)))
+        counted.update(dict.fromkeys(cls.MEASURED_MOVE_SOURCES, entries(cls.MEASURED_MOVE_SOURCES)))
+        counted.update(dict.fromkeys(cls.COUNTED_AS_LED, entries((FrameValiditySource.LED,))))
         for source, measured in counted.items():
             if measured:
                 largest = max(measured, key=lambda e: e['delivered_frames']['max'])
                 rules[source] = FrameRule(
-                    count=int(largest['delivered_frames']['max']),
+                    skip=int(largest['delivered_frames']['max']),
                     provenance=types.MappingProxyType(dict(largest['provenance'])),
                 )
         return types.MappingProxyType(rules)
@@ -511,7 +552,7 @@ class FrameValidity:
 
         Args:
             source: What changed.
-            began_ns: The scope's steady clock (``host_clock.steady_ns``) when
+            began_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) when
                 the write that made the change began, the change's
                 ``earliest_ns``; None for a change recorded before it is made
                 (a move), whose earliest is its record.
@@ -530,7 +571,6 @@ class FrameValidity:
             rule = self._rules.get(source)
             if rule is None:
                 raise ValueError(f'frame validity has no rule for source {source!r}')
-            skip = rule.count
             # Read INSIDE the lock: two threads invalidating the same source
             # can otherwise store the earlier ordinal for the later write,
             # which is this whole class of bug reintroduced by a race.
@@ -540,7 +580,6 @@ class FrameValidity:
                 at_seq=self._frames_delivered(),
                 written_ns=written_ns,
                 earliest_ns=written_ns if began_ns is None else began_ns,
-                skip=skip,
                 rule=rule,
                 credits=(),
                 needs_in_force=source in self.MOTION_SOURCES and self._settle_check_fn is not None,
@@ -555,8 +594,30 @@ class FrameValidity:
             at_seq = entry.at_seq
             pending_count = len(self._pending)
         if profile_trace.ENABLE_PROFILE_TRACE:
-            self._trace_rows([('invalidate', source, '', at_seq, skip, pending_count)])
+            self._trace_rows([('invalidate', source, '', at_seq, rule.skip, pending_count)])
         return entry
+
+    def end(self, source: FrameValiditySource) -> None:
+        """Record that what ``source``'s change waits for has ended, its count unmet.
+
+        Turning the auto-gain loop off ends the settle its arm recorded:
+        with no loop running there is nothing left to settle, and the off's
+        own write records the change a frame must wait for. The change
+        stays the source's, its ``at_seq`` kept, met by its end
+        (``Change.ended_seq``), so a frame after the end counts for it and
+        nothing waits on it. A change already met, or none, is left as it is.
+        """
+        with self._lock:
+            change = self._changes.get(source)
+            if change is None or source not in self._pending:
+                return
+            change = dataclasses.replace(change, ended_seq=self._frames_delivered())
+            self._changes[source] = change
+            self._pending.discard(source)
+            at_seq = change.at_seq
+            pending_count = len(self._pending)
+        if profile_trace.ENABLE_PROFILE_TRACE:
+            self._trace_rows([('ended', source, '', at_seq, change.remaining, pending_count)])
 
     def count_frame(self, frame_seq: int, *, by: Counter) -> None:
         """Record that a frame was grabbed from the camera.
@@ -667,7 +728,7 @@ class FrameValidity:
 
     def _is_source_settled_unlocked(self, source: FrameValiditySource, pending: Change) -> bool:
         """Check if a source has settled. Must be called with _lock held."""
-        if pending.remaining > 0:
+        if not pending.met_before(None):
             return False
         # Motion sources also require physical completion
         if source in self.MOTION_SOURCES and self._settle_check_fn is not None:
@@ -792,8 +853,8 @@ class FrameValidity:
         A function of facts the frame and the change carry, so a capture,
         the characterization tool and a test ask the same question of any
         frame and get the gate's own answer: the frame counts when it
-        arrived after the change was recorded, the change's count was met by
-        frames that arrived before it, and, for a change that waits on an
+        arrived after the change was recorded, the change was met before it
+        (``Change.met_before``), and, for a change that waits on an
         axis, the axis had settled before it arrived.
 
         Args:
@@ -803,10 +864,9 @@ class FrameValidity:
                 ``invalidate`` returned).
         """
         in_force = change.in_force_ns
-        counted_before = sum(1 for credit in change.credits if credit.seq < frame.seq)
         counts = (
             frame.seq > change.at_seq
-            and counted_before >= change.skip
+            and change.met_before(frame.seq)
             and (
                 not change.needs_in_force or (in_force is not None and in_force <= frame.arrived_ns)
             )
@@ -854,9 +914,9 @@ class FrameValidity:
 
         Args:
             source: The motion source of the axis whose state was written.
-            at_ns: The scope's steady clock (``host_clock.steady_ns``) taken
+            at_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) taken
                 where it was written.
-            moving_seen_ns: The scope's steady clock (``host_clock.steady_ns``)
+            moving_seen_ns: The scope's steady clock (``ScopeSession.host_steady_ns``)
                 at the start of the last read that saw the axis still moving;
                 None when no read did, so the stop could be as early as the
                 change's record.
@@ -888,7 +948,7 @@ class FrameValidity:
             at_seq = change.at_seq
             pending_count = len(self._pending)
         if profile_trace.ENABLE_PROFILE_TRACE:
-            self._trace_rows([('in_force', source, '', at_seq, change.skip, pending_count)])
+            self._trace_rows([('in_force', source, '', at_seq, change.rule.skip, pending_count)])
 
     @classmethod
     def check_timing_record(cls, record: dict) -> None:
@@ -907,10 +967,11 @@ class FrameValidity:
 
         Raises:
             ValueError: the record is not ``TIMING_RECORD_SCHEMA``, names a
-                source this gate has no change for, holds a direction that
-                is not a list of entries, or an entry that holds a delay
-                (``apply_delay_us``) or lacks its count, its trials or its
-                provenance.
+                source this gate has no change for or one whose count is
+                not measured as its own (XY, ``COUNTED_AS_LED``), holds a
+                direction that is not a list of entries, or an entry that
+                holds a delay (``apply_delay_us``) or lacks its count, its
+                trials or its provenance.
         """
         if record.get('schema') != TIMING_RECORD_SCHEMA:
             raise ValueError(
@@ -923,6 +984,16 @@ class FrameValidity:
         for source, directions in validity.items():
             if source not in cls.SKIP_FRAMES:
                 raise ValueError(f'validity names {source!r}, a source with no change')
+            if source in cls.MOTION_SOURCES - cls.MEASURED_MOVE_SOURCES:
+                raise ValueError(
+                    f'validity names {source!r}, a move that keeps its shipped count: '
+                    'it moves the sample, whose settling no camera measurement predicts'
+                )
+            if source in cls.COUNTED_AS_LED:
+                raise ValueError(
+                    f"validity names {source!r}, a change that waits the LED's count: "
+                    'the count is measured once, under led'
+                )
             if not isinstance(directions, dict):
                 raise ValueError(f'validity.{source} is not a group of directions')
             for direction, entries in directions.items():
@@ -951,15 +1022,15 @@ class FrameValidity:
         if not (
             isinstance(measured, dict)
             and set(measured) == {'p50', 'p95', 'max'}
-            and all(_is_amount(v) for v in measured.values())
+            and all(is_finite_number(v) and v >= 0 for v in measured.values())
         ):
             raise ValueError(f'{where}.{measures[0]} is not p50, p95 and max, each 0 or more')
-        elif not float(measured['max']).is_integer():
+        elif not is_count(measured['max']):
             raise ValueError(
                 f'{where}.delivered_frames.max is {measured["max"]!r}, not a whole number of frames'
             )
         trials = value.get('trials')
-        if not (isinstance(trials, int) and not isinstance(trials, bool) and trials > 0):
+        if not (is_integer_number(trials) and trials > 0):
             raise ValueError(f'{where} states no trials')
         provenance = value.get('provenance')
         if not isinstance(provenance, dict):

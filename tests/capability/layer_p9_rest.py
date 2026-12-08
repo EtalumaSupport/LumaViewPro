@@ -17,21 +17,28 @@ def show(label, v):
 try:
     lay = LED0
     # --- settings-backed capabilities: write the one store, read it back ---
-    with s.settings_lock:
-        s.settings[lay]['sum'] = 4
-        s.settings[lay]['composite_brightness_threshold'] = 42.0
-        s.settings[lay]['autofocus'] = True
-        s.settings[lay]['acquire'] = 'video'
-        s.settings[lay]['video_config']['duration'] = 7
-        s.settings[lay]['stim_config'].update(
-            {'frequency': 3, 'pulse_width': 25, 'pulse_count': 9, 'illumination_ma': 77}
-        )
-    lc = s.get_layer_configs([lay])[lay]
-    show('sum', lc['sum'])
+    s.set_channel_settings(lay, frames_summed=4)
+    s.set_channel_settings(lay, autofocus=True)
+    s.set_channel_settings(lay, acquire='video')
+    s.set_channel_settings(lay, video_duration_s=7)
+    s.set_channel_settings(
+        lay,
+        stim_frequency_hz=3,
+        stim_pulse_width_ms=25,
+        stim_pulse_count=9,
+        stim_illumination_ma=77,
+    )
+    lc = s.get_channel_configs([lay])[lay]
+    show('sum', lc['frames_summed'])
     show('autofocus', lc['autofocus'])
     show('acquire', lc['acquire'])
-    show('video duration', lc['video_config']['duration'])
-    show('stim params', lc['stim_config'])
+    show('video duration', lc['video_duration_s'])
+    # A layer's stimulation is its settings' alone: the channel configs a
+    # protocol is built from carry none.
+    show(
+        'stim params',
+        {key: value for key, value in s.settings[lay].items() if key.startswith('stim_')},
+    )
     from _lumascope.modules import config_helpers
 
     show(
@@ -43,17 +50,16 @@ try:
     time.sleep(2)
     z = sc.motion.get_current_position('Z')
     show('motion.get_current_position(Z)', z)
-    with s.settings_lock:
-        s.settings[lay]['focus'] = z  # == save_focus's layer write
-    show(f'settings[{LED0}][focus]', s.get_settings_snapshot()[lay]['focus'])
+    s.set_channel_settings(lay, focus_z_um=z)  # == save_focus's layer write
+    show(f'settings[{LED0}][focus]', s.settings_snapshot[lay]['focus_z_um'])
     proto = sc.protocols.create_protocol(input_config=s.get_sequenced_capture_config())
     show('protocol.modify_step_z_height', proto.modify_step_z_height(step_index=0, z=z + 5))
     show('step 0 Z after modify', proto.step_row(step_index=0)['Z'])
     show(
-        'protocol.apply_focus_all_layer_steps',
-        proto.apply_focus_all_layer_steps(layer=lay, z=z + 9),
+        'protocol.apply_focus_all_channel_steps',
+        proto.apply_focus_all_channel_steps(channel=lay, z=z + 9),
     )
-    show(f'step {LED0} Z after apply', proto.steps()[proto.steps()['Color'] == lay]['Z'].iloc[0])
+    show(f'step {LED0} Z after apply', proto.steps()[proto.steps()['channel'] == lay]['Z'].iloc[0])
     # goto_focus == a Z move to the stored focus
     show(
         'motion.move_z(focus)',

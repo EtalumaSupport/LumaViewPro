@@ -6,8 +6,8 @@ and pixel-format bodies) observe success by VALUE and failure by RAISE:
 
   - success returns the applied value (frame size returns the DELIVERED
     geometry, which may differ from the request);
-  - a LIVE driver rejecting the apply (False return) or raising from it
-    raises CameraSettingRejected, carrying the title and sentence the one
+  - a LIVE driver rejecting the apply (raising its refusal) or failing it
+    raises CameraSettingFailedError, carrying the title and sentence the one
     reporter shows -- the setter itself neither logs nor notifies -- so a
     caller that drops the return cannot record a rejected apply as current;
   - an absent / inactive camera stays a quiet sentinel (None / False)
@@ -36,10 +36,11 @@ import pytest
 
 from _lumascope.drivers.exceptions import CameraWriteFailedError
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     MissingPart,
 )
+from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.notification_center import Severity
 from tests.test_camera_getter_sentinel_containment import (
     GOOD_ROUND,
@@ -57,8 +58,8 @@ class ApplyDriver(ScriptedCameraDriver):
     def __init__(self, scripts: dict, active: bool = True):
         super().__init__(scripts, active)
         self.apply_frame_size = lambda w, h: {'width': w, 'height': h}
-        self.apply_binning = lambda size: True
-        self.apply_pixel_format = lambda fmt: True
+        self.apply_binning = lambda size: None
+        self.apply_pixel_format = lambda fmt: None
 
     def set_frame_size(self, w, h):
         return self.apply_frame_size(w, h)
@@ -97,6 +98,11 @@ def _posted(centre_posts, severity):
     return [(n.category, n.title, n.message) for n in centre_posts if n.severity == severity]
 
 
+def _refused(*_args, **_kwargs):
+    """A driver's refusal of the write: it raises, as every driver's does."""
+    raise CameraWriteFailedError('the camera refused the write')
+
+
 def _assert_carries_its_words(rejected, title, in_sentence, centre_posts):
     """The rejection is shown once, by its reporter, in its own words: the
     setter shows nothing, and the exception carries the title and the
@@ -113,9 +119,9 @@ def _assert_carries_its_words(rejected, title, in_sentence, centre_posts):
 def test_set_frame_size_rejection_raises_and_preserves_cache(centre_posts):
     driver = apply_driver()
     camera = _build_camera(driver)  # populate caches 1936x1216
-    driver.apply_frame_size = lambda w, h: False
+    driver.apply_frame_size = _refused
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_frame_size', 1900, 1900)
 
     assert excinfo.value.setting == 'frame_size'
@@ -131,9 +137,9 @@ def test_set_frame_size_rejection_raises_and_preserves_cache(centre_posts):
 def test_set_binning_rejection_raises_and_preserves_cache(centre_posts):
     driver = apply_driver()
     camera = _build_camera(driver)  # populate caches binning 2
-    driver.apply_binning = lambda size: False
+    driver.apply_binning = _refused
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_binning', 4)
 
     assert excinfo.value.setting == 'binning'
@@ -148,9 +154,9 @@ def test_set_binning_rejection_raises_and_preserves_cache(centre_posts):
 def test_set_pixel_format_rejection_raises_and_preserves_cache(centre_posts):
     driver = apply_driver()
     camera = _build_camera(driver)  # populate caches 'Mono12'
-    driver.apply_pixel_format = lambda fmt: False
+    driver.apply_pixel_format = _refused
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_pixel_format', 'Mono8')
 
     assert excinfo.value.setting == 'pixel_format'
@@ -167,8 +173,8 @@ def test_a_reported_rejection_is_shown_once_in_its_own_words(centre_posts):
 
     driver = apply_driver()
     camera = _build_camera(driver)
-    driver.apply_binning = lambda size: False
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    driver.apply_binning = _refused
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_binning', 4)
 
     centre = NotificationCenter(dedup_window_s=10.0)
@@ -177,10 +183,10 @@ def test_a_reported_rejection_is_shown_once_in_its_own_words(centre_posts):
     centre.report_outcome(excinfo.value, solicited=True, category='BINNING')
     centre.report_outcome(excinfo.value, solicited=True, category='BINNING')
 
-    assert [(n.severity, n.title, n.message) for n in shown] == [
+    assert [(n.severity, n.title, n.detail) for n in shown] == [
         (Severity.ERROR, 'Camera Setting Not Applied', str(excinfo.value))
     ]
-    assert '4x4' in shown[0].message
+    assert '4x4' in shown[0].detail
     assert _posted(centre_posts, Severity.ERROR) == [], 'the setter showed it as well'
 
 
@@ -213,7 +219,7 @@ def test_set_binning_driver_raise_becomes_typed_rejection(centre_posts):
 
     driver.apply_binning = _boom
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_binning', 4)
 
     assert isinstance(excinfo.value.__cause__, CameraWriteFailedError), (
@@ -237,7 +243,7 @@ def test_set_pixel_format_driver_raise_becomes_typed_rejection(centre_posts):
 
     driver.apply_pixel_format = _boom
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_pixel_format', 'Mono8')
 
     assert str(excinfo.value.__cause__) == 'SDK sulked'
@@ -253,7 +259,7 @@ def test_set_pixel_format_driver_raise_becomes_typed_rejection(centre_posts):
 def _refused_for_the_camera(apply) -> None:
     with pytest.raises(HardwareCommandRefusedError) as exc:
         apply()
-    assert exc.value.missing == MissingPart.CAMERA
+    assert exc.value.missing == MissingPart(Part.CAMERA)
 
 
 def test_absent_camera_setters_are_refused_and_post_nothing(centre_posts):
@@ -444,13 +450,13 @@ def test_initialize_contains_frame_size_rejection_and_completes(monkeypatch):
     )
 
     def _reject_frame(scope):
-        scope._camera_driver.set_frame_size = lambda w, h: False
+        scope._camera_driver.set_frame_size = _refused
 
     _applied, frames, _errors, reached_end = _drive_initialize(
         _init_config(2, frame_width=900, frame_height=600), monkeypatch, prepare=_reject_frame
     )
     assert frames == [(900, 600)]  # the apply was attempted...
-    rejections = [exc for exc, _kw in reported if isinstance(exc, CameraSettingRejected)]
+    rejections = [exc for exc, _kw in reported if isinstance(exc, CameraSettingFailedError)]
     assert [exc.setting for exc in rejections] == ['frame_size'], reported
     assert reached_end, (
         'initialize must run to completion (stage offset / scale bar / '
@@ -466,7 +472,7 @@ def _a_camera_with_both_toggles(answer):
 
         scope.capabilities = dataclasses.replace(
             scope.capabilities,
-            camera_supports_conversion_gain_mode=True,
+            camera_supports_high_conversion_gain=True,
             camera_supports_line_noise_reduction=True,
         )
         scope._camera_driver.set_conversion_gain_mode = lambda mode: answer()
@@ -475,18 +481,13 @@ def _a_camera_with_both_toggles(answer):
     return prepare
 
 
-def _refuses():
-    return False
-
-
 def _raises():
     raise CameraWriteFailedError('node write failed')
 
 
-@pytest.mark.parametrize('answer', [_refuses, _raises], ids=['refuses', 'raises'])
-def test_initialize_contains_a_toggle_rejection_and_completes(monkeypatch, answer):
-    # A camera that has both toggles but refuses (or raises from) each at
-    # bring-up: each is reported once, unsolicited, and bring-up runs on.
+def test_initialize_contains_a_toggle_rejection_and_completes(monkeypatch):
+    # A camera that has both toggles but refuses each at bring-up: each is
+    # reported once, unsolicited, and bring-up runs on.
     import dataclasses
 
     from _lumascope.modules.notification_center import notifications
@@ -502,13 +503,13 @@ def test_initialize_contains_a_toggle_rejection_and_completes(monkeypatch, answe
     )
 
     _applied, _frames, _errors, reached_end = _drive_initialize(
-        config, monkeypatch, prepare=_a_camera_with_both_toggles(answer)
+        config, monkeypatch, prepare=_a_camera_with_both_toggles(_raises)
     )
 
     rejections = [
         (exc.setting, kw['solicited'])
         for exc, kw in reported
-        if isinstance(exc, CameraSettingRejected)
+        if isinstance(exc, CameraSettingFailedError)
     ]
-    assert rejections == [('conversion_gain_mode', False), ('line_noise_reduction', False)]
+    assert rejections == [('high_conversion_gain', False), ('line_noise_reduction', False)]
     assert reached_end, 'bring-up runs to completion past a refused toggle'

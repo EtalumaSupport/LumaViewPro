@@ -3,13 +3,14 @@
 
 ``GET /api/v1/live`` is ``multipart/x-mixed-replace``, one JPEG part per
 frame the client is ready for; ``GET /api/v1/live.jpg`` is one frame. Both
-are display -- 8-bit grey, lossy, no metadata; data is a capture, a file
+are display -- 8-bit gray, lossy, no metadata; data is a capture, a file
 in the live folder.
 
 One frame listener serves every watcher, attached while anyone watches. It
 keeps the newest frame (the camera's read-only record, so no copy) and
 returns, on the camera's thread; each
-client encodes the newest frame when it is ready for one, so a slow client
+client takes the newest frame when it is ready for one, encoded once per
+width for every client that asks for it then, so a slow client
 skips frames rather than falling behind, and the camera is never held up.
 Each part carries ``X-Frame-Ordinal``, a count of the frames received
 while anyone watched, never reset, so a client can tell what it skipped. A camera removed while
@@ -58,7 +59,7 @@ class Frame:
 
 
 def encode(frame: Frame, max_width: int | None) -> bytes:
-    """The frame in 8-bit grey, as JPEG, no wider than *max_width* (half its width when None)."""
+    """The frame in 8-bit gray, as JPEG, no wider than *max_width* (half its width when None)."""
     return image_utils.preview_jpeg(frame.image, frame.significant_bits, max_width)
 
 
@@ -67,7 +68,8 @@ class LiveView:
 
     def __init__(self, session: ScopeSession) -> None:
         self._imaging = session.scope.imaging
-        # Guards the newest frame and its ordinal, written on the camera's thread.
+        # Guards the newest frame and its ordinal, written on the camera's
+        # thread, and the loop its wake is handed to.
         self._lock = threading.Lock()
         self._newest: Frame | None = None
         self._ordinal = 0
@@ -77,9 +79,19 @@ class LiveView:
         self._unwatched = threading.Event()
         self._unwatched.set()
         self._finished = False
+        # The loop a frame's wake is handed to: set by the first watcher, under
+        # the lock, before the listener goes on; cleared by the last, after it
+        # comes off. Each runs on that loop, so no wake meets a closed loop.
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
+        # Serialises attaching and removing the listener, for the loop it was
+        # made on: an asyncio lock serves only its own loop.
         self._attaching: asyncio.Lock | None = None
+        self._attaching_loop: asyncio.AbstractEventLoop | None = None
+        # One encode per (frame, max_width), shared by every watcher asking for
+        # it: the encodes of the frame named by ordinal, by width. On the loop.
+        self._encoded_ordinal = 0
+        self._encoded: dict[int | None, asyncio.Future[bytes]] = {}
 
     @property
     def watchers(self) -> int:
@@ -101,20 +113,26 @@ class LiveView:
         Raises what ``add_frame_listener`` raises -- a camera that is not
         connected is refused here, before anything is sent.
         """
-        if self._loop is None:
-            self._loop = asyncio.get_running_loop()
-            self._wake = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        if self._watchers == 0 and self._attaching_loop is not loop:
+            # The application served on another loop than the last watcher's.
             self._attaching = asyncio.Lock()
+            self._attaching_loop = loop
         async with self._attaching:
             if self._watchers == 0:
                 # Cleared before the listener goes on, so no waiter is told
                 # nobody watches while it is on; a refused add leaves it off.
                 self._unwatched.clear()
+                with self._lock:
+                    self._loop = loop
+                    self._wake = asyncio.Event()
                 try:
                     await asyncio.to_thread(
                         self._imaging.add_frame_listener, self._on_frame, 'REST live view'
                     )
                 except BaseException:
+                    with self._lock:
+                        self._loop = None
                     self._unwatched.set()
                     raise
             self._watchers += 1
@@ -128,6 +146,7 @@ class LiveView:
                 with self._lock:
                     # Not shown to the next watcher: the scope may have moved since.
                     self._newest = None
+                    self._loop = None
                 self._unwatched.set()
 
     def finish(self) -> None:
@@ -146,7 +165,7 @@ class LiveView:
         sent = 0
         while (frame := await self._newer_than(sent)) is not None:
             sent = frame.ordinal
-            jpeg = await asyncio.to_thread(encode, frame, max_width)
+            jpeg = await self._jpeg(frame, max_width)
             head = ''.join(f'{k}: {v}\r\n' for k, v in frame.headers().items())
             yield (
                 (
@@ -171,7 +190,20 @@ class LiveView:
             await self.leave()
         if frame is None:
             return None
-        return frame, await asyncio.to_thread(encode, frame, max_width)
+        return frame, await self._jpeg(frame, max_width)
+
+    async def _jpeg(self, frame: Frame, max_width: int | None) -> bytes:
+        """The frame's JPEG at *max_width*, encoded once for every watcher that asks for it.
+
+        Shielded: a watcher that goes mid-encode leaves the encode to the others.
+        """
+        if frame.ordinal != self._encoded_ordinal:
+            self._encoded_ordinal, self._encoded = frame.ordinal, {}
+        encoding = self._encoded.get(max_width)
+        if encoding is None:
+            encoding = asyncio.ensure_future(asyncio.to_thread(encode, frame, max_width))
+            self._encoded[max_width] = encoding
+        return await asyncio.shield(encoding)
 
     async def _newer_than(self, ordinal: int) -> Frame | None:
         """The newest frame once it is newer than *ordinal*; None once the view has finished."""
@@ -196,7 +228,8 @@ class LiveView:
                 frame.significant_bits,
                 wall_time.local_time(frame.wall_ns),
             )
-        self._loop.call_soon_threadsafe(self._woken)
+            if self._loop is not None:
+                self._loop.call_soon_threadsafe(self._woken)
 
     def _woken(self) -> None:
         wake, self._wake = self._wake, asyncio.Event()

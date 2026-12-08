@@ -43,10 +43,14 @@ def _runner(acquiring=('BF', LED0)):
     session = MagicMock()
     session.settings = _settings(acquiring=acquiring)
     session.capture_settings_snapshot.return_value = session.settings
-    session.get_settings_snapshot.return_value = session.settings
+    session.settings_snapshot = session.settings
     session.plate_position_on.return_value = PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0)
     session.scope.objective_helper.get_objective_info.return_value = objective(magnification=10)
-    return ProtocolRunner(session)
+    # No control session is held and the scope is free: the engine's judge
+    # and its first gate refuse nothing.
+    session._sequenced_capture_runner.control_refusal.return_value = None
+    session._sequenced_capture_runner.refuse_a_run_now.return_value = None
+    return ProtocolRunner(session, engine=session._sequenced_capture_runner)
 
 
 class TestCompositeRunsAsItsOwnKind:
@@ -106,14 +110,23 @@ class TestCompositeOutcomeIsObservable:
     _COMPLETED = RunEnding('completed', 'completed', 'The run finished.')
 
     def _runner_whose_run(
-        self, ending, *, merged=False, artifact_path=None, merge_reason='', settle=True
+        self,
+        ending,
+        *,
+        artifact_path=None,
+        merge_reason=None,
+        merge_failure=None,
+        settle=True,
     ):
         runner = _runner()
         settled = PendingRunOutcome()
         if settle:
             token = settled.arm(ending)
             settled.resolve(
-                token, merged=merged, artifact_path=artifact_path, merge_reason=merge_reason
+                token,
+                artifact_path=artifact_path,
+                merge_reason=merge_reason,
+                merge_failure=merge_failure,
             )
         # The run's operation, done with the settled outcome when the run
         # has ended.
@@ -125,7 +138,7 @@ class TestCompositeOutcomeIsObservable:
 
     def test_run_composite_returns_the_merged_artifact_path(self):
         runner = self._runner_whose_run(
-            self._COMPLETED, merged=True, artifact_path=pathlib.Path('/runs/1/A1_Composite_1.tiff')
+            self._COMPLETED, artifact_path=pathlib.Path('/runs/1/A1_Composite_1.tiff')
         )
 
         assert runner.run_composite().artifact_path == pathlib.Path(
@@ -138,20 +151,22 @@ class TestCompositeOutcomeIsObservable:
 
     # The merge's own reason is the failure's; another vocabulary's is its field.
     @pytest.mark.parametrize(
-        ('merge_reason', 'reason', 'merge_failure'),
-        [
-            ('merge_timeout', 'merge_error', 'merge_timeout'),
-            ('no_run_dir', 'no_run_dir', None),
-        ],
+        ('merge_reason', 'merge_failure'),
+        [('merge_raised', 'write_batch_timeout'), ('no_run_dir', None)],
     )
     def test_a_completed_run_whose_merge_produced_nothing_names_the_merge(
-        self, merge_reason, reason, merge_failure
+        self, merge_reason, merge_failure
     ):
-        runner = self._runner_whose_run(self._COMPLETED, merge_reason=merge_reason)
+        runner = self._runner_whose_run(
+            self._COMPLETED, merge_reason=merge_reason, merge_failure=merge_failure
+        )
 
         with pytest.raises(CaptureError) as excinfo:
             runner.run_composite()
-        assert (excinfo.value.reason, excinfo.value.merge_failure) == (reason, merge_failure), (
+        assert (excinfo.value.reason, excinfo.value.merge_failure) == (
+            merge_reason,
+            merge_failure,
+        ), (
             'the failure must CARRY its machine-readable cause, so a caller '
             'can tell an aborted run from a failed merge from a timeout '
             'without pattern-matching the prose'
@@ -166,8 +181,12 @@ class TestCompositeOutcomeIsObservable:
         # There was no merge to blame: the run died first, so merge_reason
         # is empty and the code the caller gets is why the RUN stopped.
         # Collapsing both into one field is what made 'aborted' and
-        # 'merge_failed' indistinguishable to anyone deciding what to retry.
-        runner = self._runner_whose_run(RunEnding(status, reason, 'The run did not finish.'))
+        # 'merge_wrote_no_file' indistinguishable to anyone deciding what to retry.
+        # A lost position names its axes; neither other ending names any.
+        lost = {'Z': 'unknown'} if reason == 'position_lost' else None
+        runner = self._runner_whose_run(
+            RunEnding(status, reason, 'The run did not finish.', axes_without_position=lost)
+        )
 
         with pytest.raises(CaptureError) as excinfo:
             runner.run_composite()

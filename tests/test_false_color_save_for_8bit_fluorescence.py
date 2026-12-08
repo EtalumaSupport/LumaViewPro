@@ -30,7 +30,7 @@ import pytest
 import tifffile as tf
 
 from _lumascope.modules.image_utils import write_tiff
-from _lumascope.modules.layer_record import release_color
+from _lumascope.modules.channel_record import release_color
 from tests.stock_channels import LED2
 
 
@@ -51,9 +51,9 @@ def _minimal_metadata(path, channel=LED2):
         'file_loc': str(path),
         'datetime': datetime.datetime(2026, 5, 17, 11, 0, 0),
         'plate_pos_mm': {'x': 0.0, 'y': 0.0},
-        'z_pos_um': 0.0,
+        'z_um': 0.0,
         'objective': {'id': 'test'},
-        'exposure_time_ms': 1.0,
+        'exposure_ms': 1.0,
         'gain_db': 0.0,
         'illumination_ma': 0.0,
         'pixel_size_um': 1.0,
@@ -92,7 +92,7 @@ class TestWriteTiffFalseColorAppliesForUint8:
         )
 
     def test_uint8_transmitted_layer_not_false_colored(self, tmp_tiff):
-        # BF / PC / DF are transmitted, not in get_image_layers(); even
+        # BF / PC / DF are transmitted, not in get_image_channels(); even
         # with the toggle on they must stay grayscale (false-color is
         # only meaningful for fluorescence and luminescence).
         data = _grayscale_image(np.uint8)

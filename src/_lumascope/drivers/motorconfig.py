@@ -12,8 +12,118 @@ import types
 from collections.abc import Mapping
 from typing import ClassVar
 
-from _lumascope.drivers.exceptions import ConfigReadError
+from _lumascope.drivers.exceptions import ConfigReadError, _PartAbsentError
 from _lumascope.lib.log_helpers import logger
+from _lumascope.lib.real_numbers import is_count, is_finite_number
+
+
+# The axes whose travel bounds a move. The turret's T is a slot number, not
+# a distance, and has no limit.
+LIMITED_AXES = ('X', 'Y', 'Z')
+
+
+TRAVEL = 'Axis Travel Limit'
+MARGIN = 'Axis Travel Margin'
+MICROSTEPS = 'Axis Microsteps per mm / Objective'
+ANTIBACKLASH = 'Axis antibacklash'
+AFTER_HOME = 'Initial Position after home'
+TURRET = 'TurretPosition'
+OPTICS = 'Optics'
+FLOOR = 'Z Focus on Stage Floor'
+
+
+def _travel_problem(travel_mm: object) -> str | None:
+    if not is_finite_number(travel_mm) or travel_mm <= 0:
+        return f'travel {travel_mm!r} is not a positive number of mm'
+    return None
+
+
+def _margin_problem(margin_mm: object) -> str | None:
+    if not is_finite_number(margin_mm) or margin_mm < 0:
+        return f'margin {margin_mm!r} is not a number of mm of zero or more'
+    return None
+
+
+def _microsteps_problem(per_mm: object) -> str | None:
+    # Every position read back is divided by it, and its sign is the motor's.
+    if not is_count(per_mm) or per_mm < 1:
+        return f'microsteps per mm {per_mm!r} is not a whole number of 1 or more'
+    return None
+
+
+def _antibacklash_problem(um: object) -> str | None:
+    if not is_finite_number(um) or um < 0:
+        return f'antibacklash {um!r} is not a number of um of zero or more'
+    return None
+
+
+def _position_problem(usteps: object) -> str | None:
+    if not is_count(usteps) or usteps < 0:
+        return f'position {usteps!r} is not a whole number of microsteps of zero or more'
+    return None
+
+
+def _floor_problem(height_mm: object) -> str | None:
+    # Every objective's safe maximum Z is measured up from it.
+    if not is_finite_number(height_mm) or height_mm <= 0:
+        return f'stage floor focus {height_mm!r} is not a positive number of mm'
+    return None
+
+
+def _optics_problem(figure: object) -> str | None:
+    # The image scale in every saved file is computed from it.
+    if not is_finite_number(figure) or figure <= 0:
+        return f'optics figure {figure!r} is not a positive number'
+    return None
+
+
+# What every figure of each section must be, one rule a section: each entry
+# of the section is judged by it (an axis's, a turret slot's, an optics
+# key's). A figure is read only from a section with a row here
+# (`MotorConfig._figure`), so no figure is read without a rule.
+_FIGURE_PROBLEM = {
+    TRAVEL: _travel_problem,
+    MARGIN: _margin_problem,
+    MICROSTEPS: _microsteps_problem,
+    ANTIBACKLASH: _antibacklash_problem,
+    AFTER_HOME: _position_problem,
+    TURRET: _position_problem,
+    OPTICS: _optics_problem,
+    FLOOR: _floor_problem,
+}
+
+JUDGED_SECTIONS = tuple(_FIGURE_PROBLEM)
+
+
+def figure_problem(section: str, figure: object) -> str | None:
+    """Why ``figure`` cannot be a figure of motor-config ``section``, or None.
+
+    Raises:
+        LookupError: ``section`` has no rule; only ``JUDGED_SECTIONS`` do.
+    """
+    return _rule(section)(figure)
+
+
+def _rule(section: str):
+    if section not in _FIGURE_PROBLEM:
+        raise LookupError(f'motor-config section {section!r} has no rule for its figures')
+    return _FIGURE_PROBLEM[section]
+
+
+def unusable_travel(travel_mm: object, margin_mm: object) -> str | None:
+    """Why an axis's stated travel and travel margin give no limit, or None.
+
+    The limit is the travel less the margin, so the travel is a positive
+    number and the margin a number of zero or more below it. The shipped
+    defaults and a board's own figures are each judged by this where each
+    enters, so the limit is never computed from a pair it cannot use.
+    """
+    problem = _travel_problem(travel_mm) or _margin_problem(margin_mm)
+    if problem is not None:
+        return problem
+    if margin_mm >= travel_mm:
+        return f'margin {margin_mm!r} mm leaves none of the travel {travel_mm!r} mm'
+    return None
 
 
 def read_only_axes_config(axes_config: dict) -> Mapping:
@@ -78,78 +188,111 @@ class MotorConfig:
         Missing keys are left at their default values.  This is safe for
         boards with minimal configs (e.g., only serial number and model).
 
-        Basic type validation is applied to numeric fields -- if a board
-        sends a non-numeric value where a number is expected, the board
-        value is rejected and the default is kept.
+        Each board figure is judged by its section's rule in the figure
+        table; one the rule refuses is rejected and the default is kept. A
+        travel or travel margin the limit cannot be computed from is
+        rejected the same way, alone and then as the pair the merge would
+        give (`_keep_a_usable_travel`).
+        An optics figure the table refuses is removed, default and all
+        (`_merge_optics`).
 
         The wholesale keys (the LED/filterset block) are assigned whole,
         never deep-merged, whatever shape either side carries.
         """
         validated = self._validate_board_config(board_config)
+        self._keep_a_usable_travel(validated)
+        if OPTICS in validated:
+            self._merge_optics(validated.pop(OPTICS))
         for key in self._WHOLESALE_KEYS:
             if key in validated:
                 self._config[key] = validated.pop(key)
         self._deep_merge(self._config, validated)
 
-    # Sections where values must be numeric (int or float).
-    _NUMERIC_SECTIONS = frozenset(
-        {
-            'Axis Microsteps per mm / Objective',
-            'Axis Travel Limit',
-            'Axis Present',
-            'Axis antibacklash',
-            'Axis Offset',
-            'Axis Timeout',
-            'Initial Position after home',
-        }
-    )
-    # Sections read by key: a board value that is not a mapping cannot be
-    # read, so it is rejected and the default kept, as a non-numeric value is.
-    _MAPPING_SECTIONS = _NUMERIC_SECTIONS | {'TurretPosition', 'Optics'}
+    def _keep_a_usable_travel(self, validated: dict) -> None:
+        """Drop the board's travel figures that would leave an axis no limit.
+
+        Each axis is judged on the pair the merge would give it: the board's
+        figure where it states one, the one held where it does not. The
+        board's margin is dropped first, then its travel, so what remains at
+        worst is the shipped pair, judged usable where it was read.
+        """
+        for axis in LIMITED_AXES:
+            for section in (MARGIN, TRAVEL):
+                travel = validated.get(TRAVEL, {}).get(axis, self._config[TRAVEL][axis])
+                margin = validated.get(MARGIN, {}).get(axis, self._config[MARGIN][axis])
+                problem = unusable_travel(travel, margin)
+                if problem is None:
+                    break
+                if axis in validated.get(section, {}):
+                    logger.warning(
+                        f'[MotorConfig] Rejecting board value {section}.{axis}='
+                        f'{validated[section].pop(axis)!r}: {problem}'
+                    )
+
+    def _merge_optics(self, board_optics: object) -> None:
+        """Merge the board's optics, removing each figure the table refuses.
+
+        A refused figure is removed with the shipped one under it: the
+        shipped focal length is the nominal lens, each unit's is measured,
+        and a scale computed from the nominal figure would be wrong in every
+        file the unit saves. With no figure here, the scale comes from the
+        next source or is unknown. An ``Optics`` that is not a mapping
+        states neither figure.
+        """
+        if not isinstance(board_optics, dict):
+            logger.warning(
+                f'[MotorConfig] Rejecting board section {OPTICS}={board_optics!r} '
+                f'(type={type(board_optics).__name__}): not a mapping; '
+                f'the unit has no pixel size or lens focal length'
+            )
+            self._config.pop(OPTICS, None)
+            return
+        held = self._config.setdefault(OPTICS, {})
+        for key, figure in board_optics.items():
+            problem = figure_problem(OPTICS, figure)
+            if problem is None:
+                held[key] = figure
+            else:
+                logger.warning(
+                    f'[MotorConfig] Rejecting board value {OPTICS}.{key}={figure!r}: '
+                    f'{problem}; the unit has no {key}'
+                )
+                held.pop(key, None)
+
+    # The sections a board figure is judged in here, each by its rule in the
+    # figure table, so no board figure reaches a read unjudged. Optics is
+    # merged on its own terms (`_merge_optics`).
+    _BOARD_JUDGED_SECTIONS = frozenset(JUDGED_SECTIONS) - {OPTICS}
 
     def _validate_board_config(self, board_config: dict) -> dict:
-        """Return a copy of board_config with invalid values removed."""
+        """A copy of ``board_config`` without the figures their section's rule refuses.
+
+        A judged section that is not a mapping cannot be read by key, so it
+        is dropped whole; the default stands in either case. A key outside
+        the judged sections is carried as it is: the board states keys
+        nothing here reads.
+        """
         cleaned = {}
         for key, value in board_config.items():
-            if key in self._MAPPING_SECTIONS and not isinstance(value, dict):
+            if key not in self._BOARD_JUDGED_SECTIONS:
+                cleaned[key] = value
+                continue
+            if not isinstance(value, dict):
                 logger.warning(
                     f'[MotorConfig] Rejecting board section {key}={value!r} '
                     f'(type={type(value).__name__}): not a mapping'
                 )
                 continue
-            if key in self._NUMERIC_SECTIONS and isinstance(value, dict):
-                valid_axes = {}
-                for axis, val in value.items():
-                    if isinstance(val, (int, float)):
-                        valid_axes[axis] = val
-                    else:
-                        logger.warning(
-                            f'[MotorConfig] Rejecting non-numeric board value '
-                            f'{key}.{axis}={val!r} (type={type(val).__name__})'
-                        )
-                cleaned[key] = valid_axes
-            elif key == 'TurretPosition' and isinstance(value, dict):
-                valid_pos = {}
-                for pos, val in value.items():
-                    if isinstance(val, (int, float)):
-                        valid_pos[pos] = val
-                    else:
-                        logger.warning(
-                            f'[MotorConfig] Rejecting non-numeric turret position {pos}={val!r}'
-                        )
-                cleaned[key] = valid_pos
-            elif key == 'Optics' and isinstance(value, dict):
-                valid_optics = {}
-                for okey, oval in value.items():
-                    if isinstance(oval, (int, float, str)):
-                        valid_optics[okey] = oval
-                    else:
-                        logger.warning(
-                            f'[MotorConfig] Rejecting invalid optics value {okey}={oval!r}'
-                        )
-                cleaned[key] = valid_optics
-            else:
-                cleaned[key] = value
+            kept = {}
+            for name, figure in value.items():
+                problem = figure_problem(key, figure)
+                if problem is None:
+                    kept[name] = figure
+                else:
+                    logger.warning(
+                        f'[MotorConfig] Rejecting board value {key}.{name}={figure!r}: {problem}'
+                    )
+            cleaned[key] = kept
         return cleaned
 
     @staticmethod
@@ -161,34 +304,77 @@ class MotorConfig:
             else:
                 base[key] = value
 
-    def _axis_lookup(self, section: str, axis: str, default=0):
-        sub = self._config.get(section)
-        if sub is None:
-            logger.warning(f"[MotorConfig] Section '{section}' not found")
-            return default
-        axis = axis.upper()
-        val = sub.get(axis)
-        if val is None:
-            logger.warning(f"[MotorConfig] Axis '{axis}' not in section '{section}'")
-            return default
-        return val
+    def _figure(self, section: str, key: str) -> object:
+        """The figure ``key`` of ``section``, as held.
+
+        Every numeric read goes through here, so a section read without a
+        row in the figure table fails on its first read.
+
+        Raises:
+            LookupError: ``section`` has no rule (``JUDGED_SECTIONS``).
+            KeyError: the config states no such figure.
+        """
+        _rule(section)
+        return self._config[section][key]
 
     # --- Axis properties ---
 
     def usteps_per_mm(self, axis: str) -> int:
-        return int(self._axis_lookup('Axis Microsteps per mm / Objective', axis, default=20157))
+        """The axis's microsteps per mm (T: per 90 degrees).
+
+        Raises:
+            KeyError: the config states none for ``axis``.
+        """
+        return int(self._figure(MICROSTEPS, axis.upper()))
 
     def travel_limit_mm(self, axis: str) -> float:
-        return float(self._axis_lookup('Axis Travel Limit', axis, default=120))
+        """The axis's stated travel, end to end, in mm.
+
+        Raises:
+            KeyError: the config states no travel for ``axis``.
+        """
+        return float(self._figure(TRAVEL, axis.upper()))
 
     def travel_limit_um(self, axis: str) -> float:
         return self.travel_limit_mm(axis) * 1000.0
 
-    def axis_present(self, axis: str) -> bool:
-        return bool(self._axis_lookup('Axis Present', axis, default=True))
+    def travel_margin_mm(self, axis: str) -> float:
+        """How far inside the axis's far end its limit sits, in mm.
+
+        Raises:
+            KeyError: the config states no travel margin for ``axis``.
+        """
+        return float(self._figure(MARGIN, axis.upper()))
+
+    def limits_um(self, axis: str) -> dict[str, float]:
+        """The travel a move of ``axis`` is held to, in um: from the home
+        position to the margin inside the far end, so that no move the
+        limits allow reaches the far switch or the stage's end."""
+        return {
+            'min': 0.0,
+            'max': (self.travel_limit_mm(axis) - self.travel_margin_mm(axis)) * 1000.0,
+        }
+
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor.
+
+        A calibration: at the factory a sample on the floor is brought to
+        focus at this Z by placing the optics module, so it is the unit's,
+        not the code's. Every objective's safe maximum Z is measured up
+        from it.
+
+        Raises:
+            KeyError: the config states none.
+        """
+        return float(self._figure(FLOOR, 'Z')) * 1000.0
 
     def antibacklash_um(self, axis: str) -> int:
-        return int(self._axis_lookup('Axis antibacklash', axis, default=0))
+        """The axis's antibacklash overshoot, in um.
+
+        Raises:
+            KeyError: the config states none for ``axis``.
+        """
+        return int(self._figure(ANTIBACKLASH, axis.upper()))
 
     def position_after_home_usteps(self, axis: str) -> int:
         """Where the firmware's HOME leaves ``axis``, in microsteps.
@@ -200,7 +386,7 @@ class MotorConfig:
             KeyError: ``axis`` has no position after home (T: the turret
                 stays where its home leaves it).
         """
-        return int(self._config['Initial Position after home'][axis.upper()])
+        return int(self._figure(AFTER_HOME, axis.upper()))
 
     # --- Motion ramp parameters (TMC5072 6-point ramp) ---
 
@@ -266,33 +452,18 @@ class MotorConfig:
     def hardware_rev(self) -> str:
         return self._config.get('HardwareRev', 'Unknown')
 
-    # --- Image center offset ---
-
-    def image_center_offset(self) -> tuple[int, int]:
-        """Return (X, Y) optical-center offset in sensor pixels.
-
-        The collimator-measured offset of the sensor from the tube lens's
-        optical axis, taken with no objective so it is objective-independent.
-        Defaults to (0, 0) -- geometric center -- when the unit was never
-        characterized.
-        """
-        section = self._config.get('ImageCenter')
-        if section is None:
-            return (0, 0)
-        return (int(section.get('X', 0)), int(section.get('Y', 0)))
-
     # --- Turret ---
 
     def turret_position_usteps(self, position: int) -> int:
-        """Get microstep position for turret slot (1-based)."""
-        section = self._config.get('TurretPosition')
-        if section is None:
-            return 0
-        val = section.get(str(position))
-        if val is None:
-            logger.warning(f'[MotorConfig] Turret position {position} not found')
-            return 0
-        return int(val)
+        """The microstep position of turret slot ``position`` (1-based).
+
+        Raises:
+            HardwareError: the config lists no such slot.
+        """
+        try:
+            return int(self._figure(TURRET, str(position)))
+        except KeyError as ex:
+            raise _PartAbsentError(f'turret slot {position}: not in the motor config') from ex
 
     # --- Optics ---
 
@@ -308,8 +479,8 @@ class MotorConfig:
                 catches this and degrades the scale honestly.
         """
         try:
-            return float(self._config['Optics']['LensFocalLength'])
-        except (KeyError, TypeError, ValueError) as ex:
+            return float(self._figure(OPTICS, 'LensFocalLength'))
+        except KeyError as ex:
             raise ConfigReadError(
                 f'motorconfig declares no numeric Optics.LensFocalLength: {ex}'
             ) from ex
@@ -323,6 +494,6 @@ class MotorConfig:
                 malformed config rather than a normal state.
         """
         try:
-            return float(self._config['Optics']['PixelSize'])
-        except (KeyError, TypeError, ValueError) as ex:
+            return float(self._figure(OPTICS, 'PixelSize'))
+        except KeyError as ex:
             raise ConfigReadError(f'motorconfig declares no numeric Optics.PixelSize: {ex}') from ex

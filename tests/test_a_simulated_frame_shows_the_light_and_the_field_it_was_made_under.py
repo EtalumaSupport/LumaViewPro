@@ -24,11 +24,27 @@ Then the bench measured a camera's move count on a Ronchi ruling, and the
 simulator had none: its cells saturated where the bench's Ronchi read in
 band, so the measurement could not be run as on the bench. A simulated
 scope can now be brought up with a Ronchi ruling at the bench's light.
+
+Then the ruling was the bench's 40 lines/mm only, so a run at another
+pitch had nothing to read. A record now gives the ruling its pitch, and
+refuses one that is not a ruling's.
+
+Then every simulated scope's slide drifted a pixel a frame, so a running
+stream looked alive on the GUI's display, and a measurement on the
+simulator read that drift as a scene that never held still. The slide now
+holds still unless the scope's record asks for the drift.
+
+Then the cells were drawn one way under every light, bright parts on a dark
+field, so brightfield, the default channel, showed them brighter than the
+clear slide around them. A channel whose field is bright now shows the
+cells as transmitted light: the clear field is the brightest part of the
+frame, and more light saturates it before the cells.
 """
 
 from __future__ import annotations
 
 import contextlib
+import threading
 
 import cv2
 import numpy as np
@@ -38,7 +54,7 @@ from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.drivers.simulated_specimen import NOMINAL_UM_PER_PX, Slide
 from _lumascope.modules.exceptions import ArgumentRefusedError
 from _lumascope.modules import common_utils
-from _lumascope.modules.layer_record import SIM_LIGHT_MAGNIFICATION
+from _lumascope.modules.channel_record import SIM_LIGHT_MAGNIFICATION
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_session import ScopeSession
 from tests.camera_fakes import grab_a_frame_made_after_now
@@ -126,23 +142,24 @@ def test_one_frame_width_of_travel_does_not_bring_the_same_field_back():
     finally:
         cam.stop_grabbing()
 
-    # Near zero for the same field, a pixel of drift apart; about 24 grey
-    # levels for unrelated fields of this sample.
-    assert _least_difference(here, a_frame_away, reach=2) > 10.0
+    # Near zero for the same field, a pixel of drift apart; about 9 grey
+    # levels for unrelated fields of this sample, whose medium between the
+    # cells is clear.
+    assert _least_difference(here, a_frame_away, reach=2) > 5.0
 
 
 def test_a_frame_after_a_move_is_drawn_where_the_stage_went_in_focus_or_not():
     """No frame after a move is served from the old position's cut or blur."""
 
     def camera(x_um: float):
-        cam = SimulatedCamera(width=192, height=128, depth_of_field_func=lambda: 4.0)
+        cam = SimulatedCamera(width=192, height=128, numerical_aperture_func=lambda: 0.3)
         cam.set_stage_xy(x_um, 0.0)
         cam.set_focal_z(5000.0)
         cam.exposure_t(10.0)
         cam.open_and_start()
         return cam
 
-    for z in (5000.0, 5006.0):  # in focus, then a depth and a half of field off
+    for z in (5000.0, 5006.0):  # in focus, then 6 um off
         moved = camera(0.0)
         moved.set_z_position(z)
         try:
@@ -179,12 +196,20 @@ def _least_difference(a: np.ndarray, b: np.ndarray, reach: int) -> float:
 
 
 @contextlib.contextmanager
-def _session(model: str, homed: bool = False, slide: Slide = Slide.CELLS):
-    """A simulated ``model``'s session with ``slide`` on its stage, homed when a test moves the stage, its camera focused where Z stands."""
+def _session(
+    model: str,
+    homed: bool = False,
+    slide: Slide = Slide.CELLS,
+    ronchi_lines_per_mm: float | None = None,
+    drift: bool = False,
+):
+    """A simulated ``model``'s session with ``slide`` on its stage, a ruling at ``ronchi_lines_per_mm``, drifting when ``drift``, homed when a test moves the stage, its camera focused where Z stands."""
     session = ScopeSession.create(
         complete_settings(microscope=model),
         simulate=True,
-        simulated=SimulatedScope(slide=slide),
+        simulated_scope=SimulatedScope(
+            slide=slide, ronchi_lines_per_mm=ronchi_lines_per_mm, drift=drift
+        ),
         warn_pre_release=False,
     )
     try:
@@ -236,11 +261,12 @@ def _image_shift(before: np.ndarray, after: np.ndarray) -> tuple[float, float]:
 
 
 def test_a_stage_move_shifts_the_image_by_the_distance_over_the_pixel_size_against_the_stage():
-    """A move of D um shifts the image D over the saved pixel size, toward lower column and row.
+    """A move of D um shifts the image D over the saved pixel size, toward lower column and higher row.
 
-    So two tiles whose fields overlap on the stage overlap in their images
-    where the stitcher's placement puts them, and the direction is the one
-    its placement and the save's row flip expect.
+    Row 0 is the top of the picture, so a move to higher Y carries the
+    sample toward its bottom. So two tiles whose fields overlap on the stage
+    overlap in their images where the stitcher's placement puts them, and
+    the direction is the one its placement expects.
     """
     with _session('LS850', homed=True) as session:
         scope = session.scope
@@ -260,7 +286,7 @@ def test_a_stage_move_shifts_the_image_by_the_distance_over_the_pixel_size_again
     rows, cols = _image_shift(here, right)
     assert abs(rows) <= 2.5 and abs(cols + 600) <= 2.5, (rows, cols)
     rows, cols = _image_shift(here, down)
-    assert abs(rows + 450) <= 2.5 and abs(cols) <= 2.5, (rows, cols)
+    assert abs(rows - 450) <= 2.5 and abs(cols) <= 2.5, (rows, cols)
 
 
 def _centre(frame: np.ndarray, size: int) -> np.ndarray:
@@ -297,12 +323,17 @@ def test_an_objective_change_rescales_the_image_by_the_ratio_of_the_pixel_sizes(
 
 
 def test_brightfield_falls_as_the_square_of_the_magnification_and_fluorescence_does_not():
-    """BF at its shipped settings is a quarter as bright on a 40x as on the 20x, a ninth on a 60x.
+    """BF at its shipped settings shows the clear field a quarter as bright on a 40x as on the 20x, a ninth on a 60x.
 
     As a clear field does on the LS850T (/3.84 and /3.99 per doubling), and
     as the catalogue's BF power says; a layer the bench has not read, here a
     fluorescence one, renders the same through each. Each frame is lit after
     its objective is chosen, so the LED's write times the light it shows.
+    Brightfield is read at the clear field, the frame's 99th percentile: its
+    mean moves with how much of the frame the cells cover, which differs
+    from one objective's field to the next. Each BF frame is exposed four
+    times as long as shipped, which keeps the ratios: at the shipped
+    exposure the 60x's clear field is 5 grey levels, too few to read.
     """
     means = {}
     with _session('LS850') as session:
@@ -310,7 +341,11 @@ def test_brightfield_falls_as_the_square_of_the_magnification_and_fluorescence_d
         for objective in ('20x Oly', '40x w/collar', '60x w/collar'):
             session.select_objective(objective)
             for layer in ('BF', LED1):
-                means[objective, layer] = float(_shown(scope, layer, *_SHIPPED[layer]).mean())
+                ma, ms, db = _SHIPPED[layer]
+                frame = _shown(scope, layer, ma, ms * 4 if layer == 'BF' else ms, db)
+                means[objective, layer] = float(
+                    np.percentile(frame, 99) if layer == 'BF' else frame.mean()
+                )
 
     at_20x = means['20x Oly', 'BF']
     # The sample is drawn at each objective's scale, so its mean moves a few
@@ -367,20 +402,69 @@ def test_each_slider_moves_the_image_from_the_layer_s_shipped_settings(model, la
     assert not dimmer, f'raising each slider from {at_shipped:.1f} did not brighten: {brighter}'
 
 
-# A bright modality and a dim one.
-@pytest.mark.parametrize('layer', ['BF', LED1])
-def test_a_layer_at_its_shipped_settings_shows_the_field_unsaturated(layer):
+def test_a_dark_field_layer_at_its_shipped_settings_shows_its_bright_parts_unsaturated():
     with _scope('LS850') as scope:
-        frame = _shown(scope, layer, *_SHIPPED[layer])
-    assert 0.75 * 255 < frame.max() < 255, (layer, int(frame.min()), int(frame.max()))
+        frame = _shown(scope, LED1, *_SHIPPED[LED1])
+    # The brightest parts reach 190 of 255: the cells' fine granules dim a
+    # nucleus by about their mean depth wherever it is.
+    assert 0.7 * 255 < frame.max() < 255, (int(frame.min()), int(frame.max()))
+
+
+# The two simulated cameras: the stand-in and the FX2's sensor.
+@pytest.mark.parametrize('model', ['LS850', 'LS720'])
+def test_a_bright_field_layer_at_its_shipped_settings_shows_the_clear_field_brightest_and_unsaturated(
+    model,
+):
+    """The clear slide is the brightest part of a brightfield frame, and at the shipped settings it is unclipped.
+
+    The slide's granules absorb, so its brightest points are where it has
+    none, a share of the field and not a few pixels; the cells pass at most
+    seven tenths of the slide's light and never reach them.
+    """
+    with _scope(model) as scope:
+        frame = _shown(scope, 'BF', *_SHIPPED['BF'])
+    near_the_top = float((frame >= 0.9 * frame.max()).mean())
+    assert frame.max() < 255, int(frame.max())
+    assert near_the_top >= 0.01, (near_the_top, int(frame.max()))
 
 
 def test_more_light_saturates_the_brightest_pixels_first():
+    """In brightfield the brightest pixels are the clear slide's: six times the shipped exposure saturates its brightest share and leaves the cells' darkest parts under full scale."""
     ma, ms, db = _SHIPPED['BF']
     with _scope('LS850') as scope:
-        frame = _shown(scope, 'BF', ma, ms * 1.5, db)
+        frame = _shown(scope, 'BF', ma, ms * 6, db)
     saturated = float((frame == 255).mean())
-    assert 0 < saturated < 0.5, f'{saturated:.1%} of the field is at full scale'
+    assert saturated >= 0.01, f'{saturated:.1%} of the field is at full scale'
+    assert np.percentile(frame, 5) < 255, 'the cells saturated with the clear field'
+
+
+# The two simulated cameras: the stand-in and the FX2's sensor.
+@pytest.mark.parametrize('model', ['LS850', 'LS720'])
+def test_a_bright_and_a_dark_field_lit_together_show_the_sum_of_each(model):
+    """Brightfield and a fluorescence channel lit at once show the cells as each shows them, added.
+
+    On the 40x, where brightfield's light is a sixteenth of the 10x's and
+    fluorescence's is the same, so one exposure shows both well inside the
+    sensor's range.
+    """
+    with _session(model) as session:
+        scope = session.scope
+        session.select_objective('40x Meiji')
+        scope.camera.set_exposure_ms(40.0)
+        scope.camera.set_gain_db(1.0)
+        alone = {}
+        for layer, current in (('BF', 1.0), (LED1, 250.0)):
+            scope.illumination.leds_off()
+            scope.illumination.led_on(layer, current)
+            alone[layer] = scope.imaging.capture_still(accept_dark=True).image.astype(int)
+        scope.illumination.led_on('BF', 1.0)
+        together = scope.imaging.capture_still(accept_dark=True).image.astype(int)
+
+    assert alone[LED1].max() >= 20, f'the fluorescence channel showed {alone[LED1].max()} at most'
+    assert alone['BF'].max() < 255 - alone[LED1].max(), 'the sum would saturate'
+    expected = alone['BF'] + alone[LED1]
+    # Each frame alone is rounded once, and the sum once.
+    assert np.abs(together - expected).max() <= 2
 
 
 def test_the_ronchi_reads_at_the_move_count_s_start_as_the_bench_s_did():
@@ -405,20 +489,96 @@ def test_the_ronchi_reads_at_the_move_count_s_start_as_the_bench_s_did():
 @pytest.mark.parametrize('model', ['LS850', 'LS620'])
 def test_the_ronchi_shows_its_25_um_bars_along_the_rows(model):
     with _session(model, slide=Slide.RONCHI) as session:
-        session.select_objective('20x Oly')
-        frame = _shown(session.scope, 'BF', 25.0, 25.0, 0.0).astype(np.float64)
-        um_per_px = _pixel_size(session.scope)
+        frame, um_per_px = _ruling_on_the_20x(session)
 
     across_each_row = float(np.ptp(frame, axis=1).max())
     assert across_each_row <= 1, f'a row varies {across_each_row} DN across its columns'
-    rows = frame.mean(axis=1)
-    spectrum = np.abs(np.fft.rfft(rows - rows.mean()))
-    period_um = len(rows) / (int(np.argmax(spectrum[1:])) + 1) * um_per_px
+    period_um = _bar_period_um(frame, um_per_px)
     # The spectrum's bins are a few per cent apart at a 20x frame's height.
     assert 0.95 < period_um / 25.0 < 1.05, f'the bars repeat every {period_um:.1f} um'
+
+
+def test_a_ruling_given_its_pitch_shows_its_bars_at_that_pitch():
+    """A 100 lines/mm ruling, given on the record, repeats every 10 um where the bench's 40 lines/mm repeats every 25."""
+    with _session('LS850', slide=Slide.RONCHI, ronchi_lines_per_mm=100.0) as session:
+        period_um = _bar_period_um(*_ruling_on_the_20x(session))
+
+    assert 0.95 < period_um / 10.0 < 1.05, f'the bars repeat every {period_um:.1f} um'
+
+
+def test_a_pitch_is_refused_unless_it_is_a_ruling_s_positive_pitch():
+    """A pitch of 0, a negative, a NaN, an infinity, or any pitch with the cells on the stage: no record is built."""
+    given = [
+        (Slide.RONCHI, 0.0, 'fault_bound'),
+        (Slide.RONCHI, -40.0, 'fault_bound'),
+        (Slide.RONCHI, float('nan'), 'not_a_number'),
+        (Slide.RONCHI, float('inf'), 'not_a_number'),
+        (Slide.CELLS, 40.0, 'fault_bound'),
+    ]
+    wrong = []
+    for slide, pitch, reason in given:
+        try:
+            SimulatedScope(slide=slide, ronchi_lines_per_mm=pitch)
+        except ArgumentRefusedError as refused:
+            if (refused.reason, refused.argument) != (reason, 'ronchi_lines_per_mm'):
+                wrong.append((slide, pitch, refused.reason, refused.argument))
+        else:
+            wrong.append((slide, pitch, 'built'))
+    assert not wrong, wrong
+
+
+def _ruling_on_the_20x(session) -> tuple[np.ndarray, float]:
+    """The session's brightfield frame of its ruling through the 20x, and the frame's pixel size in um."""
+    session.select_objective('20x Oly')
+    frame = _shown(session.scope, 'BF', 25.0, 25.0, 0.0).astype(np.float64)
+    return frame, _pixel_size(session.scope)
+
+
+def _bar_period_um(frame: np.ndarray, um_per_px: float) -> float:
+    """How often the bars along ``frame``'s rows repeat, in um, from the rows' strongest frequency."""
+    rows = frame.mean(axis=1)
+    spectrum = np.abs(np.fft.rfft(rows - rows.mean()))
+    return len(rows) / (int(np.argmax(spectrum[1:])) + 1) * um_per_px
 
 
 def test_a_real_scope_refuses_a_slide():
     with pytest.raises(ArgumentRefusedError) as refused:
         build_scope(simulate=False, sim_slide=Slide.RONCHI)
     assert (refused.value.reason, refused.value.argument) == ('needs_simulated_scope', 'sim_slide')
+
+
+def _delivered_frames(scope, count: int) -> list[np.ndarray]:
+    """The next ``count`` frames the camera delivers, in order, under the settings in force."""
+    frames: list[np.ndarray] = []
+    enough = threading.Event()
+
+    def keep(frame):
+        if len(frames) < count:
+            frames.append(frame.image.copy())
+        if len(frames) == count:
+            enough.set()
+
+    scope.imaging.add_frame_listener(keep, name='consecutive frames')
+    try:
+        assert enough.wait(10.0), f'{len(frames)} of {count} frames delivered'
+    finally:
+        scope.imaging.remove_frame_listener(keep)
+    return frames
+
+
+# Each simulated camera draws the slide its own way: the stand-in camera and
+# the FX2's sensor.
+@pytest.mark.parametrize('model', ['LS850', 'LS620'])
+def test_the_slide_holds_still_unless_the_record_asks_for_the_drift(model):
+    """Consecutive frames at one position and one setting are the same picture on a still slide, and not all the same when the record asks for the drift."""
+    pictures = {}
+    for drift in (False, True):
+        with _session(model, slide=Slide.RONCHI, drift=drift) as session:
+            # The still returns once the settings are in force, so every
+            # frame after it is made under them.
+            _shown(session.scope, 'BF', *_SHIPPED['BF'])
+            frames = _delivered_frames(session.scope, 5)
+        pictures[drift] = {frame.tobytes() for frame in frames}
+
+    assert len(pictures[False]) == 1, f'{len(pictures[False])} different pictures on a still slide'
+    assert len(pictures[True]) > 1, 'the drifting slide gave one picture'

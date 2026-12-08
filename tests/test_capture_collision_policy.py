@@ -40,13 +40,15 @@ from _lumascope.modules.objectives_loader import ObjectiveLoader
 from _lumascope.modules.protocol_post_processor import ProtocolPostProcessor
 from _lumascope.modules.protocol_post_processing_result import PostProcResult
 
+from tests.disk_fakes import PLENTY_MB, free_space_is
 from tests.test_protocol_overwrite_guard import _build_tsv, _step_row
 from tests.test_validate_steps import (
     _make_protocol,
     _valid_step,
 )
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import GRAY, release_colors
 from _lumascope.modules.coord_transformations import PlateLocation
+from _lumascope.modules.image_mode import RecordingFormat
 from tests.log_capture import records_of
 from tests.stock_channels import LED0, LED1
 from tests.installation_fixtures import shipped_grids
@@ -89,7 +91,6 @@ def test_validate_for_run_refuses_two_steps_renamed_to_one_label():
     errors = p.validate_for_run(
         objective_helper=ObjectiveLoader(),
         wellplate_loader=WellPlateLoader(),
-        led_max_ma=1000,
     )
     collision_errors = [e for e in errors if 'would save captures' in e]
     assert len(collision_errors) == 1, errors
@@ -119,7 +120,6 @@ def test_validate_for_run_allows_image_and_video_step_sharing_name():
     errors = p.validate_for_run(
         objective_helper=ObjectiveLoader(),
         wellplate_loader=WellPlateLoader(),
-        led_max_ma=1000,
     )
     assert not any('would save captures' in e for e in errors), errors
 
@@ -143,8 +143,8 @@ def test_load_warns_same_base_in_same_tile_group_and_still_loads(tmp_path, centr
     proto = protocol_from_file(
         file_path=tsv,
     )
-    assert proto.num_steps() == 2, 'the file must load so the user can rename the steps'
-    captured = [n.message for n in centre_posts]
+    assert proto.num_steps == 2, 'the file must load so the user can rename the steps'
+    captured = [n.detail for n in centre_posts]
     assert len(captured) == 1, captured
     assert 'refused' in captured[0].lower()
     assert 'rename' in captured[0].lower()
@@ -163,9 +163,9 @@ def _insert_layer_config():
         'gain_db': 10.0,
         'auto_gain': False,
         'exposure_ms': 5.0,
-        'sum': 1,
+        'frames_summed': 1,
         'acquire': 'image',
-        'video_config': {'duration': 5},
+        'video_duration_s': 5,
     }
 
 
@@ -182,11 +182,10 @@ def test_custom_step_count_resumes_past_loaded_labels(tmp_path):
         channel_group_id=proto.new_channel_group_id(),
         turret_slot=-1,
         step_name=None,
-        layer='BF',
-        layer_config=_insert_layer_config(),
+        channel='BF',
+        channel_config=_insert_layer_config(),
         plate_position=PlateLocation(x_mm=10.0, y_mm=10.0, z_um=5000.0),
         objective_id='4x Oly',
-        stim_configs={},
         before_step_index=None,
         after_step_index=0,
     )
@@ -228,13 +227,7 @@ class _FakePostProcessor(ProtocolPostProcessor):
 
     def _group_algorithm(self, path, df, **kwargs):
         self.algorithm_calls.append(df.iloc[0]['OutName'])
-        actual = df.iloc[0].get('ActualOutPath')
-        # A writer that relocated the output (collision suffix, container
-        # fallback) reports where the file really landed.
-        return PostProcResult.ok(
-            significant_bits=8,
-            actual_output_file_loc=actual if actual else None,
-        )
+        return PostProcResult.ok(significant_bits=8)
 
     def _add_record(self, protocol_post_record, alg_metadata, root_path, **kwargs):
         self.records_added.append(kwargs.get('file_path'))
@@ -314,27 +307,6 @@ def test_post_processor_mixed_collision_refuses_only_colliding_groups(tmp_path, 
     post_record.complete.assert_called_once()
 
 
-def test_post_processor_records_writer_relocated_output(tmp_path, monkeypatch):
-    # When the group algorithm reports the output landed elsewhere
-    # (collision suffix / container fallback), the record must carry the
-    # ACTUAL path, not the requested one.
-    processor = _FakePostProcessor()
-    post_record = MagicMock()
-    post_record.file_exists_in_records.return_value = False
-    images_df = _fake_images_df(['A1_BF_video.mp4'])
-    actual = tmp_path / 'ZProject' / 'A1_BF_video_000001.avi'
-    images_df['ActualOutPath'] = str(actual)
-
-    result = _drive_load_folder(processor, tmp_path, monkeypatch, images_df, post_record)
-
-    assert result['status'] is True
-    assert len(processor.records_added) == 1
-    recorded = pathlib.Path(str(processor.records_added[0]))
-    assert recorded == actual.relative_to(tmp_path), (
-        f'the record must point at the relocated file; got {recorded}'
-    )
-
-
 def test_post_processor_resume_skip_unaffected_by_collision_check(tmp_path, monkeypatch):
     processor = _FakePostProcessor()
     post_record = MagicMock()
@@ -352,8 +324,10 @@ def test_post_processor_resume_skip_unaffected_by_collision_check(tmp_path, monk
     assert result == {
         'status': True,
         'message': 'Success.',
-        'new_count': 0,
-        'output_root': str(tmp_path),
+        # Outputs already made, not single images: there was something to
+        # combine, and it was combined before.
+        'nothing_to_combine': False,
+        'output_folder': str(tmp_path),
         # Everything was already in the record, so nothing was produced this
         # run -- the empty list is the honest answer, not a missing key.
         'artifact_paths': [],
@@ -394,30 +368,31 @@ def _write_one_frame_and_close(writer):
 
 
 def test_video_writer_uniquifies_existing_output_path(tmp_path, caplog):
-    # Collision resolution runs at encoder init -- after the backend (and
-    # so the REAL container suffix) is known -- and writer.output_path is
-    # the record authority. Pre-create the path the active backend will
-    # actually open (.avi covers the cv2 fallback; .mp4 covers PyAV).
+    # The name is picked when the writer is made, the path_utils rule
+    # (``_001`` first), and writer.output_path names it before any frame:
+    # a grey writer opens its container only at the first frame, and a
+    # cleanup reading output_path before then must not reach the earlier
+    # file.
     from _lumascope.modules.video_writer import VideoWriter
 
     requested = tmp_path / 'A1_BF_video.mp4'
-    for suffix in ('.mp4', '.avi'):
-        requested.with_suffix(suffix).write_bytes(b'previous recording')
+    requested.write_bytes(b'previous recording')
 
     with caplog.at_level(logging.INFO):
         writer = VideoWriter(output_path=requested, fps=5.0)
+        named_before_a_frame = writer.output_path
         _write_one_frame_and_close(writer)
     captured = _video_writer_lines(caplog)
 
     actual = writer.output_path
-    assert actual.stem == 'A1_BF_video_000001', (
-        f'an existing output must gain a numeric suffix; writer landed on {actual}'
+    assert named_before_a_frame == actual == tmp_path / 'A1_BF_video_001.mp4', (
+        f'an existing output moves to the next free name when the writer is made; '
+        f'named {named_before_a_frame} before a frame, landed on {actual}'
     )
-    assert actual.exists() and actual.stat().st_size > 0
-    for suffix in ('.mp4', '.avi'):
-        assert requested.with_suffix(suffix).read_bytes() == b'previous recording', (
-            'the pre-existing recording must be untouched'
-        )
+    assert actual.stat().st_size > 0
+    assert requested.read_bytes() == b'previous recording', (
+        'the pre-existing recording must be untouched'
+    )
     assert any(level == 'WARNING' and 'collision' in msg for level, msg in captured), (
         f'the rename must be surfaced as a warning; captured: {captured}'
     )
@@ -434,9 +409,7 @@ def test_video_writer_keeps_fresh_output_path(tmp_path, caplog):
     captured = _video_writer_lines(caplog)
 
     actual = writer.output_path
-    # The backend may rewrite the container suffix (.avi fallback), but a
-    # fresh path never gains a collision suffix.
-    assert actual.stem == 'A1_BF_video', f'no collision -> the plain name; got {actual.name}'
+    assert actual == requested, f'no collision -> the plain name; got {actual.name}'
     assert actual.exists()
     assert not any('collision' in msg for _, msg in captured)
 
@@ -448,15 +421,13 @@ def test_video_step_row_records_writers_actual_path(tmp_path, monkeypatch, sim_s
     import _lumascope.modules.protocol_recording as protocol_recording
     from tests.video_step_drives import ElapsedClock, video_step_on
 
-    monkeypatch.setattr(protocol_recording, 'check_disk_space_ok', lambda *a, **k: (True, 999999))
+    free_space_is(monkeypatch, PLENTY_MB)
 
     # The first frame the writer takes ends the 1 s recording.
     elapsed = ElapsedClock()
     added = []
 
     class _RelocatingWriter:
-        dropped_frames = 0
-
         def __init__(self, **kwargs):
             self.output_path = kwargs['output_path'].with_name('clip_000001.mp4')
 
@@ -473,8 +444,8 @@ def test_video_step_row_records_writers_actual_path(tmp_path, monkeypatch, sim_s
     recorder = video_step_on(
         sim_scope,
         tmp_path,
-        step={'Color': 'BF'},
-        video_as_frames=False,
+        step={'channel': 'BF'},
+        recording_format=RecordingFormat.MP4,
         record_step_row=lambda **kw: rows.append(kw),
         elapsed_clock=elapsed,
     )
@@ -488,6 +459,49 @@ def test_video_step_row_records_writers_actual_path(tmp_path, monkeypatch, sim_s
         f'got {rows[0]["capture_result_file_name"]}'
     )
     assert rows[0]['frame_count'] == len(added)
+
+
+def test_two_video_steps_of_one_name_each_keep_their_own_manifest(tmp_path, monkeypatch, sim_scope):
+    # Two MP4 recordings asking one name in one folder: the second video
+    # moves to the next free name, and each manifest is named for its own
+    # video and describes it -- not the requested name, which the second
+    # manifest would overwrite.
+    import json
+
+    import _lumascope.modules.protocol_recording as protocol_recording
+    from tests.video_step_drives import ElapsedClock, video_step_on
+
+    free_space_is(monkeypatch, PLENTY_MB)
+    real_writer = protocol_recording.VideoWriter
+    frame_counts = {}
+    for _ in range(2):
+        elapsed = ElapsedClock()
+
+        class _EndsAtItsFirstFrame(real_writer):
+            def add_frame(self, *args, _elapsed=elapsed, **kwargs):
+                super().add_frame(*args, **kwargs)
+                _elapsed.pass_duration()
+
+            def close(self):
+                super().close()
+                frame_counts[self.output_path.name] = self.frame_count
+
+        monkeypatch.setattr(protocol_recording, 'VideoWriter', _EndsAtItsFirstFrame)
+        recorder = video_step_on(
+            sim_scope,
+            tmp_path,
+            step={'channel': 'BF'},
+            recording_format=RecordingFormat.MP4,
+            elapsed_clock=elapsed,
+        )
+        assert recorder.run_blocking() == protocol_recording.COMPLETED
+        assert recorder.wait_until_finished(timeout=10.0), 'the finish thread must complete'
+
+    videos = sorted(tmp_path.rglob('clip*.mp4'))
+    assert [video.name for video in videos] == ['clip.mp4', 'clip_001.mp4']
+    for video in videos:
+        manifest = json.loads(video.with_name(f'{video.stem}_manifest.json').read_text())
+        assert manifest['frames_written'] == frame_counts[video.name], video.name
 
 
 def test_video_builder_create_video_reports_actual_output_file(tmp_path):
@@ -507,32 +521,133 @@ def test_video_builder_create_video_reports_actual_output_file(tmp_path):
             'Filepath': [f'frame_{i:04}.tiff' for i in range(2)],
             'Scan Count': range(2),
             'Timestamp': '',
-            'Color': None,
         }
     )
 
     requested = tmp_path / 'out.mp4'
-    for suffix in ('.mp4', '.avi'):
-        requested.with_suffix(suffix).write_bytes(b'taken')
+    requested.write_bytes(b'taken')
 
     builder = VideoBuilder(has_turret=False)
     result = builder._create_video(
         path=frames_dir,
         df=df,
         frame_rate_fps=5,
+        vfr=False,
         enable_timestamp_overlay=False,
         output_file_loc=requested,
         on_progress=None,
         total_groups=1,
         current_group=1,
-        channel_colors=release_colors(),
+        color=GRAY,
     )
     assert result['status'] is True
     actual = pathlib.Path(str(result['actual_output_file_loc']))
-    assert actual.stem == 'out_000001', (
+    assert actual.name == 'out_001.mp4', (
         f'_create_video must report the relocated output; got {actual}'
     )
     assert actual.exists() and actual.stat().st_size > 0
+
+
+def _a_run_with_one_video_group(tmp_path, scans=2):
+    from tests.test_a_group_whose_frames_cannot_be_used_fails_alone import _run_folder
+
+    return _run_folder(
+        tmp_path,
+        [{'name': 'A1_BF', 'well': 'A1', 'x': 14.38, 'scan': scan} for scan in range(scans)],
+    )
+
+
+def _build_the_runs_video(folder):
+    from _lumascope.modules.channel_record import release_colors
+    from _lumascope.modules.video_builder import VideoBuilder
+    from tests.installation_fixtures import shipped_grids
+
+    return VideoBuilder(has_turret=False).load_folder(
+        path=folder,
+        tiling_grids=shipped_grids(),
+        frame_rate_fps=5,
+        enable_timestamp_overlay=False,
+        channel_colors=release_colors(),
+    )
+
+
+def test_a_run_groups_video_is_written_onto_its_planned_name(tmp_path):
+    # A group's video is named from what it was made from, so a rebuild
+    # over an unrecorded file at that name (its record set aside) replaces
+    # it, as every other build does, and the next build finds it recorded:
+    # no numbered copy the record never names.
+    folder = _a_run_with_one_video_group(tmp_path)
+    (planned,) = _build_the_runs_video(folder)['artifact_paths']
+    (folder / 'protocol_post_record.tsv').unlink()
+
+    rebuilt = _build_the_runs_video(folder)
+    again = _build_the_runs_video(folder)
+
+    assert rebuilt['artifact_paths'] == [planned]
+    assert [video.name for video in folder.rglob('*.mp4')] == [pathlib.Path(planned).name]
+    assert pathlib.Path(planned).name in (folder / 'protocol_post_record.tsv').read_text()
+    assert again['artifact_paths'] == []
+
+
+def test_a_run_groups_video_whose_encode_raises_leaves_no_file(tmp_path, monkeypatch):
+    from _lumascope.modules.video_builder import VideoBuilder
+
+    # The container's file appears at its first muxed packet, which the
+    # encoder holds back for its first frames, so the encode dies at the
+    # last of enough frames that a file is on disk when it does.
+    scans = 12
+    folder = _a_run_with_one_video_group(tmp_path, scans=scans)
+    real_add = VideoBuilder._add_source_frame
+    written = []
+
+    # a stand-in by design: an encode that dies part-way, which no simulated
+    # device produces
+    def _dies_at_the_last_frame(self, writer, image_path, **kwargs):
+        if len(written) == scans - 1:
+            written.append(writer.output_path.exists())
+            raise RuntimeError('the encode died part-way')
+        written.append(image_path)
+        return real_add(self, writer, image_path, **kwargs)
+
+    monkeypatch.setattr(VideoBuilder, '_add_source_frame', _dies_at_the_last_frame)
+
+    with pytest.raises(RuntimeError, match='part-way'):
+        _build_the_runs_video(folder)
+
+    assert written[-1] is True, 'the writer had a file on disk when the encode died'
+    assert list(folder.rglob('*.mp4')) == []
+
+
+def test_a_run_groups_video_that_cannot_take_its_name_stops_the_build_naming_it(
+    tmp_path, monkeypatch
+):
+    # The planned name held open (a player on Windows): the move fails, the
+    # earlier video keeps its bytes, the build stops at it with the OS's
+    # words, and no temporary is left behind.
+    import os
+
+    folder = _a_run_with_one_video_group(tmp_path)
+    (planned,) = _build_the_runs_video(folder)['artifact_paths']
+    earlier = pathlib.Path(planned).read_bytes()
+    (folder / 'protocol_post_record.tsv').unlink()
+    real_replace = os.replace
+
+    # a stand-in by design: a file held open by another program, which no
+    # simulated device produces; every other move (the record's) is real
+    def _held_open(source, target):
+        if str(target).endswith('.mp4'):
+            raise PermissionError(13, 'the file is open in another program', str(target))
+        return real_replace(source, target)
+
+    monkeypatch.setattr(os, 'replace', _held_open)
+
+    with pytest.raises(PostProcessingFailedError) as failed:
+        _build_the_runs_video(folder)
+
+    assert f'{pathlib.Path(planned).name}: it could not be written' in str(failed.value)
+    assert 'open in another program' in str(failed.value)
+    assert pathlib.Path(planned).read_bytes() == earlier
+    assert [video.name for video in folder.rglob('*.mp4')] == [pathlib.Path(planned).name]
 
 
 # ---------------------------------------------------------------------------
@@ -553,7 +668,7 @@ def test_loader_infers_tiling_from_tile_column(tmp_path):
     proto = protocol_from_file(
         file_path=tsv,
     )
-    assert proto.tiling() == '2x2'
+    assert proto.tiling == '2x2'
 
 
 def test_tile_shaped_names_with_empty_tile_column_infer_no_tiling(tmp_path):
@@ -573,7 +688,7 @@ def test_tile_shaped_names_with_empty_tile_column_infer_no_tiling(tmp_path):
         file_path=tsv,
     )
     # Anything but the no-tiling label means a tiling was faked from the names.
-    assert proto.tiling() == '1x1'
+    assert proto.tiling == '1x1'
     # The user text itself survives as the labels.
     assert list(proto.steps()['Label']) == ['Region_TA1', 'Region_TA2', 'Region_TB1', 'Region_TB2']
 
@@ -659,13 +774,12 @@ def test_labels_differing_only_in_stripped_chars_collide(tmp_path, centre_posts)
         file_path=tsv,
     )
     assert list(proto.steps()['Label']) == ['A1', 'A1']
-    notified = [n.message for n in centre_posts]
+    notified = [n.detail for n in centre_posts]
     assert len(notified) == 1 and 'refused' in notified[0].lower(), notified
 
     errors = proto.validate_for_run(
         objective_helper=ObjectiveLoader(),
         wellplate_loader=WellPlateLoader(),
-        led_max_ma=1000,
     )
     assert any('would save captures' in e for e in errors), errors
 
@@ -686,7 +800,7 @@ def test_same_base_different_objective_is_not_a_collision(tmp_path, centre_posts
     proto = protocol_from_file(
         file_path=tsv,
     )
-    assert proto.num_steps() == 2
+    assert proto.num_steps == 2
     assert centre_posts == [], centre_posts
 
     # Run leg: no collision errors either.
@@ -699,7 +813,6 @@ def test_same_base_different_objective_is_not_a_collision(tmp_path, centre_posts
     errors = p.validate_for_run(
         objective_helper=ObjectiveLoader(),
         wellplate_loader=WellPlateLoader(),
-        led_max_ma=1000,
     )
     assert not any('would save captures' in e for e in errors), errors
 
@@ -714,7 +827,6 @@ def test_same_base_same_objective_still_refused_at_run_start():
     errors = p.validate_for_run(
         objective_helper=ObjectiveLoader(),
         wellplate_loader=WellPlateLoader(),
-        led_max_ma=1000,
     )
     collision_errors = [e for e in errors if 'would save captures' in e]
     assert len(collision_errors) == 1, errors

@@ -5,7 +5,7 @@ A downward Z move to a place first drives to the backlash below its
 target, then up to it, so the backlash is always taken the same way. Every
 production move of Z to a place asked for that and every move by a distance
 did not, each caller choosing for itself. ``move_z`` and ``move_z_by`` decide
-it; ``overshoot_enabled`` stays for a bench script that measures the backlash
+it; ``approach_from_below`` stays for a bench script that measures the backlash
 and says so explicitly.
 
 Observed as the targets the board is sent, on the simulated LS850's board,
@@ -52,10 +52,10 @@ def _z_targets_sent(scope, monkeypatch, move) -> list[float]:
         pytest.param(lambda m: m.move_z(_LOW_UM), True, id='to-a-place'),
         pytest.param(lambda m: m.move_z_by(_LOW_UM - _HIGH_UM), False, id='by-a-distance'),
         pytest.param(
-            lambda m: m.move_z(_LOW_UM, overshoot_enabled=False), False, id='to-a-place-bench-off'
+            lambda m: m.move_z(_LOW_UM, approach_from_below=False), False, id='to-a-place-bench-off'
         ),
         pytest.param(
-            lambda m: m.move_z_by(_LOW_UM - _HIGH_UM, overshoot_enabled=True),
+            lambda m: m.move_z_by(_LOW_UM - _HIGH_UM, approach_from_below=True),
             True,
             id='by-a-distance-bench-on',
         ),
@@ -71,4 +71,4 @@ def test_a_downward_z_move_approaches_from_below_as_the_rule_or_the_bench_says(
 
     leg = [_LOW_UM - backlash, _LOW_UM]
     assert sent == (leg if approaches else [_LOW_UM])
-    assert scope.motion.get_target_positions()['Z'] == _LOW_UM
+    assert scope.motion.target_positions['Z'] == _LOW_UM

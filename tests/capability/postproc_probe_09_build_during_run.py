@@ -42,6 +42,7 @@ import sys
 import time
 
 import harness
+from _lumascope.modules.scope_parts import Board
 from harness import HARDWARE, check, figure, hardware_session, headless_session, probe_dir, report
 from tests.stock_channels import LED0
 
@@ -90,7 +91,7 @@ def _capture_still(session, layers):
     if not layers:
         return
     for layer in layers:
-        session.set_channel_acquire(layer, 'image')
+        session.set_channel_settings(layer, acquire='image')
     print(f'STILL: {", ".join(layers)} captured as still images for these runs', flush=True)
 
 
@@ -99,9 +100,9 @@ def _refuse_video_layers(session):
     does not look, so neither the timing nor the build load would be real."""
     import _lumascope.modules.common_utils as common_utils
 
-    settings = session.get_settings_snapshot()
+    settings = session.settings_snapshot
     video = [
-        layer for layer in common_utils.get_layers() if settings[layer].get('acquire') == 'video'
+        layer for layer in common_utils.get_channels() if settings[layer].get('acquire') == 'video'
     ]
     if video:
         print(
@@ -114,9 +115,7 @@ def _refuse_video_layers(session):
 
 def _start(runner, protocol, parent, name):
     parent.mkdir(parents=True, exist_ok=True)
-    return runner.start_protocol(
-        protocol, sequence_name=name, parent_dir=str(parent), enable_image_saving=True
-    )
+    return runner.start_protocol(protocol, parent_dir=str(parent), enable_image_saving=True)
 
 
 def _finish(pending, started, parent):
@@ -189,7 +188,11 @@ def _report_run(name, outcome, started, ended, record):
 def main():
     args = _arguments()
     live = probe_dir('build_during_run')
-    session_cm = hardware_session() if HARDWARE else headless_session(live, acquiring=('BF', LED0))
+    session_cm = (
+        hardware_session(needs=(Board.CAMERA,))
+        if HARDWARE
+        else headless_session(live, acquiring=('BF', LED0))
+    )
     with session_cm as (session, runner):
         if args.labware is not None:
             session.select_labware(args.labware)
@@ -198,15 +201,13 @@ def main():
         if args.first == 'hyperstack':
             from _lumascope.modules import image_mode
 
-            session.update_settings(
-                'image_output_format.sequenced', image_mode.OutputFormat.HYPERSTACK
-            )
+            session.set_setting('image_output_format.run', image_mode.OutputFormat.HYPERSTACK)
         protocol = session.new_protocol(tiling=args.tiling)
         session.set_protocol_schedule(
             protocol, period_s=args.period, duration_s=args.period * args.scans
         )
         figure('first', args.first)
-        figure('protocol.steps', protocol.num_steps())
+        figure('protocol.steps', protocol.num_steps)
         figure('protocol.scans', args.scans)
         figure('labware', args.labware or "the scope's own selection")
 
@@ -215,7 +216,7 @@ def main():
             pending_a = _start(runner, protocol, live / 'A', 'probe_A')
         else:
             (live / 'A').mkdir(parents=True, exist_ok=True)
-            pending_a = runner.start_composite(sequence_name='probe_A', parent_dir=str(live / 'A'))
+            pending_a = runner.start_composite(parent_dir=str(live / 'A'))
 
         pending_b, start_b, refused = _start_when_admitted(runner, protocol, live / 'B', 'probe_B')
         steps_at_b = _post_run_steps(session)
@@ -230,7 +231,11 @@ def main():
             check(
                 'A: the composite run completed', outcome_a.status == 'completed', outcome_a.status
             )
-            check('A: the composite merged', outcome_a.merged, outcome_a.merge_reason)
+            check(
+                'A: the composite merged',
+                outcome_a.artifact_path is not None,
+                outcome_a.merge_reason,
+            )
         outcome_b, _, end_b, record_b = _finish(pending_b, start_b, live / 'B')
         _report_run('B', outcome_b, start_b, end_b, record_b)
         figure('B.refused_for_post_processing', refused.count('post_processing_running'))

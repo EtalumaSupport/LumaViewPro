@@ -22,13 +22,19 @@ import threading
 import time
 from unittest.mock import MagicMock
 
-from _lumascope.modules.activity_claim import ActivityClaim, RunIdentity
+from _lumascope.modules.activity_claim import ActivityClaim, RunIdentity, acting
 from _lumascope.modules.caller import Caller
 from _lumascope.modules.image_mode import ImageCaptureConfig
-from _lumascope.modules.run_outcome import CaptureTally
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
+from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
+from _lumascope.modules.run_outcome import CaptureTally, RunEnding, RunStatus
 from tests.scope_fakes import swap_lanes
+
+# The stored auto-gain block a shipped settings file holds, as a run carries it.
+STOCK_AUTO_GAIN = AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
 from tests.settings_fixtures import complete_settings
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
+from _lumascope.modules.image_mode import RecordingFormat
 
 
 def held_run_claim():
@@ -36,6 +42,32 @@ def held_run_claim():
     lease is taken under. Each call is a fresh claim, so two leases never
     share one; release() it to strand a lease taken under it."""
     return ActivityClaim().try_claim('protocol', run=run_identity())
+
+
+def a_claim_its_scope_asks(scope) -> ActivityClaim:
+    """The claim a runner takes, given to its scope too, as a session composes them.
+
+    A session hands its scope and its runner one claim, so the run's taking
+    acts for the scope's holder: the members only the holder may call (the
+    scope's ``halt``, its ``force_off``) admit the run's own threads. A rig
+    that gave the runner a claim its scope never asked built a pairing no
+    session builds, and the run's fault paths were refused.
+    """
+    claim = ActivityClaim()
+    scope.set_activity_claim(claim)
+    return claim
+
+
+def fault_the_live_run(session, reason: str, message: str) -> None:
+    """Meet a fatal fault in the session's live run, as the run's own threads meet one.
+
+    The run loop and the run's writer reach the fatal funnel acting under
+    the run's taking; the funnel's off is the holder's alone, so a fault
+    injected from the test thread acts under the same taking.
+    """
+    runner = session._sequenced_capture_runner
+    with acting(runner._held_claim):
+        runner.abort_run_fatal(RunEnding(RunStatus.FAILED, reason, message))
 
 
 def lent_run_claim():
@@ -48,7 +80,7 @@ def wait_until_not_running(session, timeout: float = 5.0) -> bool:
     """Wait for a finished run to release the activity claim.
 
     `run_ended` and `handle.wait()` come only once the claim's run --
-    `session.activity_claim.run_holder` -- is released, so after either
+    `session._activity_claim.run_holder` -- is released, so after either
     this returns at once; it confirms the release for a test that asserts
     the state without having waited on the run itself.
 
@@ -56,7 +88,7 @@ def wait_until_not_running(session, timeout: float = 5.0) -> bool:
     completed run, and a second copy is a second thing to drift.
     """
     deadline = time.monotonic() + timeout
-    while session.activity_claim.run_holder is not None:
+    while session._activity_claim.run_holder is not None:
         if time.monotonic() > deadline:
             return False
         time.sleep(0.02)
@@ -81,10 +113,10 @@ class StepHeartbeat:
         self._inner = inner
         self._last = time.monotonic()
 
-    def __call__(self, step_index):
+    def __call__(self, started):
         self._last = time.monotonic()
         if self._inner is not None:
-            self._inner(step_index)
+            self._inner(started)
 
     def idle_s(self) -> float:
         return time.monotonic() - self._last
@@ -104,12 +136,32 @@ def wait_for_run_end(done: threading.Event, heartbeat: StepHeartbeat) -> bool:
     return True
 
 
+def a_frame_sizing(**overrides):
+    """A run's frame sizing, as ``prepare()`` reads it from a brought-up
+    scope: a 1400x1400 frame from a 12-bit mono camera saved in the 8-bit
+    mode, in the release's colours, as plain TIFFs."""
+    from _lumascope.modules.scope_capabilities import FrameSize
+    from _lumascope.modules.write_size import FrameSizing
+
+    fields = {
+        'frame': FrameSize(1400, 1400),
+        'camera_bits': 12,
+        'color_native': False,
+        'capture_depth': 8,
+        'save_encoding': '8bit',
+        'channel_colors': release_colors(),
+        'stacked': False,
+    }
+    fields.update(overrides)
+    return FrameSizing(**fields)
+
+
 def protocol_step(**overrides):
     """A scan_iterate-shaped step dict (plain dict, not pandas Series)."""
     step = {
         'Auto_Focus': False,
         'Auto_Gain': False,
-        'Color': 'BF',
+        'channel': 'BF',
         'Illumination': 50.0,
         'Gain': 2.0,
         'Exposure': 10.0,
@@ -127,9 +179,12 @@ def protocol_step(**overrides):
     return step
 
 
-def run_identity(started_by: Caller = Caller.API, words: str = 'scan') -> RunIdentity:
+def run_identity(
+    started_by: Caller = Caller.API,
+    mode: SequencedCaptureRunMode = SequencedCaptureRunMode.SINGLE_SCAN,
+) -> RunIdentity:
     """A run's identity for a test that takes or dispatches as a run."""
-    return RunIdentity(started_by=started_by, words=words)
+    return RunIdentity(started_by=started_by, mode=mode)
 
 
 def no_post_run_builds() -> MagicMock:
@@ -148,8 +203,8 @@ def no_post_run_builds() -> MagicMock:
             {
                 'message': 'Nothing was built.',
                 'degraded': False,
-                'new_count': 0,
-                'output_root': '',
+                'nothing_to_combine': False,
+                'output_folder': '',
                 'accounting_note': '',
                 'artifact_paths': [],
             }
@@ -177,15 +232,17 @@ def bare_capture_runner(**overrides):
         'post_processing': no_post_run_builds(),
     }
     kwargs.update(overrides)
+    # The scope asks the runner's claim, as a session composes them.
+    kwargs['scope'].set_activity_claim(kwargs['activity_claim'])
     if 'scope' not in overrides:
         # A run is refused, and a capture raises, while any axis position is
         # unknown; a bare mock answers that question with a truthy mock, so
         # the default scope states the homed answer. A test about position
         # passes its own scope.
-        kwargs['scope'].motion.axes_without_position.return_value = {}
+        kwargs['scope'].motion.axes_without_position = {}
         # The run loop asks which parts are not connected; a bare mock's
         # truthy answer would end every run as a disconnect.
-        kwargs['scope'].unconnected_parts.return_value = ()
+        kwargs['scope'].unconnected_parts = ()
     # The engine reads IO and CAMERA from its scope; a test that passes its
     # own lane puts it there.
     swap_lanes(
@@ -193,7 +250,12 @@ def bare_capture_runner(**overrides):
         io=kwargs.pop('io_executor', None),
         camera=kwargs.pop('camera_executor', None),
     )
-    runner = SequencedCaptureRunner(**kwargs, channel_colors=release_colors)
+    runner = SequencedCaptureRunner(
+        **kwargs,
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
+        channel_colors=release_colors,
+    )
     # A run takes the camera only once the camera lane is idle; a bare mock
     # answers "busy" and "stalled" with truthy mocks, so the default lane
     # states the idle answer. A test about the lane passes its own executor.
@@ -209,22 +271,21 @@ def scr_run_kwargs(**overrides):
     from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 
     protocol = MagicMock()
-    protocol.num_steps.return_value = 1
+    protocol.num_steps = 1
     protocol.validate_for_run.return_value = []
-    # Floats, as Protocol.period_s() answers; period 0 is one scan.
-    protocol.period_s.return_value = 0.0
-    protocol.duration_s.return_value = 3600.0
-    protocol.num_scans.return_value = 1
+    # Floats, as Protocol.period_s answers; period 0 is one scan.
+    protocol.period_s = 0.0
+    protocol.duration_s = 3600.0
+    protocol.num_scans = 1
     protocol.copy_for_execution.return_value = protocol
     # The run hands its writer the plate the protocol names, so the plate
     # is a catalogue name, as a real protocol's is after validate_for_run.
-    protocol.labware_id.return_value = '96 well microplate'
+    protocol.labware_id = '96 well microplate'
     kwargs = {
         'protocol': protocol,
         'run_mode': SequencedCaptureRunMode.FULL_PROTOCOL,
-        'sequence_name': 'seq',
         'image_capture_config': ImageCaptureConfig.from_image_mode('8bit'),
-        'autogain_settings': {'target_brightness': 0.3},
+        'autogain_settings': STOCK_AUTO_GAIN,
         'parent_dir': None,
         'disable_saving_artifacts': True,
     }
@@ -270,7 +331,7 @@ def scan_ready_runner(step, **state):
     runner._scope.led_connected = False
     protocol = MagicMock()
     protocol.step_row.return_value = step
-    protocol.num_steps.return_value = 1
+    protocol.num_steps = 1
     # a stand-in by design: the one step is in no z-stack, where a step
     # sweeps in its own light when its Auto_Focus is on.
     protocol.focus_sweep_step.side_effect = lambda step_index: (
@@ -281,7 +342,7 @@ def scan_ready_runner(step, **state):
     runner._scan_in_progress.set()
     runner._state = ProtocolState.RUNNING
     # prepare() always carries the target the takeover writes to the camera.
-    runner._autogain_settings = {'target_brightness': 0.5}
+    runner._autogain_settings = STOCK_AUTO_GAIN
     runner._image_writer = MagicMock()
     # This drive saves nothing, so its run is asked for no captures.
     runner._image_writer.capture_tally = CaptureTally(
@@ -291,10 +352,10 @@ def scan_ready_runner(step, **state):
     runner._enable_image_saving = False
     runner._image_capture_config = ImageCaptureConfig.from_image_mode('8bit')
     runner._separate_folder_per_channel = False
-    runner._video_as_frames = False
+    runner._recording_format = RecordingFormat.MP4
     runner._run_mode = SequencedCaptureRunMode.FULL_PROTOCOL
     runner._keep_led_between_steps = False
-    runner._ag_ae_max_exposure_ms = complete_settings()['ag_ae_max_exposure_ms']
+    runner._ag_ae_max_exposure_ms = complete_settings()['auto_gain']['max_exposure_ms']
     runner._write_focus_to = None
     runner._save_autofocus_data = False
     runner._parent_dir = None
@@ -315,7 +376,7 @@ def run_loop_ready_runner(step, n_scans=1, **state):
     runner = scan_ready_runner(step, **state)
     runner._scan_in_progress.clear()
     runner._n_scans = n_scans
-    runner._protocol.period_s.return_value = 0.0
+    runner._protocol.period_s = 0.0
     # _start_t is a monotonic timestamp (seconds), matching the run loop's pacing.
     runner._start_t = time.monotonic()
     runner._events = RunEvents(step_started=MagicMock())

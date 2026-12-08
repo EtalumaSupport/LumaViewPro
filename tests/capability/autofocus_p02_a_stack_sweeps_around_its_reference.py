@@ -30,6 +30,7 @@ import sys
 import traceback
 
 from harness import HARDWARE, check, figure, hardware_session, headless_session, probe_dir, report
+from _lumascope.modules.scope_parts import Board
 
 RUN_TIMEOUT_S = 600.0
 # The AF log prints the centre to 0.1 um and the best to 0.01 um.
@@ -83,7 +84,7 @@ def _ladder(protocol):
 def main():
     args = _arguments()
     if HARDWARE:
-        session_cm = hardware_session()
+        session_cm = hardware_session(needs=(Board.CAMERA,))
     else:
         session_cm = headless_session(probe_dir('af_stack_reference'), acquiring=(args.layer,))
 
@@ -93,9 +94,8 @@ def main():
     try:
         with session_cm as (session, runner):
             from _lumascope.modules.coord_transformations import PlateLocation
-            from _lumascope.modules.zstack_config import ZStackReference
 
-            live = session.get_current_plate_position()
+            live = session.plate_position
             z = args.z
             if z is None:
                 # The simulated sample is in focus at Z 5000 um (its bring-up
@@ -112,12 +112,10 @@ def main():
 
             protocol = session.create_empty_protocol()
             session.add_step(protocol, channels=[args.layer], at=at)
-            session.apply_zstacking(
-                protocol,
-                range_um=2 * args.step,
-                step_size_um=args.step,
-                z_reference=ZStackReference.CENTER,
-            )
+            session.set_setting('zstack.range_um', 2 * args.step)
+            session.set_setting('zstack.step_size_um', args.step)
+            session.set_setting('zstack.position', 'center')
+            session.apply_zstacking(protocol)
             before = _ladder(protocol)
             figure('slices before, um', [z for _, z in before])
             if not check('the stack has 3 slices', len(before) == 3, f'{len(before)}'):

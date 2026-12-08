@@ -19,8 +19,8 @@ from _lumascope.modules import image_utils
 from _lumascope.modules.exceptions import PostProcessingRefusedError
 from _lumascope.modules.zprojector import ZProjector
 from tests.installation_fixtures import shipped_grids
-from _lumascope.modules.layer_record import release_color
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.zproject_method import ZProjectMethod
 
 _COLUMNS = [
@@ -47,10 +47,10 @@ def _write_tiff(path):
             'pixel_size_um': 0.5,
             'channel': 'BF',
             'objective': {'id': '20x'},
-            'exposure_time_ms': 2.0,
+            'exposure_ms': 2.0,
             'gain_db': 1.0,
             'illumination_ma': 5.0,
-            'z_pos_um': 5000.0,
+            'z_um': 5000.0,
             'plate_pos_mm': {'x': 14.38, 'y': 11.24},
             'datetime': datetime.datetime(2026, 10, 7, 12, 0, 0),
             'significant_bits': 8,
@@ -92,7 +92,7 @@ def _project(folder):
     return ZProjector(has_turret=False).load_folder(
         path=folder,
         tiling_grids=shipped_grids(),
-        method=ZProjectMethod.Min,
+        method=ZProjectMethod.MIN,
         channel_colors=release_colors(),
     )
 

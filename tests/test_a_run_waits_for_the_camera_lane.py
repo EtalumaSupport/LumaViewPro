@@ -79,6 +79,9 @@ class _LateWorker:
         self._parked = threading.Event()
         self._go = threading.Event()
         self._queue.get = self._late_get
+        # An idle worker waits on the lane's wake, not in a get: woken once,
+        # it goes round its loop and parks in the get above.
+        session.camera_executor._wake.set()
         assert self._parked.wait(5.0), 'the camera worker never came back for work'
 
     def _late_get(self, *args, **kwargs):
@@ -97,7 +100,7 @@ def _first_step_observer(session):
     """Record what the lane and the still looked like at the run's first step."""
     seen = {}
 
-    def _on_step(_step_number):
+    def _on_step(_started):
         if 'lane_busy' not in seen:
             seen['lane_busy'] = session.camera_executor.is_busy()
             seen['still_in_flight'] = session.manual_capture.in_flight
@@ -109,17 +112,15 @@ class TestAStillInFlightFinishesFirst:
     @pytest.mark.slow
     def test_the_still_saves_and_the_run_starts_after_it(self, lane_session):
         session, runner, tmp_path = lane_session
-        still = session.manual_capture.capture(false_color_on=False)
+        still = session.manual_capture.start_save_still()
         assert session.manual_capture.in_flight, 'the still never reached the lane'
         seen, events = _first_step_observer(session)
 
-        outcome = runner.start_composite(
-            sequence_name='after_still', parent_dir=str(tmp_path), events=events
-        )
+        outcome = runner.start_composite(parent_dir=str(tmp_path), events=events)
 
         paths = still.result(timeout=RESULT_TIMEOUT_S)
         assert paths and paths[0].file.exists(), 'the still under a starting run saved nothing'
-        assert session.sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
+        assert session._sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
         result = outcome.result(timeout=RESULT_TIMEOUT_S)
         assert result is not None and result.status == 'completed', result
         assert seen['still_in_flight'] is False, (
@@ -135,13 +136,13 @@ class TestAStillInFlightFinishesFirst:
         session, runner, tmp_path = lane_session
         late = _LateWorker(session)
         try:
-            still = session.manual_capture.capture(false_color_on=False)
-            outcome = runner.start_composite(sequence_name='after_late', parent_dir=str(tmp_path))
+            still = session.manual_capture.start_save_still()
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
         finally:
             late.release()
         paths = still.result(timeout=RESULT_TIMEOUT_S)
         assert paths and paths[0].file.exists(), 'the run refused a still put on an idle lane'
-        assert session.sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
+        assert session._sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
         result = outcome.result(timeout=RESULT_TIMEOUT_S)
         assert result is not None and result.status == 'completed', result
 
@@ -150,24 +151,24 @@ class TestAStillQueuedBehindCameraWork:
     @pytest.mark.slow
     def test_a_run_that_takes_the_scope_refuses_it_and_lets_go_of_it(self, lane_session):
         """A still not yet running when a run takes the scope is refused, as
-        ``ManualCaptureController.capture`` documents: its Future says so and
+        ``ManualCaptureController.start_save_still`` documents: its Future says so and
         the guard is free."""
         session, runner, tmp_path = lane_session
         hold = _LaneHold(session)
         try:
-            still = session.manual_capture.capture(false_color_on=False)
+            still = session.manual_capture.start_save_still()
             assert session.camera_executor.queue_size() == 1, (
-                'the still was not on the lane when capture() returned'
+                'the still was not on the lane when start_save_still() returned'
             )
-            outcome = runner.start_composite(sequence_name='over_queued', parent_dir=str(tmp_path))
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
         finally:
             hold.release()
 
         with pytest.raises(HardwareCommandRefusedError) as refused:
             still.result(timeout=RESULT_TIMEOUT_S)
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         assert not session.manual_capture.in_flight, 'a refused still kept the guard'
-        assert session.sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
+        assert session._sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
         result = outcome.result(timeout=RESULT_TIMEOUT_S)
         assert result is not None and result.status == 'completed', result
 
@@ -181,30 +182,30 @@ class TestAHeldLane:
         # darken the sample.
         scope.illumination.led_on('BF', 20.0)
         gain_before = scope.camera.read_gain_db()
-        leds_before = scope.illumination.get_led_states()
+        leds_before = scope.illumination.led_states
         assert channel_reading(scope.illumination, 'BF').state is LedState.LIT, (
             'the fixture could not light a channel'
         )
         hold = _LaneHold(session)
         try:
-            outcome = runner.start_composite(sequence_name='stopped', parent_dir=str(tmp_path))
-            assert session.activity_claim.run_holder is not None
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
+            assert session._activity_claim.run_holder is not None
             # The run is waiting on the protocol thread; Stop it there.
             outcome.stop()
-            assert session.sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
+            assert session._sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
         finally:
             hold.release()
         result = outcome.result(timeout=RESULT_TIMEOUT_S)
         assert result is not None and result.status == 'aborted', result
         assert result.reason == 'stopped'
         assert scope.camera.read_gain_db() == gain_before, 'cleanup wrote the camera'
-        assert scope.illumination.get_led_states() == leds_before, 'cleanup changed an LED'
+        assert scope.illumination.led_states == leds_before, 'cleanup changed an LED'
 
     def test_a_stuck_lane_ends_the_run_failed_at_start_and_leaves_the_leds_be(self, lane_session):
         session, runner, tmp_path = lane_session
         scope = session.scope
         scope.illumination.led_on('BF', 20.0)
-        leds_before = scope.illumination.get_led_states()
+        leds_before = scope.illumination.led_states
         completions = []
         hold = _LaneHold(session)
         try:
@@ -212,11 +213,10 @@ class TestAHeldLane:
             # wait it out, so it is shortened at the one name the takeover reads.
             with patch.object(runner_module, 'WRITE_STALL_FATAL_S', 0.2):
                 outcome = runner.start_composite(
-                    sequence_name='stuck',
                     parent_dir=str(tmp_path),
                     events=RunEvents(run_ended=lambda *ended: completions.append(ended)),
                 )
-                assert session.sequenced_capture_runner.wait_for_run_idle(
+                assert session._sequenced_capture_runner.wait_for_run_idle(
                     timeout_s=RESULT_TIMEOUT_S
                 )
         finally:
@@ -225,7 +225,7 @@ class TestAHeldLane:
         assert result is not None and result.status == 'failed_at_start', result
         assert result.reason == 'camera_lane_stalled'
         assert len(completions) == 1, completions
-        assert scope.illumination.get_led_states() == leds_before, (
+        assert scope.illumination.led_states == leds_before, (
             'a run that did not begin changed an LED'
         )
 
@@ -257,13 +257,12 @@ class TestATakeoverWriteThatRaises:
 
         with patch.object(session.scope.camera, 'save_camera_state', _boom):
             outcome = runner.start_composite(
-                sequence_name='raises',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *ended: completions.append(ended)),
             )
-            assert session.sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
+            assert session._sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
         result = outcome.result(timeout=RESULT_TIMEOUT_S)
         assert result is not None and result.status == 'failed', result
         assert result.reason == 'run_loop_crashed'
         assert len(completions) == 1, completions
-        assert session.activity_claim.run_holder is None
+        assert session._activity_claim.run_holder is None

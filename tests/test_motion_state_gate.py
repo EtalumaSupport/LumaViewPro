@@ -35,7 +35,7 @@ from _lumascope.modules.exceptions import (
     MoveFaultError,
     MoveNotCompletedError,
 )
-from _lumascope.modules.lumascope_api import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
@@ -126,7 +126,7 @@ def test_failed_home_marks_every_axis_unknown(scope, centre_posts):
         assert scope.motion._axis_state[axis] == AxisState.UNKNOWN, (
             f'{axis} must be UNKNOWN after a failed home'
         )
-    assert scope.motion.axes_without_position().keys() - {'T'}
+    assert scope.motion.axes_without_position.keys() - {'T'}
     errors = _errors_posted(centre_posts)
     assert errors == [], f'the home raises and posts nothing; its caller reports it, got {errors}'
 
@@ -143,7 +143,7 @@ def test_absolute_move_refuses_on_unknown_axis(scope):
     with pytest.raises(AxisStateUnknownError) as exc:
         scope.motion._move_absolute_impl('Z', position=1000)
     assert exc.value.reason == 'position_unknown'
-    assert set(exc.value.axes) == set(scope.capabilities.axes)
+    assert set(exc.value.axes_without_position) == set(scope.capabilities.axes)
 
 
 @pytest.mark.slow
@@ -155,7 +155,7 @@ def test_relative_move_refuses_on_unknown_axis(scope):
     with pytest.raises(AxisStateUnknownError) as exc:
         scope.motion.move_xy_by(dx_um=50)
     assert exc.value.reason == 'position_unknown'
-    assert set(exc.value.axes) == set(scope.capabilities.axes)
+    assert set(exc.value.axes_without_position) == set(scope.capabilities.axes)
 
 
 @pytest.mark.slow
@@ -173,7 +173,7 @@ def test_turret_move_refuses_before_lowering_z(scope):
     with pytest.raises(AxisStateUnknownError) as exc:
         scope.motion._move_turret_impl(slot=3)
     assert exc.value.reason == 'position_unknown'
-    assert 'T' in exc.value.axes
+    assert 'T' in exc.value.axes_without_position
     assert scope._motion_driver.target_pos('Z') == z_before, (
         'Z must not be driven by a turret move that was refused'
     )
@@ -204,9 +204,9 @@ _GIVE_UP_WAIT_S = 8.0
 def _stall(scope, axis, start):
     """Hold ``axis`` part of the way so its move stalls: the monitor gives it
     up, and the axis is UNKNOWN with every other axis as it was."""
-    held = scope.simulation.hold_axis(axis)
+    held = scope.simulation.start_hold_axis(axis)
     operation = start()
-    assert held.wait(_HOLD_WAIT_S), f'the {axis} move never got part of the way'
+    held.result(_HOLD_WAIT_S)
     return operation
 
 
@@ -243,7 +243,9 @@ def test_one_lost_axis_refuses_every_move_on_every_axis(stage_scope):
         with pytest.raises(AxisStateUnknownError) as refused:
             gesture()
         assert refused.value.reason == 'position_unknown', name
-        assert list(refused.value.axes) == ['X'], f'the {name} must be refused for X'
+        assert list(refused.value.axes_without_position) == ['X'], (
+            f'the {name} must be refused for X'
+        )
 
     assert _board_targets(stage_scope) == before, 'a refused gesture must drive nothing'
 
@@ -257,7 +259,22 @@ def test_a_z_home_runs_while_an_axis_is_lost_and_motion_stays_refused(stage_scop
     assert stage_scope.motion.get_axis_state('Z') == AxisState.IDLE
     with pytest.raises(AxisStateUnknownError) as refused:
         stage_scope.motion.move_z(z_um=1000.0)
-    assert list(refused.value.axes) == ['X']
+    assert list(refused.value.axes_without_position) == ['X']
+
+
+@pytest.mark.slow
+def test_a_z_home_that_puts_back_still_recovers_z_while_an_axis_is_lost(stage_scope):
+    """Asked to put back, the Z home recovers Z and leaves it at its home: the
+    restore would be refused for X, and the home itself succeeded."""
+    stage_scope.motion.move_z(z_um=3000.0)
+    _lose_x(stage_scope)
+    z_before = _board_targets(stage_scope)['Z']
+
+    stage_scope.motion.home('Z', restore=True)
+
+    assert stage_scope.motion.get_axis_state('Z') == AxisState.IDLE
+    assert stage_scope.motion.get_axis_state('X') == AxisState.UNKNOWN
+    assert _board_targets(stage_scope)['Z'] != z_before, 'Z stays where the home left it'
 
 
 @pytest.mark.slow
@@ -269,7 +286,7 @@ def test_a_move_gesture_is_refused_for_an_axis_it_does_not_name(stage_scope):
 
     with pytest.raises(AxisStateUnknownError) as refused:
         stage_scope.motion.refuse_unknown_positions(('Z',), recording=False, then='move it')
-    assert list(refused.value.axes) == ['X']
+    assert list(refused.value.axes_without_position) == ['X']
 
     stage_scope.motion.refuse_unknown_positions(('Z',), recording=True, then='save the focus')
 
@@ -287,7 +304,7 @@ def test_a_turret_home_after_a_failed_home_is_refused_and_home_all_recovers(scop
     with pytest.raises(AxisStateUnknownError) as refused:
         scope.motion.home('T')
     assert refused.value.reason == 'position_unknown'
-    assert set(refused.value.axes) == set(scope.capabilities.axes)
+    assert set(refused.value.axes_without_position) == set(scope.capabilities.axes)
     assert {axis: scope._motion_driver.target_pos(axis) for axis in ('Z', 'T')} == targets
     assert scope.motion.get_axis_state('Z') == AxisState.UNKNOWN
 
@@ -352,14 +369,14 @@ def test_turret_fault_revokes_homed_state(scope):
     driver flag alone cannot see that.
     """
     scope.motion._home_impl()
-    assert 'T' not in scope.motion.axes_without_position(), (
+    assert 'T' not in scope.motion.axes_without_position, (
         'precondition: a good home homes the turret'
     )
 
     scope.motion._set_axis_state('T', AxisState.UNKNOWN)
 
-    assert 'T' in scope.motion.axes_without_position(), (
-        "axes_without_position() must follow T's axis state, not a driver flag that "
+    assert 'T' in scope.motion.axes_without_position, (
+        "axes_without_position must follow T's axis state, not a driver flag that "
         'clears only on physical disconnect'
     )
     with pytest.raises(AxisStateUnknownError):
@@ -368,14 +385,14 @@ def test_turret_fault_revokes_homed_state(scope):
 
 @pytest.mark.firmware_tier
 def test_stage_fault_revokes_homed_state(scope):
-    """Same defect on the stage half: axes_without_position() must follow the state."""
+    """Same defect on the stage half: axes_without_position must follow the state."""
     scope.motion._home_impl()
-    assert not (scope.motion.axes_without_position().keys() - {'T'})
+    assert not (scope.motion.axes_without_position.keys() - {'T'})
 
     scope.motion._set_axis_state('Z', AxisState.UNKNOWN)
 
-    assert scope.motion.axes_without_position().keys() - {'T'}, (
-        'axes_without_position() must follow the axis state, not the driver latch'
+    assert scope.motion.axes_without_position.keys() - {'T'}, (
+        'axes_without_position must follow the axis state, not the driver latch'
     )
 
 
@@ -418,7 +435,7 @@ def test_api_marks_axis_unknown_when_the_driver_move_raises(scope, centre_posts)
     # A move that needs a read first is refused before anything is driven
     # (test_a_failed_position_read_is_never_a_position).
     with pytest.raises(MoveNotCompletedError) as failed:
-        scope.motion._move_absolute_impl('Z', position=1000, overshoot_enabled=False)
+        scope.motion._move_absolute_impl('Z', position=1000, approach_from_below=False)
 
     assert scope.motion._axis_state['Z'] == AxisState.UNKNOWN, (
         'a move that failed at the driver must leave the axis UNKNOWN, not IDLE'
@@ -444,7 +461,7 @@ def test_a_defect_in_the_drive_leaves_as_itself_with_the_axis_unknown(
     monkeypatch.setattr(scope.motion._driver, 'move_abs_pos', defect)
 
     with pytest.raises(TypeError, match='scripted defect'):
-        scope.motion._move_absolute_impl('Z', position=1000, overshoot_enabled=False)
+        scope.motion._move_absolute_impl('Z', position=1000, approach_from_below=False)
 
     assert scope.motion.get_axis_state('Z') == AxisState.UNKNOWN
     assert _errors_posted(centre_posts) == []
@@ -458,7 +475,7 @@ def test_a_failed_move_then_refuses_the_next_one(scope):
     scope.motion._home_impl()
     _pull_the_cable(scope)
     with pytest.raises(MoveNotCompletedError):
-        scope.motion._move_absolute_impl('Z', position=1000, overshoot_enabled=False)
+        scope.motion._move_absolute_impl('Z', position=1000, approach_from_below=False)
 
     assert scope.motion.get_axis_state('Z') == AxisState.UNKNOWN
     with pytest.raises(HardwareCommandRefusedError) as refused:

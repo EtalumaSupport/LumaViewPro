@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The tiling grids an installation offers: one set per session, handed out as a frozen record.
 
-``TilingConfig`` is the record ``tiling_config()`` answers, in-process and
+``TilingConfig`` is the record ``tiling_config`` answers, in-process and
 over the wire alike: ``available`` and ``default``, which no caller can
 change. The grids themselves (``TilingGrids``) are read from tiling.json
 once, by the scope at bring-up, and every protocol the session builds or
@@ -46,6 +46,7 @@ _GRIDS = {'1x1': {'m': 1, 'n': 1}}
 _BROKEN = {
     'not JSON': ('{"data": ', 'is not valid JSON'),
     'a list': ([], 'holds a list'),
+    'an int': (5, 'holds an int'),
     'no grids': ({'metadata': {'default': '1x1'}}, "no 'data' object"),
     'a grid with no n': (
         {'metadata': {'default': '1x1'}, 'data': {'1x1': {'m': 1}}},
@@ -97,7 +98,7 @@ def test_a_tiling_file_no_reader_can_use_refuses_the_bring_up_naming_it(tmp_path
     (data / 'tiling.json').write_text('{"data": ', encoding='utf-8')
 
     with pytest.raises(InstallationFileError) as refused:
-        ScopeSession.create(complete_settings(), source_path=str(tmp_path), simulate=True)
+        ScopeSession.create(complete_settings(), installation_path=str(tmp_path), simulate=True)
 
     assert 'tiling.json' in str(refused.value)
 
@@ -106,12 +107,14 @@ def test_the_grids_a_session_offers_are_the_ones_its_scope_read_at_bring_up(tmp_
     """Read once with the other catalogues: an edit while the program runs
     is seen at the next start, so every caller in one session agrees."""
     data = _installation(tmp_path)
-    session = ScopeSession.create(complete_settings(), source_path=str(tmp_path), simulate=True)
+    session = ScopeSession.create(
+        complete_settings(), installation_path=str(tmp_path), simulate=True
+    )
     try:
-        offered = session.tiling_config().available
+        offered = session.tiling_config.available
         _write(data, {'data': {'13x17': {'m': 13, 'n': 17}}, 'metadata': {'default': '13x17'}})
 
-        assert session.tiling_config().available == offered
+        assert session.tiling_config.available == offered
     finally:
         session.shutdown()
 
@@ -120,13 +123,15 @@ def test_the_grids_a_session_offers_are_the_ones_its_scope_read_at_bring_up(tmp_
 
 def test_a_caller_cannot_change_the_grids_a_session_offers(tmp_path):
     _installation(tmp_path)
-    session = ScopeSession.create(complete_settings(), source_path=str(tmp_path), simulate=True)
+    session = ScopeSession.create(
+        complete_settings(), installation_path=str(tmp_path), simulate=True
+    )
     try:
-        offered = session.tiling_config()
+        offered = session.tiling_config
         with pytest.raises(dataclasses.FrozenInstanceError):
             offered.available = ('9x9',)
 
-        assert session.tiling_config() == offered
+        assert session.tiling_config == offered
     finally:
         session.shutdown()
 
@@ -144,10 +149,11 @@ def test_a_grid_handed_out_is_a_copy(tmp_path):
 def test_a_protocol_built_after_an_edit_takes_the_grids_the_session_offers(tmp_path):
     """A tiling.json edited mid-session reaches no protocol: one session, one set of grids."""
     data = _installation(tmp_path)
-    session = ScopeSession.create(complete_settings(), source_path=str(tmp_path), simulate=True)
+    session = ScopeSession.create(
+        complete_settings(BF={'acquire': 'image'}), installation_path=str(tmp_path), simulate=True
+    )
     try:
         home_sim_scope(session.scope)
-        session.settings['BF']['acquire'] = 'image'
         session.scope.motion.move_xy(x_um=20000, y_um=40000)
         _write(data, {'metadata': {'default': '1x1'}, 'data': {'1x1': {'m': 1, 'n': 1}}})
         protocol = session.create_empty_protocol()
@@ -155,7 +161,7 @@ def test_a_protocol_built_after_an_edit_takes_the_grids_the_session_offers(tmp_p
 
         session.apply_tiling(protocol, '2x2')
 
-        assert '2x2' in session.tiling_config().available
-        assert protocol.tiling() == '2x2'
+        assert '2x2' in session.tiling_config.available
+        assert protocol.tiling == '2x2'
     finally:
         session.shutdown()

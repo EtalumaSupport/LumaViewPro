@@ -57,7 +57,6 @@ def test_a_prepared_run_says_its_steps_and_how_long_the_checks_took(executor, tm
     executor.prepare(
         protocol=_protocol(),
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='sized',
         image_capture_config=_make_image_capture_config(),
         autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'ProtocolData',

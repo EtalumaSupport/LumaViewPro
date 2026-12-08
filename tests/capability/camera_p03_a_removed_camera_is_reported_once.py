@@ -4,8 +4,8 @@ W2d's bench row B3. A manual still and an autofocus each meet the camera
 leaving partway through, with live-view auto-gain armed. A still raises the
 `not_connected` refusal and the API posts nothing beside it: the raise is
 the report, made once by the caller's boundary. An autofocus is a run: it
-ends `failed`, reported once as the `not_connected` refusal, in words naming
-the camera. Neither is told again by the auto-gain arm's re-arm.
+ends `failed`, `camera_disconnected`, reported once by its ending, in words
+naming the camera. Neither is told again by the auto-gain arm's re-arm.
 
 On hardware each phase is its own run, since the camera has to be plugged
 back in between; on the simulator a run with no phase runs both, each in its
@@ -39,6 +39,7 @@ An autofocus moves only Z, at the stage's home position.
 """
 
 import contextlib
+import logging
 import random
 import sys
 import threading
@@ -46,15 +47,17 @@ import time
 import traceback
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
+from _lumascope.modules.scope_parts import Board
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
 WINDOW_S = 300.0
-AUTO_GAIN = {
-    'target_brightness': 0.5,
-    'min_gain_db': 0.0,
-    'max_gain_db': 20.0,
-    'max_exposure_ms': 100.0,
-    'min_exposure_ms': 0.1,
-}
+AUTO_GAIN = AutoGainSettings(
+    target_brightness=0.5,
+    min_gain_db=0.0,
+    max_gain_db=20.0,
+    max_exposure_ms=100.0,
+    min_exposure_ms=0.1,
+)
 BF_MA = 50.0
 # Past the IDS driver's 30 s ceiling for a stall with the camera still listed.
 LATCH_WATCH_S = 40.0
@@ -66,9 +69,40 @@ AT_ENTRY_S = 0.005
 OUTCOME_TIMES: list[tuple[float, str]] = []
 
 
+class _FaultCauses(logging.Handler):
+    """What each fault reported while the block runs was raised from.
+
+    A notification carries an outcome's words, not its chain; the one log
+    record a reported fault writes carries the exception, and so its cause.
+    An autofocus whose Z restore is refused reports what refused it only
+    there, so the report names it beside the outcomes it judges.
+    """
+
+    def __init__(self):
+        super().__init__(level=logging.ERROR)
+        self.causes = []
+
+    def emit(self, record):
+        fault = record.exc_info[1] if record.exc_info else None
+        cause = getattr(fault, '__cause__', None)
+        if cause is None:
+            return
+        frames = traceback.extract_tb(cause.__traceback__)
+        where = (
+            f' at {frames[-1].filename.rsplit("/", 1)[-1]}:{frames[-1].lineno}' if frames else ''
+        )
+        self.causes.append(
+            f'{getattr(fault, "reason", type(fault).__name__)} from '
+            f'{type(cause).__name__}: {cause}{where}'
+        )
+
+
 @contextlib.contextmanager
 def _told(session):
-    """Every notification posted and every outcome reported while the block runs."""
+    """Every notification posted and every outcome reported while the block runs.
+
+    The causes of the faults among them are figured when the block ends.
+    """
     from _lumascope.modules.notification_center import Severity, notifications
 
     posted, outcomes = [], []
@@ -83,12 +117,17 @@ def _told(session):
             outcomes.append(f'{notification.reason} shown={notification.shown}')
             OUTCOME_TIMES.append((time.monotonic(), notification.reason))
 
+    causes = _FaultCauses()
+    outcome_log = logging.getLogger('LVP.outcomes')
+    outcome_log.addHandler(causes)
     notifications.add_listener(post, min_severity=Severity.DEBUG)
     session.add_outcome_listener(outcome)
     try:
         yield posted, outcomes
     finally:
         notifications.remove_listener(post)
+        outcome_log.removeHandler(causes)
+        figure('the reported faults were raised from', causes.causes)
 
 
 # How far into an autofocus run the simulator removes the camera: inside
@@ -115,7 +154,7 @@ def _arm(session):
     armed = scope.capabilities.camera_supports_auto_gain
     figure('live-view auto-gain armed', armed)
     if armed:
-        scope.camera.set_auto_gain(True, AUTO_GAIN)
+        scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
     scope.imaging.capture_still()
 
 
@@ -128,7 +167,7 @@ def _still(session, runner):
         while time.monotonic() < until:
             asked = time.monotonic()
             try:
-                session.manual_capture.capture(false_color_on=False).result(timeout=60)
+                session.manual_capture.start_save_still().result(timeout=60)
                 stills += 1
             except Exception as e:
                 took = time.monotonic() - asked
@@ -169,7 +208,7 @@ def _autofocus(session, runner):
     # The home leaves Z at the end of its travel, where an autofocus refuses
     # to search; from the middle each run sweeps, capturing as it goes.
     motion = session.scope.motion
-    z = motion.get_axis_limits('Z')
+    z = motion.axis_limits('Z')
     motion.start_move_z((z.min_um + z.max_um) / 2).result(timeout=60)
     _arm(session)
     runs = 0
@@ -192,7 +231,7 @@ def _autofocus(session, runner):
                 met = f'between runs: {type(e).__name__}: {getattr(e, "reason", e)}'
                 outcome = None
                 break
-            if any(o.split()[0] == 'not_connected' for o in all_outcomes[seen[1] :]):
+            if outcome.reason == 'camera_disconnected':
                 met = 'under way'
                 break
             runs += 1
@@ -217,8 +256,10 @@ def _autofocus(session, runner):
     # removal is told once, and nothing is told after it.
     reasons = [o.split()[0] for o in outcomes]
     check(
-        'the removal was reported once, as the not_connected refusal, and nothing after it',
-        reasons.count('not_connected') == 1 and reasons[-1] == 'not_connected',
+        "the removal was reported once, as the run's camera_disconnected ending, and nothing after it",
+        reasons.count('camera_disconnected') == 1
+        and reasons[-1] == 'camera_disconnected'
+        and 'not_connected' not in reasons,
         outcomes,
     )
 
@@ -240,7 +281,7 @@ def _phase(phase):
     # A simulated field with nothing to focus on, as a scope with no sample sees.
     blank = 'blank' in sys.argv[1:]
     if HARDWARE:
-        session_cm = hardware_session()
+        session_cm = hardware_session(needs=(Board.CAMERA,))
     else:
 
         @contextlib.contextmanager
@@ -260,7 +301,7 @@ def _phase(phase):
             if blank:
                 session.scope._camera_driver.set_test_pattern(enabled=True, pattern='white')
             try:
-                yield session, session.protocol_runner()
+                yield session, session.protocol_runner
             finally:
                 session.shutdown()
 

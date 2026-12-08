@@ -5,12 +5,12 @@
 from collections.abc import Mapping
 from typing import ClassVar
 
-from _lumascope.lib.lumascope_error import Fault, RefusalCause, _Umbrella
+from _lumascope.lib.lumascope_error import INTERNAL_FAULT_SENTENCE, Fault, RefusalCause, _Umbrella
 from _lumascope.lib.stage_interlock import INTERLOCK_TITLES
 
 
 class HardwareError(_Umbrella, Exception):
-    """A fault in the hardware (motor, LED, camera): the subject, never raised itself.
+    """A fault in the hardware (motor, LED, camera).
 
     ``except HardwareError`` catches every one; the child raised says which
     fault it was, with its own reason and title.
@@ -55,17 +55,20 @@ class MotionInterlockError(Fault, HardwareError):
             without power. The API counts a sent stop as a Stop.
     """
 
-    _TITLES: ClassVar[Mapping[str, str]] = INTERLOCK_TITLES
+    titles: ClassVar[Mapping[str, str]] = INTERLOCK_TITLES
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(INTERLOCK_TITLES)
 
     # Its words are the driver's record of the refusal; the person reads the
     # API's refusal, which says which interlock is open.
     words_for_person = False
+    person_words = (
+        'The microscope would not move because its lid is open or its stage has no '
+        "power. Close the lid and check the stage's power, then try again."
+    )
 
     def __init__(self, reason: str, *, moved: bool, stopped: bool):
         super().__init__(f'motion interlock open: {reason} (moved={moved}, stopped={stopped})')
         self.reason = reason
-        self.title = self._TITLES[reason]
         self.moved = moved
         self.stopped = stopped
 
@@ -82,6 +85,10 @@ class BoardNoReplyError(Fault, HardwareError):
     title = 'Board Did Not Answer'
 
     words_for_person = False
+    person_words = (
+        "A controller board in the microscope did not answer. Check the microscope's "
+        'power and try again; if it still does not answer, restart LumaViewPro.'
+    )
 
 
 class BoardReplyUnreadableError(Fault, HardwareError):
@@ -95,6 +102,10 @@ class BoardReplyUnreadableError(Fault, HardwareError):
     title = 'Board Reply Unreadable'
 
     words_for_person = False
+    person_words = (
+        'A controller board in the microscope answered, and LumaViewPro could not read '
+        'the answer. Try again; if it happens again, restart LumaViewPro.'
+    )
 
 
 class BoardReportedError(Fault, HardwareError):
@@ -102,12 +113,26 @@ class BoardReportedError(Fault, HardwareError):
 
     The firmware's own error, a refused status, or a handshake it did not
     complete: the board heard the command and said no.
+
+    Attributes:
+        code: The board's own error code where its firmware states one
+            (``UNKNOWN_CMD``, ``BAD_PARAM``, ``RANGE``, ``SAFETY``, ``BUSY``,
+            ``TIMEOUT``, ``HW_ERROR`` or ``NOT_PRESENT``); None from a
+            firmware that states none.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'board_reported_error': None}
     title = 'Board Reported an Error'
 
     words_for_person = False
+    person_words = (
+        'A controller board in the microscope could not do what it was asked. Try '
+        'again; if it happens again, restart LumaViewPro.'
+    )
+
+    def __init__(self, words: str, *, code: str | None = None):
+        super().__init__(words)
+        self.code = code
 
 
 class MotionNotCompletedError(Fault, HardwareError):
@@ -122,6 +147,10 @@ class MotionNotCompletedError(Fault, HardwareError):
     title = 'Motion Did Not Complete'
 
     words_for_person = False
+    person_words = (
+        'The microscope did not finish a move in the time it was given. Check that '
+        'nothing blocks the stage, then try again.'
+    )
 
 
 class BoardPortFailedError(Fault, HardwareError):
@@ -134,6 +163,10 @@ class BoardPortFailedError(Fault, HardwareError):
     title = 'Board Connection Failed'
 
     words_for_person = False
+    person_words = (
+        'LumaViewPro lost its connection to a controller board in the microscope. Check '
+        "the microscope's USB cable and power, then restart LumaViewPro."
+    )
 
 
 class LedFirmwareWedgedError(Fault, HardwareError):
@@ -151,25 +184,35 @@ class LedFirmwareWedgedError(Fault, HardwareError):
 class CameraReadFailedError(Fault, HardwareError):
     """The camera did not answer a read of one of its values, or a probe of one.
 
-    The words carry the SDK's own text, so the person reads the title.
+    The words carry the SDK's own text, for the log; the person reads its
+    type's sentence of what failed and what to do.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_read_failed': None}
     title = 'Camera Read Failed'
 
     words_for_person = False
+    person_words = (
+        'The camera did not answer when LumaViewPro read its settings. Check the '
+        "camera's USB cable; if it happens again, restart LumaViewPro."
+    )
 
 
 class CameraWriteFailedError(Fault, HardwareError):
     """The camera refused or did not take a write of one of its settings.
 
-    The words carry the SDK's own text, so the person reads the title.
+    The words carry the SDK's own text, for the log; the person reads its
+    type's sentence of what failed and what to do.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_write_failed': None}
     title = 'Camera Write Failed'
 
     words_for_person = False
+    person_words = (
+        'The camera did not take a change to its settings. Try again; if it happens '
+        "again, check the camera's USB cable and restart LumaViewPro."
+    )
 
 
 class CameraNoAnswerError(Fault, HardwareError):
@@ -184,6 +227,11 @@ class CameraNoAnswerError(Fault, HardwareError):
     title = 'Camera Did Not Answer'
 
     words_for_person = False
+    person_words = (
+        'The camera did not answer in time, so a change to its settings may not have '
+        "been made. Try again; if it happens again, check the camera's USB cable and "
+        'restart LumaViewPro.'
+    )
 
 
 class CameraUsbNotFoundError(Fault, HardwareError):
@@ -197,6 +245,7 @@ class CameraUsbNotFoundError(Fault, HardwareError):
     title = 'Camera Not Found on USB'
 
     words_for_person = False
+    person_words = 'The camera was not found on USB. Check its USB cable, then restart LumaViewPro.'
 
 
 class CameraUsbLookupFailedError(Fault, HardwareError):
@@ -210,21 +259,36 @@ class CameraUsbLookupFailedError(Fault, HardwareError):
     title = 'Camera USB Lookup Failed'
 
     words_for_person = False
+    person_words = (
+        'The computer could not look up the camera on USB. Restart LumaViewPro; if it '
+        'happens again, restart the computer.'
+    )
 
 
 class CameraUsbDriverUnusableError(Fault, HardwareError):
-    """The camera's USB device is bound to a driver LumaViewPro cannot use.
+    """The camera's USB device is not on LumaViewPro's driver, started by Windows.
 
     Windows binds each of the Lumascope Classic's two USB identities to a
-    driver on its own; a device with none, or one the firmware upload or
-    the stream cannot drive, cannot come up however it is cabled. The words
-    name the device, the driver it is bound to and what it needs.
+    driver on its own; a device with none, on another package, or on ours
+    and not started (a problem code) is refused however it is cabled, so a
+    package installed later that takes an identity is caught here and taken
+    back by Repair. The words name the device, the driver it is bound to,
+    and Windows' problem code.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_usb_driver_unusable': None}
     title = 'Camera Driver Not Usable'
 
     words_for_person = False
+    person_words = (
+        'Windows has the camera on a driver LumaViewPro cannot use. Restart '
+        'LumaViewPro, which says how to install its own.'
+    )
+
+    def __init__(self, message: str, *, refused_words: str):
+        """*refused_words* is each refused device and its driver, as a person reads it."""
+        super().__init__(message)
+        self.refused_words = refused_words
 
 
 class CameraUsbOpenFailedError(Fault, HardwareError):
@@ -236,6 +300,25 @@ class CameraUsbOpenFailedError(Fault, HardwareError):
     title = 'Camera USB Open Failed'
 
     words_for_person = False
+    person_words = (
+        'The camera was found on USB and could not be opened. Close any other program '
+        'using it, then restart LumaViewPro.'
+    )
+
+
+class CameraSetupFailedError(Fault, HardwareError):
+    """The camera was found and opened, and setting it up failed. The words
+    name the step and the library's error.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_setup_failed': None}
+    title = 'Camera Setup Failed'
+
+    words_for_person = False
+    person_words = (
+        'The camera was found and opened, and setting it up failed. Restart '
+        'LumaViewPro, and send a support report if it happens again.'
+    )
 
 
 class CameraStreamStartFailedError(Fault, HardwareError):
@@ -247,6 +330,10 @@ class CameraStreamStartFailedError(Fault, HardwareError):
     title = 'Camera Stream Did Not Start'
 
     words_for_person = False
+    person_words = (
+        "The camera's stream did not start. Unplug the camera, plug it back in, then "
+        'restart LumaViewPro.'
+    )
 
 
 class CameraFirmwareMissingError(Fault, Exception):
@@ -260,13 +347,37 @@ class CameraFirmwareMissingError(Fault, Exception):
     title = 'Camera Firmware File Missing'
 
     words_for_person = False
+    person_words = (
+        "The camera's firmware file is missing from this installation. Reinstall LumaViewPro."
+    )
 
     def __init__(self, searched):
         super().__init__(f'camera firmware file not found; searched: {", ".join(searched)}')
         self.searched = tuple(searched)
 
 
-class PartAbsentError(Fault, HardwareError):
+class CameraRunningLumaViewFirmwareError(Fault, HardwareError):
+    """The Lumascope Classic is still running the firmware LumaView loaded into it.
+
+    The FX2 keeps RAM-loaded firmware while it has power, so a scope LumaView
+    ran last answers under LumaView's identity (``04B4:1004``), neither its
+    bootloader's nor LumaViewPro's firmware's, until it is power-cycled.
+    LumaViewPro never drives it: on Windows it is on LumaView's driver, and
+    LumaView may still hold it. The message names the device found.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_running_lumaview_firmware': None}
+    title = "Classic Running LumaView's Firmware"
+
+    words_for_person = False
+    person_words = (
+        "The Lumascope Classic is still running LumaView's firmware, which LumaViewPro "
+        "cannot use. Close LumaView if it is open, unplug the microscope's USB cable "
+        'and power for a few seconds, plug them back in, then restart LumaViewPro.'
+    )
+
+
+class _PartAbsentError(Fault, HardwareError):
     """A driver was asked for a part it does not have: an axis, a turret, a
     board, an active camera or an SDK node.
 
@@ -279,3 +390,4 @@ class PartAbsentError(Fault, HardwareError):
     title = 'Part Not Present'
 
     words_for_person = False
+    person_words = INTERNAL_FAULT_SENTENCE

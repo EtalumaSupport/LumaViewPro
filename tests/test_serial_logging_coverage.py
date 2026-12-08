@@ -1,9 +1,9 @@
 # Copyright Etaluma, Inc.
 """Regression tests: serial-command dark paths reach a log (Rule 13).
 
-Two send paths bypassed the logged serial wrapper and went dark:
-  - raw_repl.py (firmware flash / bootloader / config backup) used a bare
-    `getLogger(__name__)` ('_lumascope.drivers.raw_repl'), outside the LVP tree, so it
+Two send paths bypass the logged serial wrapper and once went dark:
+  - a board's file session (firmware deploy / bootloader / config backup)
+    logged under a bare `getLogger(__name__)`, outside the LVP tree, so it
     had no handler -- a board-bricking-capable transport logging into the
     void.
   - the LED STIM capability probe scans multiple reply lines and so cannot
@@ -15,14 +15,14 @@ These assert both paths now log.
 import pytest
 
 
-def test_raw_repl_logger_under_lvp_tree():
-    """raw_repl's module logger must parent under 'LVP.' so its records
+def test_the_file_sessions_logger_is_under_the_lvp_tree():
+    """board_files' module logger must parent under 'LVP.' so its records
     propagate to the main + error handlers (bare __name__ has none)."""
-    import _lumascope.drivers.raw_repl as raw_repl
+    import _lumascope.drivers.board_files as board_files
 
-    assert raw_repl.logger.name.startswith('LVP.'), (
-        f'raw_repl logger is {raw_repl.logger.name!r}; it must be under the '
-        f"'LVP.' tree or firmware-flash / bootloader I/O logs into the void"
+    assert board_files.logger.name.startswith('LVP.'), (
+        f'board_files logger is {board_files.logger.name!r}; it must be under the '
+        f"'LVP.' tree or firmware-deploy / bootloader I/O logs into the void"
     )
 
 

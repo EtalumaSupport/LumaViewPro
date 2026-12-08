@@ -45,7 +45,7 @@ def _step_row(name='S1', x=1.5, y=2.5, z=3.5, color='BF', illumination=5.0):
         'Y': y,
         'Z': z,
         'Auto_Focus': False,
-        'Color': color,
+        'channel': color,
         'False_Color': False,
         'Illumination': illumination,
         'Gain': 0.0,
@@ -61,7 +61,6 @@ def _step_row(name='S1', x=1.5, y=2.5, z=3.5, color='BF', illumination=5.0):
         'Z-Stack Group ID': -1,
         'Acquire': 'image',
         'Video Config': {},
-        'Stim_Config': {},
         'Step Index': 0,
         'Auto_Named': False,
         'Label': '',
@@ -98,7 +97,7 @@ def _wrap(df):
             'period': datetime.timedelta(minutes=1),
             'duration': datetime.timedelta(hours=1),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )
@@ -136,7 +135,7 @@ class TestProtocolHandsOutPythonScalars:
         """The file path must be clean too -- one of the three crashes came in this way."""
         protocol = _protocol_from_declared_schema([_step_row()])
         filepath = tmp_path / 'p.tsv'
-        assert protocol.to_file(filepath) is None
+        protocol.to_file(filepath)
         reloaded = protocol_from_file(
             file_path=filepath,
         )
@@ -151,13 +150,13 @@ class TestProtocolHandsOutPythonScalars:
         step = protocol.step_row(0)
         assert step['Illumination'] == 5.0
         assert step.get('Illumination') == 5.0
-        assert dict(step)['Color'] == 'BF'
-        assert step.to_dict()['Color'] == 'BF'
+        assert dict(step)['channel'] == 'BF'
+        assert step.to_dict()['channel'] == 'BF'
         assert not pd.isna(step['Illumination'])
         # The step runner copies before mutating; that must still work.
         copied = dict(step)
         copied['Auto_Focus'] = False
-        assert step['Color'] == 'BF'
+        assert step['channel'] == 'BF'
 
     def test_find_nearest_step_returns_a_python_int(self):
         """The annotation says int; it used to return np.int64.

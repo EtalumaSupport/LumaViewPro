@@ -14,9 +14,11 @@ The model lives on the identity, every reader takes it from there, and a new
 selection is saved for the next start without touching the running scope.
 """
 
+import ast
+
 import pytest
 
-from _lumascope.modules import layer_record
+from _lumascope.modules import channel_record
 from _lumascope.modules.exceptions import Refusal
 from tests.scope_fakes import refuse_a_report
 from _lumascope.modules.scope_session import ScopeSession
@@ -30,18 +32,15 @@ def _resolve(**kwargs):
         'board_config_read_ok': True,
         'motor_model': None,
         'configured_model': None,
-        'models': layer_record.load_scope_models(),
-        'catalogue': layer_record.release_layers(),
+        'models': channel_record.load_scope_models(),
+        'catalog': channel_record.release_channels(),
         'report': refuse_a_report,
     }
     args.update(kwargs)
-    return layer_record.resolve_layer_identity(**args)
+    return channel_record.resolve_channel_identity(**args)
 
 
 class TestEveryRungCarriesTheModel:
-    def test_the_override_rung(self):
-        assert _resolve(motor_model='LS850T', override_model='LS560').model == 'LS560'
-
     def test_the_board_block_rung_carries_the_boards_model(self):
         block = {'Channels': {}, 'Filterset': ''}
         assert _resolve(board_block=block, motor_model='LS850T').model == 'LS850T'
@@ -51,15 +50,19 @@ class TestEveryRungCarriesTheModel:
         assert identity.source == 'scopes'
         assert identity.model == 'LS620'
 
-    def test_a_board_model_the_catalogue_lacks_is_carried_with_no_layers(self):
+    def test_a_board_model_the_catalogue_lacks_is_carried_with_the_stock_layers(self):
+        # An OEM unit: its board names a model no catalogue lists, and its
+        # optics are the stock module's.
         identity = _resolve(motor_model='LS9999', configured_model='LS560')
+        stock = channel_record.load_scope_models()[channel_record.STOCK_OPTICS_MODEL]
         assert identity.model == 'LS9999'
-        assert identity.channels == ()
-        assert identity.source == 'unresolved'
+        assert identity.channels == stock.channels
+        assert identity.filterset == stock.filterset
+        assert identity.source == 'stock'
 
     def test_no_model_at_all_is_the_shared_unresolved_snapshot(self):
         identity = _resolve()
-        assert identity is layer_record.UNRESOLVED
+        assert identity is channel_record.UNRESOLVED
         assert identity.model is None
 
 
@@ -76,7 +79,7 @@ def ls620_session(tmp_path):
 class TestTheRunningScopeHasOneModel:
     def test_the_identity_carries_the_selected_model_of_an_fx2_scope(self, ls620_session):
         # The null motor board reports no model; the selection is the identity.
-        assert ls620_session.scope.diagnostics.get_motor_info().model is None
+        assert ls620_session.scope.diagnostics.motor_info.model is None
         assert ls620_session.scope.channel_identity.model == 'LS620'
 
     def test_a_saved_image_records_the_identitys_model(self, ls620_session):
@@ -112,11 +115,16 @@ class TestAModelSelectionAppliesAtTheNextStart:
         assert scope.channel_identity.model == 'LS620'
 
     def test_a_model_the_catalogue_lacks_is_refused_and_nothing_is_saved(self, ls620_session):
-        from _lumascope.modules.exceptions import ScopeModelUnknownError
+        from _lumascope.modules.exceptions import CatalogNameRefusedError
 
-        with pytest.raises(ScopeModelUnknownError) as refused:
+        with pytest.raises(CatalogNameRefusedError) as refused:
             ls620_session.select_model('LS9999')
         assert isinstance(refused.value, Refusal)
+        assert refused.value.reason == 'model_unknown'
+        assert refused.value.argument == 'model'
+        assert refused.value.value == 'LS9999'
+        # The catalogue's own order, as the labware and objective refusals offer theirs.
+        assert refused.value.offered == tuple(ls620_session.scope.scope_models)
         assert 'LS9999' in str(refused.value)
         assert ls620_session.settings['microscope'] == 'LS620'
 
@@ -130,34 +138,40 @@ class TestAModelSelectionAppliesAtTheNextStart:
 
 
 class TestNothingReselectsARunningScope:
-    def test_a_running_scope_cannot_be_re_resolved_as_a_selected_model(self, ls620_session):
-        # Re-resolving the layers for a new selection is what split one scope
-        # into two models; the override stays for tests.
-        with pytest.raises(TypeError):
-            ls620_session.scope.refresh_layer_identity(configured_model='LS560')
+    def test_a_scopes_channels_are_resolved_only_when_it_is_built(self):
+        # Re-resolving the layers of a running scope is what split one scope
+        # into two models: its capabilities are fixed when it is built, so
+        # its channel identity is written there and nowhere else.
+        from tests.ast_seams import production_modules, walk_defs
 
-    def test_the_session_is_the_only_writer_of_the_stored_model(self):
+        writers = set()
+        for rel_path, tree in production_modules():
+            for qualname, fn in walk_defs(tree.body):
+                for node in ast.walk(fn):
+                    if isinstance(node, ast.Assign):
+                        targets = node.targets
+                    elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+                        targets = [node.target]
+                    else:
+                        continue
+                    if any(
+                        isinstance(t, ast.Attribute) and t.attr == 'channel_identity'
+                        for t in targets
+                    ):
+                        writers.add((rel_path, qualname))
+
+        assert writers == {
+            ('src/_lumascope/modules/lumascope_api/_lumascope.py', 'Lumascope.__init__')
+        }
+
+    def test_the_selection_is_the_only_writer_of_the_stored_model(self):
+        # Bring-up does not write it: the stored model is the selection, kept
+        # for a scope that does not report its own, never the board's model.
         from tests.ast_seams import writers_of_settings_keys
 
         assert writers_of_settings_keys({'microscope'}) == {
-            ('src/_lumascope/modules/scope_session.py', 'ScopeSession._configure_scope'),
             ('src/_lumascope/modules/scope_session.py', 'ScopeSession.select_model'),
         }
-
-    def test_no_production_code_re_resolves_the_identity(self):
-        import ast
-
-        from tests.ast_seams import production_modules
-
-        callers = sorted(
-            rel_path
-            for rel_path, tree in production_modules()
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == 'refresh_layer_identity'
-        )
-        assert callers == []
 
     def test_the_model_label_shows_the_running_model_not_the_selection(self):
         import ast
@@ -189,5 +203,5 @@ def test_a_lumi_offers_darkfield_and_lights_its_led(sim_session):
 
     scope.illumination.led_on('DF', 10)
 
-    (df,) = [reading for reading in scope.illumination.get_led_states() if reading.name == 'DF']
+    (df,) = [reading for reading in scope.illumination.led_states if reading.channel == 'DF']
     assert (df.address, df.state) == (5, LedState.LIT)

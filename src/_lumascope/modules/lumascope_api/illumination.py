@@ -11,27 +11,33 @@ extension.
 
 from __future__ import annotations
 
+import contextlib
 import enum
 import functools
 import logging as _logging
+import math
 import threading
 from dataclasses import dataclass
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING
 
 from _lumascope.drivers import host_clock
-from _lumascope.drivers.exceptions import BoardNoReplyError
+from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError
 from _lumascope.drivers.null_ledboard import NullLEDBoard
 from _lumascope.lib import profile_trace
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.lib.lumascope_error import Fault
-from _lumascope.modules.finite_number import refuse_unless_finite_number
+from _lumascope.modules.finite_number import cap_stored_value, refuse_unless_finite_number
+from _lumascope.modules.activity_claim import ActivityHolder, acts_for_the_holder, current_taking
+from _lumascope.modules.live_work import SessionLifecycle, WorkKind
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     HardwareCommandRefusedError,
     MissingPart,
+    ValueClampedNotice,
 )
-from _lumascope.modules.layer_record import IdentitySource, refuse_unknown_layer
+from _lumascope.modules.scope_parts import Board, Part
+from _lumascope.modules.channel_record import IdentitySource, refuse_unknown_channel
 from _lumascope.modules.sequential_io_executor import IOTask
 from _lumascope.modules.api_surface import Admission, api, api_fields
 from _lumascope.modules.frame_validity import FrameValiditySource
@@ -44,12 +50,17 @@ if TYPE_CHECKING:
 _api_log = _logging.getLogger('LVP.api')
 
 
-# How long a dispatched LED write waits on the io worker before giving up.
-# An LED command is a short serial write behind at most one other queued
-# command, so this is a liveness bound rather than a budget -- if it ever
-# expires, the worker is wedged and the caller should hear about it instead
-# of blocking forever. Deliberately not a public parameter: an external
-# caller has no way to know what value would be right.
+# How long a dispatched LED write waits on the LED board's lane before giving
+# up. An LED command is a short serial write behind at most one other queued
+# command -- the lane carries the LED board alone; motion, whose commands wait
+# on the stage, has a lane of its own -- so this is a liveness bound rather
+# than a budget: if it ever expires, the worker is wedged and the caller
+# should hear about it instead of blocking forever. One exception remains:
+# the LED board's own diagnostics called straight from the API (the selftest,
+# up to 90 s; a raw LED command, up to its timeout) take no claim, so a write
+# asked meanwhile waits behind them and can overrun. Deliberately not a
+# public parameter: an external caller has no way to know what value would be
+# right.
 _LED_WRITE_TIMEOUT_S = 5.0
 
 
@@ -79,17 +90,6 @@ class LedTransition(enum.Enum):
 # flag each caller must remember to pass.
 _CONFIRM_ON_TRANSITIONS = frozenset({LedTransition.STEP_LIGHT, LedTransition.AF_ENTER})
 
-# Transitions the submitter must NOT wait on: SCAN_IDLE is applied by the run
-# loop on the failure-retry path, where the executor carrying the LED command
-# may be the very thing that wedged the scan -- waiting there stalls the
-# run-loop thread (delaying a user Stop and the consecutive-failure abort) for
-# the full result timeout while the off cannot execute anyway until the queue
-# drains. FIFO ordering on the protocol IO queue already places the off before
-# any later move or step light, so nothing downstream needs the completion.
-# Same idiom as _CONFIRM_ON_TRANSITIONS: waiting semantics are a property of
-# the transition, not a flag each caller must remember.
-FIRE_AND_FORGET_TRANSITIONS = frozenset({LedTransition.SCAN_IDLE})
-
 
 class LedEndPolicy(enum.Enum):
     """What the LEDs do when a run ends: go dark, or return to the pre-run state."""
@@ -102,8 +102,8 @@ class LedEndPolicy(enum.Enum):
 class LedTransitionCtx:
     """Primitives the LED authority needs to decide a transition's target set.
 
-    Every field is a channel number, a current, a boolean, or a set of
-    (channel, illumination_ma) pairs -- never a protocol Step. The protocol-layer caller reads
+    Every field is an LED board address, a current, a boolean, or a set of
+    (address, illumination_ma) pairs -- never a protocol Step. The protocol-layer caller reads
     the Step and precomputes the booleans (same color as the next step, same
     z-stack group, the resolved across-move setting), then calls down with this
     context. Keeping the illumination layer free of Step parsing keeps it
@@ -112,9 +112,10 @@ class LedTransitionCtx:
     to do.
 
     Fields:
-        channel: The transition's primary channel (the step / AF / preview
-            color), or None when the transition lights nothing.
-        illumination_ma: The primary channel's current, paired with ``channel``.
+        led_address: The board address of the transition's primary LED (the
+            step's, autofocus's or the preview's channel's), or None when the
+            transition lights nothing.
+        illumination_ma: The primary LED's current, paired with ``led_address``.
         same_zstack_group: This step and the next are in one z-stack group, so
             illumination is held unconditionally across the boundary.
         same_color: This step and the next request the same color.
@@ -134,11 +135,11 @@ class LedTransitionCtx:
             not produce a visible end-of-acquire flicker. The hold derives from
             the run-end target itself, not a separately-computed flag.
         end_policy: The run's end-state when the run finishes.
-        snapshot_lit: The (channel, illumination_ma) pairs lit at the moment a snapshot was
+        snapshot_lit: The (address, illumination_ma) pairs lit at the moment a snapshot was
             taken -- the pre-run / pre-autofocus live state to restore.
     """
 
-    channel: int | None = None
+    led_address: int | None = None
     illumination_ma: float | None = None
     same_zstack_group: bool = False
     same_color: bool = False
@@ -231,27 +232,27 @@ class LedLease:
     def target_leds(
         transition: LedTransition, ctx: LedTransitionCtx
     ) -> frozenset[tuple[int, float]]:
-        """The single LED decision: which channels should be lit after a transition.
+        """The single LED decision: which addresses should be lit after a transition.
 
         Internal lease mechanics -- not part of the L2 API surface.
 
         Pure function of the transition and its context -- it reads no hardware
         and holds no state, so the policy is testable in isolation and identical
-        for every caller. An empty set means "all channels dark."
+        for every caller. An empty set means "all LEDs dark."
 
         Args:
             transition: The lifecycle moment being decided.
             ctx: The precomputed primitives for this transition.
 
         Returns:
-            The set of (channel, illumination_ma) pairs that should be lit afterward.
+            The set of (address, illumination_ma) pairs that should be lit afterward.
 
         Raises:
             ValueError: If the transition is not one the authority handles.
         """
         primary: frozenset[tuple[int, float]] = (
-            frozenset({(ctx.channel, ctx.illumination_ma)})
-            if ctx.channel is not None and ctx.illumination_ma is not None
+            frozenset({(ctx.led_address, ctx.illumination_ma)})
+            if ctx.led_address is not None and ctx.illumination_ma is not None
             else frozenset()
         )
         if transition is LedTransition.STEP_LIGHT:
@@ -271,8 +272,10 @@ class LedLease:
             # so the boundary and the cleanup never derive the end state from
             # the same inputs in two places.
             if ctx.is_run_end_boundary:
-                run_end_lit = {ch for ch, _ in LedLease.target_leds(LedTransition.RUN_END, ctx)}
-                return primary if ctx.channel in run_end_lit else frozenset()
+                run_end_lit = {
+                    address for address, _ in LedLease.target_leds(LedTransition.RUN_END, ctx)
+                }
+                return primary if ctx.led_address in run_end_lit else frozenset()
             # Otherwise hold within a z-stack group always, and hold across a
             # stage move only for a same-color step when the opt-in is on. Else
             # extinguish, so the default never leaves a channel lit across a move.
@@ -347,7 +350,7 @@ class LedLease:
         self._api._emit_led_diff(target, lease=self, block=block, member='LedLease.apply')
 
 
-def _lit_channel_pairs(
+def _lit_address_pairs(
     readings: tuple[LedReading, ...] | None, *, drop_nonpositive: bool
 ) -> frozenset[tuple[int, float]]:
     """Build the lit (address, illumination_ma) set from LED readings.
@@ -360,7 +363,7 @@ def _lit_channel_pairs(
     illumination_ma) pair, whether or not the identity names it.
 
     Args:
-        readings: The readings, as ``get_led_states`` answers them; None (no
+        readings: The readings, as ``led_states`` answers them; None (no
             LED board installed) is nothing lit.
         drop_nonpositive: When True, an address must also carry a strictly
             positive current to count as lit (an address lit at 0 mA is
@@ -383,7 +386,7 @@ def live_lit_pairs(illumination: IlluminationAPI) -> frozenset[tuple[int, float]
     The live-state counterpart of snapshot_lit_pairs, read from the
     illumination API's own store.
     """
-    return snapshot_lit_pairs(illumination.get_led_states())
+    return snapshot_lit_pairs(illumination.led_states)
 
 
 def snapshot_lit_pairs(readings: tuple[LedReading, ...] | None) -> frozenset[tuple[int, float]]:
@@ -391,33 +394,33 @@ def snapshot_lit_pairs(readings: tuple[LedReading, ...] | None) -> frozenset[tup
 
     Mirrors the filter restore_led_state uses for its restore target: an
     address counts as lit only if it is lit at a positive current. Used to
-    feed readings saved from get_led_states into apply() as snapshot_lit.
+    feed readings saved from led_states into apply() as snapshot_lit.
     """
-    return _lit_channel_pairs(readings, drop_nonpositive=True)
+    return _lit_address_pairs(readings, drop_nonpositive=True)
 
 
 def lit_other_than(
-    illumination: IlluminationAPI, layer: str, lit: Mapping[int, float] | None = None
+    illumination: IlluminationAPI, channel: str, lit: Mapping[int, float] | None = None
 ) -> list[str]:
-    """Every LED lit but ``layer``'s, by channel name, else by board address.
+    """Every LED lit but ``channel``'s, by channel name, else by board address.
 
-    The one answer to whether a frame named for ``layer`` is lit by another
-    light: a capture held at a layer (``ImagingAPI._capture_holding_layer_impl``),
+    The one answer to whether a frame named for ``channel`` is lit by another
+    light: a capture held at a channel (``ImagingAPI.capture_holding_channel_on_lane``),
     the still and a manual recording's start each refuse when it is not empty.
 
     Args:
         illumination: The LED store, read for which channel each address is.
-        layer: The layer the frame is named for.
-        lit: The addresses lit, from a frame's record (``FrameRecord.illumination_ma``);
+        channel: The channel the frame is named for.
+        lit: The addresses lit, from a frame's record (``FrameRecord.illumination_by_address_ma``);
             None reads them from the store now, ``snapshot_lit_pairs``'s meaning.
     """
-    readings = illumination.get_led_states() or ()
+    readings = illumination.led_states or ()
     if lit is None:
         lit = dict(snapshot_lit_pairs(readings))
     return [
-        r.name or f'LED address {r.address}'
+        r.channel or f'LED address {r.address}'
         for r in readings
-        if r.address in lit and r.name != layer
+        if r.address in lit and r.channel != channel
     ]
 
 
@@ -425,7 +428,7 @@ def resolve_end_state(
     end_policy: LedEndPolicy,
     original_led_states: tuple[LedReading, ...] | None,
 ) -> frozenset[tuple[int, float]]:
-    """The channels a run's end lights, from its end policy and pre-run snapshot.
+    """The addresses a run's end lights, from its end policy and pre-run snapshot.
 
     The single derivation of a run's end LED state, shared by run cleanup (the
     RUN_END transition) and the final-step boundary (which holds a channel only
@@ -435,14 +438,14 @@ def resolve_end_state(
 
     Args:
         end_policy: The run's end policy (``SequencedCaptureRunMode.led_end_policy``).
-        original_led_states: The pre-run readings (``get_led_states``).
+        original_led_states: The pre-run readings (``led_states``).
 
     Returns:
-        The (channel, illumination_ma) set to restore, empty for the OFF policy.
+        The (address, illumination_ma) set to restore, empty for the OFF policy.
     """
     if end_policy is LedEndPolicy.OFF:
         return frozenset()
-    return _lit_channel_pairs(original_led_states, drop_nonpositive=False)
+    return _lit_address_pairs(original_led_states, drop_nonpositive=False)
 
 
 class LedState(enum.StrEnum):
@@ -453,16 +456,16 @@ class LedState(enum.StrEnum):
     UNKNOWN = 'unknown'
 
 
-@api_fields('address', 'name', 'state', 'illumination_ma')
+@api_fields('address', 'channel', 'state', 'illumination_ma')
 @dataclass(frozen=True)
 class LedReading:
-    """One LED address: the layer it lights, what it is doing, and its current.
+    """One LED address: the channel it lights, what it is doing, and its current.
 
     The answer of every LED read and the ``led`` event.
 
     Attributes:
         address: The LED board address.
-        name: The layer the unit's identity names for the address, read at
+        channel: The channel the unit's identity names for the address, read at
             the moment of the reading; None when the identity names none,
             which never hides the address.
         state: Lit, dark, or unknown.
@@ -471,7 +474,7 @@ class LedReading:
     """
 
     address: int
-    name: str | None
+    channel: str | None
     state: LedState
     illumination_ma: float | None
 
@@ -528,9 +531,10 @@ class IlluminationAPI:
         order: the board, then the model. A scope with no LED controller
         connected refuses (``not_connected``); an address off the attached
         board's table is ``led_address_unknown``; an address no channel of
-        this model drives (an LS560's 2) is ``not_on_this_scope``. A model this
-        release does not know (identity unresolved) has no channels to
-        judge an address by, so its addresses are the board's.
+        this model drives (an LS560's 2) is ``not_on_this_scope``. A scope
+        whose identity is unresolved (no model at all, or an override
+        naming a model the catalog lacks) has no channels to judge an
+        address by, so its addresses are the board's.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or
@@ -541,8 +545,8 @@ class IlluminationAPI:
         self.refuse_controller_not_connected(member)
         self._refuse_not_a_board_address(address, 'address')
         identity = self._scope.channel_identity
-        if identity.source != IdentitySource.UNRESOLVED and self._identity_name(address) is None:
-            part = MissingPart.led_address(address)
+        if identity.source != IdentitySource.UNRESOLVED and identity.key_at(address) is None:
+            part = MissingPart(Part.LED_ADDRESS, address=address)
             raise HardwareCommandRefusedError(part.reason, member, missing=part)
 
     def _drivable_address(self, channel: str) -> int | None:
@@ -555,7 +559,7 @@ class IlluminationAPI:
         the attached board lacks -- lighting that address anyway would light
         whatever occupies it on this board.
         """
-        address = self.color2ch(color=channel)
+        address = self.led_address_of(channel)
         if address is None or address not in self._driver.available_channels():
             return None
         return address
@@ -564,7 +568,7 @@ class IlluminationAPI:
         """The board address a light of ``channel`` writes, or the refusal that says why not.
 
         Asked on the lane of a name the door has judged
-        (``refuse_unknown_layer``), in the address lane's order: the
+        (``refuse_unknown_channel``), in the address lane's order: the
         board, then the model, so an LED this model does not have is
         ``not_on_this_scope`` named as the command named it.
 
@@ -575,7 +579,7 @@ class IlluminationAPI:
         self.refuse_controller_not_connected(member)
         address = self._drivable_address(channel)
         if address is None:
-            part = MissingPart.led(channel)
+            part = MissingPart(Part.CHANNEL_LED, channel=channel)
             raise HardwareCommandRefusedError(part.reason, member, missing=part)
         return address
 
@@ -597,14 +601,14 @@ class IlluminationAPI:
                 controller. Nothing was sent.
         """
         if not self._scope.led_connected:
-            part = MissingPart.LED_CONTROLLER
+            part = MissingPart(Part.LED)
             raise HardwareCommandRefusedError(part.reason, member, missing=part)
 
     def _has_board(self) -> bool:
         """Whether an LED board is installed: not the null board.
 
         The null board stands in when none came up at bring-up and after
-        ``disconnect()``; with it the state reads have no board to describe
+        the scope's shutdown; with it the state reads have no board to describe
         and answer None. A board whose cable was pulled stays installed
         until the scope is disconnected.
         """
@@ -615,6 +619,73 @@ class IlluminationAPI:
         with self._led_state_lock:
             return address in self._led_state
 
+    def lights_a_dark_led(self, target: Iterable[tuple[int, float]]) -> bool:
+        """Whether ``target`` takes an LED from unlit to a positive current.
+
+        The one answer to whether an LED write would falsify a manual
+        recording. A recording keeps the light it started under: a write that
+        lights an LED not lit at a positive current images its frames under
+        another light, while a current change on an LED already lit at one,
+        and every off, keep it. Lit is ``snapshot_lit_pairs``'s meaning: an
+        address held lit at 0 mA, or unknown, is not lit, so a current set
+        to 0 mA and raised again lights it again.
+
+        A consult seam, not part of the L2 API surface: each LED write asks
+        it on the lane (``_refused_if_it_lights_under_a_recording``), and Go
+        To Step asks it before the stage moves.
+
+        Args:
+            target: The (address, illumination_ma) pairs the write would put
+                on the board.
+        """
+        with self._led_state_lock:
+            lit = {
+                address
+                for address, held in self._led_state.items()
+                if held.state == LedState.LIT and held.illumination_ma > 0
+            }
+        return any(
+            illumination_ma > 0 and address not in lit for address, illumination_ma in target
+        )
+
+    @contextlib.contextmanager
+    def _refused_if_it_lights_under_a_recording(
+        self, target: Iterable[tuple[int, float]], member: str
+    ) -> Iterator[None]:
+        """Run an LED write's body, refused when it lights an LED while a manual recording runs.
+
+        Asked on the lane inside the write's body, against the store as the
+        write is about to run, after the LED controller question. A write
+        that lights an unlit LED (``lights_a_dark_led``) is counted by the
+        claim while it runs, so a recording cannot start under it; any other
+        write is neither refused nor counted. Only a recording refuses it
+        here: any other holder was asked when the lane admitted the write,
+        so a write under one that took the scope since is not counted. An
+        activity holding the scope lets no recording start; a control
+        session taken since lets its holder start one, and that recording
+        is not refused for this write, already under way when the session
+        was taken. The camera's capture asks the same way
+        (``CameraAPI._hold_channel_for_capture``).
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, no LED
+                controller to light it; ``'scope_held'``,
+                naming the recording. Nothing was sent.
+        """
+        if not self.lights_a_dark_led(target):
+            yield
+            return
+        self.refuse_controller_not_connected(member)
+        claim = self._scope._activity_claim
+        refusing = claim.enter_falsifying_change(current_taking()) if claim is not None else None
+        if isinstance(refusing, ActivityHolder) and refusing.kind == WorkKind.RECORDING:
+            raise HardwareCommandRefusedError('scope_held', member, refusing.kind)
+        try:
+            yield
+        finally:
+            if claim is not None and refusing is None:
+                claim.leave_falsifying_change()
+
     def __init__(self, scope: Lumascope, driver: LEDBoardProtocol) -> None:
         self._scope = scope
         # driver argument kept for API compatibility but unused; `_driver`
@@ -624,7 +695,7 @@ class IlluminationAPI:
         del driver  # intentionally unused, kept for backward call sites
 
         # LED change listeners -- push-based UI update mechanism. Each
-        # listener is called with a reading's fields (address, name, state,
+        # listener is called with a reading's fields (address, channel, state,
         # illumination_ma) whenever any LED address changes state. Fires from the thread that
         # caused the change, so listeners MUST schedule UI work via
         # Clock.schedule_once.
@@ -652,7 +723,7 @@ class IlluminationAPI:
         self._led_state_lock = threading.Lock()
         self._lit_by: dict[int, LedLease | None] = {}
 
-        # Per-device LED I/O serialization, so LED stim pulses can
+        # Per-device LED I/O serialization, so LED writes can
         # interleave with camera grabs and motor moves on their own
         # per-device locks. Wrapped with TimedLock for contention
         # tracing.
@@ -710,17 +781,22 @@ class IlluminationAPI:
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, ``illumination_ma`` is
-                not a finite number; ``'illumination_out_of_range'``, it is
-                outside 0 to the attached board's maximum (``limits``);
-                ``'led_address_unknown'``, ``address`` is not on the attached
-                board's table.
+                not a finite number; ``'out_of_range'``, it is below 0;
+                ``'led_address_unknown'``, ``address``
+                is not on the attached board's table;
+                ``'led_total_exceeded'``, the light would take the currents
+                lit past the board's total (``_refuse_past_the_board_total``).
             HardwareCommandRefusedError: ``'not_connected'`` with no LED
                 controller connected; ``'not_on_this_scope'`` for an address this
-                model does not drive; ``'exclusive_activity_running'`` while
+                model does not drive; ``'scope_held'`` while
                 a lease other than ``_lease`` holds the LEDs. Nothing was
                 sent.
             BoardNoReplyError: the board did not answer; the address is
                 unknown (``_write``).
+            BoardPortFailedError: the board's port failed during the write;
+                the address is believed as it was (``_write``).
+            BoardReportedError: the board refused the light; the address is
+                believed as it was.
         """
         commanded_ma = self._judge_light(address, illumination_ma, member)
 
@@ -728,31 +804,8 @@ class IlluminationAPI:
         # current; an unknown address carries no current, so it is written.
         with self._led_state_lock:
             cached_entry = self._led_state.get(address)
+            would_light = self._believed_currents()
         current_ma = None if cached_entry is None else cached_entry.illumination_ma
-        # _led_state cache-equality trace for the slider > ~150 mA
-        # silent-fail bench investigation. Gated by the scope's
-        # fx2_debug_wire, the same flag the FX2 LED driver traces with.
-        if self._scope._fx2_debug_wire:
-            is_enabled = cached_entry is not None
-            try:
-                delta = (
-                    None if current_ma is None else abs(float(illumination_ma) - float(current_ma))
-                )
-            except Exception:
-                delta = 'ERR'
-            _api_log.info(
-                '[FX2 LED diag] led_on cache-check ch=%s '
-                'new_mA=%r (type=%s) cached_mA=%r (type=%s) '
-                'delta=%r enabled=%s cache_entry=%r',
-                address,
-                illumination_ma,
-                type(illumination_ma).__name__,
-                current_ma,
-                type(current_ma).__name__,
-                delta,
-                is_enabled,
-                cached_entry,
-            )
         if current_ma is not None and abs(commanded_ma - float(current_ma)) < 0.01:
             return commanded_ma
 
@@ -761,6 +814,11 @@ class IlluminationAPI:
         # autofocus's channels. Emergency / shutdown paths use force_off /
         # leds_off, which bypass this on purpose.
         self._refuse_unless_lease_holds(_lease, member)
+
+        # Who may write is answered before what the write would leave lit,
+        # as a diff answers them.
+        would_light[address] = commanded_ma
+        self._refuse_past_the_board_total(would_light)
 
         began_ns = self._write(
             (address,), lambda: self._driver.led_on(address, commanded_ma, block=block), _lease
@@ -783,7 +841,7 @@ class IlluminationAPI:
         # The change is recorded once the store holds it: a frame counts for
         # it by when it began against the record, and the light it is made
         # under is the store's (the simulated sensor reads it).
-        self._scope.frame_validity.invalidate(FrameValiditySource.LED, began_ns=began_ns)
+        self._scope._frame_validity.invalidate(FrameValiditySource.LED, began_ns=began_ns)
         self._fire_led_listeners(reading)
         return commanded_ma
 
@@ -792,25 +850,88 @@ class IlluminationAPI:
 
         Judged on every path that lights an LED, not at the door: a
         snapshot or a diff's target hands this a caller's addresses and
-        currents.
+        currents. A current above the attached board's maximum is commanded
+        at the maximum, silently: a show, a run's lease and a restore light
+        through here with stored or held currents, and only the members a
+        caller hands a current to tell it (``_tell_clamped_light``).
 
         Raises:
             ArgumentRefusedError: ``'led_address_unknown'``, ``'not_a_number'``
-                or ``'illumination_out_of_range'``, as ``_led_on_impl`` says.
+                or ``'out_of_range'``, as ``_led_on_impl`` says.
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'not_on_this_scope'``, as ``_led_on_impl`` says.
         """
         self._refuse_unless_lightable(address, member)
         refuse_unless_finite_number(illumination_ma, 'illumination_ma')
-        led_max_ma = self._scope.capabilities.led_max_ma
-        if illumination_ma < 0 or illumination_ma > led_max_ma:
+        if illumination_ma < 0:
             raise ArgumentRefusedError(
-                'illumination_out_of_range',
+                'out_of_range',
                 argument='illumination_ma',
                 value=illumination_ma,
-                limits=(0, led_max_ma),
+                takes='at least 0 mA',
             )
-        return self._driver.commanded_ma(illumination_ma)
+        held = cap_stored_value(illumination_ma, None, self._scope.capabilities.max_led_ma)[1]
+        return self._driver.commanded_ma(held)
+
+    def _believed_currents(self) -> dict[int, float]:
+        """The current the store holds each lit address at, by address.
+
+        An address held unknown carries no current and is left out, as a
+        dark one is. The caller holds ``_led_state_lock``.
+        """
+        return {
+            address: held.illumination_ma
+            for address, held in self._led_state.items()
+            if held.illumination_ma is not None
+        }
+
+    def _refuse_past_the_board_total(self, would_light: Mapping[int, float]) -> None:
+        """Refuse a state of the LEDs whose currents sum past the board's total.
+
+        The one judge of the board's total (``capabilities.max_led_total_ma``),
+        handed the state the writes would leave: each address that would be
+        lit and its commanded current. One light hands what the store holds
+        lit with its own address at the new current; a diff hands its
+        target, which is all it leaves lit. A board that states no total
+        refuses nothing. Currents within 0.01 mA are one current, as the
+        skip of a light already at its current holds them.
+
+        Raises:
+            ArgumentRefusedError: ``'led_total_exceeded'``; nothing was
+                written.
+        """
+        max_total_ma = self._scope.capabilities.max_led_total_ma
+        if max_total_ma is None:
+            return
+        total_ma = math.fsum(would_light.values())
+        if total_ma - max_total_ma >= 0.01:
+            raise ArgumentRefusedError(
+                'led_total_exceeded',
+                argument='illumination_ma',
+                value=round(total_ma, 2),
+                takes=f'{max_total_ma} mA',
+            )
+
+    def _tell_clamped_light(self, where: str, illumination_ma: float) -> None:
+        """Report, once its light has landed, a caller's current above the board's maximum.
+
+        ``where`` names what was lit (a channel, or an LED board address).
+        The current is judged by then, so it is a finite number. A current
+        on the board's step but not above its maximum is not a clamp and is
+        not told. Solicited: it answers the call that asked.
+        """
+        max_led_ma = self._scope.capabilities.max_led_ma
+        if max_led_ma is None or illumination_ma <= max_led_ma:
+            return
+        from _lumascope.modules.notification_center import notifications
+
+        notifications.report_outcome(
+            ValueClampedNotice(
+                [(where, 'illumination_ma', float(illumination_ma), float(max_led_ma))]
+            ),
+            solicited=True,
+            category='Illumination',
+        )
 
     def _led_off_impl(self, address: int, *, member: str, _lease: LedLease | None = None) -> None:
         """Turn off an LED address.
@@ -830,10 +951,12 @@ class IlluminationAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, an address
                 believed lit and no LED controller connected to darken it;
-                ``'exclusive_activity_running'``, an address believed lit
+                ``'scope_held'``, an address believed lit
                 while a lease other than ``_lease`` holds the LEDs.
             BoardNoReplyError: the board did not answer; the address is
                 unknown (``_write``).
+            BoardPortFailedError: the board's port failed during the write;
+                the address is believed as it was (``_write``).
         """
         # Skip if the address is already dark. Reads from the API-level
         # _led_state store, which is correct for both LEDBoard and FX2.
@@ -861,7 +984,7 @@ class IlluminationAPI:
             self._led_state.pop(address, None)
             self._lit_by.pop(address, None)
             reading = self._reading(address)
-        self._scope.frame_validity.invalidate(FrameValiditySource.LED, began_ns=began_ns)
+        self._scope._frame_validity.invalidate(FrameValiditySource.LED, began_ns=began_ns)
         self._fire_led_listeners(reading)
 
     def _leds_off_impl(self) -> None:
@@ -876,6 +999,8 @@ class IlluminationAPI:
                 believed lit and no LED controller connected to darken it.
             BoardNoReplyError: the board did not answer; every address is
                 unknown (``_write_leds_off``).
+            BoardPortFailedError: the board's port failed during the write;
+                each address is believed as it was (``_write_leds_off``).
         """
         if not self._scope.led_connected:
             with self._led_state_lock:
@@ -905,6 +1030,27 @@ class IlluminationAPI:
             return False
         self._write_leds_off()
         return True
+
+    def _safety_off(self) -> None:
+        """Bring-up's all-off, written as soon as the LED board is up.
+
+        Until it lands, nothing has said what the board holds lit: older
+        firmware can come up with every channel on. So an off that fails,
+        whichever fault the write raised, leaves every address of the board
+        unknown, never dark, and a later off is sent. With no LED controller
+        connected it writes nothing.
+
+        Raises:
+            Fault: the all-off did not complete (``_write_leds_off``); every
+                address of the board is unknown.
+        """
+        if not self._scope.led_connected:
+            return
+        try:
+            self._write_leds_off()
+        except Fault:
+            self._hold_unknown(self._driver.available_channels(), None)
+            raise
 
     def _asked_again_after_a_fault(self, impl):
         """``impl``, asked for the LED controller again when it raises a fault.
@@ -944,11 +1090,11 @@ class IlluminationAPI:
         """Make one board write of ``addresses`` under the LED lock.
 
         A board that did not answer may have done what it was told or not,
-        so every address written is held unknown, believed neither lit nor
-        dark: an off writes it and a light is never skipped for it. It is
-        held as lit by ``lease``, whose release then darkens it. No frame
-        is judged against a change that may not have happened; the caller
-        that made it fails instead.
+        so every address written is held unknown (``_hold_unknown``). A port
+        that failed changes nothing the API believes: on a board that is
+        gone, nothing reached it, and the belief it had is the right one.
+        No frame is judged against a change that may not have happened; the
+        caller that made it fails instead.
 
         Returns:
             The scope's steady clock (``host_clock.steady_ns``) when the write
@@ -957,22 +1103,33 @@ class IlluminationAPI:
         Raises:
             BoardNoReplyError: the board did not answer; the listeners
                 have been told each address is unknown.
+            BoardPortFailedError: the board's port failed during the write;
+                what the API believes of each address is unchanged.
         """
         try:
             with self._led_lock:
                 began_ns = host_clock.steady_ns()
                 write()
         except BoardNoReplyError:
-            with self._led_state_lock:
-                for address in addresses:
-                    self._led_state[address] = _Held(LedState.UNKNOWN)
-                    self._lit_by[address] = lease
-                readings = [self._reading(address) for address in addresses]
-            _api_log.warning(f'LED write unanswered: addresses {list(addresses)} unknown')
-            for reading in readings:
-                self._fire_led_listeners(reading)
+            self._hold_unknown(addresses, lease)
             raise
         return began_ns
+
+    def _hold_unknown(self, addresses: tuple[int, ...], lease: LedLease | None) -> None:
+        """Hold each of ``addresses`` unknown, and tell the listeners.
+
+        Believed neither lit nor dark: an off writes it and a light is never
+        skipped for it. It is held as lit by ``lease``, whose release then
+        darkens it.
+        """
+        with self._led_state_lock:
+            for address in addresses:
+                self._led_state[address] = _Held(LedState.UNKNOWN)
+                self._lit_by[address] = lease
+            readings = [self._reading(address) for address in addresses]
+        _api_log.warning(f'LED write not confirmed: addresses {list(addresses)} unknown')
+        for reading in readings:
+            self._fire_led_listeners(reading)
 
     def _write_leds_off(self) -> None:
         """Write the board's all-off and record every address dark.
@@ -980,13 +1137,16 @@ class IlluminationAPI:
         Raises:
             BoardNoReplyError: the board did not answer; every address of
                 the board is unknown (``_write``).
+            BoardPortFailedError: the board's port failed during the write;
+                what the API believes of each address is unchanged
+                (``_write``).
         """
         began_ns = self._write(self._driver.available_channels(), self._driver.leds_off, None)
         with self._led_state_lock:
             self._lit_by.clear()
             self._led_state.clear()
             readings = self._readings()
-        self._scope.frame_validity.invalidate(FrameValiditySource.LED, began_ns=began_ns)
+        self._scope._frame_validity.invalidate(FrameValiditySource.LED, began_ns=began_ns)
         _api_log.info('leds_off')
         for reading in readings:
             self._fire_led_listeners(reading)
@@ -998,7 +1158,7 @@ class IlluminationAPI:
     # they hold the scope. From a task already on the lane's worker the lane
     # runs the body inline.
 
-    def _dispatch_led(self, impl, name, args=(), kwargs=None, *, lights=False):
+    def _dispatch_led(self, impl, name, args=(), kwargs=None):
         """Run one LED command for an external caller, on the right thread.
 
         The body runs on the scope's io lane, serialized against every other
@@ -1008,23 +1168,21 @@ class IlluminationAPI:
         nothing logged.
 
         The lane's ``call`` decides a refusal and raises it to the caller:
-        the lane is closed, or a run, a diagnostic or a home holds the scope and this
-        call is not made under its taking, or ``lights`` is set and a
-        recording holds the scope: a recording keeps the one light it was
-        started under, so any write that would light an LED would falsify
-        its frames, and an off never does. The body asks for the LED
+        the lane is closed, or a run, a diagnostic or a home holds the scope
+        and this call is not made under its taking. The body asks for the LED
         controller on the lane (``refuse_controller_not_connected``), so a
         lane refusal is never hidden behind the presence question, and asks
         again when its write finds the controller gone
-        (``_asked_again_after_a_fault``).
+        (``_asked_again_after_a_fault``). A body that would light an unlit
+        LED then asks whether a manual recording refuses it, against the
+        store as it runs (``_refused_if_it_lights_under_a_recording``).
         """
         kwargs = kwargs or {}
-        return self._scope._io_executor.call(
+        return self._scope._lane_for(Board.LED).call(
             IOTask(
                 action=self._asked_again_after_a_fault(impl),
                 args=args,
                 kwargs=kwargs,
-                falsifies_recording=lights,
             ),
             name,
             _LED_WRITE_TIMEOUT_S,
@@ -1042,13 +1200,17 @@ class IlluminationAPI:
         board's lane, waited for. The board lights at the nearest current its step can
         deliver, and a request above zero but below one step at one step;
         that commanded current, not the request, is what is stored and
-        returned. 0 mA leaves the channel on at 0 mA, which the board treats
-        as off.
+        returned. A current above the attached board's maximum is lit at the
+        maximum and told once the light has landed (``'value_clamped'``).
+        0 mA leaves the channel on at 0 mA, which the board treats as off.
+        A channel lit for a capture of it is lit at its stored current, once
+        it is shown (``ScopeSession.show_channel``), by
+        ``ScopeSession.light_shown_channel(True)``.
 
         Args:
             channel: The channel to light, by its name in this release.
-            illumination_ma: The current in mA, from 0 to the attached
-                board's maximum (``limits``).
+            illumination_ma: The current in mA, 0 or above; one above the
+                attached board's maximum is lit at the maximum.
 
         Returns:
             The commanded current in mA.
@@ -1057,29 +1219,42 @@ class IlluminationAPI:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a
                 channel of this release, refused at the door whatever the
                 scope is doing; ``'not_a_number'``, ``illumination_ma`` is
-                not a finite number; ``'illumination_out_of_range'``, it is
-                outside 0 to the attached board's maximum. Nothing was sent.
+                not a finite number; ``'out_of_range'``, it is
+                below 0; ``'led_total_exceeded'``, the light would take the
+                currents lit across the board past
+                ``capabilities.max_led_total_ma``. Nothing was sent.
             HardwareCommandRefusedError: ``'not_connected'`` with no LED
                 controller connected; ``'not_on_this_scope'`` for a channel
                 whose LED this model does not drive;
-                ``'exclusive_activity_running'``, another activity holds the
+                ``'scope_held'``, another activity holds the
                 scope or the LEDs, or a manual recording runs and
-                ``illumination_ma`` is above 0 mA. Nothing was sent.
+                ``illumination_ma`` is above 0 mA while the LED is not lit
+                above 0 mA (a recording keeps the light it started under; a
+                lit LED's current may change). Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
+            BoardPortFailedError: the board's port failed during the write;
+                the LED is believed as it was before the write.
+            BoardReportedError: the board refused the light, ``code`` its
+                own code. A board that judges its limits itself (the 5.0
+                LED firmware's ``RANGE`` and ``SAFETY``) is asked only
+                what passed them here, so the two disagree; the LED is
+                believed as it was before the write.
         """
-        refuse_unknown_layer(channel, argument='channel')
-        return self._dispatch_led(
+        refuse_unknown_channel(channel, argument='channel')
+        commanded_ma = self._dispatch_led(
             self._led_on_by_name_impl,
             'led_on',
             args=(channel, illumination_ma),
-            lights=illumination_ma > 0,
         )
+        self._tell_clamped_light(channel, illumination_ma)
+        return commanded_ma
 
     def _led_on_by_name_impl(self, channel: str, illumination_ma: float) -> float:
         """``led_on``'s body for a name: its address, then the address lane."""
         address = self._address_to_light(channel, 'led_on')
-        return self._led_on_impl(address, illumination_ma, member='led_on')
+        with self._refused_if_it_lights_under_a_recording({(address, illumination_ma)}, 'led_on'):
+            return self._led_on_impl(address, illumination_ma, member='led_on')
 
     @api(admitted_by=(Admission.LANE_CALL,))
     def led_off(self, channel: str) -> None:
@@ -1099,12 +1274,14 @@ class IlluminationAPI:
                 scope is doing; nothing was sent.
             HardwareCommandRefusedError: ``'not_connected'``, the channel is
                 believed lit and no LED controller is connected to darken it;
-                ``'exclusive_activity_running'``, another activity holds the
+                ``'scope_held'``, another activity holds the
                 scope or the LEDs. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
+            BoardPortFailedError: the board's port failed during the write;
+                the LED is believed as it was before the write.
         """
-        refuse_unknown_layer(channel, argument='channel')
+        refuse_unknown_channel(channel, argument='channel')
         return self._dispatch_led(self._led_off_by_name_impl, 'led_off', args=(channel,))
 
     def _led_off_by_name_impl(self, channel: str) -> None:
@@ -1128,13 +1305,14 @@ class IlluminationAPI:
         other caller lights a channel by its name (``led_on``). The address
         is lit on the lane ``led_on`` lights a name's address on, judged in
         the same order, and read back and reported by its address as a
-        name's is. The current is commanded on the board's step, as
-        ``led_on`` says.
+        name's is. The current is commanded on the board's step, and one
+        above the board's maximum at the maximum and told, as ``led_on``
+        says.
 
         Args:
             address: The LED board address.
-            illumination_ma: The current in mA, from 0 to the attached
-                board's maximum (``limits``).
+            illumination_ma: The current in mA, 0 or above; one above the
+                attached board's maximum is lit at the maximum.
 
         Returns:
             The commanded current in mA.
@@ -1142,25 +1320,38 @@ class IlluminationAPI:
         Raises:
             ArgumentRefusedError: ``'led_address_unknown'``, ``address`` is
                 not on the attached board's table, offering its addresses;
-                ``'not_a_number'`` or ``'illumination_out_of_range'``, as
-                ``led_on`` says. Nothing was sent.
+                ``'not_a_number'``, ``'out_of_range'`` or
+                ``'led_total_exceeded'``, as ``led_on`` says. Nothing was
+                sent.
             HardwareCommandRefusedError: ``'not_connected'`` with no LED
                 controller connected; ``'not_on_this_scope'``
-                (``MissingPart.led_address``) for an address this model does
-                not drive; ``'exclusive_activity_running'``, another activity
+                (``Part.LED_ADDRESS``) for an address this model does
+                not drive; ``'scope_held'``, another activity
                 holds the scope or the LEDs, or a manual recording runs and
-                ``illumination_ma`` is above 0 mA. Nothing was sent.
+                ``illumination_ma`` is above 0 mA while the address is not lit
+                above 0 mA, as ``led_on`` says. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
+            BoardPortFailedError: the board's port failed during the write;
+                the LED is believed as it was before the write.
+            BoardReportedError: the board refused the light, as ``led_on``
+                says; the LED is believed as it was before the write.
         """
         self._refuse_not_a_board_address(address, 'address')
-        return self._dispatch_led(
-            self._led_on_impl,
+        commanded_ma = self._dispatch_led(
+            self._led_on_by_address_impl,
             'led_on_by_address',
             args=(address, illumination_ma),
-            kwargs={'member': 'led_on_by_address'},
-            lights=illumination_ma > 0,
         )
+        self._tell_clamped_light(f'LED address {address}', illumination_ma)
+        return commanded_ma
+
+    def _led_on_by_address_impl(self, address: int, illumination_ma: float) -> float:
+        """``led_on_by_address``'s body: the recording's question, then the address lane."""
+        with self._refused_if_it_lights_under_a_recording(
+            {(address, illumination_ma)}, 'led_on_by_address'
+        ):
+            return self._led_on_impl(address, illumination_ma, member='led_on_by_address')
 
     @api(in_process=True, engineering=True)
     def led_off_by_address(self, address: int) -> None:
@@ -1179,10 +1370,12 @@ class IlluminationAPI:
                 nothing was sent.
             HardwareCommandRefusedError: ``'not_connected'``, the address is
                 believed lit and no LED controller is connected to darken it;
-                ``'exclusive_activity_running'``, another activity holds the
+                ``'scope_held'``, another activity holds the
                 scope or the LEDs. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
+            BoardPortFailedError: the board's port failed during the write;
+                the LED is believed as it was before the write.
         """
         self._refuse_not_a_board_address(address, 'address')
         return self._dispatch_led(
@@ -1196,16 +1389,19 @@ class IlluminationAPI:
     def leds_off(self) -> None:
         """Turn off all LEDs, and wait for it.
 
-        Whatever holds the LEDs, every one is turned off: any lease is
-        ignored. With an LED controller connected the board's all-off is
-        written whatever the API believes lit; without one, it is satisfied
-        when nothing is believed lit.
+        With an LED controller connected the board's all-off is written
+        whatever the API believes lit; without one, it is satisfied when
+        nothing is believed lit.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, a channel
-                believed lit and no LED controller connected to darken it.
+                believed lit and no LED controller connected to darken it;
+                ``'scope_held'``, a run, a diagnostic or a
+                home holds the scope. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether each LED
                 is lit is unknown.
+            BoardPortFailedError: the board's port failed during the write;
+                each LED is believed as it was before the write.
         """
         return self._dispatch_led(self._leds_off_impl, 'leds_off')
 
@@ -1217,14 +1413,15 @@ class IlluminationAPI:
 
         See ``_apply_transition_impl`` for what a transition is and when it
         is refused for lease reasons, which is separate from the dispatch
-        refusal here; a transition whose target lights anything is refused
-        whole while a manual recording runs.
+        refusal here; a transition whose target lights an LED not lit above
+        0 mA is refused whole while a manual recording runs
+        (``lights_a_dark_led``), and one that changes a lit LED's current is
+        not.
         """
         return self._dispatch_led(
             self._apply_transition_impl,
             'apply_transition',
             args=(transition, ctx),
-            lights=bool(LedLease.target_leds(transition, ctx)),
         )
 
     def _leds_off_emergency(self, *, timeout_s: float = 2.0) -> None:
@@ -1265,19 +1462,16 @@ class IlluminationAPI:
             self._led_lock.release()
 
     # --- State ---
-    def _identity_name(self, address: int) -> str | None:
-        """The layer the unit's identity names for *address*, else None."""
-        return self._scope.channel_identity.key_at(address)
-
     def _reading(self, address: int) -> LedReading:
         """*address* as the store holds it, named through the identity now.
 
         The caller holds ``_led_state_lock``.
         """
+        channel = self._scope.channel_identity.key_at(address)
         held = self._led_state.get(address)
         if held is None:
-            return LedReading(address, self._identity_name(address), LedState.DARK, None)
-        return LedReading(address, self._identity_name(address), held.state, held.illumination_ma)
+            return LedReading(address, channel, LedState.DARK, None)
+        return LedReading(address, channel, held.state, held.illumination_ma)
 
     def _readings(self) -> tuple[LedReading, ...]:
         """Every address of the board and every address the store holds, by address.
@@ -1287,9 +1481,10 @@ class IlluminationAPI:
         addresses = sorted(set(self._driver.available_channels()) | set(self._led_state))
         return tuple(self._reading(address) for address in addresses)
 
-    @api(reads=True)
-    def get_led_states(self) -> tuple[LedReading, ...] | None:
-        """Read every LED address of the attached board.
+    @api
+    @property
+    def led_states(self) -> tuple[LedReading, ...] | None:
+        """Every LED address of the attached board, as the API holds it: no board is asked.
 
         Every address is reported, whether or not the unit's identity
         names it, so a lit address is never hidden by its missing name.
@@ -1297,7 +1492,7 @@ class IlluminationAPI:
         Returns:
             One reading per address, in address order, each named through
             the unit's identity. None when no LED board is installed (none
-            came up, or after ``disconnect()``).
+            came up, or after the scope's shutdown).
 
         Raises:
             Nothing.
@@ -1316,70 +1511,87 @@ class IlluminationAPI:
         the addresses they have lit at a positive current.
 
         Args:
-            readings: What ``get_led_states`` answered when the state was
+            readings: What ``led_states`` answered when the state was
                 saved.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 another activity holds the scope or the LEDs, raised at the
                 first channel it would change; or a manual recording runs
-                and the readings have an LED lit, raised before any change.
+                and the readings light an LED not lit above 0 mA, raised
+                before any change.
                 ``'not_connected'``, no LED controller is connected, or
                 ``'not_on_this_scope'``, before anything is written.
             ArgumentRefusedError: ``'led_address_unknown'``,
-                ``'not_a_number'`` or ``'illumination_out_of_range'`` for a
-                light in the readings, before anything is written.
+                ``'not_a_number'`` or ``'out_of_range'`` for a
+                light in the readings, or ``'led_total_exceeded'`` for
+                readings whose currents sum past
+                ``capabilities.max_led_total_ma``, before anything is
+                written.
             BoardNoReplyError: the board did not answer a write; that
                 channel is unknown and the writes after it are not made.
+            BoardPortFailedError: the board's port failed during a write; that
+                channel is believed as it was, and the writes after it are not
+                made.
+            BoardReportedError: the board refused a light, as ``led_on``
+                says; that channel is believed as it was, and the writes
+                after it are not made.
         """
         return self._dispatch_led(
             self._restore_led_state_impl,
             'restore_led_state',
             args=(readings,),
-            lights=bool(snapshot_lit_pairs(readings)),
         )
 
     def _restore_led_state_impl(self, readings: tuple[LedReading, ...]) -> None:
-        self._emit_led_diff(
-            snapshot_lit_pairs(readings),
-            lease=None,
-            block=False,
-            member='restore_led_state',
-        )
+        target = snapshot_lit_pairs(readings)
+        with self._refused_if_it_lights_under_a_recording(target, 'restore_led_state'):
+            self._emit_led_diff(
+                target,
+                lease=None,
+                block=False,
+                member='restore_led_state',
+            )
 
     def _leds_off_lit_by(self, lease: LedLease) -> None:
-        """Turn off only the LED channels *lease* lit.
+        """Turn off only the LED addresses *lease* lit.
 
-        Channels lit by another lease or by an unleased write are left
+        Addresses lit by another lease or by an unleased write are left
         alone.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the lease lit
-                a channel and no LED controller is connected to darken it;
-                the channel stays believed lit, or unknown when the write
+                an address and no LED controller is connected to darken it;
+                the address stays believed lit, or unknown when the write
                 that found the controller gone went unanswered.
             BoardNoReplyError: the board did not answer an off; that
-                channel is unknown and still the lease's (``_write``), and
-                the channels after it are left as they were.
+                address is unknown and still the lease's (``_write``), and
+                the addresses after it are left as they were.
+            BoardPortFailedError: the board's port failed during an off; that
+                address is believed as it was and still the lease's
+                (``_write``), and the addresses after it are left as they
+                were.
         """
         with self._led_state_lock:
-            channels_to_off = [address for address, by in self._lit_by.items() if by is lease]
-        if not channels_to_off:
+            addresses_to_off = [address for address, by in self._lit_by.items() if by is lease]
+        if not addresses_to_off:
             return
         self.refuse_controller_not_connected('LedLease.release')
-        for ch in channels_to_off:
-            began_ns = self._write((ch,), functools.partial(self._driver.led_off, ch), lease)
+        for address in addresses_to_off:
+            began_ns = self._write(
+                (address,), functools.partial(self._driver.led_off, address), lease
+            )
             # Dark once written, never before: a write that finds the
-            # controller gone leaves the channel believed lit, or unknown
+            # controller gone leaves the address believed lit, or unknown
             # when the board did not answer it, and the release asked
             # again is refused for it.
             with self._led_state_lock:
-                self._lit_by.pop(ch, None)
-                self._led_state.pop(ch, None)
-            self._scope.frame_validity.invalidate(FrameValiditySource.LED, began_ns=began_ns)
-            _api_log.log(VERBOSE, f'led_off ch={ch} (release of the {lease.purpose!r} lease)')
+                self._lit_by.pop(address, None)
+                self._led_state.pop(address, None)
+            self._scope._frame_validity.invalidate(FrameValiditySource.LED, began_ns=began_ns)
+            _api_log.log(VERBOSE, f'led_off ch={address} (release of the {lease.purpose!r} lease)')
             with self._led_state_lock:
-                reading = self._reading(ch)
+                reading = self._reading(address)
             self._fire_led_listeners(reading)
 
     def _forget_led_state(self) -> None:
@@ -1574,7 +1786,7 @@ class IlluminationAPI:
         active holder itself -- the object, not its purpose.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 naming the activity that took the root lease's claim, the
                 holder the IO lane names.
         """
@@ -1583,7 +1795,7 @@ class IlluminationAPI:
                 return
             holder = self._led_lease_stack[0]._claim.claim.holder
         raise HardwareCommandRefusedError(
-            'exclusive_activity_running', member, holder.kind if holder is not None else None
+            'scope_held', member, holder.kind if holder is not None else None
         )
 
     @property
@@ -1604,49 +1816,73 @@ class IlluminationAPI:
         block: bool,
         member: str,
     ) -> None:
-        """Turn off lit channels not in the target, then assert the target.
+        """Turn off lit addresses not in the target, then assert the target.
+
+        The target's lights that do not raise an address's believed current
+        are written before those that do, so no state on the way holds more
+        current than the target does: each write is judged against the
+        board's total as one light, and a board that keeps a total judges
+        each against its own record.
 
         The single diff-and-emit every transition drives through -- both the
         leased run callers (via LedLease) and the unleased live-UI callers (via
         apply_transition). Trusts the state cache to skip already-correct
-        channels: led_on self-skips a channel already at its current and led_off
+        addresses: led_on self-skips an address already at its current and led_off
         self-skips a dark one, so re-asserting a correct target emits nothing (no
-        off-then-on blink). The off clears the channel regardless of who lit it
+        off-then-on blink). The off clears the address regardless of who lit it
         but writes as ``lease`` so it is permitted while that lease is the
         active holder (or, with None, while no lease is held, for an unleased
         UI write).
         ``block`` waits for the board to confirm each illuminate before
         returning -- set for a transition whose LED must be on before the
-        camera grabs; the off does not block (clearing a channel never gates a
+        camera grabs; the off does not block (clearing an address never gates a
         grab). ``restore_led_state`` drives this diff over saved readings.
         ``member`` is the member whose call this is, named by its refusals.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 ``'not_connected'`` or ``'not_on_this_scope'``, before anything
                 is written.
             ArgumentRefusedError: ``'led_address_unknown'``,
-                ``'not_a_number'`` or ``'illumination_out_of_range'`` for a
-                target light, before anything is written.
+                ``'not_a_number'`` or ``'out_of_range'`` for a
+                target light, or ``'led_total_exceeded'`` for a target whose
+                commanded currents sum past the board's total, before
+                anything is written.
             BoardNoReplyError: the board did not answer a write; that
                 channel is unknown and the writes after it are not made.
+            BoardPortFailedError: the board's port failed during a write; that
+                channel is believed as it was, and the writes after it are not
+                made.
+            BoardReportedError: the board refused a light, as ``led_on``
+                says; that channel is believed as it was, and the writes
+                after it are not made.
         """
         # The whole target is judged before anything is turned off, so a
         # refused light leaves every LED as it was.
         self._refuse_unless_lease_holds(lease, member)
-        for ch, illumination_ma in target:
-            self._judge_light(ch, illumination_ma, member)
-        target_channels = {ch for ch, _ in target}
+        commanded = {
+            address: self._judge_light(address, illumination_ma, member)
+            for address, illumination_ma in target
+        }
+        # The target is the state the diff leaves, everything outside it
+        # being turned off.
+        self._refuse_past_the_board_total(commanded)
         # Snapshot under the lock, then release before emitting: the off/on
         # primitives re-acquire _led_state_lock (not reentrant) and _led_off_impl
         # pops from _led_state as it clears each address.
         with self._led_state_lock:
             held = list(self._led_state)
-        for ch in held:
-            if ch not in target_channels:
-                self._led_off_impl(ch, member=member, _lease=lease)
-        for ch, illumination_ma in target:
-            self._led_on_impl(ch, illumination_ma, block=block, member=member, _lease=lease)
+            believed = self._believed_currents()
+        for address in held:
+            if address not in commanded:
+                self._led_off_impl(address, member=member, _lease=lease)
+
+        def raises_its_address(light: tuple[int, float]) -> bool:
+            address = light[0]
+            return commanded[address] > believed.get(address, 0.0)
+
+        for address, illumination_ma in sorted(target, key=raises_its_address):
+            self._led_on_impl(address, illumination_ma, block=block, member=member, _lease=lease)
 
     def _apply_transition_impl(self, transition: LedTransition, ctx: LedTransitionCtx) -> None:
         """Drive an unleased LED transition through the authority.
@@ -1660,77 +1896,85 @@ class IlluminationAPI:
         emitted.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
-                a lease holds the LEDs; nothing was sent.
+            HardwareCommandRefusedError: ``'scope_held'``,
+                a lease holds the LEDs, or a manual recording runs and the
+                target lights an LED not lit above 0 mA; nothing was sent.
+            ArgumentRefusedError, BoardNoReplyError, BoardPortFailedError,
+            BoardReportedError: as ``_emit_led_diff`` raises them.
         """
         self._refuse_unless_lease_holds(None, 'apply_transition')
-        self._emit_led_diff(
-            LedLease.target_leds(transition, ctx),
-            lease=None,
-            block=transition in _CONFIRM_ON_TRANSITIONS,
-            member='apply_transition',
-        )
+        target = LedLease.target_leds(transition, ctx)
+        with self._refused_if_it_lights_under_a_recording(target, 'apply_transition'):
+            self._emit_led_diff(
+                target,
+                lease=None,
+                block=transition in _CONFIRM_ON_TRANSITIONS,
+                member='apply_transition',
+            )
 
     def force_off(self) -> bool:
-        """Turn off all LEDs unconditionally, bypassing any held lease.
+        """Turn off all LEDs now, on this thread, bypassing any held lease.
 
-        Internal lease-bypassing safety off for the writer path -- not
-        part of the L2 API surface (clients use ``leds_off``).
+        Internal lease-bypassing safety off -- not part of the L2 API surface
+        (clients use ``leds_off``).
 
-        The unblockable safety path for emergency / error / shutdown
-        callers: an idempotent off must never be refused because another
-        subsystem holds the lease. When a lease is held this logs loudly so
-        the bypass is visible in post-mortem; the lease itself is left
-        intact, so its holder still releases normally. With no LED
-        controller connected it writes nothing and is not refused (the
-        scope's own off asks presence first).
+        The holder's own off, for a run's fault and end, and the close's: it
+        skips the io lane, so it is not queued behind a wedged write, and
+        no lease within the activity can refuse it. When a lease is held
+        this logs loudly so the bypass is visible in post-mortem; the lease
+        itself is left intact, so its holder still releases normally. With
+        no LED controller connected it writes nothing and is not refused
+        (the scope's own off asks presence first).
+
+        Admitted only to a caller acting under the activity holding the
+        scope, or while the session's close runs (``ActivityClaim.lifecycle``
+        ``CLOSING``):
+        an off past every lease and lane belongs to the activity whose
+        sample it darkens. Anyone else turns the LEDs off with ``leds_off``,
+        which the holder's lane admits or refuses.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_the_activity'``, the caller
+                does not act under the activity holding the scope and no
+                close runs -- the scope idle, another activity or the
+                controller holding it, an activity that has ended, a scope
+                no session composes. Nothing was sent.
 
         Returns:
             True when the all-off was written; False when no LED controller
             was connected to write it to, so whatever the board holds lit
-            stays lit, or when the board did not answer it, every address
-            then unknown (``_write_leds_off``).
+            stays lit; or when the board did not answer it, every address
+            then unknown, or its port failed during it, each address then
+            believed as it was (``_write_leds_off``).
         """
+        claim = self._scope._activity_claim
+        closing = claim is not None and claim.lifecycle == SessionLifecycle.CLOSING
+        if not (acts_for_the_holder(claim) or closing):
+            raise HardwareCommandRefusedError('not_the_activity', 'force_off')
         held = self.led_lease_purpose
         if held is not None:
             _api_log.warning('force_off bypassing the held %r LED lease', held)
         try:
             return self._leds_off_if_present()
-        except BoardNoReplyError as e:
-            _api_log.error(f'force_off unanswered: {e}')
+        except (BoardNoReplyError, BoardPortFailedError) as e:
+            _api_log.error(f'force_off not taken ({type(e).__name__}): {e}')
             return False
 
     # --- Enable / disable ---
     # --- Wait ---
     # --- Channel mapping ---
-    # One mapping, the unit's resolved layer identity: what a layer IS on
+    # One mapping, the unit's resolved channel identity: what a channel IS on
     # this unit. The state store, restore snapshots and extinguish sweeps
     # are keyed by address, so a physically lit address is always
     # recordable and extinguishable even when the identity cannot name it
     # (a mid-session identity change must never strand a lit LED or drop
-    # it from a restore set).
-    def ch2color(self, channel: int) -> str | None:
-        """The stable layer name whose record drives *channel*, else None.
+    # it from a restore set). The channel an address lights is the
+    # identity's own answer (`ChannelIdentity.key_at`).
+    def led_address_of(self, channel: str) -> int | None:
+        """The LED board address of *channel*, else None.
 
-        Answers from the unit's resolved layer identity -- the same
-        records `scope.channel_identity` exposes.
-
-        A consult seam, not part of the L2 API surface: an L2 caller names
-        a channel, and reads which addresses it drives from its record's
-        ``led_addresses``.
-
-        Raises:
-            ArgumentRefusedError: ``'led_address_unknown'``, *channel* is
-                not on the attached board's table.
-        """
-        self._refuse_not_a_board_address(channel, 'channel')
-        return self._identity_name(channel)
-
-    def color2ch(self, color: str) -> int | None:
-        """The LED board address of the layer named *color*, else None.
-
-        Answers from the unit's resolved layer identity by stable
-        `key_name`. None means the layer is unknown to this unit's
+        Answers from the unit's resolved channel identity by stable
+        `key_name`. None means the channel is unknown to this unit's
         identity OR drives no LED (luminescence): on-paths turn that
         into a named refusal at `_address_to_light`, off-paths no-op.
 
@@ -1738,30 +1982,27 @@ class IlluminationAPI:
         the channel itself.
 
         Raises:
-            ArgumentRefusedError: ``'channel_unknown'``, *color* is not a layer.
+            ArgumentRefusedError: ``'channel_unknown'``, *channel* is not a
+                channel of this release.
         """
-        refuse_unknown_layer(color, argument='color')
-        record = self._scope.channel_identity.find(color)
+        refuse_unknown_channel(channel, argument='channel')
+        record = self._scope.channel_identity.find(channel)
         if record is None or not record.led_addresses:
             return None
         return record.led_addresses[0]
 
     # --- Listeners ---
     @api(in_process=True, event=LedReading)
-    def add_led_listener(
-        self, listener: Callable[[int, str | None, LedState, float | None], None]
-    ) -> None:
+    def add_led_listener(self, listener: Callable[[LedReading], None]) -> None:
         """Register a callback for LED state changes.
 
-        The listener is called with the changed address's reading,
-        ``(address, name, state, illumination_ma)`` as ``LedReading``
-        holds them, whenever any LED address changes state. It fires from
-        the thread that caused the change, so listeners **must** schedule
-        UI work via ``Clock.schedule_once``.
+        The listener is called with the changed address's ``LedReading``
+        whenever any LED address changes state. It fires from the thread
+        that caused the change, so listeners **must** hand any UI work to
+        their own UI thread.
 
         Args:
-            listener: ``callable(address: int, name: str | None, state:
-                LedState, illumination_ma: float | None)``
+            listener: ``callable(reading: LedReading)``
 
         Raises:
             Nothing.
@@ -1770,9 +2011,7 @@ class IlluminationAPI:
             self._led_listeners.append(listener)
 
     @api(in_process=True)
-    def remove_led_listener(
-        self, listener: Callable[[int, str | None, LedState, float | None], None]
-    ) -> None:
+    def remove_led_listener(self, listener: Callable[[LedReading], None]) -> None:
         """Unregister an LED listener.
 
         Args:
@@ -1794,11 +2033,4 @@ class IlluminationAPI:
 
         with self._led_listeners_lock:
             listeners = list(self._led_listeners)
-        notifications.tell_listeners(
-            listeners,
-            reading.address,
-            reading.name,
-            reading.state,
-            reading.illumination_ma,
-            category='Illumination',
-        )
+        notifications.tell_listeners(listeners, reading, category='Illumination')

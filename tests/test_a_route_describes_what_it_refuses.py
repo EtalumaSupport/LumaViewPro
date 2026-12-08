@@ -8,7 +8,7 @@ every reason its class can carry. A member that enters a lane asking the
 scope's activity claim, or a guarded write, adds that door's own entries
 (``@api(admitted_by=...)``), so a route that a held control session
 refuses says so. Each status carries the classes and reasons as
-``x-refusals``; the ``4XX`` and ``5XX`` ranges stay for what no section
+``x-outcomes``; the ``4XX`` and ``5XX`` ranges stay for what no section
 declares.
 """
 
@@ -21,8 +21,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _lumascope.lib.lumascope_error import Fault
-from _lumascope.modules.exceptions import HardwareCommandRefusedError, ProtocolRunRefusedError
+from _lumascope.modules.exceptions import (
+    HardwareCommandRefusedError,
+    MoveFaultError,
+    ProtocolRunRefusedError,
+)
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.sequenced_capture_runner import RUN_REFUSAL_REASONS
 from _lumascope.rest import problems
 from _lumascope.rest.app import build_app
 from tests.settings_fixtures import complete_settings
@@ -41,7 +46,7 @@ def described(tmp_path_factory):
 
 def _refusals(described: dict, path: str, method: str = 'post') -> dict[str, dict[str, list[str]]]:
     responses = described['paths'][path][method]['responses']
-    return {status: r['x-refusals'] for status, r in responses.items() if 'x-refusals' in r}
+    return {status: r['x-outcomes'] for status, r in responses.items() if 'x-outcomes' in r}
 
 
 def _status(cls: type, reason: str) -> str:
@@ -49,7 +54,7 @@ def _status(cls: type, reason: str) -> str:
 
 
 def test_each_reason_an_entry_quotes_is_described_under_the_status_it_answers(described):
-    refusals = _refusals(described, '/api/v1/scope/motion/move_xy_by')
+    refusals = _refusals(described, '/api/v1/scope/motion/start_move_xy_by')
 
     for reason in ('not_connected', 'axis_absent', 'position_unread', 'lid_open_before_motion'):
         status = _status(HardwareCommandRefusedError, reason)
@@ -58,53 +63,75 @@ def test_each_reason_an_entry_quotes_is_described_under_the_status_it_answers(de
         '422',
         '503',
     }
-    assert refusals['500']['MoveFaultError'] == [
-        'driver_failed',
-        'stalled',
-        'board_lost',
-        'position_unread_after_move',
-        'status_unread',
-        'monitor_ended_mid_move',
-        'faulted',
-    ]
+    # A start form answers the faults of its command at the call; the move's
+    # own faults end its operation, read from its job.
+    assert refusals['500']['MoveFaultError'] == ['driver_failed', 'board_lost']
+
+
+def test_a_well_move_names_the_stop_it_could_not_send(described):
+    """A move to a well drives X and Y as one request, as ``start_move_xy`` does, so a Y
+    that fails after X was driven stops X, and a STOP the board does not take is raised."""
+    refusals = _refusals(described, '/api/v1/scope/motion/start_move_to_well')
+
+    assert 'MotorStopFailedError' in refusals['500']
+
+
+def test_a_step_move_names_every_fault_of_the_turret_move_it_waits_on(described):
+    """Going to a step turns the turret to the step's slot and waits for it, so any way that
+    move fails reaches the call, not only a command the board did not take."""
+    refusals = _refusals(described, '/api/v1/start_go_to_step')
+
+    assert set(refusals['500']['MoveFaultError']) == set(MoveFaultError.causes)
 
 
 def test_a_bench_read_has_no_route(described):
     """The limit switches are read on the bench, not by a client: a home holds the read for minutes."""
-    assert not [p for p in described['paths'] if 'get_limit_switch_status' in p]
+    assert not [p for p in described['paths'] if 'read_limit_switches' in p]
 
 
-def test_an_entry_that_quotes_no_reason_is_described_with_every_reason_of_its_class(described):
-    refusals = _refusals(described, '/api/v1/handles/ProtocolRunner/{handle_id}/start_single_scan')
+def test_an_entry_that_quotes_no_reason_is_described_with_every_reason_of_its_class():
+    """No published entry quotes none (the contract guard), so the rule is read on a section written here."""
+    doc = 'Raises:\n    ProtocolRunRefusedError: The run was refused.\n'
+
+    described = problems.declared(doc, problems.outcome_classes(), on_the_wire=True)
 
     said = {
-        reason: status
-        for status, classes in refusals.items()
-        for reason in classes.get('ProtocolRunRefusedError', [])
+        reason: str(status)
+        for status, response in described.items()
+        for reason in response['x-outcomes'].get('ProtocolRunRefusedError', [])
     }
     assert said == {r: _status(ProtocolRunRefusedError, r) for r in ProtocolRunRefusedError.causes}
 
 
+def test_a_run_start_is_described_with_what_a_run_can_be_refused_for(described):
+    """Not every reason of the class: a third of them belong to building or editing a protocol."""
+    refusals = _refusals(described, '/api/v1/protocol_runner/start_single_scan')
+
+    said = {r for classes in refusals.values() for r in classes.get('ProtocolRunRefusedError', [])}
+    assert said == set(RUN_REFUSAL_REASONS)
+
+
 def test_a_read_that_enters_a_lane_names_the_lanes_refusals_and_no_other(described):
-    """``get_camera_temperatures_degc`` reads through the CAMERA lane, admitted whatever holds
+    """``read_camera_temperatures_degc`` reads through the CAMERA lane, admitted whatever holds
     the scope; its route names the lane's answers and no holder's refusal."""
     refusals = _refusals(
-        described, '/api/v1/scope/diagnostics/get_camera_temperatures_degc', method='get'
+        described, '/api/v1/scope/diagnostics/read_camera_temperatures_degc', method='get'
     )
 
     assert refusals['503']['HardwareCommandRefusedError'] == ['scope_disconnected']
     assert refusals['500']['LaneCallStillRunningError'] == ['call_overran', 'lane_closed']
     assert 'ControlSessionRefusedError' not in refusals.get('409', {})
     said = {r for classes in refusals.values() for rs in classes.values() for r in rs}
-    assert not said & {'exclusive_activity_running', 'activity_ended'}, said
+    assert not said & {'scope_held', 'activity_ended'}, said
 
 
-def test_a_guarded_write_names_the_held_session_beside_its_own_refusals(described):
+def test_a_guarded_write_names_the_held_and_the_closed_session_beside_its_own_refusals(described):
     refusals = _refusals(described, '/api/v1/delete_step')
 
     assert refusals == {
         '409': {'ControlSessionRefusedError': ['control_session_held']},
         '422': {'StepNotFoundError': ['no_such_step']},
+        '503': {'SessionClosingError': ['session_closing']},
     }
 
 
@@ -120,9 +147,9 @@ def test_the_remedy_door_is_the_one_route_to_a_remedy_and_names_the_held_session
 
 def test_a_stage_position_is_read_over_the_wire_through_axis_positions_alone(described):
     """``axis_positions`` is the position read a client has; the board's own read,
-    ``get_actual_position``, is the bench's and has no route."""
+    ``read_actual_position``, is the bench's and has no route."""
     assert '/api/v1/scope/motion/axis_positions' in described['paths']
-    assert '/api/v1/scope/motion/get_actual_position' not in described['paths']
+    assert '/api/v1/scope/motion/read_actual_position' not in described['paths']
 
 
 def test_a_protocol_is_sized_over_the_wire_through_the_session_alone(described):
@@ -138,14 +165,14 @@ def test_a_protocol_is_sized_over_the_wire_through_the_session_alone(described):
 
 def test_a_build_on_the_post_processing_lane_names_no_door(described):
     """The post-processing lane asks no claim, so a build is open to anyone, held session or not."""
-    refusals = _refusals(described, '/api/v1/post_processing/build')
+    refusals = _refusals(described, '/api/v1/post_processing/start_build')
 
     named = {cls for classes in refusals.values() for cls in classes}
     assert named.isdisjoint({'ControlSessionRefusedError', 'HardwareCommandRefusedError'}), named
 
 
 def test_the_ranges_stay_for_what_no_section_declares(described):
-    responses = described['paths']['/api/v1/scope/motion/move_xy_by']['post']['responses']
+    responses = described['paths']['/api/v1/scope/motion/start_move_xy_by']['post']['responses']
 
     assert {'4XX', '5XX'} <= set(responses)
 
@@ -156,11 +183,56 @@ def test_a_server_refusal_is_described_under_the_status_the_server_answers():
         "Forget a handle.\n\nRaises:\n    ServerRefusedError: ``'not_found'``; ``'overloaded'``.\n"
     )
 
-    described = problems.declared(doc, problems.outcome_classes())
+    described = problems.declared(doc, problems.outcome_classes(), on_the_wire=True)
 
-    assert {status: d['x-refusals'] for status, d in described.items()} == {
+    assert {status: d['x-outcomes'] for status, d in described.items()} == {
         404: {'ServerRefusedError': ['not_found']},
         503: {'ServerRefusedError': ['overloaded']},
+    }
+
+
+def test_no_route_describes_a_blocking_call_refusal(described):
+    """A REST call runs its member on a thread of its own, where no blocking call is refused, so no route answers one.
+
+    The members keep it in their ``Raises:``: a Python caller on the UI
+    thread or a worker meets it.
+    """
+    named_by = sorted(
+        f'{method.upper()} {path}'
+        for path, methods in described['paths'].items()
+        for method, operation in methods.items()
+        for response in operation.get('responses', {}).values()
+        if 'BlockingCallRefusedError' in response.get('x-outcomes', {})
+    )
+
+    assert named_by == []
+    doc = "Wait.\n\nRaises:\n    BlockingCallRefusedError: ``'wait_on_ui_thread'``.\n"
+    in_process = problems.declared(doc, problems.outcome_classes(), on_the_wire=False)
+    assert in_process[422]['x-outcomes'] == {'BlockingCallRefusedError': ['wait_on_ui_thread']}
+
+
+def test_no_route_describes_an_argument_that_is_not_a_number(described):
+    """The server refuses a number that is not finite before any member
+    (``invalid_request``), so no route answers ``not_a_number``.
+
+    The members keep it in their ``Raises:``: a Python caller passing NaN
+    meets it. The other reasons of the entry stay on the route.
+    """
+    named_by = sorted(
+        f'{method.upper()} {path}'
+        for path, methods in described['paths'].items()
+        for method, operation in methods.items()
+        for response in operation.get('responses', {}).values()
+        if 'not_a_number' in response.get('x-outcomes', {}).get('ArgumentRefusedError', [])
+    )
+
+    assert named_by == []
+    doc = "Move.\n\nRaises:\n    ArgumentRefusedError: ``'not_a_number'``; ``'out_of_range'``.\n"
+    on_the_wire = problems.declared(doc, problems.outcome_classes(), on_the_wire=True)
+    in_process = problems.declared(doc, problems.outcome_classes(), on_the_wire=False)
+    assert on_the_wire[422]['x-outcomes'] == {'ArgumentRefusedError': ['out_of_range']}
+    assert in_process[422]['x-outcomes'] == {
+        'ArgumentRefusedError': ['not_a_number', 'out_of_range']
     }
 
 

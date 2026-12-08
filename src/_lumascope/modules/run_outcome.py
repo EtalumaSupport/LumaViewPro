@@ -58,10 +58,12 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from _lumascope.drivers.exceptions import CameraReadFailedError
-from _lumascope.modules.api_surface import api, api_fields
+from _lumascope.modules.api_surface import api_fields
+from _lumascope.modules.axes import Axis, AxisState, axis_states
+from _lumascope.modules.scope_parts import Board
 
 if TYPE_CHECKING:
-    from _lumascope.modules.lumascope_api.bring_up import Part
+    from _lumascope.modules.lumascope_api._lumascope import Lumascope
 
 
 class RunStatus(enum.StrEnum):
@@ -94,6 +96,21 @@ class FilesOutcome(enum.StrEnum):
     INCOMPLETE = 'incomplete'
 
 
+class MergeReason(enum.StrEnum):
+    """Why a run's merge produced no file: ``CompositeFailedError``'s reasons, each meaning its own.
+
+    For ``MERGE_RAISED`` the reason of what the merge failed with, when that
+    had one, is the outcome's ``merge_failure``.
+    """
+
+    NO_RUN_DIR = 'no_run_dir'
+    NO_COMPOSITE_CONFIG = 'no_composite_config'
+    MERGE_WROTE_NO_FILE = 'merge_wrote_no_file'
+    MERGE_RAISED = 'merge_raised'
+    MERGE_NOT_STARTED = 'merge_not_started'
+    SETTLING_RAISED = 'settling_raised'
+
+
 class EndingKind(enum.StrEnum):
     """Whether a run that ended completed, was stopped, or failed."""
 
@@ -102,46 +119,208 @@ class EndingKind(enum.StrEnum):
     FAILURE = 'failure'
 
 
-# Each way a run can end, by the ending's reason: its heading and its kind.
-# The one place an ending is titled, so the popup, the run's outcome and the
-# failure raised to a caller title one ending one way wherever it was
-# recorded; and the one place it is a failure, so the run's faults carry the
-# failures and nothing else.
-ENDINGS: dict[str, tuple[str, EndingKind]] = {
-    'completed': ('Protocol Complete', EndingKind.COMPLETION),
-    'stopped': ('Protocol Stopped', EndingKind.STOP),
-    'stage_stopped': ('Protocol Stopped', EndingKind.STOP),
-    'shutdown': ('Protocol Stopped', EndingKind.STOP),
-    'captures_failed': ('Run Incomplete', EndingKind.FAILURE),
-    'start_failed': ('Run failed to start', EndingKind.FAILURE),
-    'dispatch_refused': ('Run failed to start', EndingKind.FAILURE),
-    'capture_location_failed': ('Run failed to start', EndingKind.FAILURE),
-    'run_dir_init_failed': ('Run failed to start', EndingKind.FAILURE),
-    'camera_lane_stalled': ('Camera Busy', EndingKind.FAILURE),
-    'camera_read_failed': (CameraReadFailedError.title, EndingKind.FAILURE),
-    'run_loop_crashed': ('Protocol Crashed', EndingKind.FAILURE),
-    'hardware_disconnected': ('Protocol Aborted', EndingKind.FAILURE),
-    'consecutive_scan_failures': ('Protocol Aborted', EndingKind.FAILURE),
-    'interlock': ('Protocol Aborted -- Stage Interlock', EndingKind.FAILURE),
-    'position_lost': ('Protocol Aborted -- Position Lost', EndingKind.FAILURE),
-    'disk_space_critical': ('Disk Space Critical', EndingKind.FAILURE),
-    'file_writer_stalled': ('File Writer Stalled', EndingKind.FAILURE),
-    'video_writer_died': ('Recording Failed', EndingKind.FAILURE),
-    'led_channel_unavailable': ('Channel not available', EndingKind.FAILURE),
-    'camera_failure': ('Camera Failure', EndingKind.FAILURE),
-    'autofocus_failed': ('Autofocus Failed', EndingKind.FAILURE),
-    'autofocus_not_started': ('Autofocus Not Started', EndingKind.FAILURE),
-}
-ENDING_TITLES: dict[str, str] = {reason: title for reason, (title, _) in ENDINGS.items()}
-# The endings a run's faults carry, in the table's order.
+class RunEndReason(enum.StrEnum):
+    """Why a run ended: every reason a run can end with.
+
+    The one place an ending is named, titled and classed, so the popup, the
+    run's outcome and the failure raised to a caller title one ending one
+    way wherever it was recorded, and the run's faults carry the failures
+    and nothing else.
+    """
+
+    _heading: str
+    _kind: EndingKind
+    meaning: str
+
+    def __new__(cls, value: str, heading: str, kind: EndingKind, meaning: str) -> RunEndReason:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member._heading = heading
+        member._kind = kind
+        member.meaning = meaning
+        return member
+
+    COMPLETED = (
+        'completed',
+        'Run Complete',
+        EndingKind.COMPLETION,
+        'the run reached its end with every capture it was asked for',
+    )
+    STOPPED = (
+        'stopped',
+        'Stopped',
+        EndingKind.STOP,
+        "the run's own stop ended it: its ``Operation.stop()``, whoever called it",
+    )
+    STAGE_STOPPED = (
+        'stage_stopped',
+        'Stopped',
+        EndingKind.STOP,
+        'the stage was told to stop while the run was live, or a stop cut a move the run made',
+    )
+    SHUTDOWN = (
+        'shutdown',
+        'Run Stopped',
+        EndingKind.STOP,
+        'the session closed while the run was live',
+    )
+    CAPTURES_FAILED = (
+        'captures_failed',
+        'Run Incomplete',
+        EndingKind.FAILURE,
+        'the run reached its end without every capture it was asked for',
+    )
+    START_FAILED = (
+        'start_failed',
+        'Run Failed to Start',
+        EndingKind.FAILURE,
+        "the run's setup raised a fault of no other reason after the run was committed",
+    )
+    DISPATCH_REFUSED = (
+        'dispatch_refused',
+        'Run Failed to Start',
+        EndingKind.FAILURE,
+        'the run loop was refused when it was dispatched, so it never ran',
+    )
+    CAPTURE_LOCATION_FAILED = (
+        'capture_location_failed',
+        'Run Failed to Start',
+        EndingKind.FAILURE,
+        "the run's folder could not be made at the capture location",
+    )
+    RUN_DIR_INIT_FAILED = (
+        'run_dir_init_failed',
+        'Run Failed to Start',
+        EndingKind.FAILURE,
+        "the run's folder was made and could not be initialized",
+    )
+    CAMERA_LANE_STALLED = (
+        'camera_lane_stalled',
+        'Camera Busy',
+        EndingKind.FAILURE,
+        'a camera command did not finish, so the run could not take the camera',
+    )
+    CAMERA_READ_FAILED = (
+        'camera_read_failed',
+        CameraReadFailedError.title,
+        EndingKind.FAILURE,
+        "the camera's settings could not be read when the run took its snapshot of them",
+    )
+    RUN_LOOP_CRASHED = (
+        'run_loop_crashed',
+        'Run Crashed',
+        EndingKind.FAILURE,
+        'the run loop raised, or stopped without saying how the run ended',
+    )
+    HARDWARE_DISCONNECTED = (
+        'hardware_disconnected',
+        'Run Failed',
+        EndingKind.FAILURE,
+        'a part the run needs other than the camera, or several, was found disconnected',
+    )
+    CAMERA_DISCONNECTED = (
+        'camera_disconnected',
+        'Camera Disconnected',
+        EndingKind.FAILURE,
+        "the camera was found disconnected, as a recording's is",
+    )
+    CONSECUTIVE_SCAN_FAILURES = (
+        'consecutive_scan_failures',
+        'Run Failed',
+        EndingKind.FAILURE,
+        'the scan failed too many times in a row with the hardware still present',
+    )
+    INTERLOCK = (
+        'interlock',
+        'Run Failed -- Stage Interlock',
+        EndingKind.FAILURE,
+        "the stage's interlock refused a move during a scan",
+    )
+    POSITION_LOST = (
+        'position_lost',
+        'Run Failed -- Position Lost',
+        EndingKind.FAILURE,
+        'an axis lost its position during a scan, and nothing in a run homes it again',
+    )
+    DISK_SPACE_CRITICAL = (
+        'disk_space_critical',
+        'Disk Space Critical',
+        EndingKind.FAILURE,
+        'free disk at the save location fell below what the run needs, so the run stopped to save what it has',
+    )
+    WRITE_FAILED = (
+        'write_failed',
+        'Recording Stopped',
+        EndingKind.FAILURE,
+        'the save location refused two frames in a row of a video step, so the run stopped, since its later steps write there too',
+    )
+    FILE_WRITER_STALLED = (
+        'file_writer_stalled',
+        'File Writer Stalled',
+        EndingKind.FAILURE,
+        'saving stopped making progress, so the run stopped before it lost more captures',
+    )
+    VIDEO_WRITER_DIED = (
+        'video_writer_died',
+        'Recording Failed',
+        EndingKind.FAILURE,
+        'the writer of a video step failed',
+    )
+    CAMERA_FAILURE = (
+        'camera_failure',
+        'Camera Failure',
+        EndingKind.FAILURE,
+        'the camera failed too many steps in a row',
+    )
+    AUTOFOCUS_FAILED = (
+        'autofocus_failed',
+        'Autofocus Failed',
+        EndingKind.FAILURE,
+        "a single-autofocus run's autofocus did not find focus",
+    )
+    AUTOFOCUS_NOT_STARTED = (
+        'autofocus_not_started',
+        'Autofocus Not Started',
+        EndingKind.FAILURE,
+        "a single-autofocus run's autofocus was refused before the stage moved, its first window reaching past Z's travel",
+    )
+
+
+ENDING_TITLES: dict[str, str] = {reason: reason._heading for reason in RunEndReason}
+ENDING_KINDS: dict[str, EndingKind] = {reason: reason._kind for reason in RunEndReason}
+# The endings a run's faults carry, in the set's order.
 FAILURE_REASONS: tuple[str, ...] = tuple(
-    reason for reason, (_, kind) in ENDINGS.items() if kind == EndingKind.FAILURE
+    reason for reason, kind in ENDING_KINDS.items() if kind == EndingKind.FAILURE
+)
+# The failures a run that never took a step ends with (``FAILED_AT_START``),
+# in the set's order. A camera found gone ends a run at its start and
+# mid-run alike; every other one is met only before the first step.
+START_FAILURE_REASONS: tuple[str, ...] = tuple(
+    reason
+    for reason in FAILURE_REASONS
+    if reason
+    in {
+        RunEndReason.START_FAILED,
+        RunEndReason.DISPATCH_REFUSED,
+        RunEndReason.CAPTURE_LOCATION_FAILED,
+        RunEndReason.RUN_DIR_INIT_FAILED,
+        RunEndReason.CAMERA_LANE_STALLED,
+        RunEndReason.CAMERA_READ_FAILED,
+        RunEndReason.CAMERA_DISCONNECTED,
+    }
+)
+# The failures a run that took a step ends with (``FAILED``): every failure
+# but those only a start meets.
+RUNNING_FAILURE_REASONS: tuple[str, ...] = tuple(
+    reason
+    for reason in FAILURE_REASONS
+    if reason not in START_FAILURE_REASONS or reason == RunEndReason.CAMERA_DISCONNECTED
 )
 
 
 # The endings a person's stop makes: the run's own Stop, and STOP pressed
 # while it ran. A stop leaves the stage where it stopped it.
-STOP_REASONS = frozenset({'stopped', 'stage_stopped'})
+STOP_REASONS = frozenset({RunEndReason.STOPPED, RunEndReason.STAGE_STOPPED})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -151,20 +330,28 @@ class RunEnding:
     Attributes:
         status: How the run ended; a plain string of the set is taken as
             its member, and any other word fails where the ending is made.
-        reason: Machine-readable cause, stable enough for a caller to
-            branch on ('position_lost', 'disk_space_critical',
-            'stopped', ...); one of ``ENDING_TITLES``' keys, or the
-            ending fails where it is made.
-        title: Short human sentence, suitable as a popup heading: the
-            reason's, from ``ENDING_TITLES``.
+        reason: Why the run ended; a plain string of the set is taken as
+            its member, and any other word fails where the ending is made,
+            as does a ``FAILED_AT_START`` ending's reason outside
+            ``START_FAILURE_REASONS``.
+        title: A short heading for ``message``: the reason's heading.
         message: The sentence a user reads. Never a raw exception
             string -- those go to the log, not into a field a remote
-            caller serialises.
+            caller serializes.
+        unconnected_parts: The boards found disconnected, for a
+            ``'camera_disconnected'`` ending, the camera alone, and a
+            ``'hardware_disconnected'`` ending, any other board or several;
+            empty for every other ending.
+        axes_without_position: The axes found without a position, each
+            mapped to its ``AxisState``, for a ``'position_lost'`` ending,
+            which always names at least one; empty for every other ending.
     """
 
     status: RunStatus
-    reason: str
+    reason: RunEndReason
     message: str
+    unconnected_parts: tuple[Board, ...] = ()
+    axes_without_position: dict[Axis, AxisState] = dataclasses.field(default_factory=dict)
 
     def __post_init__(self):
         # Judged where the ending is made: the outcome built from it is
@@ -172,49 +359,110 @@ class RunEnding:
         object.__setattr__(self, 'status', RunStatus(self.status))
         if self.reason not in ENDING_TITLES:
             raise TypeError(f'a run cannot end with the reason {self.reason!r}: it has no title')
+        object.__setattr__(self, 'reason', RunEndReason(self.reason))
+        if self.status == RunStatus.FAILED_AT_START and self.reason not in START_FAILURE_REASONS:
+            raise TypeError(
+                f'a run cannot fail at its start with the reason {self.reason!r}: a run '
+                f'that never took a step fails only with one of {START_FAILURE_REASONS!r}'
+            )
+        object.__setattr__(
+            self, 'unconnected_parts', tuple(Board(part) for part in self.unconnected_parts)
+        )
+        parts = self.unconnected_parts
+        if self.reason == 'camera_disconnected':
+            named = parts == (Board.CAMERA,)
+        elif self.reason == 'hardware_disconnected':
+            named = bool(parts) and parts != (Board.CAMERA,)
+        else:
+            named = not parts
+        if not named:
+            raise TypeError(
+                f'a {self.reason!r} ending was given the boards {parts!r}: a '
+                "'camera_disconnected' ending names the camera alone, a "
+                "'hardware_disconnected' ending any other board or several, and no other "
+                'ending names any'
+            )
+        object.__setattr__(self, 'axes_without_position', axis_states(self.axes_without_position))
+        if bool(self.axes_without_position) != (self.reason == 'position_lost'):
+            raise TypeError(
+                f'a {self.reason!r} ending was given the axes {self.axes_without_position!r}: '
+                "a 'position_lost' ending names the axes without a position, and no other "
+                'ending names any'
+            )
 
     @property
     def title(self) -> str:
         """The reason's heading."""
-        return ENDING_TITLES[self.reason]
+        return self.reason._heading
 
 
-def hardware_disconnected_ending(parts: tuple[Part, ...]) -> RunEnding:
+def disconnected_ending(parts: tuple[Board, ...], *, at_start: bool) -> RunEnding:
     """The ending of a run whose hardware left it, in one set of words.
 
-    Whichever site finds it -- the run loop's connection check, or a step
-    whose camera was removed -- the run ends in these words, naming each
-    part gone by its noun.
+    Whichever site finds it -- the run loop's connection check, a step
+    whose camera was removed, or the start -- the run ends in these words,
+    naming each part gone by its noun: ``'camera_disconnected'`` when the
+    camera alone is gone, ``'hardware_disconnected'`` otherwise.
+
+    Args:
+        parts: The boards found disconnected, at least one.
+        at_start: True for a run that never took a step, ended
+            ``FAILED_AT_START``; False for one that did, ended ``FAILED``.
     """
     gone = ' and '.join(part.noun for part in parts)
-    return RunEnding(
-        RunStatus.FAILED,
-        'hardware_disconnected',
-        f'The {gone} disconnected during the run. Check the USB cable and power '
-        'connections, save the protocol, then restart LumaViewPro and the protocol.',
-    )
+    if at_start:
+        message = (
+            f'The {gone} disconnected, so the run did not start. Check the USB cable and '
+            'power connections, then restart LumaViewPro and the protocol.'
+        )
+    else:
+        message = (
+            f'The {gone} disconnected during the run. Check the USB cable and power '
+            'connections, save the protocol, then restart LumaViewPro and the protocol.'
+        )
+    status = RunStatus.FAILED_AT_START if at_start else RunStatus.FAILED
+    # Each reason a literal at its site: the run-ending census reads them so.
+    if parts == (Board.CAMERA,):
+        return RunEnding(status, 'camera_disconnected', message, unconnected_parts=parts)
+    return RunEnding(status, 'hardware_disconnected', message, unconnected_parts=parts)
 
 
-def hardware_disconnected_at_start_ending(parts: tuple[Part, ...]) -> RunEnding:
-    """The ending of a run whose hardware left before it began.
+def lost_parts_ending(scope: Lumascope, *, at_start: bool) -> RunEnding | None:
+    """The ending of a run whose hardware has left it, or None while every part is there.
 
-    The run start's counterpart of ``hardware_disconnected_ending``: the
-    same reason and the same nouns, for a run that never took a step.
+    The one question a run asks about its parts: asked of the scope's
+    presence record, never of the failure in hand, so a loss that arrives
+    worded as a focus that failed, a feed not started or a frame not
+    delivered ends the run as the loss it is. Each part's presence is its
+    driver's own flags, read with no exchange, so a run may ask on every
+    tick.
+
+    Args:
+        scope: The run's scope.
+        at_start: As for ``disconnected_ending``.
+
+    Raises:
+        Nothing.
     """
-    gone = ' and '.join(part.noun for part in parts)
-    return RunEnding(
-        RunStatus.FAILED_AT_START,
-        'hardware_disconnected',
-        f'The {gone} disconnected, so the run did not start. Check the USB cable and '
-        'power connections, then restart LumaViewPro and the protocol.',
-    )
+    gone = scope.unconnected_parts
+    if not gone:
+        return None
+    return disconnected_ending(gone, at_start=at_start)
 
 
 # Endings whose own popup already told the person the run's files were not
-# all written: the disk floor, a stuck file writer, a video writer that
-# died. The images not saved and the record rows missing after one of them
-# are that same cause, so they are logged and not shown again.
-FILES_LOST_ENDINGS = frozenset({'disk_space_critical', 'file_writer_stalled', 'video_writer_died'})
+# all written: the disk floor, a save location that refused a video step's
+# frames, a stuck file writer, a video writer that died. The images not
+# saved and the record rows missing after one of them are that same cause,
+# so they are logged and not shown again.
+FILES_LOST_ENDINGS = frozenset(
+    {
+        RunEndReason.DISK_SPACE_CRITICAL,
+        RunEndReason.WRITE_FAILED,
+        RunEndReason.FILE_WRITER_STALLED,
+        RunEndReason.VIDEO_WRITER_DIED,
+    }
+)
 
 
 class FatalTold(enum.Enum):
@@ -314,7 +562,7 @@ class EndingLatch:
             return self._shown
 
 
-@api_fields('scan_index', 'step_index', 'step_name', 'cause')
+@api_fields('scan_index', 'step_index', 'step_name', 'message')
 @dataclasses.dataclass(frozen=True)
 class FailedCapture:
     """One capture a run was asked for that produced no image.
@@ -323,54 +571,53 @@ class FailedCapture:
         scan_index: The scan it belonged to, counting from 0.
         step_index: The step's row in the protocol, counting from 0.
         step_name: The step's name, as the protocol has it.
-        cause: Why no image came, in the words the log records.
+        message: Why no image came, in the words the log records.
     """
 
     scan_index: int
     step_index: int
     step_name: str
-    cause: str
+    message: str
 
 
-@api_fields('scan_index', 'step_index', 'step_name', 'blown', 'dark')
+@api_fields('step_index', 'step_name', 'count', 'first_scan_index')
 @dataclasses.dataclass(frozen=True)
-class TakenCapture:
-    """One capture a run was asked for that produced an image, and what its frame was.
+class StepFrames:
+    """One step's captures of one kind in a run: its blown frames, or its dark ones.
 
     Attributes:
-        scan_index: The scan it belonged to, counting from 0.
         step_index: The step's row in the protocol, counting from 0.
         step_name: The step's name, as the protocol has it.
-        blown: Whether the frame's record found it blown
-            (``FrameRecord.blown``); None when nothing judged it: a video
-            step, which has no one frame.
-        dark: Whether the frame's record found it dark (``FrameRecord.dark``);
-            None when nothing judged it: no LED on, or a video step.
+        count: How many of the step's captures were of the kind, one a scan
+            at most.
+        first_scan_index: The first scan with one, counting from 0.
     """
 
-    scan_index: int
     step_index: int
     step_name: str
-    blown: bool | None
-    dark: bool | None
+    count: int
+    first_scan_index: int
 
 
-@api_fields('scan_index', 'step_index', 'step_name', 'cause')
+@api_fields('step_index', 'step_name', 'count', 'first_scan_index', 'message')
 @dataclasses.dataclass(frozen=True)
 class FocusFailure:
     """One step whose autofocus did not focus; the run went on at its fallback Z.
 
     Attributes:
-        scan_index: The scan it belonged to, counting from 0.
         step_index: The step's row in the protocol, counting from 0.
         step_name: The step's name, as the protocol has it.
-        cause: Why it did not focus, in the autofocus failure's words.
+        count: In how many scans it did not focus.
+        first_scan_index: The first scan it did not focus in, counting from 0.
+        message: Why it did not focus in that scan, in the autofocus failure's
+            words.
     """
 
-    scan_index: int
     step_index: int
     step_name: str
-    cause: str
+    count: int
+    first_scan_index: int
+    message: str
 
 
 @api_fields('asked', 'captured', 'failed', 'saturated', 'dark')
@@ -379,10 +626,10 @@ class CaptureTally:
     """The captures a run was asked for, and what became of each.
 
     Counted once per (scan, step): a scan that is run again after a
-    transient failure re-captures its earlier steps into the same slots,
-    so a retry never counts a capture twice. A blown or a dark frame is
-    captured -- the camera delivered it -- and is counted again among
-    ``saturated`` or ``dark``.
+    transient failure re-captures its earlier steps in place of the first
+    attempt's, so a retry never counts a capture twice. A blown or a dark
+    frame is captured -- the camera delivered it -- and is counted again,
+    by its step, among ``saturated`` or ``dark``.
 
     Attributes:
         asked: Captures the run was asked for: scans times steps for a run
@@ -391,18 +638,17 @@ class CaptureTally:
         captured: Captures that produced an image.
         failed: Captures that produced none, in the order they failed.
             ``asked - captured - len(failed)`` were never reached.
-        saturated: The captures whose frame was blown, in the order their
-            (scan, step) was first taken.
-        dark: The captures whose frame was dark, in the same order.
+        saturated: Each step with a blown frame and how many, in the order
+            of the scan they were first in, then of the step.
+        dark: Each step with a dark frame and how many, in the same order.
     """
 
     asked: int
     captured: int
     failed: tuple[FailedCapture, ...]
-    saturated: tuple[TakenCapture, ...]
-    dark: tuple[TakenCapture, ...]
+    saturated: tuple[StepFrames, ...]
+    dark: tuple[StepFrames, ...]
 
-    @api
     @property
     def missing(self) -> int:
         """Captures asked for that produced no image, failed or never reached.
@@ -414,61 +660,62 @@ class CaptureTally:
 
 
 @api_fields(
-    'af_data_path',
-    'af_data_saved',
-    'af_focus_z_um',
     'artifact_path',
+    'autofocus_data_path',
+    'autofocus_z_um',
+    'axes_without_position',
     'captures',
     'cleanup_failures',
     'focus_failures',
     'focus_written',
+    'merge_failure',
     'merge_reason',
-    'merged',
     'message',
     'reason',
     'status',
     'title',
+    'unconnected_parts',
     'video_save_wait_s',
 )
 @dataclasses.dataclass(frozen=True)
 class RunOutcome:
-    """How a run ended, and what its merge produced.
+    """How a run ended, and what it produced.
 
-    The first four fields are the run's ENDING, copied from the
-    RunEnding whatever ended the run recorded; the next three describe
-    the merge, the next two the autofocus characterization data, then
-    what the run captured, which steps putting the scope back after it
-    did not finish, whether a scan's focus was written into the caller's
-    protocol, which steps' autofocus did not focus, and last how long the
-    run's end waited for its videos to save. A
-    non-composite run carries merged=False and an empty merge_reason
-    under whatever status it ended in, and a run that saved
-    no autofocus data carries af_data_saved=False, so a caller reads one
-    shape for every run kind.
+    ``status``, ``reason``, ``title`` and ``message`` say how it ended;
+    ``unconnected_parts`` and ``axes_without_position`` say what a
+    disconnect or a lost position left. A composite's merge is
+    ``artifact_path``, ``merge_reason`` and ``merge_failure``; an
+    autofocus's result is ``autofocus_z_um``, ``autofocus_data_path`` and
+    ``focus_written``. Every run kind has every field, None or empty where
+    it does not apply, so a caller reads one shape.
 
     Attributes:
         status: How the run ended.
-        reason: Why the RUN ended ('stopped', 'position_lost',
-            'captures_failed', ...).
-        title: Short human sentence, suitable as a popup heading.
+        reason: Why the run ended.
+        title: A short heading for ``message``.
         message: The sentence a user reads.
-        merged: True only when an artifact was produced.
-        artifact_path: Where it landed; None whenever merged is False.
-        merge_reason: Why the MERGE produced no file ('write_batch_timeout',
-            'write_batch_abandoned', 'write_batch_not_taken',
-            'write_batch_save_failed', 'write_batch_disk_full',
-            'write_batch_video_unfinished', 'no_run_dir', 'shutdown', ...). Empty on success and on
-            every run that has no merge, so a caller can branch on
-            merged and still log one field.
-        af_data_saved: True only when autofocus characterization data
-            was WRITTEN. False covers every run that asked for none, and
-            every run that asked and got none -- a sweep that collected
-            nothing, or one whose queued save an abort discarded.
-        af_data_path: The characterization file that was written; None
-            whenever af_data_saved is False. Never the folder: that is
-            allocated before the sweep runs and exists even when nothing
-            was written, which is the answer a caller must not be given.
-        af_focus_z_um: The Z a standalone autofocus run chose as focus,
+        unconnected_parts: The boards found disconnected when the run
+            ended ``'camera_disconnected'`` or ``'hardware_disconnected'``,
+            each by its ``Board``; empty for every other reason.
+        axes_without_position: The axes found without a position when the
+            run ended ``'position_lost'``, each mapped to its ``AxisState``;
+            empty for every other reason.
+        artifact_path: The file the merge produced, where it landed; None
+            when it produced none, and on every run that has no merge.
+        merge_reason: Why the merge produced no file. None on success and
+            on every run that has no merge, so a caller can branch on
+            artifact_path and still log one field.
+        merge_failure: The reason of the outcome the merge failed with
+            (``'write_batch_timeout'``, ...), its own class's word, for
+            ``MERGE_RAISED`` when it had one; None otherwise.
+        autofocus_data_path: The autofocus characterization file, set
+            only when its data was WRITTEN. None covers every run that
+            asked for none, and every run that asked and got none -- a
+            sweep that collected nothing, or one whose queued save an abort
+            discarded. Never the folder: that is allocated before the sweep
+            runs and exists even when nothing was written, which is the
+            answer a caller must not be given.
+        autofocus_z_um: The Z a standalone autofocus run chose as focus,
             where it left the stage; None when it chose none (a degenerate
             curve, an abort, an error), in which case the stage is back
             where the run found it. A standalone autofocus run that chose
@@ -483,23 +730,33 @@ class RunOutcome:
             torn down by a shutdown before it ended.
         cleanup_failures: The steps putting the scope back after the run
             that did not finish ('Restore LED states', 'Return to
-            position', ...); empty when every one did, so the LEDs,
-            camera settings and stage are as the run found them. None
+            position', ...); empty when every one did, so the camera
+            settings and stage are as the run found them, and so are the
+            LEDs after a Z-stack, composite or autofocus. A run over the
+            plate (a scan, an autofocus scan, a protocol) leaves every LED
+            off by design, since it may end with nobody there to turn them
+            off. None
             only for a run settled before its cleanup ran. A host's own
             display work at the run's end is its ``run_ended`` handler's,
             never a step here.
-        focus_written: Whether the focus a scan found was written into the
-            protocol the caller asked it to write to. None for a run asked
-            to write no focus; False when it was asked and wrote none --
-            the scan did not complete, or the protocol's steps changed
-            during it (reported once, as 'Focus Not Saved') -- and the
-            protocol is unchanged.
-        focus_failures: Each step whose autofocus did not focus, a flat
-            curve included, in the order they failed: a capture protocol
-            captured it at its fallback focus, an autofocus scan left its
-            focus as it was. Counted once per scan and step, so a scan run
-            again that focuses the step clears it. Empty when every
-            autofocus focused, and for a run with none.
+        focus_written: Whether the focus the run found was saved where it
+            was asked to save it: an autofocus scan's into the protocol the
+            caller named, a standalone autofocus's as the focus of the
+            channel it focused. None for a run asked to save no focus,
+            which includes a standalone autofocus lent a diagnostic's claim.
+            False when it was asked and saved none, and the protocol or the
+            channel's focus is unchanged: the scan focused no step, or the
+            protocol's steps changed during it (reported once, as 'Focus
+            Not Saved'); the standalone autofocus chose no Z, or its save
+            was refused (reported once, as the refusal).
+        focus_failures: Each step whose autofocus did not focus (no usable
+            focus score, a window past Z's travel, a sweep that raised), once
+            however many scans it did not focus in, in
+            the order of the scan it first did not, then of the step: a
+            capture protocol captured it at its fallback focus, an autofocus
+            scan left its focus as it was. A scan run again that focuses the
+            step clears that scan's failure. Empty when every autofocus
+            focused, and for a run with none.
         video_save_wait_s: Seconds the run's end waited for its video steps
             to finish saving, when every step finished having written every
             frame it kept; None when nothing was waited for, or when a step
@@ -507,66 +764,21 @@ class RunOutcome:
     """
 
     status: RunStatus
-    reason: str
+    reason: RunEndReason
     title: str
     message: str
-    merged: bool
+    unconnected_parts: tuple[Board, ...]
+    axes_without_position: dict[Axis, AxisState]
     artifact_path: pathlib.Path | None
-    merge_reason: str
-    af_data_saved: bool
-    af_data_path: pathlib.Path | None
-    af_focus_z_um: float | None
+    merge_reason: MergeReason | None
+    merge_failure: str | None
+    autofocus_data_path: pathlib.Path | None
+    autofocus_z_um: float | None
     captures: CaptureTally | None
     cleanup_failures: tuple[str, ...] | None
     focus_written: bool | None
     focus_failures: tuple[FocusFailure, ...]
     video_save_wait_s: float | None
-
-    @classmethod
-    def from_ending(
-        cls,
-        ending: RunEnding,
-        *,
-        merged: bool,
-        artifact_path: pathlib.Path | None,
-        merge_reason: str,
-        captures: CaptureTally | None,
-        cleanup_failures: tuple[str, ...] | None,
-        af_data_path: pathlib.Path | None = None,
-        af_focus_z_um: float | None = None,
-        focus_written: bool | None = None,
-        focus_failures: tuple[FocusFailure, ...] = (),
-        video_save_wait_s: float | None = None,
-    ) -> RunOutcome:
-        """Compose the caller's answer from the run's recorded ending.
-
-        The only constructor the settle paths use: the run's status and
-        reason are never restated at a settle site, so the word a caller
-        reads is always the one the thing that ended the run recorded.
-
-        Takes the autofocus path rather than the pair, and derives the
-        flag from it: "data was saved" and "here is the file" are one
-        fact, and a constructor that accepted both could be handed a
-        saved=True carrying nowhere to look -- the shape a remote caller
-        cannot tell from a real delivery.
-        """
-        return cls(
-            status=ending.status,
-            reason=ending.reason,
-            title=ending.title,
-            message=ending.message,
-            merged=merged,
-            artifact_path=artifact_path,
-            merge_reason=merge_reason,
-            af_data_saved=af_data_path is not None,
-            af_data_path=af_data_path,
-            af_focus_z_um=af_focus_z_um,
-            captures=captures,
-            cleanup_failures=cleanup_failures,
-            focus_written=focus_written,
-            focus_failures=focus_failures,
-            video_save_wait_s=video_save_wait_s,
-        )
 
 
 PENDING = 'pending'
@@ -583,8 +795,8 @@ class PendingRunOutcome:
         self._token: str | None = None
         self._ending: RunEnding | None = None
         self._outcome: RunOutcome | None = None
-        self._af_data_path: pathlib.Path | None = None
-        self._af_focus_z_um: float | None = None
+        self._autofocus_data_path: pathlib.Path | None = None
+        self._autofocus_z_um: float | None = None
         self._captures: CaptureTally | None = None
         self._cleanup_failures: tuple[str, ...] | None = None
         self._focus_written: bool | None = None
@@ -616,7 +828,7 @@ class PendingRunOutcome:
         A run that saved nothing records None and reads as such.
         """
         with self._lock:
-            self._af_data_path = path
+            self._autofocus_data_path = path
 
     def record_autofocus_focus(self, z_um: float | None) -> None:
         """Record the focus a standalone autofocus run chose, if any.
@@ -626,7 +838,7 @@ class PendingRunOutcome:
         None records "chose none".
         """
         with self._lock:
-            self._af_focus_z_um = z_um
+            self._autofocus_z_um = z_um
 
     def record_captures(self, tally: CaptureTally) -> None:
         """Record what the run captured of what it was asked for.
@@ -695,7 +907,9 @@ class PendingRunOutcome:
             self._state = ARMED
             return self._token
 
-    def resolve_if_pending(self, ending: RunEnding, merge_reason: str = '') -> bool:
+    def resolve_if_pending(
+        self, ending: RunEnding, merge_reason: MergeReason | None = None
+    ) -> bool:
         """Settle a run whose merge never started. PENDING only.
 
         Cleanup's resolver. Deliberately powerless over an ARMED outcome:
@@ -706,27 +920,12 @@ class PendingRunOutcome:
         with self._lock:
             if self._state != PENDING:
                 return False
-            self._state = RESOLVED
-            self._outcome = RunOutcome.from_ending(
-                ending,
-                merged=False,
-                artifact_path=None,
-                merge_reason=merge_reason,
-                af_data_path=self._af_data_path,
-                af_focus_z_um=self._af_focus_z_um,
-                captures=self._captures,
-                cleanup_failures=self._cleanup_failures,
-                focus_written=self._focus_written,
-                focus_failures=self._focus_failures,
-                video_save_wait_s=self._video_save_wait_s,
-            )
-            self._settled.set()
-            told, self._on_settled = self._on_settled, []
+            outcome, told = self._settle(ending, artifact_path=None, merge_reason=merge_reason)
         for tell in told:
-            tell(self._outcome)
+            tell(outcome)
         return True
 
-    def force_resolve(self, merge_reason: str, *, fallback: RunEnding) -> bool:
+    def force_resolve(self, merge_reason: MergeReason, *, fallback: RunEnding) -> bool:
         """Settle from PENDING or ARMED, because nothing will finish it.
 
         For a run's cleanup that failed while settling its outcome: nothing
@@ -745,33 +944,18 @@ class PendingRunOutcome:
             if self._state == RESOLVED:
                 return False
             ending = self._ending if self._ending is not None else fallback
-            self._state = RESOLVED
-            self._outcome = RunOutcome.from_ending(
-                ending,
-                merged=False,
-                artifact_path=None,
-                merge_reason=merge_reason,
-                af_data_path=self._af_data_path,
-                af_focus_z_um=self._af_focus_z_um,
-                captures=self._captures,
-                cleanup_failures=self._cleanup_failures,
-                focus_written=self._focus_written,
-                focus_failures=self._focus_failures,
-                video_save_wait_s=self._video_save_wait_s,
-            )
-            self._settled.set()
-            told, self._on_settled = self._on_settled, []
+            outcome, told = self._settle(ending, artifact_path=None, merge_reason=merge_reason)
         for tell in told:
-            tell(self._outcome)
+            tell(outcome)
         return True
 
     def resolve(
         self,
         token: str,
         *,
-        merged: bool,
         artifact_path: pathlib.Path | None,
-        merge_reason: str,
+        merge_reason: MergeReason | None,
+        merge_failure: str | None = None,
     ) -> bool:
         """Record what the merge produced. Only the arming token holder may.
 
@@ -785,25 +969,63 @@ class PendingRunOutcome:
             if self._state != ARMED or token != self._token:
                 return False
             assert self._ending is not None, 'ARMED without the ending arm() stores'
-            self._state = RESOLVED
-            self._outcome = RunOutcome.from_ending(
+            outcome, told = self._settle(
                 self._ending,
-                merged=merged,
                 artifact_path=artifact_path,
                 merge_reason=merge_reason,
-                af_data_path=self._af_data_path,
-                af_focus_z_um=self._af_focus_z_um,
-                captures=self._captures,
-                cleanup_failures=self._cleanup_failures,
-                focus_written=self._focus_written,
-                focus_failures=self._focus_failures,
-                video_save_wait_s=self._video_save_wait_s,
+                merge_failure=merge_failure,
             )
-            self._settled.set()
-            told, self._on_settled = self._on_settled, []
         for tell in told:
-            tell(self._outcome)
+            tell(outcome)
         return True
+
+    def _settle(
+        self,
+        ending: RunEnding,
+        *,
+        artifact_path: pathlib.Path | None,
+        merge_reason: MergeReason | None,
+        merge_failure: str | None = None,
+    ) -> tuple[RunOutcome, list[Callable[[RunOutcome], None]]]:
+        """Compose the outcome, mark it settled, and hand back who to tell.
+
+        The one routine every settle path calls, with the lock held, so
+        each fact the run recorded is named once, here, and no path can
+        report one as its "nothing recorded" value while another reports
+        what was recorded. The listeners are returned, to be told outside
+        the lock.
+
+        The run's status and reason are copied from the ending, never
+        restated at a settle site, so the word a caller reads is always the
+        one the thing that ended the run recorded.
+
+        Composed before the state is marked: a raise while composing leaves
+        the outcome unsettled, where ``force_resolve`` can still settle it
+        and a ``wait`` is not blocked for ever.
+        """
+        outcome = RunOutcome(
+            status=ending.status,
+            reason=ending.reason,
+            title=ending.title,
+            message=ending.message,
+            unconnected_parts=ending.unconnected_parts,
+            axes_without_position=ending.axes_without_position,
+            artifact_path=artifact_path,
+            merge_reason=merge_reason,
+            merge_failure=merge_failure,
+            autofocus_data_path=self._autofocus_data_path,
+            autofocus_z_um=self._autofocus_z_um,
+            captures=self._captures,
+            cleanup_failures=self._cleanup_failures,
+            focus_written=self._focus_written,
+            focus_failures=self._focus_failures,
+            video_save_wait_s=self._video_save_wait_s,
+        )
+        self._state = RESOLVED
+        self._outcome = outcome
+        self._settled.set()
+        told, self._on_settled = self._on_settled, []
+        return outcome, told
 
     def when_settled(self, tell: Callable[[RunOutcome], None]) -> None:
         """Call ``tell(outcome)`` once the outcome settles: now, when it has.
@@ -825,7 +1047,7 @@ class PendingRunOutcome:
         """Block until the outcome settles; None when the bound expires.
 
         None means the run never reported -- distinct from a resolved
-        outcome carrying merged=False, which is a run that DID report
+        outcome carrying no artifact_path, which is a run that DID report
         that no artifact was produced. timeout_s=None blocks until the
         run settles, the wait a caller with nothing else to do makes.
         """

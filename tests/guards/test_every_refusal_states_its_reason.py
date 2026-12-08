@@ -22,6 +22,8 @@ explained by its docstring; a reason several classes carry as one fact
 """
 
 import ast
+import collections
+import enum
 import re
 
 from _lumascope.modules.api_surface import own_doc
@@ -103,7 +105,7 @@ def test_the_walk_finds_the_outcomes():
     for name in (
         'StepNotFoundError',
         'NoHardwareDetectedNotice',
-        'RunWaitExpiredError',
+        'OperationWaitExpiredError',
         'BoardNoReplyError',
         'HomingFaultError',
     ):
@@ -142,9 +144,33 @@ def _same_fact(cls, classes):
 
 
 def _explains(cls, reason):
-    """*cls*'s own docstring gives *reason* its sentence: ``'reason'`` -- the sentence."""
+    """*cls*'s own docstring gives *reason* its sentence, or names the closed set that does.
+
+    The sentence is ``'reason'`` -- the sentence. A set whose members carry
+    a ``meaning`` (``RunEndReason``) gives each value its sentence, which
+    the reference renders beside the value, so a class whose docstring
+    names the set is explained by it.
+    """
     doc = ' '.join(own_doc(cls).split())
-    return re.search(rf"``'{re.escape(reason)}'`` -- \S", doc) is not None
+    if re.search(rf"``'{re.escape(reason)}'`` -- \S", doc) is not None:
+        return True
+    return any(f'``{name}``' in doc for name in _MEANT_BY.get(reason, ()))
+
+
+def _closed_sets_with_meanings():
+    """``{value: {set name}}`` for every closed set of LVP's whose members carry a meaning."""
+    found, pending = collections.defaultdict(set), [enum.Enum]
+    while pending:
+        for cls in pending.pop().__subclasses__():
+            pending.append(cls)
+            if cls.__module__.startswith('_lumascope.'):
+                for member in cls:
+                    if getattr(member, 'meaning', None):
+                        found[member.value].add(cls.__name__)
+    return found
+
+
+_MEANT_BY = _closed_sets_with_meanings()
 
 
 def test_every_reason_is_explained():

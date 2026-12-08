@@ -18,7 +18,7 @@ from _lumascope.modules.exceptions import (
     CameraDriverRepairRefusedError,
     ControlSessionRefusedError,
     HardwareCommandRefusedError,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     ServerRefusedError,
     SessionClosingError,
 )
@@ -31,26 +31,26 @@ _ID = '00000000-0000-0000-0000-000000000000'
 def test_each_reason_answers_the_status_its_cause_says():
     members = {
         'control_session_ended': (ControlSessionRefusedError('control_session_ended'), 422),
-        'file_exists': (LiveFolderPathRefusedError('file_exists', 'a.txt', 'x'), 422),
-        'driver_already_usable': (CameraDriverRepairRefusedError('driver_already_usable'), 422),
+        'file_exists': (PathRefusedError('file_exists', 'a.txt', 'x'), 422),
+        'driver_already_ours': (CameraDriverRepairRefusedError('driver_already_ours'), 422),
         'scope_disconnected': (HardwareCommandRefusedError('scope_disconnected', 'led_on'), 503),
         'monitor_ended': (HardwareCommandRefusedError('monitor_ended', 'move_z'), 503),
         'session_closing': (SessionClosingError('run'), 503),
     }
     server = {
-        'handle_shared': (ServerRefusedError('handle_shared', 'x'), 422),
-        'server_closing': (problems.server_closing(), 503),
-        'not_cancellable': (ServerRefusedError('not_cancellable', 'x'), 409),
+        'session_closing': (problems.session_closing(), 503),
+        'not_stoppable': (ServerRefusedError('not_stoppable', 'x'), 409),
+        'job_running': (ServerRefusedError('job_running', 'x'), 409),
     }
 
-    answered = {}
-    for reason, (refusal, _) in members.items():
-        answer = answered_by_member(refusal, _ID)
-        answered[reason] = (answer.status, answer.body['reason'], 'Retry-After' in answer.headers)
-    for reason, (refusal, _) in server.items():
-        answer = refused_by_server(refusal, _ID)
-        answered[reason] = (answer.status, answer.body['reason'], 'Retry-After' in answer.headers)
+    # A reason both doors carry ('session_closing') is asked at each.
+    answered, expected = [], []
+    for door, refusals in ((answered_by_member, members), (refused_by_server, server)):
+        for reason, (refusal, status) in refusals.items():
+            answer = door(refusal, _ID)
+            answered.append(
+                (reason, answer.status, answer.body['reason'], 'Retry-After' in answer.headers)
+            )
+            expected.append((reason, status, reason, False))
 
-    assert answered == {
-        reason: (status, reason, False) for reason, (_, status) in {**members, **server}.items()
-    }
+    assert answered == expected

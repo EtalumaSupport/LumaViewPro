@@ -38,12 +38,19 @@ def _runner(acquiring=('BF',)):
     from _lumascope.modules.protocol_runner import ProtocolRunner
 
     session = MagicMock()
+    # Outside engineering mode, so a run whose caller says nothing saves no
+    # data, as a session that never turned it on does.
+    session.engineering_mode = False
     session.settings = _settings(acquiring=acquiring)
     session.capture_settings_snapshot.return_value = session.settings
-    session.get_settings_snapshot.return_value = session.settings
+    session.settings_snapshot = session.settings
     session.plate_position_on.return_value = PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0)
     session.scope.objective_helper.get_objective_info.return_value = objective(magnification=10)
-    return ProtocolRunner(session)
+    # No control session is held and the scope is free: the engine's judge
+    # and its first gate refuse nothing.
+    session._sequenced_capture_runner.control_refusal.return_value = None
+    session._sequenced_capture_runner.refuse_a_run_now.return_value = None
+    return ProtocolRunner(session, engine=session._sequenced_capture_runner)
 
 
 def _prepared(runner):
@@ -93,18 +100,40 @@ class TestTheRunIsAnAutofocusOfItsOwn:
         assert _prepared(runner)['run_mode'].led_end_policy is LedEndPolicy.RETURN_TO_ORIGINAL
 
 
-class TestCharacterizationDataIsOptIn:
-    def test_no_data_is_requested_by_default(self):
-        """A caller that does not ask for data does not get a folder."""
-        runner = _runner()
-        runner.start_autofocus(channel='BF')
-        assert _prepared(runner)['save_autofocus_data'] is False
+# parametrize-justified: each case is its own rule of the argument, on a session of its own
+@pytest.mark.parametrize(
+    ('engineering_mode', 'asked', 'saves'),
+    [
+        (True, None, True),
+        (False, None, False),
+        (True, False, False),
+        (False, True, True),
+    ],
+    ids=['unsaid-in-engineering', 'unsaid-outside', 'declined-in-engineering', 'asked-outside'],
+)
+def test_an_autofocus_saves_its_data_as_its_caller_or_else_the_session_says(
+    sim_session, tmp_path, engineering_mode, asked, saves
+):
+    """Unsaid, the session's engineering mode decides whether the sweep's
+    focus scores are written; a caller's True or False decides over it, and
+    a run that saves nothing writes no folder."""
+    sim_session.startup_motion()
+    sim_session.set_engineering_mode(engineering_mode)
 
-    def test_asking_for_data_reaches_the_boundary(self):
-        runner = _runner()
-        runner.start_autofocus(channel='BF', save_characterization_data=True)
-        assert _prepared(runner)['save_autofocus_data'] is True
+    said = {} if asked is None else {'save_characterization_data': asked}
+    outcome = sim_session.protocol_runner.run_autofocus('BF', timeout_s=60, **said)
 
+    assert outcome.status == 'completed', outcome
+    if saves:
+        assert outcome.autofocus_data_path is not None, outcome
+        assert outcome.autofocus_data_path.is_file(), outcome.autofocus_data_path
+        assert (tmp_path / 'Autofocus Characterization') in outcome.autofocus_data_path.parents
+    else:
+        assert outcome.autofocus_data_path is None, outcome
+        assert not (tmp_path / 'Autofocus Characterization').exists()
+
+
+class TestCharacterizationDataGoesWhereItIsSent:
     def test_the_data_lands_under_the_characterization_folder(self):
         runner = _runner()
         runner.start_autofocus(channel='BF', save_characterization_data=True)
@@ -143,7 +172,7 @@ class TestTheLayerIsTheCallersToName:
     def test_the_named_layer_is_the_only_one_configured(self):
         runner = _runner(acquiring=())
         runner.start_autofocus(channel=LED1)
-        assert list(_built_config(runner)['layer_configs']) == [LED1]
+        assert list(_built_config(runner)['channel_configs']) == [LED1]
 
     def test_autofocus_is_on_for_that_layer_whatever_settings_say(self):
         # The layer's stored flag is a leftover from whatever the user
@@ -152,7 +181,7 @@ class TestTheLayerIsTheCallersToName:
         # would read False if the stored flag were honoured.
         runner = _runner()
         runner.start_autofocus(channel='BF')
-        assert _built_config(runner)['layer_configs']['BF']['autofocus'] is True
+        assert _built_config(runner)['channel_configs']['BF']['autofocus'] is True
 
     def test_the_single_position_is_the_current_stage_position(self):
         runner = _runner()
@@ -188,7 +217,7 @@ class TestAStandaloneAutofocusWritesNoFocusIntoAProtocol:
         """The found focus is never written into a caller's protocol.
 
         Only start_autofocus_all_steps names a protocol to write into; a
-        standalone autofocus focuses the stage and nothing else.
+        standalone autofocus keeps its focus as the channel's, never a step's.
         """
         runner = _runner()
         runner.start_autofocus(channel='BF')
@@ -241,12 +270,11 @@ class TestTheSelectorAndTheGuiStarterAgree:
         import _lumascope.modules.config_helpers as config_helpers
 
         kwargs = {
-            'layer': 'BF',
+            'channel': 'BF',
             'position': PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0),
             'position_name': 'Autofocus',
             'autofocus': True,
             'use_zstacking': False,
-            'stim_config': {},
         }
         kwargs.update(overrides)
         objective_helper = MagicMock()
@@ -269,13 +297,12 @@ class TestTheSelectorAndTheGuiStarterAgree:
             'zstack_params',
             'use_zstacking',
             'tiling',
-            'tiling_overlap_percent',
-            'layer_configs',
+            'tiling_overlap_pct',
+            'channel_configs',
             'period',
             'duration',
             'frame_dimensions',
-            'binning_size',
-            'stim_config',
+            'binning',
             'current_z',
             'positions',
         }
@@ -285,9 +312,8 @@ class TestTheSelectorAndTheGuiStarterAgree:
         config = self._selector_config()
         assert config['use_zstacking'] is False
         assert config['zstack_params'] == {}
-        assert config['stim_config'] == {}
-        assert config['layer_configs']['BF']['autofocus'] is True
-        assert config['layer_configs']['BF']['acquire'] == 'image'
+        assert config['channel_configs']['BF']['autofocus'] is True
+        assert config['channel_configs']['BF']['acquire'] == 'image'
         assert config['positions'][0]['name'] == 'Autofocus'
 
     def test_neither_lane_tiles_or_repeats(self):
@@ -295,7 +321,7 @@ class TestTheSelectorAndTheGuiStarterAgree:
         # steps and a period would make it recur.
         for use_zstacking in (False, True):
             config = self._selector_config(use_zstacking=use_zstacking)
-            assert config['tiling_overlap_percent'] == 0.0
+            assert config['tiling_overlap_pct'] == 0.0
             assert config['period'] is None
             assert config['duration'] is None
 
@@ -326,12 +352,11 @@ class TestTheConfigActuallyBuildsTheIntendedStep:
         from _lumascope.modules.protocol import Protocol
 
         kwargs = {
-            'layer': 'BF',
+            'channel': 'BF',
             'position': PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0),
             'position_name': 'Autofocus',
             'autofocus': True,
             'use_zstacking': False,
-            'stim_config': {},
         }
         kwargs.update(overrides)
 
@@ -358,11 +383,11 @@ class TestTheConfigActuallyBuildsTheIntendedStep:
             scope.disconnect()
 
     def test_it_builds_exactly_one_step(self):
-        assert self._protocol_from().num_steps() == 1
+        assert self._protocol_from().num_steps == 1
 
     def test_the_step_is_the_named_layer_with_autofocus_on(self):
-        steps = self._protocol_from(layer=LED1).steps()
-        assert steps['Color'].tolist() == [LED1]
+        steps = self._protocol_from(channel=LED1).steps()
+        assert steps['channel'].tolist() == [LED1]
         assert bool(steps['Auto_Focus'].iloc[0]) is True
 
     def test_the_step_sits_at_the_position_it_was_given(self):

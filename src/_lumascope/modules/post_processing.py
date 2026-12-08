@@ -7,30 +7,41 @@ import csv
 import datetime
 import json
 import os
+import pathlib
 import re
-import uuid
 from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
 
+import _lumascope.modules.channel_record as channel_record
+from _lumascope.modules.channel_record import ChannelColors, Color
 import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.path_utils as path_utils
+import _lumascope.modules.quick_enhance as quick_enhance
+from _lumascope.modules.protocol_post_processing_helper import (
+    ProtocolPostProcessingHelper,
+    RunRecord,
+)
+from _lumascope.modules.tiling_config import TilingGrids
 
 from _lumascope.lvp_logger import logger
 from _lumascope.modules.cell_count import CellCount
 from _lumascope.modules.cell_count_method import CellCountMethod, from_saved_form, saved_form
-from _lumascope.modules.common_utils import read_table
+from _lumascope.modules.common_utils import causes_in_words, read_table
 from _lumascope.modules.python_values import python_values
 from _lumascope.modules.exceptions import (
     CellCountScaleDroppedNotice,
-    LiveFolderPathRefusedError,
+    InputFramesUnusableError,
+    LeftOutReason,
+    PathRefusedError,
     PostProcessingFailedError,
     PostProcessingOperation,
     PostProcessingRefusedError,
+    system_words,
 )
-from _lumascope.modules.notification_center import notifications
-from _lumascope.modules.api_surface import ProgressCallback
+from _lumascope.modules.notification_center import cause_in_words, notifications
+from _lumascope.modules.api_surface import ProgressCallback, api_fields
 
 # The operation's name as a person reads it, in its refusals and failures.
 CELL_COUNT_OPERATION = PostProcessingOperation.CELL_COUNT
@@ -49,6 +60,22 @@ RESULTS_TIME_FORMAT = '%a %b %d %H:%M:%S %Y'
 _WHOLE_NUMBER = re.compile(r'[+-]?\d+')
 _NUMBER = re.compile(r'[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?')
 
+# The columns of results.csv, in order: which image, where and when it was
+# taken, then what was measured. The header and every row are built from it.
+RESULTS_COLUMNS = (
+    'file',
+    'well',
+    'channel',
+    'scan',
+    'tile',
+    'z',
+    'time',
+    'num_cells',
+    'total_object_area_px2',
+    'total_object_area_um2',
+    'total_object_intensity',
+)
+
 # What marks a JSON file as a saved cell-count method.
 # Version 2: context.pixels_per_um is an optional override. Every version-1 file
 # carries the old fixed default of 1.0, which the load drops.
@@ -59,7 +86,7 @@ def cell_count_scale(method: CellCountMethod, image_pixel_size_um: float | None)
     """The pixels per micron a count measures an image at, or None for pixels.
 
     The method's ``pixels_per_um`` when a person set one; else the image's
-    own scale (``image_utils.read_pixel_size_um``, microns per pixel); else
+    own scale (``CellCountImage.pixel_size_um``, microns per pixel); else
     None, and the image is counted in pixels.
     """
     override = method.pixels_per_um
@@ -127,13 +154,38 @@ def _refuse_size_filters_without_a_scale(method: CellCountMethod, name: str) -> 
                 message=(
                     f'{name} states no scale, so it is counted in pixels, and the '
                     f"method's {size} filter is in microns. Clear the {size} filter, "
-                    'or type a pixels-per-micron scale.'
+                    'or give the method a pixels-per-micron scale.'
                 ),
             )
 
 
-def read_cell_count_image(path: str | os.PathLike) -> tuple[np.ndarray, int]:
-    """Read an image to count: its pixels and their payload depth.
+@api_fields('pixels', 'significant_bits', 'channel', 'pixel_size_um')
+@dataclasses.dataclass(frozen=True)
+class CellCountImage:
+    """An image to count, with what its pixels mean: one value, so the depth,
+    the channel and the scale cannot be dropped from the pixels or mismatched
+    with them.
+
+    Attributes:
+        pixels: The stored pixels, values verbatim (right-aligned, dtype kept).
+        significant_bits: Their payload depth, by which a 16-bit image is
+            scaled to the 8 bits the count reads.
+        channel: The channel the image was taken in, by this release's key,
+            or None when it states none. An image of a channel is shown in its
+            color and counted as its mono.
+        pixel_size_um: The image's own scale, in um per pixel, or None when
+            it states none. A count measures at it unless the method sets
+            its own ``pixels_per_um``.
+    """
+
+    pixels: np.ndarray
+    significant_bits: int
+    channel: str | None
+    pixel_size_um: float | None
+
+
+def read_cell_count_image(path: str | os.PathLike) -> CellCountImage:
+    """Read an image to count: its pixels, their payload depth, its channel and its scale.
 
     One read returns pixels AND their payload depth together, so a
     right-aligned 12-bit TIFF scales to 8-bit by its true depth and the two
@@ -143,21 +195,36 @@ def read_cell_count_image(path: str | os.PathLike) -> tuple[np.ndarray, int]:
     so a summed file is counted on the scale its values reach, not clipped
     at one frame's white.
 
+    The channel is the one the file states, as this release's key (an old
+    name read as the channel it names today), or None when it states none
+    or a name this release does not know, which no color can be given for.
+    The scale is the one the file states (``image_utils.stated_pixel_size_um``).
+
     Raises:
-        LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at ``path``;
+        PathRefusedError: ``'path_not_found'``, nothing is at ``path``;
             ``'not_a_file'``, a folder is.
-        PostProcessingRefusedError: reason ``unreadable``; the file is not
-            an image, and the message names it.
+        PostProcessingRefusedError: reason ``image_unreadable``; the file is not
+            an image, or the system will not read it, and the message names it.
     """
     path = path_utils.existing_file(path)
     try:
-        image, significant_bits, _ = image_utils.load_pixels(path)
-        return image, significant_bits
-    except (FileNotFoundError, ValueError) as e:
+        pixels, significant_bits, _ = image_utils.load_pixels(path)
+        record = image_utils.read_file_record(path)
+        channel = _counted_as(record, None)
+        known = channel in channel_record.release_catalog()
+        return CellCountImage(
+            pixels,
+            significant_bits,
+            channel if known else None,
+            image_utils.stated_pixel_size_um(record),
+        )
+    except ValueError as e:
         raise PostProcessingRefusedError(
             operation=CELL_COUNT_OPERATION,
-            reason='unreadable',
-            message=f'The image cannot be counted: {e}.',
+            reason='image_unreadable',
+            # The reader's refusal is a sentence of its own, its period kept.
+            message=f'The image cannot be counted: {e}',
+            detail=e.detail if isinstance(e, InputFramesUnusableError) else None,
         ) from e
 
 
@@ -210,7 +277,7 @@ def load_cell_count_method(path: str | os.PathLike) -> CellCountMethod:
         with open(path, encoding='utf-8') as f:
             saved = json.load(f)
     except OSError as e:
-        raise refuse('method_unreadable', f'it could not be read ({e.strerror})') from e
+        raise refuse('method_unreadable', f'it could not be read ({system_words(e)})') from e
     except ValueError as e:
         raise refuse('method_unreadable', f'it is not JSON ({e})') from e
 
@@ -225,7 +292,7 @@ def load_cell_count_method(path: str | os.PathLike) -> CellCountMethod:
     ):
         saved['context'] = {**context, 'pixels_per_um': None}
         notifications.report_outcome(
-            CellCountScaleDroppedNotice(path), solicited=True, category=CELL_COUNT_OPERATION
+            CellCountScaleDroppedNotice(path), solicited=True, category=CELL_COUNT_OPERATION.label
         )
     return from_saved_form(saved, source=f'The cell-count method in {path}')
 
@@ -233,18 +300,36 @@ def load_cell_count_method(path: str | os.PathLike) -> CellCountMethod:
 def save_cell_count_method(method: CellCountMethod, path: str | os.PathLike) -> None:
     """Write *method* to *path* as a cell-count method file.
 
-    A missing folder is made where *path* sends it.
+    A missing folder is made where *path* sends it. Written whole
+    (``path_utils.written_whole``): a write that fails leaves a method
+    saved there before as it was.
 
     Raises:
-        LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
+        PathRefusedError: ``'not_a_file'``, a folder is at
             *path*; ``'wrong_extension'``, its name does not end in
             ``.json`` (in any case), which is not added; ``'not_a_folder'``,
             a file is where its folder would be. Nothing is written.
+        PostProcessingFailedError: ``'post_processing_failed'``, the disk
+            refused the folder or the write; chained from its ``OSError``,
+            and the words give the system's reason. A method saved there
+            before is kept.
     """
     path = path_utils.file_to_write(path, extension='.json')
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path_utils.written_whole(path) as temporary:
+            _write_cell_count_method(method, temporary)
+    except OSError as e:
+        raise PostProcessingFailedError(
+            operation=CELL_COUNT_OPERATION,
+            missing=f'The method could not be written to {path} ({system_words(e)}).',
+        ) from e
+
+
+def _write_cell_count_method(method: CellCountMethod, file: str | os.PathLike) -> None:
+    """Write *method*'s saved form to *file*, whatever its name: the one encoding of a method file."""
     saved = python_values({**saved_form(method), 'metadata': dict(_CELL_COUNT_METHOD_METADATA)})
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, 'w', encoding='utf-8') as f:
+    with open(file, 'w', encoding='utf-8') as f:
         json.dump(saved, f, indent=4)
 
 
@@ -276,9 +361,9 @@ def read_cell_count_results(path: str | os.PathLike) -> pd.DataFrame:
 
     try:
         with open(path, encoding='utf-8-sig', newline='') as f:
-            columns, rows = read_table(f.read(), sep=',')
+            columns, rows = read_table(f, sep=',')
     except OSError as e:
-        raise refuse(f'it could not be read ({e.strerror})') from e
+        raise refuse(f'it could not be read ({system_words(e)})') from e
     except ValueError as e:
         raise refuse(f'it is not a CSV file ({e})') from e
     table = pd.DataFrame(
@@ -364,64 +449,125 @@ class PostProcessing:
 
     def preview_cell_count(
         self,
-        image: np.ndarray,
+        image: CellCountImage,
         method: CellCountMethod,
-        significant_bits: int,
         *,
         pixels_per_um: float | None,
+        channel_colors: ChannelColors,
         name: str = 'The image',
     ) -> tuple[np.ndarray, dict]:
-        """Count the cells in one image by *method*.
+        """Count the cells in one image by *method*, and answer it outlined.
 
         *pixels_per_um* is the scale to measure at (``cell_count_scale``);
-        None counts in pixels. *name* is what a refusal calls the image.
+        None counts in pixels. A mono image of a channel is shown in its
+        color in *channel_colors* (``image_color``). *name* is what a
+        refusal calls the image.
 
         Raises:
             PostProcessingRefusedError: reason ``no_scale``, with no scale
                 the method bounds an area or a perimeter.
         """
-        if pixels_per_um is None:
-            _refuse_size_filters_without_a_scale(method, name)
-        preview_images, cell_stats = self._cell_count.process_image(
-            image=image,
-            settings=saved_form(method),
-            significant_bits=significant_bits,
+        channel = image.channel
+        preview_images, cell_stats = self._count(
+            image,
+            method,
             pixels_per_um=pixels_per_um,
+            name=name,
+            # No channel, no color: a color image is then outlined against
+            # its own.
+            color=None if channel is None else channel_record.image_color(channel, channel_colors),
+            include_images=['filtered_contours'],
         )
 
         return preview_images['filtered_contours'], cell_stats
+
+    def _count(
+        self,
+        image: CellCountImage,
+        method: CellCountMethod,
+        *,
+        pixels_per_um: float | None,
+        name: str,
+        color: Color | None,
+        include_images: list[str],
+    ) -> tuple[dict, dict]:
+        """Count the cells in one image, answering the images asked for.
+
+        An image of a release channel is read as baked in its color.
+        """
+        if pixels_per_um is None:
+            _refuse_size_filters_without_a_scale(method, name)
+        return self._cell_count.process_image(
+            image=image.pixels,
+            settings=saved_form(method),
+            significant_bits=image.significant_bits,
+            pixels_per_um=pixels_per_um,
+            include_images=include_images,
+            baked=image.channel in channel_record.release_catalog(),
+            color=color,
+        )
 
     def apply_cell_count_to_folder(
         self,
         path: str | os.PathLike,
         method: CellCountMethod,
+        *,
+        tiling_grids: TilingGrids,
+        channel: str | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> dict:
-        """Count the cells in every image in *path* and write ``results.csv`` there,
-        with the method counted by beside it as ``results_method.json``.
+        """Count the cells in the images directly in *path* and write
+        ``results.csv`` there, with the method counted by beside it as
+        ``results_method.json``.
+
+        In a run's folder (or a folder inside one) only the images the run's
+        record names are counted: its captures, by the run record, and what
+        builds made from them, by the post-processing record. The record is
+        read and never written: a count moves no record aside and starts
+        none. *tiling_grids* are the installation's, which the run's protocol
+        is read against. In a folder with no run record every image is
+        counted but a Quick Enhance copy, told by its recipe beside it. With
+        a *channel* (a release channel's key, which the caller has checked),
+        only the images taken in it are counted (``_counted_as``: the
+        channel the file states, else its record's, an old name read as the
+        channel it names today); an image of another channel, or of none, is
+        left out. Each image left out is named, with why, in ``left_out``
+        and the message.
+        Rows are in the order the images were taken (``frame_time``: the
+        image's own time, else its record row's), then by name; when the
+        times do not compare (one missing, or offsets mixed), the images with
+        a time come first, by name, then the rest, by name.
 
         The method file is the one ``save_cell_count_method`` writes, so
-        ``load_cell_count_method`` reads it back. The two replace earlier
-        ones only once both new ones are complete on disk: a folder with
-        nothing to count, or a write that fails, leaves the previous results
-        and method as they were. If the method alone cannot take its place
-        after the results have, the earlier method is removed, so no method
-        in the folder stands beside results it did not make.
+        ``load_cell_count_method`` reads it back. A count never replaces an
+        earlier one: the pair is written under the first stem free for both
+        (``path_utils.free_stem``), ``results.csv`` and
+        ``results_method.json``, else ``results_001.csv`` and
+        ``results_001_method.json``, and so on, each written whole before it
+        takes its name.
 
         Each image is measured at ``cell_count_scale``'s answer for it: the
         method's override, else the scale the image states, else pixels. The
         results say each row's area unit (``um2`` or ``px2``), so a folder of
-        mixed images is one file. Each row's time is the one its image states
-        it was taken, with its UTC offset when the image states one, and is
-        blank for an image that states none.
+        mixed images is one file. Each row's time is ``frame_time``'s, with
+        its UTC offset when it states one, and is blank when there is none.
+        Each row says where its image was taken (``_where_taken``): the
+        well, channel and Z the image states, its channel else the record's,
+        and its scan and tile from the record. The columns are
+        ``RESULTS_COLUMNS``.
 
         Returns:
             ``results_path``; ``method_path``; ``counted``, how many images
-            were analysed; and ``message``, the outcome in words.
+            were analyzed; ``left_out``, each image left out as its name and
+            its ``LeftOutReason``; and ``message``, the outcome in words.
 
         Raises:
-            PostProcessingRefusedError: No image in the folder could be
-                analysed -- none there, or none readable.
+            PostProcessingRefusedError: ``protocol_data_unreadable``, the
+                run's record, its protocol or its post-processing record
+                cannot be read, or the protocol is gone; ``no_data``, no
+                image in the folder could be analyzed -- none there, none to
+                count, or none readable; ``names_exhausted``, every numbered
+                name for the results is taken.
             PostProcessingFailedError: The results or the method could not
                 be written (with the results alone among its produced paths
                 when only the method could not take its place), or some
@@ -429,44 +575,73 @@ class PostProcessing:
                 an image with no scale); the results hold every image that
                 was, and the error names the rest.
         """
-        fields = [
-            'file',
-            'time',
-            'num_cells',
-            'total_object_area_px2',
-            'total_object_area_um2',
-            'total_object_intensity',
-        ]
-        filenames = [f for f in os.listdir(path) if image_utils.is_image(f)]
+        listed = sorted(f for f in os.listdir(path) if image_utils.is_image(f))
+        try:
+            run = ProtocolPostProcessingHelper().read_run(pathlib.Path(path), tiling_grids)
+            post_rows = None if run is None else run.post_rows()
+        except ValueError as e:
+            raise PostProcessingRefusedError(
+                operation=CELL_COUNT_OPERATION,
+                reason='protocol_data_unreadable',
+                message=str(e),
+            ) from e
+        try:
+            # Checked, not reserved: every count runs on the one
+            # post-processing lane, so no two in this process choose at once.
+            stem = path_utils.free_stem(
+                pathlib.Path(path), _RESULTS_STEM, (_RESULTS_ENDING, _METHOD_ENDING)
+            )
+        except FileExistsError as e:
+            raise PostProcessingRefusedError(
+                operation=CELL_COUNT_OPERATION,
+                reason='names_exhausted',
+                message=f'{e}. Move or remove earlier results, then count again.',
+            ) from e
+        recorded, left_out = _images_to_count(pathlib.Path(path), listed, run, post_rows)
+        filenames = list(recorded)
         results = []
+        taken_at = {}
         not_counted = []
 
         for done, filename in enumerate(filenames, start=1):
             file_path = os.path.join(path, filename)
             try:
-                image, significant_bits = read_cell_count_image(file_path)
-                _, region_info = self.preview_cell_count(
-                    image=image,
-                    method=method,
-                    significant_bits=significant_bits,
-                    pixels_per_um=cell_count_scale(
-                        method, image_utils.read_pixel_size_um(file_path)
-                    ),
+                image = read_cell_count_image(file_path)
+                row = recorded[filename]
+                facts = image_utils.read_file_record(file_path)
+                counted_as = _counted_as(facts, row)
+                if channel is not None and counted_as != channel:
+                    left_out.append((filename, LeftOutReason.OTHER_CHANNEL))
+                    continue
+                # The count's numbers only: no image is drawn. The channel is
+                # the file's, else its record row's.
+                _, region_info = self._count(
+                    dataclasses.replace(image, channel=counted_as),
+                    method,
+                    pixels_per_um=cell_count_scale(method, image.pixel_size_um),
                     name=filename,
+                    color=None,
+                    include_images=[],
                 )
-                # The time the image states it was taken, never the file
-                # system's: a copied folder's files were all made at the copy.
-                taken = image_utils.stated_frame_time(image_utils.read_file_record(file_path))
-            except (PostProcessingRefusedError, LiveFolderPathRefusedError) as e:
+                # The time the image states it was taken, else its record
+                # row's, never the file system's: a copied folder's files
+                # were all made at the copy.
+                taken = image_utils.frame_time(
+                    image_utils.stated_frame_time(facts),
+                    None if row is None else row['Timestamp'],
+                )
+            except (PostProcessingRefusedError, PathRefusedError) as e:
                 # Not an image after all, a folder named like one, or gone
                 # since the folder was listed.
                 logger.warning(f'[LVP Main  ] Not counting {filename}: {e}')
-                not_counted.append(str(e))
+                not_counted.append((filename, cause_in_words(e)))
                 continue
 
+            taken_at[filename] = taken
             results.append(
                 {
-                    'filename': os.path.basename(filename),
+                    'file': os.path.basename(filename),
+                    **_where_taken(facts, row),
                     'time': taken.isoformat() if taken is not None else '',
                     'num_cells': region_info['summary']['num_regions'],
                     'total_object_area_px2': region_info['summary']['total_object_area_px2'],
@@ -477,99 +652,197 @@ class PostProcessing:
             if on_progress is not None:
                 on_progress(100 * done / len(filenames), f'{done}/{len(filenames)}: {filename}')
 
+        left_out_words = '; '.join(
+            f'{name} ({_LEFT_OUT_WORDS[reason]})' for name, reason in left_out
+        )
+        left_out_sentence = f' Left out: {left_out_words}.' if left_out else ''
         if not results:
-            message = (
-                f'None of the {len(filenames)} image(s) in the folder could be counted.'
-                if filenames
-                else 'No images were found in the selected folder.'
-            )
+            if not listed:
+                raise PostProcessingRefusedError(
+                    operation=CELL_COUNT_OPERATION,
+                    reason='no_images',
+                    message='No images were found in the selected folder.',
+                )
+            if not_counted:
+                message = (
+                    f'None of the {len(filenames)} image(s) in the folder could be counted: '
+                    f'{causes_in_words(not_counted)}.{left_out_sentence}'
+                )
+            else:
+                message = f'No image in the folder is one to count: {left_out_words}.'
             raise PostProcessingRefusedError(
                 operation=CELL_COUNT_OPERATION, reason='no_data', message=message
             )
+        results = _in_taken_order(results, taken_at)
+        uncounted_sentence = (
+            f' {len(not_counted)} of {len(filenames)} image(s) could not be counted: '
+            f'{causes_in_words(not_counted)}.'
+            if not_counted
+            else ''
+        )
 
-        results_file_path = os.path.join(path, 'results.csv')
-        method_file_path = os.path.join(path, 'results_method.json')
-        results_temp = os.path.join(path, f'.results.{uuid.uuid4().hex}.tmp.csv')
-        method_temp = os.path.join(path, f'.results_method.{uuid.uuid4().hex}.tmp.json')
-
-        def discard_temps() -> None:
-            for temp in (results_temp, method_temp):
-                with contextlib.suppress(OSError):
-                    os.remove(temp)
-
-        # Both are written whole before either replaces an earlier one, so a
-        # failed write leaves the earlier results and method as a pair.
+        results_file_path = os.path.join(path, f'{stem}{_RESULTS_ENDING}')
+        method_file_path = os.path.join(path, f'{stem}{_METHOD_ENDING}')
+        # Both are written whole before either takes its name, so a failed
+        # write leaves no results without their method. The results take
+        # theirs first, inside the method's block: failing there names
+        # nothing new, and leaves the method's move as the one OSError the
+        # outer block can raise (PostProcessingFailedError is not one).
         try:
-            with open(results_temp, 'w', newline='', encoding='utf-8') as f:
-                writer = csv.writer(f)
-                writer.writerow(fields)
-                for record in results:
-                    writer.writerow(record.values())
+            with path_utils.written_whole(method_file_path) as method_temp:
+                try:
+                    _write_cell_count_method(method, method_temp)
+                except OSError as e:
+                    raise PostProcessingFailedError(
+                        operation=CELL_COUNT_OPERATION,
+                        missing=f'The method could not be written to {method_file_path} ({system_words(e)}).',
+                    ) from e
+                try:
+                    with (
+                        path_utils.written_whole(results_file_path) as results_temp,
+                        open(results_temp, 'w', newline='', encoding='utf-8') as f,
+                    ):
+                        writer = csv.writer(f)
+                        writer.writerow(RESULTS_COLUMNS)
+                        for record in results:
+                            writer.writerow(record[column] for column in RESULTS_COLUMNS)
+                except OSError as e:
+                    raise PostProcessingFailedError(
+                        operation=CELL_COUNT_OPERATION,
+                        missing=f'The results could not be written to {results_file_path} ({system_words(e)}).',
+                    ) from e
         except OSError as e:
-            discard_temps()
-            raise PostProcessingFailedError(
-                operation=CELL_COUNT_OPERATION,
-                missing=f'The results could not be written to {results_file_path} ({e.strerror}).',
-            ) from e
-        try:
-            save_cell_count_method(method, method_temp)
-        except OSError as e:
-            discard_temps()
-            raise PostProcessingFailedError(
-                operation=CELL_COUNT_OPERATION,
-                missing=f'The method could not be written to {method_file_path} ({e.strerror}).',
-            ) from e
-
-        # The results go first: a results.csv held open (a spreadsheet on
-        # Windows) blocks its replace, and failing there replaces nothing.
-        try:
-            os.replace(results_temp, results_file_path)
-        except OSError as e:
-            discard_temps()
-            raise PostProcessingFailedError(
-                operation=CELL_COUNT_OPERATION,
-                missing=f'The results could not be written to {results_file_path} ({e.strerror}).',
-            ) from e
-        try:
-            os.replace(method_temp, method_file_path)
-        except OSError as e:
-            discard_temps()
-            # The earlier method describes the earlier results, not these.
-            stale = ''
-            try:
-                os.remove(method_file_path)
-            except FileNotFoundError:
-                pass
-            except OSError as removal:
-                stale = (
-                    f' The earlier {method_file_path} could not be removed'
-                    f' ({removal.strerror}) and is not the method of these results.'
-                )
             raise PostProcessingFailedError(
                 operation=CELL_COUNT_OPERATION,
                 missing=(
                     f'The method these results were counted by could not be written to'
-                    f' {method_file_path} ({e.strerror}).{stale}'
+                    f' {method_file_path} ({system_words(e)}).{uncounted_sentence}'
                 ),
                 produced_paths=(results_file_path,),
-                output_root=str(path),
+                output_folder=str(path),
                 errors=not_counted,
             ) from e
 
         if not_counted:
             raise PostProcessingFailedError(
                 operation=CELL_COUNT_OPERATION,
-                missing=f'{len(not_counted)} of {len(filenames)} image(s) could not be counted.',
+                missing=f'{uncounted_sentence.lstrip()}{left_out_sentence}',
                 produced_paths=(results_file_path, method_file_path),
-                output_root=str(path),
+                output_folder=str(path),
                 errors=not_counted,
             )
         return {
             'results_path': results_file_path,
             'method_path': method_file_path,
             'counted': len(results),
+            'left_out': left_out,
             'message': (
-                f'Counted cells in {len(results)} image(s). Results: {results_file_path};'
-                f' method: {method_file_path}'
+                f'Counted cells in {len(results)} image(s).{left_out_sentence}'
+                f' Results: {results_file_path}; method: {method_file_path}'
             ),
         }
+
+
+# A count's results and its method share one stem, numbered together.
+_RESULTS_STEM = 'results'
+_RESULTS_ENDING = '.csv'
+_METHOD_ENDING = '_method.json'
+
+# What the outcome calls each reason an image was left out.
+_LEFT_OUT_WORDS = {
+    LeftOutReason.NOT_IN_RECORD: "not in the run's record",
+    LeftOutReason.QUICK_ENHANCE_COPY: 'a Quick Enhance copy',
+    LeftOutReason.OTHER_CHANNEL: 'not of the channel counted',
+}
+
+
+def _images_to_count(
+    folder: pathlib.Path,
+    listed: list[str],
+    run: RunRecord | None,
+    post_rows: pd.DataFrame | None,
+) -> tuple[dict[str, dict | None], list[tuple[str, LeftOutReason]]]:
+    """The images in *folder* to count, each with its record row, and the
+    rest with why each is left out.
+
+    With *run*, an image is counted when the run record names it (its row
+    is the capture's) or the post-processing record does (its row is the
+    build's); its name in either is relative to the run's root. With none,
+    each image is counted with no row, but a Quick Enhance copy.
+    """
+    recorded: dict[str, dict | None] = {}
+    left_out: list[tuple[str, LeftOutReason]] = []
+    if run is None:
+        for name in listed:
+            if quick_enhance.recipe_of(folder / name).is_file():
+                left_out.append((name, LeftOutReason.QUICK_ENHANCE_COPY))
+            else:
+                recorded[name] = None
+        return recorded, left_out
+    built = (
+        {}
+        if post_rows is None
+        else {pathlib.Path(row['Filepath']): row for row in post_rows.to_dict('records')}
+    )
+    for name in listed:
+        relative = pathlib.Path(os.path.relpath(folder / name, run.root))
+        row = run.raw_row(relative)
+        if row is None:
+            row = built.get(relative)
+        if row is None:
+            left_out.append((name, LeftOutReason.NOT_IN_RECORD))
+        else:
+            recorded[name] = row
+    return recorded, left_out
+
+
+def _in_taken_order(
+    rows: list[dict], taken_at: Mapping[str, datetime.datetime | None]
+) -> list[dict]:
+    """*rows* in the order their images were taken, then by name; when the
+    times do not compare, those with a time by name, then the rest by name."""
+    if image_utils.comparable_times(taken_at[row['file']] for row in rows) is not None:
+        return sorted(rows, key=lambda row: (taken_at[row['file']], row['file']))
+    return sorted(rows, key=lambda row: (taken_at[row['file']] is None, row['file']))
+
+
+def _image_channel(facts: dict | None, row: dict | None) -> str | None:
+    """The channel an image was taken in, as it names it: the one its file
+    states, else its record row's; None when neither states one."""
+    stated = facts.get('channel') if facts is not None else None
+    if stated is None and row is not None:
+        return row['channel']
+    return stated
+
+
+def _counted_as(facts: dict | None, row: dict | None) -> str | None:
+    """The release channel an image counts as: its channel, an old name
+    (an old run's ``Blue``) read as the channel it names today."""
+    channel = _image_channel(facts, row)
+    return None if channel is None else channel_record.stored_key(channel)
+
+
+def _where_taken(facts: dict | None, row: dict | None) -> dict:
+    """Where an image was taken, as ``results.csv`` writes it.
+
+    *facts* is the image's file record, None for a file that carries none
+    (a JPG), which states nothing. ``well``, ``channel`` and ``z`` are what
+    the image states it was captured at; an image that states no channel
+    takes its record row's, which a step's capture never moves. The
+    record's well and Z are the step's plan, which an inserted or moved step
+    leaves empty or stale and autofocus moves from, so an image that states
+    neither leaves them blank. ``scan`` (counted from 0, as the file names
+    are) and ``tile`` are the record row's; both are blank with no record.
+    """
+    stated = facts if facts is not None else {}
+    labware = stated.get('labware')
+    well = labware.get('well_label') if labware is not None else None
+    channel = _image_channel(facts, row)
+    z = stated.get('z_um')
+    return {
+        'well': '' if well is None else well,
+        'channel': '' if channel is None else channel,
+        'scan': '' if row is None else row['Scan Count'],
+        'tile': '' if row is None else row['Tile'],
+        'z': '' if z is None else z,
+    }

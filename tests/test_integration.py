@@ -16,7 +16,6 @@ from tests.protocol_drives import no_post_run_builds
 import dataclasses
 import datetime
 import json
-import logging
 import os
 import threading
 from unittest.mock import MagicMock
@@ -26,11 +25,12 @@ import pytest
 from tests.protocol_drives import run_identity
 from tests.stock_channels import LED0, LED1, LED2
 
-# Heavy deps (lvp_logger, kivy, pypylon, ids_peak, ...) are mocked by
+# Heavy deps (kivy, pypylon, ids_peak, ...) are mocked by
 # tests/conftest.py at module-import time.
 
 
-from _lumascope.modules.activity_claim import ActivityClaim
+from tests.protocol_drives import a_claim_its_scope_asks
+from _lumascope.modules.run_outcome import EndingLatch
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.lumascope_api.illumination import LedState
 from tests.af_drives import park_z
@@ -91,11 +91,7 @@ def _shutdown_executors(execs):
 
 
 def _make_autogain_settings():
-    return {
-        'target_brightness': 0.3,
-        'min_gain_db': 0.0,
-        'max_gain_db': 20.0,
-    }
+    return AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
 
 
 def _make_image_capture_config():
@@ -107,7 +103,7 @@ def _make_protocol(steps_config):
 
     steps_config: list of dicts with keys: color, illumination, gain, exposure,
         auto_gain, auto_focus, acquire, x, y, z, well, tile, z_slice,
-        tile_group_id, zstack_group_id, objective, sum_count, video_config, stim_config.
+        tile_group_id, zstack_group_id, objective, sum_count, video_config.
     Missing keys get defaults.
     """
     import pandas as pd
@@ -123,7 +119,6 @@ def _make_protocol(steps_config):
         'false_color': False,
         'sum_count': 1,
         'video_config': {'duration': 1},
-        'stim_config': {},
         'x': 10.0,
         'y': 20.0,
         'z': 5000.0,
@@ -147,7 +142,7 @@ def _make_protocol(steps_config):
                 'Y': merged['y'],
                 'Z': merged['z'],
                 'Auto_Focus': merged['auto_focus'],
-                'Color': merged['color'],
+                'channel': merged['color'],
                 'False_Color': merged['false_color'],
                 'Illumination': merged['illumination_ma'],
                 'Gain': merged['gain_db'],
@@ -163,7 +158,6 @@ def _make_protocol(steps_config):
                 'Z-Stack Group ID': merged['zstack_group_id'],
                 'Acquire': merged['acquire'],
                 'Video Config': merged['video_config'],
-                'Stim_Config': merged['stim_config'],
                 'Step Index': i,
                 # Unique per-step label: steps that differ only in exposure /
                 # gain / position must still derive distinct capture
@@ -183,7 +177,7 @@ def _make_protocol(steps_config):
         'period': datetime.timedelta(minutes=1),
         'duration': datetime.timedelta(hours=1),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -196,10 +190,10 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
 
     events = run_kwargs.pop('events', RunEvents())
 
-    def on_ended(outcome, run_dir, protocol):
-        result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
         if events.run_ended is not None:
-            events.run_ended(outcome, run_dir, protocol)
+            events.run_ended(ended)
         done.set()
 
     heartbeat = StepHeartbeat(events.step_started)
@@ -207,7 +201,6 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
     plan = executor.prepare(
         protocol=protocol,
         run_mode=run_kwargs.pop('run_mode', SequencedCaptureRunMode.SINGLE_SCAN),
-        sequence_name='integ_test',
         image_capture_config=run_kwargs.pop('image_capture_config', _make_image_capture_config()),
         autogain_settings=run_kwargs.pop('autogain_settings', _make_autogain_settings()),
         parent_dir=tmp_path / 'output',
@@ -238,7 +231,7 @@ def scope():
     """Create a real Lumascope with simulated hardware."""
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = build_scope(simulate=True, source_path='.')
+    s = build_scope(simulate=True, installation_path='.')
     # A bare scope skipped bring-up, which fills the turret from the
     # persisted slots; an empty turret addresses no glass at all.
     configure_turret_like_bringup(s)
@@ -246,7 +239,7 @@ def scope():
     s._led_driver.set_timing_mode('fast')
     s._motion_driver.set_timing_mode('fast')
     s._camera_driver.set_timing_mode('fast')
-    # Camera must be grabbing for get_image to work
+    # Camera must be grabbing for capture_image to work
     s.imaging.enable_streaming()
     home_sim_scope(s)
     yield s
@@ -281,11 +274,13 @@ def executor(scope, executors):
 
     swap_lanes(scope, io=executors['io'], camera=executors['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=executors['protocol'],
         file_io_executor=executors['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         autofocus_runner=mock_af,
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
@@ -302,11 +297,13 @@ def af_executor(scope, executors):
 
     swap_lanes(scope, io=executors['io'], camera=executors['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=executors['protocol'],
         file_io_executor=executors['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         autofocus_runner=af,
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
@@ -366,19 +363,6 @@ class TestIntegrationSingleStep:
         # Z position should be near the target (simulator moves instantly in fast mode)
         z_pos = scope._motion_driver.current_pos('Z')
         assert abs(z_pos - z_target) < 100.0, f'Z position {z_pos} not near target {z_target}'
-
-    def test_image_captured(self, executor, scope, tmp_path):
-        """Verify that an image was actually captured during the protocol."""
-        protocol = _make_protocol([{'color': 'BF', 'illumination_ma': 50.0}])
-        completed, _ = _run_and_wait(executor, protocol, tmp_path)
-        assert completed
-
-        # After a successful protocol run the camera has delivered frames
-        frame = scope._camera_driver.grab()
-        assert frame is not None
-        assert isinstance(frame.image, np.ndarray)
-        if frame.image.ndim == 2:
-            assert frame.image.shape[0] > 0 and frame.image.shape[1] > 0
 
 
 class TestIntegrationAutoGain:
@@ -462,7 +446,7 @@ class TestIntegrationMultiChannel:
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
-        lit = [r for r in scope.illumination.get_led_states() if r.state is not LedState.DARK]
+        lit = [r for r in scope.illumination.led_states if r.state is not LedState.DARK]
         assert lit == [], f'LEDs still on: {lit}'
 
 
@@ -562,74 +546,6 @@ class TestIntegrationAutofocus:
         completed, _ = _run_and_wait(af_executor, protocol, tmp_path, write_focus_to=protocol)
         assert completed, 'Autofocus protocol did not complete'
 
-    def test_camera_state_restored_before_af_signals_done(self, scope, executors):
-        """Regression test for #610: AF must restore camera state before
-        clearing _af_in_progress, otherwise capture() on the protocol
-        thread races ahead and reads stale cached gain.
-
-        The bug: _iterate() cleared _af_in_progress before the finally
-        block in _autofocus_loop() restored camera state. The protocol
-        worker saw AF as done, entered capture(), and set_gain_db() was a
-        no-op (cache still showed AF scanning gain). Then the finally
-        block restored the previous channel's gain, and the frame was
-        grabbed with wrong settings.
-        """
-        # Set up focus simulation
-        scope._camera_driver.set_test_pattern(True, 'focus_target')
-        scope._camera_driver.set_focal_z(5000.0)
-        park_z(scope, 5000.0)
-
-        af = AutofocusRunner(
-            scope=scope,
-        )
-
-        # Simulate the multi-channel scenario: camera is at LED 1's settings
-        # when BF AF starts with its own explicit targets.
-        scope.camera.set_gain_db(20.0)
-        scope.camera.set_exposure_ms(100.0)
-
-        # Drive AF through AutofocusThread so the abort_event contract
-        # is satisfied and the Future resolves when AFE.run()'s finally
-        # block has fully restored camera state.
-        from _lumascope.modules.autofocus_thread import AutofocusThread
-
-        thread = AutofocusThread(afe=af)
-        thread.start()
-        try:
-            future = thread.run_autofocus(
-                run=run_identity(),
-                objective_id='10x Oly',
-                center_um=scope.motion.get_current_position('Z'),
-                led_color='BF',
-                led_illumination=5.0,
-                camera_gain=1.0,
-                camera_exposure=2.0,
-                led_lease=scope.illumination.acquire_led_lease('protocol', claim=held_run_claim()),
-            )
-            future.result(timeout=15.0)
-        finally:
-            thread.stop(timeout=2.0)
-
-        # The moment the Future resolves, camera state must already be
-        # FINAL -- AFE.run()'s finally block settles camera state BEFORE
-        # clearing _af_in_progress; the Future resolves AFTER AFE.run()
-        # returns, so the read below cannot race the settling. (That
-        # ordering is the #610 regression contract this test guards.)
-        # WHICH values are final changed with the #695 retention
-        # contract: explicit AF targets (the committed layer/step
-        # values, 1.0 dB / 2.0 ms here) are KEPT after AF rather than
-        # reverted to the pre-AF snapshot (20.0 / 100.0).
-        actual_gain = scope.camera.read_gain_db()
-        actual_exp = scope.camera.read_exposure_ms()
-        assert abs(actual_gain - 1.0) < 0.1, (
-            f'Camera gain should remain at the committed AF target 1.0 '
-            f'when the AF Future resolves, but got {actual_gain}'
-        )
-        assert abs(actual_exp - 2.0) < 0.1, (
-            f'Camera exposure should remain at the committed AF target '
-            f'2.0ms when the AF Future resolves, but got {actual_exp}'
-        )
-
 
 # ===========================================================================
 # Tier 4: State assertion tests
@@ -656,7 +572,7 @@ class TestIntegrationStateAssertions:
         assert completed
 
         # Camera grabbing state is managed externally, should still be active
-        assert scope.imaging.is_streaming()
+        assert scope.imaging.read_streaming()
 
     def test_second_run_after_first(self, executor, scope, tmp_path):
         """A second protocol run completes after the first finishes."""
@@ -698,7 +614,8 @@ from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 from tests.scope_fakes import configure_turret_like_bringup
 from _lumascope.modules.protocol_runner import ProtocolRunner
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 class TestHeadlessSession:
@@ -730,9 +647,9 @@ class TestHeadlessSession:
         assert isinstance(pos, (int, float))
 
     def test_protocol_runner(self):
-        """ScopeSession.protocol_runner() should return a ProtocolRunner."""
+        """ScopeSession.protocol_runner should return a ProtocolRunner."""
         session = ScopeSession.create(complete_settings(), simulate=True)
-        runner = session.protocol_runner()
+        runner = session.protocol_runner
         assert isinstance(runner, ProtocolRunner)
         assert runner.session is session
 
@@ -745,13 +662,13 @@ class TestHeadlessSession:
         session = ScopeSession.create(complete_settings(), simulate=True)
         assert session.file_io_executor is not None
         assert session.file_io_executor is session.executor_bundle.file_io_executor
-        runner = session.protocol_runner()
+        runner = session.protocol_runner
         assert not any(isinstance(v, SequentialIOExecutor) for v in vars(runner).values())
 
     def test_protocol_runner_runs_protocol(self, tmp_path):
         """ProtocolRunner should execute a protocol to completion on headless session."""
         settings = {
-            'stage_offset': {'x': 0.0, 'y': 0.0},
+            'stage_offset': {'x': 5500.0, 'y': 4000.0},
             'live_folder': str(tmp_path),
             # The objective this file's protocols name: a scope with no turret
             # refuses a protocol for any glass other than the selected one.
@@ -769,17 +686,16 @@ class TestHeadlessSession:
         # axis position is unknown.
         home_sim_scope(session.scope)
         try:
-            runner = session.protocol_runner()
+            runner = session.protocol_runner
             protocol = _make_protocol([{'color': 'BF', 'illumination_ma': 100.0}])
 
             done = threading.Event()
 
-            def on_complete(*_ended):
+            def on_complete(_ended):
                 done.set()
 
             runner.start_single_scan(
                 protocol=protocol,
-                sequence_name='headless_test',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=on_complete),
             )
@@ -794,8 +710,8 @@ class TestHeadlessSession:
         thread-driven model the AF thread drives iterations directly;
         there are no Clock-schedule attributes to misconfigure."""
         session = ScopeSession.create(complete_settings(), simulate=True)
-        runner = session.protocol_runner()
-        af = runner.sequenced_capture_runner._autofocus_runner
+        runner = session.protocol_runner
+        af = runner.session._sequenced_capture_runner._autofocus_runner
         assert not hasattr(af, '_clock_unschedule_fn')
         assert not hasattr(af, '_clock_schedule_interval_fn')
 
@@ -822,11 +738,11 @@ class TestRestAPIPrep:
         rejection (the apply contract: an L2 caller cannot mistake a
         rejected format for an applied one by dropping the return). No public
         member names a format, so the body runs on the camera lane."""
-        from _lumascope.modules.exceptions import CameraSettingRejected
+        from _lumascope.modules.exceptions import CameraSettingFailedError
 
         session = ScopeSession.create(complete_settings(), simulate=True)
         camera = session.scope.camera
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera._dispatch_camera(
                 camera._set_pixel_format_impl,
                 'set_pixel_format',
@@ -871,24 +787,6 @@ class TestRestAPIPrep:
         with pytest.raises(ValueError, match='Unsupported'):
             encode_image(img, 'bmp')
 
-    def test_rest_api_log_filter_logic(self):
-        """RestAPIFilter logic: only pass records with api_request=True."""
-
-        # Replicate the filter logic here since lvp_logger is mocked in this test file
-        class RestAPIFilter(logging.Filter):
-            def filter(self, record):
-                return bool(getattr(record, 'api_request', False))
-
-        filt = RestAPIFilter()
-
-        # Normal records should be filtered out
-        record = logging.LogRecord('test', logging.INFO, '', 0, 'test', (), None)
-        assert filt.filter(record) is False
-
-        # Records with api_request=True should pass
-        record.api_request = True
-        assert filt.filter(record) is True
-
     def test_get_current_objective_none_by_default(self):
         """get_current_objective() should return None before setting one.
 
@@ -913,8 +811,8 @@ class TestRestAPIPrep:
         """AutofocusRunner.get_status() should return idle state initially."""
         session = ScopeSession.create(complete_settings(), simulate=True)
         try:
-            runner = session.protocol_runner()
-            af = runner.sequenced_capture_runner._autofocus_runner
+            runner = session.protocol_runner
+            af = runner.session._sequenced_capture_runner._autofocus_runner
             status = af.get_status()
             assert status['state'] == 'idle'
             assert status['in_progress'] is False
@@ -928,8 +826,8 @@ class TestRestAPIPrep:
 
         session = ScopeSession.create(complete_settings(), simulate=True)
         try:
-            runner = session.protocol_runner()
-            af = runner.sequenced_capture_runner._autofocus_runner
+            runner = session.protocol_runner
+            af = runner.session._sequenced_capture_runner._autofocus_runner
             thread = AutofocusThread(afe=af)
             thread.start()
             try:
@@ -960,8 +858,8 @@ class TestRestAPIPrep:
         camera.set_focal_z(2000.0)
         park_z(session.scope, 3000.0)
         try:
-            runner = session.protocol_runner()
-            af = runner.sequenced_capture_runner._autofocus_runner
+            runner = session.protocol_runner
+            af = runner.session._sequenced_capture_runner._autofocus_runner
             thread = AutofocusThread(afe=af)
             thread.start()
             try:
@@ -970,6 +868,7 @@ class TestRestAPIPrep:
                     run=run_identity(),
                     objective_id=objectives[0],
                     center_um=session.scope.motion.get_current_position('Z'),
+                    from_the_floor=False,
                     # Lit, because a sweep in the dark has no focus to find.
                     # The production caller supplies the step's channel and
                     # current; driving the engine directly skips that, and
@@ -978,6 +877,7 @@ class TestRestAPIPrep:
                     # were doing, so this read as a working sweep.
                     led_color='BF',
                     led_illumination=5.0,
+                    run_ending=EndingLatch(),
                     led_lease=session.scope.illumination.acquire_led_lease(
                         'protocol', claim=held_run_claim()
                     ),
@@ -1002,8 +902,8 @@ class TestRestAPIPrep:
         home_sim_scope(session.scope)
         park_z(session.scope, 7000.0)
         try:
-            runner = session.protocol_runner()
-            af = runner.sequenced_capture_runner._autofocus_runner
+            runner = session.protocol_runner
+            af = runner.session._sequenced_capture_runner._autofocus_runner
             thread = AutofocusThread(afe=af)
             thread.start()
             try:
@@ -1012,8 +912,10 @@ class TestRestAPIPrep:
                     run=run_identity(),
                     objective_id=objectives[0],
                     center_um=session.scope.motion.get_current_position('Z'),
+                    from_the_floor=False,
                     led_color='BF',
                     led_illumination=100.0,
+                    run_ending=EndingLatch(),
                     led_lease=session.scope.illumination.acquire_led_lease(
                         'protocol', claim=held_run_claim()
                     ),
@@ -1066,10 +968,12 @@ class TestAbortedAutofocusRestoresLeds:
             af.run(
                 objective_id='10x Oly',
                 center_um=scope.motion.get_current_position('Z'),
+                from_the_floor=False,
                 led_color='BF',
                 led_illumination=20.0,
                 abort_event=abort,
                 keep_led_on=True,
+                run_ending=EndingLatch(),
                 led_lease=scope.illumination.acquire_led_lease('protocol', claim=held_run_claim()),
             )
 

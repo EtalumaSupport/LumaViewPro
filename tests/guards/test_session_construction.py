@@ -18,7 +18,7 @@ import tests.ast_seams as ast_seams
 from _lumascope.modules.exceptions import ArgumentRefusedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.ast_seams import MemberNames
-from tests.scope_fakes import real_executor_bundle, spec_scope
+from tests.scope_fakes import construct_session
 from tests.settings_fixtures import complete_settings
 
 
@@ -40,13 +40,9 @@ class TestNoHostCopyOfTheBringUp:
 # constructs a Lumascope
 # ===========================================================================
 
-# The one file that constructs a scope, and the one exception with its
-# retire-by gate (Rule 35 exception 3). The Pylon probe tool does not run
-# (its ImagingAPI call predates the frame_validity argument) and is rebuilt
-# on ScopeSession.create with #727; its entry goes then.
+# The one file that constructs a scope.
 _SCOPE_BUILDERS = {
     'src/_lumascope/modules/scope_session.py': 'ScopeSession.create, the one bring-up',
-    'tools/pylon_probe_sweep.py': '#727 rebuilds it on ScopeSession.create',
 }
 
 
@@ -142,7 +138,6 @@ HOST_INJECTIONS = MemberNames(
         'simulate',
         'warn_pre_release',
         'engineering_mode',
-        'no_engineering',
     },
 )
 
@@ -177,16 +172,14 @@ class TestCreateTakesTheHostInjections:
                 simulate=True,
                 warn_pre_release=False,
                 engineering_mode=True,
-                no_engineering=True,
             )
         try:
             assert [w.category for w in caught if w.category is FutureWarning] == [], (
                 'warn_pre_release=False gates the factory call AND the constructor call'
             )
             assert session.engineering_mode is True
-            assert session.no_engineering is True
             assert session.scope.no_hardware is False, 'simulate=True reached the scope'
-            assert session.scope.diagnostics.get_motor_info().model is not None
+            assert session.scope.diagnostics.motor_info.model is not None
         finally:
             session.shutdown()
             session.scope.disconnect()
@@ -211,6 +204,7 @@ class TestCreateTakesTheHostInjections:
         # included, since only a simulated session is built from it.
         from _lumascope.drivers.simulated_specimen import Slide
         from _lumascope.modules.lumascope_api.simulation import (
+            SimulatedCameraReadRefusal,
             SimulatedCameraWriteRefusal,
             SimulatedModelAnswer,
             SimulatedScope,
@@ -225,17 +219,18 @@ class TestCreateTakesTheHostInjections:
                     model='LS850T',
                     model_answer=SimulatedModelAnswer('LS850T'),
                     refused_stream_starts=1,
-                    refused_camera_writes=(SimulatedCameraWriteRefusal('gain', 'false'),),
+                    refused_camera_writes=(SimulatedCameraWriteRefusal('gain', 'raise'),),
+                    refused_camera_reads=(SimulatedCameraReadRefusal('gain', 'failed'),),
                     camera_present=False,
                     slide=Slide.RONCHI,
                 ),
             ),
         ):
             with pytest.raises(ArgumentRefusedError) as refused:
-                ScopeSession.create(settings=complete_settings(), simulated=record)
+                ScopeSession.create(settings=complete_settings(), simulated_scope=record)
             if (refused.value.reason, refused.value.argument) != (
                 'needs_simulated_scope',
-                'simulated',
+                'simulated_scope',
             ):
                 wrong[label] = (refused.value.reason, refused.value.argument)
         assert not wrong, wrong
@@ -254,40 +249,44 @@ class TestCreateTakesTheHostInjections:
             session.scope.disconnect()
 
 
-class TestScopeOwnershipIsConstructorState:
-    """Whether shutdown() may tear the scope down is decided where the
-    scope came from, at construction: a factory-built scope is the
-    session's, one handed to the constructor is the caller's. The bundle
-    the session holds is always its own to stop."""
+class TestOnlyCreateComposes:
+    """``ScopeSession.create`` is the one way a session and its scope are
+    made: either constructor called by anything else is refused at the
+    call, naming the way in, before it starts or opens anything."""
 
-    def _settings(self, tmp_path):
-        return complete_settings(live_folder=str(tmp_path))
+    def test_each_constructor_refuses_a_caller_that_is_not_create(self):
+        from _lumascope.modules.lumascope_api import Lumascope
 
-    def test_a_factory_built_scope_is_owned(self, tmp_path):
-        session = ScopeSession.create(
-            settings=self._settings(tmp_path), simulate=True, warn_pre_release=False
-        )
-        try:
-            assert session._owns_scope is True
-        finally:
-            session.shutdown()
-            session.scope.disconnect()
+        constructions = {
+            'Lumascope': lambda **given: Lumascope(simulate=True, **given),
+            # No scope or bundle: the refusal comes before the session reads
+            # either.
+            'ScopeSession': lambda **given: ScopeSession(
+                settings=complete_settings(), scope=None, executor_bundle=None, **given
+            ),
+        }
+        accepted = []
+        for made, construct in constructions.items():
+            for asked, given in (
+                ('no argument', {}),
+                ('another object', {'_composition': object()}),
+            ):
+                try:
+                    construct(**given)
+                except TypeError as refused:
+                    if 'made by ScopeSession.create' not in str(refused):
+                        accepted.append((made, asked, str(refused)))
+                else:
+                    accepted.append((made, asked, 'constructed'))
+        assert accepted == []
 
-    def test_a_direct_construction_is_not_owned(self):
-        session = ScopeSession(
-            settings=complete_settings(), scope=spec_scope(), executor_bundle=real_executor_bundle()
-        )
-        try:
-            assert session._owns_scope is False
-            assert session._shut_down is False
-        finally:
-            session.shutdown()
 
+class TestASessionNeedsABundle:
     def test_a_session_needs_a_bundle(self):
         # FILE, the worker pool and the run threads come from it; a session
         # without one had five branches reading a FILE lane it did not have.
-        with pytest.raises(TypeError):
-            ScopeSession(settings=complete_settings(), scope=spec_scope())
+        with pytest.raises(TypeError, match='executor_bundle'):
+            construct_session(settings=complete_settings(), scope=None)
 
 
 class TestTheLanesAreTheScopes:
@@ -306,8 +305,8 @@ class TestTheLanesAreTheScopes:
                 (session.io_executor, session.camera_executor),
                 (session.executor_bundle.io_executor, session.executor_bundle.camera_executor),
                 (
-                    session.sequenced_capture_runner._io_executor,
-                    session.sequenced_capture_runner.camera_executor,
+                    session._sequenced_capture_runner._io_executor,
+                    session._sequenced_capture_runner.camera_executor,
                 ),
             ):
                 assert lanes == (scope.io_lane(), scope.camera_lane())
@@ -329,24 +328,28 @@ class TestTheGuiTakesTheFactory:
     def test_lumaviewpro_constructs_no_session_directly(self):
         # The ratchet cannot see this: a call through the factory is an
         # attribute call, so the scanner's constructor count reads zero
-        # either way. This is the exit criterion for the direct call.
-        build = ast_seams.find_def('lumaviewpro.py', 'build', class_name='LumaViewProApp')
-        assert build is not None
+        # either way. This is the exit criterion for the direct call. The
+        # GUI's session is composed on its bring-up thread, in
+        # _bring_up_the_session; no part of the app constructs one itself.
         direct = [
             c.lineno
-            for c in _calls(build)
+            for c in _calls(ast_seams.parse_module('lumaviewpro.py'))
             if isinstance(c.func, ast.Name) and c.func.id == 'ScopeSession'
         ]
-        assert direct == [], f'build() still constructs ScopeSession( directly at {direct}'
+        assert direct == [], f'lumaviewpro.py constructs ScopeSession( directly at {direct}'
+        bring_up = ast_seams.find_def(
+            'lumaviewpro.py', '_bring_up_the_session', class_name='LumaViewProApp'
+        )
+        assert bring_up is not None
         factory = [
             c
-            for c in _calls(build)
+            for c in _calls(bring_up)
             if isinstance(c.func, ast.Attribute)
             and c.func.attr == 'create'
             and isinstance(c.func.value, ast.Name)
             and c.func.value.id == 'ScopeSession'
         ]
-        assert len(factory) == 1, 'build() composes the session through the one factory'
+        assert len(factory) == 1, 'the bring-up composes the session through the one factory'
         passed = {kw.arg for kw in factory[0].keywords}
         assert set(HOST_INJECTIONS) <= passed, (
             f'the host passes every injection by name; missing {set(HOST_INJECTIONS) - passed}'
@@ -404,17 +407,17 @@ class TestTheGuiTakesTheFactory:
         )
 
     def test_the_gui_builds_its_context_over_its_session(self):
-        """build() takes its context from ``AppContext.over_session`` and hands
-        in none of the session's handles itself: the builder reads them off the
-        session (tests/test_the_app_context_is_the_sessions.py), and a handle
-        handed in beside it would be a second construction."""
-        build = ast_seams.find_def('lumaviewpro.py', 'build', class_name='LumaViewProApp')
+        """The fit step takes its context from ``AppContext.over_session`` and
+        hands in none of the session's handles itself: the builder reads them
+        off the session (tests/test_the_app_context_is_the_sessions.py), and a
+        handle handed in beside it would be a second construction."""
+        build = ast_seams.find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
         direct = [
             c.lineno
             for c in _calls(build)
             if isinstance(c.func, ast.Name) and c.func.id == 'AppContext'
         ]
-        assert direct == [], f'build() constructs AppContext( directly at {direct}'
+        assert direct == [], f'the fit step constructs AppContext( directly at {direct}'
         built = [
             c
             for c in _calls(build)
@@ -423,15 +426,15 @@ class TestTheGuiTakesTheFactory:
             and isinstance(c.func.value, ast.Name)
             and c.func.value.id == 'AppContext'
         ]
-        assert len(built) == 1, 'build() builds its context through the one builder'
-        assert [ast.unparse(a) for a in built[0].args] == ['scope_session']
+        assert len(built) == 1, 'the fit step builds its context through the one builder'
+        assert [ast.unparse(a) for a in built[0].args] == ['session']
         builder = ast_seams.find_def(
             'src/_lumascope/modules/app_context.py', 'over_session', class_name='AppContext'
         )
         (returned,) = [n for n in ast.walk(builder) if isinstance(n, ast.Return)]
         from_the_session = {kw.arg for kw in returned.value.keywords if kw.arg}
         handed_in = sorted({kw.arg for kw in built[0].keywords} & from_the_session)
-        assert handed_in == [], f'build() hands in handles the session owns: {handed_in}'
+        assert handed_in == [], f'the fit step hands in handles the session owns: {handed_in}'
 
     def test_the_context_has_no_field_only_the_dead_handler_read(self):
         from _lumascope.modules.app_context import AppContext
@@ -446,7 +449,7 @@ class TestTheGuiTakesTheFactory:
         assert load is not None
         hits = sorted(
             {c.func.attr for c in _calls(load) if isinstance(c.func, ast.Attribute)}
-            & {'get_motor_info', 'configure_scope', 'enable_streaming'}
+            & {'motor_info', 'configure_scope', 'enable_streaming'}
         )
         assert hits == [], f'load_settings still runs bring-up steps: {hits}'
         assert any(
@@ -472,19 +475,12 @@ class TestOneSessionFactory:
         param = inspect.signature(ScopeSession.create).parameters['settings']
         assert param.default is inspect.Parameter.empty
 
-    def test_load_user_settings_refuses_a_directory_that_is_not_an_installation(
-        self, monkeypatch, tmp_path
-    ):
-        import _lumascope.modules.settings_init as settings_init
+    def test_load_user_settings_refuses_a_directory_that_is_not_an_installation(self, tmp_path):
         from _lumascope.modules.exceptions import ArgumentRefusedError
-
-        # No settings loaded in this process: the resolver, not the store,
-        # answers.
-        monkeypatch.setattr(settings_init, 'settings', None)
 
         with pytest.raises(ArgumentRefusedError) as refused:
             ScopeSession.load_user_settings(str(tmp_path))
         assert (refused.value.reason, refused.value.argument) == (
             'not_an_installation',
-            'source_path',
+            'installation_path',
         )

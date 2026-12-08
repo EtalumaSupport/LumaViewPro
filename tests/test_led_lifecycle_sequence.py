@@ -33,7 +33,7 @@ here -- it stays pinned by test_issue_671_added_location_led_ordering.py.
 """
 
 from __future__ import annotations
-from tests.protocol_drives import no_post_run_builds
+from tests.protocol_drives import a_claim_its_scope_asks, no_post_run_builds
 
 import datetime
 import logging
@@ -46,7 +46,6 @@ import pytest
 from _lumascope.modules.lumascope_api.illumination import LedState
 
 
-from _lumascope.modules.activity_claim import ActivityClaim
 from _lumascope.modules.exceptions import HardwareCommandRefusedError
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules import common_utils
@@ -64,10 +63,12 @@ from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from tests.protocol_drives import held_run_claim
 from tests.scope_fakes import configure_turret_like_bringup
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
+from _lumascope.modules.run_outcome import EndingLatch
 from tests.objective_records import objective
 from tests.stock_channels import LED0, LED1, LED2
 from tests.protocol_fixtures import protocol_of
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 # Plate coordinates in mm for distinct well positions.
@@ -90,7 +91,7 @@ def _step_dict(name, x, y, z, color, idx, *, auto_focus=False, zstack_group=-1, 
         'Y': y,
         'Z': z,
         'Auto_Focus': auto_focus,
-        'Color': color,
+        'channel': color,
         'False_Color': color != 'BF',
         'Illumination': CHANNEL_ILLUMINATION[color],
         'Gain': CHANNEL_GAIN[color],
@@ -106,7 +107,6 @@ def _step_dict(name, x, y, z, color, idx, *, auto_focus=False, zstack_group=-1, 
         'Z-Stack Group ID': zstack_group,
         'Acquire': 'image',
         'Video Config': {'duration': 5},
-        'Stim_Config': {},
         'Step Index': idx,
         'Label': '',
         'Channel Group ID': 0,
@@ -120,7 +120,8 @@ def _build_protocol(step_specs):
     """Build a Protocol from a list of (well, color, kwargs) specs.
 
     Each spec becomes one step at the well's X/Y. kwargs pass through to
-    _step_dict (auto_focus, zstack_group).
+    _step_dict (auto_focus, zstack_group), except 'fields', which overwrite
+    the step's columns (an autofocus step's objective, Z and exposure).
     """
     import pandas as pd
 
@@ -129,7 +130,11 @@ def _build_protocol(step_specs):
     rows = []
     for idx, (well, color, kwargs) in enumerate(step_specs):
         x, y = WELL_COORDS[well]
-        rows.append(_step_dict(f'{well}_{color}', x, y, DEFAULT_Z, color, idx, **kwargs))
+        kwargs = dict(kwargs)
+        fields = kwargs.pop('fields', {})
+        row = _step_dict(f'{well}_{color}', x, y, DEFAULT_Z, color, idx, **kwargs)
+        row.update(fields)
+        rows.append(row)
     df = pd.DataFrame(rows)
     config = {
         'version': Protocol.CURRENT_VERSION,
@@ -137,7 +142,7 @@ def _build_protocol(step_specs):
         'period': datetime.timedelta(minutes=20.0),
         'duration': datetime.timedelta(hours=48.0),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -156,9 +161,11 @@ class LedSubstream:
         self._events: list[tuple] = []
         self._lock = threading.Lock()
 
-    def __call__(self, address, name, state, illumination_ma):
+    def __call__(self, reading):
         with self._lock:
-            self._events.append((name, state is LedState.LIT, illumination_ma))
+            self._events.append(
+                (reading.channel, reading.state is LedState.LIT, reading.illumination_ma)
+            )
 
     @property
     def events(self) -> list[tuple]:
@@ -239,7 +246,7 @@ class LedSubstream:
 def scope():
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = build_scope(simulate=True, source_path='.')
+    s = build_scope(simulate=True, installation_path='.')
     # A bare scope skipped bring-up, which fills the turret from the
     # persisted slots; an empty turret addresses no glass at all.
     configure_turret_like_bringup(s)
@@ -309,11 +316,13 @@ def _make_runner(scope, execs):
     a test can substitute its own."""
     swap_lanes(scope, io=execs['io'], camera=execs['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=execs['protocol'],
         file_io_executor=execs['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         autofocus_runner=_mock_af_runner(),
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
@@ -335,33 +344,36 @@ def _run_protocol(
     keep_led_between_steps=False,
     max_scans=1,
     timeout=30,
+    saves=True,
+    step_started=None,
 ):
     """Run a protocol to completion (a scan by default) and block on the done Event.
 
     max_scans > 1 runs a multi-scan (timelapse-shaped) session; pair it with
     _build_two_scan_protocol's near-zero period so it finishes in test time.
+    saves=False runs it as an autofocus run is started: no images, no
+    artifacts.
     """
     done = threading.Event()
     ended: list = []
 
-    def on_ended(outcome, run_dir, protocol):
-        ended.append(outcome)
+    def on_ended(run_ended):
+        ended.append(run_ended.outcome)
         done.set()
 
     plan = runner.prepare(
         keep_led_between_steps=keep_led_between_steps,
         protocol=protocol,
         run_mode=run_mode,
-        sequence_name='led_lifecycle',
         image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-        autogain_settings={
-            'target_brightness': 0.3,
-            'min_gain_db': 0.0,
-            'max_gain_db': 20.0,
-        },
+        autogain_settings=AutoGainSettings(
+            target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+        ),
         parent_dir=tmp_path / 'output',
         max_scans=max_scans,
-        events=RunEvents(run_ended=on_ended),
+        enable_image_saving=saves,
+        disable_saving_artifacts=not saves,
+        events=RunEvents(run_ended=on_ended, step_started=step_started),
     )
     runner.start(plan)
 
@@ -374,7 +386,7 @@ def _run_protocol(
 # because production never invokes the AF runner when Auto_Focus is False.
 # ---------------------------------------------------------------------------
 
-ALL_COLORS = common_utils.get_layers_with_led()
+ALL_COLORS = common_utils.get_channels_with_led()
 
 
 def _recorded_run(
@@ -386,6 +398,9 @@ def _recorded_run(
     keep_led_between_steps=False,
     run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
     prelit=None,
+    saves=True,
+    ends='completed',
+    step_started=None,
 ):
     sub = LedSubstream()
     if prelit:
@@ -394,14 +409,19 @@ def _recorded_run(
         scope.illumination.led_on(channel=prelit[0], illumination_ma=prelit[1])
     scope.illumination.add_led_listener(sub)
     protocol = _build_protocol(specs)
-    completed, _ = _run_protocol(
+    completed, outcome = _run_protocol(
         runner,
         protocol,
         tmp_path,
         run_mode=run_mode,
         keep_led_between_steps=keep_led_between_steps,
+        saves=saves,
+        step_started=step_started,
     )
     assert completed, f'protocol did not complete in time\n{sub.render()}'
+    # The run ended the way the scenario says, so its stream is that
+    # ending's and not another road to dark.
+    assert outcome.status == ends, f'{outcome.status}: {outcome.message}\n{sub.render()}'
     return sub
 
 
@@ -520,6 +540,185 @@ def test_s10_run_end_return_to_original_relights_prerun_channel(scope, runner, t
     assert sub.lit_at_most_one(), f'double illumination at the run-end restore\n{sub.render()}'
 
 
+@pytest.fixture
+def af_run_runner_on(scope, executors):
+    """A runner whose autofocus is a real sweep on its own thread, by field.
+
+    The simulated camera shows ``pattern``: the focus target, where the
+    sweep focuses, or ``'white'``, where every frame scores zero and the
+    sweep fails.
+    """
+    from _lumascope.modules.autofocus_thread import AutofocusThread
+    from tests.af_drives import af_runner_on
+
+    threads = []
+
+    def build(pattern):
+        af = af_runner_on(scope, pattern=pattern)
+        af_thread = AutofocusThread(afe=af)
+        af_thread.start()
+        threads.append(af_thread)
+        swap_lanes(scope, io=executors['io'], camera=executors['camera'])
+        return SequencedCaptureRunner(
+            on_saved=lambda folder: None,
+            set_channel_settings=lambda channel, **fields: None,
+            scope=scope,
+            protocol_thread=executors['protocol'],
+            file_io_executor=executors['file_io'],
+            autofocus_thread=af_thread,
+            activity_claim=a_claim_its_scope_asks(scope),
+            autofocus_runner=af,
+            channel_colors=release_colors,
+            post_processing=no_post_run_builds(),
+        )
+
+    yield build
+    for af_thread in threads:
+        af_thread.stop()
+
+
+def _standalone_autofocus_on_lit_bf(scope, runner, tmp_path, *, ends):
+    """The Autofocus button's run on BF, with BF already lit at the step's current."""
+    from tests.af_drives import AF_OBJECTIVE, FOCUS_TARGET_BF_MA, PARKED_Z_UM
+
+    return _recorded_run(
+        scope,
+        runner,
+        tmp_path,
+        [
+            (
+                'A1',
+                'BF',
+                {
+                    'auto_focus': True,
+                    'fields': {
+                        'Objective': AF_OBJECTIVE,
+                        'Z': PARKED_Z_UM,
+                        # af_runner_on's light: the focus target unsaturated.
+                        'Illumination': FOCUS_TARGET_BF_MA,
+                        'Exposure': 2.0,
+                        'Gain': 1.0,
+                    },
+                },
+            )
+        ],
+        run_mode=SequencedCaptureRunMode.SINGLE_AUTOFOCUS,
+        saves=False,
+        prelit=('BF', FOCUS_TARGET_BF_MA),
+        ends=ends,
+    )
+
+
+def _assert_never_darkened_and_handed_back(scope, sub):
+    offs = [(c, m) for c, lit, m in sub.events if not lit]
+    assert offs == [], f'the run darkened a light its end relights\n{sub.render()}'
+    lit = {r.channel for r in scope.illumination.led_states if r.state is LedState.LIT}
+    assert lit == {'BF'}, sub.render()
+
+
+def test_s13_a_standalone_autofocus_never_darkens_the_light_its_run_end_relights(
+    scope, af_run_runner_on, tmp_path
+):
+    """The Autofocus button's run on the channel already lit: no off is sent.
+
+    A one-position run hands the light back as it found it, so the run-end
+    boundary holds a channel the run end lights again; an off there and the
+    relight after it is a visible blink (LS850T SN 12075, 2026-10-05:
+    LEDS_OFF, then LED3_1 33 ms later).
+    """
+    runner = af_run_runner_on('focus_target')
+    sub = _standalone_autofocus_on_lit_bf(scope, runner, tmp_path, ends='completed')
+    _assert_never_darkened_and_handed_back(scope, sub)
+
+
+def test_s13_a_failed_standalone_autofocus_never_darkens_the_light_its_run_end_relights(
+    scope, af_run_runner_on, tmp_path
+):
+    """The same run when the sweep finds no focus: still no off is sent.
+
+    The failed sweep puts back the light it found, the run ends failed, and
+    its end hands that light back again; nothing between turns it off.
+    """
+    runner = af_run_runner_on('white')
+    sub = _standalone_autofocus_on_lit_bf(scope, runner, tmp_path, ends='failed')
+    _assert_never_darkened_and_handed_back(scope, sub)
+
+
+def _lit_as_each_autofocus_scan_step_starts(scope, runner, tmp_path, specs, **kwargs):
+    """Which LEDs are lit as each step of an autofocus scan begins, by step.
+
+    ``step_started`` is sent on the run's thread before the step's move,
+    after the previous step's boundary has been applied, so what is lit then
+    is what that boundary left lit through the move.
+    """
+    from tests.af_drives import AF_OBJECTIVE, FOCUS_TARGET_BF_MA, PARKED_Z_UM
+
+    lit_at = {}
+
+    def seen(started):
+        lit_at[started.step_index] = {
+            r.channel for r in scope.illumination.led_states if r.state is LedState.LIT
+        }
+
+    # af_runner_on's light: the focus target unsaturated.
+    af_fields = {
+        'Objective': AF_OBJECTIVE,
+        'Z': PARKED_Z_UM,
+        'Illumination': FOCUS_TARGET_BF_MA,
+        'Exposure': 2.0,
+        'Gain': 1.0,
+    }
+    _recorded_run(
+        scope,
+        runner,
+        tmp_path,
+        [
+            (well, color, {**spec, 'auto_focus': True, 'fields': af_fields})
+            for well, color, spec in specs
+        ],
+        run_mode=SequencedCaptureRunMode.SINGLE_AUTOFOCUS_SCAN,
+        saves=False,
+        step_started=seen,
+        **kwargs,
+    )
+    return lit_at
+
+
+def test_s14_an_autofocus_scan_holds_no_light_across_its_z_stack_slices(
+    scope, af_run_runner_on, tmp_path
+):
+    """A step that captures nothing holds no light, even within a z-stack group.
+
+    A capture run holds its channel across the slices of a group; an
+    autofocus scan captures none of them, so a held light would only bleach
+    the sample through the next slice's move.
+    """
+    lit_at = _lit_as_each_autofocus_scan_step_starts(
+        scope,
+        af_run_runner_on('focus_target'),
+        tmp_path,
+        [
+            ('A1', 'BF', {'zstack_group': 5, 'z_slice': 0}),
+            ('A1', 'BF', {'zstack_group': 5, 'z_slice': 1}),
+        ],
+    )
+    assert lit_at[1] == set(), f'lit through the next slice: {lit_at}'
+
+
+def test_s14_an_autofocus_scan_holds_no_light_across_moves_whatever_the_keep_setting(
+    scope, af_run_runner_on, tmp_path
+):
+    """keep_led_between_steps holds a light for the next capture; a step that captures nothing has none."""
+    lit_at = _lit_as_each_autofocus_scan_step_starts(
+        scope,
+        af_run_runner_on('focus_target'),
+        tmp_path,
+        [('A1', 'BF', {}), ('A2', 'BF', {})],
+        keep_led_between_steps=True,
+    )
+    assert lit_at[1] == set(), f'lit through the move to the next step: {lit_at}'
+
+
 # ---------------------------------------------------------------------------
 # Lease enforcement (transition 18) -- a live UI write is refused while a run
 # owns the lease. Driven at the illumination layer: the lease IS the mechanism,
@@ -530,7 +729,7 @@ def test_s10_run_end_return_to_original_relights_prerun_channel(scope, runner, t
 
 def test_s8_live_write_refused_while_run_holds_lease(scope):
     """While a 'protocol' lease is held, an out-of-turn live write (no lease)
-    is refused (exclusive_activity_running): no driver command, the run's
+    is refused (scope_held): no driver command, the run's
     channel unchanged. The refused write emits nothing to the listener."""
     ill = scope.illumination
     sub = LedSubstream()
@@ -538,7 +737,7 @@ def test_s8_live_write_refused_while_run_holds_lease(scope):
 
     lease = ill.acquire_led_lease('protocol', claim=held_run_claim())
     assert lease is not None
-    ill._led_on_impl(ill.color2ch(LED1), 250.0, member='led_on', _lease=lease)
+    ill._led_on_impl(ill.led_address_of(LED1), 250.0, member='led_on', _lease=lease)
 
     # Out-of-turn live writes (no lease) while the run holds the lease. Both
     # are refused by the LEASE check (_lease_violation) -- the lease is the
@@ -549,7 +748,7 @@ def test_s8_live_write_refused_while_run_holds_lease(scope):
         ill.led_on(channel=LED2, illumination_ma=350.0)
     with pytest.raises(HardwareCommandRefusedError) as refused_off:
         ill.led_off(channel=LED1)
-    assert refused_on.value.reason == refused_off.value.reason == 'exclusive_activity_running'
+    assert refused_on.value.reason == refused_off.value.reason == 'scope_held'
 
     assert channel_reading(ill, LED1).state is LedState.LIT, (
         'protocol channel was disturbed by a live write'
@@ -594,7 +793,9 @@ def test_s9_manual_nav_preview_lights_holds_and_switches(scope_io):
         return ill.apply_transition(
             LedTransition.MANUAL_STEP,
             LedTransitionCtx(
-                channel=ill.color2ch(color), illumination_ma=illumination_ma, preview_on=True
+                led_address=ill.led_address_of(color),
+                illumination_ma=illumination_ma,
+                preview_on=True,
             ),
         )
 
@@ -635,7 +836,7 @@ def _af_runner(scope):
     )
     scope.objective_helper = MagicMock()
     scope.objective_helper.get_objective_info.return_value = objective(
-        autofocus_half_range_um=50.0, autofocus_step_max_um=10.0, autofocus_step_min_um=5.0
+        autofocus_half_range_um=50.0, max_autofocus_step_um=10.0, min_autofocus_step_um=5.0
     )
 
     def _converge():
@@ -654,6 +855,7 @@ def _drive_af(runner, scope, **overrides):
     kwargs = {
         'objective_id': '4x Oly',
         'center_um': scope.motion.get_current_position('Z'),
+        'from_the_floor': False,
         'abort_event': threading.Event(),
     }
     kwargs.update(overrides)
@@ -675,6 +877,7 @@ def test_s5_protocol_af_same_channel_holds_to_capture(scope):
         led_color=LED1,
         led_illumination=250.0,
         keep_led_on=True,
+        run_ending=EndingLatch(),
         led_lease=lease,
     )
     assert sub.on_events() == [(LED1, 250.0)], sub.render()
@@ -701,12 +904,16 @@ def test_s6_protocol_af_then_different_color_no_stale_channel(scope):
         led_color=LED1,
         led_illumination=250.0,
         keep_led_on=True,
+        run_ending=EndingLatch(),
         led_lease=lease,
     )
     # Next-color step light (the protocol's STEP_LIGHT for an LED 2 step): the
     # exclusive-LED 2 diff the run drives on the held lease.
     ill._emit_led_diff(
-        frozenset({(ill.color2ch(LED2), 350.0)}), lease=lease, block=False, member='LedLease.apply'
+        frozenset({(ill.led_address_of(LED2), 350.0)}),
+        lease=lease,
+        block=False,
+        member='LedLease.apply',
     )
 
     assert sub.on_events() == [(LED1, 250.0), (LED2, 350.0)], sub.render()
@@ -735,6 +942,7 @@ def test_s7_interactive_af_restores_prerun_live_channel(scope):
         led_color=LED1,
         led_illumination=250.0,
         keep_led_on=False,
+        run_ending=EndingLatch(),
         led_lease=ill.acquire_led_lease('protocol', claim=held_run_claim()),
     )
     assert sub.on_events() == [(LED1, 250.0), (LED0, 120.0)], sub.render()
@@ -966,6 +1174,50 @@ def test_s12_transient_scan_failure_goes_dark_before_retry(scope, runner, tmp_pa
     assert sub.final_lit() == set(), sub.render()
 
 
+def test_the_scan_idle_darkening_is_waited_for_before_the_run_goes_on():
+    """The run waits for the scan-idle darkening, as for every LED transition.
+
+    The LEDs and the stage run on lanes of their own, so no queue orders the
+    off before the run's return move between scans: the run's wait does.
+    Most scans already end dark (the scan boundary darkens, waited for); a
+    scan that skipped its boundary decision is darkened only here, and an
+    unwaited off would let the stage start its return with the sample lit.
+    """
+    from types import SimpleNamespace
+
+    from _lumascope.modules.protocol_step_runner import ProtocolStepRunner
+
+    lane = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_IO')
+    lane.start()
+    lane.protocol_start()
+    applying, release, returned = threading.Event(), threading.Event(), threading.Event()
+
+    class _Lease:
+        # a stand-in by design: the subject is the step runner's wait, and
+        # the lease is the collaborator it waits on, held until released
+        def apply(self, transition, ctx):
+            applying.set()
+            release.wait(10.0)
+
+    runner = ProtocolStepRunner(SimpleNamespace(_io_executor=lane, _led_lease=_Lease()))
+
+    def go() -> None:
+        runner.apply_led_transition(LedTransition.SCAN_IDLE, LedTransitionCtx())
+        returned.set()
+
+    going = threading.Thread(target=go)
+    going.start()
+    try:
+        assert applying.wait(10.0), 'the darkening never reached the LED lane'
+        # The one witness of a wait is its not having ended: bounded.
+        assert not returned.wait(0.3), 'the run went on before the darkening landed'
+    finally:
+        release.set()
+        going.join(10.0)
+        lane.shutdown()
+    assert returned.is_set()
+
+
 # --- Multi-channel illumination: SUPPORTED on the API, deliberately not in the GUI ---
 #
 # The split is intentional. The GUI lights one channel at a time and that is
@@ -1003,7 +1255,7 @@ def test_multi_channel_lit_diff_clears_only_non_target_channels(scope):
     )
 
     ill._emit_led_diff(
-        frozenset({(ill.color2ch(LED2), 350.0)}),
+        frozenset({(ill.led_address_of(LED2), 350.0)}),
         lease=None,
         block=False,
         member='apply_transition',
@@ -1028,7 +1280,7 @@ def test_multi_channel_target_lights_several_and_clears_the_rest(scope):
         ill.led_on(channel=color, illumination_ma=illumination_ma)
 
     ill._emit_led_diff(
-        frozenset({(ill.color2ch(LED1), 250.0), (ill.color2ch(LED2), 350.0)}),
+        frozenset({(ill.led_address_of(LED1), 250.0), (ill.led_address_of(LED2), 350.0)}),
         lease=None,
         block=False,
         member='apply_transition',

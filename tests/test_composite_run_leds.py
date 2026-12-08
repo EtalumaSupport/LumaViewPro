@@ -30,6 +30,7 @@ import threading
 import pytest
 
 import _lumascope.modules.protocol_image_writer as protocol_image_writer
+from _lumascope.modules.common_utils import get_channels
 from _lumascope.modules.config_helpers import get_composite_channels
 from _lumascope.modules.run_events import RunEvents
 from tests.test_composite_run_e2e import (
@@ -56,7 +57,7 @@ def _lit_channels(session):
     """Layer -> mA for every address the simulated board has driven on,
     named through the unit's layer identity."""
     driver = session.scope._led_driver
-    layer_of = session.scope.illumination.ch2color
+    layer_of = session.scope.channel_identity.key_at
     return {layer_of(ch): ma for ch, ma in driver._channel_states.items() if ma and ma > 0}
 
 
@@ -70,7 +71,7 @@ def _record_led_commands(monkeypatch, session):
     implementation detail this file must not depend on.
     """
     driver = session.scope._led_driver
-    layer_of = session.scope.illumination.ch2color
+    layer_of = session.scope.channel_identity.key_at
     events = []
 
     def _wrap_on(name):
@@ -100,12 +101,9 @@ def _record_led_commands(monkeypatch, session):
 
         monkeypatch.setattr(driver, name, recorded)
 
-    for name in ('led_on', 'led_on_fast'):
-        _wrap_on(name)
-    for name in ('led_off', 'led_off_fast'):
-        _wrap_off(name)
-    for name in ('leds_off', 'leds_off_fast'):
-        _wrap_all_off(name)
+    _wrap_on('led_on')
+    _wrap_off('led_off')
+    _wrap_all_off('leds_off')
     return events
 
 
@@ -121,7 +119,7 @@ def _record_captures(monkeypatch, events):
     original = protocol_image_writer.ProtocolImageWriter.capture
 
     def recorded(self, *args, **kwargs):
-        events.append(('capture', kwargs['step']['Color'], 0.0))
+        events.append(('capture', kwargs['step']['channel'], 0.0))
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(protocol_image_writer.ProtocolImageWriter, 'capture', recorded)
@@ -175,10 +173,10 @@ def aborted_composite(tmp_path):
         started = []
         have_handle = threading.Event()
 
-        def _abort_after_the_first_step(step_index):
-            if step_index == 0 or aborted_at:
+        def _abort_after_the_first_step(step):
+            if step.step_index == 0 or aborted_at:
                 return
-            aborted_at.append(step_index)
+            aborted_at.append(step.step_index)
             # This callback can beat start_composite()'s return, so the Stop
             # waits for the handle the caller holds.
             assert have_handle.wait(120), 'start_composite never returned its handle'
@@ -186,7 +184,6 @@ def aborted_composite(tmp_path):
             fired.set()
 
         outcome = runner.start_composite(
-            sequence_name='abort',
             parent_dir=str(tmp_path),
             events=RunEvents(step_started=_abort_after_the_first_step),
         )
@@ -227,7 +224,9 @@ class TestAbortMidComposite:
         # resolved at all, leaves an L2 caller waiting on the bound.
         settled = aborted_composite['settled']
         assert settled is not None, 'the aborted run never settled its merge outcome'
-        assert not settled.merged, f'an aborted run reported a merged artifact: {settled}'
+        assert settled.artifact_path is None, (
+            f'an aborted run reported a merged artifact: {settled}'
+        )
         assert settled.artifact_path is None, f'an aborted run named an artifact: {settled}'
         # status is the KIND of ending, reason is what caused it. A user
         # Stop is 'aborted'/'stopped'; sharing one field meant the best a
@@ -237,14 +236,14 @@ class TestAbortMidComposite:
         assert settled.reason == 'stopped', (
             f"the abort reported reason {settled.reason!r}, not 'stopped'"
         )
-        assert settled.merge_reason == '', (
+        assert settled.merge_reason is None, (
             'the run was stopped before any merge, so there is no merge verdict to report'
         )
 
     def test_the_run_releases_the_scope(self, aborted_composite):
         # A stop that leaves the activity claim held refuses every later
         # run and recording with nothing to point at.
-        assert aborted_composite['session'].activity_claim.run_holder is None, (
+        assert aborted_composite['session']._activity_claim.run_holder is None, (
             'the aborted run still holds the activity claim'
         )
 
@@ -292,9 +291,7 @@ class TestPreRunStateSurvivesACompleteRun:
                 'the pre-run setup did not light the channel under test'
             )
 
-            artifact = runner.run_composite(
-                sequence_name='restore', parent_dir=str(tmp_path)
-            ).artifact_path
+            artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
             assert pathlib.Path(artifact).exists(), 'the run under test did not complete'
 
             lit = _lit_channels(session)
@@ -310,7 +307,7 @@ class TestPreRunStateSurvivesACompleteRun:
         settings = headless_settings(tmp_path, acquiring=('BF', LED0))
         with open_composite_session(settings) as (session, runner):
             _light_pre_run_channel(session)
-            runner.run_composite(sequence_name='restore', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
             lit = _lit_channels(session)
 
         assert set(lit) == {_PRE_RUN_CHANNEL}, (
@@ -323,24 +320,23 @@ class TestPreRunStateSurvivesACompleteRun:
 # ---------------------------------------------------------------------------
 
 
-_ORDER_ACQUIRING = ('BF', 'PC', 'DF', LED0, LED1)
+_ORDER_ACQUIRING = ('DF', LED0, LED1)
 
 
 @pytest.fixture
 def ordered_composite(tmp_path, monkeypatch):
-    """A composite with every transmitted channel set to acquire.
+    """A composite whose transmitted channel is the catalogue's last.
 
-    Three transmitted channels compete for the one slot the merge has for
-    them, so this is the shape where a capture order derived from
-    anything but the catalogue shows up.
+    Darkfield comes after brightfield and phase in the catalogue, so this is
+    the shape where a capture order derived from anything but the catalogue
+    shows up. A second transmitted channel is refused before anything lights
+    (test_composite_run_refusals.py, TestEveryChannelSetToCaptureIsInTheComposite).
     """
     settings = headless_settings(tmp_path, acquiring=_ORDER_ACQUIRING)
     expected = get_composite_channels(settings)
     with open_composite_session(settings) as (session, runner):
         events = _record_led_commands(monkeypatch, session)
-        artifact = runner.run_composite(
-            sequence_name='order', parent_dir=str(tmp_path)
-        ).artifact_path
+        artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
         yield {
             'expected': expected,
             'events': events,
@@ -350,25 +346,16 @@ def ordered_composite(tmp_path, monkeypatch):
 
 
 class TestCaptureOrder:
-    """One transmitted channel maximum, lit in catalogue order."""
+    """The channels set to capture, lit in the drawers' order."""
 
-    def test_exactly_one_transmitted_channel_is_lit(self, ordered_composite):
-        # All three transmitted channels occupy the same slot in the
-        # merged image, so a second one is not an extra layer -- it is a
-        # channel that overwrites the first, plus an exposure of the
-        # sample that bought nothing.
-        lit = _lit_sequence(ordered_composite['events'])
-        transmitted = [color for color in lit if color in ('BF', 'PC', 'DF')]
-        assert transmitted == ['BF'], (
-            f'expected only BF of the transmitted channels to light, got {transmitted} '
-            f'(full lit order {lit})'
-        )
-
-    def test_the_lit_order_is_the_catalogue_order(self, ordered_composite):
+    def test_the_lit_order_is_the_drawer_order(self, ordered_composite):
         # get_composite_channels is what the config assembly promises the
         # run will capture; a run that lights a different set, or the
         # same set in a different order, means the plan and the engine
         # disagree about what a composite IS.
+        assert ordered_composite['expected'] == [
+            channel for channel in get_channels() if channel in _ORDER_ACQUIRING
+        ]
         assert _lit_sequence(ordered_composite['events']) == ordered_composite['expected']
 
     def test_the_frames_on_disk_match_the_channels_that_lit(self, ordered_composite):
@@ -407,7 +394,7 @@ def _sequenced_run(tmp_path, monkeypatch, settings):
     with open_composite_session(settings) as (session, runner):
         events = _record_led_commands(monkeypatch, session)
         _record_captures(monkeypatch, events)
-        runner.run_composite(sequence_name='sequence', parent_dir=str(tmp_path))
+        runner.run_composite(parent_dir=str(tmp_path))
         yield {
             'expected': expected,
             'events': events,

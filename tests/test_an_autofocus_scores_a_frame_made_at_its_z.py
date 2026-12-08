@@ -11,11 +11,15 @@ away from the true one.
 """
 
 import contextlib
+import logging
+import re
 
 import pytest
 
 from _lumascope.modules.autofocus_thread import AutofocusThread
+from _lumascope.modules.frame_validity import FrameValiditySource
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.run_outcome import EndingLatch
 from tests.af_drives import park_z
 from tests.protocol_drives import held_run_claim, run_identity
 from tests.scope_fakes import home_sim_scope
@@ -26,8 +30,8 @@ FOCAL_Z_UM = 2000.0
 
 def _autofocus(session) -> float:
     """Run one autofocus through the run's autofocus thread; return its focus Z."""
-    runner = session.protocol_runner()
-    af = runner.sequenced_capture_runner._autofocus_runner
+    runner = session.protocol_runner
+    af = runner.session._sequenced_capture_runner._autofocus_runner
     thread = AutofocusThread(afe=af)
     thread.start()
     try:
@@ -35,8 +39,10 @@ def _autofocus(session) -> float:
             run=run_identity(),
             objective_id=next(iter(session.scope.objectives)),
             center_um=session.scope.motion.get_current_position('Z'),
+            from_the_floor=False,
             led_color='BF',
             led_illumination=5.0,
+            run_ending=EndingLatch(),
             led_lease=session.scope.illumination.acquire_led_lease(
                 'protocol', claim=held_run_claim()
             ),
@@ -70,27 +76,53 @@ def test_the_sweep_finds_the_focus_with_a_frame_in_flight_at_every_move():
     assert focus == pytest.approx(FOCAL_Z_UM, abs=50.0)
 
 
-def test_the_scored_frame_is_drained_past_the_step_s_z_move():
-    """Every autofocus grab waits out every pending write, its own Z step
-    included: the frame a score is taken on was made after the move.
+def test_every_scored_frame_counts_for_its_step_s_z_move(monkeypatch):
+    """Every autofocus capture waits out every pending write, its own Z step
+    included: each frame a score is taken on counts for the step's Z move
+    (its record's ``z_move`` judgment), so it was made after the move.
 
-    The last capture of a sweep follows that step's Z move, which leaves
-    'z_move' pending for its skip count, so the frame the step scored is
-    one the capture drained past it. A sweep that grabbed without the
-    drain (a bare get_image), or that excluded Z motion from it, records
-    no drained frame here.
+    Whoever counted the move's frames -- the capture's drain, or the
+    frames' delivery -- the judgment is the frame's own. A sweep whose
+    captures excluded Z motion keeps the frame in flight at each move,
+    which does not count for it.
+    """
+    stills = []
+    with _session_over_the_focus_target() as session:
+        capture_still = session.scope.imaging.capture_still
+
+        def recorded_capture(**kwargs):
+            still = capture_still(**kwargs)
+            stills.append(still)
+            return still
+
+        monkeypatch.setattr(session.scope.imaging, 'capture_still', recorded_capture)
+        _autofocus(session)
+
+    z_moves = [
+        judgment
+        for still in stills
+        for judgment in still.record.judgments
+        if judgment.change.source == FrameValiditySource.Z_MOVE
+    ]
+    assert len(z_moves) == len(stills) > 0, 'a scored frame was judged against no Z move'
+    uncounted = [judgment for judgment in z_moves if not judgment.counts]
+    assert not uncounted, f'frames scored before their Z move was met: {uncounted[:3]}'
+
+
+def test_every_scored_point_states_its_frame_s_saturated_and_masked_shares(caplog):
+    """Each point of a sweep logs the saturated share of the frame it
+    scored, the capture's own measurement (``FrameRecord.saturated_fraction``),
+    and the share of the scored region the score's mask left out
+    (``masked_fraction``): a clipped frame scores differently, so a reader
+    of ``autofocus.log`` can tell a jump in the curve that saturation made,
+    and whether the score itself saw it.
     """
     with _session_over_the_focus_target() as session:
-        # BF's shipped exposure at its shipped current shows the field at
-        # its own grey levels: no frame is dark, so the sweep makes no
-        # same-Z dark retry and its last capture is a step's, and none is
-        # saturated flat.
         session.scope.camera.set_exposure_ms(2.0)
-        _autofocus(session)
-        info = session.scope.imaging.last_capture_info
-        z_skip = session.scope.imaging.frame_validity.SKIP_FRAMES['z_move']
+        with caplog.at_level(logging.INFO, logger='LVP.autofocus'):
+            _autofocus(session)
 
-    assert info is not None, 'the sweep never captured through capture_still'
-    assert info['drained'] >= z_skip, (
-        f'the last scored frame was not drained past its Z move: {info}'
-    )
+    points = [m for m in caplog.messages if m.lstrip().startswith('Z=')]
+    assert points, 'the sweep logged no scored point'
+    unstated = [m for m in points if not re.search(r' sat=\d+\.\d% masked=\d+\.\d%$', m)]
+    assert not unstated, f'points without their saturated and masked shares: {unstated[:3]}'

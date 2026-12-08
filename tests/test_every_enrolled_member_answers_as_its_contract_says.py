@@ -5,7 +5,8 @@ A member's contract is its docstring's ``Raises:`` section (W0-R25). This is
 the walk that holds a member to it, on the simulated scope, for the members
 W0 changed the answers of: the path members, the motion members W0 gave
 their stops and waits, ``frame_at_binning`` and
-``apply``. For each:
+``apply``; and ``ScopeSession.create``, whose faults are an installation
+file it cannot use and a simulated board that never answers. For each:
 
 - **A valid call** answers, and its read-back shows what it did.
 - **A bad argument** answers the refusal its contract names, with the
@@ -13,6 +14,8 @@ their stops and waits, ``frame_at_binning`` and
   are as they were.
 - **An injected fault** (``scope.simulation``) answers the class its
   contract names.
+- **A held scope** refuses each post-processing route as the door it
+  enters says, the contract being the member's own section and its doors'.
 - **Over REST** the same call answers the status and the problem body the
   server makes of the Python answer (``_lumascope.rest.problems.answered_by_member``).
 
@@ -28,35 +31,41 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import hashlib
 import inspect
 import math
 import pathlib
 import shutil
 from collections.abc import Callable
+from unittest import mock
 
 import numpy as np
 import pytest
 import tifffile
 from fastapi.testclient import TestClient
 
+from _lumascope.drivers.registry import DriverNotLiveError
+from _lumascope.drivers.sim_wire.backend import SimWireBackend
+from _lumascope.drivers.simulated_tmcm6110 import SimulatedTmcm6110Backend
 from _lumascope.modules import wire_encoding
-from _lumascope.modules.api_surface import _function_of
+from _lumascope.modules.api_surface import _function_of, admitted_by_of, raises_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
     CameraSettingUnsupportedError,
     HardwareCommandRefusedError,
     HomingFaultError,
-    LiveFolderPathRefusedError,
+    InstallationFileError,
+    PathRefusedError,
     MoveWaitExpiredError,
     PositionOutOfRangeError,
     PostProcessingRefusedError,
 )
 from _lumascope.modules.cell_count_method import CellCountMethod
-from _lumascope.modules.post_processing_api import Stitch, Video, ZProject
+from _lumascope.modules.image_mode import OutputFormat
+from _lumascope.modules.post_processing_api import PostProcessingAPI, Stitch, Video, ZProject
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
-from _lumascope.rest.problems import answered_by_member
+from _lumascope.rest.problems import DOORS, answered_by_member
 from tests.guards.test_every_member_states_its_contract import (
     _ENTRY,
     _ROOT,
@@ -64,8 +73,9 @@ from tests.guards.test_every_member_states_its_contract import (
     _multi_reason,
 )
 from tests.scope_fakes import home_sim_scope
-from tests.settings_fixtures import complete_settings
+from tests.settings_fixtures import complete_settings, installation_of_its_own
 from tests.stock_channels import LED0
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 # The members whose valid call waits on a fixture this walk does not yet have.
 _VALID_PENDING = {
@@ -91,8 +101,8 @@ ENROLLED = (
     'MotionAPI.move_z',
     'MotionAPI.wait_until_finished_moving',
     'CameraAPI.frame_at_binning',
-    'CameraAPI.apply',
     'ScopeSession.tiling_config',
+    'ScopeSession.create',
 )
 
 
@@ -127,6 +137,9 @@ class Bad:
     refusal: type
     reason: str
     wire: tuple[str, Callable[[Scope], dict]] | None = None
+    # Puts in the live folder what the call refuses, before the folder is
+    # read for what the refusal must leave as it was.
+    prepare: Callable[[Scope], object] | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -142,15 +155,23 @@ class Fault:
 
 
 def _contract(member: str) -> dict[str, str]:
-    """``{class name: entry words}`` of the member's ``Raises:`` section."""
+    """``{class name: entry words}`` of the member's ``Raises:`` section and of each door it enters.
+
+    A door's refusals are stated once, in the door's own section, and are
+    the member's contract as much as its own entries, as a route's
+    description says (``_lumascope.rest.problems.declared``).
+    """
     owner, name = member.split('.')
     cls = wire_encoding.project_classes()[owner]
-    doc = inspect.getdoc(_function_of(vars(cls)[name])) or ''
-    section = _SECTION.search(doc)
+    function = _function_of(vars(cls)[name])
+    docs = [inspect.getdoc(function) or '']
+    docs += [inspect.getdoc(DOORS[door]) or '' for door in admitted_by_of(function)]
     entries: dict[str, str] = {}
-    # A class may have several entries, one per condition: each is read.
-    for name, words in _ENTRY.findall(section.group(1)) if section else ():
-        entries[name] = entries.get(name, '') + words
+    for doc in docs:
+        section = _SECTION.search(doc)
+        # A class may have several entries, one per condition: each is read.
+        for name, words in _ENTRY.findall(section.group(1)) if section else ():
+            entries[name] = entries.get(name, '') + words
     return entries
 
 
@@ -174,9 +195,14 @@ def _undeclared(member: str, raised: BaseException) -> str | None:
     return None
 
 
-def _state(scope: Scope) -> tuple[dict, list[str]]:
-    """What a refused call must leave as it was: the settings and the live folder."""
-    files = sorted(str(p.relative_to(scope.live)) for p in scope.live.rglob('*'))
+def _state(scope: Scope) -> tuple[dict, dict[str, str]]:
+    """What a refused call must leave as it was: the settings and the live folder, each file by its contents."""
+    files = {
+        str(p.relative_to(scope.live)): (
+            hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else 'folder'
+        )
+        for p in scope.live.rglob('*')
+    }
     return copy.deepcopy(scope.session.settings), files
 
 
@@ -199,13 +225,20 @@ def _ask(scope: Scope, route: str, body: dict):
     )
 
 
+# What every job's body carries, so a start's ended job answered 200 is read as the job it is.
+_JOB_FIELDS = frozenset({'id', 'member', 'status', 'requested', 'ended', 'progress'})
+
+
 def _wire_matches(scope: Scope, route: str, body: dict, expected: BaseException) -> str | None:
     """Why the REST answer differs from the problem the server makes of ``expected``, or None."""
     answer = _ask(scope, route, body)
     got = answer.json()
-    if answer.status_code == 202:
-        # Still running when the route stopped waiting: its job's end is
-        # the answer, as a client reading the job is told.
+    # A start answers its operation's job, 202 while it runs and 200 once it
+    # has ended; any call still running when the route stopped waiting is a
+    # job too. The job's end is the answer, as a client reading the job is told.
+    if answer.status_code == 202 or (
+        answer.status_code == 200 and isinstance(got, dict) and set(got) >= _JOB_FIELDS
+    ):
         while got['ended'] is None:
             got = scope.client.get(
                 f'/api/v1/jobs/{got["id"]}', headers={'Prefer': 'wait=60'}
@@ -248,7 +281,7 @@ def _make_scope(tmp_path: pathlib.Path, model: str = 'LS850', protocol: bool = T
     else:
         home_sim_scope(session.scope)
     # A protocol has steps only for a layer that acquires.
-    session.set_channel_acquire('BF', 'image')
+    session.set_channel_settings('BF', acquire='image')
     client = TestClient(build_app(session))
     client.__enter__()
     scope = Scope(session, live, client)
@@ -283,7 +316,7 @@ def _over_a_well(session: ScopeSession) -> list[dict]:
     motion.move_xy(y_um=30000.0)
     motion.move_z(1000.0)
     motion.wait_until_finished_moving(timeout_s=60)
-    here = session.get_current_plate_position()
+    here = session.plate_position
     return [{'x': here.x_mm, 'y': here.y_mm, 'z': here.z_um, 'name': 'A1'}]
 
 
@@ -300,7 +333,7 @@ def _saved(live: pathlib.Path, start: Callable[[], object]) -> pathlib.Path:
 
 @pytest.fixture(scope='module')
 def run_folders(tmp_path_factory):
-    """Run folders the simulator saved: a 2x2 BF and LED 0 scan, a three-slice BF Z-stack, a three-scan time-lapse.
+    """Run folders the simulator saved: a 2x2 BF and LED 0 scan, a three-slice BF Z-stack, a three-scan time-lapse, a 1x1 BF and LED 0 scan saved as JPG.
 
     Made on a session of their own, so the walk's scope keeps its settings.
     """
@@ -308,9 +341,9 @@ def run_folders(tmp_path_factory):
     session = ScopeSession.create(complete_settings(live_folder=str(live)), simulate=True)
     try:
         home_sim_scope(session.scope)
-        runner = session.protocol_runner()
-        session.set_channel_acquire('BF', 'image')
-        session.set_channel_acquire(LED0, 'image')
+        runner = session.protocol_runner
+        session.set_channel_settings('BF', acquire='image')
+        session.set_channel_settings(LED0, acquire='image')
 
         def scan(tiling: str) -> object:
             # Parked first: a run that ended may still be returning Z to its
@@ -323,22 +356,25 @@ def run_folders(tmp_path_factory):
         launch = {'parent_dir': str(live), 'enable_image_saving': True}
         tiled = _saved(
             live,
-            lambda: runner.start_single_scan(protocol=scan('2x2'), sequence_name='tiled', **launch),
+            lambda: runner.start_single_scan(protocol=scan('2x2'), **launch),
         )
-        session.update_settings('zstack.step_size', 10.0)
-        session.update_settings('zstack.range', 20.0)
+        session.set_setting('zstack.step_size_um', 10.0)
+        session.set_setting('zstack.range_um', 20.0)
         _over_a_well(session)
-        zstack = _saved(live, lambda: runner.start_zstack(channel='BF', sequence_name='zstack'))
+        zstack = _saved(live, lambda: runner.start_zstack(channel='BF'))
         # Minutes and hours, as the protocol settings hold them: three scans a second apart.
-        session.update_settings('protocol.period', 1 / 60)
-        session.update_settings('protocol.duration', 3 / 3600)
+        session.set_setting('protocol.period_minutes', 1 / 60)
+        session.set_setting('protocol.duration_hours', 3 / 3600)
         timelapse = _saved(
             live,
-            lambda: runner.start_protocol(
-                protocol=scan('1x1'), sequence_name='timelapse', **launch
-            ),
+            lambda: runner.start_protocol(protocol=scan('1x1'), **launch),
         )
-        yield {'tiled': tiled, 'zstack': zstack, 'timelapse': timelapse}
+        session.set_setting('image_output_format.run', OutputFormat.JPG)
+        jpg = _saved(
+            live,
+            lambda: runner.start_single_scan(protocol=scan('1x1'), **launch),
+        )
+        yield {'tiled': tiled, 'zstack': zstack, 'timelapse': timelapse, 'jpg': jpg}
     finally:
         session.shutdown()
 
@@ -357,37 +393,65 @@ def _built_from(s: Scope, run: str, build: str) -> pathlib.Path:
 
 def _made(result, count: int) -> str | None:
     """What the build's answer does not show of *count* new outputs, each on disk, or None."""
-    if result.new_count == count and all(path.is_file() for path in result.artifact_paths):
+    if len(result.artifact_paths) == count and all(
+        path.is_file() for path in result.artifact_paths
+    ):
         return None
     return f'{result}'
 
 
-_AUTO_GAIN = {'target_brightness': 0.5, 'min_gain_db': 0.0, 'max_gain_db': 20.0}
+_AUTO_GAIN = AutoGainSettings(
+    target_brightness=0.5,
+    min_gain_db=0.0,
+    max_gain_db=20.0,
+)
+
+
+def _create(settings: dict, **kwargs) -> None:
+    """``create`` as its fault rows call it: a session that comes up is shut down at once."""
+    ScopeSession.create(settings, simulate=True, warn_pre_release=False, **kwargs).shutdown()
+
+
+def _broken_installation(name: str, content: str) -> str:
+    """An installation of its own whose ``data/<name>`` holds ``content``."""
+    root = installation_of_its_own()
+    (root / 'data' / name).write_text(content)
+    return str(root)
+
+
+def _silent(backend: type, settings: dict) -> None:
+    """``create`` with the simulated board ``backend`` finding no port to answer on."""
+    # a stand-in by design: a fault the simulator cannot yet produce; no
+    # SimulatedScope field makes a simulated board silent at bring-up
+    with mock.patch.object(backend, 'comports', lambda self: []):
+        _create(settings)
+
+
+def _came_up(session: ScopeSession, model: str) -> str | None:
+    """Why ``session`` is not a scope up as ``model``, or None; it is shut down either way."""
+    try:
+        return None if session.selected_model == model else f'came up as {session.selected_model}'
+    finally:
+        session.shutdown()
 
 
 def _valid_rows() -> list[Valid]:
     method = CellCountMethod()
     return [
         Valid(
+            'create, a simulated LS850',
+            'ScopeSession.create',
+            lambda s: ScopeSession.create(
+                complete_settings(microscope='LS850'), simulate=True, warn_pre_release=False
+            ),
+            lambda s, session: _came_up(session, 'LS850'),
+        ),
+        Valid(
             'frame_at_binning 2',
             'CameraAPI.frame_at_binning',
             lambda s: s.session.scope.camera.frame_at_binning(2),
-            lambda s, frame: None if frame['width'] > 0 and frame['height'] > 0 else f'{frame}',
-            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'size': 2}),
-        ),
-        Valid(
-            'apply',
-            'CameraAPI.apply',
-            lambda s: s.session.scope.camera.apply(2.0, 20.0),
-            lambda s, applied: (
-                None
-                if math.isclose(s.session.scope.camera.read_gain_db(), 2.0, abs_tol=0.5)
-                else f'gain read back {s.session.scope.camera.read_gain_db()}'
-            ),
-            (
-                '/api/v1/scope/camera/apply',
-                lambda s: {'gain_db': 2.0, 'exposure_ms': 20.0},
-            ),
+            lambda s, frame: None if frame.width > 0 and frame.height > 0 else f'{frame}',
+            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'binning': 2}),
         ),
         Valid(
             'save_protocol, then load_protocol',
@@ -395,7 +459,7 @@ def _valid_rows() -> list[Valid]:
             lambda s: s.session.save_protocol(s.protocol, s.live / 'saved' / 'p.tsv'),
             lambda s, path: (
                 None
-                if s.session.load_protocol(path).num_steps() == s.protocol.num_steps()
+                if s.session.load_protocol(path).num_steps == s.protocol.num_steps
                 else 'the protocol read back has other steps'
             ),
             ('/api/v1/save_protocol', lambda s: {'protocol': s.handle, 'file_path': 'wire/p.tsv'}),
@@ -408,7 +472,7 @@ def _valid_rows() -> list[Valid]:
             ),
             lambda s, loaded: (
                 None
-                if loaded.num_steps() == s.protocol.num_steps()
+                if loaded.num_steps == s.protocol.num_steps
                 else 'the protocol loaded has other steps'
             ),
             ('/api/v1/load_protocol', lambda s: {'file_path': 'loaded/p.tsv'}),
@@ -421,7 +485,7 @@ def _valid_rows() -> list[Valid]:
             ),
             lambda s, opened: (
                 None
-                if opened.num_steps() == s.protocol.num_steps()
+                if opened.num_steps == s.protocol.num_steps
                 else 'the protocol opened has other steps'
             ),
         ),
@@ -462,7 +526,7 @@ def _valid_rows() -> list[Valid]:
             'zproject a Z-stack',
             'PostProcessingAPI.build',
             lambda s: pp(s).build(
-                _built_from(s, 'zstack', 'zproject'), zproject=ZProject(method='Max')
+                _built_from(s, 'zstack', 'zproject'), zproject=ZProject(method='max')
             ),
             lambda s, result: _made(result.built[0].result, 1),
         ),
@@ -486,7 +550,7 @@ def _valid_rows() -> list[Valid]:
             lambda s, options: (
                 None
                 if (options.x_axes, options.y_axes) == (('count', 'mean_area'),) * 2
-                and 'Linear' in options.trendlines
+                and 'linear' in options.trendlines
                 else f'{options}'
             ),
             (
@@ -502,14 +566,14 @@ def _valid_rows() -> list[Valid]:
                 s.live / 'graphs' / 'g.png',
                 x='count',
                 y='mean_area',
-                trendline='Linear',
+                trendline='linear',
             ),
             lambda s, _: None if (s.live / 'graphs' / 'g.png').is_file() else 'no png',
             (
                 '/api/v1/post_processing/graph',
                 lambda s: {
                     'results': 'results.csv',
-                    'path': 'wire_graphs/g.png',
+                    'file_path': 'wire_graphs/g.png',
                     'x': 'count',
                     'y': 'mean_area',
                 },
@@ -522,11 +586,11 @@ def _valid_rows() -> list[Valid]:
             lambda s, _: (
                 None
                 if all(
-                    math.isclose(s.session.scope.motion.get_actual_position(a), um, abs_tol=1.0)
+                    math.isclose(s.session.scope.motion.read_actual_position(a), um, abs_tol=1.0)
                     for a, um in (('X', 60000.0), ('Y', 40000.0))
                 )
-                else f'X, Y at {s.session.scope.motion.get_actual_position("X")}, '
-                f'{s.session.scope.motion.get_actual_position("Y")}'
+                else f'X, Y at {s.session.scope.motion.read_actual_position("X")}, '
+                f'{s.session.scope.motion.read_actual_position("Y")}'
             ),
         ),
         Valid(
@@ -536,9 +600,9 @@ def _valid_rows() -> list[Valid]:
             lambda s, _: (
                 None
                 if math.isclose(
-                    s.session.scope.motion.get_actual_position('Z'), 1000.0, abs_tol=1.0
+                    s.session.scope.motion.read_actual_position('Z'), 1000.0, abs_tol=1.0
                 )
-                else f'Z at {s.session.scope.motion.get_actual_position("Z")}'
+                else f'Z at {s.session.scope.motion.read_actual_position("Z")}'
             ),
         ),
         Valid(
@@ -552,15 +616,13 @@ def _valid_rows() -> list[Valid]:
             'MotionAPI.home',
             lambda s: s.session.scope.motion.home(),
             lambda s, _: (
-                'not homed'
-                if s.session.scope.motion.axes_without_position().keys() - {'T'}
-                else None
+                'not homed' if s.session.scope.motion.axes_without_position.keys() - {'T'} else None
             ),
         ),
         Valid(
             'tiling_config',
             'ScopeSession.tiling_config',
-            lambda s: s.session.tiling_config(),
+            lambda s: s.session.tiling_config,
             lambda s, grids: None if grids.default in grids.available else f'{grids}',
             ('/api/v1/tiling_config', lambda s: {}),
         ),
@@ -580,29 +642,13 @@ def _bad_rows() -> list[Bad]:
             lambda s: s.session.scope.camera.frame_at_binning(0),
             CameraSettingUnsupportedError,
             'binning_unsupported',
-            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'size': 0}),
-        ),
-        Bad(
-            'apply, empty auto-gain settings',
-            'CameraAPI.apply',
-            lambda s: s.session.scope.camera.apply(1.0, 5.0, auto_gain=True, auto_gain_settings={}),
-            ArgumentRefusedError,
-            'missing_key',
-            (
-                '/api/v1/scope/camera/apply',
-                lambda s: {
-                    'gain_db': 1.0,
-                    'exposure_ms': 5.0,
-                    'auto_gain': True,
-                    'auto_gain_settings': {},
-                },
-            ),
+            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'binning': 0}),
         ),
         Bad(
             'save_protocol into a folder',
             'ScopeSession.save_protocol',
             lambda s: s.session.save_protocol(s.protocol, s.live / 'a_folder.tsv'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'not_a_file',
             (
                 '/api/v1/save_protocol',
@@ -613,7 +659,7 @@ def _bad_rows() -> list[Bad]:
             'save_protocol under a file',
             'ScopeSession.save_protocol',
             lambda s: s.session.save_protocol(s.protocol, s.live / 'a_file.txt' / 'p.tsv'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'not_a_folder',
             (
                 '/api/v1/save_protocol',
@@ -624,7 +670,7 @@ def _bad_rows() -> list[Bad]:
             'save_protocol without .tsv',
             'ScopeSession.save_protocol',
             lambda s: s.session.save_protocol(s.protocol, s.live / 'plate1'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'wrong_extension',
             (
                 '/api/v1/save_protocol',
@@ -635,7 +681,7 @@ def _bad_rows() -> list[Bad]:
             'load_protocol missing',
             'ScopeSession.load_protocol',
             lambda s: s.session.load_protocol(s.live / 'nothing_here' / 'p.tsv'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'path_not_found',
             ('/api/v1/load_protocol', lambda s: {'file_path': 'nothing_here/p.tsv'}),
         ),
@@ -643,7 +689,7 @@ def _bad_rows() -> list[Bad]:
             'load_protocol a folder',
             'ScopeSession.load_protocol',
             lambda s: s.session.load_protocol(s.live / 'a_folder'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'not_a_file',
             ('/api/v1/load_protocol', lambda s: {'file_path': 'a_folder'}),
         ),
@@ -651,45 +697,45 @@ def _bad_rows() -> list[Bad]:
             'open_protocol missing',
             'ScopeSession.open_protocol',
             lambda s: s.session.open_protocol(s.live / 'nothing_here' / 'p.tsv'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'path_not_found',
         ),
         Bad(
             'open_protocol a folder',
             'ScopeSession.open_protocol',
             lambda s: s.session.open_protocol(s.live / 'a_folder'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'not_a_file',
         ),
         Bad(
             'make_logs_zip under a file',
             'ScopeSession.make_logs_zip',
             lambda s: s.session.make_logs_zip(output_dir=s.live / 'a_file.txt' / 'out'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'not_a_folder',
-            ('/api/v1/make_logs_zip', lambda s: {'output_dir': 'a_file.txt/out'}),
+            ('/api/v1/start_make_logs_zip', lambda s: {'output_dir': 'a_file.txt/out'}),
         ),
         Bad(
             'make_logs_zip into a file',
             'ScopeSession.make_logs_zip',
             lambda s: s.session.make_logs_zip(output_dir=s.live / 'a_file.txt'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'not_a_folder',
-            ('/api/v1/make_logs_zip', lambda s: {'output_dir': 'a_file.txt'}),
+            ('/api/v1/start_make_logs_zip', lambda s: {'output_dir': 'a_file.txt'}),
         ),
         Bad(
             'make_support_report into a file',
             'ScopeSession.make_support_report',
             lambda s: s.session.make_support_report(output_dir=s.live / 'a_file.txt'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'not_a_folder',
-            ('/api/v1/make_support_report', lambda s: {'output_dir': 'a_file.txt'}),
+            ('/api/v1/start_make_support_report', lambda s: {'output_dir': 'a_file.txt'}),
         ),
         Bad(
             'live_folder_listing missing',
             'ScopeSession.live_folder_listing',
             lambda s: s.session.live_folder_listing('nothing_here'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'path_not_found',
             ('/api/v1/live_folder_listing', lambda s: {'name': 'nothing_here'}),
         ),
@@ -697,7 +743,7 @@ def _bad_rows() -> list[Bad]:
             'live_folder_listing a file',
             'ScopeSession.live_folder_listing',
             lambda s: s.session.live_folder_listing('a_file.txt'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'not_a_folder',
             ('/api/v1/live_folder_listing', lambda s: {'name': 'a_file.txt'}),
         ),
@@ -705,26 +751,26 @@ def _bad_rows() -> list[Bad]:
             'enhance missing',
             'PostProcessingAPI.enhance',
             lambda s: pp(s).enhance(s.live / 'nothing_here'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'path_not_found',
-            ('/api/v1/post_processing/enhance', lambda s: {'target': 'nothing_here'}),
+            ('/api/v1/post_processing/start_enhance', lambda s: {'target': 'nothing_here'}),
         ),
         Bad(
             'enhance a file that is not an image',
             'PostProcessingAPI.enhance',
             lambda s: pp(s).enhance(s.live / 'a_file.txt'),
             PostProcessingRefusedError,
-            'unreadable',
-            ('/api/v1/post_processing/enhance', lambda s: {'target': 'a_file.txt'}),
+            'image_unreadable',
+            ('/api/v1/post_processing/start_enhance', lambda s: {'target': 'a_file.txt'}),
         ),
         Bad(
             'count_cells missing',
             'PostProcessingAPI.count_cells',
             lambda s: pp(s).count_cells(s.live / 'nothing_here', method=method),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'path_not_found',
             (
-                '/api/v1/post_processing/count_cells',
+                '/api/v1/post_processing/start_count_cells',
                 lambda s: {'folder': 'nothing_here', 'method': method.to_dict()},
             ),
         ),
@@ -737,7 +783,7 @@ def _bad_rows() -> list[Bad]:
             PostProcessingRefusedError,
             'method_invalid',
             (
-                '/api/v1/post_processing/count_cells',
+                '/api/v1/post_processing/start_count_cells',
                 lambda s: {
                     'folder': 'images',
                     'method': {**method.to_dict(), 'pixels_per_um': 0.0},
@@ -748,7 +794,7 @@ def _bad_rows() -> list[Bad]:
             'graph_options of a missing file',
             'PostProcessingAPI.graph_options',
             lambda s: pp(s).graph_options(s.live / 'nothing_here.csv'),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'path_not_found',
             ('/api/v1/post_processing/graph_options', lambda s: {'results': 'nothing_here.csv'}),
         ),
@@ -769,13 +815,13 @@ def _bad_rows() -> list[Bad]:
             lambda s: pp(s).graph(
                 s.live / 'results.csv', s.live / 'g.v2', x='count', y='mean_area'
             ),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'wrong_extension',
             (
                 '/api/v1/post_processing/graph',
                 lambda s: {
                     'results': 'results.csv',
-                    'path': 'g.v2',
+                    'file_path': 'g.v2',
                     'x': 'count',
                     'y': 'mean_area',
                 },
@@ -787,13 +833,13 @@ def _bad_rows() -> list[Bad]:
             lambda s: pp(s).graph(
                 s.live / 'nothing_here.csv', s.live / 'g.png', x='count', y='mean_area'
             ),
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             'path_not_found',
             (
                 '/api/v1/post_processing/graph',
                 lambda s: {
                     'results': 'nothing_here.csv',
-                    'path': 'g.png',
+                    'file_path': 'g.png',
                     'x': 'count',
                     'y': 'mean_area',
                 },
@@ -807,7 +853,12 @@ def _bad_rows() -> list[Bad]:
             'graph_incomplete',
             (
                 '/api/v1/post_processing/graph',
-                lambda s: {'results': 'results.csv', 'path': 'g.png', 'x': None, 'y': 'mean_area'},
+                lambda s: {
+                    'results': 'results.csv',
+                    'file_path': 'g.png',
+                    'x': None,
+                    'y': 'mean_area',
+                },
             ),
         ),
         Bad(
@@ -818,7 +869,12 @@ def _bad_rows() -> list[Bad]:
             'axis_not_plottable',
             (
                 '/api/v1/post_processing/graph',
-                lambda s: {'results': 'results.csv', 'path': 'g.png', 'x': 'file', 'y': 'count'},
+                lambda s: {
+                    'results': 'results.csv',
+                    'file_path': 'g.png',
+                    'x': 'file',
+                    'y': 'count',
+                },
             ),
         ),
         Bad(
@@ -827,7 +883,7 @@ def _bad_rows() -> list[Bad]:
             lambda s: s.session.scope.motion.home('Q'),
             ArgumentRefusedError,
             'not_offered',
-            ('/api/v1/scope/motion/home', lambda s: {'axis': 'Q'}),
+            ('/api/v1/scope/motion/start_home', lambda s: {'target': 'Q'}),
         ),
         Bad(
             'move_z past the travel',
@@ -835,7 +891,7 @@ def _bad_rows() -> list[Bad]:
             lambda s: s.session.scope.motion.move_z(1e9),
             PositionOutOfRangeError,
             'position_out_of_range',
-            ('/api/v1/scope/motion/move_z', lambda s: {'z_um': 1e9}),
+            ('/api/v1/scope/motion/start_move_z', lambda s: {'z_um': 1e9}),
         ),
         Bad(
             # No wire row: JSON carries no NaN.
@@ -849,15 +905,15 @@ def _bad_rows() -> list[Bad]:
     # A build's closed-set settings are refused by its settings record, before
     # the call (tests/test_post_processing_is_a_session_member.py); any other
     # by the build.
-    route = '/api/v1/post_processing/build'
+    route = '/api/v1/post_processing/start_build'
     for name, chosen, wire_chosen in (
         ('stitch', lambda: {'stitch': Stitch()}, {'stitch': {'mode': 'quality'}}),
-        ('zproject', lambda: {'zproject': ZProject(method='Max')}, {'zproject': {'method': 'Max'}}),
+        ('zproject', lambda: {'zproject': ZProject(method='max')}, {'zproject': {'method': 'max'}}),
         ('composite', lambda: {'composite': True}, {'composite': True}),
         (
             'video',
             lambda: {'video': Video()},
-            {'video': {'frame_rate_fps': None, 'timestamp_overlay': False}},
+            {'video': {'frame_rate_fps': None, 'timestamp_overlay': True}},
         ),
     ):
         for case, given, reason in (
@@ -869,11 +925,36 @@ def _bad_rows() -> list[Bad]:
                     f'{name} {case}',
                     'PostProcessingAPI.build',
                     lambda s, chosen=chosen, given=given: pp(s).build(s.live / given, **chosen()),
-                    LiveFolderPathRefusedError,
+                    PathRefusedError,
                     reason,
                     (route, lambda s, given=given, extra=wire_chosen: {'folder': given, **extra}),
                 )
             )
+    # A folder a build cannot build from stops the call with that build's
+    # own refusal, unchanged.
+    rows.append(
+        Bad(
+            'stitch a folder no run saved',
+            'PostProcessingAPI.build',
+            lambda s: pp(s).build(s.live / 'images', stitch=Stitch()),
+            PostProcessingRefusedError,
+            'protocol_data_unreadable',
+            (route, lambda s: {'folder': 'images', 'stitch': {'mode': 'quality'}}),
+        )
+    )
+    # A refused build writes nothing in the folder it read, so the same
+    # build asked again over REST is refused the same way.
+    rows.append(
+        Bad(
+            'stitch a run saved as JPG',
+            'PostProcessingAPI.build',
+            lambda s: pp(s).build(s.live / 'stitch_jpg', stitch=Stitch()),
+            PostProcessingRefusedError,
+            'unsupported_source_format',
+            (route, lambda s: {'folder': 'stitch_jpg', 'stitch': {'mode': 'quality'}}),
+            prepare=lambda s: shutil.copytree(s.runs['jpg'], s.live / 'stitch_jpg'),
+        )
+    )
     rows.append(
         Bad(
             'video an unusable frame_rate_fps',
@@ -895,6 +976,49 @@ def _bad_rows() -> list[Bad]:
 
 def _fault_rows() -> list[Fault]:
     return [
+        # create's faults are met as it builds its own scope; the row's
+        # fixture scope takes no part.
+        Fault(
+            'create on an installation whose objectives file holds no objective',
+            'ScopeSession.create',
+            'LS850',
+            lambda s: None,
+            lambda s: _create(
+                complete_settings(),
+                installation_path=_broken_installation('objectives.json', '{"not": "objectives"}'),
+            ),
+            InstallationFileError,
+            None,
+        ),
+        Fault(
+            'create on an installation whose labware file is a list',
+            'ScopeSession.create',
+            'LS850',
+            lambda s: None,
+            lambda s: _create(
+                complete_settings(), installation_path=_broken_installation('labware.json', '[]')
+            ),
+            InstallationFileError,
+            None,
+        ),
+        Fault(
+            'create of an LS720 whose simulated TMCM-6110 never answers',
+            'ScopeSession.create',
+            'LS850',
+            lambda s: None,
+            lambda s: _silent(SimulatedTmcm6110Backend, complete_settings(microscope='LS720')),
+            DriverNotLiveError,
+            None,
+        ),
+        Fault(
+            'create on the firmware tier whose simulated motor board never answers',
+            'ScopeSession.create',
+            'LS850',
+            lambda s: None,
+            lambda s: _silent(SimWireBackend, complete_settings(simulator_tier='firmware')),
+            DriverNotLiveError,
+            None,
+        ),
         Fault(
             'frame_at_binning with the camera removed',
             'CameraAPI.frame_at_binning',
@@ -903,37 +1027,23 @@ def _fault_rows() -> list[Fault]:
             lambda s: s.session.scope.camera.frame_at_binning(2),
             HardwareCommandRefusedError,
             'not_connected',
-            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'size': 2}),
-        ),
-        Fault(
-            'apply, the camera refusing the gain',
-            'CameraAPI.apply',
-            'LS850',
-            lambda s: s.session.scope.simulation.refuse_camera_write('gain', 'false'),
-            lambda s: s.session.scope.camera.apply(3.0, 20.0),
-            CameraSettingRejected,
-            None,
-            (
-                '/api/v1/scope/camera/apply',
-                lambda s: {'gain_db': 3.0, 'exposure_ms': 20.0},
-            ),
+            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'binning': 2}),
         ),
         Fault(
             'wait_until_finished_moving on a held move',
             'MotionAPI.wait_until_finished_moving',
             'LS850',
-            # 1000 past where Z stands, so the move the wire's call waits on
-            # has somewhere to go after the first one was released.
             lambda s: (
-                s.session.scope.simulation.hold_axis('Z'),
+                s.session.scope.simulation.start_hold_axis('Z'),
                 s.session.scope.motion.start_move_z(
-                    s.session.scope.motion.get_actual_position('Z') + 1000.0
+                    s.session.scope.motion.read_actual_position('Z') + 1000.0
                 ),
             ),
             lambda s: s.session.scope.motion.wait_until_finished_moving(timeout_s=0.2),
             MoveWaitExpiredError,
             'still_moving',
-            ('/api/v1/scope/motion/wait_until_finished_moving', lambda s: {'timeout_s': 0.2}),
+            # In-process: a wire client reads its move's job instead.
+            None,
         ),
         Fault(
             'home with the Z motor stalling',
@@ -943,7 +1053,7 @@ def _fault_rows() -> list[Fault]:
             lambda s: s.session.scope.motion.home('Z'),
             HomingFaultError,
             None,
-            ('/api/v1/scope/motion/home', lambda s: {'axis': 'Z'}),
+            ('/api/v1/scope/motion/start_home', lambda s: {'target': 'Z'}),
         ),
         Fault(
             'home with the lid open',
@@ -953,7 +1063,7 @@ def _fault_rows() -> list[Fault]:
             lambda s: s.session.scope.motion.home(),
             HardwareCommandRefusedError,
             'lid_open_before_motion',
-            ('/api/v1/scope/motion/home', lambda s: {}),
+            ('/api/v1/scope/motion/start_home', lambda s: {}),
         ),
         Fault(
             # The lid stops X and Y; Z moves with it open.
@@ -964,7 +1074,7 @@ def _fault_rows() -> list[Fault]:
             lambda s: s.session.scope.motion.move_xy(x_um=1000.0),
             HardwareCommandRefusedError,
             'lid_open_before_motion',
-            ('/api/v1/scope/motion/move_xy', lambda s: {'x_um': 1000.0}),
+            ('/api/v1/scope/motion/start_move_xy', lambda s: {'x_um': 1000.0}),
         ),
     ]
 
@@ -1000,6 +1110,8 @@ def test_every_enrolled_member_answers_as_its_contract_says(scopes, run_folders)
             if answer.status_code != 200:
                 wrong.append(f'{row.case}: over REST answered {answer.status_code} {answer.json()}')
     for row in _bad_rows():
+        if row.prepare is not None:
+            row.prepare(scope)
         before = _state(scope)
         try:
             row.call(scope)
@@ -1020,8 +1132,85 @@ def test_every_enrolled_member_answers_as_its_contract_says(scopes, run_folders)
                 differs = _wire_matches(scope, route, body(scope), raised)
                 if differs:
                     wrong.append(f'{row.case}: {differs}')
+                if _state(scope) != before:
+                    wrong.append(
+                        f'{row.case}: the refusal over REST changed the settings or the live folder'
+                    )
         else:
             wrong.append(f'{row.case}: was not refused')
+    assert wrong == [], '\n'.join(wrong)
+
+
+def test_build_names_every_refusal_its_builds_pass_on():
+    # ``build`` raises a stopped build's refusal unchanged and skips one with
+    # nothing to do, so its section quotes each build's reasons but
+    # ``no_data``, beside its own ``invalid_setting``.
+    def refusals(member: str) -> set[str]:
+        doc = inspect.getdoc(_function_of(vars(PostProcessingAPI)[member])) or ''
+        return {
+            reason
+            for name, quoted in raises_of(doc)
+            if name == 'PostProcessingRefusedError'
+            for reason in quoted
+        }
+
+    passed_on = set().union(*(refusals(m) for m in ('zproject', 'stitch', 'composite', 'video')))
+    assert refusals('build') == (passed_on - {'no_data'}) | {'invalid_setting'}
+
+
+def test_a_build_asked_while_the_scope_is_held_answers_as_its_contract_says(scopes):
+    # Each post-processing route enters the build's admission, whose own
+    # ``Raises:`` states the refusal; the hold spans the Python call and the
+    # wire's, so each is asked while the scope is held.
+    scope = scopes(protocol=False)
+    method = CellCountMethod()
+    asked = (
+        (
+            'PostProcessingAPI.build',
+            lambda: pp(scope).build(scope.live / 'images', stitch=Stitch()),
+            (
+                '/api/v1/post_processing/start_build',
+                {'folder': 'images', 'stitch': {'mode': 'quality'}},
+            ),
+        ),
+        (
+            'PostProcessingAPI.enhance',
+            lambda: pp(scope).enhance(scope.live / 'images' / 'frame.tif'),
+            ('/api/v1/post_processing/start_enhance', {'target': 'images/frame.tif'}),
+        ),
+        (
+            'PostProcessingAPI.count_cells',
+            lambda: pp(scope).count_cells(scope.live / 'images', method=method),
+            (
+                '/api/v1/post_processing/start_count_cells',
+                {'folder': 'images', 'method': method.to_dict()},
+            ),
+        ),
+        (
+            'PostProcessingAPI.graph',
+            lambda: pp(scope).graph(
+                scope.live / 'results.csv', scope.live / 'g.png', x='count', y='mean_area'
+            ),
+            (
+                '/api/v1/post_processing/graph',
+                {'results': 'results.csv', 'file_path': 'g.png', 'x': 'count', 'y': 'mean_area'},
+            ),
+        ),
+    )
+    wrong = []
+    with scope.session.diagnostic_claim():
+        for member, call, (route, body) in asked:
+            try:
+                call()
+            except PostProcessingRefusedError as raised:
+                if raised.reason != 'scope_held':
+                    wrong.append(f'{member}: refused {raised.reason!r}, not scope_held')
+                    continue
+                said = _undeclared(member, raised) or _wire_matches(scope, route, body, raised)
+                if said:
+                    wrong.append(f'{member}: {said}')
+            else:
+                wrong.append(f'{member}: was not refused')
     assert wrong == [], '\n'.join(wrong)
 
 

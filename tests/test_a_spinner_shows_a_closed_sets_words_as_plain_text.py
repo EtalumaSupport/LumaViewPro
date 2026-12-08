@@ -1,13 +1,14 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""A spinner showing a closed set's words is handed them as plain text.
+"""A spinner showing a closed set's members is handed their labels as plain text.
 
 The projection methods and the trendlines are StrEnums, and the panels handed
 the members themselves to their spinners. Kivy builds the strings it renders
 from the type of the text it is given (``type(text)('\\n')`` when it shortens a
 label), so a member's set was asked for ``'\\n'`` and the app crashed as the
 post-processing panel drew: the GUI start in the walk of W5b part C's second
-push. A widget is handed ``str`` of a member; a pick reads that text back, and
-the member's door converts it as it does any caller's.
+push. A widget is handed each member's ``label``, the word a person reads,
+never the value a wire client sends; a pick reads the label back to its
+member.
 
 Each panel's method is run unbound on a stand-in: Kivy is not importable in
 the test environment.
@@ -34,7 +35,8 @@ def test_the_projection_spinner_is_filled_with_plain_words(monkeypatch):
         SimpleNamespace(ids={'zprojection_method_spinner': spinner})
     )
 
-    assert spinner.values == [str(method) for method in ZProjectMethod]
+    assert spinner.values == [method.label for method in ZProjectMethod]
+    assert spinner.text == ZProjectMethod.MAX.label
     assert {type(value) for value in spinner.values} == {str}
     assert type(spinner.text) is str
 
@@ -59,5 +61,7 @@ def test_the_trendline_spinner_is_filled_with_plain_words():
     post_processing.GraphingControls._redraw_graph(panel)
 
     trendline = spinners['trendline_spinner']
+    assert trendline.values == ('None', Trendline.LINEAR.label, Trendline.QUADRATIC.label)
+    assert trendline.text == Trendline.LINEAR.label
     assert {type(value) for value in trendline.values} == {str}
     assert type(trendline.text) is str

@@ -19,36 +19,60 @@ import _lumascope.modules.labware as lw
 @api_fields('min_um', 'max_um')
 @dataclasses.dataclass(frozen=True)
 class AxisLimits:
-    """An axis's travel, in um: a move outside it is refused."""
+    """An axis's travel, in um: a move outside it is refused.
+
+    Attributes:
+        min_um: The lowest position the axis may be moved to, in um.
+        max_um: The highest position the axis may be moved to, in um.
+    """
 
     min_um: float
     max_um: float
 
 
+@api_fields('min_mm', 'max_mm')
+@dataclasses.dataclass(frozen=True)
+class PlateReach:
+    """The band of plate coordinates on X or Y the stage reaches, in mm: a move outside it is refused.
+
+    Attributes:
+        min_mm: The lowest plate coordinate a move takes, in mm.
+        max_mm: The highest plate coordinate a move takes, in mm.
+    """
+
+    min_mm: float
+    max_mm: float
+
+
 @api_fields('x_um', 'y_um')
 @dataclasses.dataclass(frozen=True)
 class StagePosition:
-    """A stage X/Y position, in um."""
+    """A stage X/Y position, in um.
+
+    Attributes:
+        x_um: The stage X, in um.
+        y_um: The stage Y, in um.
+    """
 
     x_um: float
     y_um: float
 
 
-@api_fields('x_mm', 'y_mm')
-@dataclasses.dataclass(frozen=True)
-class PlatePosition:
-    """A position on a plate, in mm from the plate's top-left corner."""
-
-    x_mm: float
-    y_mm: float
-
-
 @api_fields('x_mm', 'y_mm', 'z_um')
 @dataclasses.dataclass(frozen=True)
 class PlateLocation:
-    """Where the scope is on a plate, focus included: X and Y in mm on the plate, Z in um.
+    """A place on a plate, focus included: X and Y in mm on the plate, Z in um.
 
-    None on an axis is no position there: a move to it leaves that axis where it is.
+    The one record of a plate position: what a conversion, a bookmark and
+    a move to the plate state, so what one answers another takes.
+
+    Attributes:
+        x_mm: The X on the plate, in mm from its left edge; None for no
+            position on X, which a move leaves where it is.
+        y_mm: The Y on the plate, in mm from its top edge; None for no
+            position on Y, which a move leaves where it is.
+        z_um: The focus position, in um; None for no position on Z, which
+            a move leaves where it is.
     """
 
     x_mm: float | None
@@ -59,7 +83,14 @@ class PlateLocation:
 @api_fields('x_um', 'y_um')
 @dataclasses.dataclass(frozen=True)
 class StageOffset:
-    """Where the plate is mounted on the stage, in um: the offset the two conversions apply."""
+    """Where the plate is mounted on the stage, in um: the offset the two conversions apply.
+
+    Attributes:
+        x_um: The mount's offset on X, in um, added to a stage X when it is
+            converted to a plate X.
+        y_um: The mount's offset on Y, in um, added to a stage Y when it is
+            converted to a plate Y.
+    """
 
     x_um: float
     y_um: float
@@ -79,8 +110,8 @@ class CoordinateTransformer:
         stage_offset: StageOffset,
         x_um: float,
         y_um: float,
-    ) -> PlatePosition:
-        """Convert a stage position (um) to a plate position (mm).
+    ) -> PlateLocation:
+        """Convert a stage position (um) to a plate position (mm), with no position on Z.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, ``x_um``, ``y_um`` or
@@ -89,9 +120,10 @@ class CoordinateTransformer:
         for name, value in (('x_um', x_um), ('y_um', y_um)):
             refuse_unless_finite_number(value, name)
         offset_x, offset_y = offset_axes(stage_offset)
-        return PlatePosition(
+        return PlateLocation(
             x_mm=labware.width_mm - (offset_x + x_um) / 1000,
             y_mm=labware.height_mm - (offset_y + y_um) / 1000,
+            z_um=None,
         )
 
     def plate_to_stage(

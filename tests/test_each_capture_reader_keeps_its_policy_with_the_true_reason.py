@@ -4,7 +4,7 @@
 A capture that gets no frame raises ``CaptureFailedError``; a camera that is
 gone raises the ``not_connected`` refusal. A protocol run still counts a
 failure as a strike, now naming the capture's own reason on its row; a
-removal ends the run ``hardware_disconnected`` in words naming the camera.
+removal ends the run ``camera_disconnected`` in words naming the camera.
 Autofocus retries a capture failure and then reports it as itself, and
 keeps a dark frame whose retry gets none. The bandwidth test counts its
 failures by reason.
@@ -41,23 +41,23 @@ class TestAProtocolRun:
             outcome = _run(runner, tmp_path / 'runs', _steps(4))
 
         assert (outcome.status, outcome.reason) == ('failed', 'camera_failure'), outcome
-        assert [failed.cause for failed in outcome.captures.failed] == [
+        assert [failed.message for failed in outcome.captures.failed] == [
             str(CaptureFailedError('no_frame'))
         ] * 3
 
     def test_a_removed_camera_ends_it_in_words_naming_the_camera(self, tmp_path):
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
 
-            def step_started(step_index):
+            def step_started(started):
                 # Past the run's start, which refuses a missing camera.
-                if step_index == 1:
+                if started.step_index == 1:
                     session.scope.simulation.remove_camera()
 
             outcome = _run(
                 runner, tmp_path / 'runs', _steps(3), events=RunEvents(step_started=step_started)
             )
 
-        assert (outcome.status, outcome.reason) == ('failed', 'hardware_disconnected'), outcome
+        assert (outcome.status, outcome.reason) == ('failed', 'camera_disconnected'), outcome
         assert 'camera' in outcome.message.lower(), outcome.message
 
 

@@ -21,6 +21,7 @@ is not a result as such a problem, on every route.
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -28,11 +29,12 @@ from fastapi.testclient import TestClient
 
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    RunWaitExpiredError,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
+    OperationWaitExpiredError,
     Remedy,
 )
-from _lumascope.modules.notification_center import _UNTYPED_FAULT_BODY, UNTYPED_FAULT_TITLE
+from _lumascope.modules.exceptions import INTERNAL_FAULT_SENTENCE
+from _lumascope.modules.notification_center import UNTYPED_FAULT_TITLE
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.scope_fakes import home_sim_scope
@@ -83,21 +85,24 @@ def _problem(answer, status):
 
 
 def test_a_refusal_is_the_python_callers_refusal_and_is_logged_once(client, session, reported):
-    with pytest.raises(LiveFolderPathRefusedError) as python:
+    with pytest.raises(PathRefusedError) as python:
         session.live_folder_path('../outside')
 
     # The request as sent can never succeed: 422.
-    body = _problem(client.post('/api/v1/make_logs_zip', json={'output_dir': '../outside'}), 422)
+    body = _problem(
+        client.post('/api/v1/start_make_logs_zip', json={'output_dir': '../outside'}), 422
+    )
 
     assert body['type'] == 'urn:lumascope:problem:outside_live_folder'
     assert (body['title'], body['detail']) == (python.value.title, str(python.value))
-    assert (body['kind'], body['reason'], body['remedy']) == (
+    assert (body['kind'], body['reason'], body['cause'], body['remedy']) == (
         'refusal',
         'outside_live_folder',
+        'request',
         None,
     )
     ((exception, how),) = reported
-    assert isinstance(exception, LiveFolderPathRefusedError)
+    assert isinstance(exception, PathRefusedError)
     request_id = body['instance'].removeprefix('urn:uuid:')
     assert how == {'solicited': True, 'category': f'REST {request_id}', 'log_only': True}
 
@@ -106,9 +111,9 @@ def test_a_refusal_the_scopes_state_gave_is_409(client, live):
     # An unplugged drive: the same request succeeds once it is back.
     live.rmdir()
 
-    body = _problem(client.post('/api/v1/make_logs_zip', json={'output_dir': 'reports'}), 409)
+    body = _problem(client.post('/api/v1/start_make_logs_zip', json={'output_dir': 'reports'}), 409)
 
-    assert body['reason'] == 'capture_location_unusable'
+    assert (body['reason'], body['cause']) == ('capture_location_unusable', 'state')
 
 
 def test_a_defect_is_500_in_the_generic_words_and_its_own_are_logged_under_the_request(
@@ -124,9 +129,9 @@ def test_a_defect_is_500_in_the_generic_words_and_its_own_are_logged_under_the_r
     assert (body['type'], body['title'], body['detail']) == (
         'about:blank',
         UNTYPED_FAULT_TITLE,
-        _UNTYPED_FAULT_BODY,
+        INTERNAL_FAULT_SENTENCE,
     )
-    assert (body['kind'], body['reason']) == ('fault', None)
+    assert (body['kind'], body['reason'], body['cause']) == ('fault', None, None)
     # The developer's words reach the log the client's answer leads to.
     ((exception, how),) = reported
     assert str(exception) == 'bad shape (3,)'
@@ -136,7 +141,11 @@ def test_a_defect_is_500_in_the_generic_words_and_its_own_are_logged_under_the_r
 def test_a_hardware_fault_answers_500_naming_which_fault_it_was(client, session, monkeypatch):
     """Each fault a driver raises answers its own reason and title, never one shared by all."""
     import _lumascope.drivers.exceptions as driver_exceptions
-    from _lumascope.drivers.exceptions import HardwareError, MotionInterlockError
+    from _lumascope.drivers.exceptions import (
+        CameraUsbDriverUnusableError,
+        HardwareError,
+        MotionInterlockError,
+    )
 
     faults = [
         cls
@@ -147,11 +156,13 @@ def test_a_hardware_fault_answers_500_naming_which_fault_it_was(client, session,
         and cls not in (HardwareError, MotionInterlockError)
     ]
     assert len(faults) >= 10, 'the discovery drifted'
+    # A fault that carries more than its message is built with what it carries.
+    carries = {CameraUsbDriverUnusableError: {'refused_words': 'Windows has it on no driver'}}
     wrong = {}
     for cls in faults:
 
         def fails(cls=cls):
-            raise cls('the driver said so')
+            raise cls('the driver said so', **carries.get(cls, {}))
 
         monkeypatch.setattr(session.scope.illumination, 'leds_off', fails)
         body = client.post('/api/v1/scope/illumination/leds_off').json()
@@ -165,25 +176,25 @@ def test_a_hardware_fault_answers_500_naming_which_fault_it_was(client, session,
 
 def test_a_move_another_request_stopped_answers_409_as_a_notice(client, session):
     home_sim_scope(session.scope)
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     started = client.post(
-        '/api/v1/scope/motion/move_xy',
+        '/api/v1/scope/motion/start_move_xy',
         json={'x_um': 60000},
         headers={'Prefer': 'wait=0'},
     )
     assert started.status_code == 202
-    assert held.wait(10), 'the move never got part of the way'
+    held.result(10)
 
     assert client.post('/api/v1/scope/motion/stop_motion').status_code == 200
     job = client.get(started.headers['Location'], headers={'Prefer': 'wait=10'}).json()
 
-    assert job['status'] == 'failed'
+    assert job['status'] == 'stopped'
     error = job['error']
     assert (error['status'], error['kind'], error['reason'], error['title']) == (
         409,
         'notice',
         'stopped',
-        'Move Stopped',
+        'Stopped',
     )
     assert (
         error['detail'] == 'The X move did not complete: the motors were stopped before it arrived.'
@@ -192,7 +203,7 @@ def test_a_move_another_request_stopped_answers_409_as_a_notice(client, session)
 
 def test_a_quiet_outcome_answers_by_its_cause_and_says_it_is_quiet(client, session, monkeypatch):
     def expired():
-        raise RunWaitExpiredError('run_composite', 5.0, None)
+        raise OperationWaitExpiredError(None, 5.0)
 
     monkeypatch.setattr(session.scope.illumination, 'leds_off', expired)
 
@@ -203,7 +214,7 @@ def test_a_quiet_outcome_answers_by_its_cause_and_says_it_is_quiet(client, sessi
     assert (body['kind'], body['reason'], body['detail']) == (
         'quiet',
         'still_running',
-        'run_composite: the run was still going when the wait ran out after 5 s; '
+        'the operation was still going when the wait ran out after 5 s; '
         "it goes on, held by this error's operation",
     )
 
@@ -220,40 +231,42 @@ def test_a_refusal_carries_the_fields_its_type_publishes(client, session, monkey
     assert (body['reason'], body['argument']) == ('not_a_number', 'illumination_ma')
 
 
-def test_a_move_past_the_travel_answers_the_axis_and_its_limits(client, session):
+def test_a_move_past_the_travel_answers_the_axis_what_was_asked_its_unit_and_its_limits(
+    client, session
+):
     home_sim_scope(session.scope)
-    travel = session.scope.motion.get_axis_limits('Z')
+    travel = session.scope.motion.axis_limits('Z')
+    asked = travel.max_um + 1000
 
-    body = _problem(
-        client.post('/api/v1/scope/motion/move_z', json={'z_um': travel.max_um + 1000}), 422
-    )
+    body = _problem(client.post('/api/v1/scope/motion/start_move_z', json={'z_um': asked}), 422)
 
-    # A client corrects the move from the fields, not the words.
-    assert (body['reason'], body['axis'], body['limits']) == (
+    # A client corrects the move from the fields, not the words: the limits
+    # by their ends' names, in the unit beside what was asked.
+    assert (body['reason'], body['axis'], body['requested'], body['unit'], body['limits']) == (
         'position_out_of_range',
         'Z',
-        [travel.min_um, travel.max_um],
+        asked,
+        'um',
+        {'min': travel.min_um, 'max': travel.max_um},
     )
 
 
 def test_a_setting_outside_its_range_answers_the_range(client, session):
-    before = session.get_settings_snapshot()
+    before = session.settings_snapshot
 
-    body = _problem(
-        client.post('/api/v1/update_settings', json={'path': 'jpg_quality', 'value': 500}), 422
-    )
+    body = _problem(client.put('/api/v1/setting', json={'path': 'jpg_quality', 'value': 500}), 422)
 
     assert (body['reason'], body['path'], body['limits']) == (
         'out_of_range',
         'jpg_quality',
-        [1, 100],
+        {'min': 1, 'max': 100},
     )
-    assert session.get_settings_snapshot() == before
+    assert session.settings_snapshot == before
 
 
 def test_a_name_that_is_no_axis_answers_with_the_names_the_member_takes(client):
     body = _problem(
-        client.get('/api/v1/scope/motion/get_axis_limits', params={'axis': 'x'}),
+        client.get('/api/v1/scope/motion/axis_limits', params={'axis': 'x'}),
         422,
     )
 
@@ -264,13 +277,15 @@ def test_a_name_that_is_no_axis_answers_with_the_names_the_member_takes(client):
     )
 
 
-def test_a_well_the_plate_lacks_answers_with_the_plate_it_was_looked_for_on(client, session):
-    plate = session.scope.runtime_state.get_labware().name
+def test_a_well_the_labware_lacks_answers_with_the_labware_it_was_looked_for_on(client, session):
+    labware_id = session.scope.runtime_state.get_labware().id
 
-    body = _problem(client.post('/api/v1/scope/motion/move_to_well', json={'well': 'Z99'}), 422)
+    body = _problem(
+        client.post('/api/v1/scope/motion/start_move_to_well', json={'well': 'Z99'}), 422
+    )
 
-    assert (body['reason'], body['plate']) == ('well_unknown', plate)
-    assert body['detail'] == f"{plate} has no well 'Z99'."
+    assert (body['reason'], body['labware_id']) == ('well_unknown', labware_id)
+    assert body['detail'] == f"{labware_id} has no well 'Z99'."
 
 
 @pytest.mark.parametrize(
@@ -278,10 +293,10 @@ def test_a_well_the_plate_lacks_answers_with_the_plate_it_was_looked_for_on(clie
     [
         (
             'PUT',
-            'channel_acquire',
-            {'channel': 'BF', 'mode': 'bogus'},
+            'channel_settings',
+            {'channel': 'BF', 'acquire': 'bogus'},
             'not_offered',
-            {'argument': 'mode', 'offered': ['image', 'video']},
+            {'argument': 'acquire', 'offered': ['image', 'video']},
         ),
         (
             'PUT',
@@ -291,8 +306,8 @@ def test_a_well_the_plate_lacks_answers_with_the_plate_it_was_looked_for_on(clie
             {'argument': 'mode'},
         ),
         (
-            'POST',
-            'update_settings',
+            'PUT',
+            'setting',
             {'path': 'image_mode', 'value': '8bit'},
             'has_member',
             {'path': 'image_mode', 'member': 'scope.camera.set_image_mode'},
@@ -302,18 +317,18 @@ def test_a_well_the_plate_lacks_answers_with_the_plate_it_was_looked_for_on(clie
 def test_a_session_argument_its_member_refuses_is_422_names_it_and_changes_nothing(
     client, session, method, route, body, reason, published
 ):
-    before = session.get_settings_snapshot()
+    before = session.settings_snapshot
 
     answer = _problem(client.request(method, f'/api/v1/{route}', json=body), 422)
 
     assert answer['reason'] == reason
     assert {name: answer[name] for name in published} == published
-    assert session.get_settings_snapshot() == before
+    assert session.settings_snapshot == before
 
 
 def test_a_reads_argument_its_member_refuses_is_422_and_names_it(client):
     """A read's query argument the member refuses is the member's refusal, as a body's is."""
-    answer = _problem(client.get('/api/v1/get_setting', params={'path': 'bogus'}), 422)
+    answer = _problem(client.get('/api/v1/setting', params={'path': 'bogus'}), 422)
 
     assert (answer['reason'], answer['argument']) == ('not_a_setting', 'path')
 
@@ -321,24 +336,29 @@ def test_a_reads_argument_its_member_refuses_is_422_and_names_it(client):
 def test_a_setting_only_the_host_moves_is_refused_as_host_only_not_sent_to_a_missing_route(
     client, session
 ):
-    """The live folder confines every path a wire caller sends, so its two
-    setters are in-process. A wire write to either setting is refused as the
-    host's, never with advice to call a member the wire has no route for."""
-    before = session.get_settings_snapshot()
-    for path, member in (
-        ('live_folder', 'set_live_folder'),
-        ('protocol.filepath', 'set_protocol_filepath'),
+    """The live folder confines every path a wire caller sends, so the two
+    settings' setters have no route: the live folder's is in-process, the
+    protocol file's not published. A wire write to either setting is refused
+    as the host's, never with advice to call a member the wire has no route
+    for, and names the in-process setter alone."""
+    before = session.settings_snapshot
+    for path, setter, named in (
+        ('live_folder', 'set_live_folder', 'set_live_folder'),
+        ('protocol.filepath', 'set_protocol_filepath', None),
     ):
         body = {'path': path, 'value': '/elsewhere'}
-        answer = _problem(client.post('/api/v1/update_settings', json=body), 422)
-        assert (answer['reason'], answer['member']) == ('host_only', member)
-        assert client.post(f'/api/v1/{member}', json={}).status_code == 404
-    assert session.get_settings_snapshot() == before
+        answer = _problem(client.put('/api/v1/setting', json=body), 422)
+        assert (answer['reason'], answer['member']) == ('host_only', named)
+        assert client.post(f'/api/v1/{setter}', json={}).status_code == 404
+    assert session.settings_snapshot == before
 
 
-def test_a_refusals_remedy_is_sent_as_the_record_apply_remedy_takes(client, session, monkeypatch):
+def test_a_refusals_remedy_is_taken_by_sending_its_name_back(client, session, monkeypatch):
+    """A problem carries its remedy whole, and its ``name`` alone, sent back
+    to ``apply_remedy``, reaches that remedy: on an idle simulated scope
+    nothing is stuck, so the file writer's recovery refuses as itself."""
     remedy = Remedy('recover_file_writer', 'Recover', 'Wait')
-    refusal = LiveFolderPathRefusedError('outside_live_folder', 'x', 'Not there.')
+    refusal = PathRefusedError('outside_live_folder', 'x', 'Not there.')
     refusal.remedy = remedy
 
     def refuses():
@@ -347,12 +367,14 @@ def test_a_refusals_remedy_is_sent_as_the_record_apply_remedy_takes(client, sess
     monkeypatch.setattr(session.scope.illumination, 'leds_off', refuses)
 
     body = _problem(client.post('/api/v1/scope/illumination/leds_off'), 422)
+    taken = client.post('/api/v1/apply_remedy', json={'remedy': body['remedy']['name']})
 
     assert body['remedy'] == {
-        'member': 'recover_file_writer',
+        'name': 'recover_file_writer',
         'confirm_text': 'Recover',
         'cancel_text': 'Wait',
     }
+    assert taken.json()['reason'] == 'file_writer_not_stuck'
 
 
 @pytest.mark.parametrize(
@@ -415,6 +437,36 @@ def test_the_servers_own_answers_carry_their_own_reasons(client, reported, ask, 
     assert reported == []
 
 
+def test_a_query_string_is_refused_in_the_words_of_the_route_it_was_sent_to(client, reported):
+    """Each route that reads no query says where what was sent belongs on
+    that route; the member route keeps the words that describe a member."""
+    asked = {
+        'download': lambda c: c.get('/api/v1/files/a.tiff?x=1'),
+        'upload': lambda c: c.put('/api/v1/files/a.tiff?x=1', content=b'\0'),
+        'still': lambda c: c.post('/api/v1/still?x=1', json={}),
+        'events': lambda c: c.get('/api/v1/events?x=1'),
+        'a property': lambda c: c.get('/api/v1/status?x=1'),
+    }
+    said = {}
+    for route, ask in asked.items():
+        body = _problem(ask(client), 422)
+        assert body['reason'] == 'invalid_request', route
+        said[route] = body['detail']
+
+    lead = 'This route takes no query string: '
+    assert said == {
+        'download': lead
+        + 'the file is named in the path, and a part of it is asked for in a Range header.',
+        'upload': lead + 'the file is named in the path, and its bytes are the body.',
+        'still': lead + "a still's arguments are a JSON object in the body.",
+        'events': lead
+        + 'a client that reconnects names the last event it was sent in a Last-Event-ID header.',
+        'a property': lead + "a property takes no arguments, and a call's arguments are a JSON "
+        "object; only a read method's are in the query.",
+    }
+    assert reported == []
+
+
 def test_a_cancel_that_declares_no_cause_is_409(client, session, monkeypatch):
     from concurrent.futures import CancelledError
 
@@ -445,7 +497,7 @@ def test_a_call_the_server_cannot_start_is_a_fault_and_holds_no_count(client, mo
         failed = fresh.get('/api/v1/app_version')
 
     body = _problem(failed, 500)
-    assert (body['kind'], body['detail']) == ('fault', _UNTYPED_FAULT_BODY)
+    assert (body['kind'], body['detail']) == ('fault', INTERNAL_FAULT_SENTENCE)
     # The failed start left no call counted: one call still fits under a limit of one.
     monkeypatch.setattr(_lumascope.rest.jobs, 'LIVE_LIMIT', 1)
     assert client.get('/api/v1/app_version').status_code == 200
@@ -461,7 +513,7 @@ def test_an_invalid_body_names_each_argument_that_does_not_fit(client):
 def test_the_openapi_declares_every_answer_that_is_not_a_result_as_a_problem(client):
     openapi = client.get('/api/v1/openapi.json').json()
     operations = [op for path in openapi['paths'].values() for op in path.values()]
-    refused = client.get('/api/v1/scope/motion/get_axis_limits', params={'axis': 'x'})
+    refused = client.get('/api/v1/scope/motion/axis_limits', params={'axis': 'x'})
 
     # Every route keeps the ranges; a status its member declares (its
     # Raises: section) is a problem too.
@@ -475,8 +527,16 @@ def test_the_openapi_declares_every_answer_that_is_not_a_result_as_a_problem(cli
         if not code.startswith('2')
         for media in response['content']
     }
-    schema = operations[0]['responses']['4XX']['content']['application/problem+json']['schema']
+    schemas = {
+        json.dumps(response['content']['application/problem+json']['schema'])
+        for op in operations
+        for code, response in op['responses'].items()
+        if not code.startswith('2')
+    }
+    problem = openapi['components']['schemas']['Problem']
     assert missing_ranges == []
     assert media == {'application/problem+json'}
+    # Every problem is the one component, published once.
+    assert schemas == {json.dumps({'$ref': '#/components/schemas/Problem'})}
     assert 'HTTPValidationError' not in str(openapi)
-    assert set(schema['required']) <= set(refused.json())
+    assert set(problem['required']) <= set(refused.json())

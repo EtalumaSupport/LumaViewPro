@@ -11,11 +11,11 @@ try:
 
     banner('video close members')
     print('live_work          :', session.live_work)
-    session.discard_close_drain()
-    print('discard_close_drain -> OK')
+    session.discard_pending_video()
+    print('discard_pending_video -> OK')
 
     banner('engine members (what the session reads)')
-    eng = session.sequenced_capture_runner
+    eng = session._sequenced_capture_runner
     print('type(engine.video_drain_busy)    :', type(eng.video_drain_busy))
     print('type(engine.video_pending_writes):', type(eng.video_pending_writes))
 finally:

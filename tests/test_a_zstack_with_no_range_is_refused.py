@@ -45,8 +45,8 @@ from tests.objective_records import objective
 # Parametrised rather than written twice so a fix that guards only one of
 # them cannot pass.
 UNCONFIGURED = [
-    pytest.param({'range': 0.0, 'step_size': 5.0}, id='no-range'),
-    pytest.param({'range': 20.0, 'step_size': 0.0}, id='no-step-size'),
+    pytest.param({'range_um': 0.0, 'step_size_um': 5.0}, id='no-range'),
+    pytest.param({'range_um': 20.0, 'step_size_um': 0.0}, id='no-step-size'),
 ]
 
 
@@ -65,12 +65,11 @@ def _standalone_config(zstack: dict, *, use_zstacking: bool = True) -> dict:
         settings,
         objective_helper,
         wellplate_loader,
-        layer='BF',
+        channel='BF',
         position=_POSITION,
         position_name='ZStack',
         autofocus=False,
         use_zstacking=use_zstacking,
-        stim_config={},
     )
 
 
@@ -98,10 +97,10 @@ class TestTheBuilderRefuses:
     def test_a_configured_stack_still_builds(self, sim_scope):
         """The guard must not refuse the stacks that are fine."""
         protocol = sim_scope.protocols.create_protocol(
-            input_config=_standalone_config({'range': 20.0, 'step_size': 5.0})
+            input_config=_standalone_config({'range_um': 20.0, 'step_size_um': 5.0})
         )
 
-        assert protocol.num_steps() > 1, 'a configured stack is more than one plane'
+        assert protocol.num_steps > 1, 'a configured stack is more than one plane'
 
     @pytest.mark.parametrize('zstack', UNCONFIGURED)
     def test_a_caller_not_asking_for_a_stack_is_unaffected(self, zstack, sim_scope):
@@ -115,7 +114,7 @@ class TestTheBuilderRefuses:
             input_config=_standalone_config(zstack, use_zstacking=False)
         )
 
-        assert protocol.num_steps() >= 1
+        assert protocol.num_steps >= 1
 
 
 class TestTheRefusalReachesTheUser:
@@ -129,7 +128,7 @@ class TestTheRefusalReachesTheUser:
 
     def _build(self, sim_scope):
         sim_scope.protocols.create_protocol(
-            input_config=_standalone_config({'range': 0.0, 'step_size': 5.0})
+            input_config=_standalone_config({'range_um': 0.0, 'step_size_um': 5.0})
         )
 
     def test_the_builder_raises_and_posts_nothing(self, sim_scope, centre_posts):
@@ -147,7 +146,7 @@ class TestTheRefusalReachesTheUser:
         An unsolicited notification is suppressed while a run is running,
         which is exactly when a user is most likely to be clicking.
         """
-        from ui.ui_helpers import run_reported
+        from _lumascope.modules.gui_request import run_reported
 
         run_reported(lambda: self._build(sim_scope), None, 'APPLY_ZSTACK')
 
@@ -166,9 +165,9 @@ class TestTheHeadlessCallerGetsIt:
 
         home_sim_scope(sim_session.scope)
         for key, value in zstack.items():
-            sim_session.update_settings(f'zstack.{key}', value)
+            sim_session.set_setting(f'zstack.{key}', value)
         live_folder = sim_session.settings['live_folder']
-        runner = sim_session.protocol_runner()
+        runner = sim_session.protocol_runner
 
         with pytest.raises(ProtocolRunRefusedError) as refusal:
             runner.start_zstack(channel='BF')

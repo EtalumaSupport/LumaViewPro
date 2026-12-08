@@ -30,8 +30,8 @@ import tifffile as tf
 from _lumascope.modules import post_derivation
 from _lumascope.modules import image_utils
 from _lumascope.modules.stack_builder import StackBuilder
-from _lumascope.modules.layer_record import release_color
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED1
 
 
@@ -47,14 +47,14 @@ def _write_frame(
         metadata={
             'datetime': datetime.datetime(2026, 7, 6, 12, 0, 0),
             'plate_pos_mm': {'x': 10.0, 'y': 5.0},
-            'z_pos_um': z_um,
+            'z_um': z_um,
             'objective': {
                 'id': '20x Oly',
                 'magnification': 20,
                 'numerical_aperture': 0.45,
                 'working_distance_mm': 8.1,
             },
-            'exposure_time_ms': 50.0,
+            'exposure_ms': 50.0,
             'gain_db': 3.0,
             'illumination_ma': 75.0,
             'pixel_size_um': 0.5,
@@ -65,7 +65,7 @@ def _write_frame(
                 'serial_number': 'SN12062',
                 'camera_model': 'Basler a2A1920',
             },
-            'plate': {'name': '96-well', 'rows': 8, 'columns': 12, 'well_label': 'A1'},
+            'labware': {'id': '96-well', 'rows': 8, 'columns': 12, 'well_label': 'A1'},
         },
         ome=False,
         color=release_color(color),
@@ -76,7 +76,7 @@ def _write_frame(
 def _row(fname, *, color, z_idx, z_um, well='A1', scan=0):
     return {
         'Filepath': fname,
-        'Color': color,
+        'channel': color,
         'Scan Count': scan,
         'Z-Slice': z_idx,
         'X': 10.0,
@@ -209,6 +209,9 @@ def test_sparse_stills_still_refuse_beside_a_building_video_group(tmp_path):
             output_file_loc=pathlib.Path(f'out_{i}.ome.tiff'),
             save_encoding='right_aligned',
             channel_colors=release_colors(),
+            on_progress=None,
+            total_groups=1,
+            current_group=1,
         )
         from _lumascope.modules import recording_frames
 

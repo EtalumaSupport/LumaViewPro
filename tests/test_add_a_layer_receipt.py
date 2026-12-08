@@ -18,7 +18,7 @@ import json
 import pytest
 
 import _lumascope.modules.common_utils as common_utils
-import _lumascope.modules.layer_record as layer_record
+import _lumascope.modules.channel_record as channel_record
 from _lumascope.modules.image_save import generate_image_metadata
 from _lumascope.modules.path_utils import read_installation_file, resolve_data_file
 from _lumascope.modules.protocol import Protocol
@@ -35,7 +35,6 @@ ADDED_LAYERS = read_installation_file(resolve_data_file('scopes.json'))['LayerOr
         'manual_max_exposure_ms': 1000,
         'manual_max_illumination_ma': None,
         'display_color': '#ff00ff',
-        'step_order': 9,
         'sim_light_per_ma_s': 0.0126,
         'sim_light_magnification_power': 0,
     }
@@ -68,15 +67,15 @@ def added_layer_release(tmp_path, monkeypatch):
     path = tmp_path / 'scopes_fixture.json'
     path.write_text(json.dumps(data), encoding='utf-8')
     monkeypatch.setattr(
-        layer_record,
-        '_CATALOGUE_CACHE',
-        layer_record.load_layer_catalogue(json.loads(path.read_text(encoding='utf-8')), path),
+        channel_record,
+        '_CATALOG_CACHE',
+        channel_record.load_channel_catalog(json.loads(path.read_text(encoding='utf-8')), path),
     )
     return str(path)
 
 
 def test_vocabulary_and_validation_accept_an_added_layer(added_layer_release):
-    assert 'Ex780' in common_utils.get_layers()
+    assert 'Ex780' in common_utils.get_channels()
     assert 'Ex780' in Protocol.valid_colors()
 
 
@@ -106,11 +105,11 @@ def test_shipped_categories_partition_the_shipped_catalogue():
     """On the REAL release data the category functions cover the whole
     catalogue with no overlap -- the partition holds by construction
     because every function filters the same derived list."""
-    layers = common_utils.get_layers()
+    layers = common_utils.get_channels()
     union = (
-        common_utils.get_transmitted_layers()
-        + common_utils.get_fluorescence_layers()
-        + common_utils.get_luminescence_layers()
+        common_utils.get_transmitted_channels()
+        + common_utils.get_fluorescence_channels()
+        + common_utils.get_luminescence_channels()
     )
     assert sorted(union) == sorted(layers)
     assert len(union) == len(set(union))

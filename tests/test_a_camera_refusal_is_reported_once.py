@@ -15,14 +15,16 @@ writer, the autofocus sweep and the step's auto-gain arm -- report through the
 one reporter and carry on at the value the camera holds.
 """
 
+import dataclasses
 import pytest
 
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.notification_center import Severity
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
 
 def _rejected(setting='gain_db', requested=7.0):
-    return CameraSettingRejected(setting, requested, message='x')
+    return CameraSettingFailedError(setting, requested, message='x')
 
 
 def _posted(centre_posts):
@@ -51,7 +53,7 @@ class TestTheSetterAnswersWithTheValueInEffect:
 
         assert camera.set_gain_db(12.5) == pytest.approx(12.4)
         assert camera.gain_db == pytest.approx(12.4)
-        assert camera.frame_validity.target('gain') == pytest.approx(12.4)
+        assert camera._frame_validity.target('gain') == pytest.approx(12.4)
         assert pytest.approx(12.4) in heard
 
     def test_an_exposure_answers_in_milliseconds(self, sim_camera):
@@ -74,18 +76,18 @@ class TestTheSetterAnswersWithTheValueInEffect:
 class TestTheApiPostsNothing:
     def test_a_refused_gain_raises_and_posts_nothing(self, sim_scope, centre_posts):
         camera = sim_scope.camera
-        sim_scope.simulation.refuse_camera_write('gain', 'false')
+        sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(7.0)
 
         assert _posted(centre_posts) == []
 
     def test_a_refused_exposure_raises_and_posts_nothing(self, sim_scope, centre_posts):
         camera = sim_scope.camera
-        sim_scope.simulation.refuse_camera_write('exposure', 'false')
+        sim_scope.simulation.refuse_camera_write('exposure', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_exposure_ms(25.0)
 
         assert _posted(centre_posts) == []
@@ -94,9 +96,9 @@ class TestTheApiPostsNothing:
 class TestTheLayerApply:
     def test_a_refused_gain_still_writes_the_exposure_then_raises(self, sim_scope, centre_posts):
         camera = sim_scope.camera
-        sim_scope.simulation.refuse_camera_write('gain', 'false')
+        sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected) as excinfo:
+        with pytest.raises(CameraSettingFailedError) as excinfo:
             camera.apply(gain_db=5.0, exposure_ms=40.0, channel='BF')
 
         assert excinfo.value.setting == 'gain_db'
@@ -110,7 +112,7 @@ class TestTheRunReportsAndCarriesOn:
         from _lumascope.modules.lumascope_api.camera import AutoGainLock
 
         held_gain = sim_scope.camera.gain_db
-        sim_scope.simulation.refuse_camera_write('gain', 'false')
+        sim_scope.simulation.refuse_camera_write('gain', 'raise')
         runner = AutofocusRunner(sim_scope)
         runner._camera_gain = 7.0
         runner._camera_exposure = 20.0
@@ -136,7 +138,11 @@ class TestTheRunReportsAndCarriesOn:
         assert runner._auto_gain_armed_step == 0, 'the arm is recorded, so the step goes on'
 
 
-AG_SETTINGS = {'target_brightness': 0.3, 'min_gain_db': 0.0, 'max_gain_db': 20.0}
+AG_SETTINGS = AutoGainSettings(
+    target_brightness=0.3,
+    min_gain_db=0.0,
+    max_gain_db=20.0,
+)
 
 
 class TestTheApiReportsTheWritesNoCallerHears:
@@ -146,8 +152,8 @@ class TestTheApiReportsTheWritesNoCallerHears:
 
     def test_the_locks_refused_write_back_is_reported(self, sim_scope, reported):
         camera = sim_scope.camera
-        camera.set_auto_gain(True, AG_SETTINGS)
-        sim_scope.simulation.refuse_camera_write('gain', 'false')
+        camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS)
+        sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
         lock = camera.lock_auto_gain()
 
@@ -158,28 +164,32 @@ class TestTheApiReportsTheWritesNoCallerHears:
     def test_a_refused_ceiling_clamp_is_reported_and_the_arm_goes_on(self, sim_scope, reported):
         camera = sim_scope.camera
         camera.set_exposure_ms(100.0)
-        sim_scope.simulation.refuse_camera_write('exposure', 'false')
+        sim_scope.simulation.refuse_camera_write('exposure', 'raise')
 
-        camera.set_auto_gain(True, {**AG_SETTINGS, 'max_exposure_ms': 10.0})
+        camera.set_auto_gain(
+            CameraAutoMode.CONTINUOUS, dataclasses.replace(AG_SETTINGS, max_exposure_ms=10.0)
+        )
 
         assert [(exc.setting, exc.requested) for exc, _kw in reported] == [('exposure_ms', 10.0)]
         assert camera._auto_gain_arm is not None
 
     def test_a_refused_live_view_re_arm_is_reported(self, sim_scope, reported):
         camera = sim_scope.camera
-        camera.set_auto_gain(True, AG_SETTINGS, resume_after_capture=True)
+        camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS)
         lock = camera.lock_auto_gain()
-        sim_scope.simulation.refuse_camera_write('auto_gain', 'false')
+        sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
         camera._resume_auto_gain_impl(lock)
 
-        assert [(exc.setting, exc.requested) for exc, _kw in reported] == [('auto_gain', True)]
+        assert [(exc.setting, exc.requested) for exc, _kw in reported] == [
+            ('auto_gain', CameraAutoMode.CONTINUOUS)
+        ]
 
     def test_a_refused_restore_reports_each_write(self, sim_scope, reported):
         camera = sim_scope.camera
         snapshot = camera.save_camera_state('test')
-        sim_scope.simulation.refuse_camera_write('gain', 'false')
-        sim_scope.simulation.refuse_camera_write('exposure', 'false')
+        sim_scope.simulation.refuse_camera_write('gain', 'raise')
+        sim_scope.simulation.refuse_camera_write('exposure', 'raise')
 
         camera.restore_camera_state(snapshot)
 
@@ -187,21 +197,13 @@ class TestTheApiReportsTheWritesNoCallerHears:
 
     def test_a_refused_restore_re_arm_is_reported(self, sim_scope, reported):
         camera = sim_scope.camera
-        camera.set_auto_gain(True, AG_SETTINGS)
+        camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS)
         snapshot = camera.save_camera_state('test')
-        camera.set_auto_gain(False, AG_SETTINGS)
-        sim_scope.simulation.refuse_camera_write('auto_gain', 'false')
+        camera.set_auto_gain(CameraAutoMode.OFF)
+        sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
         camera.restore_camera_state(snapshot)
 
-        assert [(exc.setting, exc.requested) for exc, _kw in reported] == [('auto_gain', True)]
-
-
-def test_a_driver_answering_a_bare_true_leaves_the_request_recorded(sim_scope):
-    """``bool`` is an ``int``: a driver that answers ``True`` for applied is
-    not saying it applied 1 dB."""
-    camera = sim_scope.camera
-    sim_scope.simulation.refuse_camera_write('gain', 'true')
-
-    assert camera.set_gain_db(12.5) == pytest.approx(12.5)
-    assert camera.gain_db == pytest.approx(12.5)
+        assert [(exc.setting, exc.requested) for exc, _kw in reported] == [
+            ('auto_gain', CameraAutoMode.CONTINUOUS)
+        ]

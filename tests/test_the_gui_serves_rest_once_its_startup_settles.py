@@ -1,9 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The GUI starts REST beside its window once the startup motion settles, never after its close began.
 
-Unless ``rest_api.enabled`` is false, the window starts the server on its
-own session (``_lumascope.rest.server.serve_beside``) after the metrics, as the
-headless launcher serves after its own; false, nothing listens.
+The window starts the server on its own session
+(``_lumascope.rest.server.ServedBeside.start``) after the metrics, as the
+headless launcher serves after its own; whether it serves is
+``ServedBeside``'s to decide, and the window reads no ``rest_api`` setting.
 Everything that follows the startup motion is refused by the fact the
 window's close sets first, on the Kivy thread: the session's own closing
 is set later, on the close's thread, so a close in the motion's own tick
@@ -73,7 +74,7 @@ def test_what_follows_the_startup_motion_is_refused_once_the_close_began():
     )
 
 
-def test_the_server_starts_after_the_metrics_from_the_enabled_setting():
+def test_the_server_starts_after_the_metrics_and_the_window_keeps_no_rule_of_its_own():
     app = _app_class()
     after = _function(app, 'after_the_startup_motion')
     called = _called(after)
@@ -85,13 +86,10 @@ def test_the_server_starts_after_the_metrics_from_the_enabled_setting():
         i
         for i, call in enumerate(calls)
         if ast.unparse(call.func) == 'run_unasked'
-        and ast.unparse(call.args[0]) == 'self._start_the_rest_server'
+        and ast.unparse(call.args[0]) == 'lambda: self.rest.start(ctx.session)'
     ]
 
     assert len(started) == 1, called
     assert called.index('ctx.session.enable_metrics') < started[0], called
-    start = _function(app, '_start_the_rest_server')
-    # Only false leaves it off: any other value reaches the server's judge,
-    # which refuses it, rather than being read as off.
-    assert "ctx.session.get_setting('rest_api.enabled') is False" in ast.unparse(start)
-    assert 'serve_beside' in _called(start)
+    # Whether it serves is ServedBeside's: the window keeps no rule of its own.
+    assert 'rest_api' not in ast.unparse(app)

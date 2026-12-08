@@ -47,7 +47,6 @@ def _start_run(executor, tmp_path, done):
     plan = executor.prepare(
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='teardown_authority',
         image_capture_config=_make_image_capture_config(),
         autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
@@ -148,7 +147,7 @@ class TestTeardownAuthority:
         cleanup itself, for the live run: app close is the last chance to
         release the scope, and a cleanup that did not know which run it
         ended would leave it held for good."""
-        monkeypatch.setattr(executor, '_run_loop_under_claim', lambda run: None)
+        monkeypatch.setattr(executor, '_run_loop_under_claim', lambda run, asked: None)
         done = threading.Event()
         _start_run(executor, tmp_path, done)
         deadline = time.monotonic() + 5.0
@@ -192,6 +191,7 @@ class TestAStopControlCanSayTheRunIsStopping:
         runner._run_handle = None
         for read in ('_step_index', '_num_steps', '_remaining_scans', '_protocol_period_s'):
             setattr(runner, read, lambda: None)
+        runner._scan_schedule = lambda: (False, None)
         return runner._progress_of(types.SimpleNamespace(_run_dir=None)).is_stopping
 
     def test_a_live_run_nobody_stopped_is_not_stopping(self):
@@ -205,7 +205,13 @@ class TestAStopControlCanSayTheRunIsStopping:
     def test_a_run_the_instrument_ended_is_not_stopping(self):
         from _lumascope.modules.run_outcome import RunEnding
 
-        assert self._stopping(True, RunEnding('failed', 'position_lost', 'M')) is False
+        assert (
+            self._stopping(
+                True,
+                RunEnding('failed', 'position_lost', 'M', axes_without_position={'Z': 'unknown'}),
+            )
+            is False
+        )
 
     def test_a_run_that_is_not_live_is_not_stopping(self):
         from _lumascope.modules.run_outcome import RunEnding
@@ -310,7 +316,6 @@ def _start_run_and_let_it_fail(executor, tmp_path):
     plan = executor.prepare(
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='failed_start',
         image_capture_config=_make_image_capture_config(),
         autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',

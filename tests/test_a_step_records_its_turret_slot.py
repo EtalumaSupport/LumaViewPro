@@ -19,6 +19,7 @@ import logging
 import pytest
 
 import _lumascope.modules.config_helpers as config_helpers
+from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     HardwareCommandRefusedError,
@@ -29,6 +30,7 @@ from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 DOUBLED = '10x Oly'
 # One objective in slots 1 and 2, as in the reporter's turret.
@@ -50,9 +52,8 @@ def session(tmp_path):
 
 
 def _acquire_bf_only(session):
-    for layer in config_helpers.get_layer_configs(session.settings):
-        session.settings[layer]['acquire'] = None
-    session.settings['BF']['acquire'] = 'image'
+    for layer in config_helpers.get_channel_configs(session.settings):
+        session.set_channel_settings(layer, acquire=AcquireMode.IMAGE if layer == 'BF' else None)
 
 
 def _a_step_at_each_slot(session, slots=(1, 2)):
@@ -60,7 +61,7 @@ def _a_step_at_each_slot(session, slots=(1, 2)):
     protocol = session.create_empty_protocol()
     for slot in slots:
         session.scope.motion.move_turret(slot)
-        session.add_step(protocol, after_step_index=protocol.num_steps() - 1)
+        session.add_step(protocol, after_step_index=protocol.num_steps - 1)
     return protocol
 
 
@@ -71,17 +72,18 @@ def _slots(protocol):
 def _targets(session, protocol):
     return [
         session.scope.protocols.step_targets(protocol, idx).turret_slot
-        for idx in range(protocol.num_steps())
+        for idx in range(protocol.num_steps)
     ]
 
 
 def _prepare(session, protocol, tmp_path):
-    return session.sequenced_capture_runner.prepare(
+    return session._sequenced_capture_runner.prepare(
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='t',
         image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-        autogain_settings={},
+        autogain_settings=AutoGainSettings(
+            target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+        ),
         parent_dir=tmp_path / 'out',
     )
 
@@ -119,7 +121,7 @@ class TestEachStepKeepsItsOwnSlot:
         for idx, slot in enumerate((2, 1, 2)):
             session.go_to_step(protocol, idx)
             session.scope.motion.wait_until_finished_moving(timeout_s=30)
-            assert session.scope.motion.turret_status().slot == slot
+            assert session.scope.motion.turret_status.slot == slot
 
     def test_changing_one_step_to_a_slot_leaves_the_others_where_they_are(self, session):
         # The reporter's retest: change one step to T1 and every step went to T1.
@@ -186,10 +188,10 @@ class TestOldProtocols:
         )
         with pytest.raises(ProtocolRunRefusedError) as at_prepare:
             _prepare(session, loaded, tmp_path)
-        assert at_prepare.value.reason == 'turret_slot_ambiguous'
+        assert at_prepare.value.reason == 'objective_in_several_slots'
         with pytest.raises(ProtocolRunRefusedError) as at_step:
             session.scope.protocols.step_targets(loaded, 0)
-        assert at_step.value.reason == 'turret_slot_ambiguous'
+        assert at_step.value.reason == 'objective_in_several_slots'
 
         assert session.point_steps_at_turret_slot(loaded, DOUBLED, 2) == (0, 1)
 

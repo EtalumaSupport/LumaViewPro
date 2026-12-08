@@ -22,10 +22,11 @@ import importlib
 import inspect
 import pkgutil
 import types
+import typing
 from functools import cache
 
 from _lumascope.modules import wire_encoding
-from _lumascope.modules.api_surface import API, IN_PROCESS, fields_of, mark_of
+from _lumascope.modules.api_surface import API, IN_PROCESS, _to_dict, fields_of, mark_of
 
 MARKS = frozenset({API, IN_PROCESS})
 
@@ -64,8 +65,7 @@ def project_modules() -> tuple[types.ModuleType, ...]:
     """Every module of every ``wire_encoding.PROJECT_PACKAGES`` package, imported.
 
     A package's modules are what ``pkgutil`` lists, as the wire's own walk
-    of ``src/_lumascope/modules/`` lists them. A stand-in the conftest installs for a whole
-    package (``lvp_logger``) is no module and holds no mark.
+    of ``src/_lumascope/modules/`` lists them.
 
     Raises:
         ImportError: A module does not import; the error names it.
@@ -79,11 +79,9 @@ def project_modules() -> tuple[types.ModuleType, ...]:
     found = []
     for name in names:
         try:
-            module = importlib.import_module(name)
+            found.append(importlib.import_module(name))
         except Exception as error:
             raise ImportError(f'{name} does not import, so its marks cannot be read') from error
-        if isinstance(module, types.ModuleType):
-            found.append(module)
     return tuple(found)
 
 
@@ -95,7 +93,7 @@ def marked_functions(modules: tuple[types.ModuleType, ...] | None = None) -> dic
             if not inspect.isfunction(value) or value.__module__ != module.__name__:
                 continue
             tag = mark_of(value)
-            if tag in MARKS:
+            if tag in MARKS and value is not _to_dict:
                 found[f'{module.__name__}.{name}'] = Marked(module, module.__name__, name, tag)
     return found
 
@@ -106,16 +104,44 @@ def marked_members(universe: dict[str, type]) -> dict[str, Marked]:
     for cname, cls in universe.items():
         for member, value in vars(cls).items():
             tag = mark_of(value)
-            if tag in MARKS:
+            # Every record's ``to_dict`` is the one marked function the
+            # records share: the reference states it once, so the set holds
+            # it under no record, nor as ``api_surface``'s own function.
+            if tag in MARKS and value is not _to_dict:
                 found[f'{cname}.{member}'] = Marked(cls, cname, member, tag)
         for name in fields_of(cls):
             found[f'{cname}.{name}'] = Marked(cls, cname, name, API, field=True)
     return found
 
 
+@cache
+def declared_classes() -> dict[str, type]:
+    """Every class the declared API names: ``project_classes()`` and what a marked function's annotations reach.
+
+    A host's object handed out by a function outside ``src/_lumascope/modules/``
+    (``build_server``'s ``Server``) is named by no class member, so the
+    wire's universe never reaches it: it crosses no wire, and the reference
+    describes it all the same.
+
+    Raises:
+        NameError: as ``wire_encoding.closure`` says.
+        TypeError: as ``wire_encoding.closure`` says.
+    """
+    classes = wire_encoding.project_classes()
+    namespace = {**classes, **wire_encoding.project_type_aliases()}
+    handed_out = {
+        cls
+        for item in marked_functions().values()
+        for hint in typing.get_type_hints(item.value, localns=namespace).values()
+        for cls in wire_encoding._classes_in(hint)
+        if cls.__module__.partition('.')[0] in wire_encoding.PROJECT_PACKAGES
+    }
+    return wire_encoding.closure(set(classes.values()) | handed_out, namespace)
+
+
 def marked_set(universe: dict[str, type] | None = None) -> dict[str, Marked]:
-    """The declared API: *universe*'s marked members and fields, the project's by default, and every marked function."""
-    universe = wire_encoding.project_classes() if universe is None else universe
+    """The declared API: *universe*'s marked members and fields, ``declared_classes()`` by default, and every marked function."""
+    universe = declared_classes() if universe is None else universe
     return marked_members(universe) | marked_functions()
 
 

@@ -1,6 +1,6 @@
 # LumaViewPro
 
-> **PRE-RELEASE API**: the Lumascope SDK + REST API exposed by LumaViewPro is subject to breaking changes until 4.0.0 ships; see the preface of `docs/lumascope-skills.md`. Do not build production integrations against the API yet. If you intend to use it, contact Etaluma support so we know to consult you before structural changes.
+> **PRE-RELEASE API**: the API LumaViewPro exposes, in Python and over REST, may change without a deprecation cycle until 4.0.0 ships; see the preface of [`docs/api-guide.md`](docs/api-guide.md). If you build on it before then, contact Etaluma support, so we can consult you before a structural change.
 
 LumaViewPro is an open-source fluorescence microscope control application written in Python. Sponsored by [Etaluma, Inc.](https://www.etaluma.com/), it provides a full-featured GUI and a Python API for controlling Etaluma Lumascope microscopes.
 
@@ -14,19 +14,13 @@ LumaViewPro controls the **Etaluma Lumascope** family of inverted fluorescence m
 
 ### Microscope Models
 
-| Model | Stage | Turret | Description |
-|-------|-------|--------|-------------|
-| **Lumi** | Z only | No | Luminescence-only imager |
-| **LS820** | Z only | No | Fixed-stage fluorescence microscope |
-| **LS850** | XYZ | No | Motorized XY stage |
-| **LS850T** | XYZ + Turret | 4-position | Full-featured with objective turret |
-| **OEM Modules** | Configurable | Configurable | Etaluma optics modules for integration into custom instruments |
+Every shipped Lumascope is supported, the Classics (LS460, LS560, LS620, LS720) included: what each model has is the guide's [Supported Lumascopes](docs/api-guide.md#supported-lumascopes) table. Etaluma's OEM optics modules are configured per unit.
 
 ### Capabilities
 
 - **LED Illumination** -- Up to 6 channels: three fluorescence channels, each named for its excitation (405 / 488 / 589 nm on the stock filterset); Brightfield, Phase Contrast, Darkfield; Luminescence mode
 - **Motion Control** -- Motorized X/Y stage, Z focus, and 4-position objective turret (model-dependent)
-- **Camera** -- Basler (pylon) or IDS (IDS peak) camera with 12-bit depth, configurable ROI, binning, gain, and exposure
+- **Camera** -- Basler (pylon) or IDS (IDS peak) camera with 12-bit depth, configurable ROI, binning, gain, and exposure; on a Classic, its built-in camera
 
 ## Software Overview
 
@@ -36,7 +30,7 @@ LumaViewPro controls the **Etaluma Lumascope** family of inverted fluorescence m
 - **Simulate Mode** -- run without hardware using `python lumaviewpro.py --simulate`
 - **API** -- the scope driven from Python through a `ScopeSession`, or over REST, with or without the GUI
 
-The API is documented in `docs/`: [`lumascope-skills.md`](docs/lumascope-skills.md), the guide; [`api-reference.md`](docs/api-reference.md), every member, generated from the code; and [`api_examples/`](docs/api_examples), a script per task with its REST twin. Plugins: [`plugin-tutorial.md`](docs/plugin-tutorial.md). A program that uses the API imports it from one module, `lumascope` (`from lumascope import ScopeSession`), and is run with the Python the install scripts set up, from any folder.
+The API is documented in `docs/`: [`api-guide.md`](docs/api-guide.md), the guide, whose map says which of its files under [`docs/guide/`](docs/guide) a task loads; [`api-reference.md`](docs/api-reference.md), every member, generated from the code; and [`api_examples/`](docs/api_examples), a script per task with its REST twin. Plugins: [`plugin-tutorial.md`](docs/plugin-tutorial.md). A program that uses the API imports it from one module, `lumascope` (`from lumascope import ScopeSession`), and is run with the Python the install scripts set up, from any folder.
 
 ## Getting Started
 
@@ -78,7 +72,7 @@ To report bugs or request features, please open an issue on [GitHub Issues](http
 - **Camera SDK**: [Basler pylon](https://docs.baslerweb.com/pylon-software-suite) for a Basler camera, [IDS peak](https://en.ids-imaging.com/ids-peak.html) for an IDS camera (included in the Windows installer, must be installed separately when running from source)
 - **OS**: Windows 10/11, macOS, Linux (see note below)
 
-**macOS note:** the pypylon 26.4.1 wheels LumaViewPro pins need macOS 14 (Sonoma) or later, on Apple Silicon or Intel. IDS cameras are not supported on macOS: the IDS peak Python packages are pinned for Windows and Linux only. Check the [Basler pylon page](https://www.baslerweb.com/en-us/software/pylon/) for the latest compatibility information.
+**macOS note:** the pypylon 26.10 wheels LumaViewPro pins need macOS 14 (Sonoma) or later, on Apple Silicon or Intel. IDS cameras are not supported on macOS: the IDS peak Python packages are pinned for Windows and Linux only. Check the [Basler pylon page](https://www.baslerweb.com/en-us/software/pylon/) for the latest compatibility information.
 
 ## Installation from Source
 
@@ -92,7 +86,7 @@ Install scripts are provided in the `scripts/` folder. They check your Python ve
 | macOS | `scripts/install_mac.sh` | `bash scripts/install_mac.sh` |
 | Linux | `scripts/install_linux.sh` | `bash scripts/install_linux.sh` |
 
-The macOS and Linux scripts always install into a virtual environment (`venv/`). On Windows, add `--venv` to install in a virtual environment instead of system Python (`scripts\install_windows.bat --venv`).
+Each script installs into a virtual environment, the `venv` folder in the LumaViewPro folder, and writes the run script that starts LumaViewPro with its Python (`run.bat` on Windows, `run.sh` on macOS and Linux). Another program's `pip install` cannot change LumaViewPro's packages there, and LumaViewPro's versions change no other program's packages. To run your own program or the REST server with that Python, use `venv\Scripts\python` on Windows and `venv/bin/python` on macOS and Linux.
 
 **Note:** The camera SDK (Basler pylon, or IDS peak for an IDS camera) must still be installed separately -- see platform instructions below.
 
@@ -118,15 +112,16 @@ The macOS and Linux scripts always install into a virtual environment (`venv/`).
    - Open Command Prompt and navigate to the LumaViewPro folder:
    ```
    cd path\to\LumaViewPro
-   pip install -r requirements.txt
-   python scripts\install_lumascope_pth.py
+   python -m venv venv
+   venv\Scripts\python -m pip install -r requirements.txt
+   venv\Scripts\python scripts\install_lumascope_pth.py
    ```
 
-   The second line makes the API (`lumascope`) importable by that Python.
+   The second line makes the virtual environment `venv`, as the install script does; the fourth makes the API (`lumascope`) importable by its Python.
 
 5. **Run LumaViewPro**
    ```
-   python lumaviewpro.py
+   venv\Scripts\python lumaviewpro.py
    ```
 
 ### Manual Install: macOS
@@ -243,14 +238,18 @@ pytest tests/
 
 **Windows installer:** Download and run the latest installer from the [GitHub Releases](https://github.com/EtalumaSupport/LumaViewPro/releases) page.
 
-**From source (git):**
+**From source (git):** pull, then re-run your platform's install script (see [Quick Install](#quick-install)), which updates the packages to the versions `requirements.txt` pins:
 ```bash
 cd LumaViewPro
 git pull
-pip install -r requirements.txt
+bash scripts/install_mac.sh        # or scripts/install_linux.sh; on Windows, scripts\install_windows.bat
 ```
 
-**From source (ZIP):** Download and extract the latest version from GitHub and re-run `pip install -r requirements.txt` and `python scripts/install_lumascope_pth.py` in its folder, so the API imported is the new copy's.
+**From source (ZIP):** Download and extract the latest version from GitHub and run the install script in its folder, so the packages are the new copy's pins and the API imported is the new copy's.
+
+A source run whose installed packages are not the ones `requirements.txt` pins does not start: it names each package, the version installed and the version pinned, and the command that fixes it.
+
+`requirements.txt` states the exact version of every package an install puts in place, the ones LumaViewPro's packages pull in included, so every install of a commit is the same. It is generated: the file edited by hand is `requirements.in`, which names each package LumaViewPro needs at the lowest version it accepts, and `python tools/lock_requirements.py` (with the development requirements installed) makes `requirements.txt`, `requirements-build.txt` and `requirements-dev.txt` from it and the other two `.in` files. Commit the `.in` and `.txt` files together; `python tools/lock_requirements.py --upgrade` moves every package to its newest release the `.in` files allow.
 
 ## License
 

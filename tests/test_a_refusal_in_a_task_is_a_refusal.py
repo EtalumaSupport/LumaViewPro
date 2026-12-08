@@ -26,6 +26,7 @@ from _lumascope.modules.exceptions import AxisStateUnknownError, PositionOutOfRa
 from _lumascope.modules.notification_center import REFUSAL_OPERATION_KEY, Severity
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
+from _lumascope.modules import gui_request
 
 # Each case builds its refusal fresh, as a press does: an outcome is logged
 # once and shown at most once per exception object, so one object shared by
@@ -90,7 +91,7 @@ class TestAFireAndForgetRefusal:
         error = make_error()
         shown = _run_on_the_lane(centre_posts, _move_absolute_impl, error)
 
-        assert [(n.severity, n.title, n.message) for n in shown] == [
+        assert [(n.severity, n.title, n.detail) for n in shown] == [
             (Severity.WARNING, title, str(error))
         ]
 
@@ -128,7 +129,7 @@ def test_a_waited_refusal_reaches_its_caller_and_is_logged_once_without_a_traceb
             scope.motion._dispatch_motion(
                 _move_absolute_impl, 'move_absolute', args=(error,), timeout_s=5.0
             )
-        scope._io_executor.put(IOTask(action=lambda: None), return_future=True).result(timeout=5.0)
+        scope.motion_lane().put(IOTask(action=lambda: None), return_future=True).result(timeout=5.0)
 
     # The refusal is its waiter's: the raise reaches the caller, and the
     # caller -- here the test -- is where it is reported. The lane logs
@@ -167,18 +168,54 @@ def test_a_one_axis_move_on_an_unhomed_scope_is_refused_as_not_homed(
     """The sim finding, end to end: a person's move on a scope that has not
     homed reaches them as the same refusal every gesture gives, naming every
     axis without a position, not only the one moved."""
-    from ui import ui_helpers
 
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
 
-    ui_helpers.submit_reported(
+    gui_request.submit_reported(
         lambda: scope.motion.move_xy(y_um=1000.0),
         None,
         'MOVE_Y',
-        lane=scope._io_executor,
+        lane=scope.motion_lane(),
     )
-    scope._io_executor.put(IOTask(action=lambda: None), return_future=True).result(timeout=5.0)
+    scope.motion_lane().put(IOTask(action=lambda: None), return_future=True).result(timeout=5.0)
 
     assert [(n.severity, n.title) for n in centre_posts] == [(Severity.WARNING, 'Scope Not Homed')]
     assert centre_posts[0].reason == 'position_unknown'
-    assert centre_posts[0].message.startswith('The X, Y and Z positions are unknown.')
+    assert centre_posts[0].detail.startswith('The X, Y and Z positions are unknown.')
+
+
+def test_a_gesture_a_run_refuses_on_its_lane_is_told_once_and_redrawn_once(
+    monkeypatch, centre_posts
+):
+    """A press that reaches the lane during a run is told as the run's refusal.
+
+    The GUI acts under no taking, so the claim refuses its task while the
+    run holds the scope, as it does during a home; the run's fence used to
+    drop it first, and the press was lost with one log line per episode.
+    """
+    from _lumascope.modules.activity_claim import ActivityClaim
+    from tests.protocol_drives import run_identity
+
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
+    claim = ActivityClaim()
+    lane = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_IO')
+    lane.ask_claim(claim)
+    lane.start()
+    run = claim.try_claim('protocol', run=run_identity())
+    lane.protocol_start(run)
+    ran, redrawn = [], []
+    try:
+        gui_request.submit_reported(
+            lambda: ran.append('led_on'), lambda: redrawn.append(True), 'LED_ON', lane=lane
+        )
+    finally:
+        lane.protocol_end()
+        lane.clear_protocol_pending()
+        run.release()
+        lane.shutdown()
+
+    assert [(n.severity, n.reason) for n in _shown(centre_posts)] == [
+        (Severity.WARNING, 'scope_held')
+    ]
+    assert ran == []
+    assert redrawn == [True]

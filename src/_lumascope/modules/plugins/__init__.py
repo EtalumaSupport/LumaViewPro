@@ -35,7 +35,12 @@ from dataclasses import dataclass
 from typing import Any
 from collections.abc import Callable
 
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
+
 from _lumascope.modules.exceptions import (
+    AlreadyStartedError,
+    PluginError,
     PluginFailedError,
     PluginNotLoadedError,
     PluginProcessorSkippedError,
@@ -47,7 +52,7 @@ from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.api_surface import FilePath, api, api_fields, host_wiring
 from _lumascope.modules.run_outcome import FilesOutcome
 
-logger = logging.getLogger('lvp_logger')
+logger = logging.getLogger('LVP')
 
 
 ENTRY_POINT_GROUP = 'lvp.plugins'
@@ -58,7 +63,7 @@ ENTRY_POINT_GROUP = 'lvp.plugins'
 # fail mid-use. A host change the plugin must follow raises the value
 # here, in the same commit, to the plugin version that follows it.
 MINIMUM_PLUGIN_VERSIONS = {
-    'etaluma_engineering': '1.0.186',
+    'etaluma_engineering': '1.0.255',
 }
 
 # Etaluma's bench tool. Once installed it cannot be disabled any other way,
@@ -70,13 +75,11 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # version: no version can say it, since version.txt names the promoted
 # release and many trunk commits share one beta number. A commit that
 # changes behaviour a plugin relies on raises it by one, in that commit,
-# with its row in docs/plugin-tutorial.md ("The plugin API level"). A plugin
+# with its row in docs/plugin-api-levels.md. A plugin
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 73
-# Published: ``from lumascope import PLUGIN_API_LEVEL`` (api_surface.CONSTANTS_ATTRIBUTE).
-_lvp_api_constants = ('PLUGIN_API_LEVEL',)
+PLUGIN_API_LEVEL = 277
 
 
 class UIMountPoint(enum.StrEnum):
@@ -87,7 +90,7 @@ class UIMountPoint(enum.StrEnum):
 
     Attributes:
         LEFT_SIDEBAR_ACCORDION: An item of the left sidebar's accordion; the
-            builder answers a Kivy ``AccordionItem``.
+            builder answers a ``kivy.uix.accordion.AccordionItem``.
     """
 
     LEFT_SIDEBAR_ACCORDION = 'left_sidebar.accordion'
@@ -98,7 +101,7 @@ class UIMountPoint(enum.StrEnum):
 # ---------------------------------------------------------------------------
 
 
-class PluginRegistrationError(Refusal, Exception):
+class PluginRegistrationError(Refusal, PluginError):
     """A plugin asked a namespace for something this LumaViewPro does not give.
 
     The plugin is NOT loaded and the app continues. The loader catches the
@@ -137,25 +140,26 @@ class PluginRegistrationError(Refusal, Exception):
 )
 @dataclass(frozen=True)
 class PluginSpec:
-    """Declarative metadata a plugin presents at registration time.
+    """What a plugin says about itself when it registers.
 
     Attributes:
         name: The plugin's name, unique within a namespace.
         version: The plugin's version.
         requires_lvp_version: The LumaViewPro versions it runs on, as a
-            requirement (``'>=4.0.0'``); pre-release suffixes are stripped
-            before comparing.
+            PEP 440 version specifier: ``'>=4.0.0'``, ``'~=4.0.0'`` (4.0.x),
+            ``'>=4.0,<5'``. The host is compared by its leading release,
+            ``X.Y.Z``, whatever follows it (``4.0.0-beta48`` is 4.0.0). A
+            value that is not a specifier, or is empty, is not met.
         description: One sentence saying what the plugin does.
         capabilities: The API surfaces it uses, as dotted paths
-            (``'scope.imaging'``). A declaration, not a sandbox: the
-            tech-support report and diagnostic probes record it.
+            (``'scope.imaging'``). A declaration only: nothing in the host
+            reads it, and nothing enforces it.
         author: Its author.
         url: Its web address.
         auto_run_on_protocol_complete: For a post-processing plugin, True
-            hands its processor the folder of every Full Protocol run,
-            whoever started it, once its files are on disk and its
-            hyperstack build has ended
-            (``PluginRegistry.run_protocol_complete_processors``).
+            hands its processor the folder of every run ``start_protocol``
+            starts, whoever started it, once its files are on disk and its
+            hyperstack build has ended; no other run is handed on.
     """
 
     name: str
@@ -171,37 +175,58 @@ class PluginSpec:
 @api_fields('name', 'version', 'namespace')
 @dataclass(frozen=True)
 class PluginStatus:
-    """A loaded plugin, for health reports."""
+    """A loaded plugin, for health reports.
+
+    Attributes:
+        name: The plugin's name, from its spec.
+        version: The plugin's version, from its spec.
+        namespace: The namespace it registered in: ``ui``,
+            ``post_processing``, ``live_processing`` or ``rest``.
+    """
 
     name: str
     version: str
     namespace: str
 
 
-@api_fields('name', 'version', 'reason')
+@api_fields('name', 'version', 'message')
 @dataclass(frozen=True)
 class PluginNotLoaded:
     """A plugin that did not load, and why.
 
     It has no namespace: a plugin is filed under one only by registering,
     which a plugin that never loaded did not do.
+
+    Attributes:
+        name: The plugin's name, or its entry point's when it has no spec.
+        version: The plugin's version, or '' when it is not known.
+        message: Why it did not load, in words a person can act on.
     """
 
     name: str
     version: str
-    reason: str
+    message: str
 
 
 @api_fields('plugin_name', 'namespace', 'hook', 'exc_type', 'message')
 @dataclass(frozen=True)
 class PluginRuntimeFailure:
-    """The record of an exception caught from a plugin handler; a record, never raised.
+    """The record of a plugin handler's failure, raised or returned; a record, never raised.
 
-    Distinct from a load failure: the plugin loaded fine, but failed
-    while servicing a callback (e.g. auto_run_on_protocol_complete). Reported by
-    PluginRegistry.record_runtime_error and kept in
-    NamespaceHealth.last_runtime_failures so diagnostic probes can
-    attribute fault to the right plugin.
+    Not a load failure: the plugin loaded, then failed in a call the host
+    made to it, such as its auto-run processor. Reported once and kept in
+    ``NamespaceHealth.runtime_failures``, naming the plugin.
+
+    Attributes:
+        plugin_name: The plugin that failed.
+        namespace: The namespace the plugin is registered in.
+        hook: What the host was calling the plugin for, such as
+            ``auto_run_on_protocol_complete``, ``mount`` or ``ui_event``.
+        exc_type: The name of the exception's class, or '' when the plugin
+            failed by what it returned rather than by raising.
+        message: The account of the failure given with it (a failed
+            ProcessorResult's message, or what the host found wrong with
+            what the plugin returned), else the exception's text.
     """
 
     plugin_name: str
@@ -211,20 +236,37 @@ class PluginRuntimeFailure:
     message: str
 
 
-@api_fields('namespace', 'loaded', 'last_runtime_failures')
+@api_fields('namespace', 'loaded', 'runtime_failures')
 @dataclass(frozen=True)
 class NamespaceHealth:
-    """Per-namespace snapshot for tech-support + diagnostic probes."""
+    """One namespace's registered plugins and their failures, read once.
+
+    Attributes:
+        namespace: The namespace this snapshot is of: ``ui``,
+            ``post_processing``, ``live_processing`` or ``rest``.
+        loaded: The plugins registered in this namespace when the
+            snapshot was taken.
+        runtime_failures: Every failure of a plugin handler in this
+            namespace since it was created, raised or returned, oldest
+            first; never trimmed.
+    """
 
     namespace: str
     loaded: tuple[PluginStatus, ...]
-    last_runtime_failures: tuple[PluginRuntimeFailure, ...]
+    runtime_failures: tuple[PluginRuntimeFailure, ...]
 
 
 @api_fields('namespaces', 'not_loaded')
 @dataclass(frozen=True)
 class PluginHealth:
-    """Every namespace's health and the plugins that did not load, for tech-support reports."""
+    """Every namespace's health and the plugins that did not load.
+
+    Attributes:
+        namespaces: One snapshot per namespace, in the order ``ui``,
+            ``post_processing``, ``live_processing``, ``rest``.
+        not_loaded: Every plugin that did not load, in the order discovery
+            met them.
+    """
 
     namespaces: tuple[NamespaceHealth, ...]
     not_loaded: tuple[PluginNotLoaded, ...]
@@ -289,7 +331,7 @@ class _BaseNamespace:
                     PluginStatus(name=spec.name, version=spec.version, namespace=self.NAMESPACE)
                     for spec, _registered in self._entries.values()
                 ),
-                last_runtime_failures=tuple(self._runtime_failures),
+                runtime_failures=tuple(self._runtime_failures),
             )
 
     def _assert_unique(self, spec: PluginSpec) -> None:
@@ -310,7 +352,7 @@ class _BaseNamespace:
 
 @host_wiring('mounts')
 class UIRegistry(_BaseNamespace):
-    """UI-extending plugins. Adds widgets at named mount points."""
+    """Plugins that add widgets at the window's mount points."""
 
     NAMESPACE = 'ui'
 
@@ -346,15 +388,12 @@ class UIRegistry(_BaseNamespace):
 
 
 class PostProcessingRegistry(_BaseNamespace):
-    """Operate on saved files. Intern's primary surface.
+    """Plugins that process saved files.
 
-    register(spec, processor):
-        processor: callable
-            processor(input_dir, manifest, output_dir) -> ProcessorResult
-        Invoked from PluginRegistry.run_protocol_complete_processors() at
-        the end of every Full Protocol run when
-        spec.auto_run_on_protocol_complete=True.
-        Ad-hoc invocation: callers fetch via .get(name) and call directly.
+    Each registers a processor, which the host hands every folder
+    ``start_protocol`` makes when the plugin's spec asks
+    (``PluginSpec.auto_run_on_protocol_complete``), and which any caller
+    can fetch with ``get`` and call itself.
     """
 
     NAMESPACE = 'post_processing'
@@ -371,7 +410,13 @@ class PostProcessingRegistry(_BaseNamespace):
             spec: The plugin.
             processor: Called ``processor(input_dir, manifest, output_dir)``
                 with the folder to read, the run's manifest and the folder to
-                write into; answers a ``ProcessorResult``.
+                write into; answers a ``ProcessorResult``. After a run
+                ``start_protocol`` started, ``input_dir`` is the run's
+                folder, ``manifest`` is ``{'protocol_name', 'run_dir',
+                'trigger_source'}`` and ``output_dir`` is
+                ``<run folder>/<spec.name>``, made before the call, so a
+                plugin's files are never mixed with the run's or another
+                plugin's.
 
         Raises:
             PluginRegistrationError: ``'name_taken'``, the namespace already
@@ -423,24 +468,13 @@ class PostProcessingRegistry(_BaseNamespace):
 
 
 class LiveProcessingRegistry(_BaseNamespace):
-    """Per-frame listener plugins. Thin proxy to scope.imaging.
+    """Plugins that listen on every frame the camera delivers.
 
-    Registry forwards register / unregister to the canonical listener
-    registry on ImagingAPI (one source of truth for the fan-out list).
-    This class only keeps a name -> (spec, handler) lookup table so
-    unregister-by-plugin-name can resolve to the original handler that
-    ImagingAPI was given.
-
-    Built with the session's Lumascope, so no plugin can register before
-    there is a scope to forward to.
-
-    Plugin authors call:
-        ctx.plugins.live_processing.register(spec, handler)
-        ctx.plugins.live_processing.unregister(spec.name)
-
-    Handler signature is cb(frame), the camera's ``Frame`` record. It runs
-    on the camera SDK thread; see the imaging.add_frame_listener docstring
-    for the budget and the read-only frame contract.
+    Each ``register`` adds the plugin's ``frame_handler`` as a frame
+    listener (``ImagingAPI.add_frame_listener``, whose time budget and
+    read-only frame it keeps), called on the camera's thread. The host
+    removes it when it unloads the plugin, or when the plugin's own
+    ``register`` raises.
     """
 
     NAMESPACE = 'live_processing'
@@ -479,15 +513,11 @@ class LiveProcessingRegistry(_BaseNamespace):
             self._scope.imaging.add_frame_listener(frame_handler, name=spec.name)
             self._entries[spec.name] = (spec, frame_handler)
 
-    @api(in_process=True)
     def unregister(self, name: str) -> None:
         """Remove the listener a plugin registered; nothing when it registered none.
 
-        Args:
-            name: The plugin's name.
-
-        Raises:
-            Nothing.
+        The host's, at unload and after a failed register(): a plugin
+        never removes its own listener.
         """
         with self._lock:
             entry = self._entries.pop(name, None)
@@ -509,67 +539,18 @@ class LiveProcessingRegistry(_BaseNamespace):
 class RESTRegistry(_BaseNamespace):
     """REST endpoint plugins: the namespace is reserved, and takes no routes in this release.
 
-    A plugin cannot add REST routes yet, so ``register()`` refuses, and a
-    shipped plugin registers none.
-
-    **Stub mode**: while a plugin is being developed, its author can opt
-    into ``enable_stub_mode()``. In stub mode, register() accepts the
-    spec and records it for ``health()`` reporting (so
-    ``ctx.plugins.all_health()`` reflects the registration) but serves
-    nothing, so the rest of the plugin -- its load and unregister hooks
-    -- can be tried. Stub mode is opt-in and not the default, so a
-    shipped plugin's registration is refused, never quietly unserved.
+    A plugin cannot add REST routes yet: a registration is refused, so a
+    route a plugin expects to serve is never silently missing.
     """
 
     NAMESPACE = 'rest'
 
-    def __init__(self) -> None:
-        super().__init__()
-        self._stub_mode: bool = False
-
-    @api(in_process=True)
-    def enable_stub_mode(self) -> None:
-        """Opt into accepting REST registrations as stubs.
-
-        After enable_stub_mode(), register(spec, router) records the
-        registration (visible via health()) and serves nothing, since a
-        plugin cannot add REST routes in this release. A plugin author
-        uses this while developing a plugin, to try the rest of its
-        lifecycle.
-
-        A shipped plugin does not call this: its registration is refused,
-        so a route it expects to serve is never silently missing.
-
-        Raises:
-            Nothing.
-        """
-        with self._lock:
-            self._stub_mode = True
-
-    def disable_stub_mode(self) -> None:
-        """Revert to the default fail-loud register() behavior.
-
-        Existing stubbed registrations remain visible in health(); only
-        future register() calls are affected. Symmetric with
-        enable_stub_mode for tests that toggle modes.
-        """
-        with self._lock:
-            self._stub_mode = False
-
     def register(self, spec: PluginSpec, router: Any) -> None:
-        if self._stub_mode:
-            # The router is held, not mounted: it serves nothing.
-            with self._lock:
-                self._assert_unique(spec)
-                self._entries[spec.name] = (spec, router)
-            return
         raise PluginRegistrationError(
             'rest_namespace_reserved',
             'ctx.plugins.rest is reserved, and a plugin cannot add REST routes '
-            'in this release, so a shipped plugin registers none. While a '
-            'plugin is being developed, ctx.plugins.rest.enable_stub_mode() '
-            'records a registration and serves nothing, so the rest of the '
-            'plugin can be tried.',
+            'in this release. Serve what the plugin needs through '
+            'post_processing, live_processing or ui.',
         )
 
 
@@ -578,22 +559,29 @@ class RESTRegistry(_BaseNamespace):
 # ---------------------------------------------------------------------------
 
 
-@api_fields('ui', 'post_processing', 'live_processing', 'rest')
+@api_fields('ui', 'post_processing', 'live_processing')
 @host_wiring('attribute_exception', 'record_runtime_error')
 class PluginRegistry:
-    """Single ctx.plugins entry point exposing the four namespaces.
+    """The namespaces a plugin registers in: the session's ``plugins``.
+
+    ``rest`` is reserved and not published: a plugin cannot add REST routes
+    in this release, and a registration there is refused.
 
     Attributes:
         ui: Widgets at the window's mount points.
         post_processing: Processors of saved files.
         live_processing: Listeners on every frame the camera delivers.
-        rest: Reserved: a plugin cannot add REST routes in this release.
 
-    Lifecycle:
-        - Built by the session when its host asks for plugins
-          (``ScopeSession.load_plugins``), which then calls load().
-        - Drained by unload(), in reverse order, when the host asks
-          (``ScopeSession.unload_plugins``) or the session shuts down.
+    Built as ``PluginRegistry(scope)``, with the scope whose camera the
+    live-processing listeners listen to. A plugin's own test builds one to
+    run its ``register`` against the production registry: with a simulated
+    session's ``scope``, or with None for a plugin that registers no frame
+    listener, since only ``live_processing`` reaches the scope.
+
+    The session builds it when its host asks for plugins
+    (``ScopeSession.load_plugins``) and loads every installed plugin into
+    it; the plugins are unloaded in reverse order when the host asks
+    (``ScopeSession.unload_plugins``) or the session shuts down.
     """
 
     ui: UIRegistry
@@ -613,6 +601,10 @@ class PluginRegistry:
         # as skipped rather than dropped without a word.
         self._unloaded: set[str] = set()
         self._not_loaded: list[PluginNotLoaded] = []
+        # Set by the first load(), under the same lock: neither the loaded
+        # list (emptied by unload) nor not_loaded (empty when every plugin
+        # loads) can tell that discovery has run.
+        self._load_begun = False
         # Recorded by this discovery and not yet reported, each with the
         # plugin's own exception: load() reports them together when it ends.
         self._unreported: list[tuple[PluginNotLoaded, BaseException | None]] = []
@@ -669,7 +661,7 @@ class PluginRegistry:
         return None
 
     def record_load_failure(
-        self, name: str, version: str, reason: str, cause: BaseException | None = None
+        self, name: str, version: str, message: str, cause: BaseException | None = None
     ) -> None:
         """Record that a plugin did not load, for the discovery's one report.
 
@@ -681,11 +673,11 @@ class PluginRegistry:
         Args:
             name: The plugin's name, or its entry point's when it has no spec.
             version: The plugin's version, or '' when it is not known.
-            reason: Why it did not load, in words a person can act on.
+            message: Why it did not load, in words a person can act on.
             cause: The plugin's own exception, when there is one; its
                 traceback is carried into the one log record.
         """
-        record = PluginNotLoaded(name, version, reason)
+        record = PluginNotLoaded(name, version, message)
         with self._loaded_lock:
             self._not_loaded.append(record)
             self._unreported.append((record, cause))
@@ -755,7 +747,7 @@ class PluginRegistry:
         """Return per-namespace health snapshots for tech-support reports."""
         return tuple(ns.health() for ns in self._namespaces())
 
-    def load(self, host: Any, host_version: str) -> None:
+    def load(self, host: Any, host_version: str, *, no_engineering: bool) -> None:
         """Discover the installed plugins, then the built-ins, and register each.
 
         Entry points (group 'lvp.plugins') go first and the built-ins after
@@ -763,17 +755,31 @@ class PluginRegistry:
         the built-in is the one reported as not loaded. Each plugin's
         register(host) is wrapped; a plugin that does not load, for any
         reason, is recorded and the rest still load; every one recorded is
-        reported together, once, when discovery ends. With the
-        host's ``no_engineering``, the engineering plugin is left out
-        before it is imported: not checked, not registered, not reported.
+        reported together, once, when discovery ends.
 
         Args:
             host: The session hosting the plugins, handed to each plugin as
                 its ctx.
             host_version: This LumaViewPro's version, checked against each
                 plugin's requires_lvp_version.
+            no_engineering: The host's word that the engineering plugin is
+                left out before it is imported: not checked, not
+                registered, not reported.
+
+        Raises:
+            AlreadyStartedError: ``'plugins_loaded'``, this registry already
+                loaded its plugins, even if they have since been unloaded: a
+                second discovery would register every plugin again.
         """
         from _lumascope.modules.plugins.builtin import BUILTIN_PLUGINS
+
+        with self._loaded_lock:
+            if self._load_begun:
+                raise AlreadyStartedError(
+                    'plugins_loaded',
+                    'This session already loaded its plugins; it loads them once.',
+                )
+            self._load_begun = True
 
         discovered = list(importlib.metadata.entry_points(group=ENTRY_POINT_GROUP))
         count = 0
@@ -782,8 +788,8 @@ class PluginRegistry:
         try:
             for ep in discovered:
                 ep_name = getattr(ep, 'name', '<unknown>')
-                if ep_name == ENGINEERING_PLUGIN and host.no_engineering:
-                    logger.info(f'[Plugins ] {ep_name} left out: the host has no_engineering')
+                if ep_name == ENGINEERING_PLUGIN and no_engineering:
+                    logger.info(f'[Plugins ] {ep_name} left out: the host passed no_engineering')
                     continue
                 try:
                     module = ep.load()
@@ -803,15 +809,22 @@ class PluginRegistry:
         """Register one plugin module with *host*; 1 if it loaded, 0 if not."""
         spec = _extract_spec(module)
         if spec is None:
-            self.record_load_failure(
-                found_as, '', 'it has no module-level PluginSpec, so it is not a LumaViewPro plugin'
-            )
+            # Every version of a known plugin at or above its minimum declares
+            # a spec, so a known one without it is older than the minimum: the
+            # person is told to update it, not that it is no plugin at all.
+            minimum = MINIMUM_PLUGIN_VERSIONS.get(found_as)
+            if minimum is not None:
+                reason = f'it is older than the {minimum} this LumaViewPro needs'
+            else:
+                reason = 'it has no module-level PluginSpec, so it is not a LumaViewPro plugin'
+            self.record_load_failure(found_as, '', reason)
             return 0
 
         minimum = MINIMUM_PLUGIN_VERSIONS.get(spec.name)
         if minimum is not None:
-            have = _parse_semver(spec.version)
-            if have is None:
+            try:
+                have = Version(spec.version)
+            except InvalidVersion:
                 self.record_load_failure(
                     spec.name,
                     spec.version,
@@ -819,7 +832,7 @@ class PluginRegistry:
                     f'LumaViewPro needs {minimum} or later',
                 )
                 return 0
-            if have < _parse_semver(minimum):
+            if have < Version(minimum):
                 self.record_load_failure(
                     spec.name,
                     spec.version,
@@ -872,13 +885,20 @@ class PluginRegistry:
         return 1
 
     def unload(self, host: Any) -> None:
-        """Call unregister(host) on every loaded plugin, last loaded first.
+        """Unload every loaded plugin, last loaded first.
+
+        Each plugin's frame listener is removed from the camera, then its
+        unregister(host) is called for its own cleanup. The listener is the
+        one registration that calls plugin code unbidden: a processor of an
+        unloaded plugin is skipped and reported by the run that reaches it,
+        and the host tears the widgets down at its close.
 
         The list is emptied first, so a second call unregisters nothing.
         A plugin's unregister failure is logged at WARNING and the rest are
         still unloaded: unloading is part of a close, which must finish.
         """
         for name, module in reversed(self._drain()):
+            self.live_processing.unregister(name)
             unregister_fn = getattr(module, 'unregister', None)
             if not callable(unregister_fn):
                 continue
@@ -892,7 +912,6 @@ class PluginRegistry:
         self,
         input_dir: str,
         manifest: dict,
-        output_dir: str,
         files: FilesOutcome,
     ) -> None:
         """Invoke every post_processing plugin that opted in via
@@ -905,10 +924,12 @@ class PluginRegistry:
         build from a partial one. Only a loaded plugin's processor runs: one
         unloaded since is not handed the folder -- the session's close
         unloads plugins first -- and is reported as skipped,
-        naming the run (``PluginProcessorSkippedError``). Each plugin's processor runs in
-        turn; a processor that raises, returns something other than a
-        ProcessorResult, or returns one that reports failure is recorded
-        and reported, and does not block the others. A success is logged at
+        naming the run (``PluginProcessorSkippedError``). Each plugin's
+        processor runs in turn, writing into its own folder inside
+        ``input_dir``, named for the plugin and made before the call. A
+        folder that cannot be made, or a processor that raises, returns
+        something other than a ProcessorResult, or returns one that reports
+        failure, is recorded and reported, and does not block the others. A success is logged at
         INFO with what it made: the count of its outputs and their common
         folder, since a plate's stitch makes thousands of files. Never raises.
         """
@@ -935,6 +956,8 @@ class PluginRegistry:
                     )
                 continue
             try:
+                output_dir = os.path.join(input_dir, spec.name)
+                os.makedirs(output_dir, exist_ok=True)
                 result = processor(input_dir, manifest, output_dir)
             except Exception as e:
                 self.record_runtime_error(spec.name, 'auto_run_on_protocol_complete', e)
@@ -984,52 +1007,37 @@ def _what_it_made(outputs: tuple[FilePath, ...]) -> str:
 # ---------------------------------------------------------------------------
 
 
-_SEMVER_RE = re.compile(r'^(\d+)\.(\d+)\.(\d+)')
-_REQ_RE = re.compile(r'^(>=|>|==|<=|<|~=)?\s*(\d+)\.(\d+)\.(\d+)')
+_LEADING_RELEASE_RE = re.compile(r'^\d+\.\d+\.\d+')
 
 
-def _parse_semver(s: str) -> tuple[int, int, int] | None:
-    """Parse leading semver triple from a string. '4.0.0-beta8' -> (4,0,0)."""
-    m = _SEMVER_RE.match(s.strip())
-    if not m:
-        return None
-    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+def _leading_release(host: str) -> Version | None:
+    """The host's version as its leading release: '4.0.0-beta8' -> 4.0.0.
 
-
-def _parse_requirement(req: str) -> tuple[str, tuple[int, int, int]] | None:
-    m = _REQ_RE.match(req.strip())
-    if not m:
-        return None
-    op = m.group(1) or '>='
-    return op, (int(m.group(2)), int(m.group(3)), int(m.group(4)))
+    version.txt's first line is not PEP 440 (it carries labels and
+    timestamps, '4.0.0-beta (2026-03-19 08:58)'), so only its release is
+    read.
+    """
+    m = _LEADING_RELEASE_RE.match(host.strip())
+    return Version(m.group(0)) if m else None
 
 
 def is_version_compatible(requires: str, host: str) -> bool:
-    """Check if the host satisfies the plugin's requires_lvp_version.
+    """Whether the host meets a plugin's requires_lvp_version.
 
-    Pre-release suffixes ('-beta8', '-rc1') are stripped before compare.
-    A malformed requirement string conservatively returns False so the
-    plugin gets visible-rejected rather than silently loaded.
+    The requirement is a PEP 440 version specifier ('~=4.0.0' is 4.0.x);
+    the host is compared by its leading release. A requirement that is not
+    a specifier, or holds none ('', ','), and a host with no leading
+    release answer False, so the plugin is refused visibly rather than
+    loaded on every version.
     """
-    req = _parse_requirement(requires)
-    have = _parse_semver(host)
-    if req is None or have is None:
+    try:
+        wanted = SpecifierSet(requires)
+    except InvalidSpecifier:
         return False
-    op, want = req
-    if op == '>=':
-        return have >= want
-    if op == '>':
-        return have > want
-    if op == '==':
-        return have == want
-    if op == '<=':
-        return have <= want
-    if op == '<':
-        return have < want
-    if op == '~=':
-        # Compatible release: same major, minor >= want.minor
-        return have[0] == want[0] and have >= want
-    return False
+    have = _leading_release(host)
+    if len(wanted) == 0 or have is None:
+        return False
+    return have in wanted
 
 
 # ---------------------------------------------------------------------------

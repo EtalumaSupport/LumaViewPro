@@ -13,7 +13,7 @@ whose one step, added at the live position, records video
 (``runner.start_single_scan``). Each is checked
 by its manifest: 600 frames selected and written, budget 600, none failed,
 ended ``frame_budget_filled``. The settings are written on the session in
-memory (``update_settings``, ``set_channel_acquire``), never saved: the
+memory (``set_setting``, ``set_channel_settings``), never saved: the
 installation's current.json is left as it was, which ``hardware_session()``
 checks.
 
@@ -28,6 +28,7 @@ import sys
 import time
 
 import harness
+from _lumascope.modules.scope_parts import Board
 from harness import HARDWARE, check, figure, hardware_session, headless_session, probe_dir, report
 from tests.stock_channels import LED0
 
@@ -69,7 +70,7 @@ def _report_recording(name, manifest, waited_s):
         'end_reason',
         'measured_fps',
         'measured_duration_s',
-        'timestamp_grade',
+        'timestamp_source',
     ):
         figure(f'{name}.{key}', manifest.get(key))
     check(f'{name}: its budget is {_BUDGET}', manifest['frame_budget'] == _BUDGET)
@@ -93,8 +94,8 @@ def _report_recording(name, manifest, waited_s):
 
 
 def _manual(session, layer, live):
-    session.update_settings('video.max_fps', float(_FPS))
-    session.update_settings('video.max_duration_s', float(_DURATION_S))
+    session.set_setting('video.max_fps', float(_FPS))
+    session.set_setting('video.max_duration_s', float(_DURATION_S))
     session.show_channel(layer)
     before = _manifests(live)
     started = time.monotonic()
@@ -110,24 +111,22 @@ def _video_step(session, runner, layer, live):
 
     # The run's one step is this layer's video: every other layer the
     # installation acquires is set to nothing, on the session alone.
-    for other in common_utils.get_layers():
+    for other in common_utils.get_channels():
         if other != layer:
-            session.set_channel_acquire(other, None)
-    session.set_channel_acquire(layer, AcquireMode.VIDEO)
+            session.set_channel_settings(other, acquire=None)
+    session.set_channel_settings(layer, acquire=AcquireMode.VIDEO)
     # A step records at the one global limit, as a manual recording does.
-    session.update_settings('video.max_fps', float(_FPS))
-    session.update_settings(f'{layer}.video_config.duration', float(_DURATION_S))
+    session.set_setting('video.max_fps', float(_FPS))
+    session.set_channel_settings(layer, video_duration_s=float(_DURATION_S))
     # One step at the live position, as the GUI's Add then Run One Scan.
     protocol = session.create_empty_protocol()
     session.add_step(protocol)
-    figure('video_step.protocol_steps', protocol.num_steps())
+    figure('video_step.protocol_steps', protocol.num_steps)
     parent = live / 'video_step'
     parent.mkdir(parents=True, exist_ok=True)
     before = _manifests(parent)
     started = time.monotonic()
-    pending = runner.start_single_scan(
-        protocol, sequence_name='recording_p01', parent_dir=str(parent)
-    )
+    pending = runner.start_single_scan(protocol, parent_dir=str(parent))
     outcome = pending.result(timeout=_DURATION_S * 4)
     assert pending.files.result(timeout=_DURATION_S * 4) is not None, (
         "the run's files never finished"
@@ -141,14 +140,14 @@ def main():
     args = _arguments()
     live = probe_dir('recording_600')
     if HARDWARE:
-        session_cm = hardware_session()
+        session_cm = hardware_session(needs=(Board.CAMERA,))
     else:
         session_cm = headless_session(live, acquiring=(args.layer, LED0))
     with session_cm as (session, runner):
         if HARDWARE:
             import pathlib
 
-            live = pathlib.Path(session.get_settings_snapshot()['live_folder'])
+            live = pathlib.Path(session.settings_snapshot['live_folder'])
             figure('live_folder', str(live))
         _manual(session, args.layer, live)
         _video_step(session, runner, args.layer, live)

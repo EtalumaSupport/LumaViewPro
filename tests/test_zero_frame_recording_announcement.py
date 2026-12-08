@@ -20,8 +20,9 @@ import logging
 
 import pytest
 
-import _lumascope.modules.manual_recording as manual_recording_module
 import _lumascope.modules.video_writer as video_writer_module
+from _lumascope.modules.image_mode import RecordingFormat
+from tests.disk_fakes import PLENTY_MB, free_space_is
 from tests.test_manual_recording_controller import (
     feed_frames,
     finish,
@@ -35,14 +36,12 @@ def _healthy_disk(monkeypatch):
     # refusal compares it against a floor; report ample free disk so the
     # refusal is the test's, not the host's. The sibling controller tests
     # carry the same fixture; importing their helpers does not import it.
-    monkeypatch.setattr(
-        manual_recording_module, 'check_disk_space_ok', lambda *_: (True, 1_000_000.0)
-    )
+    free_space_is(monkeypatch, PLENTY_MB)
 
 
 @pytest.fixture(autouse=True)
 def _info_captured(caplog):
-    caplog.set_level(logging.INFO, logger='lvp_logger')
+    caplog.set_level(logging.INFO, logger='LVP')
 
 
 def _logged(caplog, *needles):
@@ -50,7 +49,7 @@ def _logged(caplog, *needles):
     return [
         r.getMessage()
         for r in caplog.records
-        if r.name == 'lvp_logger'
+        if r.name == 'LVP'
         and r.levelno in (logging.INFO, logging.WARNING)
         and any(n in r.getMessage() for n in needles)
     ]
@@ -69,7 +68,7 @@ class TestEmptyRecordingAnnouncesNoFile:
         merely a different log line.
         """
         controller, _scope, _clock = make_controller(
-            tmp_path, video_as_frames=False, post_processing=post_processing
+            tmp_path, recording_format=RecordingFormat.MP4, post_processing=post_processing
         )
         controller.start()
         controller.stop()
@@ -80,7 +79,7 @@ class TestEmptyRecordingAnnouncesNoFile:
     def test_zero_frames_does_not_announce_a_path(self, caplog, tmp_path, post_processing):
         """The defect: no line may name a file that was never created."""
         controller, _scope, _clock = make_controller(
-            tmp_path, video_as_frames=False, post_processing=post_processing
+            tmp_path, recording_format=RecordingFormat.MP4, post_processing=post_processing
         )
         controller.start()
         controller.stop()
@@ -100,7 +99,7 @@ class TestEmptyRecordingAnnouncesNoFile:
     def test_frames_still_announce_their_path(self, caplog, tmp_path, post_processing):
         """Behaviour preservation: a real recording still names its file."""
         controller, scope, clock = make_controller(
-            tmp_path, video_as_frames=False, post_processing=post_processing
+            tmp_path, recording_format=RecordingFormat.MP4, post_processing=post_processing
         )
         controller.start()
         feed_frames(scope, clock, 5, fps=10.0)
@@ -128,7 +127,7 @@ class TestEmptyRecordingAnnouncesNoFile:
         breaking the other.
         """
         controller, scope, clock = make_controller(
-            tmp_path, video_as_frames=False, post_processing=post_processing
+            tmp_path, recording_format=RecordingFormat.MP4, post_processing=post_processing
         )
         controller.start()
         if n_frames:

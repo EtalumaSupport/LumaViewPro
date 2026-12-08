@@ -3,7 +3,7 @@
 
 The GUI record held what a person did -- presses, picks, popup answers -- but
 not what the window then showed: the controls greyed for a home, the homing
-banner, the title's "Homing, please wait...". Whether they appeared could
+banner, the status line's "A home". Whether they appeared could
 only be asked of whoever was watching. Each is now a line when it changes,
 and only then, so a writer that runs on every edge does not repeat it.
 """
@@ -40,7 +40,7 @@ def _bound_popup(title=''):
         # a stand-in by design: Kivy is stubbed in the test process; each
         # property fires its binding on a change only, as a Kivy property
         # does. It does not run CustomPopup.__init__, so the bindings
-        # themselves are proven by the sim walk, not here.
+        # themselves are proven by the walk, not here.
         progress = 0
         _showing_outcome = False
         _text = ''
@@ -105,12 +105,12 @@ def test_a_change_is_recorded_once(record):
 
 def test_each_name_is_its_own_record(record):
     gui_logger.display('CONTROLS_LOCKED', 'True by=A home is in progress. recording=False')
-    gui_logger.display('TITLE_EVENT', 'Homing, please wait...')
+    gui_logger.display('STATUS_WORK', 'Homing', stage='Homing')
     gui_logger.display('CONTROLS_LOCKED', 'True by=A home is in progress. recording=False')
 
     assert record() == [
         'DISPLAY CONTROLS_LOCKED True by=A home is in progress. recording=False',
-        'DISPLAY TITLE_EVENT Homing, please wait...',
+        'DISPLAY STATUS_WORK Homing',
     ]
 
 
@@ -132,36 +132,15 @@ def test_a_number_that_names_what_is_shown_is_recorded_each_time_it_changes(reco
 
 
 def test_progress_is_recorded_once_per_stage_its_caller_names(record):
+    # The status line names its stage by what is being done, so a recording's
+    # counting seconds are one line, and what follows it another.
     for elapsed in range(1, 4):
-        gui_logger.display(
-            'TITLE_EVENT', f'Recording Manual Video: {elapsed}s', stage='Recording Manual Video'
-        )
-    gui_logger.display('TITLE_EVENT', None)
+        gui_logger.display('STATUS_WORK', f'Recording ({elapsed}.0s)', stage='Recording')
+    gui_logger.display('STATUS_WORK', None, stage=None)
 
     assert record() == [
-        'DISPLAY TITLE_EVENT Recording Manual Video: 1s',
-        'DISPLAY TITLE_EVENT None',
-    ]
-
-
-def test_a_video_step_of_another_length_is_another_stage(record):
-    from types import SimpleNamespace
-
-    from ui import ui_helpers
-
-    def recording(elapsed_s, total_s):
-        # a stand-in by design: the run's video progress record, a plain value
-        return SimpleNamespace(phase='recording', elapsed_s=elapsed_s, total_s=total_s)
-
-    ui_helpers.show_video_progress(recording(1, 30))
-    ui_helpers.show_video_progress(recording(2, 30))
-    ui_helpers.show_video_progress(recording(1, 60))
-    ui_helpers.show_video_progress(SimpleNamespace(phase='ended'))
-
-    assert record() == [
-        'DISPLAY TITLE_EVENT Recording Video... 1s / 30s',
-        'DISPLAY TITLE_EVENT Recording Video... 1s / 60s',
-        'DISPLAY TITLE_EVENT None',
+        'DISPLAY STATUS_WORK Recording (1.0s)',
+        'DISPLAY STATUS_WORK None',
     ]
 
 
@@ -388,4 +367,22 @@ def test_where_the_live_image_is_drawn_is_recorded_once_per_place_it_settles_at(
         'VIEW zoom=1.00 image=502,0 1458x1458px',
         'VIEW zoom=1.00 image=686,0 1458x1458px',
         'VIEW zoom=2.50 image=686,0 1458x1458px',
+    ]
+
+
+def test_a_held_still_is_recorded_once_as_it_is_shown_and_once_as_it_goes(record):
+    # The status line's own words for each tick: the hold counting down,
+    # then nothing. The hold is not session work, so only the stage the line
+    # names records it.
+    from ui.shader import work_stage, work_title
+
+    for hold in (('the captured still', 2.0), ('the captured still', 1.9), None):
+        doing = work_title((), hold=hold)
+        gui_logger.display(
+            'STATUS_WORK', doing.removeprefix(' | ') or None, stage=work_stage((), hold=hold)
+        )
+
+    assert record() == [
+        'DISPLAY STATUS_WORK Showing the captured still (2.0s)',
+        'DISPLAY STATUS_WORK None',
     ]

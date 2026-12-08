@@ -12,6 +12,7 @@ channel order.
 import pytest
 
 from _lumascope.modules import config_helpers
+from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.exceptions import ProtocolError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
@@ -23,7 +24,7 @@ from tests.stock_channels import LED0
 def session(tmp_path):
     # A manual scope: no axis to home before a step can record its place.
     settings = complete_settings(live_folder=str(tmp_path), microscope='LS620')
-    for layer in config_helpers.get_layer_configs(settings):
+    for layer in config_helpers.get_channel_configs(settings):
         settings[layer]['acquire'] = None
     session = ScopeSession.create(settings, simulate=True)
     yield session
@@ -32,29 +33,26 @@ def session(tmp_path):
 
 
 def _protocol(session):
-    return session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    return session.create_empty_protocol()
 
 
 def test_steps_added_with_no_place_follow_the_last_step_in_channel_order(session):
     protocol = _protocol(session)
-    session.settings['BF']['acquire'] = 'image'
+    session.set_channel_settings(LED0, acquire=AcquireMode.IMAGE)
     first = session.add_step(protocol)
-    session.settings[LED0]['acquire'] = 'image'
-    session.settings['step_channel_order'] = [LED0, 'BF']
+    session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
 
     second = session.add_step(protocol)
 
     assert list(protocol.steps()['Name']) == first + second
-    assert [protocol.step_row(step_index=i)['Color'] for i in range(3)] == ['BF', LED0, 'BF']
+    assert [protocol.step_row(step_index=i)['channel'] for i in range(3)] == [LED0, 'BF', LED0]
 
 
 def test_the_protocols_own_insert_names_its_place(session):
     # The placement primitive has no default of its own: one that put a
     # step first would contradict the API's "add goes last".
     protocol = _protocol(session)
-    session.settings['BF']['acquire'] = 'image'
+    session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
     session.add_step(protocol)
     step = protocol.step_row(step_index=0)
 
@@ -63,22 +61,21 @@ def test_the_protocols_own_insert_names_its_place(session):
             channel_group_id=protocol.new_channel_group_id(),
             turret_slot=-1,
             step_name=None,
-            layer='BF',
-            layer_config=session.get_layer_configs()['BF'],
+            channel='BF',
+            channel_config=session.get_channel_configs()['BF'],
             plate_position=PlateLocation(x_mm=step['X'], y_mm=step['Y'], z_um=step['Z']),
             objective_id=step['Objective'],
-            stim_configs=session.get_stim_configs(),
         )
 
-    assert protocol.num_steps() == 1
+    assert protocol.num_steps == 1
 
 
 def test_a_place_on_both_sides_is_still_refused(session):
     protocol = _protocol(session)
-    session.settings['BF']['acquire'] = 'image'
+    session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
     session.add_step(protocol)
 
     with pytest.raises(ProtocolError):
         session.add_step(protocol, before_step_index=0, after_step_index=0)
 
-    assert protocol.num_steps() == 1
+    assert protocol.num_steps == 1

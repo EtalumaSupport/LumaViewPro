@@ -31,7 +31,6 @@ import pandas as pd
 import pytest
 
 import ui.step_navigation as step_navigation
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import ENQUEUED
@@ -59,7 +58,7 @@ def _step(x: float, objective: str) -> dict:
         'Y': 20.0,
         'Z': 4000.0,
         'Auto_Focus': False,
-        'Color': LED1,
+        'channel': LED1,
         'False_Color': False,
         'Illumination': 50.0,
         'Gain': 0.0,
@@ -75,7 +74,6 @@ def _step(x: float, objective: str) -> dict:
         'Z-Stack Group ID': 0,
         'Acquire': 'image',
         'Video Config': {'duration': 1.0},
-        'Stim_Config': {},
         'Step Index': 0,
         'Auto_Named': False,
         'Label': '',
@@ -94,7 +92,7 @@ def _protocol(objective: str) -> Protocol:
             'period': datetime.timedelta(minutes=1.0),
             'duration': datetime.timedelta(hours=1.0),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )
@@ -121,19 +119,19 @@ def nav_env(gui_ctx, monkeypatch):
     monkeypatch.setattr(gui_ctx.session.executor_bundle, 'worker_pool', pool)
     protocol_settings = MagicMock()
     protocol_settings.curr_step = 3
-    layer_obj = MagicMock()
+    channel_control = MagicMock()
     gui_ctx.motion_settings = SimpleNamespace(
         ids={'protocol_settings_id': protocol_settings, 'verticalcontrol_id': MagicMock()},
         update_xy_stage_control_gui=MagicMock(),
     )
     gui_ctx.image_settings = SimpleNamespace(
-        layer_lookup=MagicMock(return_value=layer_obj),
+        channel_control_lookup=MagicMock(return_value=channel_control),
         ids={'toggle_imagesettings': SimpleNamespace(state='down')},
         place_settings=MagicMock(),
     )
     # No Kivy app runs, so no lock record locks the controls.
     monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     monkeypatch.setattr(step_navigation, '_schedule_ui', lambda fn: fn(0))
     went = []
     real_go = ScopeSession.start_go_to_step
@@ -152,7 +150,7 @@ def nav_env(gui_ctx, monkeypatch):
         session=session,
         protocol_settings=protocol_settings,
         went=went,
-        layer_obj=layer_obj,
+        channel_control=channel_control,
     )
 
 
@@ -166,7 +164,7 @@ def _navigate(env, objective: str, *, step_index: int = 1, include_move: bool = 
 
 
 def _targets(env) -> dict:
-    return env.session.scope.motion.get_target_positions()
+    return env.session.scope.motion.target_positions
 
 
 class TestARefusedNavigationIsANoOp:
@@ -187,7 +185,7 @@ class TestARefusedNavigationIsANoOp:
 
         _navigate(nav_env, NOT_ON_TURRET)
 
-        assert nav_env.layer_obj.set_step_state.call_count == 0
+        assert nav_env.channel_control.set_step_state.call_count == 0
         assert _targets(nav_env) == before
 
     def test_a_refused_navigation_does_not_propagate_to_its_caller(self, nav_env):
@@ -223,7 +221,7 @@ class TestAnAdmissibleNavigationStillWorks:
         """The Session's go-to puts the step's layer on the camera itself."""
         _navigate(nav_env, ON_TURRET)
 
-        nav_env.layer_obj.apply_settings.assert_not_called()
+        nav_env.channel_control.apply_settings.assert_not_called()
 
 
 class TestARunNavigationOnlyDisplays:

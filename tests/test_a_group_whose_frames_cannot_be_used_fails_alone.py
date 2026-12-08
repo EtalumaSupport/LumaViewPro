@@ -17,7 +17,11 @@ group, not a recorded file that does not exist.
 from __future__ import annotations
 
 import datetime
+import errno
+import os
 import pathlib
+import sys
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -35,15 +39,15 @@ from _lumascope.modules.stitcher import Stitcher
 from _lumascope.modules.video_builder import VideoBuilder
 from _lumascope.modules.zprojector import ZProjector
 from tests.test_post_processing_stays_inside_its_folder import _COLUMNS, _step
-from _lumascope.modules.layer_record import release_color
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.zproject_method import ZProjectMethod
 from tests.stock_channels import LED0, LED1
 from tests.installation_fixtures import shipped_grids
 
 
 def _write_frame(path: pathlib.Path, *, x: float, seed: int, size: int = 256) -> None:
-    # Random pixels, so an LZW strip barely compresses and a half truncation
+    # Random pixels, so a compressed strip barely shrinks and a half truncation
     # cuts into the pixels while the header still reads.
     pixels = np.random.default_rng(seed).integers(0, 256, size=(size, size), dtype=np.uint8)
     image_utils.write_tiff(
@@ -53,10 +57,10 @@ def _write_frame(path: pathlib.Path, *, x: float, seed: int, size: int = 256) ->
             'pixel_size_um': 0.5,
             'channel': 'BF',
             'objective': {'id': '20x'},
-            'exposure_time_ms': 2.0,
+            'exposure_ms': 2.0,
             'gain_db': 1.0,
             'illumination_ma': 5.0,
-            'z_pos_um': 5000.0,
+            'z_um': 5000.0,
             'plate_pos_mm': {'x': x, 'y': 11.24},
             'datetime': datetime.datetime(2026, 10, 7, 12, 0, 0),
             'significant_bits': 8,
@@ -72,6 +76,25 @@ def _write_frame(path: pathlib.Path, *, x: float, seed: int, size: int = 256) ->
 def _truncate(path: pathlib.Path) -> None:
     with open(path, 'r+b') as f:
         f.truncate(path.stat().st_size // 2)
+
+
+_MODES_BIND = pytest.mark.skipif(
+    sys.platform == 'win32' or os.geteuid() == 0,
+    reason='a file mode binds neither on Windows nor for root',
+)
+
+
+def _a_disk_that_fails_reading(monkeypatch, name: str) -> None:
+    """Every read of the pixels of the file called *name* fails as a failing disk does."""
+    # a stand-in by design: a disk read error, which no folder in a test produces
+    real_asarray = tf.TiffFile.asarray
+
+    def asarray(self, *args, **kwargs):
+        if pathlib.Path(self.filehandle.path).name == name:
+            raise OSError(errno.EIO, 'Input/output error')
+        return real_asarray(self, *args, **kwargs)
+
+    monkeypatch.setattr(tf.TiffFile, 'asarray', asarray)
 
 
 def _run_folder(tmp_path, frames: list[dict]) -> pathlib.Path:
@@ -179,23 +202,90 @@ class TestTheReader:
         with pytest.raises(InputFramesUnusableError) as refused:
             image_utils.load_pixels(frame, collapse_legacy_false_color=False)
 
-        assert refused.value.reason == 'unreadable'
+        assert refused.value.reason == 'image_unreadable'
         assert 'cut.tiff' in str(refused.value)
 
-    def test_a_missing_frame_is_refused_naming_it(self, tmp_path):
+    _EVERY_READER: ClassVar[dict] = {
+        'load_pixels': image_utils.load_pixels,
+        'load_pixels_with_timestamp': image_utils.load_pixels_with_timestamp,
+        'read_file_record': image_utils.read_file_record,
+        'read_image_geometry': image_utils.read_image_geometry,
+        'read_tiff_significant_bits': image_utils.read_tiff_significant_bits,
+        'read_tiff_depth_and_record': image_utils.read_tiff_depth_and_record,
+    }
+
+    @classmethod
+    def _misread(cls, path: pathlib.Path, words: str) -> list[str]:
+        """Each reader that does not refuse *path* as unreadable, naming it, in *words*."""
+        misread = []
+        for name, read in cls._EVERY_READER.items():
+            try:
+                read(path)
+            except InputFramesUnusableError as refused:
+                told = str(refused)
+                if (
+                    refused.reason != 'image_unreadable'
+                    or path.name not in told
+                    or words not in told
+                ):
+                    misread.append(f'{name}: {refused.reason}: {told}')
+                elif '[Errno' in told:
+                    misread.append(f"{name}: in Python's rendering: {told}")
+            except Exception as other:  # the answer under test, recorded
+                misread.append(f'{name}: raised {type(other).__name__}: {other}')
+            else:
+                misread.append(f'{name}: read it')
+        return misread
+
+    @_MODES_BIND
+    def test_a_file_the_system_will_not_open_is_refused_by_every_reader_in_its_words(
+        self, tmp_path
+    ):
+        # A folder the system will not search makes even asking whether the
+        # file is there fail, as opening it does.
+        locked = tmp_path / 'locked.tiff'
+        _write_frame(locked, x=1.0, seed=0)
+        shut = tmp_path / 'shut'
+        shut.mkdir()
+        inside = shut / 'inside.tiff'
+        _write_frame(inside, x=1.0, seed=1)
+        locked.chmod(0)
+        shut.chmod(0)
+        try:
+            misread = self._misread(locked, 'Permission denied') + self._misread(
+                inside, 'Permission denied'
+            )
+        finally:
+            shut.chmod(0o700)
+            locked.chmod(0o600)
+
+        assert misread == []
+
+    def test_a_missing_file_is_refused_by_every_reader_as_no_such_file(self, tmp_path):
+        assert self._misread(tmp_path / 'gone.tiff', 'no such file') == []
+
+    def test_a_disk_that_fails_part_way_through_a_read_is_refused_naming_the_file(
+        self, tmp_path, monkeypatch
+    ):
+        frame = tmp_path / 'failing.tiff'
+        _write_frame(frame, x=1.0, seed=0)
+        _a_disk_that_fails_reading(monkeypatch, frame.name)
+
         with pytest.raises(InputFramesUnusableError) as refused:
-            image_utils.read_image_geometry(tmp_path / 'gone.tiff')
+            image_utils.load_pixels(frame)
 
-        assert refused.value.reason == 'unreadable'
-        assert 'gone.tiff' in str(refused.value)
+        assert refused.value.reason == 'image_unreadable'
+        assert frame.name in str(refused.value)
+        assert 'Input/output error' in str(refused.value)
 
 
-# parametrize-justified: each case is a different builder over its own folder shape
-@pytest.mark.parametrize(
+# Each builder over its own folder shape, with the frame it is given that the
+# test damages.
+_EACH_BUILDER = pytest.mark.parametrize(
     ('folder_of', 'bad_frame', 'build'),
     [
         (_z_stacks, 'A1_BF_Z1_0000.tiff', lambda f: ZProjector(has_turret=False).load_folder(
-            path=f, tiling_grids=shipped_grids(), method=ZProjectMethod.Min, channel_colors=release_colors())),
+            path=f, tiling_grids=shipped_grids(), method=ZProjectMethod.MIN, channel_colors=release_colors())),
         (_z_stacks, 'A1_BF_Z1_0000.tiff', lambda f: StackBuilder(has_turret=False).load_folder(
             path=f, tiling_grids=shipped_grids(), save_encoding='right_aligned', channel_colors=release_colors())),
         (_tiles, 'A1_BF_T0_0000.tiff', lambda f: Stitcher(has_turret=False).load_folder(
@@ -203,6 +293,10 @@ class TestTheReader:
     ],
     ids=['z-projection', 'hyperstack', 'stitch'],
 )  # fmt: skip
+
+
+# parametrize-justified: each case is a different builder over its own folder shape
+@_EACH_BUILDER
 def test_a_frame_cut_short_fails_its_group_and_the_others_are_built(
     tmp_path, folder_of, bad_frame, build
 ):
@@ -218,6 +312,82 @@ def test_a_frame_cut_short_fails_its_group_and_the_others_are_built(
     assert not any(name.startswith('A1') for name in made), made
 
 
+# parametrize-justified: each case is a different builder over its own folder shape
+@_MODES_BIND
+@_EACH_BUILDER
+def test_a_frame_the_system_will_not_open_fails_its_group_and_the_others_are_built(
+    tmp_path, folder_of, bad_frame, build
+):
+    folder = folder_of(tmp_path)
+    (folder / bad_frame).chmod(0)
+
+    with pytest.raises(PostProcessingFailedError) as incomplete:
+        build(folder)
+
+    assert bad_frame in str(incomplete.value)
+    assert 'Permission denied' in str(incomplete.value)
+    made = _outputs(folder)
+    assert any(name.startswith('A2') for name in made), made
+    assert not any(name.startswith('A1') for name in made), made
+
+
+def test_a_stitch_tile_cut_short_fails_its_group_once_in_the_readers_words(tmp_path):
+    # Its header still reads, so its pixels fail inside each algorithm, where
+    # the last fallback once told it under its own name.
+    folder = _tiles(tmp_path)
+    _truncate(folder / 'A1_BF_T1_0000.tiff')
+
+    with pytest.raises(PostProcessingFailedError) as incomplete:
+        Stitcher(has_turret=False).load_folder(
+            path=folder, tiling_grids=shipped_grids(), channel_colors=release_colors()
+        )
+
+    ((_, cause),) = incomplete.value.errors
+    assert 'A1_BF_T1_0000.tiff' in cause and 'stitching failed' not in cause, cause
+    assert cause.rstrip('.') in str(incomplete.value) and 'log' not in str(incomplete.value)
+
+
+def test_a_failed_group_is_one_error_the_reporters(tmp_path, caplog):
+    """The build logs each failed group at INFO; the outcome that names them
+    is the one ERROR, the reporter's."""
+    import logging
+
+    from _lumascope.modules.notification_center import NotificationCenter
+
+    folder = _z_stacks(tmp_path)
+    _truncate(folder / 'A1_BF_Z1_0000.tiff')
+
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(PostProcessingFailedError) as incomplete:
+            _zproject(folder)
+        NotificationCenter().report_outcome(
+            incomplete.value, solicited=True, category='Post-processing', log_only=True
+        )
+
+    errors = [(r.name, r.getMessage()[:60]) for r in caplog.records if r.levelno >= logging.ERROR]
+    assert [name for name, _ in errors] == ['LVP.outcomes'], errors
+    told_at_info = [r for r in caplog.records if 'A1_BF_Z1_0000.tiff' in r.getMessage()]
+    assert any(r.levelno == logging.INFO for r in told_at_info), 'the group is not in the log'
+
+
+def test_a_hyperstack_plane_the_disk_fails_to_read_during_the_write_fails_its_group(
+    tmp_path, monkeypatch
+):
+    # The planes are read inside the stack's write, so the failure must be
+    # told as the input's, not the output's.
+    folder = _z_stacks(tmp_path)
+    _a_disk_that_fails_reading(monkeypatch, 'A1_BF_Z1_0000.tiff')
+
+    with pytest.raises(PostProcessingFailedError) as incomplete:
+        _hyperstack(folder)
+
+    told = str(incomplete.value)
+    assert 'A1_BF_Z1_0000.tiff' in told and 'Input/output error' in told, told
+    made = _outputs(folder)
+    assert any(name.startswith('A2') for name in made), made
+    assert not any(name.startswith('A1') for name in made), made
+
+
 def test_a_slice_of_another_size_fails_its_group_and_the_others_are_built(tmp_path):
     folder = _z_stacks(tmp_path, size=128)
 
@@ -225,7 +395,7 @@ def test_a_slice_of_another_size_fails_its_group_and_the_others_are_built(tmp_pa
         ZProjector(has_turret=False).load_folder(
             path=folder,
             tiling_grids=shipped_grids(),
-            method=ZProjectMethod.Min,
+            method=ZProjectMethod.MIN,
             channel_colors=release_colors(),
         )
 
@@ -269,7 +439,7 @@ class TestAHyperstackLeavesNothingWhenRefused:
         tf.imwrite(str(tmp_path / 'b.tiff'), second)
         return pd.DataFrame(
             [
-                {'Filepath': name, 'Color': 'BF', 'Scan Count': 0, 'Z-Slice': z,
+                {'Filepath': name, 'channel': 'BF', 'Scan Count': 0, 'Z-Slice': z,
                  'X': 1.0, 'Y': 2.0, 'Z': 3.0 + z, 'Well': 'A1'}
                 for z, name in enumerate(('a.tiff', 'b.tiff'))
             ]
@@ -290,9 +460,9 @@ class TestAHyperstackLeavesNothingWhenRefused:
                 channel_colors=release_colors(),
             )
 
-        assert refused.value.reason == 'geometry'
-        assert not (tmp_path / 'out.ome.tiff').exists()
-        assert not (tmp_path / 'out.ome.tiff.tmp').exists()
+        assert refused.value.reason == 'images_not_one_shape'
+        # Neither the output nor its temporary (named from it).
+        assert [p.name for p in tmp_path.iterdir() if p.name.startswith('out.ome.tiff')] == []
 
 
 def test_a_custom_steps_refusal_names_no_well(tmp_path):
@@ -300,7 +470,7 @@ def test_a_custom_steps_refusal_names_no_well(tmp_path):
     for z, color in ((0, 'BF'), (1, 'BF'), (0, LED1)):
         name = f'{color}_{z}.tiff'
         _write_frame(tmp_path / name, x=1.0, seed=z, size=8)
-        rows.append({'Filepath': name, 'Color': color, 'Scan Count': 0, 'Z-Slice': z,
+        rows.append({'Filepath': name, 'channel': color, 'Scan Count': 0, 'Z-Slice': z,
                      'X': 1.0, 'Y': 2.0, 'Z': 3.0, 'Well': ''})  # fmt: skip
 
     result = StackBuilder._create_stack(
@@ -315,7 +485,20 @@ def test_a_custom_steps_refusal_names_no_well(tmp_path):
     assert result['error'].startswith('Cannot build a hyperstack: its channels')
 
 
-def test_a_composite_of_a_simulator_runs_folder_fails_only_the_damaged_position(tmp_path):
+def _lock(path: pathlib.Path) -> None:
+    path.chmod(0)
+
+
+# parametrize-justified: a frame that will not decode and one the system will
+# not open are two clauses of the reader's one refusal
+@pytest.mark.parametrize(
+    'damage',
+    [
+        pytest.param(_truncate, id='cut-short'),
+        pytest.param(_lock, id='not-opened', marks=_MODES_BIND),
+    ],
+)
+def test_a_composite_of_a_simulator_runs_folder_fails_only_the_damaged_position(tmp_path, damage):
     """The folder is a simulator run's: two positions, BF and LED 1 at each."""
     from _lumascope.modules.composite_generation import CompositeGeneration
     from _lumascope.modules.scope_session import ScopeSession
@@ -331,7 +514,7 @@ def test_a_composite_of_a_simulator_runs_folder_fails_only_the_damaged_position(
         base = _make_single_step_protocol().step_row(step_index=0)
         steps = [
             {**base, 'Name': f'p{p}_{color}', 'Label': f'p{p}_{color}', 'X': x,
-             'Color': color, 'Channel Group ID': p, 'Step Index': 2 * p + c}
+             'channel': color, 'Channel Group ID': p, 'Step Index': 2 * p + c}
             for p, x in enumerate((10.0, 30.0))
             for c, color in enumerate(('BF', LED1))
         ]  # fmt: skip
@@ -342,7 +525,7 @@ def test_a_composite_of_a_simulator_runs_folder_fails_only_the_damaged_position(
         p for p in tmp_path.iterdir() if p.is_dir() and (p / 'protocol_record.tsv').exists()
     )
     bad_frame = next(run_dir.glob(f'p0_{LED1}*.tiff'))
-    _truncate(bad_frame)
+    damage(bad_frame)
 
     with pytest.raises(PostProcessingFailedError) as incomplete:
         CompositeGeneration(has_turret=False).load_folder(
@@ -358,11 +541,45 @@ def test_a_composite_of_a_simulator_runs_folder_fails_only_the_damaged_position(
     assert not any(name.startswith('p0') for name in made), made
 
 
+def test_a_composite_whose_source_states_a_broken_record_fails_that_position_alone(tmp_path):
+    """A record whose time does not parse is a file the build cannot use: that
+    position's composite fails in the reader's words, naming the file, and the
+    other positions are built."""
+    folder = _run_folder(
+        tmp_path,
+        [
+            {'name': f'{well}_{color}', 'well': well, 'x': 14.38 + 9 * w, 'color': color}
+            for w, well in enumerate(('A1', 'A2'))
+            for color in ('BF', LED1)
+        ],
+    )
+    broken = folder / f'A1_{LED1}_0000.tiff'
+    pixels = tf.imread(str(broken))
+    with tf.TiffWriter(str(broken)) as tif:
+        tif.write(pixels, metadata={'Channel': {'Name': ['BF']}, 'Plane': {'Timestamp': 'noon'}})
+
+    from _lumascope.modules.composite_generation import CompositeGeneration
+
+    with pytest.raises(PostProcessingFailedError) as incomplete:
+        CompositeGeneration(has_turret=False).load_folder(
+            path=folder,
+            tiling_grids=shipped_grids(),
+            brightness_thresholds_percent={LED1: 50},
+            channel_colors=release_colors(),
+        )
+
+    ((_, cause),) = incomplete.value.errors
+    assert broken.name in cause and 'Error generating composite' not in cause, cause
+    made = _outputs(folder)
+    assert any(name.startswith('A2') for name in made), made
+    assert not any(name.startswith('A1') for name in made), made
+
+
 def _zproject(folder):
     return ZProjector(has_turret=False).load_folder(
         path=folder,
         tiling_grids=shipped_grids(),
-        method=ZProjectMethod.Min,
+        method=ZProjectMethod.MIN,
         channel_colors=release_colors(),
     )
 

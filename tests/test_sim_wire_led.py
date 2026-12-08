@@ -128,8 +128,43 @@ class TestSpec:
 
     def test_the_image_runs_the_shipped_led_firmware_on_its_runtime(self):
         image = LED.image()
-        assert image.firmware_mpy.endswith('led-field.mpy')
+        assert (
+            image.files['main.mpy']
+            == (sim_backend._PACKAGE / 'firmware' / 'led-field.mpy').read_bytes()
+        )
         assert image.runtime == MOTOR.image().runtime
+
+    @pytest.mark.firmware_tier
+    def test_a_5_0_board_runs_the_build_named_on_that_builds_own_micropython(self):
+        """Each LED build of the 5.0 tree is for one MicroPython, the field
+        boards' or the latest, and its board runs on that runtime with the
+        tree's `led` module beside the loop."""
+        images = {
+            build: LedBoardSpec('LS850T', firmware='5.0', build=build).image()
+            for build in ('led-field', 'led-factory')
+        }
+        assert {build: image.runtime for build, image in images.items()} == {
+            'led-field': str(sim_backend.runtime_path('field')),
+            'led-factory': str(sim_backend.runtime_path('5.0')),
+        }
+        assert all('led.mpy' in image.files for image in images.values())
+        assert all('main.mpy' not in image.files for image in images.values())
+
+    def test_a_firmware_and_build_that_name_no_led_image_are_refused(self):
+        """The 5.0 firmware is stated with one of its LED builds, the field
+        firmware with none, and no other firmware is an LED board's."""
+        refused = {
+            (('firmware', '3.0'),): 'is not one of',
+            (('firmware', '5.0'),): 'runs one of the builds',
+            (('firmware', '5.0'), ('build', 'motor')): 'runs one of the builds',
+            (('build', 'led-field'),): 'has no builds',
+        }
+        said = {}
+        for stated in refused:
+            with pytest.raises(ValueError) as raised:
+                LedBoardSpec('LS850T', **dict(stated))
+            said[stated] = str(raised.value)
+        assert all(words in said[stated] for stated, words in refused.items()), said
 
 
 # The field firmware's DAC frames (K78): soft reset, CONFIG with DAC6 and
@@ -205,8 +240,6 @@ class TestTheFirmwareBoots:
             assert board.firmware_date == '2024-06-05'
             assert board.firmware_version is None
             assert not board.firmware_silent
-            # The connect's safety LEDS_OFF was acknowledged.
-            assert board.last_safety_off_error is None
         finally:
             board.disconnect()
 
@@ -239,12 +272,12 @@ def lit():
 
 
 @pytest.mark.firmware_tier
-def test_the_first_command_after_connect_gets_its_own_reply():
-    # Connect turns the LEDs off. A reply to that left unread is taken by
-    # the next command as its own: INFO would read 'LED 0 has been turned off'.
+def test_the_command_after_an_all_off_gets_its_own_reply():
+    # The all-off's reply is several lines. One left unread is taken by the
+    # next command as its own: INFO would read 'LED 0 has been turned off'.
     board = LEDBoard(backend=SimWireBackend(None, led=LED))
     try:
-        assert board.last_safety_off_error is None
+        board.leds_off()
         assert 'Version' in board.exchange_command('INFO', timeout=2)
     finally:
         board.disconnect()
@@ -408,12 +441,10 @@ def _read_for(port, seconds):
 
 
 def _booted_led_port():
+    # The open returns once the board's power-on boot is over, so the
+    # firmware is at its command loop.
     backend = SimWireBackend(None, led=LED)
     port = backend.open(port=LED_DEVICE, baudrate=115200, timeout=0.1, write_timeout=1)
-    deadline = time.monotonic() + 5
-    while b'Calibration' not in _read_for(port, 0.2):
-        if time.monotonic() > deadline:
-            raise AssertionError('the LED board never printed its INFO banner at boot')
     return backend, port
 
 

@@ -3,7 +3,8 @@
 
 Each example is a task a reader copies: its test runs it and asserts what
 the task leaves -- the file, the record, the outcome -- and runs its REST
-twin, ``<name>.sh``, line by line on a simulated server and asserts the same.
+twin, ``<name>.sh``, under bash against a simulated server and asserts the
+same.
 An example that only had to run raised nothing while it saved a saturated
 frame, so ran-without-raising is not a test of one.
 
@@ -17,9 +18,9 @@ rather than matching text. A ban on a spelling would be fooled by an
 alias import and would mis-fire on the first real-hardware example.
 
 Each example is the SAME code path both ways. In-suite, the conftest's
-heavy-dep mocks serve the imports and the settings the process prepared
-are the fast tier's; standalone, the real installed deps and the user's
-settings do. The subprocess witness proves the standalone form still works
+heavy-dep mocks serve the imports and the installation each test runs from
+holds the fast tier's settings; standalone, the real installed deps and the
+user's settings do. The subprocess witness proves the standalone form still works
 outside the suite's mock environment; one witness suffices because the
 import environment is the only thing that differs between the two forms.
 
@@ -32,16 +33,20 @@ so a slow CI box cannot flake the suite on wall clock.
 import ast
 import inspect
 import itertools
+import json
+import os
 import pathlib
 import runpy
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 
 import pytest
 from tests.ast_seams import REPO_ROOT, tracked_files
 from tests.case_walk import failing_cases
-from tests.guards.test_api_doc_guard import ShellRun, curl_failures
+from tests.installation_fixtures import an_installation_holding
 from tests.settings_fixtures import complete_settings
 
 EXAMPLES_DIR = REPO_ROOT / 'docs' / 'api_examples'
@@ -56,25 +61,32 @@ EXAMPLES = sorted(
 _SENTINEL = object()
 
 
-@pytest.fixture(autouse=True)
-def prepared_settings(tmp_path):
-    """The settings this process prepared, as an example reads them, for the test's length.
+@pytest.fixture
+def microscope():
+    """The model the installation declares: the shipped template's, unless a test names another."""
+    return 'LS850'
 
-    ``load_user_settings()`` answers the settings a process has prepared, as
-    the GUI's own scripts read them, and only an unprepared process reads
-    ``data/current.json`` -- gitignored and per-machine. So the test prepares
+
+@pytest.fixture(autouse=True)
+def prepared_settings(tmp_path, monkeypatch, microscope):
+    """The settings an example reads, for the test's length.
+
+    An example reads ``load_user_settings('.')``, the installation it is run
+    from, and the checkout's own ``data/current.json`` is gitignored and
+    per-machine. So each test runs from an installation of its own holding
     them: the shipped template on the fast tier, the live folder in the
     test's own directory. A shipped script carries no test-only parameter,
-    and what it saves is the test's to read. The suite's later simulated
-    scopes read the same globals for their model, so they are restored.
-    """
-    from _lumascope.modules import settings_init
+    and what it saves is the test's to read.
 
-    saved = {name: getattr(settings_init, name) for name in ('settings', 'rejected_current_json')}
-    settings_init.settings = complete_settings(live_folder=str(tmp_path / 'live'))
-    yield settings_init.settings
-    for name, value in saved.items():
-        setattr(settings_init, name, value)
+    They are a new install's, as the reader's first run is: nobody has told
+    the scope which objective is mounted, so each example, and each twin
+    through ``served``, answers that itself or is refused.
+    """
+    settings = complete_settings(
+        live_folder=str(tmp_path / 'live'), objective_confirmed=None, microscope=microscope
+    )
+    monkeypatch.chdir(an_installation_holding(tmp_path / 'run_from', settings))
+    return settings
 
 
 def _run_example(name):
@@ -83,42 +95,116 @@ def _run_example(name):
 
 
 @pytest.fixture
-def served(prepared_settings):
-    """Runs an example's REST twin on a simulated server; answers its client and its run.
+def served(prepared_settings, tmp_path):
+    """Runs an example's REST twin under bash on a simulated server; answers its client and its folder.
 
-    The server is the one ``python -m lumascope.rest --simulate`` serves: a session
-    brought up from the prepared settings, its startup motion run.
+    The server is the one the README starts, ``python -m lumascope.rest
+    --simulate --installation <a copy of data/>``: a session brought up as that
+    command brings it up, on the test's installation -- the shipped data and a
+    new install's settings -- its startup motion run, served by the one
+    builder on a port the system found free. The twin runs as a reader runs
+    it, ``bash <twin>`` in a folder of its own with ``LVP_PORT`` naming the
+    port, and exits 0: each of its curls ends the script on an answer it did
+    not expect, and each refusal it shows on purpose is checked to be that
+    refusal. What it downloads is in the folder answered.
     """
-    from fastapi.testclient import TestClient
+    import httpx
 
     from _lumascope.modules.scope_session import ScopeSession
-    from _lumascope.rest.app import build_app
+    from _lumascope.rest.server import build_server
 
-    session = ScopeSession.create(prepared_settings.copy(), simulate=True)
-    session.run_application_session()
-    with TestClient(build_app(session)) as client:
+    missing = [tool for tool in ('bash', 'curl', 'jq') if shutil.which(tool) is None]
+    if missing:
+        pytest.skip(f'the REST twins run under bash with curl and jq; not installed: {missing}')
+    # The installation prepared_settings made and runs the test from.
+    installation = pathlib.Path.cwd()
+    with socket.create_server(('127.0.0.1', 0)) as probe:
+        port = probe.getsockname()[1]
+    settings_file = ScopeSession.user_settings_file(installation)
+    current = json.loads(pathlib.Path(settings_file).read_text(encoding='utf-8'))
+    current['rest_api'] = {
+        'enabled': True,
+        'address': '127.0.0.1',
+        'port': port,
+        'allowed_clients': [],
+    }
+    pathlib.Path(settings_file).write_text(json.dumps(current), encoding='utf-8')
+    session = ScopeSession.create(
+        ScopeSession.load_user_settings(str(installation)),
+        installation_path=str(installation),
+        simulate=True,
+        warn_pre_release=False,
+        settings_file=settings_file,
+    )
+    server = build_server(session, shut_down=session.shutdown)
+    thread = threading.Thread(target=server.run)
+    try:
+        # The startup motion first, as the command runs it before it serves.
+        session.startup_motion()
+        thread.start()
+        while not server.serving:
+            assert thread.is_alive(), 'the server ended before it served'
+            thread.join(0.01)
+        folder = tmp_path / 'twin'
+        folder.mkdir()
 
         def run_twin(name):
             path = EXAMPLES_DIR / f'{name}.sh'
-            run = ShellRun()
-            lines = enumerate(path.read_text().splitlines(), 1)
-            failures = curl_failures(lines, path.name, client, run)
-            assert not failures, (
-                f'{path.name} has a curl line that does not answer as its comment states. '
-                'Correct the line or its comment.\n' + '\n'.join(failures)
+            ran = subprocess.run(
+                ['bash', str(path)],
+                cwd=folder,
+                env={**os.environ, 'LVP_PORT': str(port)},
+                capture_output=True,
+                text=True,
+                timeout=180,
             )
-            return client, run
+            assert ran.returncode == 0, (
+                f'{path.name} exited {ran.returncode}: an answer it did not expect.\n'
+                f'stdout tail:\n{ran.stdout[-2000:]}\nstderr tail:\n{ran.stderr[-2000:]}'
+            )
+            return client, folder
 
-        yield run_twin
-    session.shutdown()
+        with httpx.Client(base_url=f'http://127.0.0.1:{port}', timeout=60) as client:
+            yield run_twin
+    finally:
+        if not server.close():
+            # It stopped before it served, so the session is the test's to close.
+            session.shutdown()
+        if thread.ident is not None:
+            thread.join(60)
+            assert not thread.is_alive()
 
 
-def test_every_example_has_its_twin_and_its_outcome_test():
-    """An example is run by a test of what it leaves, and has its REST twin."""
-    tested = {name for name in EXAMPLES if any(t.startswith(f'test_{name}_') for t in globals())}
+def _jobs_of(client, member):
+    """The served session's jobs of the member named ``member``, oldest first."""
+    return [
+        job
+        for job in reversed(client.get('/api/v1/jobs').json())
+        if job['member'].rsplit('/', 1)[-1] == member
+    ]
+
+
+def _files_job(client, run_job):
+    """The files job of ``run_job``, read once it has ended."""
+    return client.get(f'/api/v1/jobs/{run_job["files"]["id"]}').json()
+
+
+def test_every_example_has_its_twin_and_its_outcome_tests():
+    """An example and its REST twin are each run by a test of what it leaves.
+
+    A twin's test runs it under bash through ``served``, which fails it on
+    any exit but 0, so every twin is run.
+    """
+    tests = [t for t in globals() if t.startswith('test_')]
     for name in EXAMPLES:
         assert (EXAMPLES_DIR / f'{name}.sh').is_file(), f'{name}.py has no REST twin {name}.sh'
-        assert name in tested, f'{name}.py has no test_{name}_... asserting what it leaves'
+        over_rest = f'test_{name}_over_rest_'
+        assert any(t.startswith(f'test_{name}_') and not t.startswith(over_rest) for t in tests), (
+            f'{name}.py has no test_{name}_... asserting what it leaves'
+        )
+        assert any(t.startswith(over_rest) for t in tests), (
+            f'{name}.sh has no {over_rest}... running it and asserting what it leaves'
+        )
 
 
 def _full_scale(bits):
@@ -130,25 +216,46 @@ def test_first_still_saves_a_lit_unsaturated_still_and_its_record():
 
     still = _run_example('first_still')
     assert (still.channel, still.well_label) == ('BF', 'B2')
-    assert still.frame.held_channel == 'BF'
-    assert still.frame.dark is False
+    assert still.record.held_channel == 'BF'
+    assert still.record.dark is False
     assert still.statistics.maximum < _full_scale(still.significant_bits)
     record = read_file_record(still.file)
     assert (record['channel'], record['illumination_ma'], record['dark']) == ('BF', 5.0, False)
 
 
-def test_first_still_over_rest_saves_the_same_still(served, tmp_path):
+def test_first_still_over_rest_saves_the_same_still(served):
     from _lumascope.modules.image_utils import read_file_record
 
-    client, run = served('first_still')
-    still = client.get(f'/api/v1/jobs/{run.variables["JOB"]}').json()['result'][0]
+    client, folder = served('first_still')
+    [job] = _jobs_of(client, 'start_save_still')
+    still = job['result'][0]
     assert (still['channel'], still['well_label']) == ('BF', 'B2')
-    assert still['frame']['dark'] is False
+    assert still['record']['dark'] is False
     assert still['statistics']['maximum'] < _full_scale(still['significant_bits'])
-    downloaded = tmp_path / 'still.tiff'
-    downloaded.write_bytes(run.written['still.tiff'])
-    record = read_file_record(downloaded)
+    record = read_file_record(folder / 'still.tiff')
     assert (record['channel'], record['illumination_ma'], record['dark']) == ('BF', 5.0, False)
+
+
+@pytest.mark.parametrize('microscope', ['LS820'])
+def test_first_still_on_a_scope_with_no_stage_saves_its_still_where_it_is(microscope):
+    """An LS820 has focus alone: the example asks the scope, moves to no well, and saves."""
+    still = _run_example('first_still')
+    assert still.channel == 'BF'
+    assert still.record.dark is False
+    assert still.statistics.maximum < _full_scale(still.significant_bits)
+
+
+@pytest.mark.parametrize('microscope', ['LS820'])
+def test_first_still_over_rest_on_a_scope_with_no_stage_saves_its_still_where_it_is(
+    served, microscope
+):
+    """The twin asks the scope too: it exits 0, having moved to no well, with its still saved and downloaded."""
+    client, folder = served('first_still')
+    [job] = _jobs_of(client, 'start_save_still')
+    still = job['result'][0]
+    assert still['channel'] == 'BF'
+    assert still['record']['dark'] is False
+    assert (folder / 'still.tiff').is_file()
 
 
 @pytest.mark.slow
@@ -198,36 +305,33 @@ def test_channel_settings_takes_each_still_with_the_settings_it_wrote():
     assert [
         (
             s.channel,
-            s.frame.held_channel,
-            list(s.frame.illumination_ma.values()),
-            s.frame.exposure_ms,
-            s.frame.gain_db,
+            s.record.held_channel,
+            list(s.record.illumination_by_address_ma.values()),
+            s.record.exposure_ms,
+            s.record.gain_db,
         )
         for s in stills
     ] == list(_CHANNEL_STILLS)
     for s in stills:
-        assert _lit_and_unsaturated(s.frame.dark, s.statistics.maximum, s.significant_bits), s
+        assert _lit_and_unsaturated(s.record.dark, s.statistics.maximum, s.significant_bits), s
 
 
 def test_channel_settings_over_rest_takes_the_same_stills(served):
-    client, run = served('channel_settings')
-    stills = [
-        client.get(f'/api/v1/jobs/{run.variables[job]}').json()['result'][0]
-        for job in ('BF_JOB', 'EX488_JOB', 'RAW_JOB')
-    ]
+    client, _ = served('channel_settings')
+    stills = [job['result'][0] for job in _jobs_of(client, 'start_save_still')]
     assert [
         (
             s['channel'],
-            s['frame']['held_channel'],
-            list(s['frame']['illumination_ma'].values()),
-            s['frame']['exposure_ms'],
-            s['frame']['gain_db'],
+            s['record']['held_channel'],
+            list(s['record']['illumination_by_address_ma'].values()),
+            s['record']['exposure_ms'],
+            s['record']['gain_db'],
         )
         for s in stills
     ] == list(_CHANNEL_STILLS)
     for s in stills:
         assert _lit_and_unsaturated(
-            s['frame']['dark'], s['statistics']['maximum'], s['significant_bits']
+            s['record']['dark'], s['statistics']['maximum'], s['significant_bits']
         ), s
 
 
@@ -238,54 +342,76 @@ def test_scan_completes_and_keeps_an_image_of_each_well():
     outcome, files, run_dir = _run_example('scan')
     assert outcome.status is RunStatus.COMPLETED, outcome.message
     assert (outcome.captures.asked, outcome.captures.captured) == (2, 2)
-    assert (files.outcome, files.written) == (FilesOutcome.WRITTEN, 2)
+    assert (files.status, files.written) == (FilesOutcome.WRITTEN, 2)
     records = [read_file_record(p) for p in sorted(run_dir.glob('*.tiff'))]
-    assert [(r['channel'], r['plate']['well_label'], r['dark']) for r in records] == [
+    assert [(r['channel'], r['labware']['well_label'], r['dark']) for r in records] == [
         ('BF', 'B2', False),
         ('BF', 'B3', False),
     ]
 
 
-def test_scan_over_rest_completes_and_keeps_its_images(served, tmp_path):
+def test_scan_over_rest_completes_and_keeps_its_images(served):
     from _lumascope.modules.image_utils import read_file_record
 
-    client, run = served('scan')
-    files = client.get(f'/api/v1/jobs/{run.variables["FILES"]}').json()
+    client, folder = served('scan')
+    [job] = _jobs_of(client, 'start_single_scan')
+    assert job['result']['status'] == 'completed', job
+    assert (job['result']['captures']['asked'], job['result']['captures']['captured']) == (2, 2)
+    files = _files_job(client, job)
     assert files['status'] == 'completed', files
-    assert (files['result']['outcome'], files['result']['written']) == ('written', 2)
-    downloaded = tmp_path / 'first.tiff'
-    downloaded.write_bytes(run.written['first.tiff'])
-    record = read_file_record(downloaded)
-    assert (record['channel'], record['plate']['well_label'], record['dark']) == (
+    assert (files['result']['status'], files['result']['written']) == ('written', 2)
+    record = read_file_record(folder / 'first.tiff')
+    assert (record['channel'], record['labware']['well_label'], record['dark']) == (
         'BF',
         'B2',
         False,
     )
 
 
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_scan_over_rest_on_a_turret_scope_downloads_the_image_its_run_named(served, microscope):
+    """On a turret scope a run's image names carry the objective; the twin takes the name from the run's listing, not by hand."""
+    client, folder = served('scan')
+    [job] = _jobs_of(client, 'start_single_scan')
+    assert job['result']['status'] == 'completed', job
+    assert (folder / 'first.tiff').is_file()
+
+
 def _slice_steps_um(paths):
     from _lumascope.modules.image_utils import read_file_record
 
-    z = sorted(read_file_record(p)['z_pos_um'] for p in paths)
+    z = sorted(read_file_record(p)['z_um'] for p in paths)
     return [round(b - a, 1) for a, b in itertools.pairwise(z)]
 
 
-def test_z_stack_saved_writes_a_slice_per_step_of_its_range():
+def test_z_stack_saved_writes_a_slice_per_step_of_its_range_and_their_maximum_projection():
     from _lumascope.modules.run_outcome import FilesOutcome, RunStatus
 
-    outcome, files, slices = _run_example('z_stack_saved')
+    outcome, files, slices, projection = _run_example('z_stack_saved')
     assert outcome.status is RunStatus.COMPLETED, outcome.message
-    assert (files.outcome, files.written, len(slices)) == (FilesOutcome.WRITTEN, 5, 5)
+    assert (files.status, files.written, len(slices)) == (FilesOutcome.WRITTEN, 5, 5)
     assert _slice_steps_um(slices) == [5.0] * 4
+    assert projection == slices[0].parent / 'ZProject' / 'ZStack_BF_0000_zproj_max.tiff'
+    assert projection.is_file()
 
 
-def test_z_stack_saved_over_rest_writes_the_same_slices(served, prepared_settings):
-    client, run = served('z_stack_saved')
-    files = client.get(f'/api/v1/jobs/{run.variables["FILES"]}').json()
+def test_z_stack_saved_over_rest_writes_the_same_slices_and_projection(served, prepared_settings):
+    client, _ = served('z_stack_saved')
+    [job] = _jobs_of(client, 'start_zstack')
+    assert job['result']['status'] == 'completed', job
+    files = _files_job(client, job)
     assert files['status'] == 'completed', files
-    assert (files['result']['outcome'], files['result']['written']) == ('written', 5)
-    run_dir = pathlib.Path(prepared_settings['live_folder']) / run.variables['RUN_DIR']
+    assert (files['result']['status'], files['result']['written']) == ('written', 5)
+    run_dir = pathlib.Path(prepared_settings['live_folder']) / job['progress']['run_dir']['name']
     assert _slice_steps_um(sorted(run_dir.glob('*.tiff'))) == [5.0] * 4
+    [build] = _jobs_of(client, 'start_build')
+    assert build['status'] == 'completed', build
+    [step] = build['result']['built']
+    [projection] = [path['name'] for path in step['result']['artifact_paths']]
+    assert (
+        projection == f'{job["progress"]["run_dir"]["name"]}/ZProject/ZStack_BF_0000_zproj_max.tiff'
+    )
+    assert (pathlib.Path(prepared_settings['live_folder']) / projection).is_file()
 
 
 def test_stop_a_run_ends_it_aborted_after_its_first_scan_with_its_images_written():
@@ -294,16 +420,109 @@ def test_stop_a_run_ends_it_aborted_after_its_first_scan_with_its_images_written
     outcome, files = _run_example('stop_a_run')
     assert (outcome.status, outcome.reason) == (RunStatus.ABORTED, 'stopped')
     assert outcome.captures.captured == 3 < outcome.captures.asked
-    assert (files.outcome, files.written) == (FilesOutcome.WRITTEN, 3)
+    assert (files.status, files.written) == (FilesOutcome.WRITTEN, 3)
 
 
-def test_stop_a_run_over_rest_ends_its_job_aborted(served):
-    client, run = served('stop_a_run')
-    job = client.get(f'/api/v1/jobs/{run.variables["JOB"]}').json()
-    assert job['status'] == 'completed', job
+def test_stop_a_run_over_rest_ends_it_aborted_after_its_first_scan_with_its_images_written(
+    served,
+):
+    client, _ = served('stop_a_run')
+    [job] = _jobs_of(client, 'start_protocol')
+    assert job['status'] == 'stopped', job
     outcome = job['result']
     assert (outcome['status'], outcome['reason']) == ('aborted', 'stopped')
-    assert outcome['captures']['captured'] < outcome['captures']['asked']
+    assert outcome['captures']['captured'] == 3 < outcome['captures']['asked']
+    files = _files_job(client, job)
+    assert (files['result']['status'], files['result']['written']) == ('written', 3)
+
+
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_motion_moves_each_axis_within_its_travel_stops_a_move_and_turns_the_turret(microscope):
+    """A scope with a stage and a turret: Z where it was sent, a started move ended by its stop or its arrival, the turret on slot 2."""
+    z_travel, positions, stop_ended, turret = _run_example('motion')
+    assert z_travel.min_um <= 4000.0 <= z_travel.max_um
+    # The turret's change puts Z back where it was.
+    assert positions['Z'].position_um == pytest.approx(4000.0, abs=1.0)
+    assert {p.state for p in positions.values()} == {'idle'}, positions
+    # The fast simulator can finish a short move before its stop lands.
+    assert stop_ended in ('stopped', 'arrived')
+    assert (turret.state, turret.slot) == ('idle', 2), turret
+
+
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_motion_over_rest_moves_stops_and_turns_the_turret(served, microscope):
+    """The twin exits 0: every move's job completed, the stopped one ended stopped or arrived, the turret on slot 2."""
+    client, _ = served('motion')
+    stopped = _jobs_of(client, 'start_move_xy')[-1]
+    assert stopped['status'] in ('completed', 'stopped'), stopped
+    [turn] = _jobs_of(client, 'start_move_turret')
+    assert turn['status'] == 'completed', turn
+    assert client.get('/api/v1/scope/motion/turret_status').json()['slot'] == 2
+
+
+def test_still_as_array_takes_a_lit_unsaturated_still_at_the_cameras_depth():
+    still = _run_example('still_as_array')
+    assert still.image.ndim == 2
+    assert (still.record.held_channel, still.record.dark) == ('BF', False)
+    assert 0 < still.image.max() < _full_scale(still.significant_bits)
+
+
+def test_still_as_array_over_rest_downloads_the_record_and_pixels_the_headers_describe(served):
+    """The twin keeps the answer whole: its record, then exactly the pixels its headers shape."""
+    import numpy as np
+
+    _, folder = served('still_as_array')
+    headers = {
+        name.strip().lower(): value.strip()
+        for name, _, value in (
+            line.partition(':')
+            for line in (folder / 'still.headers').read_text().splitlines()
+            if ':' in line
+        )
+    }
+    body = (folder / 'still.bin').read_bytes()
+    size = int(headers['x-record-length'])
+    record = json.loads(body[:size])
+    rows, columns = (int(n) for n in headers['x-image-shape'].split(','))
+    pixels = np.frombuffer(body[size:], dtype=np.dtype(headers['x-image-dtype']).newbyteorder('<'))
+    assert pixels.size == rows * columns
+    assert (record['held_channel'], record['dark']) == ('BF', False)
+    assert 0 < pixels.max() < _full_scale(int(headers['x-significant-bits']))
+
+
+def test_listen_hears_the_clamp_the_stage_and_every_event_of_its_scan():
+    outcomes, positions, heard, steps_seen = _run_example('listen')
+    assert 'value_clamped' in [note.reason for note in outcomes]
+    assert {'X', 'Y'} <= set(positions)
+    # Up to the scan's end in order, a frame after each step's start; the
+    # run's end and its files' after it, in no fixed order.
+    assert heard[:6] == [
+        ('scan_started', 0),
+        ('step_started', 0),
+        ('frame_captured', 'BF'),
+        ('step_started', 1),
+        ('frame_captured', 'BF'),
+        ('scan_ended', 0),
+    ]
+    assert sorted(heard[6:]) == [('files_written', 'written'), ('run_ended', 'completed')]
+    # A poll sees only where the run is when it reads, so it may miss a step.
+    assert set(steps_seen) <= {0, 1} and steps_seen == sorted(steps_seen)
+
+
+def test_listen_over_rest_hears_the_clamp_the_stage_and_its_runs_events_on_the_stream(served):
+    """The stream sends the clamp as an outcome, the stage's moves, and the run's events but its frames."""
+    client, folder = served('listen')
+    [job] = _jobs_of(client, 'start_single_scan')
+    events = [json.loads(line) for line in (folder / 'events.jsonl').read_text().splitlines()]
+    assert 'value_clamped' in [e['data']['reason'] for e in events if e['event'] == 'outcome']
+    assert {'X', 'Y'} <= {e['data']['axis'] for e in events if e['event'] == 'position'}
+    run_events = [
+        e['event']
+        for e in events
+        if isinstance(e['data'], dict) and (e['data'].get('run') or {}).get('job') == job['id']
+    ]
+    assert run_events[:4] == ['scan_started', 'step_started', 'step_started', 'scan_ended']
+    assert sorted(run_events[4:]) == ['files_written', 'run_ended']
 
 
 def test_refusals_and_faults_meets_one_refusal_of_each_cause():
@@ -318,8 +537,9 @@ def test_refusals_and_faults_meets_one_refusal_of_each_cause():
 
 
 def test_refusals_and_faults_over_rest_answers_each_problem(served):
-    client, run = served('refusals_and_faults')
-    job = client.get(f'/api/v1/jobs/{run.variables["JOB"]}').json()
+    client, _ = served('refusals_and_faults')
+    assert _jobs_of(client, 'start_move_z') == []
+    [job] = _jobs_of(client, 'start_save_still')
     assert job['status'] == 'failed', job
     assert (job['error']['reason'], job['error']['status']) == ('not_connected', 503)
 
@@ -331,8 +551,9 @@ def test_control_session_acts_in_it_and_refuses_outside_it_and_after_it():
 
 
 def test_control_session_over_rest_acts_in_it_and_refuses_outside_it_and_after_it(served):
-    client, run = served('control_session')
-    job = client.get(f'/api/v1/jobs/{run.variables["JOB"]}').json()
+    client, _ = served('control_session')
+    assert _jobs_of(client, 'start_move_z') == []
+    [job] = _jobs_of(client, 'start_save_still')
     assert job['status'] == 'completed', job
     assert job['result'][0]['channel'] == 'BF'
     assert client.get('/api/v1/control').json() is None
@@ -498,3 +719,58 @@ def test_a_planted_unmarked_read_and_import_are_reported(live_roots):
         'planted:3  scope.wellplate_loader.get_plate_list  -> Lumascope.wellplate_loader',
     ):
         assert expected in reported, reported
+
+
+HELLO_POSTPROC = EXAMPLES_DIR / 'hello_postproc'
+TUTORIAL = REPO_ROOT / 'docs' / 'plugin-tutorial.md'
+
+
+def test_the_plugin_tutorials_files_are_the_shipped_hello_postproc():
+    """The tutorial shows the two files api_examples/hello_postproc ships, byte for byte, so neither drifts."""
+    import re
+
+    page = TUTORIAL.read_text(encoding='utf-8')
+    shown = {
+        'hello_postproc/__init__.py': re.search(
+            r'### `hello_postproc/__init__.py`\n\n```python\n(.*?)```\n', page, re.S
+        ).group(1),
+        'pyproject.toml': re.search(
+            r'A minimum `pyproject.toml` for the `hello_postproc` package above:\n\n```toml\n(.*?)```\n',
+            page,
+            re.S,
+        ).group(1),
+    }
+    differ = [
+        name
+        for name, text in shown.items()
+        if (HELLO_POSTPROC / name).read_text(encoding='utf-8') != text
+    ]
+    assert not differ, f'the tutorial and api_examples/hello_postproc differ in: {differ}'
+
+
+def test_the_hello_postproc_plugin_writes_its_summary_into_a_full_protocols_folder(tmp_path):
+    """The tutorial's plugin, loaded as LumaViewPro loads it, runs after a Full Protocol with no call of its own."""
+    import importlib.util
+    from unittest.mock import patch
+
+    from tests.test_composite_run_e2e import headless_settings, open_composite_session
+    from tests.test_the_session_hosts_the_plugins import _drain_lane, _EntryPoint, _run_protocol
+
+    package = HELLO_POSTPROC / 'hello_postproc' / '__init__.py'
+    spec = importlib.util.spec_from_file_location('hello_postproc', package)
+    plugin = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plugin)
+    with open_composite_session(headless_settings(tmp_path)) as (session, runner):
+        with patch('importlib.metadata.entry_points', return_value=[_EntryPoint(plugin)]):
+            session.load_plugins()
+        assert 'hello_postproc' in session.plugins.post_processing.names(), (
+            session.plugin_health.not_loaded
+        )
+        run, _files = _run_protocol(runner, tmp_path)
+        _drain_lane(session)
+        run_dir = run.progress().run_dir
+
+    summary = (run_dir / 'hello_postproc' / 'summary.txt').read_text(encoding='utf-8')
+    tiffs = sorted(p.name for p in run_dir.glob('*.tif*'))
+    assert tiffs, f'the run saved no TIFF: {sorted(p.name for p in run_dir.iterdir())}'
+    assert f'tiff_count: {len(tiffs)}' in summary, summary

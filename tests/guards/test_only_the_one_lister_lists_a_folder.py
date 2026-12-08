@@ -29,10 +29,6 @@ _OUTPUT_FOLDERS = {
         "(tmp_path / 'Manual').rglob('*.tiff')",
     ): "the test's own capture folder",
     (
-        'tests/guards/test_memory_cap.py',
-        "(REPO_ROOT / 'build').glob('memcap_*.txt')",
-    ): 'the measurement files a run writes under the ignored build/',
-    (
         'tests/guards/test_profile_trace.py',
         'Path(base).iterdir()',
     ): "the trace folder the test's own run wrote",

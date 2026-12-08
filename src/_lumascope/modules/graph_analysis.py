@@ -24,13 +24,24 @@ TRENDLINE_OPERATION = PostProcessingOperation.TRENDLINE
 
 
 class Trendline(enum.StrEnum):
-    """The kind of curve a graph's trendline is fitted as."""
+    """The kind of curve a graph's trendline is fitted as.
 
-    LINEAR = 'Linear'
-    QUADRATIC = 'Quadratic'
-    EXPONENTIAL = 'Exponential'
-    POWER = 'Power'
-    LOGARITHMIC = 'Logarithmic'
+    Each kind carries ``label``, the word a window shows for it.
+    """
+
+    label: str
+
+    def __new__(cls, value: str, label: str) -> Trendline:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.label = label
+        return member
+
+    LINEAR = 'linear', 'Linear'
+    QUADRATIC = 'quadratic', 'Quadratic'
+    EXPONENTIAL = 'exponential', 'Exponential'
+    POWER = 'power', 'Power'
+    LOGARITHMIC = 'logarithmic', 'Logarithmic'
 
 
 # Power and Logarithmic take the log of X; a time is measured from the first
@@ -93,7 +104,7 @@ def fit_trendline(kind: Trendline, x: pd.Series, y: pd.Series) -> TrendlineFit:
         ArgumentRefusedError: ``'not_offered'``, naming ``trendline``: the
             kind is not one this pair of columns takes, offering those it
             takes (``trendline_kinds``).
-        PostProcessingRefusedError: operation ``'Trendline'``, reason
+        PostProcessingRefusedError: operation ``TRENDLINE``, reason
             ``fit_impossible``; the values cannot give that curve. The
             message names the values and how many.
         numpy.linalg.LinAlgError: a fit the checks admitted did not converge;
@@ -167,7 +178,7 @@ def draw_graph(
 
     Built without pyplot, so no figure is held after its last reference
     goes and two threads can each draw their own. With *x* or *y* None it
-    is the empty frame, labelled, that a graph shows before its axes are
+    is the empty frame, labeled, that a graph shows before its axes are
     chosen.
     """
     figure = Figure()

@@ -13,7 +13,7 @@ recognises.
 
 Now the mode is stated once. The session holds it, the run plan freezes it
 at the run's start, and the writer takes it as a required constructor
-argument. Only the writer's canonical ``Turret<n>`` token remains.
+argument. Only the writer's canonical ``Slot<n>`` token remains.
 """
 
 import ast
@@ -33,11 +33,12 @@ from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.exceptions import ControlSessionRefusedError
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.run_outcome import EndingLatch
+from tests.protocol_drives import a_frame_sizing
 
 
 def _turret_token(session) -> str:
     """The token the writer renders for the turret slot in the light path."""
-    return f'Turret{session.scope.motion.turret_status().slot}'
+    return f'Slot{session.scope.motion.turret_status.slot}'
 
 
 def _saved_frames(tmp_path) -> list[str]:
@@ -52,7 +53,7 @@ class TestTheSessionRecordsTheMode:
 
         with open_composite_session(settings, engineering_mode=True) as (session, runner):
             assert session.engineering_mode is True
-            runner.run_composite(sequence_name='eng', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
             token = _turret_token(session)
 
         frames = _saved_frames(tmp_path)
@@ -65,10 +66,12 @@ class TestTheSessionRecordsTheMode:
         run names its files without the turret position."""
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             assert session.engineering_mode is False
-            runner.run_composite(sequence_name='prod', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         for name in _saved_frames(tmp_path):
-            assert 'Turret' not in name, f'{name} carries a turret token outside engineering mode'
+            assert not re.search(r'_(Slot|Turret)\d', name), (
+                f'{name} carries a turret token outside engineering mode'
+            )
 
 
 class TestTheModeHasOneWriter:
@@ -110,11 +113,12 @@ class TestAModeTurnedOnAfterTheSessionIsBuiltIsTheRuns:
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             session.set_engineering_mode(True)
             outcome = runner.start_composite(
-                sequence_name='gui',
                 parent_dir=str(tmp_path),
             )
             settled = outcome.result(timeout=120)
-            assert settled is not None and settled.merged, 'the run never settled'
+            assert settled is not None and settled.artifact_path is not None, (
+                'the run never settled'
+            )
             token = _turret_token(session)
 
         for name in _saved_frames(tmp_path):
@@ -129,7 +133,7 @@ class TestOneTokenOneSpelling:
             session,
             runner,
         ):
-            runner.run_composite(sequence_name='once', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
             token = _turret_token(session)
 
         for name in _saved_frames(tmp_path):
@@ -163,6 +167,7 @@ class TestTheWriterIsHandedTheMode:
             'timestamp_overlay': True,
             'video_max_fps': 0,
             'video_sizing_fps': None,
+            'frame_sizing': a_frame_sizing(),
             'run_claim': lent_run_claim(),
             'labware': plate(),
             'to_plate': None,

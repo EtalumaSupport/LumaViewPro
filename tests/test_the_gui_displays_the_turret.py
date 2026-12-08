@@ -58,7 +58,7 @@ class _AskingStand(_Stand):
 
 
 class _RunNowExecutor:
-    """The io lane as the display sees it: the task runs, then its
+    """The motion lane as the display sees it: the task runs, then its
     callback when it has one, whether the task raised or not. What it
     raised is kept, as the real lane reports it rather than dropping it."""
 
@@ -116,7 +116,7 @@ def _built(monkeypatch, session, cls):
         SimpleNamespace(
             scope=session.scope,
             session=session,
-            io_executor=_RunNowExecutor(),
+            motion_executor=_RunNowExecutor(),
             lumaview=SimpleNamespace(scope=session.scope),
             motion_settings=SimpleNamespace(
                 ids={
@@ -180,6 +180,17 @@ class TestTheDisplayIsTheApisAnswer:
         assert stand.prompts == 0
         stand.clock.run()
         assert stand.prompts == 1
+
+    def test_an_unknown_objective_is_recorded_with_the_api_s_reason(self, stand, monkeypatch):
+        # The log is the product here: the OBJECTIVE line a support read finds.
+        shown = []
+        monkeypatch.setattr(
+            vc.gui_logger, 'display', lambda name, value: shown.append((name, value))
+        )
+        stand.show_turret_state(prompt=False)
+        assert stand.ids['assign_objective_btn'].text == 'Assign Objective'
+        ((_, line),) = [entry for entry in shown if entry[0] == 'OBJECTIVE']
+        assert line.startswith('Unknown (slot_unknown) slot=None')
 
     def test_a_known_slot_shows_its_button_and_its_objective(self, stand, session):
         home_sim_scope(session.scope)
@@ -321,7 +332,7 @@ class TestTheAskedQuestion:
     def test_it_proposes_the_slot_s_assignment(self, session):
         home_sim_scope(session.scope)
         session.scope.motion.move_turret(2)
-        question = session.current_slot_objective_question()
+        question = session.current_slot_objective_question
         assert (question.turret_slot, question.proposed) == (2, '4x Oly')
 
     def test_a_slot_holding_glass_the_catalogue_lacks_proposes_the_default(self, session):
@@ -329,14 +340,14 @@ class TestTheAskedQuestion:
 
         home_sim_scope(session.scope)
         session.scope.motion.move_turret(4)
-        question = session.current_slot_objective_question()
+        question = session.current_slot_objective_question
         assert question.proposed == DEFAULT_PROPOSED_OBJECTIVE_ID
         session.confirm_objective(question.proposed, slot=question.turret_slot)
         assert session.settings['turret_objectives'][4] == DEFAULT_PROPOSED_OBJECTIVE_ID
 
     def test_an_unknown_slot_is_refused(self, session):
         with pytest.raises(ObjectiveUnknownError) as excinfo:
-            session.current_slot_objective_question()
+            _ = session.current_slot_objective_question
         assert excinfo.value.reason == 'slot_unknown'
 
     def test_a_scope_with_no_turret_is_asked_with_no_slot(self):
@@ -347,7 +358,7 @@ class TestTheAskedQuestion:
             simulate=True,
         )
         try:
-            question = turretless.current_slot_objective_question()
+            question = turretless.current_slot_objective_question
             turretless.confirm_objective('20x Phase', slot=question.turret_slot)
             objective = turretless.scope.runtime_state.get_current_objective_id()
         finally:

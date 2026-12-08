@@ -4,8 +4,8 @@
 The close's disconnect() shuts the scope's lanes, then writes every axis
 UNKNOWN, which tells the position listeners; the window's bridge schedules
 the XY readout and the stage map for the next Kivy tick. Both read
-get_axis_limits only to clamp a position the API already keeps inside
-travel, and get_axis_limits refuses scope_disconnected once the lanes are
+axis_limits only to clamp a position the API already keeps inside
+travel, and axis_limits refuses scope_disconnected once the lanes are
 shut: the refusal was raised on the Kivy clock, the loop ended, and on_stop
 never ran (the LS850T, 2026-10-15 and 2026-10-16).
 
@@ -63,9 +63,12 @@ def window(tmp_path, monkeypatch):
     stage._prev_x_target = stage._prev_y_target = None
     stage._prev_x_current = stage._prev_y_current = None
     stage.draw_labware = lambda *a, **k: stage.draw_labware_io_calculations()
-    monkeypatch.setattr(session.scope.runtime_state, 'get_labware', _refuse_to_draw)
+    monkeypatch.setattr(session.scope, 'labware', lambda labware_id: _refuse_to_draw())
     ctx = SimpleNamespace(
-        lumaview=SimpleNamespace(scope=session.scope),
+        # STOP's redraw is the Session's read; the widget write is Kivy's.
+        lumaview=SimpleNamespace(
+            scope=session.scope, draw_stop_button=lambda: session.something_to_stop
+        ),
         scope=session.scope,
         session=session,
         settings={'stage_offset': {'x': 0, 'y': 0}},

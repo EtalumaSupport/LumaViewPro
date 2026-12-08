@@ -60,7 +60,7 @@ def _step(name, index, *, x, gain, sum_count=1, autofocus=False):
         'Y': 20.0,
         'Z': 5000.0,
         'Auto_Focus': autofocus,
-        'Color': 'BF',
+        'channel': 'BF',
         'False_Color': False,
         'Illumination': 1.0,
         'Gain': gain,
@@ -76,7 +76,6 @@ def _step(name, index, *, x, gain, sum_count=1, autofocus=False):
         'Z-Stack Group ID': -1,
         'Acquire': 'image',
         'Video Config': {'duration': 1.0},
-        'Stim_Config': {},
         'Step Index': index,
         'Auto_Named': False,
         'Label': '',
@@ -94,7 +93,7 @@ def _protocol(steps):
             'period': datetime.timedelta(minutes=1.0),
             'duration': datetime.timedelta(hours=1.0),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )
@@ -177,8 +176,8 @@ class TestALateWriteRecordsItsFrame:
                 f'{name} records {metadata.get("illumination_by_channel_ma")}: a run lights '
                 "its step's one LED, and its file says so"
             )
-            assert metadata['plate'].get('well_label') == well, (
-                f'{name} records well {metadata["plate"].get("well_label")!r}, not {well!r}: the step '
+            assert metadata['labware'].get('well_label') == well, (
+                f'{name} records well {metadata["labware"].get("well_label")!r}, not {well!r}: the step '
                 "position on the protocol's 6-well plate"
             )
             recorded = datetime.datetime.fromisoformat(metadata['timestamp_iso'])
@@ -210,7 +209,7 @@ class TestALateWriteRecordsItsFrame:
 
         metadata, _ = files['C1']
         assert metadata.get('frames_summed') == 3, metadata.get('frames_summed')
-        assert metadata.get('exposure_time_ms') == 2.5, metadata.get('exposure_time_ms')
+        assert metadata.get('exposure_ms') == 2.5, metadata.get('exposure_ms')
 
     @pytest.mark.slow
     def test_an_autofocused_file_records_the_z_it_was_taken_at(self, tmp_path, monkeypatch):
@@ -226,7 +225,7 @@ class TestALateWriteRecordsItsFrame:
         stage_z_at_capture = {}
 
         def _note_stage_z(writer, step):
-            reported = writer._scope.motion.axis_positions()['Z']
+            reported = writer._scope.motion.axis_positions['Z']
             stage_z_at_capture[step['Name']] = reported.position_um
 
         files = _run_with_every_write_held(
@@ -241,8 +240,8 @@ class TestALateWriteRecordsItsFrame:
             'autofocus left the stage at the planned height, so this run cannot tell the '
             "frame's Z from the step's"
         )
-        assert metadata.get('z_pos_um') == pytest.approx(stage_z_at_capture['C2'], abs=1e-4), (
-            f'the file records Z {metadata.get("z_pos_um")}, but the frame was taken at '
+        assert metadata.get('z_um') == pytest.approx(stage_z_at_capture['C2'], abs=1e-4), (
+            f'the file records Z {metadata.get("z_um")}, but the frame was taken at '
             f'{stage_z_at_capture["C2"]}'
         )
 
@@ -270,8 +269,8 @@ class TestAFileNamesTheWellAtThePositionItRecords:
 
         metadata, _ = files['B3']
         assert metadata.get('plate_pos_mm') is None, metadata.get('plate_pos_mm')
-        assert 'well_label' not in metadata['plate'], (
-            f'the file states no position but names well {metadata["plate"]["well_label"]!r}, '
+        assert 'well_label' not in metadata['labware'], (
+            f'the file states no position but names well {metadata["labware"]["well_label"]!r}, '
             "the well under the step's planned X/Y"
         )
 
@@ -288,5 +287,5 @@ class TestAManualStillRecordsItsFrame:
 
         metadata = read_file_record(path)
         assert metadata.get('illumination_ma') == 40.0, metadata.get('illumination_ma')
-        assert metadata['plate'].get('well_label') == well, (well, metadata['plate'])
+        assert metadata['labware'].get('well_label') == well, (well, metadata['labware'])
         assert metadata.get('frames_summed') == 1

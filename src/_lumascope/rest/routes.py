@@ -3,8 +3,8 @@
 
 The Session is the root: its member ``m`` is ``/api/v1/m``, and a
 sub-object reached through a read (``scope``, ``scope.motion``) is a path
-segment, so ``ScopeSession.scope.motion.move_xy`` is
-``/api/v1/scope/motion/move_xy``. Names are the Python names. A read
+segment, so ``ScopeSession.scope.motion.start_move_xy`` is
+``/api/v1/scope/motion/start_move_xy``. Names are the Python names. A read
 -- a property, or a method marked ``reads`` -- is ``GET``, a read method's
 arguments in the query string; a setter marked ``sets`` is ``PUT`` on its
 read's path, its arguments a JSON object by parameter name, answered with
@@ -19,14 +19,16 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import inspect
 import json
 import pathlib
 import typing
 
 import pydantic
 
-from _lumascope.modules import wire_encoding
-from _lumascope.modules.exceptions import RemedyName
+from _lumascope.modules import api_surface, wire_encoding
+from _lumascope.modules.exceptions import RefusalCause
+from _lumascope.modules.notification_center import Outcome, OutcomeKind
 from _lumascope.modules.operation import Operation
 from _lumascope.modules.wire_encoding import WireMember, WireParameter
 
@@ -55,10 +57,24 @@ _QUERY_SCALARS = (
     wire_encoding.HANDLE,
     wire_encoding.JOB,
 )
+
+
+def _described_in_markdown(schema: dict, model: type) -> None:
+    """Publish *model*'s own docstring as Markdown, as every route's words are.
+
+    Each field's words are on its property, so the description leaves an
+    Attributes: section out rather than say them twice.
+    """
+    if model.__doc__:
+        schema['description'] = api_surface.markdown_of(
+            inspect.cleandoc(model.__doc__), leave_out=('Attributes',)
+        )
+
+
 # An answer's model only describes: the server sends what ``encode`` made,
 # never checked against it. Open, since a record's subclass is sent with
 # the keys it adds, and the description must not refuse what is sent.
-ANSWER_CONFIG = pydantic.ConfigDict(extra='allow')
+ANSWER_CONFIG = pydantic.ConfigDict(extra='allow', json_schema_extra=_described_in_markdown)
 
 
 class Handle(pydantic.BaseModel):
@@ -84,27 +100,33 @@ class PathAnswer(pydantic.BaseModel):
     host_path: str
 
 
-class RemedyAnswer(pydantic.BaseModel):
-    """The one action that answers a refusal: the remedy to send back to ``apply_remedy``, and the words that offer it."""
+def body_of(
+    function: typing.Callable[..., object], names: tuple[str, ...], model: str
+) -> type[pydantic.BaseModel]:
+    """The model a hand-written route reads *names* of *function*'s parameters by.
 
-    model_config = ANSWER_CONFIG
-    member: RemedyName
-    confirm_text: str
-    cancel_text: str
+    Each is typed, defaulted and described as a generated route's is: by
+    its annotation's inbound form, its default, and its ``Args:`` entry;
+    every one optional, so a parameter the client leaves out takes the
+    function's own default.
 
-
-class RefusalAnswer(pydantic.BaseModel):
-    """A refusal a record holds, as a refused call's problem carries it.
-
-    Beside these keys, any field the refusal's type publishes.
+    Raises:
+        NoWireFormError: a parameter named has no inbound form.
     """
-
-    model_config = ANSWER_CONFIG
-    kind: str
-    reason: str | None
-    title: str
-    detail: str
-    remedy: RemedyAnswer | None
+    signature = inspect.signature(function)
+    words = _words_of(function.__doc__ or '')
+    classes, aliases = wire_encoding.project_classes(), wire_encoding.project_aliases()
+    fields = {}
+    for name in names:
+        text = wire_encoding.annotation_text(function.__annotations__[name])
+        parameter = WireParameter(
+            name,
+            wire_encoding.inbound(text, classes, aliases),
+            False,
+            signature.parameters[name].default,
+        )
+        fields[name] = _field(parameter, {}, words[name])
+    return pydantic.create_model(model, __config__=_MODEL_CONFIG, **fields)
 
 
 class JobProgress(pydantic.BaseModel):
@@ -231,7 +253,7 @@ def _paired_read(owner: type, setter: WireMember, by_name: dict[str, WireMember]
     setter's key, by name and type; and what the setter writes is what the
     read answers: its one other argument is of the read's answer type (the
     read may add None), or its other arguments are the fields of the record
-    the read answers, by name and type.
+    the read answers, by name and type (each field may add None).
 
     Raises:
         TypeError: the read is missing, is not a read, or does not pair.
@@ -256,8 +278,11 @@ def _paired_read(owner: type, setter: WireMember, by_name: dict[str, WireMember]
     if (
         record is not None
         and answered == _kinds((record,))
-        and [(p.name, _kinds(p.alternatives)) for p in written]
-        == [(f, _kinds(alts)) for f, alts in record.fields]
+        and [p.name for p in written] == [f for f, _ in record.fields]
+        and all(
+            _kinds(p.alternatives) <= _kinds(alts) <= _kinds(p.alternatives) | {_NONE}
+            for p, (_, alts) in zip(written, record.fields, strict=True)
+        )
     ):
         return read
     answers = sorted(name for _, name, _ in answered)
@@ -275,7 +300,8 @@ def _kinds(alternatives: typing.Iterable[object]) -> set[tuple[str, str, type | 
 def _body(
     owner: type, member: WireMember, records: dict[type, type[pydantic.BaseModel]]
 ) -> type[pydantic.BaseModel]:
-    fields = {p.name: _field(p, records) for p in member.parameters}
+    words = parameter_words(member)
+    fields = {p.name: _field(p, records, words[p.name]) for p in member.parameters}
     return pydantic.create_model(
         f'{owner.__name__}_{member.name}', __config__=_MODEL_CONFIG, **fields
     )
@@ -298,6 +324,7 @@ def query_model(owner: type, member: WireMember) -> type[pydantic.BaseModel]:
             text carries no type to tell them apart.
     """
     where = f'{owner.__name__}.{member.name}'
+    words = parameter_words(member)
     fields: dict[str, tuple[object, object]] = {}
     for p in member.parameters:
         present = [a for a in p.alternatives if not _is_none(a)]
@@ -317,14 +344,41 @@ def query_model(owner: type, member: WireMember) -> type[pydantic.BaseModel]:
                 kind = _type(alternatives, {})
                 fields[f'{p.name}__{field}'] = (
                     typing.Optional[kind],  # noqa: UP045 -- kind may be Annotated
-                    pydantic.Field(default=None, alias=f'{p.name}.{field}'),
+                    pydantic.Field(
+                        default=None,
+                        alias=f'{p.name}.{field}',
+                        description=field_words(present[0].cls, field),
+                    ),
                 )
             continue
         _refuse_no_query_form(where, p.name, present)
-        fields[p.name] = _field(p, {})
+        fields[p.name] = _field(p, {}, words[p.name])
     return pydantic.create_model(
         f'{owner.__name__}_{member.name}_query', __config__=_QUERY_CONFIG, **fields
     )
+
+
+def parameter_words(member: WireMember) -> dict[str, str]:
+    """Each parameter's words of *member*, as Markdown: its docstring's ``Args:`` entry, as the reference renders it."""
+    return _words_of(member.doc)
+
+
+def _words_of(doc: str) -> dict[str, str]:
+    entries = api_surface.entries_of(inspect.cleandoc(doc), 'Args')
+    return {name.lstrip('*'): api_surface.markdown_of(w) for name, w in entries.items()}
+
+
+def field_words(cls: type, name: str) -> str:
+    """The words of what *cls*'s record carries as *name*, as Markdown: what its property says in the OpenAPI.
+
+    A field's are its class's ``Attributes:`` entry; a marked property's, its
+    docstring. Each is rendered as the reference renders it, so a client
+    reads the reference's words.
+    """
+    described = api_surface.field_descriptions(cls)
+    if name in described:
+        return api_surface.markdown_of(described[name])
+    return api_surface.markdown_of(inspect.getdoc(inspect.getattr_static(cls, name).fget))
 
 
 def _is_none(a: wire_encoding.Inbound) -> bool:
@@ -358,7 +412,8 @@ def sent_of_query(query: pydantic.BaseModel) -> dict[str, object]:
 
     A record's ``<parameter>.<field>`` keys are put back together as the
     record's object; a record given in part is given so, and the member's
-    body model refuses it.
+    body model judges it as a body's: a field the record defaults may be
+    left out, any other is refused.
     """
     sent: dict[str, object] = {}
     for key, value in query.model_dump(by_alias=True, include=query.model_fields_set).items():
@@ -371,18 +426,30 @@ def sent_of_query(query: pydantic.BaseModel) -> dict[str, object]:
 
 
 def _field(
-    parameter: WireParameter, records: dict[type, type[pydantic.BaseModel]]
+    parameter: WireParameter, records: dict[type, type[pydantic.BaseModel]], words: str
 ) -> tuple[object, object]:
+    """*parameter* as a property of the model its call is read by, described in *words*."""
     kind = _type(parameter.alternatives, records)
     if parameter.required:
-        return kind, ...
-    # A parameter the client leaves out takes the member's own default: only
-    # what the client sent is passed. The default here only describes it.
+        return kind, pydantic.Field(description=words)
+    return kind, _left_out_takes(parameter.default, words)
+
+
+def _left_out_takes(default: object, words: str) -> object:
+    """A property the client may leave out, which takes *default*: the member's or the record's own.
+
+    Only what the client set is passed on (``model_dump(exclude_unset=True)``),
+    so a property left out reaches the member, or the record, unsent, and
+    it takes its own default. The default here only describes it; one the
+    record makes as it is built has no value to describe.
+    """
+    if default is api_surface.MADE_WHEN_BUILT:
+        return pydantic.Field(default=None, description=words, json_schema_extra=_no_default)
     try:
-        described = json.loads(json.dumps(wire_form(parameter.default)))
+        described = json.loads(json.dumps(wire_form(default)))
     except (wire_encoding.NoWireFormError, TypeError, ValueError):
-        return kind, pydantic.Field(default=None, json_schema_extra=_no_default)
-    return kind, pydantic.Field(default=None, json_schema_extra={'default': described})
+        return pydantic.Field(default=None, description=words, json_schema_extra=_no_default)
+    return pydantic.Field(default=None, description=words, json_schema_extra={'default': described})
 
 
 def wire_form(value: object) -> object:
@@ -430,16 +497,30 @@ def _one(a: wire_encoding.Inbound, records: dict[type, type[pydantic.BaseModel]]
         # A string, so the member's door judges it and a value outside the
         # set is refused in its words; described as the set's values.
         return typing.Annotated[
-            str, pydantic.Field(json_schema_extra={'enum': [wire_form(m) for m in a.cls]})
+            str, pydantic.Field(json_schema_extra={'enum': [wire_form(m) for m in a.offered]})
         ]
     if a.form == wire_encoding.ARRAY:
         return list[_type(a.items, records)] if a.items else list
     if a.form == wire_encoding.OBJECT:
         return dict[str, _type(a.items, records)] if a.items else dict
     if a.cls not in records:
-        fields = {f: (_type(alts, records), ...) for f, alts in a.fields}
+        fields = {f: _record_field(a.cls, f, _type(alts, records)) for f, alts in a.fields}
         records[a.cls] = pydantic.create_model(a.name, __config__=_MODEL_CONFIG, **fields)
     return records[a.cls]
+
+
+def _record_field(cls: type, name: str, kind: object) -> tuple[object, object]:
+    """Field *name* of record *cls*, of *kind*: required unless the record gives it a default.
+
+    One description whether the record is taken or answered, so its one
+    published schema (``_one_schema_per_record``) states both: an answer
+    carries every field, and a body may leave out one the record defaults.
+    """
+    default = api_surface.record_default(cls, name)
+    words = field_words(cls, name)
+    if default is inspect.Parameter.empty:
+        return kind, pydantic.Field(description=words)
+    return kind, _left_out_takes(default, words)
 
 
 def answer_type(alternatives: tuple[wire_encoding.Outbound, ...]) -> object:
@@ -458,7 +539,7 @@ def _answer(a: wire_encoding.Outbound) -> object:
     if a.form == wire_encoding.HANDLE:
         return Handle
     if a.form == wire_encoding.JOB:
-        return Job
+        return _job_of(a.result)
     if a.form == wire_encoding.REFUSAL:
         return RefusalAnswer
     if a.form == wire_encoding.ENUM:
@@ -470,9 +551,10 @@ def _answer(a: wire_encoding.Outbound) -> object:
     if a.form == wire_encoding.OBJECT:
         return dict[str, answer_type(a.items)] if a.items else dict
     if a.cls not in _ANSWER_RECORDS:
-        fields = {f: (answer_type(alts), ...) for f, alts in a.fields}
+        fields = {f: _record_field(a.cls, f, answer_type(alts)) for f, alts in a.fields}
+        # Its description is published as Markdown by ANSWER_CONFIG.
         _ANSWER_RECORDS[a.cls] = pydantic.create_model(
-            a.name, __config__=ANSWER_CONFIG, __doc__=a.cls.__doc__, **fields
+            a.name, __config__=ANSWER_CONFIG, __doc__=api_surface.own_doc(a.cls), **fields
         )
     return _ANSWER_RECORDS[a.cls]
 
@@ -496,6 +578,9 @@ class Job(pydantic.BaseModel):
     running call a member handed back, its operation's (a run's
     ``RunProgress``). ``result`` is the member's answer once the call has
     completed, and ``error`` the problem it ended in once it has failed.
+    ``stopped`` is a call a stop ended, its ``result`` (a run's
+    ``RunOutcome``, a recording's ``RecordingFinished``) or ``error`` (a
+    move's or a home's stop notice) kept.
     ``files``, on a run's job alone, is the job of the run's files: the
     run's job ends as the run lets go of the scope, and its files' job once
     its images are on disk, with the run's ``RunFiles``. A next run is
@@ -505,10 +590,114 @@ class Job(pydantic.BaseModel):
     model_config = ANSWER_CONFIG
     id: str
     member: str
-    status: typing.Literal['running', 'completed', 'failed']
+    status: typing.Literal['running', 'completed', 'failed', 'stopped']
     requested: datetime.datetime
     ended: datetime.datetime | None
     progress: JobProgress | _OPERATION_PROGRESS
     result: typing.Any = pydantic.Field(default=None)
-    error: dict | None = pydantic.Field(default=None)
-    files: Job | None = pydantic.Field(default=None)
+    error: Problem | None = pydantic.Field(default=None)
+    files: _JOB_FILES = pydantic.Field(default=None)
+
+
+# Each operation's job by what it ends with, so a client reading a start
+# route's job reads its result's model: a move's ends with nothing, a
+# build's with its BuildsResult.
+_JOBS: dict[str, type[pydantic.BaseModel]] = {}
+
+
+def _job_of(result: tuple[wire_encoding.Outbound, ...]) -> type[pydantic.BaseModel]:
+    """The model of the job an operation ending with *result* crosses as; ``Job`` when it ends with nothing."""
+    if all(a.form == wire_encoding.SCALAR and a.name == 'None' for a in result):
+        return Job
+    name = f'{_label(result)}Job'
+    if name not in _JOBS:
+        _JOBS[name] = pydantic.create_model(
+            name,
+            __base__=Job,
+            __doc__=f'A job that ends with {_label(result)}: its `result` once it has completed.',
+            result=(answer_type(result) | None, pydantic.Field(default=None)),
+        )
+    return _JOBS[name]
+
+
+def job_answer(returns: tuple[wire_encoding.Outbound, ...]) -> type[pydantic.BaseModel]:
+    """The job a member answering *returns* is answered with: its operation's, never its None."""
+    (job,) = [a for a in returns if a.form == wire_encoding.JOB]
+    return _job_of(job.result)
+
+
+def _label(alternatives: tuple[wire_encoding.Outbound, ...]) -> str:
+    """A model name's part for *alternatives*: a record's name, an array's items' with ``List``."""
+    parts = []
+    for a in alternatives:
+        if a.form == wire_encoding.ARRAY:
+            inner = a.items or tuple(p for part in a.parts for p in part)
+            parts.append(f'{_label(inner)}List')
+        else:
+            parts.append(a.name[:1].upper() + a.name[1:])
+    return 'Or'.join(parts)
+
+
+class RefusalAnswer(pydantic.BaseModel):
+    """A refusal a record holds, as a refused call's problem carries it.
+
+    Beside these keys, any field the refusal's type publishes.
+    """
+
+    model_config = ANSWER_CONFIG
+    kind: str
+    reason: str | None
+    title: str
+    detail: str
+    remedy: _REMEDY
+
+
+# An outcome's remedy, described as the record every other answer carrying
+# one is, so the remedy is one component: read from the Outcome a problem's
+# remedy is written from, which names the Remedy record the root's protocol
+# stands for.
+_REMEDY = answer_type(
+    wire_encoding.outbound(
+        wire_encoding.field_text(Outcome, 'remedy'),
+        wire_encoding.project_classes(),
+        wire_encoding.project_aliases(),
+    )
+)
+
+
+class Problem(pydantic.BaseModel):
+    """An answer that is not a result: an RFC 9457 problem, ``application/problem+json``, whatever its status.
+
+    Beside these keys, a problem carries the fields its type publishes, such
+    as ``argument``, and ``errors`` for a body that does not fit.
+    """
+
+    model_config = ANSWER_CONFIG
+    type: str = pydantic.Field(description='`urn:lumascope:problem:<reason>`, or `about:blank`.')
+    title: str
+    detail: str
+    status: int
+    instance: str = pydantic.Field(description='`urn:uuid:<request id>`.')
+    kind: typing.Literal[tuple(kind.value for kind in OutcomeKind)]
+    reason: str | None = pydantic.Field(description='What a client branches on.')
+    cause: typing.Literal[tuple(cause.value for cause in RefusalCause)] | None = pydantic.Field(
+        description='Whether the same request could succeed later; null for a fault.'
+    )
+    remedy: _REMEDY = pydantic.Field(
+        description='The one action that answers the outcome, when one exists, whatever its kind.'
+    )
+
+
+# A job's ``files``, described from what ``Operation`` declares it is.
+_JOB_FILES = answer_type(
+    wire_encoding.outbound(
+        wire_encoding.field_text(Operation, 'files'),
+        wire_encoding.project_classes(),
+        wire_encoding.project_aliases(),
+    )
+)
+RefusalAnswer.model_rebuild()
+Problem.model_rebuild()
+Job.model_rebuild()
+for _job in _JOBS.values():
+    _job.model_rebuild()

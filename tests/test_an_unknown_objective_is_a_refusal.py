@@ -41,7 +41,7 @@ def _run_on_the_lane():
 def test_is_shown_once_as_a_warning_titled_objective_unknown(centre_posts):
     _run_on_the_lane()
 
-    assert [(n.severity, n.title, n.message) for n in centre_posts] == [
+    assert [(n.severity, n.title, n.detail) for n in centre_posts] == [
         (
             Severity.WARNING,
             'Objective Unknown',

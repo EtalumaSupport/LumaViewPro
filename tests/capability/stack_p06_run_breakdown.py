@@ -18,6 +18,7 @@ import sys
 import time
 
 import harness
+from _lumascope.modules.scope_parts import Board
 from harness import HARDWARE, check, figure, hardware_session, headless_session, probe_dir, report
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import git_revision
@@ -28,7 +29,7 @@ def _run(session, runner, protocol, parent, name):
     parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     pending = runner.start_single_scan(
-        protocol=protocol, sequence_name=name, parent_dir=str(parent), enable_image_saving=True
+        protocol=protocol, parent_dir=str(parent), enable_image_saving=True
     )
     outcome = pending.result(timeout=3600)
     ended = time.monotonic()
@@ -94,7 +95,7 @@ def _validity_summary(run_dir):
 def body(session, runner, live):
     session.select_labware('6 well microplate')
     protocol = session.new_protocol(tiling='1x1')
-    figure('S10.protocol_steps', protocol.num_steps())
+    figure('S10.protocol_steps', protocol.num_steps)
     trace_dir = live / 'profile'
     profile_trace.enable(output_dir=str(trace_dir), commit=git_revision())
     outcome, started, ended, files_done, record = _run(
@@ -126,11 +127,11 @@ def body(session, runner, live):
 def main():
     live = probe_dir('stack_p06')
     if HARDWARE:
-        with hardware_session() as (session, runner):
+        with hardware_session(needs=(Board.CAMERA,)) as (session, runner):
             # The installation's layers may acquire nothing; this run captures
             # BF and LED 0's channel as stills, on the session's settings in memory only.
             for layer in ('BF', LED0):
-                session.set_channel_acquire(layer, 'image')
+                session.set_channel_settings(layer, acquire='image')
             body(session, runner, live)
         sys.exit(report())
     with headless_session(live, acquiring=('BF', LED0)) as (session, runner):

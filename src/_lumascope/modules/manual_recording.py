@@ -22,6 +22,7 @@ arrival time is used and the manifest's timestamp grade reports it.
 """
 
 import concurrent.futures
+import functools
 import threading
 import time
 from collections.abc import Callable
@@ -34,20 +35,14 @@ import pandas as pd
 
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import Frame
-import _lumascope.modules.image_mode as image_mode
-import _lumascope.modules.image_save as image_save
 import _lumascope.modules.image_utils as image_utils
-import _lumascope.modules.layer_record as layer_record
+import _lumascope.modules.channel_record as channel_record
 import _lumascope.modules.wall_time as wall_time
 import _lumascope.modules.path_utils as path_utils
 from _lumascope.lvp_logger import logger, version as lvp_version
 from _lumascope.modules.activity_claim import ControlSession, guarded_write
-from _lumascope.modules.common_utils import (
-    DISK_FLOOR_CHECK_INTERVAL_S,
-    MIN_REQUIRED_DISK_MB,
-    check_disk_space_ok,
-)
-from _lumascope.modules.coord_transformations import PlatePosition
+from _lumascope.modules.common_utils import DiskCheckInterval, recording_write_mb, room_to_start
+from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.labware import Labware
 from _lumascope.modules.axes import StageAxis
 from _lumascope.modules.config_helpers import (
@@ -56,7 +51,8 @@ from _lumascope.modules.config_helpers import (
 )
 from _lumascope.modules.exceptions import (
     POST_PROCESSING_RUNNING_MESSAGE,
-    HyperstackRefusedError,
+    FramesLostIn,
+    HyperstackNotBuiltError,
     InputFramesUnusableError,
     RecordingDetailsNotSavedError,
     RecordingFinalizeError,
@@ -66,7 +62,9 @@ from _lumascope.modules.exceptions import (
     RecordingSavedLateNotice,
     RecordingStoppedError,
     VideoFramesDroppedError,
+    VideoNotFinishedError,
     VideoWriterFailedError,
+    system_words,
 )
 from _lumascope.modules.lumascope_api.frame_record import (
     ClockMapping,
@@ -82,15 +80,17 @@ from _lumascope.modules.recording_frames import (
     RecordingCamera,
     arrival,
     manual_frame_filename_template,
-    orient_and_fit,
+    fit_to_recording,
     filename_time,
     recording_camera,
     write_frame,
 )
+from _lumascope.modules.image_save import RECORDED_FRAME_WRITERS
+from _lumascope.modules.image_mode import RecordingFormat
 from _lumascope.modules.recording_manifest import gather_host_provenance
 from _lumascope.modules.video_cadence import StallWatch, effective_recording_fps, stall_threshold_s
 from _lumascope.modules.video_recording import (
-    END_REASON_START_FAILED,
+    RecordingEndReason,
     RecordingFinished,
     PreRollEnd,
     RecordingConfig,
@@ -148,64 +148,69 @@ _guarded_write = guarded_write(lambda controller: controller._claim)
 
 
 class ManualRecordingController:
-    """One manual-recording flow: snapshot, record, drain, finish.
-
-    Args:
-        scope: The Lumascope instance (frame listener, camera identity,
-            exposure, stage position).
-        settings_snapshot: Returns a private copy of the session's settings;
-            called once per ``start``, after its refusals, and the recording's
-            own settings (rate, duration, format, folder, overlay) are read
-            from that one copy, so a change made while it starts applies to
-            the next recording, not part of this one. The objective and the
-            plate are read once the recording holds the scope, which refuses
-            a change to either.
-        shown_layer: Reads the layer of the session's shown channel, once,
-            at ``start``, once the recording holds the scope: it names the
-            recording.
-        channel_colors: Reads every layer's colour, from the Session's one
-            read of it, once, at ``start``.
-        activity_claim: The session's compare-and-claim handle; passed
-            through to the engine so a recording and a protocol run are
-            mutually exclusive.
-        scheduler: The session's scheduler; the controller arms its own
-            periodic health check on it at ``start`` and disarms at
-            finish. Required: a controller that can start a recording
-            but has no armed health bound is the trap this parameter
-            exists to make unconstructible.
-        post_processing: The session's builds; a recording's stack is
-            built through it.
-        clock: Wall-time source (seconds) for what is measured against
-            frame timestamps: the engine's cadence, and its start on a
-            camera without a clock mapping. Tests drive it.
-        steady_clock: The host's steady clock (nanoseconds) the engine
-            reads its start on through the recording's clock mapping.
-            Tests drive it.
-        elapsed_clock: Elapsed-time source (seconds) for the recording's
-            bounds: its elapsed time, the duration backstop, the stall watch and
-            the disk probe's interval. Monotonic, because wall time steps
-            (an NTP correction, a host resume) and a step would end a good
-            recording early or let one run past its backstop. Tests drive it.
-    """
+    """The manual recording: start it, stop it, and read how far its saving has got; one at a time."""
 
     def __init__(
         self,
         *,
         scope: Any,
         settings_snapshot: Callable[[], dict],
-        shown_layer: Callable[[], str],
-        channel_colors: Callable[[], layer_record.ChannelColors],
+        shown_channel: Callable[[], str],
+        channel_colors: Callable[[], channel_record.ChannelColors],
         activity_claim: Any,
         scheduler: Scheduler,
         post_processing: 'PostProcessingAPI',
+        on_saved: Callable[[Path], None],
         clock: Callable[[], float] = time.time,
         steady_clock: Callable[[], int] = host_clock.steady_ns,
         elapsed_clock: Callable[[], float] = time.monotonic,
     ):
+        """The controller the session builds, over its scope and its parts.
+
+        Args:
+            scope: The Lumascope instance (frame listener, camera identity,
+                exposure, stage position).
+            settings_snapshot: Returns a private copy of the session's settings;
+                called once per ``start``, after its refusals, and the recording's
+                own settings (rate, duration, format, folder, overlay) are read
+                from that one copy, so a change made while it starts applies to
+                the next recording, not part of this one. The objective and the
+                plate are read once the recording holds the scope, which refuses
+                a change to either.
+            shown_channel: Reads the session's shown channel, once, at
+                ``start``, once the recording holds the scope: it names the
+                recording.
+            channel_colors: Reads every channel's color, from the Session's one
+                read of it, once, at ``start``.
+            activity_claim: The session's compare-and-claim handle; passed
+                through to the engine so a recording and a protocol run are
+                mutually exclusive.
+            scheduler: The session's scheduler; the controller arms its own
+                periodic health check on it at ``start`` and disarms at
+                finish. Required: a controller that can start a recording
+                but has no armed health bound is the trap this parameter
+                exists to make unconstructible.
+            post_processing: The session's builds; a recording's stack is
+                built through it.
+            on_saved: Told the recording's folder when its saving has ended
+                with a frame written, before the recording's operation settles.
+            clock: Wall-time source (seconds) for what is measured against
+                frame timestamps: the engine's cadence, and its start on a
+                camera without a clock mapping. Tests drive it.
+            steady_clock: The host's steady clock (nanoseconds) the engine
+                reads its start on through the recording's clock mapping.
+                Tests drive it.
+            elapsed_clock: Elapsed-time source (seconds) for the recording's
+                bounds: its elapsed time, the duration backstop, the stall watch and
+                the disk probe's interval. Monotonic, because wall time steps
+                (an NTP correction, a host resume) and a step would end a good
+                recording early or let one run past its backstop. Tests drive it.
+        """
         self._post_processing = post_processing
+        self._on_saved = on_saved
         self._scope = scope
         self._settings_snapshot = settings_snapshot
-        self._shown_layer = shown_layer
+        self._shown_channel = shown_channel
         self._channel_colors = channel_colors
         self._claim = activity_claim
         self._scheduler = scheduler
@@ -214,8 +219,10 @@ class ManualRecordingController:
         self._elapsed_clock = elapsed_clock
         self._engine: VideoRecordingEngine | None = None
         self._config: RecordingConfig | None = None
-        self._plan: _RecordingPlan | None = None
-        self._writer: VideoWriter | None = None
+        # The active (or last) recording's own state, which its writer lanes
+        # are handed: a lane still inside a write after a discard writes into
+        # its recording, never into a next one started meanwhile.
+        self._recording: _Recording | None = None
         self._start_ts: float | None = None
         self._stall_watch: StallWatch | None = None
         self._effective_fps: float | None = None
@@ -226,8 +233,6 @@ class ManualRecordingController:
         # stall watch's count, since a camera sending frames without their
         # timestamps is delivering, not stalled.
         self._frames_delivered = 0
-        self._hyperstack_rows: list | None = None
-        self._last_disk_check_ts = 0.0
         self._operation: Operation | None = None
         self._finish_thread: threading.Thread | None = None
         # Whether a recording's finish has yet to end. Its own store, not the
@@ -244,7 +249,7 @@ class ManualRecordingController:
         # Why the most recent recording ended when its engine was dropped:
         # only a start unwound after its commit drops it. Every other end
         # is the engine's own reason.
-        self._failed_start_reason: str | None = None
+        self._failed_start_reason: RecordingEndReason | None = None
 
     # ------------------------------------------------------------------
     # Status surface (GUI polls these; all None-safe)
@@ -253,34 +258,40 @@ class ManualRecordingController:
     @api
     @property
     def is_recording(self) -> bool:
-        """True while cadence selection is open.
+        """True from ``start`` until the recording stops taking frames.
+
+        It stops at ``stop``, or at an end ``RecordingFinished.end_reason``
+        names, such as the duration limit (``video.max_duration_s``), the disk
+        running short, a lost or stalled camera, a failed write.
 
         Raises:
             Nothing.
         """
         return self._engine is not None and self._engine.is_recording
 
-    @api
     @property
     def is_draining(self) -> bool:
-        """True while queued frames are still being written.
+        """True from the recording's start until every frame it took is written, while it records as well.
+
+        It does not tell recording from saving: ``is_recording`` does, so
+        a recording is saving while this is True and ``is_recording`` is
+        False. A discard (``ScopeSession.discard_pending_video``) ends it at
+        once.
 
         Raises:
             Nothing.
         """
         return self._engine is not None and self._engine.is_draining
 
-    @api
     @property
     def pending_writes(self) -> int:
-        """Frames enqueued but not yet on disk.
+        """Frames taken but not yet on disk.
 
         Raises:
             Nothing.
         """
         return self._engine.pending_writes if self._engine is not None else 0
 
-    @api
     @property
     def is_busy(self) -> bool:
         """True until the recording, its drain, AND the finish complete.
@@ -305,41 +316,36 @@ class ManualRecordingController:
             return 0.0
         return self._elapsed_clock() - self._start_ts
 
-    @api
     @property
-    def save_folder(self) -> Path | None:
+    def recording_dir(self) -> Path | None:
         """The active (or last) recording's output folder.
 
         Raises:
             Nothing.
         """
-        return self._plan.save_folder if self._plan is not None else None
+        recording = self._recording
+        return recording.plan.save_folder if recording is not None else None
 
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL, Admission.LANE_OVERRIDE))
-    def start(self, *, false_color_on: bool = False) -> 'Operation[RecordingFinished]':
-        """Snapshot configuration and open a recording; returns its operation.
+    def start(self) -> 'Operation[RecordingFinished]':
+        """Start a recording of the shown channel into the live folder; returns its operation.
 
-        Channel IDENTITY (what was imaged) and false-color RENDERING (how
-        it is displayed) are independent. Identity is recorded on every
-        frame; only rendering is conditional. Collapsing the two is what
-        made a brightfield hyperstack impossible to build, since the
-        toggle being off left the channel unnamed. The channel is the shown
-        channel's layer (``session.show_channel``), read once the recording
-        holds the scope, when no light can change and the shown layer cannot
-        move; a start that would make the name false is refused.
-
-        Args:
-            false_color_on: Whether the shown layer is displayed in false colour.
-                Controls rendering alone; grayscale when False.
+        Reads ``video.max_fps``, ``video.max_duration_s``,
+        ``video_recording_format`` and the live folder as it starts. The
+        channel is the shown channel (``session.show_channel``), read once
+        the recording holds the scope, when no light can change and the
+        shown channel cannot move; a start that would make the name false is
+        refused. The frames are rendered in false color when that channel's stored
+        ``false_color`` is on, gray when it is off.
 
         Returns:
             The recording's ``Operation``: done once its frames, MP4 close and
             any hyperstack build are over and a new recording may start, with
-            its ``RecordingFinished``: the ``end_reason``, and how long saving
+            its ``RecordingFinished``: why it ended, and how long saving
             ran on after the recording ended. Its ``stop()`` stops this
             recording as ``stop`` does, and does nothing once it has stopped,
             so it never stops a recording started later.
@@ -348,30 +354,33 @@ class ManualRecordingController:
             RecordingRefusedError: The start cannot proceed, and nothing is
                 committed: ``'recording_active'``, a previous recording is
                 still recording, draining or finishing;
-                ``'exclusive_activity_running'``, another exclusive activity
+                ``'scope_held'``, another exclusive activity
                 is running; ``'post_processing_running'``, a build is on
                 the post-processing lane; ``'falsifying_change_in_flight'``, a
                 turret, frame or light change is under way;
-                ``'other_led_lit'``, an LED other than the shown layer's is
-                lit; ``'camera_holds_another_layer'``, the camera holds
-                another layer's settings than the shown one's;
-                ``'camera_exposure_unknown'``, the camera has no known
-                exposure; ``'changes_not_in_force'``, a change the scope
+                ``'other_led_lit'``, an LED other than the shown channel's is
+                lit; ``'camera_holds_another_channel'``, the camera holds
+                another channel's settings than the shown one's;
+                ``'changes_not_in_force'``, a change the scope
                 recorded did not come into force within a capture's limit,
                 whether the feed is dead or the change never settles;
                 ``'capture_location_unusable'``, the save
                 location cannot be used; ``'names_exhausted'``, the recording's
                 name and every numbered variant are taken there;
-                ``'insufficient_disk'``, free disk is
-                below the floor.
+                ``'disk_space_insufficient'``, free disk at the save location
+                is below what a start needs.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``. Nothing is committed.
+                the scope's shutdown. Nothing is committed.
             ControlSessionRefusedError: ``'control_session_held'``, someone
                 else holds the control session. Nothing is committed.
             ObjectiveUnknownError: No one can say which objective is in the
                 light path, so the recording's frames would carry no scale.
-                Nothing is committed.
+                On a turret scope ``'slot_unknown'``, ``'slot_unassigned'``
+                or ``'not_in_catalog'``: the slot in the light path is not
+                known, has no objective, or has one the catalog lacks.
+                Without a turret ``'objective_not_confirmed'``: no objective has been
+                confirmed. Nothing is committed.
             CameraReadFailedError: The camera did not answer the read of its
                 frame size, or the latch of its clock the recording maps
                 every frame through. Nothing is committed.
@@ -404,16 +413,6 @@ class ManualRecordingController:
 
         scope.camera.refuse_camera_not_connected('start')
 
-        exposure = scope.camera.exposure_ms
-        # A camera whose exposure is unknown (never reported, or lost to a
-        # failed auto read-back) answers None here; the dead-feed bound
-        # derives from it, so refuse loudly instead of fabricating one.
-        if exposure is None or exposure <= 0:
-            raise RecordingRefusedError(
-                reason='camera_exposure_unknown',
-                message='The camera has not reported its exposure time, so the '
-                'recording cannot be started. Reconnect the camera and try again.',
-            )
         video_settings = settings['video']
         max_fps = video_settings['max_fps']
         # Manual recording asks for no rate of its own: it records every
@@ -422,13 +421,13 @@ class ManualRecordingController:
         effective_fps = effective_recording_fps(max_fps)
 
         duration_s = get_manual_video_max_duration(settings)
-        video_as_frames = settings['video_as_frames']
+        recording_format = RecordingFormat(settings['video_recording_format'])
         capture_config = get_image_capture_config_from_settings(settings)
         camera = scope.capabilities
 
         start_dt = wall_time.now()
         start_time_str = start_dt.strftime('%Y-%m-%d_%H.%M.%S')
-        if video_as_frames:
+        if recording_format.writes_frames:
             save_folder = Path(settings['live_folder']) / 'Manual' / f'Video_{start_time_str}'
         else:
             save_folder = Path(settings['live_folder']) / 'Manual'
@@ -443,21 +442,16 @@ class ManualRecordingController:
                 message=str(exc),
             ) from exc
 
-        # PR-2 floor semantics: manual recording is stop-when-I-say, so
-        # the pre-flight is a floor check (can we start safely?), not a
-        # whole-budget reservation; the rolling check in the write edge
-        # carries the guarantee through the recording. Probed on the
-        # live folder -- the save subfolders may not exist yet.
-        ok, free_mb = check_disk_space_ok(live_folder, MIN_REQUIRED_DISK_MB)
-        if not ok:
-            raise RecordingRefusedError(
-                reason='insufficient_disk',
-                message=f'Only {free_mb / 1024:.1f} GB free at the save location; '
-                f'at least {MIN_REQUIRED_DISK_MB / 1024:.0f} GB is required to '
-                'start a recording. Free up space and try again.',
-            )
+        # A manual recording runs until it is stopped, so what it will write
+        # is not known: the start asks the room its frames keep from their
+        # first check, and the rolling check in the write edge carries the
+        # guarantee through the recording.
+        # Probed on the live folder -- the save subfolders may not exist yet.
+        no_room = room_to_start(live_folder, 'a recording', will_write_mb=recording_write_mb())
+        if no_room is not None:
+            raise RecordingRefusedError(reason=no_room.reason, message=no_room.message)
 
-        if video_as_frames:
+        if recording_format.writes_frames:
             # Reserve the per-recording folder here: after the last refusal
             # that can still turn this press away, and before RecordingConfig
             # freezes output_dir, so the config carries the name actually
@@ -491,8 +485,8 @@ class ManualRecordingController:
             # of, whether they were shown in false colour: the video builder
             # colours a rebuild only when it was on, so frames the user
             # deliberately saved gray stay gray, in the colour of the day.
-            # The channel is set once the recording holds the scope.
-            'false_color': false_color_on,
+            # It is the channel's own stored choice, set with the channel once
+            # the recording holds the scope.
             'camera': {
                 'model': camera.camera_model,
                 'serial': camera.camera_serial_number,
@@ -503,10 +497,7 @@ class ManualRecordingController:
                 'software': {'lvp_version': lvp_version},
             },
         }
-        hyperstack = (
-            video_as_frames
-            and capture_config.output_format_sequenced == image_mode.OutputFormat.HYPERSTACK
-        )
+        hyperstack = recording_format.builds_stack
         # What the file will claim of the scope -- its frame size, its
         # objective, its plate and the camera's facts -- is read by the engine
         # once it holds the claim: a turret or frame change can neither start
@@ -515,9 +506,11 @@ class ManualRecordingController:
         claimed = {}
 
         def _make_config() -> tuple[RecordingConfig, ClockMapping | None]:
-            claimed['layer'] = layer = self._shown_layer()
-            _refuse_a_name_that_would_be_false(scope, layer)
-            manifest_extra['channel'] = layer
+            claimed['channel'] = channel = self._shown_channel()
+            _refuse_a_name_that_would_be_false(scope, channel)
+            manifest_extra['channel'] = channel
+            false_color = settings[channel]['false_color']
+            claimed['false_color'] = manifest_extra['false_color'] = false_color
             # The size the file is made at: held, else read, so an unknown one is
             # asked for (CameraReadFailedError when the camera does not answer).
             frame_size = scope.camera.frame_size or scope.camera.read_frame_size()
@@ -527,9 +520,13 @@ class ManualRecordingController:
             # objective would carry no scale while the scope went on with one
             # the person had not confirmed.
             claimed['objective'], _ = scope.runtime_state.resolve_current_objective()
-            claimed['plate'] = scope.runtime_state.get_labware() if video_as_frames else None
-            claimed['to_plate'] = scope.runtime_state.plate_transform() if video_as_frames else None
-            claimed['camera'] = recording_camera(scope) if video_as_frames else None
+            claimed['labware'] = (
+                scope.runtime_state.get_labware() if recording_format.writes_frames else None
+            )
+            claimed['to_plate'] = (
+                scope.runtime_state.plate_transform() if recording_format.writes_frames else None
+            )
+            claimed['camera'] = recording_camera(scope) if recording_format.writes_frames else None
             # A change made just before Record (a gain, an exposure, a move)
             # comes into force first, as it would for a capture, and within
             # a capture's limit: a dead feed or a change that never comes
@@ -577,25 +574,31 @@ class ManualRecordingController:
                 # the start timestamp would describe whichever one it did not
                 # measure. The frames leg owns a per-recording folder and keeps
                 # the default name.
-                manifest_filename=('recording_manifest.json' if video_as_frames else None),
+                manifest_filename=(
+                    'recording_manifest.json' if recording_format.writes_frames else None
+                ),
             )
             return claimed['config'], mapping
 
+        recording = _Recording(disk_check=DiskCheckInterval(self._elapsed_clock))
         engine = VideoRecordingEngine(
-            write_frame=self._write_frame,
+            write_frame=functools.partial(self._write_frame, recording),
+            writers=RECORDED_FRAME_WRITERS if recording_format.writes_frames else 1,
+            on_write_refused=self._stop_for_refused_write,
             claim=self._claim,
             clock=self._clock,
             steady_clock=self._steady_clock,
         )
+        recording.engine = engine
         # The frames leg's folder, reserved above; a start that fails from
         # here on leaves it holding nothing.
-        frames_folder = save_folder if video_as_frames else None
+        frames_folder = save_folder if recording_format.writes_frames else None
 
         # Its stop is this recording's own engine's, never the controller's
         # current one: a late stop reaches an engine already closed, which
         # keeps the reason it closed with. The frame listener stays until
         # the finish removes it; it offers nothing to a closed engine.
-        operation = Operation(stop=lambda: engine.stop('user_stop'))
+        operation = Operation(stop=lambda: engine.stop(RecordingEndReason.STOPPED))
 
         # Engine start is the commit point: it acquires the claim or
         # raises. Assign the rest of the controller's state only after it
@@ -616,20 +619,19 @@ class ManualRecordingController:
         try:
             config = claimed['config']
             plan = _RecordingPlan(
-                video_as_frames=video_as_frames,
+                recording_format=recording_format,
                 save_folder=save_folder,
-                layer=claimed['layer'],
-                false_color_on=false_color_on,
+                channel=claimed['channel'],
+                false_color_on=claimed['false_color'],
                 channel_colors=self._channel_colors(),
                 save_encoding=capture_config.save_encoding,
                 capture_depth=capture_config.capture_depth,
                 camera=claimed['camera'],
-                hyperstack=hyperstack,
                 objective_id=claimed['objective'],
-                labware=claimed['plate'],
+                labware=claimed['labware'],
                 to_plate=claimed['to_plate'],
             )
-            if video_as_frames:
+            if recording_format.writes_frames:
                 _say_what_the_frames_cannot_record(scope, plan.to_plate)
             else:
                 save_folder.mkdir(exist_ok=True, parents=True)
@@ -639,22 +641,24 @@ class ManualRecordingController:
                     width=claimed['frame_size'].width,
                     height=claimed['frame_size'].height,
                     # Rendering: grey keeps the encoder gray, which is what a
-                    # recording with the toggle off must produce.
-                    color=layer_record.shown_color(plan.layer, false_color_on, plan.channel_colors),
+                    # recording with the channel's false colour off must produce.
+                    color=channel_record.shown_color(
+                        plan.channel, plan.false_color_on, plan.channel_colors
+                    ),
                     include_timestamp_overlay=config.timestamp_overlay,
                     vfr=True,
                 )
             with self._state_lock:
                 self._config = config
-                self._plan = plan
-                self._writer = writer
+                recording.plan = plan
+                recording.writer = writer
+                recording.hyperstack_rows = [] if hyperstack else None
+                self._recording = recording
                 self._start_ts = self._elapsed_clock()
                 self._effective_fps = effective_fps
-                self._stall_watch = StallWatch(self._stall_threshold_now(effective_fps, exposure))
+                self._stall_watch = StallWatch(self._stall_threshold_now(effective_fps))
                 self._mapping = claimed['mapping']
                 self._frames_delivered = 0
-                self._hyperstack_rows = [] if hyperstack else None
-                self._last_disk_check_ts = 0.0
                 self._operation = operation
                 self._failed_start_reason = None
             # The frames folder was reserved before the commit point; nothing
@@ -678,31 +682,31 @@ class ManualRecordingController:
             # Past the commit point the engine holds the claim, and this is
             # the only frame holding the writer -- the engine is handed a
             # write_frame callable and can never close it.
-            self._unwind_failed_start(engine, writer, frames_folder)
+            self._unwind_failed_start(recording, writer, frames_folder)
             raise
         rate = (
             'every delivered frame' if effective_fps is None else f'{effective_fps:.2f} fps limit'
         )
         logger.info(
             f'[ManualRecord] Recording started: {rate}, '
-            f'max {duration_s:.0f} s, {"frames" if video_as_frames else "mp4"} '
+            f'max {duration_s:.0f} s, {recording_format} '
             f'-> {save_folder}'
         )
         return operation
 
     def _unwind_failed_start(
-        self, engine: VideoRecordingEngine, writer: Any, frames_folder: Path | None
+        self, recording: '_Recording', writer: Any, frames_folder: Path | None
     ) -> None:
         """Undo a start that raised after the engine committed.
 
         Order matters: stop delivering frames, then end the recording so
-        the writer lane drains and frees the claim, and only then dispose
+        the writer lanes drain and free the claim, and only then dispose
         the artifact -- disposing first would leave the lane writing into
         a closed encoder and count those frames as saved.
         """
         # Idempotent no-op when the failure preceded the arming.
         self._disarm_health_check()
-        self._failed_start_reason = END_REASON_START_FAILED
+        self._failed_start_reason = RecordingEndReason.START_FAILED
         # The listener registers late in start(), so an earlier failure
         # unwinds without one ever having been added: the removal is then a
         # no-op.
@@ -713,7 +717,7 @@ class ManualRecordingController:
         # on the single-worker camera executor, so a wedged writer would take
         # the executor down with it rather than just this recording.
         try:
-            engine.stop(END_REASON_START_FAILED)
+            recording.engine.stop(RecordingEndReason.START_FAILED)
         except Exception:
             logger.exception('[ManualRecord] engine did not end cleanly during start unwind')
 
@@ -730,35 +734,35 @@ class ManualRecordingController:
         _discard_if_empty(frames_folder)
 
         self._engine = None
-        self._writer = None
+        # A finish already started reads the recording's encoder; it was
+        # closed above, and is not closed twice.
+        recording.writer = None
         self._finish_thread = None
         self._finishing = False
 
-    @api
+    @api(is_stop=True)
     def stop(self) -> None:
-        """Close selection; the drain and finish continue on their own.
+        """Stop taking frames; frames already taken are still written.
 
-        Every caller of this -- the Record button, app close, a REST or SDK client
-        -- is the user stopping the recording, so its ``end_reason`` is
-        ``'user_stop'``. The controller's own enders (the duration backstop, the
-        disk floor, a lost camera) name their own, and no caller can write
-        one of those into the manifest.
+        The operation ``start`` returned is done once the file is finished.
+        Its ``RecordingFinished.end_reason`` is ``STOPPED``; a recording
+        that ends on its own names its own end.
 
         Raises:
             Nothing.
         """
-        self._end('user_stop')
+        self._end(RecordingEndReason.STOPPED)
 
     def stop_the_recording_taken_for(self, session: ControlSession) -> None:
         """Stop the recording when it was taken for *session*; nothing otherwise.
 
         For the session ending a control session. A recording that has
         ended since, and the next one -- the operator's, admitted once the
-        session ended -- are not it. Ends as ``stop`` does, ``'user_stop'``.
+        session ended -- are not it. Ends as ``stop`` does, ``STOPPED``.
         """
-        self._end('user_stop', session)
+        self._end(RecordingEndReason.STOPPED, session)
 
-    def _end(self, reason: str, taken_for: ControlSession | None = None) -> None:
+    def _end(self, reason: RecordingEndReason, taken_for: ControlSession | None = None) -> None:
         """Close selection as *reason*, the manifest's ``end_reason``; with *taken_for*, only that session's recording."""
         engine = self._engine
         if engine is None or not engine.stop(reason, taken_for=taken_for):
@@ -768,13 +772,11 @@ class ManualRecordingController:
         # lands between the two is dropped, as one after the removal is.
         self._scope.imaging.remove_frame_listener(self._on_camera_frame)
 
-    @api
     @property
-    def end_reason(self) -> str | None:
+    def end_reason(self) -> RecordingEndReason | None:
         """Why the most recent recording ended, or None before any has.
 
-        Manifest vocabulary ('user_stop', 'duration_elapsed',
-        'camera_stalled', ...), read from the recording's engine as soon
+        The manifest's ``end_reason``, read from the recording's engine as soon
         as its selection closes, so a caller watching is_recording flip
         False can tell a camera death from a user stop while the frames
         still drain. The first close names it: a later stop does not
@@ -817,20 +819,25 @@ class ManualRecordingController:
         # between frames can grow after start: the bound follows it.
         stall_bound_s = self._stall_threshold_now(effective_fps)
         if self._elapsed_clock() - start_ts >= config.duration_s + stall_bound_s:
-            self._end('duration_elapsed')
+            self._end(RecordingEndReason.DURATION_ELAPSED)
             return
         if not self._scope.camera.active:
-            self._stop_for_camera_loss(reason='camera_disconnected')
+            self._stop_for_camera_loss(reason=RecordingEndReason.CAMERA_DISCONNECTED)
             return
         if stall_watch is None:
             return
         stall_watch.raise_threshold(stall_bound_s)
         if stall_watch.stalled(self._frames_delivered, self._elapsed_clock()):
-            self._stop_for_camera_loss(reason='camera_stalled')
+            self._stop_for_camera_loss(reason=RecordingEndReason.CAMERA_STALLED)
 
-    def _stall_threshold_now(self, effective_fps: float | None, floor_ms: float = 0.0) -> float:
-        """The feed-death bound for the longest exposure the camera may be using now."""
-        exposure_ms = max(floor_ms, self._scope.camera.longest_exposure_ms or 0.0)
+    def _stall_threshold_now(self, effective_fps: float | None) -> float:
+        """The feed-death bound for the longest exposure the camera may be using now.
+
+        A camera whose exposure is unknown is bounded by its sensor's
+        maximum (``longest_exposure_ms``), and one whose range is unknown
+        too by the floor ``stall_threshold_s`` keeps.
+        """
+        exposure_ms = self._scope.camera.longest_exposure_ms or 0.0
         return stall_threshold_s(effective_fps, exposure_ms / 1000.0)
 
     def _disarm_health_check(self) -> None:
@@ -839,15 +846,17 @@ class ManualRecordingController:
         if handle is not None:
             self._scheduler.unschedule(handle)
 
-    def _stop_for_camera_loss(self, reason: str) -> None:
+    def _stop_for_camera_loss(self, reason: RecordingEndReason) -> None:
         # The person reads one sentence for both reasons; the log keeps which.
         logger.info(f'[ManualRecord] Camera feed lost mid-recording ({reason})')
         self._end(reason)
+        stopped = RecordingStoppedError(
+            reason, recording_format=self._recording.plan.recording_format
+        )
         notifications.report_outcome(
-            RecordingStoppedError(reason), solicited=False, category='Recording', ends_a_run=True
+            stopped, solicited=False, category='Recording', once_per_run=True
         )
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def discard_pending(self) -> None:
         """Drop the unwritten backlog loudly (the app-close discard path).
@@ -881,13 +890,13 @@ class ManualRecordingController:
         if engine is None or not engine.is_recording:
             return
         self._frames_delivered += 1
-        plan = self._plan
+        plan = self._recording.plan
         mapping = self._mapping
         frame_time = (
             camera_frame_time(frame, mapping) if mapping is not None else arrival_time(frame)
         )
         if frame_time is None:
-            engine.note_unstamped()
+            engine.note_unstamped(frame.chunks)
             return
         chunks = dict(frame.chunks) if frame.chunks is not None else None
         timestamp_s = frame_time.at.timestamp()
@@ -896,11 +905,11 @@ class ManualRecordingController:
                 self._scope,
                 frame,
                 frame_time=frame_time,
-                channel_tiebreak=plan.layer,
+                channel_tiebreak=plan.channel,
                 to_plate=plan.to_plate,
                 camera=plan.camera,
             )
-            if plan.video_as_frames
+            if plan.recording_format.writes_frames
             else None
         )
         engine.ingest_frame(frame.image, timestamp_s, chunks, fact=facts)
@@ -909,20 +918,21 @@ class ManualRecordingController:
     # Writer-lane edge
     # ------------------------------------------------------------------
 
-    def _write_frame(self, image, timestamp_s, frame_number, config, chunks, facts) -> Path:
-        """Write one kept frame as its final artifact (runs on the lane)."""
-        self._check_disk_floor(config)
+    def _write_frame(
+        self, recording, image, timestamp_s, frame_number, config, chunks, facts
+    ) -> Path:
+        """Write one kept frame of *recording* as its final artifact (runs on a lane)."""
+        self._check_room_to_write(recording, config)
 
-        image = orient_and_fit(image, config.width, config.height)
+        image = fit_to_recording(image, config.width, config.height)
 
-        plan = self._plan
-        if plan.video_as_frames:
-            return self._write_tiff_frame(image, timestamp_s, frame_number, config, chunks, facts)
-        return self._write_mp4_frame(image, timestamp_s)
+        if recording.plan.recording_format.writes_frames:
+            return self._write_tiff_frame(recording, image, frame_number, config, facts)
+        return self._write_mp4_frame(recording, image, timestamp_s)
 
-    def _write_tiff_frame(self, image, timestamp_s, frame_number, config, chunks, facts) -> Path:
-        plan = self._plan
-        fact, light, _record = facts
+    def _write_tiff_frame(self, recording, image, frame_number, config, facts) -> Path:
+        plan = recording.plan
+        _fact, light, _record = facts
         if config.bit_depth == 8 and image.dtype != np.uint8:
             image = image_utils.convert_to_8bit(image, config.bit_depth)
 
@@ -943,7 +953,7 @@ class ManualRecordingController:
             save_encoding=plan.save_encoding,
         )
 
-        if self._hyperstack_rows is not None:
+        if recording.hyperstack_rows is not None:
             # 'Scan Count' is the T-axis ordinal per the execution-record
             # contract; within one recording the temporal ordinal IS the
             # frame number (this dataframe never mixes with scan-indexed
@@ -951,62 +961,65 @@ class ManualRecordingController:
             # The row is THIS frame's fact, the same one its file carries:
             # the stage and the LEDs are open to other callers while a
             # manual recording runs, so a start-time snapshot would be a
-            # claim about frames it never saw.
-            # The position as the frame's file states it, to its precision.
-            position = image_save.position_metadata_fields(
-                fact.plate_x_mm, fact.plate_y_mm, fact.z_um
-            )
-            plate_pos_mm = position.get('plate_pos_mm')
-            self._hyperstack_rows.append(
+            # claim about frames it never saw. Where the frame was taken is
+            # not copied here: the build reads it from the frame's file.
+            recording.hyperstack_rows.append(
                 {
                     'Filepath': file_loc.name,
                     'Scan Count': frame_number,
                     # Channel identity: what was imaged. Independent of the
                     # false-color toggle, which governs display only, so it
                     # is recorded on every frame regardless of rendering.
-                    'Color': light.channel,
+                    'channel': light.channel,
                     'Z-Slice': 0,
-                    'X': plate_pos_mm['x'] if plate_pos_mm else None,
-                    'Y': plate_pos_mm['y'] if plate_pos_mm else None,
-                    'Z': position.get('z_pos_um'),
                 }
             )
         return file_loc
 
-    def _write_mp4_frame(self, image, timestamp_s) -> Path:
-        writer = self._writer
-        significant_bits = self._plan.capture_depth if image.dtype != np.uint8 else None
+    def _write_mp4_frame(self, recording, image, timestamp_s) -> Path:
+        writer = recording.writer
+        significant_bits = recording.plan.capture_depth if image.dtype != np.uint8 else None
         writer.add_frame(image=image, timestamp=timestamp_s, significant_bits=significant_bits)
         return writer.output_path
 
-    def _check_disk_floor(self, config) -> None:
+    def _check_room_to_write(self, recording, config) -> None:
         """Rolling floor probe; a breach stops selection, never the drain.
 
-        Runs on the write lane -- the thread consuming disk -- so the
-        probe needs no scheduler and works headless. Stopping selection
-        yields an honest short delivery; frames already on disk stay.
+        Runs on the write lanes -- the threads consuming disk -- so the
+        probe needs no scheduler and works headless. Of lanes reaching it
+        together one probes, and at most one reports
+        (``DiskCheckInterval``). Stopping selection yields an honest short
+        delivery; frames already on disk stay.
         """
-        now = self._elapsed_clock()
-        if now - self._last_disk_check_ts < DISK_FLOOR_CHECK_INTERVAL_S:
-            return
-        self._last_disk_check_ts = now
-        try:
-            ok, free_mb = check_disk_space_ok(config.output_dir, MIN_REQUIRED_DISK_MB)
-        except Exception as e:
-            logger.warning(f'[ManualRecord] Disk-floor probe failed: {e}')
-            return
-        if not ok and self._engine is not None and self._engine.is_recording:
-            logger.info(
-                f'[ManualRecord] Free disk fell to {free_mb:.0f} MB (floor '
-                f'{MIN_REQUIRED_DISK_MB} MB)'
+        no_room = recording.disk_check.room_to_write(config.output_dir, 'the recording')
+        if no_room is not None and recording.engine.is_recording:
+            self._stop_unasked(
+                RecordingStoppedError(
+                    'disk_space_critical', recording_format=recording.plan.recording_format
+                ),
+                RecordingEndReason.DISK_SPACE_CRITICAL,
             )
-            notifications.report_outcome(
-                RecordingStoppedError('disk_floor'),
-                solicited=False,
-                category='Recording',
-                ends_a_run=True,
-            )
-            self._end('disk_floor')
+
+    def _stop_for_refused_write(self, refusal) -> None:
+        """The engine's ``on_write_refused``: the save location stopped the recording.
+
+        Told here, on the lane, and the recording ended, as the disk floor's
+        stop is; the engine then drops what is queued behind it.
+        """
+        stopped = RecordingStoppedError(
+            'write_failed',
+            recording_format=self._recording.plan.recording_format,
+            refusal=refusal,
+        )
+        stopped.__cause__ = refusal
+        self._stop_unasked(stopped, RecordingEndReason.WRITE_FAILED)
+
+    def _stop_unasked(self, stopped: RecordingStoppedError, reason: RecordingEndReason) -> None:
+        """Tell a stop no one asked for, where it is met, and end the recording as *reason*."""
+        notifications.report_outcome(
+            stopped, solicited=False, category='Recording', once_per_run=True
+        )
+        self._end(reason)
 
     # ------------------------------------------------------------------
     # Post-drain finish (its own short-lived thread, one per recording)
@@ -1020,6 +1033,7 @@ class ManualRecordingController:
         occupy the shared FILE lane for the length of a drain tail.
         """
         engine = self._engine
+        recording = self._recording
         operation = self._operation
         engine.wait_for_drain()
         # The recording is over on every path that gets here (the drain
@@ -1031,49 +1045,68 @@ class ManualRecordingController:
         self._scope.imaging.remove_frame_listener(self._on_camera_frame)
 
         result = None
-        writer_dropped = 0
+        unfinished = None
+        hyperstack = None
         try:
             # Close the encoder before reading measured truth. An unclosed
             # container is a corrupt file on disk, while the result is only a
             # report -- and result() raises when the engine never finished
             # finalizing, which is exactly when the close matters most.
-            if self._writer is not None:
-                self._writer.close()
-                # The MP4 writer swallows per-frame encode errors into its
-                # own counter; fold them into the user-facing total. The
-                # manifest carries the engine-counted failures -- the
-                # frames+manifest leg is the reference artifact.
-                writer_dropped = self._writer.dropped_frames
+            if recording.writer is not None:
+                try:
+                    recording.writer.close()
+                except VideoNotFinishedError as not_finished:
+                    # Kept, not raised: the measured truth is still read, so a
+                    # writer that died is told as itself. The file stays where
+                    # it is, the only copy of what was captured.
+                    unfinished = not_finished
 
             result = engine.result()
 
-            if self._hyperstack_rows is not None:
-                self._build_hyperstack()
-        except HyperstackRefusedError as refused:
+            if recording.hyperstack_rows is not None:
+                hyperstack = self._build_hyperstack(recording)
+        except HyperstackNotBuiltError as not_built:
             # The builder's reason is the whole answer, in its own words:
             # "check the log" is no answer to a REST caller or to a user who
             # cannot read one. The frames are on disk as recorded.
-            notifications.report_outcome(refused, solicited=False, category='Recording')
+            notifications.report_outcome(
+                not_built, solicited=False, category='Recording', once_per_run=True
+            )
         except Exception as failed:
-            fault = RecordingFinalizeError(protocol_step=False)
+            fault = RecordingFinalizeError(
+                protocol_step=False, recording_format=recording.plan.recording_format
+            )
             fault.__cause__ = failed
-            notifications.report_outcome(fault, solicited=False, category='Recording')
+            notifications.report_outcome(
+                fault, solicited=False, category='Recording', once_per_run=True
+            )
         finally:
             # Reporting needs the measured truth; completing the recording
             # does not. Keeping them apart is what lets the operation end --
             # and the UI leave its recording state -- after a failed finish.
+            # Every report here is the recording's one answer, told once
+            # per recording, so the repeat window does not hold it back.
+            # A close that failed is told even beside a stop the lane told:
+            # that stop claimed nothing about an MP4, whose file this is.
+            refused = result is not None and result.write_refused is not None
+            if unfinished is not None:
+                notifications.report_outcome(
+                    unfinished, solicited=False, category='Recording', once_per_run=True
+                )
             if result is not None:
                 if result.writer_failure is not None:
-                    died = VideoWriterFailedError(protocol_step=False)
+                    died = VideoWriterFailedError(
+                        protocol_step=False, recording_format=recording.plan.recording_format
+                    )
                     died.__cause__ = result.writer_failure
                     notifications.report_outcome(
-                        died, solicited=False, category='Recording', ends_a_run=True
+                        died, solicited=False, category='Recording', once_per_run=True
                     )
                 if result.manifest_failure is not None:
-                    unsaved = RecordingDetailsNotSavedError()
+                    unsaved = RecordingDetailsNotSavedError(result.manifest_failure, in_run=None)
                     unsaved.__cause__ = result.manifest_failure
                     notifications.report_outcome(
-                        unsaved, solicited=False, category='Video Recording'
+                        unsaved, solicited=False, category='Video Recording', once_per_run=True
                     )
                 # Announce the artifact only once its existence is known.
                 # A recording that captured nothing leaves NO file at all --
@@ -1087,10 +1120,11 @@ class ManualRecordingController:
                         '[ManualRecord] No video written: the recording captured 0 '
                         'frames, so no file was produced'
                     )
-                elif self._writer is not None:
-                    logger.info(f'[ManualRecord] Video written to {self._writer.output_path}')
+                elif recording.writer is not None and unfinished is None:
+                    logger.info(f'[ManualRecord] Video written to {recording.writer.output_path}')
+                if result.frames_written:
+                    self._on_saved(recording.plan.save_folder)
 
-                dropped = result.write_failures + writer_dropped
                 # Frames came and none had the camera's timestamp: the
                 # recording saved none, and says why in its own words.
                 if result.frames_selected == 0 and result.frames_unstamped > 0:
@@ -1098,33 +1132,54 @@ class ManualRecordingController:
                         RecordingFramesUnstampedError(result.frames_unstamped, protocol_step=False),
                         solicited=False,
                         category='Recording',
+                        once_per_run=True,
                     )
-                elif (dropped > 0 or result.frames_unstamped > 0) and not result.aborted:
+                elif (
+                    result.lost_frames()
+                    and not result.aborted
+                    and not refused
+                    and unfinished is None
+                ):
+                    # An unfinished video's counts describe a file that may
+                    # not open, and a stopped one's were told at its stop:
+                    # each one's own report is the whole answer.
                     notifications.report_outcome(
                         VideoFramesDroppedError(
-                            dropped,
+                            result.losses().failed_writes,
                             result.frames_selected,
-                            unstamped=result.frames_unstamped,
-                            protocol_step=False,
+                            frames_unstamped=result.frames_unstamped,
+                            frames_skipped=result.frames_skipped,
+                            frames_lost_at_camera=result.frames_lost_at_camera,
+                            lost_in=FramesLostIn.MANUAL_RECORDING,
                         ),
                         solicited=False,
                         category='Recording',
+                        once_per_run=True,
                     )
-                save_wait_s = result.save_wait_to_tell(writer_dropped)
-                if save_wait_s is not None:
+                save_wait_s = result.save_wait_to_tell()
+                # The notice says every frame was kept, untrue of a file that
+                # may not open.
+                if save_wait_s is not None and unfinished is None:
                     notifications.report_outcome(
                         RecordingSavedLateNotice(
                             save_wait_s=save_wait_s,
-                            as_frames=self._writer is None,
+                            as_frames=recording.writer is None,
                             protocol_run=False,
                         ),
                         solicited=False,
                         category='Recording',
+                        once_per_run=True,
                     )
                 logger.info(f'[ManualRecord] Finished: {result.summary()}')
             finished = RecordingFinished(
                 end_reason=engine.end_reason,
                 save_wait_s=None if result is None else result.save_wait_s,
+                files=()
+                if result is None
+                else (
+                    *result.files,
+                    *(path for path in (result.manifest_path, hyperstack) if path is not None),
+                ),
             )
             # Once it reads False a new recording may start and rebind every
             # per-recording slot this thread reads above. The claim was
@@ -1135,9 +1190,11 @@ class ManualRecordingController:
             self._claim.announce()
             concurrent.futures.Future.set_result(operation, finished)
 
-    def _build_hyperstack(self) -> None:
-        plan = self._plan
-        df = pd.DataFrame(self._hyperstack_rows)
+    def _build_hyperstack(self, recording) -> Path:
+        """Build *recording*'s hyperstack from its frames; the file built."""
+        plan = recording.plan
+        # The lanes append as their writes finish, out of frame order.
+        df = pd.DataFrame(sorted(recording.hyperstack_rows, key=lambda row: row['Scan Count']))
         output = plan.save_folder / MANUAL_HYPERSTACK_FILENAME
         try:
             result = self._post_processing.recording_hyperstack(
@@ -1150,26 +1207,35 @@ class ManualRecordingController:
         except InputFramesUnusableError as unusable:
             # Frames the stack cannot use are a hyperstack the recording did
             # not get, told under that heading in the builder's words.
-            raise HyperstackRefusedError(
+            raise HyperstackNotBuiltError(
                 str(unusable), _HYPERSTACK_REASON_OF[unusable.reason]
             ) from unusable
+        except OSError as failed:
+            # The disk refused the stack's file: a hyperstack the recording
+            # did not get, in the system's words, not a fault of our own.
+            raise HyperstackNotBuiltError(
+                f'The hyperstack {output} could not be written ({system_words(failed)}). '
+                'The recorded frames are on disk.',
+                'hyperstack_not_written',
+            ) from failed
         # The builder reports refusal in its return value rather than by
-        # raising. Raise it as the typed refusal so the finish handler tells
+        # raising. Raise it as the typed fault so the finish handler tells
         # the user the builder's reason; announcing a hyperstack the builder
         # declined to write would name a file that does not exist.
         if not result['status']:
-            raise HyperstackRefusedError(result['error'])
+            raise HyperstackNotBuiltError(result['error'], 'builder_declined')
         logger.info(f'[ManualRecord] Hyperstack created at {output}')
+        return output
 
 
-# Each reason a recording's frames cannot be used, as the hyperstack refusal's.
+# Each reason a recording's frames cannot be used, as the hyperstack fault's.
 _HYPERSTACK_REASON_OF = {
-    'unreadable': 'unreadable_input_frame',
+    'image_unreadable': 'unreadable_input_frame',
     'mixed_pixel_types': 'mixed_input_pixel_types',
-    'geometry': 'hyperstack_refused',
+    'images_not_one_shape': 'input_frames_not_one_size',
 }
-if set(_HYPERSTACK_REASON_OF) != set(InputFramesUnusableError._TITLES):
-    raise ImportError('every InputFramesUnusableError reason needs a hyperstack refusal reason')
+if set(_HYPERSTACK_REASON_OF) != set(InputFramesUnusableError.titles):
+    raise ImportError('every InputFramesUnusableError reason needs a hyperstack fault reason')
 
 
 def _say_what_the_frames_cannot_record(scope, to_plate) -> None:
@@ -1184,7 +1250,7 @@ def _say_what_the_frames_cannot_record(scope, to_plate) -> None:
     or stage offset selected there is no plate frame to state X and Y in,
     and no home will change that, so that is said too.
     """
-    unknown = [ax for ax in StageAxis if ax in scope.motion.axes_without_position()]
+    unknown = [ax for ax in StageAxis if ax in scope.motion.axes_without_position]
     if not unknown and to_plate is not None:
         return
     notifications.report_outcome(
@@ -1194,38 +1260,38 @@ def _say_what_the_frames_cannot_record(scope, to_plate) -> None:
     )
 
 
-def _refuse_a_name_that_would_be_false(scope, layer: str) -> None:
-    """Refuse a recording named for ``layer`` that would be lit or set for another.
+def _refuse_a_name_that_would_be_false(scope, channel: str) -> None:
+    """Refuse a recording named for ``channel`` that would be lit or set for another.
 
-    Read once the recording holds the scope: from then on no light can be
-    turned on and the shown layer cannot change, so what is read here holds
-    for every frame. A recording is named for the shown layer, so another
+    Read once the recording holds the scope: from then on no LED can be lit
+    that was not lit above 0 mA, and the shown channel cannot change, so what
+    is read here holds for every frame. A recording is named for the shown channel, so another
     LED lit would image the frames in a channel they are not named for, and
-    a camera holding another layer's settings would shoot them at settings
-    that are not the named layer's. A camera that holds no layer whole (a
-    raw camera write came after one) names no other layer.
+    a camera holding another channel's settings would shoot them at settings
+    that are not the named channel's. A camera that holds no channel whole
+    (a raw camera write came after one) names no other channel.
 
     Raises:
         RecordingRefusedError: ``'other_led_lit'``, an LED other than
-            ``layer``'s is lit; ``'camera_holds_another_layer'``, the camera
-            holds another layer's settings.
+            ``channel``'s is lit; ``'camera_holds_another_channel'``, the camera
+            holds another channel's settings.
     """
-    others = lit_other_than(scope.illumination, layer)
+    others = lit_other_than(scope.illumination, channel)
     if others:
         raise RecordingRefusedError(
             reason='other_led_lit',
             message=(
-                f'{", ".join(others)} is lit while {layer} is shown, and a recording is '
-                'named for the shown layer. Turn it off, or show its layer, then record.'
+                f'{", ".join(others)} is lit while {channel} is shown, and a recording is '
+                'named for the shown channel. Turn it off, or show its channel, then record.'
             ),
         )
-    held = scope.camera.get_held_layer()
-    if held is not None and held != layer:
+    held = scope.camera.get_held_channel()
+    if held is not None and held != channel:
         raise RecordingRefusedError(
-            reason='camera_holds_another_layer',
+            reason='camera_holds_another_channel',
             message=(
-                f"The camera holds {held}'s settings while {layer} is shown. Show "
-                f'{layer} again to put its settings on the camera, then record.'
+                f"The camera holds {held}'s settings while {channel} is shown. Show "
+                f'{channel} again to put its settings on the camera, then record.'
             ),
         )
 
@@ -1249,27 +1315,48 @@ def _discard_if_empty(frames_folder: Path | None) -> None:
         logger.warning(f'[ManualRecord] kept {frames_folder} after a failed start: {e}')
 
 
+@dataclass(eq=False)
+class _Recording:
+    """One recording's own state, made at its start and handed to its writer lanes.
+
+    The controller outlives its recordings, and a lane can outlive its own:
+    a discard finalizes a recording while a lane is still inside a write,
+    and a next recording may start. Every write edge reads this recording's
+    plan, encoder and hyperstack rows from here, never from the controller,
+    so a late write lands in the recording it was taken for.
+    """
+
+    # The lanes' free-space check, its interval this recording's.
+    disk_check: DiskCheckInterval
+    plan: '_RecordingPlan | None' = None
+    writer: VideoWriter | None = None
+    # One row per frame written, for the hyperstack build; None when the
+    # recording builds none. Lanes append concurrently, out of frame order;
+    # the build orders the rows by frame number.
+    hyperstack_rows: list | None = None
+    engine: VideoRecordingEngine | None = None
+
+
 @dataclass(frozen=True)
 class _RecordingPlan:
     """Frozen caller-side snapshot the write edges read (leg, encoding,
     identity); the engine's RecordingConfig carries the engine-visible
     half of the same snapshot."""
 
-    video_as_frames: bool
+    recording_format: RecordingFormat
     save_folder: Path
     # Resolved at start() and never None, so no write edge has to decide
     # what an unnamed channel means.
-    layer: str
+    channel: str
     false_color_on: bool
-    # Every layer's colour as the recording began: each frame is coloured
+    # Every channel's colour as the recording began: each frame is coloured
     # as the channel that lit it, so one colour would not do.
-    channel_colors: layer_record.ChannelColors
+    channel_colors: channel_record.ChannelColors
     save_encoding: str
     capture_depth: int
     # The camera facts every frame shares, read at start(); None when the
     # recording saves no frame files.
     camera: RecordingCamera | None
-    hyperstack: bool
     # Resolved once at start(), not per frame: the objective cannot change
     # mid-recording, and a per-frame resolve would let one stack hold frames
     # that disagree about their own scale.
@@ -1280,4 +1367,4 @@ class _RecordingPlan:
     # The plate transform bound at start(), so every frame is stated in the
     # frame of reference the recording began in; None when the recording
     # saves no frame files, and frames record no plate position.
-    to_plate: Callable[[float, float], PlatePosition] | None
+    to_plate: Callable[[float, float], PlateLocation] | None

@@ -55,12 +55,12 @@ def test_ignore_limits_bypasses_travel_but_not_the_ceiling(motion):
     """The hatch exists to drive outside TRAVEL deliberately. It is not a
     licence to hand the motor an arbitrary number."""
     motion.move_xy(y_um=90000.0, ignore_limits=True)
-    assert motion.get_target_positions()['Y'] == 90000.0
+    assert motion.target_positions['Y'] == 90000.0
 
     with pytest.raises(PositionOutOfRangeError) as caught:
         motion.move_xy(y_um=MOTOR_POSITION_LIMIT + 1, ignore_limits=True)
     assert caught.value.bound == 'safety limit'
-    assert motion.get_target_positions()['Y'] == 90000.0
+    assert motion.target_positions['Y'] == 90000.0
 
     motion.move_xy(y_um=40000.0)
 
@@ -94,7 +94,7 @@ def test_both_safety_refusals_reach_the_user_in_their_own_words(bound, centre_po
     result, exception = task.run()
     executor._on_task_done(task, result, exception)
 
-    assert [n.message for n in centre_posts] == [str(error)]
+    assert [n.detail for n in centre_posts] == [str(error)]
 
 
 def test_distinct_failures_do_not_suppress_each_other():
@@ -167,7 +167,7 @@ def test_each_failure_has_its_own_identity_and_none_of_it_is_a_symbol(centre_pos
         assert '_grind_beans' not in n.title and '_pull_shot' not in n.title, (
             f'the popup title is a Python symbol: {n.title!r}'
         )
-        assert not re.search(r'0x[0-9a-f]{6,}', f'{n.title} {n.message}'), (
+        assert not re.search(r'0x[0-9a-f]{6,}', f'{n.title} {n.detail}'), (
             f'a heap address reached the user, and makes the dedup key unmatchable: {n.title!r}'
         )
         assert n.title[:1].isupper(), f'the popup title is not prose: {n.title!r}'

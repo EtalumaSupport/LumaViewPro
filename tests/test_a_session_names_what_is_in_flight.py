@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The Session names what a gesture started that is still running, from each owner.
 
-A sim walk's ``wait`` reads one list before its next step: what holds the
+A walk's ``wait`` reads one list before its next step: what holds the
 scope, each lane with a task running or queued, an axis moving, an
 autofocus sweep. The GUI composes none of it (the guard
 ``test_the_gui_reads_run_state_from_the_session``); the Session asks the
@@ -74,7 +74,7 @@ def test_a_home_is_named_as_holding_the_scope(session, monkeypatch):
         release.set()
     home.join(HELD_S)
     assert 'home' in still[0].lower(), still
-    assert any(item.startswith('the IO lane (') for item in still), still
+    assert any(item.startswith('the MOTION lane (') for item in still), still
 
 
 def test_a_plugin_run_is_named_from_its_press_to_its_end_with_no_claim_held(session):

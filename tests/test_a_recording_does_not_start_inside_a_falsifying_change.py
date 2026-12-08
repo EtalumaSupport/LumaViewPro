@@ -34,7 +34,7 @@ from tests.ast_seams import find_def
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 from tests.protocol_drives import run_identity
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 
 _WAIT_S = 2.0
 
@@ -82,6 +82,8 @@ def _config(tmp_path):
 def _engine(claim):
     return VideoRecordingEngine(
         write_frame=lambda *a, **k: None,
+        writers=1,
+        on_write_refused=lambda refusal: None,
         claim=claim,
         clock=lambda: 0.0,
         steady_clock=host_clock.steady_ns,
@@ -180,7 +182,7 @@ class TestTheRecordingStart:
         try:
             assert claim.owner == 'recording'
         finally:
-            engine.stop('user_stop')
+            engine.stop('stopped')
 
     def test_a_write_that_does_not_falsify_it_does_not_refuse_it(self, claim, io_lane, tmp_path):
         fut, change = _run_top_level(io_lane, falsifies_recording=False)
@@ -188,7 +190,7 @@ class TestTheRecordingStart:
         try:
             engine.start(lambda: (_config(tmp_path), None))
             assert claim.owner == 'recording'
-            engine.stop('user_stop')
+            engine.stop('stopped')
         finally:
             change.release.set()
             fut.result(timeout=_WAIT_S)
@@ -202,7 +204,7 @@ class TestTheRecordingStart:
 
         engine = _engine(claim)
         engine.start(_build)
-        engine.stop('user_stop')
+        engine.stop('stopped')
         assert seen == ['recording']
 
 
@@ -266,15 +268,15 @@ class TestAnUnknownObjective:
 class TestTheObjectiveQuestionDuringAHold:
     @pytest.mark.parametrize('kind', ['recording', 'protocol', 'diagnostic'])
     def test_it_is_not_asked_while_a_hold_would_refuse_the_answer(self, session, kind):
-        assert session.objective_question() is not None, 'owed: never confirmed on this install'
-        held = session.activity_claim.try_claim(
+        assert session.objective_question is not None, 'owed: never confirmed on this install'
+        held = session._activity_claim.try_claim(
             kind, run=run_identity() if kind == 'protocol' else None
         )
         try:
-            assert session.objective_question() is None
+            assert session.objective_question is None
         finally:
             held.release()
-        assert session.objective_question() is not None
+        assert session.objective_question is not None
 
     def test_the_gui_redraws_the_turret_on_every_run_state_edge(self):
         publish = find_def('lumaviewpro.py', 'publish_run_state', class_name='LumaViewProApp')
@@ -327,9 +329,10 @@ class TestTheManualRecordingReadsItsClaimsUnderTheClaim:
         scope.runtime_state.resolve_current_objective = _objective_read
         clock = FakeClock()
         controller = ManualRecordingController(
+            on_saved=lambda folder: None,
             scope=scope,
             settings_snapshot=lambda: make_settings(tmp_path),
-            shown_layer=lambda: 'BF',
+            shown_channel=lambda: 'BF',
             activity_claim=claim,
             scheduler=ManualFireScheduler(),
             clock=clock,

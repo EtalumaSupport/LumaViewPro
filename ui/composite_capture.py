@@ -11,20 +11,21 @@ from kivy.properties import BooleanProperty
 from kivy.uix.floatlayout import FloatLayout
 
 import _lumascope.modules.app_context as _app_ctx
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, image_utils
 from _lumascope.modules.ui_queue import schedule_ui
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
+    from _lumascope.modules.run_outcome import RunOutcome
 from _lumascope.modules.run_events import RunEvents
-from ui.ui_helpers import (
+from _lumascope.modules.gui_request import (
     run_reported,
-    set_last_save_folder,
-    set_title_event_text,
-    show_captured_frame,
+    run_unasked,
+    start_pressed_off_a_refused_edit,
     submit_reported,
 )
+from ui.ui_helpers import show_captured_frame, show_captured_still
 
 logger = logging.getLogger('LVP.ui.composite_capture')
 
@@ -49,23 +50,24 @@ class CompositeCapture(FloatLayout):
 
         Every decision about the still -- channel, folder, name, summing,
         format, depth, overlay copy, refusals -- is the session's
-        ``manual_capture``; the button supplies only what the user is
-        looking at, read here on the main thread. A second press while a
+        ``manual_capture``; the button supplies only the overlay copies the
+        user asked for, read here on the main thread. A second press while a
         still is in flight, and a press while a run holds the camera, are
         the member's refusals; the reporter shows them, and whatever the
-        still's operation settles with, like any other outcome.
+        still's operation settles with, like any other outcome. The saved
+        still is shown for the user's time, then live view comes back.
         """
         gui_logger.button('LIVE_CAPTURE')
+        if start_pressed_off_a_refused_edit('Still', None):
+            return
         ctx = _app_ctx.ctx
-        layer = ctx.session.shown_channel.channel
-        false_color_on = ctx.image_settings.layer_lookup(layer=layer).ids['false_color'].active
         bullseye = ctx.scope_display.use_bullseye
         crosshairs = ctx.scope_display.use_crosshairs
         run_reported(
-            lambda: ctx.session.manual_capture.capture(
-                false_color_on=false_color_on,
+            lambda: ctx.session.manual_capture.start_save_still(
                 bullseye=bullseye,
                 crosshairs=crosshairs,
+                events=RunEvents(frame_captured=show_captured_still),
             ).add_done_callback(lambda done: schedule_ui(lambda _dt: _still_settled(done))),
             None,
             'LIVE_CAPTURE',
@@ -87,11 +89,12 @@ class CompositeCapture(FloatLayout):
         Whether the press means Stop is the engine's answer -- is the run
         this button started still live -- never the toggle's, which Kivy
         has already flipped. The button changes nothing ahead of the
-        engine's answer; draw_composite_button shows it.
+        engine's answer; draw_composite_button shows it. The merged
+        composite is shown for the user's time once the run has ended.
         """
         gui_logger.button('COMPOSITE_CAPTURE')
         ctx = _app_ctx.ctx
-        runner = ctx.session.protocol_runner()
+        runner = ctx.session.protocol_runner
         run = self._composite_run
         # The button is disabled until this request's own redraw, so a
         # second press cannot race the first one to the pool.
@@ -103,22 +106,22 @@ class CompositeCapture(FloatLayout):
                 self._composite_request_done,
                 'COMPOSITE_CAPTURE',
                 stop=True,
+                lane=_app_ctx.ctx.worker_pool,
             )
+            return
+        if start_pressed_off_a_refused_edit('Composite', self._composite_request_done):
             return
 
         events = RunEvents(frame_captured=show_captured_frame)
 
         def _start():
-            started = runner.start_composite(
-                sequence_name='composite',
-                events=events,
-            )
+            started = runner.start_composite(events=events)
             self._composite_run = started
-            # Only reachable once the run is committed, so the saved
-            # folder can only ever name THIS run's directory.
-            set_last_save_folder(dir=started.progress().run_dir)
+            started.add_done_callback(show_merged_composite)
 
-        submit_reported(_start, self._composite_request_done, 'COMPOSITE_CAPTURE')
+        submit_reported(
+            _start, self._composite_request_done, 'COMPOSITE_CAPTURE', lane=_app_ctx.ctx.worker_pool
+        )
 
     def _composite_request_done(self):
         self.composite_pending = False
@@ -142,14 +145,38 @@ class CompositeCapture(FloatLayout):
         gui_logger.display(
             'COMPOSITE_BUTTON', f'{"Stop" if live else "Composite"} held={self.composite_held}'
         )
-        if live:
-            set_title_event_text('Compositing...')
 
 
 def _still_settled(done) -> None:
-    """Read the settled still on the Kivy thread: its folder, or its failure to the reporter."""
-    run_reported(
-        lambda: set_last_save_folder(dir=done.result()[0].file.parent),
-        None,
-        'LIVE_CAPTURE',
+    """Read the settled still on the Kivy thread: its failure goes to the reporter."""
+    run_reported(done.result, None, 'LIVE_CAPTURE')
+
+
+def show_merged_composite(run: 'Operation[RunOutcome]') -> None:
+    """Hold the composite a run merged on screen, for the user's ``capture_shown_s``.
+
+    The composite button's done callback, on the operations' callback thread,
+    where the merged file is read, so the Kivy thread only draws it; then live
+    view comes back by itself. A run that merged nothing shows nothing here:
+    its outcome is the engine's to report. The merge is a lossless 8-bit RGB
+    TIFF, so the file is the image, read as the color image it is: a
+    composite whose other channels were dark is not collapsed to its one
+    populated plane.
+    """
+    outcome = run.result()
+    if outcome.artifact_path is None:
+        return
+    image, significant_bits, _white = image_utils.load_pixels(
+        outcome.artifact_path, collapse_legacy_false_color=False
+    )
+    ctx = _app_ctx.ctx
+    held_s = ctx.session.setting('capture_shown_s')
+    display = ctx.scope_display
+    display.post_held_frame(
+        lambda: run_unasked(
+            lambda: display.hold_derived_image(
+                image, significant_bits, held_s=held_s, label='the composite'
+            ),
+            'COMPOSITE_SHOWN',
+        )
     )

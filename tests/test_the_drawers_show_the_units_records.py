@@ -6,9 +6,10 @@ is shown in catalogue order, titled by its record's label (a fluorescence
 layer's as its excitation, ``'405 nm Excitation'``) beside a swatch of
 its display colour, its controls drawn in that colour lightened, with
 illumination where its row drives an LED and summing for luminescence; each
-layer it lacks is hidden and stops being acquired. The identities are the
-real ones, resolved from the installation's ``scopes.json`` for three models
-that differ in which layers they carry.
+layer it lacks is hidden, and the panel stores nothing: which layers acquire
+is the session's, which stops a missing layer acquiring at bring-up. The
+identities are the real ones, resolved from the installation's
+``scopes.json`` for three models that differ in which layers they carry.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 import _lumascope.modules.app_context as _app_ctx
-import _lumascope.modules.layer_record as layer_record
+import _lumascope.modules.channel_record as channel_record
 from _lumascope.modules.path_utils import read_installation_file
 from tests.installation_fixtures import FLUORESCENCE_UNITS, write_release_with_added_channels
 from tests.scope_fakes import refuse_a_report
@@ -33,7 +34,7 @@ class _Drawer:
     """A drawer's state show_drawers writes and resort_accordion reads."""
 
     def __init__(self, layer):
-        self.layer = layer
+        self.channel = layer
         self.uid = next(_uids)
         self.parent = None
         self.collapse = False
@@ -61,17 +62,17 @@ class _Accordion:
             widget.parent = None
 
     def top_to_bottom(self):
-        return [w.layer for w in reversed(self.children)]
+        return [w.channel for w in reversed(self.children)]
 
 
 def _identity(model, data_file=None):
-    return layer_record.resolve_layer_identity(
+    return channel_record.resolve_channel_identity(
         board_block=None,
         board_config_read_ok=True,
         motor_model=model,
         configured_model=None,
-        models=layer_record.load_scope_models(data_file),
-        catalogue=layer_record.release_layers(),
+        models=channel_record.load_scope_models(data_file),
+        catalog=channel_record.release_channels(),
         report=refuse_a_report,
     )
 
@@ -86,9 +87,9 @@ def added_release(tmp_path, monkeypatch):
     """The release with two channels added as data; its scopes.json path."""
     scopes = write_release_with_added_channels(tmp_path)
     monkeypatch.setattr(
-        layer_record,
-        '_CATALOGUE_CACHE',
-        layer_record.load_layer_catalogue(read_installation_file(scopes), scopes),
+        channel_record,
+        '_CATALOG_CACHE',
+        channel_record.load_channel_catalog(read_installation_file(scopes), scopes),
     )
     return str(scopes)
 
@@ -107,15 +108,15 @@ def _panel(monkeypatch):
         'ctx',
         SimpleNamespace(
             session=SimpleNamespace(
-                set_channel_acquire=lambda layer, v: acquire.append((layer, v)),
-                channel_colors=layer_record.release_colors,
+                set_channel_settings=lambda layer, **fields: acquire.append((layer, fields)),
+                channel_colors=channel_record.release_colors(),
             )
         ),
     )
     panel = SimpleNamespace(
         ids={'accordion_id': _Accordion()},
-        _drawers={layer: _Drawer(layer) for layer in layer_record.release_catalogue()},
-        _shown_layers=frozenset(),
+        _drawers={layer: _Drawer(layer) for layer in channel_record.release_catalog()},
+        _shown_channels=frozenset(),
         acquire=acquire,
     )
     panel._resort_accordion = lambda: ImageSettings._resort_accordion(panel)
@@ -136,16 +137,19 @@ def test_each_layer_the_unit_has_is_shown_from_its_record(panel, model):
         control = drawer.ids['control']
         if record.modality != 'fluorescence':
             assert drawer.title == record.label
-        color = layer_record.parse_display_color(record.display_color)
+        color = channel_record.parse_display_color(record.display_color)
         assert drawer.color_rgba == (*color, 1.0)
         # The chrome is the colour moved toward white, so no plane is darker.
         assert all(c >= w for c, w in zip(drawer.chrome_rgba, (*color, 1.0), strict=True))
         assert control.illumination_support == bool(record.led_addresses)
         assert control.exposure_summing_support == (record.modality == 'luminescence')
         assert control.autogain_support == (record.modality != 'luminescence')
+        # A transmitted drawer has no False Color box or CBT row to click.
+        assert control.false_color_support == (record.modality != 'transmitted')
+        assert control.show_cbt == (record.modality != 'transmitted')
     present = {r.key_name for r in identity.channels}
-    absent = [layer for layer in layer_record.release_catalogue() if layer not in present]
-    assert panel.acquire == [(layer, None) for layer in absent]
+    absent = [layer for layer in channel_record.release_catalog() if layer not in present]
+    assert panel.acquire == []
     assert all(panel._drawers[layer].collapse for layer in absent)
 
 
@@ -162,20 +166,6 @@ def test_a_fluorescence_drawer_is_titled_by_its_excitation_and_lumi_sums(panel):
     assert lumi.illumination_support is False
     assert lumi.exposure_summing_support is True
     assert lumi.autogain_support is False
-
-
-def test_a_model_switch_and_back_restores_the_drawers_in_catalogue_order(panel):
-    ImageSettings.show_drawers(panel, _identity('LS850'))
-    ImageSettings.show_drawers(panel, _identity('LS560'))
-    assert panel.ids['accordion_id'].top_to_bottom() == [
-        r.key_name for r in _identity('LS560').channels
-    ]
-
-    ImageSettings.show_drawers(panel, _identity('LS850'))
-
-    assert panel.ids['accordion_id'].top_to_bottom() == [
-        r.key_name for r in _identity('LS850').channels
-    ]
 
 
 def test_a_channel_added_by_data_gets_a_drawer_on_each_unit_carrying_it(

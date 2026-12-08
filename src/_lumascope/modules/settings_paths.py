@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """What a settings write must pass before it reaches the store.
 
-``ScopeSession.update_settings(path, value)`` is the one write to the live
+``ScopeSession.set_setting(path, value)`` is the one write to the live
 settings, for the GUI, a plugin, a script and REST alike. This module is
 its check, kept free of the Session so it can be read and tested alone:
 the path is one leaf of the shipped template, the value is that leaf's
@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import enum
+import functools
 import logging
 import typing
 
@@ -23,18 +24,27 @@ import _lumascope.lib.log_helpers  # noqa: F401
 import _lumascope.modules.binning as binning
 import _lumascope.modules.common_utils as common_utils
 from _lumascope.modules.exceptions import (
-    AccelerationLimitRefusedError,
     ArgumentRefusedError,
+    Limits,
     SettingRefusedError,
     StoredSettingReplacedNotice,
 )
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.closed_sets import member_of
-from _lumascope.modules.image_mode import LIVE_OUTPUT_FORMATS, ImageMode, OutputFormat
-from _lumascope.modules.finite_number import is_finite_number
-from _lumascope.modules.layer_record import parse_display_color
+from _lumascope.modules.image_mode import (
+    LIVE_OUTPUT_FORMATS,
+    ImageMode,
+    OutputFormat,
+    RecordingFormat,
+)
+from _lumascope.lib.real_numbers import is_count, is_finite_number, is_integer_number
+from _lumascope.modules.channel_record import parse_display_color
+from _lumascope.modules.config_helpers import DEFAULT_AG_AE_MIN_EXPOSURE_MS
 from _lumascope.modules.lumascope_api._constants import (
-    SIMULATOR_TIERS,
+    ACCELERATION_PCT_MAX,
+    ACCELERATION_PCT_MIN,
+    SimulatorFirmware,
+    SimulatorTier,
     refuse_acceleration_pct,
     refuse_inverted_gain_range,
 )
@@ -89,12 +99,12 @@ def _camera(name: str) -> SettingMember:
 # A setting changed by its own member, because the member does more than
 # store it: it checks the setting against the scope, applies it, or changes
 # another setting with it. A path at or under a key here is refused, naming
-# the member. ``*`` stands for any layer.
+# the member. ``*`` stands for any channel.
 SETTINGS_WITH_A_MEMBER: typing.Final[dict[str, SettingMember]] = {
     'microscope': _session('select_model'),
     'live_folder': _session('set_live_folder'),
     'protocol.filepath': _session('set_protocol_filepath'),
-    'objective_id': _session('select_objective'),
+    'objective_id': _session('start_select_objective', read='objective_id'),
     'objective_confirmed': _session('confirm_objective', read='objective_question'),
     'turret_objectives': _session('assign_turret_objective'),
     'protocol.labware': _session('select_labware'),
@@ -103,12 +113,10 @@ SETTINGS_WITH_A_MEMBER: typing.Final[dict[str, SettingMember]] = {
     'frame': _camera('set_frame_size'),
     'camera.high_conversion_gain': _camera('set_high_conversion_gain'),
     'camera.line_noise_reduction': _camera('set_line_noise_reduction'),
-    'scale_bar.enabled': _session('set_scale_bar'),
-    'motion.acceleration_max_pct': _session('set_acceleration_limit'),
+    'scale_bar.enabled': _session('set_scale_bar_enabled'),
+    'motion.acceleration_max_pct': _session('set_acceleration_limit_pct'),
     'bookmark': _session('save_bookmark', read='bookmark'),
-    '*.acquire': _session('set_channel_acquire'),
-    '*.auto_gain': _session('set_channel_auto_gain'),
-    '*.focus': _session('save_channel_focus'),
+    '*': _session('set_channel_settings'),
 }
 
 # A setting only the installation's settings file sets: it decides how the
@@ -124,12 +132,10 @@ INSTALLATION_ONLY: typing.Final[frozenset[str]] = frozenset(
         'lvp_lock_port',
         'profile_trace_output_dir',
         'debug_mode',
-        'cprofile_enabled',
         'profile_trace_enabled',
         'memory_profile_enabled',
         'memory_profile_interval_s',
         'profiling',
-        'fx2_debug_wire_enabled',
     }
 )
 
@@ -149,50 +155,248 @@ PREFERENCES: typing.Final[frozenset[str]] = frozenset(
         'show_tooltips',
         'show_step_locations',
         'live_view_fps',
+        'capture_shown_s',
         'stimulation_enabled',
         'focus_score_enabled',
+        'preview_host_downscale',
     }
 )
 
-# A setting derived from the release when the template is read, never a
-# person's: ``step_channel_order``, from the catalogue's ``LayerOrder``. No
-# write changes it, and a stored copy that differs is replaced at load by
-# the derived one.
-DERIVED: typing.Final[frozenset[str]] = frozenset({'step_channel_order'})
-
 # A switch: its kind, true or false, is its whole range. ``*`` stands for
-# any layer.
+# any channel.
 KIND_IS_THE_RANGE: typing.Final[frozenset[str]] = frozenset(
     {
         'separate_folder_per_channel',
         '*.autofocus',
         '*.false_color',
-        '*.stim_config.enabled',
+        '*.stim_enabled',
         'logging.autofocus',
         'focus_score_enabled',
         'preview_host_downscale',
         'profiling.handle_trace_enabled',
         'profiling.open_files_enabled',
-        'video_as_frames',
         'video.timestamp_overlay',
+        'motion.restore_after_home',
         'show_tooltips',
         'show_step_locations',
         'protocol_led_on',
         'keep_led_between_steps',
         'stimulation_enabled',
+        'quick_enhance.*',
     }
 )
 
 # Any finite number, whose bound another owner holds where it is used: the
-# stage offset, whose position past travel is ``MotionAPI.get_axis_limits``'
+# stage offset, whose position past travel is ``MotionAPI.axis_limits``'
 # refusal at the move.
 BOUND_AT_USE: typing.Final[frozenset[str]] = frozenset({'stage_offset.x', 'stage_offset.y'})
 
+# What a setting no member writes means, in one line with its unit, for the
+# reference's settings table: a member's setting means what its member says.
+# The one place these meanings are written.
+SETTING_MEANINGS: typing.Final[dict[str, str]] = {
+    'simulator_tier': (
+        'How a simulated scope is built: `fast`, Python stand-ins for the boards with no '
+        "timing; `firmware`, the production driver on the motor board's own firmware, its "
+        'motors moving at once; `realistic`, the same with moves and the camera taking real '
+        'time. Read when the session is created; `fast` where this computer has no MicroPython '
+        'runtime for the others.'
+    ),
+    'simulator_firmware': (
+        "The firmware a simulated scope's EL-0940 motor board runs on the `firmware` and "
+        '`realistic` tiers: `field`, the firmware in the field, behind its driver; `5.0`, the '
+        "5.0 firmware's motor build, behind its own. Read when the session is created; the "
+        '`fast` tier and a model with another motor board run no firmware, and do not read it.'
+    ),
+    'simulator_led_firmware': (
+        "The firmware a simulated scope's EL-0940 LED board runs on the `firmware` and "
+        '`realistic` tiers: `field`, the firmware in the field, behind its driver; `5.0`, the '
+        "5.0 firmware's LED build for the boards in the field, behind its own. Chosen apart "
+        'from `simulator_firmware`, so a scope can have one board on each. Read when the '
+        'session is created; the `fast` tier and a model with another LED board run no '
+        'firmware, and do not read it.'
+    ),
+    'image_output_format.live': (
+        'The format a still is saved in, and each frame of a manual recording saved as frames.'
+    ),
+    'image_output_format.run': (
+        "The format a run saves its images in, and each frame of a run's recording saved as "
+        'frames; a composite run whose format cannot be merged saves OME-TIFF and logs it.'
+    ),
+    'jpg_quality': (
+        'The JPEG quality a still or run image saved as JPG is encoded at; higher keeps more '
+        'detail in a larger file.'
+    ),
+    'separate_folder_per_channel': (
+        "Stills and a run's images saved in a folder per channel, named for it; off for an "
+        'autofocus scan.'
+    ),
+    'stage_offset.x': (
+        'Where the plate is mounted on the stage along X, in um: the offset between plate and '
+        'stage coordinates.'
+    ),
+    'stage_offset.y': (
+        'Where the plate is mounted on the stage along Y, in um: the offset between plate and '
+        'stage coordinates.'
+    ),
+    'zstack.step_size_um': (
+        'The spacing between the slices of a z-stack, in um; 0, the new-install value, is no '
+        'stack, and stacking is refused.'
+    ),
+    'zstack.range_um': (
+        'The Z extent a z-stack covers, in um; 0, the new-install value, is no stack, and '
+        'stacking is refused.'
+    ),
+    'zstack.position': "Where a step's Z sits in its z-stack: at the stack's top, center or bottom.",
+    'protocol.period_minutes': (
+        "The time between a new protocol's scans, in minutes; a protocol loaded keeps its own."
+    ),
+    'protocol.duration_hours': (
+        "How long a new protocol's run lasts, in hours; a protocol loaded keeps its own."
+    ),
+    'auto_gain.target_brightness': (
+        'The brightness auto-gain drives a frame to, as a fraction of full scale, in the live '
+        'view and in a run alike.'
+    ),
+    'auto_gain.min_gain_db': (
+        'The lowest gain auto-gain may set, in dB, in the live view and in a run alike.'
+    ),
+    'auto_gain.max_gain_db': (
+        'The highest gain auto-gain may set, in dB, in the live view and in a run alike.'
+    ),
+    'logging.default.level': (
+        'The level of the main, serial, camera and API logs; DEBUG instead while `debug_mode` '
+        'is on.'
+    ),
+    'logging.autofocus': "Each autofocus step's focus score logged.",
+    'focus_score_enabled': (
+        "The GUI's live view computes and shows each frame's focus score; autofocus is not changed."
+    ),
+    'preview_host_downscale': (
+        "The GUI's live view shrinks each frame on the CPU before it is drawn, in place of the "
+        'GPU scaling the whole frame, for a computer whose full-size upload stutters.'
+    ),
+    'quick_enhance.auto_levels_enabled': (
+        "Quick Enhance stretches an image's 1st to 99th percentile of brightness to the full range."
+    ),
+    'quick_enhance.gamma_enabled': (
+        'Quick Enhance applies a gamma of 0.9 after the stretch, lifting the midtones; skipped '
+        'for a flat image.'
+    ),
+    'quick_enhance.illumination_correction_enabled': (
+        'Quick Enhance divides out a brightness plane fitted across the field, flattening '
+        'uneven illumination.'
+    ),
+    'quick_enhance.denoise_enabled': 'Quick Enhance applies a 3-pixel median filter.',
+    'quick_enhance.sharpen_enabled': (
+        'Quick Enhance sharpens the signal with an unsharp mask, leaving the background as it is.'
+    ),
+    'video_recording_format': (
+        "How a recording, manual or a run's, is saved: `mp4` one video; `frames` a folder of "
+        'frame files and their manifest; `hyperstack` the frames and an OME-TIFF hyperstack '
+        'built from them.'
+    ),
+    'motion.restore_after_home': (
+        'A home puts the turret back on its slot and Z at its target, each when its position '
+        'was known before the home; X and Y are never put back. Read when a home names no '
+        '`restore`.'
+    ),
+    'video.max_fps': (
+        "The highest rate a recording, manual or a run's, samples at, in frames per second; 0 "
+        'keeps every frame the camera delivers.'
+    ),
+    'video.max_duration_s': (
+        "How long a manual recording runs before it stops, in seconds; a run's recording "
+        "takes its step's own."
+    ),
+    'video.timestamp_overlay': (
+        "Each frame's time burned into a recording saved as MP4, manual or a run's; frames "
+        'saved as files carry none.'
+    ),
+    'show_tooltips': "The GUI shows a control's tooltip while the pointer rests on it.",
+    'live_view_fps': "The most frames per second the GUI's live view draws; 0 draws every frame.",
+    'capture_shown_s': (
+        "How long the GUI shows a still or a run's composite just taken before the live view "
+        'returns, in seconds.'
+    ),
+    'auto_gain.max_exposure_ms.transmitted': (
+        'The longest exposure auto-gain may set on a transmitted-light channel, in ms.'
+    ),
+    'auto_gain.max_exposure_ms.fluorescence': (
+        'The longest exposure auto-gain may set on a fluorescence channel, and on any channel '
+        'neither transmitted nor luminescence, in ms.'
+    ),
+    'auto_gain.max_exposure_ms.luminescence': (
+        'The longest exposure auto-gain may set on a luminescence channel, in ms.'
+    ),
+    'tiling_overlap_pct': (
+        'How much neighboring tiles overlap when a protocol is tiled, in percent of a field.'
+    ),
+    'show_step_locations': "The GUI's stage map marks the loaded protocol's step positions.",
+    'protocol_led_on': (
+        "Going to a protocol step lights the step's channel at its current, on the step's first "
+        'visit; off leaves every channel dark. A run is not changed.'
+    ),
+    'keep_led_between_steps': (
+        'A run keeps the LED lit across a move when the next capture uses the same channel; off '
+        'for an autofocus scan.'
+    ),
+    'stimulation_enabled': (
+        'The GUI shows the stimulation controls on the fluorescence channels, on a board '
+        'whose firmware stimulates.'
+    ),
+    'mode': (
+        '`engineering` starts the GUI in engineering mode: a still or run image on a turret '
+        'scope names its slot, and system metrics are logged each minute. Read by the GUI '
+        'alone.'
+    ),
+    'debug_mode': (
+        'Every log at DEBUG from its first line, in place of `logging.default.level`; read '
+        'before the settings are prepared.'
+    ),
+    'profile_trace_enabled': (
+        'Timing traces (serial commands, motion polls, frame readiness, camera callbacks, lock '
+        'waits) written as CSV; read when the session is created, and never turned off in the '
+        'process.'
+    ),
+    'profile_trace_output_dir': (
+        "The folder the timing traces are written to; null, the installation's `logs/profile`."
+    ),
+    'memory_profile_enabled': (
+        'Resident memory logged on a cadence, and the top allocators at fixed points; read when '
+        'the session is created.'
+    ),
+    'memory_profile_interval_s': 'How often the memory profiler samples, in seconds.',
+    'profiling.handle_trace_enabled': (
+        "The growth in the process's open handles logged around saves and camera calls; read "
+        'when the session is created.'
+    ),
+    'profiling.open_files_enabled': "The process's open-file count in each system-metrics line.",
+    'profiling.metrics_interval_s': (
+        'How often system metrics are logged, in seconds; null, hourly, or each minute in '
+        'engineering mode.'
+    ),
+    'lvp_lock_port': (
+        'The local port the single-instance lock holds, so one program at a time drives a '
+        'scope from this installation; read before the settings are prepared.'
+    ),
+    'rest_api.enabled': 'Whether the GUI serves the REST API beside its window.',
+    'rest_api.port': 'The TCP port the REST server listens on.',
+    'rest_api.address': (
+        'The one IP address of this computer the REST server listens on; a loopback address '
+        'serves this computer alone.'
+    ),
+    'rest_api.allowed_clients': (
+        'The addresses and networks whose requests the REST server answers, any other refused '
+        '`client_not_allowed`; empty answers every client that reaches the address.'
+    ),
+}
+
 # The kinds a setting shipped as null holds when it is not null. ``*`` stands
-# for any layer as a first segment, and for any key as a last one.
+# for any channel as a first segment, and for any key as a last one.
 _NULLABLE_KINDS: typing.Final[dict[str, tuple[str, ...]]] = {
     '*.acquire': ('string',),
-    '*.focus': ('number',),
+    '*.focus_z_um': ('number',),
     '*.display_color': ('string',),
     'turret_objectives.*': ('string',),
     # True is a confirmation stored before the topology was recorded.
@@ -214,44 +418,87 @@ VIDEO_MAX_DURATION_S_RANGE: typing.Final = (1, 3600)
 JPG_QUALITY_RANGE: typing.Final = (1, 100)
 """The JPG encoder's quality, inclusive."""
 
+CAPTURE_SHOWN_S_RANGE: typing.Final = (1, 10)
+"""How long a still or a composite is shown once taken, in whole seconds, inclusive."""
+
 VIDEO_STEP_DURATION_S_MAX: typing.Final = 3600
 """The longest video a protocol step records, in seconds."""
 
 STIM_FREQUENCY_HZ_RANGE: typing.Final = (0.5, 6.0)
 STIM_PULSE_WIDTH_MS_RANGE: typing.Final = (5, 25)
 STIM_PULSE_COUNT_RANGE: typing.Final = (1, 300)
-"""The stimulation ranges, as the layer panel's sliders have always held them."""
+"""The stimulation ranges, as the channel panel's sliders have always held them."""
 
 
-def _refuse_outside(path: str, value: float, low: float, high: float) -> None:
-    if not low <= value <= high:
+COMPOSITE_THRESHOLD_RANGE: typing.Final = (0, 100)
+"""A composite's brightness threshold, in percent, inclusive."""
+
+
+def _refuse_outside(
+    path: str,
+    value: float,
+    limits: tuple[float, float],
+    *,
+    whole: bool = False,
+    count: bool = False,
+    low_open: bool = False,
+) -> None:
+    # ``whole`` and ``count`` are judged before the range, each in its own
+    # words. An open low bound has no ``limits`` to publish: no number is the
+    # lowest a client may send.
+    low, high = limits
+    if whole:
+        _refuse_unless_int(path, value, (low, high))
+    if count:
+        _refuse_non_count(path, value)
+    if low_open:
+        if not low < value <= high:
+            takes = f'above {low} and at most {high}'
+            raise SettingRefusedError(
+                'out_of_range', path, f'it must be {takes}, not {value!r}', takes=takes
+            )
+    elif not low <= value <= high:
+        takes = f'between {low} and {high}'
         raise SettingRefusedError(
             'out_of_range',
             path,
-            f'it must be between {low} and {high}, not {value!r}',
-            limits=(low, high),
+            f'it must be {takes}, not {value!r}',
+            limits=Limits(low, high),
+            takes=takes,
+        )
+
+
+def _refuse_unless_int(path: str, value: float, limits: tuple[float, float]) -> None:
+    # A number with a fraction is the wrong kind of number, whatever its
+    # value: told so, with the range a whole number must then be in.
+    if not is_integer_number(value):
+        low, high = limits
+        takes = f'a whole number between {low} and {high}'
+        raise SettingRefusedError(
+            'wrong_kind',
+            path,
+            f'it must be {takes}, not {value!r}',
+            limits=Limits(low, high),
+            takes=takes,
         )
 
 
 def _refuse_below(path: str, value: float, floor: float, *, inclusive: bool) -> None:
     if not (value >= floor if inclusive else value > floor):
         bound = f'at least {floor}' if inclusive else f'above {floor}'
-        raise SettingRefusedError('out_of_range', path, f'it must be {bound}, not {value!r}')
-
-
-def _refuse_non_count(path: str, value: float) -> None:
-    if not (float(value).is_integer() and value >= 1):
         raise SettingRefusedError(
-            'out_of_range', path, f'it must be a whole number of at least 1, not {value!r}'
+            'out_of_range', path, f'it must be {bound}, not {value!r}', takes=bound
         )
 
 
-def _refuse_unknown_format(path: str, value: object, formats: frozenset) -> None:
-    # The kind first: a member asks this rule before any kind check, and an
-    # unhashable value would fail the membership test as a bare TypeError.
-    if not isinstance(value, str) or value not in formats:
+def _refuse_non_count(path: str, value: float) -> None:
+    if not (is_count(value) and value >= 1):
+        takes = 'a whole number of at least 1'
         raise SettingRefusedError(
-            'out_of_range', path, f'{value!r} is not one of {", ".join(sorted(formats))}'
+            'wrong_kind' if not is_count(value) else 'out_of_range',
+            path,
+            f'it must be {takes}, not {value!r}',
+            takes=takes,
         )
 
 
@@ -272,159 +519,45 @@ def _refuse_unless_member(
         )
 
 
-def _overlap(path: str, value: float) -> None:
+def _judged(
+    judge: typing.Callable[[typing.Any], object],
+    refused: type[Exception],
+    path: str,
+    value: object,
+    *,
+    takes: str,
+    limits: Limits | None = None,
+) -> None:
+    """Refuse what another owner's ``judge`` refuses, as this setting's refusal.
+
+    The judge's own words are kept; ``refused`` is the one exception it
+    raises for a value it does not take. ``takes`` says what the setting
+    takes, since the judge's row carries no numbers to say it from. A value
+    the judge refuses as the wrong kind (a fraction where it takes a whole
+    number) is refused so here; any other, as outside the range.
+    """
     try:
-        TilingGrids.validate_overlap_percent(value)
-    except ValueError as e:
-        raise SettingRefusedError('out_of_range', path, str(e), limits=OVERLAP_PERCENT_RANGE) from e
+        judge(value)
+    except refused as e:
+        reason = 'wrong_kind' if getattr(e, 'reason', None) == 'wrong_kind' else 'out_of_range'
+        raise SettingRefusedError(reason, path, str(e), limits=limits, takes=takes) from e
 
 
-def _binning_label(path: str, value: str) -> None:
-    # A label is arithmetic (a positive square ``NxN``), judged here before
-    # bring-up parses it: parsed there, one malformed label dropped the
-    # whole file for the shipped template.
-    try:
-        binning.binning_size_str_to_int(text=value)
-    except ArgumentRefusedError as e:
-        raise SettingRefusedError('out_of_range', path, str(e)) from e
-
-
-def _acceleration(path: str, value: float) -> None:
-    try:
-        refuse_acceleration_pct(value)
-    except AccelerationLimitRefusedError as e:
-        raise SettingRefusedError('out_of_range', path, str(e), limits=e.limits) from e
-
-
-def _schedule(path: str, value: object) -> None:
-    try:
-        schedule_from_units(path.rpartition('.')[2], value)
-    except ProtocolScheduleRefusedError as e:
-        raise SettingRefusedError('out_of_range', path, str(e)) from e
-
-
-def _live_format(path: str, value: str) -> None:
-    _refuse_unless_member(path, value, OutputFormat, within=LIVE_OUTPUT_FORMATS)
-
-
-def _sequenced_format(path: str, value: str) -> None:
-    _refuse_unless_member(path, value, OutputFormat)
-
-
-def _zstack_position(path: str, value: str) -> None:
-    _refuse_unless_member(path, value, ZStackReference)
-
-
-def _simulator_tier(path: str, value: str) -> None:
-    _refuse_unknown_format(path, value, frozenset(SIMULATOR_TIERS))
-
-
-def _image_mode(path: str, value: str) -> None:
-    _refuse_unless_member(path, value, ImageMode)
-
-
-def _acquire(path: str, value: str | None) -> None:
-    # None is a layer that acquires nothing.
+def _or_none(rule: typing.Callable[[str, typing.Any], None], path: str, value: object) -> None:
+    """``rule``, for a setting shipped null: None is always taken."""
     if value is not None:
-        _refuse_unless_member(path, value, AcquireMode)
+        rule(path, value)
 
 
-# Which light path the objective was confirmed on: a turret's slots, or the
-# one objective a turretless scope selects. A confirmation is for its own
-# light path, so a scope brought up with the other owes the question again.
-OBJECTIVE_TOPOLOGIES: typing.Final[tuple[str, str]] = ('turret', 'turretless')
-
-
-def _objective_confirmed(path: str, value: object) -> None:
-    # None is never confirmed. True is a confirmation stored before the
-    # topology was recorded, which no load can date: whether the scope has a
-    # turret is known only at bring-up, which rewrites it to the one it has.
-    if value is None or value is True or value in OBJECTIVE_TOPOLOGIES:
-        return
-    raise SettingRefusedError(
-        'out_of_range',
-        path,
-        f'it must be None or one of {", ".join(OBJECTIVE_TOPOLOGIES)}, not {value!r}',
-    )
-
-
-def _log_level(path: str, value: str) -> None:
+def _log_level(path: str, value: str, *, takes: str) -> None:
     # A level's name in any case: the reader upper-cases it (Eric, 2026-10-09).
-    levels = logging.getLevelNamesMapping()
-    if value.upper() not in levels:
+    if value.upper() not in logging.getLevelNamesMapping():
         raise SettingRefusedError(
-            'out_of_range', path, f'{value!r} is not a log level: {", ".join(sorted(levels))}'
+            'not_offered', path, f'it must be {takes}, not {value!r}', takes=takes
         )
 
 
-def _video_max_fps(path: str, value: float) -> None:
-    _refuse_outside(path, value, 0, VIDEO_MAX_FPS_LIMIT)
-
-
-def _live_view_fps(path: str, value: float) -> None:
-    _refuse_outside(path, value, 0, LIVE_VIEW_FPS_LIMIT)
-
-
-def _video_max_duration(path: str, value: float) -> None:
-    _refuse_outside(path, value, *VIDEO_MAX_DURATION_S_RANGE)
-
-
-def _jpg_quality(path: str, value: float) -> None:
-    # The encoder takes a whole quality; a fraction would be truncated.
-    # bool is excluded by name: True is an int.
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise SettingRefusedError('out_of_range', path, f'it must be a whole number, not {value!r}')
-    _refuse_outside(path, value, *JPG_QUALITY_RANGE)
-
-
-def _non_negative(path: str, value: float) -> None:
-    _refuse_below(path, value, 0, inclusive=True)
-
-
-def _positive(path: str, value: float) -> None:
-    _refuse_below(path, value, 0, inclusive=False)
-
-
-def _fraction(path: str, value: float) -> None:
-    if not 0 < value <= 1:
-        raise SettingRefusedError(
-            'out_of_range', path, f'it must be above 0 and at most 1, not {value!r}'
-        )
-
-
-def _metrics_interval(path: str, value: float | None) -> None:
-    # Shipped null, the default cadence; a value set is seconds between samples.
-    if value is not None:
-        _positive(path, value)
-
-
-def _video_step_duration(path: str, value: float) -> None:
-    if not 0 < value <= VIDEO_STEP_DURATION_S_MAX:
-        raise SettingRefusedError(
-            'out_of_range',
-            path,
-            f'it must be above 0 and at most {VIDEO_STEP_DURATION_S_MAX}, not {value!r}',
-        )
-
-
-def _composite_threshold(path: str, value: float) -> None:
-    _refuse_outside(path, value, 0, 100)
-
-
-def _stim_frequency(path: str, value: float) -> None:
-    _refuse_outside(path, value, *STIM_FREQUENCY_HZ_RANGE)
-
-
-def _stim_pulse_width(path: str, value: float) -> None:
-    _refuse_outside(path, value, *STIM_PULSE_WIDTH_MS_RANGE)
-
-
-def _stim_pulse_count(path: str, value: float) -> None:
-    _refuse_non_count(path, value)
-    _refuse_outside(path, value, *STIM_PULSE_COUNT_RANGE)
-
-
-def _display_color(path: str, value: str | None) -> None:
+def _display_color(path: str, value: str | None, *, takes: str) -> None:
     # None is no override: the channel is shown in its catalogue colour.
     if value is None:
         return
@@ -432,68 +565,136 @@ def _display_color(path: str, value: str | None) -> None:
         parse_display_color(value)
     except ValueError:
         raise SettingRefusedError(
-            'out_of_range', path, f"it must be None or a '#rrggbb' colour, not {value!r}"
+            'out_of_range', path, f'it must be {takes}, not {value!r}', takes=takes
         ) from None
 
 
+_NON_NEGATIVE = functools.partial(_refuse_below, floor=0, inclusive=True)
+_POSITIVE = functools.partial(_refuse_below, floor=0, inclusive=False)
+_COUNT = functools.partial(_refuse_non_count)
+
+
 # The range the writer owns for a setting: what any value of it must satisfy
-# whatever hardware is attached. A ceiling the attached hardware declares (a
-# camera's exposure or gain, an LED board's current) is not a range here: the
-# stored value is the person's intent, and the apply drives the hardware at
-# its limit with the intent kept (``CameraAPI.applied_gain_db_for`` and kin).
+# whatever hardware is attached. A limit the attached hardware declares (a
+# camera's exposure or gain, an LED board's current, the frames one capture
+# may sum) is not a range here: the channel write clamps a value written past
+# it and tells, and a loaded one is kept as the person's intent while the
+# apply drives the hardware at its limit (``CameraAPI.applied_gain_db_for``
+# and kin).
 # A member's setting is here too: its range is held at load as well, though a
 # write to it is refused for its member before the range is read. ``*`` stands
-# for any layer, as in ``SETTINGS_WITH_A_MEMBER``. Each rule takes the
-# concrete path and the value.
+# for any channel, as in ``SETTINGS_WITH_A_MEMBER``. Each rule takes the
+# concrete path and the value. A row is one of the refusers above with its
+# numbers, or another owner's judge through ``_judged``; a rule written for one
+# setting is refused by the guard over this table. A row whose numbers do not
+# say what it takes -- a judge's, a rule with logic of its own -- says it in
+# its ``takes``, the one statement of its range.
 _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
-    'binning.size': _binning_label,
-    'simulator_tier': _simulator_tier,
-    'zstack.position': _zstack_position,
-    'image_mode': _image_mode,
-    'objective_confirmed': _objective_confirmed,
-    'logging.default.level': _log_level,
-    'motion.acceleration_max_pct': _acceleration,
-    'protocol.period': _schedule,
-    'protocol.duration': _schedule,
-    'tiling_overlap_percent': _overlap,
-    'image_output_format.live': _live_format,
-    'image_output_format.sequenced': _sequenced_format,
-    'video.max_fps': _video_max_fps,
-    'video.max_duration_s': _video_max_duration,
-    'jpg_quality': _jpg_quality,
-    'live_view_fps': _live_view_fps,
-    'zstack.step_size': _non_negative,
-    'zstack.range': _non_negative,
-    'protocol.autogain.target_brightness': _fraction,
-    'protocol.autogain.min_gain_db': _non_negative,
-    'protocol.autogain.max_gain_db': _non_negative,
-    'profiling.metrics_interval_s': _metrics_interval,
-    'memory_profile_interval_s': _positive,
-    'ag_ae_max_exposure_ms.transmitted': _positive,
-    'ag_ae_max_exposure_ms.fluorescence': _positive,
-    'ag_ae_max_exposure_ms.luminescence': _positive,
-    '*.acquire': _acquire,
-    '*.exposure_ms': _positive,
-    '*.gain_db': _non_negative,
-    '*.illumination_ma': _non_negative,
-    '*.sum': _refuse_non_count,
-    '*.video_config.duration': _video_step_duration,
-    '*.composite_brightness_threshold': _composite_threshold,
-    '*.stim_config.frequency': _stim_frequency,
-    '*.stim_config.pulse_width': _stim_pulse_width,
-    '*.stim_config.pulse_count': _stim_pulse_count,
-    '*.stim_config.illumination_ma': _non_negative,
-    '*.display_color': _display_color,
+    # A label is arithmetic (a positive square ``NxN``), judged here before
+    # bring-up parses it: parsed there, one malformed label dropped the
+    # whole file for the shipped template.
+    'binning.size': functools.partial(
+        _judged,
+        binning.binning_size_str_to_int,
+        ArgumentRefusedError,
+        takes="a square label 'NxN', N a whole number of at least 1",
+    ),
+    'simulator_tier': functools.partial(_refuse_unless_member, closed_set=SimulatorTier),
+    'simulator_firmware': functools.partial(_refuse_unless_member, closed_set=SimulatorFirmware),
+    'simulator_led_firmware': functools.partial(
+        _refuse_unless_member, closed_set=SimulatorFirmware
+    ),
+    'zstack.position': functools.partial(_refuse_unless_member, closed_set=ZStackReference),
+    'image_mode': functools.partial(_refuse_unless_member, closed_set=ImageMode),
+    'logging.default.level': functools.partial(
+        _log_level,
+        takes=f'a log level, in any case: {", ".join(sorted(logging.getLevelNamesMapping()))}',
+    ),
+    'motion.acceleration_max_pct': functools.partial(
+        _judged,
+        refuse_acceleration_pct,
+        ArgumentRefusedError,
+        takes=f'a whole number between {ACCELERATION_PCT_MIN} and {ACCELERATION_PCT_MAX}',
+        limits=Limits(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
+    ),
+    'protocol.period_minutes': functools.partial(
+        _judged,
+        functools.partial(schedule_from_units, 'period'),
+        ProtocolScheduleRefusedError,
+        takes='0 (one scan) or at least 1/60 (one second)',
+    ),
+    'protocol.duration_hours': functools.partial(
+        _judged,
+        functools.partial(schedule_from_units, 'duration'),
+        ProtocolScheduleRefusedError,
+        takes='0 (one scan) or more',
+    ),
+    'tiling_overlap_pct': functools.partial(
+        _judged,
+        TilingGrids.validate_overlap_percent,
+        ValueError,
+        takes=f'between {OVERLAP_PERCENT_RANGE[0]:g} and {OVERLAP_PERCENT_RANGE[1]:g}',
+        limits=Limits(*OVERLAP_PERCENT_RANGE),
+    ),
+    'image_output_format.live': functools.partial(
+        _refuse_unless_member, closed_set=OutputFormat, within=LIVE_OUTPUT_FORMATS
+    ),
+    'image_output_format.run': functools.partial(_refuse_unless_member, closed_set=OutputFormat),
+    'video_recording_format': functools.partial(_refuse_unless_member, closed_set=RecordingFormat),
+    'video.max_fps': functools.partial(_refuse_outside, limits=(0, VIDEO_MAX_FPS_LIMIT)),
+    'video.max_duration_s': functools.partial(_refuse_outside, limits=VIDEO_MAX_DURATION_S_RANGE),
+    # The encoder takes a whole quality; a fraction would be truncated.
+    'jpg_quality': functools.partial(_refuse_outside, limits=JPG_QUALITY_RANGE, whole=True),
+    'live_view_fps': functools.partial(_refuse_outside, limits=(0, LIVE_VIEW_FPS_LIMIT)),
+    # Whole seconds: a half second's difference is not a preference anyone states.
+    'capture_shown_s': functools.partial(_refuse_outside, limits=CAPTURE_SHOWN_S_RANGE, whole=True),
+    'zstack.step_size_um': _NON_NEGATIVE,
+    'zstack.range_um': _NON_NEGATIVE,
+    'auto_gain.target_brightness': functools.partial(_refuse_outside, limits=(0, 1), low_open=True),
+    'auto_gain.min_gain_db': _NON_NEGATIVE,
+    'auto_gain.max_gain_db': _NON_NEGATIVE,
+    # Shipped null, the default cadence; a value set is seconds between samples.
+    'profiling.metrics_interval_s': functools.partial(_or_none, _POSITIVE),
+    'memory_profile_interval_s': _POSITIVE,
+    # A ceiling under its class's floor leaves a gain-first loop no range,
+    # and every lock under any profile at a limit.
+    **{
+        f'auto_gain.max_exposure_ms.{modality}': functools.partial(
+            _refuse_below, floor=floor_ms, inclusive=True
+        )
+        for modality, floor_ms in DEFAULT_AG_AE_MIN_EXPOSURE_MS.items()
+    },
+    # None is a channel that acquires nothing.
+    '*.acquire': functools.partial(
+        _or_none, functools.partial(_refuse_unless_member, closed_set=AcquireMode)
+    ),
+    '*.exposure_ms': _POSITIVE,
+    '*.gain_db': _NON_NEGATIVE,
+    '*.illumination_ma': _NON_NEGATIVE,
+    '*.frames_summed': _COUNT,
+    '*.video_duration_s': functools.partial(
+        _refuse_outside, limits=(0, VIDEO_STEP_DURATION_S_MAX), low_open=True
+    ),
+    '*.composite_brightness_threshold_pct': functools.partial(
+        _refuse_outside, limits=COMPOSITE_THRESHOLD_RANGE
+    ),
+    '*.stim_frequency_hz': functools.partial(_refuse_outside, limits=STIM_FREQUENCY_HZ_RANGE),
+    '*.stim_pulse_width_ms': functools.partial(_refuse_outside, limits=STIM_PULSE_WIDTH_MS_RANGE),
+    '*.stim_pulse_count': functools.partial(
+        _refuse_outside, limits=STIM_PULSE_COUNT_RANGE, count=True
+    ),
+    '*.stim_illumination_ma': _NON_NEGATIVE,
+    '*.display_color': functools.partial(_display_color, takes="None or a '#rrggbb' color"),
 }
 
 
 def _pattern_for(patterns: typing.Collection[str], path: str) -> str | None:
-    """The one of ``patterns`` naming ``path``: itself, else its layer's ``*.``, else its block's ``.*``."""
-    layer, _, rest = path.partition('.')
+    """The one of ``patterns`` naming ``path``: itself, else its channel's ``*.``, else its block's ``.*``."""
+    channel, _, rest = path.partition('.')
     block, _, _key = path.rpartition('.')
     for pattern in (
         path,
-        f'*.{rest}' if rest and layer in common_utils.get_layers() else None,
+        f'*.{rest}' if rest and channel in common_utils.get_channels() else None,
         f'{block}.*' if block else None,
     ):
         if pattern in patterns:
@@ -509,13 +710,12 @@ def _range_for(path: str) -> typing.Callable[[str, typing.Any], None] | None:
 def is_classified(path: str) -> bool:
     """Whether the setting at ``path`` says what holds it beyond its kind.
 
-    A member, the installation, the release's derivation, a range, a switch's
-    kind, or an owner that bounds it where it is used.
+    A member, the installation, a range, a switch's kind, or an owner that
+    bounds it where it is used.
     """
     return (
         member_for(path) is not None
         or is_installation_only(path)
-        or path in DERIVED
         or _range_for(path) is not None
         or _pattern_for(KIND_IS_THE_RANGE, path) is not None
         or path in BOUND_AT_USE
@@ -528,33 +728,36 @@ def nullable_kinds_for(path: str) -> tuple[str, ...] | None:
     return _NULLABLE_KINDS[pattern] if pattern else None
 
 
-def refused_layer_values(
-    layer: str, values: typing.Mapping[str, object]
+def refused_channel_values(
+    channel: str, values: typing.Mapping[str, object]
 ) -> list[SettingRefusedError]:
-    """Every one of a layer's values the layer rules refuse, each as its refusal.
+    """Every one of a channel's values the channel rules refuse, each as its refusal.
 
-    The one table of layer ranges, read for values that are not yet in the
+    The one table of channel ranges, read for values that are not yet in the
     settings: a protocol step's, or its Layer Settings row's. ``values``
-    maps a ranged number under the layer (``'exposure_ms'``,
-    ``'video_config.duration'``, ``'stim_config.frequency'``) to its value. The
-    rule is the layer's whatever ``layer`` names, so a step whose colour is
-    no layer is still judged; ``layer`` names the refusal's path. A hardware
-    ceiling (the LED board's maximum) is not judged here.
+    maps a ranged number under the channel (``'exposure_ms'``,
+    ``'video_duration_s'``, ``'stim_frequency_hz'``) to its value. The
+    rule is the channel's whatever ``channel`` names, so a step whose color is
+    no channel is still judged; ``channel`` names the refusal's path. No
+    hardware limit is judged: a value past one is clamped where it is
+    written to the channel or run.
 
     Returns:
         A ``SettingRefusedError`` for each refused value, in ``values``'
-        order: ``'wrong_kind'`` for one that is not a finite number,
+        order: ``'not_a_number'`` for one that is not a finite number,
         ``'out_of_range'`` for one outside its range. Empty when every value
         is in range.
     """
     refused = []
     for key, value in values.items():
-        path = f'{layer}.{key}'
+        path = f'{channel}.{key}'
         # As the writer takes it: a protocol's cells may be numpy scalars.
         value = python_values(value)
         try:
             if _kind(value) != 'number':
-                raise SettingRefusedError('wrong_kind', path, f'it must be a number, not {value!r}')
+                raise SettingRefusedError(
+                    'not_a_number', path, f'it must be a finite number, not {value!r}'
+                )
             _RANGES[f'*.{key}'](path, value)
         except SettingRefusedError as e:
             refused.append(e)
@@ -576,8 +779,10 @@ def refuse_outside_range(path: str, value: object) -> None:
 
 
 def _kind(value: object) -> str:
-    # bool first: True is an int. Exact types, so a numpy scalar -- a float
-    # subclass that json cannot save -- is its own kind and refused. NaN and
+    # bool first: True is an int. Exact types, so a numpy scalar (np.float64
+    # is a float subclass; np.int64 and np.float32, which json cannot save,
+    # are not) is its own kind and refused: the store holds plain Python
+    # values. A kind dispatch, not a test of a number. NaN and
     # an infinity are their own kind: every range compares, and a comparison
     # with NaN passes, so a leaf with no range would take them as numbers.
     if type(value) is bool:
@@ -598,13 +803,13 @@ def _kind(value: object) -> str:
 def member_for(path: str) -> SettingMember | None:
     """The member that owns the setting at ``path``, or None."""
     segments = path.split('.')
-    layers = common_utils.get_layers()
+    channels = common_utils.get_channels()
     for owned, member in SETTINGS_WITH_A_MEMBER.items():
         owned_segments = owned.split('.')
         if len(segments) < len(owned_segments):
             continue
         if all(
-            want == got or (want == '*' and got in layers)
+            want == got or (want == '*' and got in channels)
             for want, got in zip(owned_segments, segments, strict=False)
         ):
             return member
@@ -616,29 +821,20 @@ def is_installation_only(path: str) -> bool:
     return path.split('.')[0] in INSTALLATION_ONLY
 
 
-def check_write(
-    template: dict, path: str, value: object, *, led_max_ma: float | None = None
-) -> None:
+def check_write(template: dict, path: str, value: object) -> None:
     """Refuse a write the store must not take; return when ``value`` may be stored at ``path``.
 
-    ``template`` is the shipped ``settings.json``, which describes every
-    setting there is. A leaf the template holds as null is one with no
-    shipped value; it takes null or the kinds declared for it
-    (``_NULLABLE_KINDS``). ``led_max_ma`` is the current the
-    attached LED board declares it can drive, or None with no board: a
-    layer's illumination above it is refused, since the board refuses to
-    drive it and over-driving an LED is a damage mode; a camera's limits
-    are not checked here, since the apply drives the camera at its limit
-    with the stored intent kept.
+    ``template`` is ``check_value``'s. A channel's settings are a member's
+    (``*`` in ``SETTINGS_WITH_A_MEMBER``), so no LED current reaches this
+    judge.
 
     Raises:
         SettingRefusedError: ``path`` is owned by a member (named),
-            is set only by the installation's settings file, is derived
-            from the release (``'derived'``), is not a setting, or names a
+            is set only by the installation's settings file, is not a
+            setting, or names a
             block rather than one setting; or ``value``
             is not the setting's kind, or is outside its range (a protocol
-            period or duration no protocol can run, and an illumination
-            above the attached board's maximum, among them).
+            period or duration no protocol can run among them).
     """
     member = member_for(path)
     if member is not None:
@@ -649,8 +845,25 @@ def check_write(
         raise SettingRefusedError(
             'installation_only', path, "it is read from the installation's settings file"
         )
-    if path in DERIVED:
-        raise SettingRefusedError('derived', path, "it is derived from the release's catalogue")
+    check_value(template, path, value)
+
+
+def check_value(template: dict, path: str, value: object) -> None:
+    """Refuse a value the setting at ``path`` does not take, whoever its writer.
+
+    ``check_write`` without its question of who writes: a member that owns
+    a setting judges a value it stores by this.
+
+    ``template`` is the shipped ``settings.json``, which describes every
+    setting there is. A leaf the template holds as null is one with no
+    shipped value; it takes null or the kinds declared for it
+    (``_NULLABLE_KINDS``). No hardware limit is judged here: the channel
+    write clamps a value past one (``ScopeSession._write_channels``).
+
+    Raises:
+        SettingRefusedError: ``path`` is not a setting or names a block, or
+            ``value`` is not the setting's kind or is outside its range.
+    """
     shipped: object = template
     for segment in path.split('.'):
         if not isinstance(shipped, dict) or segment not in shipped:
@@ -661,21 +874,6 @@ def check_write(
             'block', path, 'it is a block of settings; change each by its own path'
         )
     _refuse_kind_or_range(shipped, path, value)
-    if led_max_ma is not None and is_led_current(path) and value > led_max_ma:
-        raise SettingRefusedError(
-            'out_of_range',
-            path,
-            f"it must be at most {led_max_ma:g} mA, this LED board's maximum, not {value!r}",
-        )
-
-
-def is_led_current(path: str) -> bool:
-    """Whether ``path`` is a layer's illumination or stimulation current."""
-    layer, _, rest = path.partition('.')
-    return layer in common_utils.get_layers() and rest in (
-        'illumination_ma',
-        'stim_config.illumination_ma',
-    )
 
 
 def _refuse_kind_or_range(shipped: object, path: str, value: object) -> None:
@@ -687,17 +885,25 @@ def _refuse_kind_or_range(shipped: object, path: str, value: object) -> None:
         if got != 'null' and got not in kinds:
             held = ' or '.join(f'a {kind}' for kind in kinds)
             raise SettingRefusedError(
-                'wrong_kind', path, f'it holds {held + " or " if held else ""}null, not {value!r}'
+                _not_its_kind(kinds),
+                path,
+                f'it holds {held + " or " if held else ""}null, not {value!r}',
             )
     elif got != want:
-        raise SettingRefusedError('wrong_kind', path, f'it holds a {want}, not {value!r}')
-    if path in DERIVED and value != shipped:
-        raise SettingRefusedError(
-            'derived', path, f"it is derived from the release's catalogue as {shipped!r}"
-        )
+        raise SettingRefusedError(_not_its_kind((want,)), path, f'it holds a {want}, not {value!r}')
     rule = _range_for(path)
     if rule is not None:
         rule(path, value)
+
+
+def _not_its_kind(kinds: tuple[str, ...]) -> str:
+    """The reason a value not of a setting's ``kinds`` is refused for.
+
+    A number setting given anything but a finite number says
+    ``'not_a_number'``, as an argument does for it; any other kind,
+    ``'wrong_kind'``.
+    """
+    return 'not_a_number' if kinds == ('number',) else 'wrong_kind'
 
 
 def _leaf_paths(block: dict, prefix: str = '') -> typing.Iterator[tuple[str, object]]:
@@ -738,6 +944,35 @@ def _values_the_writer_refuses(
             yield path, stored, leaf, shipped, refused
 
 
+def _is_a_count(path: str) -> bool:
+    """Whether the setting at ``path`` holds a count: its range row carries the count rule."""
+    rule = _range_for(path)
+    return isinstance(rule, functools.partial) and (
+        rule.func is _refuse_non_count or bool(rule.keywords.get('count'))
+    )
+
+
+def store_counts_as_integers(settings: dict, template: dict) -> None:
+    """Keep each count in ``settings`` as an ``int``: a ``2.0`` the count rule took is stored as 2.
+
+    The count rule is whole by value, since JSON and a caller's float may
+    write a count as ``2.0``; every reader after the store (a capture's
+    ``sum_count``, a ``range``) takes an integer, so the store holds one.
+    Called once the values are judged, so each count here is whole.
+    """
+    for path, _shipped in _leaf_paths(template):
+        if not _is_a_count(path):
+            continue
+        *parents, leaf = path.split('.')
+        stored = settings
+        for segment in parents:
+            stored = stored.get(segment)
+            if not isinstance(stored, dict):
+                break
+        if isinstance(stored, dict) and is_count(stored.get(leaf)):
+            stored[leaf] = int(stored[leaf])
+
+
 def replace_refused_stored_values(
     settings: dict, template: dict
 ) -> StoredSettingReplacedNotice | None:
@@ -761,12 +996,12 @@ def replace_refused_stored_values(
     for path, holder, leaf, shipped, _refused in _values_the_writer_refuses(settings, template):
         replaced.append((path, holder[leaf], shipped))
         holder[leaf] = copy.deepcopy(shipped)
-    stored, shipped = settings['protocol']['autogain'], template['protocol']['autogain']
+    stored, shipped = settings['auto_gain'], template['auto_gain']
     try:
-        refuse_inverted_gain_range(stored, 'protocol.autogain')
+        refuse_inverted_gain_range(stored, 'auto_gain')
     except ArgumentRefusedError:
         for leaf in ('min_gain_db', 'max_gain_db'):
-            replaced.append((f'protocol.autogain.{leaf}', stored[leaf], shipped[leaf]))
+            replaced.append((f'auto_gain.{leaf}', stored[leaf], shipped[leaf]))
             stored[leaf] = shipped[leaf]
     return StoredSettingReplacedNotice(replaced) if replaced else None
 
@@ -776,10 +1011,17 @@ def refuse_handed_values(settings: dict, template: dict) -> None:
 
     The write's half, for a dict handed to a session whole: the caller can
     fix its dict, so a value no write could store is refused as a write of
-    it would be, by the same rule, before anything runs on it.
+    it would be, by the same rule, before anything runs on it. The auto-gain
+    range is judged after its bounds, by the arm's own rule, as the load's
+    half judges it: otherwise an inverted pair is met at the first arm,
+    which at bring-up is partway through the session's creation.
 
     Raises:
         SettingRefusedError: as ``check_write`` raises it for that value.
+        ArgumentRefusedError: ``'gain_range_inverted'``, an auto-gain range
+            whose minimum gain is above its maximum, naming
+            ``auto_gain`` and both bounds.
     """
     for *_, refused in _values_the_writer_refuses(settings, template):
         raise refused
+    refuse_inverted_gain_range(settings['auto_gain'], 'auto_gain')

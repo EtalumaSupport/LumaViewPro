@@ -37,7 +37,7 @@ from tests.test_the_event_stream_carries_what_the_scope_tells import _reading, _
 # A call that only asks, by its name: safe to make with no argument.
 _ASKS = re.compile(
     r'(get_|status|bring_up_record|capabilities|list|live_folder_listing|frame_size|'
-    r'min_frame|read_|scale_bar|scope_models|settings_template|resolve_current|'
+    r'min_frame|read_|scale_bar|settings_template|resolve_current|'
     r'plugin_health|is_|has_)'
 )
 
@@ -94,9 +94,11 @@ def test_every_answer_a_simulated_session_gives_matches_its_route(tmp_path):
             s.shutdown()
 
     assert not mismatched, '\n'.join(mismatched)
-    # 96 to 100 answers a model at this writing, since the run-state reads
-    # the records replaced and live_work's own route left the wire.
-    assert min(checked.values()) >= 90, checked
+    # 75 to 79 answers a model at this writing, since the run-state reads
+    # the records replaced, live_work's own route, the two file-stall
+    # reads its run's-images item replaced, and the reads the freeze's
+    # surface pass unmarked left the wire.
+    assert min(checked.values()) >= 73, checked
 
 
 def _check_every_answer(session, model: str, mismatched: list[str]) -> int:
@@ -166,24 +168,22 @@ def test_every_event_of_a_home_and_a_run_matches_its_component(session):
             ),
         ).items()
     }
-    session.settings['BF']['acquire'] = 'image'
+    session.set_channel_settings('BF', acquire='image')
     with _serving(session, app) as client, _reading(client) as stream:
         seen = stream.until('status')
-        assert (
-            client.post('/api/v1/scope/motion/home', headers={'Prefer': 'wait=60'}).status_code
-            == 200
-        )
+        homing = client.post('/api/v1/scope/motion/start_home')
+        assert homing.status_code in (200, 202), homing.text
+        homed = client.get(
+            f'/api/v1/jobs/{homing.json()["id"]}', headers={'Prefer': 'wait=60'}
+        ).json()
+        assert homed['status'] == 'completed', homed
         home_sim_scope(session.scope)
         protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
         assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-        runner = client.post('/api/v1/protocol_runner').json()['handle']
-        assert (
-            client.post(
-                f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
-                json={'protocol': protocol, 'enable_image_saving': False},
-            ).status_code
-            == 202
-        )
+        assert client.post(
+            '/api/v1/protocol_runner/start_single_scan',
+            json={'protocol': protocol, 'enable_image_saving': False},
+        ).status_code in (200, 202)
         seen += stream.until('run_ended')
 
     mismatched = []
@@ -206,6 +206,41 @@ def _component(described: dict, name: str) -> jsonschema.Draft202012Validator:
 def _matches(checker: jsonschema.Draft202012Validator, body: object) -> None:
     errors = [e.message for e in checker.iter_errors(body)]
     assert not errors, (body, errors)
+
+
+def test_a_started_jobs_result_is_described_as_what_its_operation_ends_with(session):
+    """A start route answers its operation's job, described with its ``result``
+    as the record the member's ``Operation[T]`` ends with, so a client that
+    starts a report, a build or a run reads that record's model; a run's
+    ``files`` job is described by what ``Operation.files`` declares."""
+    app = build_app(session)
+    described = app.openapi()
+    schemas = described['components']['schemas']
+
+    def accepted(path: str) -> dict:
+        return described['paths'][path]['post']['responses']['202']['content']['application/json'][
+            'schema'
+        ]
+
+    assert accepted('/api/v1/start_make_logs_zip') == {
+        '$ref': '#/components/schemas/SupportReportSavedJob'
+    }
+    report = schemas['SupportReportSavedJob']['properties']['result']['anyOf']
+    assert {'$ref': '#/components/schemas/SupportReportSaved'} in report
+    files = schemas['RunFilesJob']['properties']['result']['anyOf']
+    assert {'$ref': '#/components/schemas/RunFiles'} in files
+    assert {'$ref': '#/components/schemas/RunFilesJob'} in schemas['Job']['properties']['files'][
+        'anyOf'
+    ]
+    with _serving(session, app) as client:
+        started = client.post('/api/v1/start_make_logs_zip', json={'output_dir': 'reports'})
+        assert started.status_code in (200, 202), started.text
+        ended = client.get(
+            f'/api/v1/jobs/{started.json()["id"]}', headers={'Prefer': 'wait=30'}
+        ).json()
+
+    assert ended['status'] == 'completed', ended
+    _matches(_checker(described, accepted('/api/v1/start_make_logs_zip')), ended)
 
 
 @pytest.mark.slow
@@ -238,7 +273,9 @@ def test_the_servers_own_answers_and_a_handle_and_a_path_match_their_models(sess
         _matches(job, running)
 
         zipping = client.post(
-            '/api/v1/make_logs_zip', json={'output_dir': 'reports'}, headers={'Prefer': 'wait=0'}
+            '/api/v1/start_make_logs_zip',
+            json={'output_dir': 'reports'},
+            headers={'Prefer': 'wait=0'},
         )
         assert zipping.status_code == 202
         release.set()
@@ -248,11 +285,6 @@ def test_the_servers_own_answers_and_a_handle_and_a_path_match_their_models(sess
         zipped = client.get(zipping.headers['Location'], headers={'Prefer': 'wait=30'}).json()
         assert zipped['status'] == 'completed' and zipped['progress'] is not None
         _matches(job, zipped)
-        # A job's result is what the member's 200 would have been.
-        _matches(
-            _checker(described, _answer(described, '/api/v1/make_logs_zip', 'post')),
-            zipped['result'],
-        )
         _matches(
             _checker(described, _answer(described, '/api/v1/jobs', 'get')),
             client.get('/api/v1/jobs').json(),

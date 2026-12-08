@@ -1,0 +1,75 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""A build's folder is asked for where its captures are: ``PostProcessingAPI.folder_to_choose_from``.
+
+Every window asks the person for a build's folder at the press, and opens
+the question where that build's captures land: a stitch, a composite or a
+video at the live folder's ``ProtocolData``, where a protocol writes its
+runs; a z-projection in the one of ``Manual/Z-Stacks`` and ``ProtocolData``
+there is, and at the live folder when both are there, so neither hides the
+other's stacks (#629); every other build at the live folder. A folder not
+there yet is never offered: the live folder stands in for it.
+"""
+
+from __future__ import annotations
+
+import pathlib
+
+from _lumascope.modules.exceptions import PostProcessingOperation
+
+_FROM_PROTOCOL_DATA = (
+    PostProcessingOperation.STITCH,
+    PostProcessingOperation.COMPOSITE,
+    PostProcessingOperation.VIDEO,
+)
+
+
+def _live(session) -> pathlib.Path:
+    return pathlib.Path(session.setting('live_folder'))
+
+
+def test_a_stitch_composite_or_video_is_asked_for_in_protocol_data_once_it_is_there(sim_session):
+    live = _live(sim_session)
+    post = sim_session.post_processing
+    before = {op: post.folder_to_choose_from(op) for op in _FROM_PROTOCOL_DATA}
+
+    (live / 'ProtocolData').mkdir(parents=True)
+
+    after = {op: post.folder_to_choose_from(op) for op in _FROM_PROTOCOL_DATA}
+    assert before == dict.fromkeys(_FROM_PROTOCOL_DATA, live)
+    assert after == dict.fromkeys(_FROM_PROTOCOL_DATA, live / 'ProtocolData')
+
+
+def test_a_z_projection_is_asked_for_in_the_one_z_stack_folder_there_is(sim_session):
+    live = _live(sim_session)
+    manual = live / 'Manual' / 'Z-Stacks'
+    protocol = live / 'ProtocolData'
+
+    def ask() -> pathlib.Path:
+        return sim_session.post_processing.folder_to_choose_from(
+            PostProcessingOperation.Z_PROJECTION
+        )
+
+    neither = ask()
+    manual.mkdir(parents=True)
+    only_manual = ask()
+    protocol.mkdir()
+    both = ask()
+    manual.rmdir()
+    only_protocol = ask()
+
+    assert (neither, only_manual, both, only_protocol) == (live, manual, live, protocol)
+
+
+def test_every_other_build_is_asked_for_in_the_live_folder(sim_session):
+    live = _live(sim_session)
+    (live / 'ProtocolData').mkdir(parents=True)
+    (live / 'Manual' / 'Z-Stacks').mkdir(parents=True)
+    others = [
+        op
+        for op in PostProcessingOperation
+        if op not in _FROM_PROTOCOL_DATA and op is not PostProcessingOperation.Z_PROJECTION
+    ]
+
+    asked = {op: sim_session.post_processing.folder_to_choose_from(op) for op in others}
+
+    assert asked == dict.fromkeys(others, live)

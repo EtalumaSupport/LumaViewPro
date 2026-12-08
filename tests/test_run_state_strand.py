@@ -37,7 +37,7 @@ def _make_session_settings(tmp_path):
         # The objective this file's protocols name: a scope with no turret
         # refuses a protocol for any glass other than the selected one.
         'objective_id': '10x Oly',
-        'stage_offset': {'x': 0.0, 'y': 0.0},
+        'stage_offset': {'x': 5500.0, 'y': 4000.0},
         'live_folder': str(tmp_path),
         'protocol': {
             'autogain': {
@@ -64,7 +64,7 @@ def _make_single_step_protocol():
         'Y': 20.0,
         'Z': 5000.0,
         'Auto_Focus': False,
-        'Color': 'BF',
+        'channel': 'BF',
         'False_Color': False,
         'Illumination': 50.0,
         'Gain': 1.0,
@@ -80,7 +80,6 @@ def _make_single_step_protocol():
         'Z-Stack Group ID': 0,
         'Acquire': 'image',
         'Video Config': {'duration': 1},
-        'Stim_Config': {},
         'Step Index': 0,
         'Label': 'A1_test',
         'Channel Group ID': 0,
@@ -94,7 +93,7 @@ def _make_single_step_protocol():
         'period': datetime.timedelta(minutes=1.0),
         'duration': datetime.timedelta(hours=1.0),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -110,7 +109,7 @@ class TestClaimRefusalLeavesNoState:
         # A headless session does not home: an unhomed scope refuses every
         # XY move, and the run would end on its three-strike ceiling instead.
         home_sim_scope(session.scope)
-        runner = session.protocol_runner()
+        runner = session.protocol_runner
         claim_held = False
         try:
             # A completed first run arms the completion event, so the
@@ -119,7 +118,6 @@ class TestClaimRefusalLeavesNoState:
             first_done = threading.Event()
             first = runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='pre_refusal_scan',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *_: first_done.set()),
             )
@@ -132,7 +130,7 @@ class TestClaimRefusalLeavesNoState:
             # run_ended and wait() come once the claim is released;
             # the poll confirms it before claiming as the recording.
             deadline = time.monotonic() + COMPLETION_TIMEOUT
-            while session.activity_claim.owner is not None:
+            while session._activity_claim.owner is not None:
                 assert time.monotonic() < deadline, 'first run never released the claim'
                 time.sleep(0.02)
             # The completed run is still writing its files, and prepare()
@@ -145,14 +143,13 @@ class TestClaimRefusalLeavesNoState:
             # A video recording holds the session's exclusive-activity
             # claim, exactly as the recording engine does for its whole
             # capture + drain lifetime.
-            recording = session.activity_claim.try_claim('recording')
+            recording = session._activity_claim.try_claim('recording')
             assert recording
             claim_held = True
 
             with pytest.raises(ProtocolRunRefusedError) as excinfo:
                 runner.start_single_scan(
                     protocol=_make_single_step_protocol(),
-                    sequence_name='claim_refused_scan',
                     parent_dir=str(tmp_path),
                 )
             assert excinfo.value.reason == 'recording_active'
@@ -175,7 +172,6 @@ class TestClaimRefusalLeavesNoState:
             done = threading.Event()
             runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='post_refusal_scan',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *_: done.set()),
             )
@@ -204,7 +200,7 @@ class TestTheHolderIsTheLiveRun:
         # A headless session does not home, and a run is refused while any
         # axis position is unknown.
         home_sim_scope(session.scope)
-        runner = session.protocol_runner()
+        runner = session.protocol_runner
         try:
             # Read from inside the run: scan_started fires from the run
             # loop, with the claim held, so this observes the holder while
@@ -213,14 +209,13 @@ class TestTheHolderIsTheLiveRun:
             observed = {}
 
             def _observe(*_scan):
-                holder = session.activity_claim.holder
+                holder = session._activity_claim.holder
                 observed['kind'] = holder.kind if holder is not None else None
                 observed['started_by'] = holder.run_started_by if holder is not None else None
 
             with calling(Caller.REST):
                 run = runner.start_single_scan(
                     protocol=_make_single_step_protocol(),
-                    sequence_name='holder_scan',
                     parent_dir=str(tmp_path),
                     events=RunEvents(scan_started=_observe),
                 )
@@ -234,6 +229,6 @@ class TestTheHolderIsTheLiveRun:
             )
 
             assert wait_until_not_running(session)
-            assert session.activity_claim.holder is None
+            assert session._activity_claim.holder is None
         finally:
             session.shutdown()

@@ -7,20 +7,31 @@ API names the set without importing the projection backend and its image
 library.
 """
 
+from __future__ import annotations
+
 import enum
 
 
 class ZProjectMethod(enum.StrEnum):
     """How a z-stack's slices are reduced to one image, pixel by pixel.
 
-    Each value is its name, the word a caller sends. A projection's file
-    name and derivation record carry the name lower-cased
-    (``zproj_max``), so neither depends on these values.
+    Each value is the word a caller sends (``'max'``); the member is its
+    UPPER_CASE spelling in Python (``ZProjectMethod.MAX``). A projection's
+    file name and derivation record carry the value (``zproj_max``). Each
+    method carries ``label``, the word a window shows for it.
     """
 
-    Min = 'Min'
-    Max = 'Max'
-    Average = 'Average'
-    Median = 'Median'
-    Sum = 'Sum'
-    StdDev = 'StdDev'
+    label: str
+
+    def __new__(cls, value: str, label: str) -> ZProjectMethod:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.label = label
+        return member
+
+    MIN = 'min', 'Min'
+    MAX = 'max', 'Max'
+    AVERAGE = 'average', 'Average'
+    MEDIAN = 'median', 'Median'
+    SUM = 'sum', 'Sum'
+    STD_DEV = 'stddev', 'StdDev'

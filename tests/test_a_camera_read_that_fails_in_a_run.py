@@ -149,7 +149,7 @@ class TestInsideAStep:
         assert outcome.status == 'incomplete', outcome
         assert outcome.captures.captured == 3, outcome.captures
         (failed,) = outcome.captures.failed
-        assert failed.cause == str(CaptureFailedError('record_read_failed')), failed
+        assert failed.message == str(CaptureFailedError('record_read_failed')), failed
 
     def test_record_reads_that_keep_failing_end_the_run_as_a_camera_failure(self, run_session):
         session, runner, run_parent = run_session
@@ -187,6 +187,10 @@ class TestAtRunStart:
         )
         assert outcome.title == 'Camera Read Failed'
         assert 'simulated' not in outcome.message, 'the SDK text reached the person'
+        # What works today: a replugged camera is seen only after a restart.
+        assert outcome.message.endswith(
+            'Start the run again; if it happens again, restart LumaViewPro.'
+        ), outcome.message
         assert outcome.captures.captured == 0
         assert read_failure_told.wait(TOLD_WAIT_S), 'the run that did not begin was not told'
         assert channel_reading(scope.illumination, 'BF').state is LedState.LIT, (
@@ -205,6 +209,6 @@ class TestAtRunStart:
 
         assert (outcome.status, outcome.reason) == (
             'failed_at_start',
-            'hardware_disconnected',
+            'camera_disconnected',
         ), outcome
         assert outcome.captures.captured == 0

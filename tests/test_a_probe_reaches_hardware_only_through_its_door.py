@@ -29,13 +29,12 @@ REPO = CAPABILITY.parents[1]
 def _run(args, scratch, code=None):
     # From a folder of links into the checkout, so the run's console file
     # lands in that folder's log folder, never the checkout's; `-P`, because
-    # Python would otherwise put the script's resolved folder first.
+    # Python would otherwise put the script's resolved folder first. Only the
+    # probe's own folder is on the path, as by hand: the harness puts the rest.
     folder = linked_checkout(scratch)
     capability = folder / 'tests' / 'capability'
     env = dict(os.environ)
-    env['PYTHONPATH'] = os.pathsep.join(
-        [str(capability), str(folder / 'src'), str(folder), env.get('PYTHONPATH', '')]
-    )
+    env['PYTHONPATH'] = str(capability)
     env['LVP_CAPABILITY_SCRATCH'] = str(scratch)
     command = [sys.executable, '-P', *(['-c', code] if code else []), *args]
     return subprocess.run(
@@ -62,7 +61,7 @@ def test_the_hardware_door_refuses_an_installation_with_no_current_json(tmp_path
         "sys.argv = ['door_probe', '--hardware']\n"
         'import pathlib, harness\n'
         'import _lumascope.modules.path_utils as path_utils\n'
-        f'path_utils.get_source_root = lambda source_path=None: pathlib.Path({str(root)!r})\n'
+        f'path_utils.get_source_root = lambda installation_path=None: pathlib.Path({str(root)!r})\n'
         'import _lumascope.modules.scope_session as scope_session\n'
         "scope_session.ScopeSession.create = lambda *a, **k: sys.exit('CREATE REACHED')\n"
         'with harness.hardware_session():\n'

@@ -15,9 +15,9 @@ end from the recording's manifest.
 
 import json
 
-import _lumascope.modules.manual_recording as manual_recording_module
-from _lumascope.modules.activity_claim import ActivityClaim
-from _lumascope.modules.layer_record import release_colors
+from tests.disk_fakes import PLENTY_MB, free_space_is
+from tests.protocol_drives import a_claim_its_scope_asks
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.manual_recording import ManualRecordingController
 from _lumascope.modules.scheduler import ThreadingTimerScheduler
 from tests.scope_fakes import bind_settings_like_a_session
@@ -33,9 +33,7 @@ def _the_manifest(folder):
 
 
 def test_a_video_steps_last_frame_held_on_its_way_is_kept(sim_scope, tmp_path, monkeypatch):
-    import _lumascope.modules.protocol_recording as protocol_recording
-
-    monkeypatch.setattr(protocol_recording, 'check_disk_space_ok', lambda *a, **k: (True, 999999))
+    free_space_is(monkeypatch, PLENTY_MB)
     sim_scope.simulation.delay_delivery(BACKLOG_FRAMES)
     step = video_step_on(
         sim_scope,
@@ -55,22 +53,21 @@ def test_a_manual_recordings_last_frame_held_on_its_way_is_kept(
 ):
     # The disk probe would report this machine's free space; ample free disk
     # keeps the recording's end the only thing under test.
-    monkeypatch.setattr(
-        manual_recording_module, 'check_disk_space_ok', lambda *_: (True, 1_000_000.0)
-    )
+    free_space_is(monkeypatch, PLENTY_MB)
     bind_settings_like_a_session(sim_scope, objective_id='4x Oly')
     sim_scope.simulation.delay_delivery(BACKLOG_FRAMES)
     scheduler = ThreadingTimerScheduler(name_prefix='TestWholeBudget')
     controller = ManualRecordingController(
+        on_saved=lambda folder: None,
         scope=sim_scope,
         settings_snapshot=lambda: complete_settings(
             live_folder=str(tmp_path),
-            video_as_frames=True,
+            video_recording_format='frames',
             video={'max_fps': 10, 'max_duration_s': 2, 'timestamp_overlay': False},
         ),
-        shown_layer=lambda: 'BF',
+        shown_channel=lambda: 'BF',
         channel_colors=release_colors,
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(sim_scope),
         scheduler=scheduler,
         post_processing=post_processing,
     )
@@ -79,5 +76,5 @@ def test_a_manual_recordings_last_frame_held_on_its_way_is_kept(
     finally:
         scheduler.shutdown()
 
-    manifest = _the_manifest(controller.save_folder)
+    manifest = _the_manifest(controller.recording_dir)
     assert (manifest['end_reason'], manifest['frames_written']) == ('frame_budget_filled', 20)

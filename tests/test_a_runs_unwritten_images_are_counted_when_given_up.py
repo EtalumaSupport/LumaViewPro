@@ -33,7 +33,7 @@ from _lumascope.modules.run_events import RunEvents
 from tests.af_drives import af_runner_on, sweep
 from tests.test_a_late_write_records_its_frame import _protocol, _step
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 
 WAIT_S = 30.0
 
@@ -60,7 +60,7 @@ def _finish_one_run(runner, run_parent, name, events=None):
     )
     result = outcome.result(timeout=WAIT_S)
     assert result is not None and result.status == 'completed', result
-    assert runner.sequenced_capture_runner.wait_for_run_idle(WAIT_S)
+    assert runner.session._sequenced_capture_runner.wait_for_run_idle(WAIT_S)
 
 
 class TestRecoveringAStuckWriter:
@@ -76,15 +76,16 @@ class TestRecoveringAStuckWriter:
                 runner,
                 run_parent,
                 'C1',
-                RunEvents(files_written=lambda _run_dir, files_: files.append(files_)),
+                RunEvents(files_written=lambda written: files.append(written.status)),
             )
             assert started.acquire(timeout=WAIT_S)
             time.sleep(0.5)
-            assert session.protocol_files_stalled
+            (images,) = session.live_work.work
+            assert images.kind == live_work.WorkKind.RUN_FILES and images.stuck_write is not None
 
-            abandoned = session.apply_remedy(FileWriterStalledError.recovery(1))
+            answer = session.apply_remedy(FileWriterStalledError.recovery(1).name)
 
-            assert abandoned == 1
+            assert answer.images_given_up == 1
             assert not session.live_work.has(live_work.WorkKind.RUN_FILES)
             deadline = time.monotonic() + WAIT_S
             while not files and time.monotonic() < deadline:
@@ -110,7 +111,7 @@ class TestRecoveringAStuckWriter:
             assert started.acquire(timeout=WAIT_S)
 
             with pytest.raises(FileWriterNotStuckError) as refused:
-                session.apply_remedy(FileWriterStalledError.recovery(1))
+                session.apply_remedy(FileWriterStalledError.recovery(1).name)
 
             assert refused.value.reason == 'file_writer_not_stuck'
             assert refused.value.pending == 1
@@ -130,7 +131,7 @@ class TestShuttingDownWithImagesStillWriting:
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             _finish_one_run(runner, run_parent, 'C1')
             assert started.acquire(timeout=WAIT_S)
-            batch = runner.sequenced_capture_runner.write_batch()
+            batch = runner.session._sequenced_capture_runner.write_batch()
             warned = []
             monkeypatch.setattr(
                 protocol_image_writer.logger, 'warning', lambda msg, *a, **k: warned.append(msg)
@@ -152,7 +153,7 @@ class TestShuttingDownWithImagesStillWriting:
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             _finish_one_run(runner, run_parent, 'C1')
             assert started.acquire(timeout=WAIT_S)
-            batch = runner.sequenced_capture_runner.write_batch()
+            batch = runner.session._sequenced_capture_runner.write_batch()
             assert batch.draining
             threading.Timer(0.3, release.set).start()
 
@@ -175,7 +176,7 @@ class TestShuttingDownWithImagesStillWriting:
                 parent_dir=str(tmp_path / 'runs'),
             )
             assert started.acquire(timeout=WAIT_S)
-            batch = runner.sequenced_capture_runner.write_batch()
+            batch = runner.session._sequenced_capture_runner.write_batch()
             assert batch.outcome is None and not batch.draining, 'the run was not live'
             threading.Timer(0.3, release.set).start()
 
@@ -222,9 +223,7 @@ class TestNothingBuildsFromAFolderMissingImages:
         registry = PluginRegistry(object())  # a stand-in by design: no scope member is reached
         registry.post_processing.handlers = MagicMock(return_value=[(spec, processor)])
 
-        registry.run_protocol_complete_processors(
-            input_dir='run', manifest={}, output_dir='run', files='incomplete'
-        )
+        registry.run_protocol_complete_processors(input_dir='run', manifest={}, files='incomplete')
 
         processor.assert_not_called()
 
@@ -251,6 +250,8 @@ class TestNothingBuildsFromAFolderMissingImages:
                 save_encoding='8bit',
                 channel_colors=release_colors(),
                 written=_abandoned,
+                stills=True,
+                recordings=False,
             ),
             answered.set,
         )

@@ -21,7 +21,7 @@ import numpy as np
 
 from _lumascope.drivers.camera import Frame
 from _lumascope.modules import image_utils, wall_time
-from _lumascope.modules.api_surface import api_fields
+from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.frame_validity import Judgment
 from _lumascope.modules.lumascope_api.camera import AutoGainConvergence
 
@@ -39,7 +39,7 @@ class ClockMapping:
     """The camera's timestamp clock against the host's steady and wall clocks, measured once.
 
     The host latches the camera's clock between two reads of the scope's
-    steady clock (``host_clock.steady_ns``); the latch fell somewhere inside
+    steady clock (``ScopeSession.host_steady_ns``); the latch fell somewhere inside
     that bracket, so its middle is the host time the latched value belongs to
     and half its width is how far off that can be. The read of the latched
     value comes after the bracket and is no part of it. The host's wall
@@ -48,12 +48,13 @@ class ClockMapping:
     middle by the steady clock.
 
     Attributes:
-        host_ns: The scope's steady clock (``host_clock.steady_ns``) at the
+        host_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) at the
             middle of the bracket.
         camera_ticks: The camera's clock the latch latched.
-        tick_hz: Ticks per second of the camera's clock.
+        tick_hz: Ticks per second of the camera's clock, read from
+            ``ScopeCapabilities.camera_timestamp_tick_hz``.
         uncertainty_ns: Half the bracket.
-        wall_ns: The host's wall clock (``host_clock.wall_ns``) at ``host_ns``.
+        wall_ns: The host's wall clock (``time.time_ns()``) at ``host_ns``.
     """
 
     host_ns: int
@@ -172,11 +173,11 @@ class LightTiming(enum.StrEnum):
 
 
 @api_fields(
-    'auto_gain',
+    'auto_gain_convergence',
     'black_level',
-    'binning_size',
+    'binning',
     'camera_model',
-    'camera_tick_hz',
+    'camera_timestamp_tick_hz',
     'camera_timestamp_ticks',
     'captured_at',
     'clock_mapping',
@@ -189,7 +190,7 @@ class LightTiming(enum.StrEnum):
     'gain_db',
     'gain_source',
     'held_channel',
-    'illumination_ma',
+    'illumination_by_address_ma',
     'illumination_timing',
     'judgments',
     'saturated_fraction',
@@ -198,11 +199,8 @@ class LightTiming(enum.StrEnum):
 class FrameRecord:
     """The instrument's own account of one captured frame.
 
-    A field the instrument did not report is None, never a stand-in: a
-    stand-in written into a file reads downstream as a measurement.
-
-    Built only by this module's two entries: ``grab_record`` for a still,
-    ``delivered_frame_record`` for a recorded frame.
+    A field the instrument did not report is None. A still's record and a
+    recorded frame's are built the same way.
 
     Attributes:
         captured_at: When the frame was taken, with what that time is
@@ -219,7 +217,7 @@ class FrameRecord:
         black_level: The camera's black level parameter the frame was taken
             at, in the camera's own units (``CameraAPI.read_black_level``).
             None for a recorded frame: no frame reports it.
-        illumination_ma: Drive current of each LED address lit for the
+        illumination_by_address_ma: Drive current of each LED address lit for the
             frame, by address. An address that was off is absent.
         illumination_timing: When those currents were read
             (``LightTiming``).
@@ -227,25 +225,26 @@ class FrameRecord:
         frame_significant_bits: The depth each summed frame was delivered at
             (the driver's per-frame stamp). With ``frames_summed`` it is what
             the sum's tag, its rendering and its saturation are worked out
-            from (``image_utils.summed_significant_bits``, ``summed_full_scale``,
-            ``convert_sum_to_8bit``).
+            from.
         camera_timestamp_ticks: The camera's own clock for the frame
             (for a summed capture, the first frame's).
-        camera_tick_hz: Ticks per second of that clock.
+        camera_timestamp_tick_hz: Ticks per second of that clock
+            (``ScopeCapabilities.camera_timestamp_tick_hz``).
         frame_id: The camera's frame counter for the frame.
-        binning_size: Binning the frame was delivered at.
+        binning: Binning the frame was delivered at.
         camera_model: The camera that took it.
         clock_mapping: The camera's clock mapped onto the host's, latched
             by the capture at the top of the cycle that grabbed the frame,
             before its drain (``ClockMapping``); None on a
-            camera without a latch (``capabilities.camera_has_clock_latch``).
-        judgments: The frame judged against each source's last change
-            (``FrameValidity.judgments``): for a summed capture, the first
+            camera without a latch (``capabilities.camera_has_clock_latch``),
+            and when the latch probe failed as the camera came up.
+        judgments: The frame judged against each source's last change, as
+            ``ImagingAPI.judge_frame`` judges one: for a summed capture, the first
             frame summed. Empty when no change has been recorded; None for
             a recorded frame, which is never judged.
         saturated_fraction: The fraction of the frame's pixels at or near
             full scale, measured when the
-            capture asked for the check (``all_ones_check``); for a summed
+            capture asked for the check (``measure_saturation``); for a summed
             capture, its most saturated frame. None when it did not ask.
         dark: True when the frame was kept with no pixel above the dark
             floor while illumination was commanded on, after the capture
@@ -253,11 +252,11 @@ class FrameRecord:
             any frame was. None when the capture did not judge it (no LED
             on, or ``accept_dark``).
         held_channel: The channel whose stored settings the camera held for the
-            grab (``CameraAPI.get_held_layer``); None when it held no
-            layer's, after a raw camera write or with the settings a run's
+            grab; None when it held no
+            channel's, after a raw camera write or with the settings a run's
             step wrote. The frame's own exposure and gain are the fields
             above either way.
-        auto_gain: Where the standing auto-gain arm landed when the capture
+        auto_gain_convergence: Where the standing auto-gain arm landed when the capture
             locked it (``AutoGainConvergence``); None when no arm stood.
             The lock's exposure and gain are ``exposure_ms`` and ``gain_db``.
     """
@@ -268,21 +267,21 @@ class FrameRecord:
     gain_db: float | None
     gain_source: SettingSource | None
     black_level: float | None
-    illumination_ma: Mapping[int, float]
+    illumination_by_address_ma: Mapping[int, float]
     illumination_timing: LightTiming
     frames_summed: int
     frame_significant_bits: int
     camera_timestamp_ticks: int | None
-    camera_tick_hz: int | None
+    camera_timestamp_tick_hz: int | None
     frame_id: int | None
-    binning_size: int
+    binning: int
     camera_model: str | None
     clock_mapping: ClockMapping | None
     judgments: tuple[Judgment, ...] | None
     saturated_fraction: float | None
     dark: bool | None
     held_channel: str | None
-    auto_gain: AutoGainConvergence | None
+    auto_gain_convergence: AutoGainConvergence | None
 
     def __post_init__(self):
         # A setting is stated with where it came from, or not at all.
@@ -295,7 +294,9 @@ class FrameRecord:
         # Frozen all the way down: the record travels to another thread and
         # is read there, so its mapping must not be shared with the capture's.
         object.__setattr__(
-            self, 'illumination_ma', types.MappingProxyType(dict(self.illumination_ma))
+            self,
+            'illumination_by_address_ma',
+            types.MappingProxyType(dict(self.illumination_by_address_ma)),
         )
 
     @property
@@ -342,15 +343,15 @@ def grab_record(
     lit: Mapping[int, float],
     frames_summed: int,
     frame_significant_bits: int,
-    binning_size: int,
+    binning: int,
     camera_model: str | None,
-    camera_tick_hz: int | None,
+    camera_timestamp_tick_hz: int | None,
     clock_mapping: ClockMapping | None,
     judgments: tuple[Judgment, ...],
     saturated_fraction: float | None,
     dark: bool | None,
     held_channel: str | None,
-    auto_gain: AutoGainConvergence | None,
+    auto_gain_convergence: AutoGainConvergence | None,
 ) -> FrameRecord:
     """The record of a still, built on the grab's lane beside the grab.
 
@@ -377,21 +378,21 @@ def grab_record(
         gain_db=gain_db,
         gain_source=gain_source,
         black_level=black_level,
-        illumination_ma=lit,
+        illumination_by_address_ma=lit,
         illumination_timing=LightTiming.BEFORE_GRAB,
         frames_summed=frames_summed,
         frame_significant_bits=frame_significant_bits,
         camera_timestamp_ticks=facts.ticks,
-        camera_tick_hz=camera_tick_hz,
+        camera_timestamp_tick_hz=camera_timestamp_tick_hz,
         frame_id=facts.frame_id,
-        binning_size=binning_size,
+        binning=binning,
         camera_model=camera_model,
         clock_mapping=clock_mapping,
         judgments=judgments,
         saturated_fraction=saturated_fraction,
         dark=dark,
         held_channel=held_channel,
-        auto_gain=auto_gain,
+        auto_gain_convergence=auto_gain_convergence,
     )
 
 
@@ -402,9 +403,9 @@ def delivered_frame_record(
     frame_significant_bits: int,
     lit: Mapping[int, float],
     held_channel: str | None,
-    binning_size: int,
+    binning: int,
     camera_model: str | None,
-    camera_tick_hz: int | None,
+    camera_timestamp_tick_hz: int | None,
 ) -> FrameRecord:
     """The record of a recorded frame, built on the camera callback as it arrives.
 
@@ -413,7 +414,7 @@ def delivered_frame_record(
     what it carries -- exposure, gain, ticks and frame id from its chunks,
     none where it has no chunks, since a setting can change while the
     recording runs -- and what was true as it arrived: the LEDs lit and the
-    layer the camera held. The binning, camera and tick rate are the
+    channel the camera held. The binning, camera and tick rate are the
     recording's, fixed while it runs. No black level (no frame reports
     it), no judgments (a recorded frame is never judged), no clock
     mapping, saturation or auto-gain lock.
@@ -426,22 +427,38 @@ def delivered_frame_record(
         gain_db=facts.gain_db,
         gain_source=SettingSource.FRAME if facts.gain_db is not None else None,
         black_level=None,
-        illumination_ma=lit,
+        illumination_by_address_ma=lit,
         illumination_timing=LightTiming.ON_ARRIVAL,
         frames_summed=1,
         frame_significant_bits=frame_significant_bits,
         camera_timestamp_ticks=facts.ticks,
-        camera_tick_hz=camera_tick_hz,
+        camera_timestamp_tick_hz=camera_timestamp_tick_hz,
         frame_id=facts.frame_id,
-        binning_size=binning_size,
+        binning=binning,
         camera_model=camera_model,
         clock_mapping=None,
         judgments=None,
         saturated_fraction=None,
         dark=None,
         held_channel=held_channel,
-        auto_gain=None,
+        auto_gain_convergence=None,
     )
+
+
+@api_fields('kept', 'of')
+@dataclasses.dataclass(frozen=True)
+class SumProgress:
+    """How far a sum has got: handed to ``sum_iteration_callback`` after each frame it keeps.
+
+    Attributes:
+        kept: The frames kept so far, from 1. A change that lands while the
+            sum is taken (a gain, a light, a move) starts the sum again, and
+            ``kept`` again from 1, so it never runs past ``of``.
+        of: The frames the sum takes.
+    """
+
+    kept: int
+    of: int
 
 
 @api_fields('image', 'record')
@@ -450,8 +467,8 @@ class CapturedStill:
     """One captured still: its pixels and the instrument's record of them, together.
 
     Handed back by the grab that took them, so no caller reads a frame's
-    record from a slot the next capture replaces. Equality is identity: a
-    frozen dataclass's own would compare the arrays elementwise and raise.
+    record from a slot the next capture replaces. Two are equal only when
+    they are the same still.
 
     Attributes:
         image: The captured array, read-only: the frame, a sum, or its 8-bit
@@ -462,13 +479,20 @@ class CapturedStill:
     image: np.ndarray
     record: FrameRecord
 
+    @api(in_process=True)
     @property
     def significant_bits(self) -> int:
         """The depth of ``image``: 8 for an 8-bit array, else the bits its sum
-        can reach (``image_utils.summed_significant_bits``); a single frame
-        is its own depth. The one depth rule every save, evidence and display
-        consumer shares, from the frame's own record: a depth read later from
-        the camera describes the camera then, not this frame."""
+        can reach; a single frame is its own depth.
+
+        The one depth rule every save, evidence and display consumer
+        shares, from the frame's own record: a depth read later from the
+        camera describes the camera then, not this frame. A saved still
+        records the same depth (``SavedStill.significant_bits``).
+
+        Raises:
+            Nothing.
+        """
         if self.image.dtype == np.uint8:
             return 8
         return image_utils.summed_significant_bits(

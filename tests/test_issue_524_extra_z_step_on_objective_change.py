@@ -153,7 +153,7 @@ def _empty_protocol_for_add():
         'period': datetime.timedelta(minutes=20.0),
         'duration': datetime.timedelta(hours=48.0),
         'labware_id': 'Blank',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
         'custom_step_count': 0,
     }
@@ -168,10 +168,10 @@ def _add_layer_config():
         'gain_db': 10.0,
         'auto_gain': False,
         'exposure_ms': 5.0,
-        'sum': 1,
+        'frames_summed': 1,
         'acquire': 'image',
-        'video_config': {'duration': 5},
-        'focus': 7000.0,
+        'video_duration_s': 5,
+        'focus_z_um': 7000.0,
     }
 
 
@@ -180,11 +180,10 @@ def _insert_generated_step(protocol):
         channel_group_id=protocol.new_channel_group_id(),
         turret_slot=-1,
         step_name=None,
-        layer='BF',
-        layer_config=_add_layer_config(),
+        channel='BF',
+        channel_config=_add_layer_config(),
         plate_position=PlateLocation(x_mm=0.0, y_mm=0.0, z_um=5000.0),
         objective_id='4x Oly',
-        stim_configs={},
         before_step_index=0,
         after_step_index=None,
     )

@@ -23,6 +23,7 @@ import _lumascope.modules.binning as binning
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera_profiles import lookup_profile
 from _lumascope.drivers.simulated_camera import SimulatedCamera
+from _lumascope.modules.scope_capabilities import FrameSize
 
 
 # Mimics the buggy pre-fix derivation: iterate on the displayed value, and
@@ -121,7 +122,7 @@ class TestBinningRoundTrip:
 # The deliverable frame-size granularity the UI floors to before handing the
 # size to the camera: even (2x2) on every camera, each of which acquires the
 # next window up on its own grid and crops back. The UI sources it from
-# camera.get_pixel_alignment(), NOT a hardcoded grid.
+# camera.pixel_alignment, NOT a hardcoded grid.
 IDS_DELIVERABLE_ALIGN = {'width': 2, 'height': 2}
 
 
@@ -133,7 +134,7 @@ class TestDeliverableAlignmentFloor:
     """
 
     def test_ids_profile_reports_even_deliverable_granularity(self):
-        # The IDS driver crops to exact, so get_pixel_alignment (which returns
+        # The IDS driver crops to exact, so pixel_alignment (which returns
         # profile.alignment) reports even -- the only constraint is even dims.
         assert lookup_profile('U3-34Lx').alignment == IDS_DELIVERABLE_ALIGN
 
@@ -168,11 +169,13 @@ class TestDeliverableAlignmentFloor:
         assert disp['height'] == 950
         assert disp['height'] != 948
 
-    def test_the_frame_and_binning_members_floor_to_the_drivers_alignment(self, tmp_path):
+    def test_the_frame_and_binning_members_floor_to_the_drivers_alignment(
+        self, tmp_path, monkeypatch
+    ):
         # Pin the fix where the displayed size is derived: both frame-size
         # paths (a frame edit and a binning change, CameraAPI.set_frame_size
         # / set_binning) floor to the ACTIVE driver's deliverable
-        # granularity via camera.get_pixel_alignment(), not a hardcoded grid
+        # granularity via camera.pixel_alignment, not a hardcoded grid
         # -- else a non-cropping driver persists an undeliverable size (the
         # reviewed regression). The simulator's own grid is 48x4; the driver
         # here reports the IDS even grid, so a request floored to anything
@@ -183,7 +186,11 @@ class TestDeliverableAlignmentFloor:
         session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
         try:
             camera = session.scope.camera
-            camera.get_pixel_alignment = lambda: IDS_DELIVERABLE_ALIGN
+            monkeypatch.setattr(
+                type(camera),
+                'pixel_alignment',
+                property(lambda self: FrameSize(**IDS_DELIVERABLE_ALIGN)),
+            )
             requests = []
             real = camera._set_frame_size_impl
             camera._set_frame_size_impl = lambda w, h: requests.append((w, h)) or real(w, h)
@@ -195,7 +202,7 @@ class TestDeliverableAlignmentFloor:
 
         assert requests == [(1150, 802), (574, 400)], (
             'set_frame_size and set_binning must floor to '
-            'camera.get_pixel_alignment() (per-driver), not a hardcoded alignment; '
+            'camera.pixel_alignment (per-driver), not a hardcoded alignment; '
             f'the camera was asked for {requests}'
         )
 

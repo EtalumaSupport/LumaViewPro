@@ -16,7 +16,7 @@ AG/AE gets its own per-channel-class exposure ceiling, separate from
 the manual exposure-slider limits:
   transmitted (BF/PC/DF) = 50 ms, fluorescence = 200 ms,
   luminescence = 1000 ms.
-The ceilings ship in settings['ag_ae_max_exposure_ms'][<class>], set per
+The ceilings ship in settings['auto_gain']['max_exposure_ms'][<class>], set per
 install there; config_helpers.get_ag_ae_max_exposure_ms resolves a
 layer's from that map, and the ceiling is plumbed down to the driver, which
 sets AutoExposureTimeUpperLimit to that cap (in microseconds, clamped
@@ -33,6 +33,7 @@ Bench verification gates the actual stability claim (diag/issue-655).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 import threading
@@ -40,8 +41,10 @@ from unittest.mock import MagicMock
 
 import _lumascope.modules.config_helpers as config_helpers
 
+from tests.disk_fakes import PLENTY_MB, free_space_is
 from tests.camera_fakes import bare_pylon_camera
 from tests.stock_channels import LED0, LED1, LED2
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -56,7 +59,9 @@ PYLON_SRC = REPO / 'src/_lumascope/drivers' / 'pyloncamera.py'
 def test_the_shipped_ceilings_per_channel_class():
     """Transmitted 50 ms, fluorescence 200 ms, luminescence 1000 ms, from
     the shipped settings, the one store of the ceilings."""
-    shipped = json.loads((REPO / 'data' / 'settings.json').read_text())['ag_ae_max_exposure_ms']
+    shipped = json.loads((REPO / 'data' / 'settings.json').read_text())['auto_gain'][
+        'max_exposure_ms'
+    ]
     expected = {
         'BF': 50.0,
         'PC': 50.0,
@@ -119,12 +124,13 @@ def test_bound_helper_converts_ms_cap_to_microseconds():
     cam.active.AutoExposureTimeLowerLimit.SetValue.assert_called_once_with(20.0)
 
 
-def test_bound_helper_clamps_cap_to_node_max():
-    """A cap above the node's physical range must clamp to the node Max
-    -- never exceed it (the SDK would raise)."""
+def test_bound_helper_writes_the_ceiling_it_is_given():
+    """The ceiling arrives resolved against the camera's range by the API
+    (``CameraAPI._applied_ae_bounds_ms``); the driver writes it as given
+    and does not clamp it to the node's range a second time."""
     cam = _bounded_camera(node_max=1_000_000.0)
     cam._set_auto_exposure_time_bounds(max_exposure_ms=2000.0)
-    cam.active.AutoExposureTimeUpperLimit.SetValue.assert_called_once_with(1_000_000.0)
+    cam.active.AutoExposureTimeUpperLimit.SetValue.assert_called_once_with(2_000_000.0)
 
 
 def test_bound_helper_opens_to_node_max_when_uncapped():
@@ -144,7 +150,9 @@ def test_auto_gain_forwards_cap_to_bound_helper():
         cam.update_auto_gain_min_max = MagicMock()
         cam._set_auto_exposure_time_bounds = MagicMock()
         getattr(cam, method_name)(state=True, ae_max_exposure_ms=123.0)
-        cam._set_auto_exposure_time_bounds.assert_called_once_with(max_exposure_ms=123.0)
+        cam._set_auto_exposure_time_bounds.assert_called_once_with(
+            max_exposure_ms=123.0, min_exposure_ms=None
+        )
         cam.active.GainAuto.SetValue.assert_called_once_with(expected_mode)
         cam.active.ExposureAuto.SetValue.assert_called_once_with(expected_mode)
 
@@ -168,23 +176,20 @@ def test_api_set_auto_gain_forwards_cap_from_settings_dict(sim_camera, monkeypat
 
     monkeypatch.setattr(cam, 'auto_gain', recording_auto_gain)
     camera.set_auto_gain(
-        True,
-        {
-            'target_brightness': 0.5,
-            'min_gain_db': 0.0,
-            'max_gain_db': 24.0,
-            'max_exposure_ms': 800.0,
-        },
+        CameraAutoMode.CONTINUOUS,
+        AutoGainSettings(
+            target_brightness=0.5, min_gain_db=0.0, max_gain_db=24.0, max_exposure_ms=800.0
+        ),
     )
     assert recorded.get('ae_max_exposure_ms') == 800.0, (
-        'camera.set_auto_gain must forward settings["max_exposure_ms"] '
+        "camera.set_auto_gain must forward the settings' max_exposure_ms "
         f'to the driver as the AE cap (#655); driver saw {recorded}'
     )
 
 
 def test_protocol_caller_injects_per_class_cap(monkeypatch):
     """The AG arm tick must write the per-class cap (resolved via
-    config_helpers) into the settings dict the apply carries. (#655)"""
+    config_helpers) into the settings the apply carries. (#655)"""
     from tests.protocol_drives import protocol_step, scan_ready_runner
 
     monkeypatch.setattr(
@@ -195,7 +200,7 @@ def test_protocol_caller_injects_per_class_cap(monkeypatch):
     runner._step_executor.scan_iterate()
     applies = runner._scope.camera.apply.call_args_list
     assert applies, 'the AG step must make the apply'
-    assert applies[0].kwargs['auto_gain_settings']['max_exposure_ms'] == 456.0, (
+    assert applies[0].kwargs['auto_gain_settings'].max_exposure_ms == 456.0, (
         "the step's channel-class cap must reach the AG apply. (#655)"
     )
 
@@ -243,9 +248,8 @@ def test_a_run_arms_the_camera_at_the_ceiling_the_settings_hold(tmp_path, monkey
 
         monkeypatch.setattr(camera, 'auto_gain', record_auto_gain)
         done = threading.Event()
-        started = session.protocol_runner().start_single_scan(
+        started = session.protocol_runner.start_single_scan(
             protocol=_build_real_protocol([dict(step)]),
-            sequence_name='ag_ae_ceiling',
             parent_dir=str(tmp_path),
             events=RunEvents(run_ended=lambda *_ended: done.set()),
         )
@@ -266,13 +270,13 @@ def test_protocol_arm_resolves_the_cap_from_the_run():
     from tests.protocol_drives import protocol_step, scan_ready_runner
 
     runner = scan_ready_runner(
-        protocol_step(Auto_Gain=True, Color=LED0),
+        protocol_step(Auto_Gain=True, channel=LED0),
         _ag_ae_max_exposure_ms={'fluorescence': 123.0},
     )
     runner._step_executor.scan_iterate()
     applies = runner._scope.camera.apply.call_args_list
     assert applies, 'the AG step must make the apply'
-    assert applies[0].kwargs['auto_gain_settings']['max_exposure_ms'] == 123.0, (
+    assert applies[0].kwargs['auto_gain_settings'].max_exposure_ms == 123.0, (
         "the run's per-install fluorescence ceiling must reach the AG apply. (#655)"
     )
 
@@ -283,7 +287,7 @@ def _video_step_autogain_call(scope, tmp_path, monkeypatch, autogain_settings):
     import _lumascope.modules.protocol_recording as protocol_recording
     from tests.video_step_drives import ElapsedClock, video_step_on
 
-    monkeypatch.setattr(protocol_recording, 'check_disk_space_ok', lambda *a, **k: (True, 999999))
+    free_space_is(monkeypatch, PLENTY_MB)
     # The first frame written ends the 1 s recording.
     elapsed = ElapsedClock()
     monkeypatch.setattr(protocol_recording, 'write_frame', elapsed.pass_duration)
@@ -303,7 +307,7 @@ def _video_step_autogain_call(scope, tmp_path, monkeypatch, autogain_settings):
     recorder = video_step_on(
         scope,
         tmp_path,
-        step={'Auto_Gain': True, 'Color': 'BF'},
+        step={'Auto_Gain': True, 'channel': 'BF'},
         autogain_settings=autogain_settings,
         elapsed_clock=elapsed,
     )
@@ -318,12 +322,9 @@ def test_video_capture_rearm_forwards_cap(sim_scope, tmp_path, monkeypatch):
         sim_scope,
         tmp_path,
         monkeypatch,
-        {
-            'target_brightness': 0.5,
-            'min_gain_db': 0.0,
-            'max_gain_db': 24.0,
-            'max_exposure_ms': 777.0,
-        },
+        AutoGainSettings(
+            target_brightness=0.5, min_gain_db=0.0, max_gain_db=24.0, max_exposure_ms=777.0
+        ),
     )
     assert kwargs.get('ae_max_exposure_ms') == 777.0, (
         f'video first-frame AG re-arm must forward the cap (#655); got {kwargs}'
@@ -335,8 +336,75 @@ def test_video_capture_rearm_tolerates_missing_cap(sim_scope, tmp_path, monkeypa
         sim_scope,
         tmp_path,
         monkeypatch,
-        {'target_brightness': 0.5, 'min_gain_db': 0.0, 'max_gain_db': 24.0},
+        AutoGainSettings(target_brightness=0.5, min_gain_db=0.0, max_gain_db=24.0),
     )
     assert kwargs.get('ae_max_exposure_ms') is None, (
         'an install without a per-class cap must re-arm uncapped, not raise'
     )
+
+
+# --------------------------------------------------------------------------
+# The ceiling the camera runs under is resolved against its range at the API
+# --------------------------------------------------------------------------
+
+_AG_UNDER_A_CEILING = AutoGainSettings(
+    target_brightness=0.5,
+    min_gain_db=0.0,
+    max_gain_db=24.0,
+    max_exposure_ms=800.0,
+)
+
+
+def _recording(monkeypatch, cam, member):
+    # a stand-in by design: the simulated camera takes the AE ceiling for
+    # interface parity and keeps nothing of it (a Goal 5 gap), so the bound
+    # is recorded at the driver's door and passed through.
+    recorded = {}
+    original = getattr(cam, member)
+
+    def record(*args, **kwargs):
+        recorded.update(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(cam, member, record)
+    return recorded
+
+
+def test_a_stored_ceiling_above_the_camera_runs_at_its_maximum(sim_scope, monkeypatch):
+    """A stored ceiling the camera cannot reach is kept, and the arm, the
+    frame-time bound, the lock and the one-shot all run at the camera's
+    maximum: one resolved ceiling, never the raw store."""
+    from tests.camera_fakes import grab_a_frame_made_after_now
+    from tests.scope_fakes import set_camera_limits
+
+    set_camera_limits(monkeypatch, sim_scope, max_exposure_ms=300.0)
+    camera, cam = sim_scope.camera, sim_scope._camera_driver
+    armed = _recording(monkeypatch, cam, 'auto_gain')
+    once = _recording(monkeypatch, cam, 'auto_gain_once')
+
+    camera.set_auto_gain(CameraAutoMode.CONTINUOUS, _AG_UNDER_A_CEILING)
+    assert armed.get('ae_max_exposure_ms') == 300.0, armed
+    assert camera.longest_exposure_ms == 300.0
+    grab_a_frame_made_after_now(cam)
+    assert camera.lock_auto_gain().max_exposure_ms == 300.0
+
+    camera.auto_gain_once(
+        AutoGainSettings(
+            target_brightness=0.5, min_gain_db=0.0, max_gain_db=24.0, max_exposure_ms=800.0
+        )
+    )
+    assert once.get('ae_max_exposure_ms') == 300.0, once
+
+
+def test_a_stored_ceiling_below_the_camera_floor_arms_at_the_floor(sim_scope):
+    """The exposure brought inside the loop's range before an arm is the
+    camera's floor when the stored ceiling sits under it, never a value
+    the camera cannot take."""
+    camera = sim_scope.camera
+    floor_ms = sim_scope.camera.setting_limits.min_exposure_ms
+    assert floor_ms is not None and floor_ms > 0.005, 'the test needs a camera with a floor'
+    camera.set_exposure_ms(10.0)
+    camera.set_auto_gain(
+        CameraAutoMode.CONTINUOUS, dataclasses.replace(_AG_UNDER_A_CEILING, max_exposure_ms=0.005)
+    )
+    assert camera.exposure_ms == floor_ms

@@ -126,8 +126,15 @@ _SIM_ONLY_NAME_BUDGET = {
     'MotorBoard': 18,
     # set_stage_xy and set_illumination, which tell a camera built with no
     # scope around it its stage and light; withhold_chunk and the CHUNKS it
-    # takes, the fault of a frame that arrives without one chunk.
-    'Camera': 35,
+    # takes, the fault of a frame that arrives without one chunk;
+    # set_outside_light, the light from outside the scope behind the door
+    # light_outside, which no real camera has a node for; REVERSE_NODES, the
+    # body's reverse nodes a test declares, which a real driver reads from
+    # the camera at connect; refuse_start and allow_start, the start a real
+    # driver does not take, behind the door refuse_stream_start;
+    # slow_next_stop, the stalled stop of a 1.1.0 daA3840, behind the door
+    # of the same name.
+    'Camera': 39,
 }
 
 # Parameter divergences that stay until the simulators gain a shared
@@ -138,10 +145,7 @@ _SIM_ONLY_NAME_BUDGET = {
 # divergence would still be free to appear. Keyed by (board, method) so
 # the entry survives reformatting.
 _PARAM_DIVERGENCE_ALLOWLIST = {
-    ('LEDBoard', 'enter_raw_repl'),
     ('LEDBoard', 'exchange_command'),
-    ('LEDBoard', 'led_on'),
-    ('MotorBoard', 'enter_raw_repl'),
     ('MotorBoard', 'exchange_command'),
 }
 
@@ -175,6 +179,10 @@ _SIM_ONLY_CALL_ALLOWLIST = {
     (_SIMULATION, 'FAILED_READ_ANSWERS'),
     (_SIMULATION, 'withhold_chunk'),
     (_SIMULATION, 'CHUNKS'),
+    (_SIMULATION, 'set_outside_light'),
+    (_SIMULATION, 'refuse_start'),
+    (_SIMULATION, 'allow_start'),
+    (_SIMULATION, 'slow_next_stop'),
 }
 
 

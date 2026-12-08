@@ -25,15 +25,20 @@ Fix: no verdict before the new target is on the board. The first fix
 wrote the target before the MOVING transition; that left the axis IDLE
 through a Z move's backlash leg, nearly the whole move, and a waiter
 returned during it. Now the axis goes MOVING disarmed before its first
-target write and is armed once its final target is written: the monitor
-polls a disarmed axis but writes no verdict for it, so a reached bit read
-before the arm -- the prior target's or the leg's -- ends nothing.
+target write and is armed once that target is written: the monitor polls a
+disarmed axis but writes no verdict for it, so a reached bit read before
+the arm -- the prior target's -- ends nothing. A Z move down's first target
+is its backlash leg; the monitor, finding the leg's reached bit, writes the
+final target itself and judges nothing on that poll, and no arrival is
+judged while the final target is still to write.
 
 Side effect: the same race affected `AutofocusRunner._iterate()`, which
 checks `scope.is_any_axis_moving()` before capturing each focus-curve sample. AF
 "noise" from sporadic bad data points was likely caused by this same
 race. The fix resolves both #618 and the latent AF issue.
 """
+
+import threading
 
 from tests.scope_fakes import build_scope, home_sim_scope
 
@@ -48,10 +53,12 @@ from tests.scope_fakes import build_scope, home_sim_scope
 
 
 class TestRuntimeOrder_618:
-    """#618 runtime: every target write happens on a MOVING, disarmed axis."""
+    """#618 runtime: a move's first target is written on a MOVING, disarmed
+    axis; a Z move's final target after its leg is the monitor's own write."""
 
     def _track_writes(self, scope, axis):
-        """Record, at each driver target write, the axis's state and whether it is armed."""
+        """Record, at each driver target write, the axis's state, whether it is
+        armed, whether a final target is pending, and the writing thread."""
         writes = []
         motion = scope.motion
         orig_move_abs = scope._motion_driver.move_abs_pos
@@ -59,42 +66,59 @@ class TestRuntimeOrder_618:
         def track_move_abs(ax, *args, **kwargs):
             if ax == axis:
                 with motion._axis_state_lock:
-                    writes.append((motion._axis_state[ax], motion._current_move[ax].armed))
+                    move = motion._current_move[ax]
+                    writes.append(
+                        (
+                            motion._axis_state[ax],
+                            move.armed,
+                            move.pending is not None,
+                            threading.current_thread().name,
+                        )
+                    )
             return orig_move_abs(ax, *args, **kwargs)
 
         scope._motion_driver.move_abs_pos = track_move_abs
         return writes
 
-    def _assert_disarmed_at_every_write_and_armed_after(self, scope, writes):
-        from _lumascope.modules.lumascope_api import AxisState
+    def _assert_the_first_write_disarmed_and_armed_after(self, scope, writes):
+        from _lumascope.modules.axes import AxisState
 
         assert writes, 'the move wrote no target'
-        for state, armed in writes:
-            assert state == AxisState.MOVING, f'a target was written to a {state} axis'
-            assert armed is False, 'a target was written to an armed axis'
+        state, armed, _pending, _thread = writes[0]
+        assert state == AxisState.MOVING, f'a target was written to a {state} axis'
+        assert armed is False, "the move's first target was written to an armed axis"
         with scope.motion._axis_state_lock:
             state = scope.motion._axis_state['Z']
             armed = scope.motion._current_move['Z'].armed
         assert state == AxisState.IDLE or armed, (
-            'the axis was left disarmed after its final target was written'
+            'the axis was left disarmed after its first target was written'
         )
 
     def test_move_z_order(self):
+        from _lumascope.modules.axes import AxisState
+
         scope = home_sim_scope(build_scope(simulate=True))
         scope._motion_driver.set_timing_mode('fast')
         scope.motion.move_z(5000.0)
         writes = self._track_writes(scope, 'Z')
-        # Downward, so the backlash leg is one of the writes.
-        scope.motion.start_move_z(1000.0)
+        # Downward, so the backlash leg is the first write.
+        handle = scope.motion.start_move_z(1000.0)
+        self._assert_the_first_write_disarmed_and_armed_after(scope, writes)
+        handle.result(timeout=10.0)
         assert len(writes) == 2, writes
-        self._assert_disarmed_at_every_write_and_armed_after(scope, writes)
+        state, armed, pending, thread = writes[1]
+        assert thread == 'motion-monitor', "the final target was not the monitor's write"
+        assert (state, armed, pending) == (AxisState.MOVING, True, True), (
+            "the final target was written outside the move's leg"
+        )
+        assert scope.motion.get_axis_state('Z') == AxisState.IDLE
 
     def test_move_z_by_order(self):
         scope = home_sim_scope(build_scope(simulate=True))
         scope._motion_driver.set_timing_mode('fast')
         writes = self._track_writes(scope, 'Z')
         scope.motion.start_move_z_by(100.0)
-        self._assert_disarmed_at_every_write_and_armed_after(scope, writes)
+        self._assert_the_first_write_disarmed_and_armed_after(scope, writes)
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +135,7 @@ class TestRaceSimulation_618:
     def test_motion_monitor_cannot_falsely_set_idle_during_move(self):
         """A verdict asked for during the target write -- the monitor's IDLE
         on a reached bit -- leaves the axis MOVING with its arrival unset."""
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         scope = home_sim_scope(build_scope(simulate=True))
         scope._motion_driver.set_timing_mode('fast')

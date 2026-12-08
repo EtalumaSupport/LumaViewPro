@@ -4,28 +4,26 @@ import csv
 import ctypes
 import dataclasses
 import enum
-import gc
-import io
-import numbers
 import os
 import pathlib
 import platform
 import re
-import sys
 import threading
 import time as _time
-from typing import TYPE_CHECKING, ClassVar, NamedTuple
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple
 
 import psutil
 
-from _lumascope.modules.acquire_mode import AcquireMode
+from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
+from _lumascope.lvp_logger import logger
+from _lumascope.modules.exceptions import Refusal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     import pandas as pd
 
-    from _lumascope.modules.layer_record import Modality
+    from _lumascope.modules.channel_record import Modality
 
     from _lumascope.modules.lumascope_api.illumination import LedReading
     from _lumascope.modules.scope_capabilities import FieldOfView, ScopeCapabilities
@@ -74,7 +72,7 @@ class StepNameComponents:
     channel: str | None = None  # 'BF' | 'Ex488' | 'Composite' | None
     tile: str | None = None  # tile label, rendered '_T<tile>'
     objective: str | None = None  # short objective name (turret builds)
-    turret_position: int | None = None  # rendered '_Turret<n>'
+    turret_position: int | None = None  # rendered '_Slot<n>'; a legacy name's '_Turret<n>'
     z_index: int | None = None  # rendered '_Z<n>'
     scan_count: int | None = None  # rendered zero-padded to 4 digits
     # Ordered post-output suffixes. A chain, not a single value: a stitched
@@ -114,7 +112,7 @@ def build_step_name(c: StepNameComponents) -> str:
     if c.objective not in (None, '', -1):
         parts.append(c.objective)
     if c.turret_position is not None:
-        parts.append(f'Turret{c.turret_position}')
+        parts.append(f'Slot{c.turret_position}')
     if c.z_index not in (None, '', -1):
         parts.append(f'Z{c.z_index}')
     if c.scan_count not in (None, ''):
@@ -123,7 +121,7 @@ def build_step_name(c: StepNameComponents) -> str:
     return '_'.join(p for p in parts if p != '')
 
 
-def _token_kind(seg: str, layers: set, objectives: set) -> str | None:
+def _token_kind(seg: str, channels: set, objectives: set) -> str | None:
     """Classify one step-name segment into the component it fills, or None.
 
     The single definition of "what is a step-name token", shared by
@@ -142,7 +140,7 @@ def _token_kind(seg: str, layers: set, objectives: set) -> str | None:
     which would otherwise surface as a bogus tile that broke callers
     parsing the tile's trailing number.
     """
-    if seg in layers or seg == 'Composite':
+    if seg in channels or seg == 'Composite':
         return 'channel'
     if re.fullmatch(r'Turret\d+', seg):
         return 'turret_position'
@@ -161,7 +159,7 @@ def _token_kind(seg: str, layers: set, objectives: set) -> str | None:
     return None
 
 
-def _machine_tokens_only(segs: list[str], layers: set, objectives: set) -> bool:
+def _machine_tokens_only(segs: list[str], channels: set, objectives: set) -> bool:
     """True when every segment classifies as a known step-name token.
 
     A machine-generated name -- even one carrying stale tokens from old
@@ -172,7 +170,7 @@ def _machine_tokens_only(segs: list[str], layers: set, objectives: set) -> bool:
     """
     i = 0
     while i < len(segs):
-        kind = _token_kind(segs[i], layers, objectives)
+        kind = _token_kind(segs[i], channels, objectives)
         if kind is None:
             return False
         if kind == 'zproj':
@@ -183,7 +181,7 @@ def _machine_tokens_only(segs: list[str], layers: set, objectives: set) -> bool:
 
 def parse_legacy_step_name(
     name: str,
-    known_layers: 'Iterable[str] | None' = None,
+    known_channels: 'Iterable[str] | None' = None,
     known_objectives: 'Iterable[str]' = (),
 ) -> StepNameComponents:
     """Recover the components from a rendered step name, by SHAPE not position.
@@ -192,10 +190,14 @@ def parse_legacy_step_name(
     fields travel as columns (Label et al.) -- so the only remaining caller
     is the one-shot migration of files that predate the Label column
     (recover_step_label). Each '_'-separated segment is classified by its
-    shape (plus the known-layer / known-objective vocabularies), so a token
+    shape (plus the known-channel / known-objective vocabularies), so a token
     never depends on a hard-coded segment index that silently breaks when
-    the token set shifts. Round-trips every name build_step_name produces:
-    build_step_name(parse_legacy_step_name(s)) == s.
+    the token set shifts. It reads the turret slot as the names of those
+    files spell it, 'Turret<n>', which build_step_name now writes 'Slot<n>':
+    no file this boundary reads can hold 'Slot<n>', and a person's own
+    'Slot3' in a label stays their text. So a legacy name with no turret
+    token round-trips, build_step_name(parse_legacy_step_name(s)) == s, and
+    one with a turret token comes back with the slot spelled 'Slot<n>'.
 
     A custom prefix may itself contain underscores, so leading segments that do
     not classify as a known token accrete into custom_prefix; a custom prefix
@@ -204,9 +206,9 @@ def parse_legacy_step_name(
     That ambiguity is exactly why the parse is quarantined to the legacy
     boundary and never trusted with user-typed text.
     """
-    if known_layers is None:
-        known_layers = get_stored_channel_names()
-    layers = set(known_layers)
+    if known_channels is None:
+        known_channels = get_stored_channel_names()
+    channels = set(known_channels)
     objectives = set(known_objectives)
 
     stem = pathlib.Path(name).name
@@ -215,7 +217,7 @@ def parse_legacy_step_name(
         return StepNameComponents()
 
     def token_kind(seg):
-        return _token_kind(seg, layers, objectives)
+        return _token_kind(seg, channels, objectives)
 
     def classifies(seg):
         return token_kind(seg) is not None
@@ -276,11 +278,13 @@ def _blank_to_none(value):
     return None if value in (None, '', -1) else value
 
 
-def step_components(step, **overrides) -> StepNameComponents:
+def step_components(
+    step: 'pd.Series | Mapping[str, object]', **overrides: object
+) -> StepNameComponents:
     """Map a protocol step / post-record row to its canonical name components.
 
     The single place that reads a step's columns into StepNameComponents, so
-    every name-building site renders one identity from one source. Well, Color,
+    every name-building site renders one identity from one source. Well, channel,
     Tile, Z-Slice and Label are the authoritative columns. Label is the step's
     base text -- a user-typed name kept verbatim, or the machine-assigned
     'custom<NNNN>' prefix of an added step; empty means the base is the Well.
@@ -299,7 +303,7 @@ def step_components(step, **overrides) -> StepNameComponents:
     base = StepNameComponents(
         well=well,
         custom_prefix=label,
-        channel=_blank_to_none(step['Color']),
+        channel=_blank_to_none(step['channel']),
         tile=_blank_to_none(step['Tile']),
         z_index=_blank_to_none(step['Z-Slice']),
     )
@@ -339,7 +343,7 @@ def recover_step_label(step: 'pd.Series | Mapping[str, object]') -> tuple[str, b
             {
                 'Well': well,
                 'Label': candidate_prefix,
-                'Color': step['Color'],
+                'channel': step['channel'],
                 'Tile': step['Tile'],
                 'Z-Slice': step['Z-Slice'],
             }
@@ -394,123 +398,141 @@ def first_few(items: list[str], *, separator: str, limit: int = 5) -> str:
     return f'{shown}{separator}and {remaining} more' if remaining > 0 else shown
 
 
-def is_valid_gain_db(value) -> bool:
+def causes_in_words(failures: 'Iterable[tuple[str, str]]') -> str:
+    """Each cause of *failures*, said once, with the items it hit.
+
+    *failures* is (item, cause) pairs, as a build that lost several items
+    keeps them. A full disk costs every group after it the same way, and
+    saying it once per group buries a second cause behind the first; so a
+    cause is said once, with how many items it hit when more than one.
+    Causes keep the order they were first met; items and causes are both
+    cut by ``first_few``.
+    """
+    hit: dict[str, list[str]] = {}
+    for item, cause in failures:
+        hit.setdefault(cause.rstrip('.'), []).append(item)
+    said = [
+        f'{cause} ({first_few(items, separator=", ")})'
+        if len(items) == 1
+        else f'{cause} ({len(items)}: {first_few(items, separator=", ")})'
+        for cause, items in hit.items()
+    ]
+    return first_few(said, separator='; ')
+
+
+def is_valid_gain_db(value: object) -> bool:
     """True when a camera gain reading is usable (a number >= 0 dB).
 
-    Negative is the drivers' failed-read / inactive sentinel; 0 dB is a
-    legal gain. A non-number (e.g. a stringified value from a hand-built
-    snapshot) is invalid rather than a comparison TypeError, so every
-    consumer can branch on the predicate without its own type guard.
-    One shared predicate so every consumer of the sentinel contract
-    validates the same way.
-    """
-    return isinstance(value, numbers.Real) and value >= 0
-
-
-def is_valid_exposure_ms(value) -> bool:
-    """True when a camera exposure reading is usable (a positive number).
-
-    Negative is the drivers' failed-read sentinel and 0 is the API's
-    inactive-camera return -- neither is a physical exposure. A
-    non-number is invalid rather than a comparison TypeError. One shared
-    predicate so every consumer of the sentinel contract validates the
+    Negative is the drivers' not-connected answer (a read that fails
+    raises); 0 dB is a legal gain. A non-number (e.g. a stringified value
+    from a hand-built snapshot) is invalid rather than a comparison
+    TypeError, so every consumer can branch on the predicate without its
+    own type guard. One shared predicate so every consumer validates the
     same way.
     """
-    return isinstance(value, numbers.Real) and value > 0
+    return is_finite_number(value) and value >= 0
 
 
-def is_valid_frame_size(value) -> bool:
+def is_valid_exposure_ms(value: object) -> bool:
+    """True when a camera exposure reading is usable (a positive number).
+
+    Negative is the drivers' not-connected answer (a read that fails
+    raises) and 0 is the API's inactive-camera return -- neither is a
+    physical exposure. A non-number is invalid rather than a comparison
+    TypeError. One shared predicate so every consumer validates the same
+    way.
+    """
+    return is_finite_number(value) and value > 0
+
+
+def is_valid_frame_size(value: object) -> bool:
     """True when a frame-size reading is usable (positive width and height).
 
-    The drivers return None (or an empty dict for the max/min variants) as
-    the failed-read / inactive sentinel, and a zero dimension is never a
-    deliverable frame. One shared predicate so every consumer of the
-    sentinel contract validates the same way.
+    The drivers answer None (or an empty dict for the max/min variants)
+    when the camera is not connected (a read that fails raises), and a
+    zero dimension is never a deliverable frame. One shared predicate so
+    every consumer validates the same way.
     """
     if not isinstance(value, dict):
         return False
     width = value.get('width')
     height = value.get('height')
-    return (
-        isinstance(width, numbers.Real)
-        and isinstance(height, numbers.Real)
-        and width > 0
-        and height > 0
-    )
+    return is_finite_number(width) and is_finite_number(height) and width > 0 and height > 0
 
 
-def is_valid_pixel_format(value) -> bool:
+def is_valid_pixel_format(value: object) -> bool:
     """True when a pixel-format reading is usable (a non-empty string).
 
-    None is the drivers' shared failed-read / inactive sentinel -- distinct
-    from every real format name so it cannot be mistaken for one.
+    None is the drivers' not-connected answer (a read that fails raises)
+    -- distinct from every real format name so it cannot be mistaken for
+    one.
     """
     return isinstance(value, str) and value != ''
 
 
-def is_valid_binning_size(value) -> bool:
+def is_valid_binning_size(value: object) -> bool:
     """True when a binning reading is usable (a whole factor >= 1).
 
-    Negative is the drivers' failed-read sentinel; binning is always at
-    least 1x1 on real hardware.
+    Below 1 is never a binning a camera holds (a read that fails raises);
+    binning is always at least 1x1 on real hardware.
     """
-    return isinstance(value, numbers.Real) and value >= 1
+    return is_integer_number(value) and value >= 1
 
 
-def get_layers() -> list[str]:
-    """The release's layer key names, in display order.
+def get_channels() -> list[str]:
+    """The release's channel key names, in display order.
 
-    Derived from the release catalogue rather than authored here, so the
-    vocabulary has exactly one source and a catalogue change cannot leave
+    Derived from the release catalog rather than authored here, so the
+    vocabulary has exactly one source and a catalog change cannot leave
     this list silently disagreeing with it.
     """
-    from _lumascope.modules.layer_record import release_catalogue
+    from _lumascope.modules.channel_record import release_catalog
 
-    return list(release_catalogue())
+    return list(release_catalog())
 
 
 def get_stored_channel_names() -> list[str]:
     """Every channel name a saved file may hold: the release's keys, then the
-    old names earlier releases stored (``layer_record.stored_channel_names``)."""
-    from _lumascope.modules.layer_record import stored_channel_names
+    old names earlier releases stored (``channel_record.stored_channel_names``)."""
+    from _lumascope.modules.channel_record import stored_channel_names
 
     return list(stored_channel_names())
 
 
-def _layers_of_modality(modality: 'Modality') -> list[str]:
-    from _lumascope.modules.layer_record import release_layers
+def _channels_of_modality(modality: 'Modality') -> list[str]:
+    from _lumascope.modules.channel_record import release_channels
 
-    return [layer.key for layer in release_layers() if layer.modality == modality]
-
-
-def get_transmitted_layers() -> list[str]:
-    from _lumascope.modules.layer_record import Modality
-
-    return _layers_of_modality(Modality.TRANSMITTED)
+    return [record.key for record in release_channels() if record.modality == modality]
 
 
-def get_fluorescence_layers() -> list[str]:
-    from _lumascope.modules.layer_record import Modality
+def get_transmitted_channels() -> list[str]:
+    from _lumascope.modules.channel_record import Modality
 
-    return _layers_of_modality(Modality.FLUORESCENCE)
-
-
-def get_luminescence_layers() -> list[str]:
-    from _lumascope.modules.layer_record import Modality
-
-    return _layers_of_modality(Modality.LUMINESCENCE)
+    return _channels_of_modality(Modality.TRANSMITTED)
 
 
-def get_image_layers() -> list[str]:
-    """Fluorescence + luminescence layers (false-color, displayed as colored images)."""
-    return get_fluorescence_layers() + get_luminescence_layers()
+def get_fluorescence_channels() -> list[str]:
+    from _lumascope.modules.channel_record import Modality
+
+    return _channels_of_modality(Modality.FLUORESCENCE)
 
 
-def get_layers_with_led() -> list[str]:
-    return get_transmitted_layers() + get_fluorescence_layers()
+def get_luminescence_channels() -> list[str]:
+    from _lumascope.modules.channel_record import Modality
+
+    return _channels_of_modality(Modality.LUMINESCENCE)
 
 
-DEFAULT_LAYER = 'BF'
+def get_image_channels() -> list[str]:
+    """Fluorescence + luminescence channels (false-color, displayed as colored images)."""
+    return get_fluorescence_channels() + get_luminescence_channels()
+
+
+def get_channels_with_led() -> list[str]:
+    return get_transmitted_channels() + get_fluorescence_channels()
+
+
+DEFAULT_CHANNEL = 'BF'
 
 
 class Light(NamedTuple):
@@ -518,8 +540,8 @@ class Light(NamedTuple):
 
     Attributes:
         channel: The channel the frame is named for (``light_of``).
-        illumination_by_channel_ma: The current of every lit LED a layer
-            names, by that layer's key, in address order; empty when none
+        illumination_by_channel_ma: The current of every lit LED a channel
+            names, by that channel's key, in address order; empty when none
             was lit.
     """
 
@@ -527,35 +549,36 @@ class Light(NamedTuple):
     illumination_by_channel_ma: 'Mapping[str, float]'
 
 
-def light_of(readings: 'tuple[LedReading, ...] | None', shown_layer: str) -> Light:
-    """The channel a recorded frame was imaged in, and every lit layer's current, from one read.
+def light_of(readings: 'tuple[LedReading, ...] | None', shown_channel: str) -> Light:
+    """The channel a recorded frame was imaged in, and every lit channel's current, from one read.
 
-    The channel is the lit LED, else ``shown_layer``, the layer the recording
+    The channel is the lit LED, else ``shown_channel``, the channel the recording
     is named for. A recording refuses to start with another LED lit and
-    refuses every light while it runs (``ManualRecordingController.start``),
-    and a protocol's video step lights its own layer alone, so a frame's
-    lit LED is its layer's; the shown layer names a frame with no LED lit,
+    refuses a light of any LED not lit above 0 mA while it runs
+    (``ManualRecordingController.start``, ``IlluminationAPI.lights_a_dark_led``),
+    and a protocol's video step lights its own channel alone, so a frame's
+    lit LED is its channel's; the shown channel names a frame with no LED lit,
     as luminescence images. With more than one LED lit, the first in
-    address order wins; a lit address the identity names no layer for
+    address order wins; a lit address the identity names no channel for
     names no channel and has no current here.
 
     Lit is the frame record's meaning: commanded on at a current above 0 mA,
     since the board takes 0 mA as off (``snapshot_lit_pairs``). An LED left
     on at 0 mA names nothing. ``readings`` is None when no LED board is
     installed: nothing is lit, so a board-less scope falls through to the
-    layer.
+    channel.
     """
     from _lumascope.modules.lumascope_api.illumination import snapshot_lit_pairs
 
     lit = {address for address, _ma in snapshot_lit_pairs(readings)}
-    named = [r for r in readings or () if r.address in lit and r.name is not None]
+    named = [r for r in readings or () if r.address in lit and r.channel is not None]
     return Light(
-        channel=named[0].name if named else shown_layer,
-        illumination_by_channel_ma={r.name: r.illumination_ma for r in named},
+        channel=named[0].channel if named else shown_channel,
+        illumination_by_channel_ma={r.channel: r.illumination_ma for r in named},
     )
 
 
-def read_table(text: str, *, sep: str) -> tuple[list[str], list[list[str]]]:
+def read_table(lines: 'Iterable[str]', *, sep: str) -> tuple[list[str], list[list[str]]]:
     """The header and rows of a delimited table, every cell the text written.
 
     The inverse of ``csv.writer``, which every LumaViewPro table writer is:
@@ -563,18 +586,29 @@ def read_table(text: str, *, sep: str) -> tuple[list[str], list[list[str]]]:
     step named ``NA`` reads back as ``NA``; each reader types its own
     columns by its own rule. Blank lines are skipped.
 
+    ``lines`` (an open file, or the rest of one) is read once, as it comes,
+    so the table's text is never held whole. A cell whose text was read
+    before is the object read before: a protocol's cells are a few thousand
+    texts repeated on every row, and an object per cell held a large
+    protocol's load at several times the table it returned.
+
     Raises:
-        ValueError: the text has no header, a header naming one column
+        ValueError: the table has no header, a header naming one column
             twice, a NUL, a quote the csv module cannot close, or a row
             whose cell count is not the header's. No LumaViewPro writer
             produces any of them.
     """
-    if '\x00' in text:
-        raise ValueError('it holds a NUL character, which no table cell can hold')
+    texts: dict[str, str] = {}
     try:
-        rows = [row for row in csv.reader(io.StringIO(text), delimiter=sep, strict=True) if row]
+        rows = [
+            [texts.setdefault(cell, cell) for cell in row]
+            for row in csv.reader(lines, delimiter=sep, strict=True)
+            if row
+        ]
     except csv.Error as e:
         raise ValueError(f'it is not a well-formed table ({e})') from None
+    if any('\x00' in text for text in texts):
+        raise ValueError('it holds a NUL character, which no table cell can hold')
     if not rows:
         raise ValueError('its table has no header row')
     header, body = rows[0], rows[1:]
@@ -605,15 +639,6 @@ def to_float(val) -> float:
         return float(val)
 
 
-def to_int(val) -> int | None:
-    if 'numpy' in str(type(val)):
-        return int(val.astype(float))
-    elif val in ('', None):
-        return -1
-    else:
-        return int(float(val))
-
-
 def get_pixel_size(
     focal_length: float,
     binning_size: int | None,
@@ -636,7 +661,7 @@ def get_pixel_size(
     headless image was written with no scale.
     """
     tube_focal_length = capabilities.lens_focal_length_mm
-    pixel_width = capabilities.pixel_size_um
+    pixel_width = capabilities.sensor_pitch_um
     if tube_focal_length is None or pixel_width is None or binning_size is None:
         return None
     magnification = tube_focal_length / focal_length
@@ -671,13 +696,14 @@ def get_field_of_view(
 FOV_UNKNOWN_TEXT = 'unknown'
 
 
-def format_field_of_view(fov: 'FieldOfView | None') -> tuple[str, str]:
+def format_field_of_view(fov: 'FieldOfView | Refusal') -> tuple[str, str]:
     """Render (width, height) FOV label text for the settings readouts.
 
-    Returns the rounded micron strings, or ('unknown', 'unknown') when the
-    scope cannot report a field of view (``RuntimeState.get_field_of_view``).
+    Returns the rounded micron strings, or ('unknown', 'unknown') for the
+    refusal that says why the scope cannot report a field of view
+    (``RuntimeState.optics_status``).
     """
-    if fov is None:
+    if isinstance(fov, Refusal):
         return (FOV_UNKNOWN_TEXT, FOV_UNKNOWN_TEXT)
     return (str(round(fov.width_um, 0)), str(round(fov.height_um, 0)))
 
@@ -691,6 +717,51 @@ def max_decimal_precision(parameter: str) -> int:
 
 _IS_WINDOWS = platform.system() == 'Windows'
 
+# The PDH statuses whose value is usable: VALID_DATA and NEW_DATA.
+_PDH_VALID_STATUSES = (0, 1)
+
+
+class CounterFailed(NamedTuple):
+    """A performance counter the query added at its start whose read then
+    failed, with the PDH status the read returned."""
+
+    status: int
+
+
+class _PdhQueryOnce:
+    """A PDH query opened on its first call and kept for every later one.
+
+    A start that fails is kept and raised again by every later call, so a
+    failed query reads as failed on each tick rather than once, and costs
+    no retry.
+    """
+
+    _PDH_FMT_DOUBLE = 0x00000200
+    _ERROR_SUCCESS = 0
+
+    def __init__(self):
+        self._initialized = False
+        self._init_error: Exception | None = None
+        self._query = None
+
+    def _collected(self):
+        """Start the query if it has not started, then collect it.
+
+        Raises:
+            OSError: the start or the collect failed.
+        """
+        if self._init_error is not None:
+            raise self._init_error.with_traceback(None)
+        if not self._initialized:
+            try:
+                self._init()
+            except Exception as failed:
+                self._init_error = failed
+                raise
+        ret = self._PdhCollectQueryData(self._query)
+        if ret != self._ERROR_SUCCESS:
+            raise OSError(f'PdhCollectQueryData failed: 0x{ret & 0xFFFFFFFF:08x}')
+
 
 # ---------------------------------------------------------------------------
 # Windows perf-counter query (PDH) -- TEMPORARY INSTRUMENTATION (2026-04-30)
@@ -700,8 +771,8 @@ _IS_WINDOWS = platform.system() == 'Windows'
 # investigation. These counters are NOT in psutil. The PDH layer ("\Memory\..."
 # perf-counter paths) is the same data PowerShell `Get-Counter` returns.
 #
-# Lifetime: this entire `_PdhCountersOnce` helper plus the PDH fields injected
-# into `system_metrics()` are temporary. Remove once the buffer-reuse fixes
+# Lifetime: this entire `_PdhCountersOnce` helper plus the [PDH METRICS]
+# line built from it are temporary. Remove once the buffer-reuse fixes
 # land and the standby-cache trend is verified flat.
 #
 # Performance: PdhCollectQueryData is one syscall per counter, ~1 ms total.
@@ -709,12 +780,11 @@ _IS_WINDOWS = platform.system() == 'Windows'
 # ---------------------------------------------------------------------------
 
 
-class _PdhCountersOnce:
+class _PdhCountersOnce(_PdhQueryOnce):
     """Lazy-initialized PDH query for a fixed set of counters.
 
     Opens the PDH query on first call, caches the counter handles, and
-    re-collects on each subsequent call. On any failure, marks itself
-    disabled so subsequent calls return {} without retry overhead.
+    re-collects on each subsequent call.
     """
 
     # Counter paths -- match `Get-Counter` PowerShell paths exactly.
@@ -734,100 +804,94 @@ class _PdhCountersOnce:
         'commit_limit_bytes': r'\Memory\Commit Limit',
     }
 
-    # PDH return codes / format flags (winperf.h)
-    _PDH_FMT_DOUBLE = 0x00000200
-    _ERROR_SUCCESS = 0
-
     def __init__(self):
-        self._initialized = False
-        self._disabled = False
-        self._query = None
+        super().__init__()
         self._handles = {}  # name -> counter handle
 
     def _init(self):
-        try:
-            pdh = ctypes.WinDLL('pdh')
-            self._pdh = pdh
+        pdh = ctypes.WinDLL('pdh')
+        self._pdh = pdh
 
-            self._PdhOpenQueryW = pdh.PdhOpenQueryW
-            self._PdhAddCounterW = pdh.PdhAddCounterW
-            self._PdhCollectQueryData = pdh.PdhCollectQueryData
-            self._PdhGetFormattedCounterValue = pdh.PdhGetFormattedCounterValue
+        self._PdhOpenQueryW = pdh.PdhOpenQueryW
+        self._PdhAddCounterW = pdh.PdhAddCounterW
+        self._PdhCollectQueryData = pdh.PdhCollectQueryData
+        self._PdhGetFormattedCounterValue = pdh.PdhGetFormattedCounterValue
 
-            class _PDH_FMT_COUNTERVALUE(ctypes.Structure):
-                _fields_ = [
-                    ('CStatus', ctypes.c_ulong),
-                    ('doubleValue', ctypes.c_double),
-                ]
+        class _PDH_FMT_COUNTERVALUE(ctypes.Structure):
+            _fields_ = [
+                ('CStatus', ctypes.c_ulong),
+                ('doubleValue', ctypes.c_double),
+            ]
 
-            self._PDH_FMT_COUNTERVALUE = _PDH_FMT_COUNTERVALUE
+        self._PDH_FMT_COUNTERVALUE = _PDH_FMT_COUNTERVALUE
 
-            query = ctypes.c_void_p()
-            ret = self._PdhOpenQueryW(None, 0, ctypes.byref(query))
+        query = ctypes.c_void_p()
+        ret = self._PdhOpenQueryW(None, 0, ctypes.byref(query))
+        if ret != self._ERROR_SUCCESS:
+            raise OSError(f'PdhOpenQueryW failed: 0x{ret & 0xFFFFFFFF:08x}')
+        self._query = query
+
+        for name, path in self._COUNTERS.items():
+            handle = ctypes.c_void_p()
+            ret = self._PdhAddCounterW(query, path, 0, ctypes.byref(handle))
             if ret != self._ERROR_SUCCESS:
-                raise OSError(f'PdhOpenQueryW failed: 0x{ret:08x}')
-            self._query = query
+                # Some counters (e.g. Standby Cache Core) may be absent
+                # on older Windows builds -- mark this one missing and
+                # continue. PdhCollectQueryData still works on the rest.
+                continue
+            self._handles[name] = handle
 
-            for name, path in self._COUNTERS.items():
-                handle = ctypes.c_void_p()
-                ret = self._PdhAddCounterW(query, path, 0, ctypes.byref(handle))
-                if ret != self._ERROR_SUCCESS:
-                    # Some counters (e.g. Standby Cache Core) may be absent
-                    # on older Windows builds -- mark this one missing and
-                    # continue. PdhCollectQueryData still works on the rest.
-                    continue
-                self._handles[name] = handle
+        # First collect "primes" the counters; second collect gives real
+        # values. Some counters (rate-based) need 2 samples -- for the byte
+        # counters we use, a single collect is enough.
+        self._PdhCollectQueryData(query)
 
-            # First collect "primes" the counters; second collect gives real
-            # values. Some counters (rate-based) need 2 samples -- for the byte
-            # counters we use, a single collect is enough.
-            self._PdhCollectQueryData(query)
+        self._initialized = True
 
-            self._initialized = True
-        except Exception:
-            self._disabled = True
+    def query(self) -> dict[str, float | CounterFailed]:
+        """Collect every counter this Windows build has.
 
-    def query(self):
-        """Return {field: bytes_value} for all counters that are working.
+        Returns:
+            {field: bytes} for each counter added at the start, a counter
+            whose read failed as its CounterFailed; a counter this build
+            lacks is absent.
 
-        Returns {} if PDH unavailable or initialization failed.
+        Raises:
+            OSError: the query's start or its collect failed; a failed
+                start is raised again on every call.
         """
-        if self._disabled:
-            return {}
-        if not self._initialized:
-            self._init()
-            if self._disabled:
-                return {}
-
-        try:
-            ret = self._PdhCollectQueryData(self._query)
-            if ret != self._ERROR_SUCCESS:
-                return {}
-
-            out = {}
-            for name, handle in self._handles.items():
-                value = self._PDH_FMT_COUNTERVALUE()
-                ret = self._PdhGetFormattedCounterValue(
-                    handle, self._PDH_FMT_DOUBLE, None, ctypes.byref(value)
-                )
-                if ret == self._ERROR_SUCCESS:
-                    out[name] = float(value.doubleValue)
-            return out
-        except Exception:
-            return {}
+        self._collected()
+        out = {}
+        for name, handle in self._handles.items():
+            value = self._PDH_FMT_COUNTERVALUE()
+            ret = self._PdhGetFormattedCounterValue(
+                handle, self._PDH_FMT_DOUBLE, None, ctypes.byref(value)
+            )
+            out[name] = (
+                float(value.doubleValue)
+                if ret == self._ERROR_SUCCESS
+                else CounterFailed(ret & 0xFFFFFFFF)
+            )
+        return out
 
 
 _pdh_counters_singleton = _PdhCountersOnce() if _IS_WINDOWS else None
 
 
-def query_windows_perf_counters():
+def query_windows_perf_counters() -> dict[str, float | CounterFailed] | None:
     """One-shot snapshot of selected Windows memory perf counters.
 
-    Returns dict mapping field name to bytes value. Returns {} on non-Windows
-    or if PDH is unavailable. TEMPORARY -- see `_PdhCountersOnce` docstring.
+    TEMPORARY -- see `_PdhCountersOnce`'s comment.
+
+    Returns:
+        {field: bytes} as ``_PdhCountersOnce.query`` answers it; None off
+        Windows, where the counters do not exist.
+
+    Raises:
+        OSError: as ``_PdhCountersOnce.query``.
     """
     if _pdh_counters_singleton is None:
-        return {}
+        return None
     return _pdh_counters_singleton.query()
 
 
@@ -851,83 +915,95 @@ def query_windows_perf_counters():
 _PDH_MORE_DATA = 0x800007D2
 
 
-class _GpuPdhCountersOnce:
+class GpuReading(NamedTuple):
+    """This process's GPU use. A field is None where this Windows build
+    lacks its counter, and its CounterFailed where one of this process's
+    instances failed its read."""
+
+    util_total_percent: float | CounterFailed | None
+    util_3d_percent: float | CounterFailed | None
+    shared_mem_mb: float | CounterFailed | None
+    dedicated_mem_mb: float | CounterFailed | None
+
+
+class _GpuPdhCountersOnce(_PdhQueryOnce):
     _UTIL_PATH = r'\GPU Engine(*)\Utilization Percentage'
     _SHARED_MEM_PATH = r'\GPU Process Memory(*)\Shared Usage'
     _DEDICATED_MEM_PATH = r'\GPU Process Memory(*)\Dedicated Usage'
 
-    _PDH_FMT_DOUBLE = 0x00000200
-    _ERROR_SUCCESS = 0
-
     def __init__(self):
-        self._initialized = False
-        self._disabled = False
-        self._query = None
+        super().__init__()
         self._counters = {}  # name -> counter handle
         self._pid_tag = f'pid_{os.getpid()}_'
 
     def _init(self):
-        try:
-            pdh = ctypes.WinDLL('pdh')
-            self._PdhOpenQueryW = pdh.PdhOpenQueryW
-            self._PdhAddCounterW = pdh.PdhAddCounterW
-            self._PdhCollectQueryData = pdh.PdhCollectQueryData
-            self._PdhGetFormattedCounterArrayW = pdh.PdhGetFormattedCounterArrayW
+        pdh = ctypes.WinDLL('pdh')
+        self._PdhOpenQueryW = pdh.PdhOpenQueryW
+        self._PdhAddCounterW = pdh.PdhAddCounterW
+        self._PdhCollectQueryData = pdh.PdhCollectQueryData
+        self._PdhGetFormattedCounterArrayW = pdh.PdhGetFormattedCounterArrayW
 
-            class _PDH_FMT_COUNTERVALUE(ctypes.Structure):
-                _fields_ = [
-                    ('CStatus', ctypes.c_ulong),
-                    ('doubleValue', ctypes.c_double),
-                ]
+        class _PDH_FMT_COUNTERVALUE(ctypes.Structure):
+            _fields_ = [
+                ('CStatus', ctypes.c_ulong),
+                ('doubleValue', ctypes.c_double),
+            ]
 
-            class _PDH_FMT_COUNTERVALUE_ITEM_W(ctypes.Structure):
-                _fields_ = [
-                    ('szName', ctypes.c_wchar_p),
-                    ('FmtValue', _PDH_FMT_COUNTERVALUE),
-                ]
+        class _PDH_FMT_COUNTERVALUE_ITEM_W(ctypes.Structure):
+            _fields_ = [
+                ('szName', ctypes.c_wchar_p),
+                ('FmtValue', _PDH_FMT_COUNTERVALUE),
+            ]
 
-            self._ITEM = _PDH_FMT_COUNTERVALUE_ITEM_W
+        self._ITEM = _PDH_FMT_COUNTERVALUE_ITEM_W
 
-            query = ctypes.c_void_p()
-            ret = self._PdhOpenQueryW(None, 0, ctypes.byref(query))
-            if ret != self._ERROR_SUCCESS:
-                raise OSError(f'PdhOpenQueryW failed: 0x{ret & 0xFFFFFFFF:08x}')
-            self._query = query
+        query = ctypes.c_void_p()
+        ret = self._PdhOpenQueryW(None, 0, ctypes.byref(query))
+        if ret != self._ERROR_SUCCESS:
+            raise OSError(f'PdhOpenQueryW failed: 0x{ret & 0xFFFFFFFF:08x}')
+        self._query = query
 
-            for name, path in (
-                ('util', self._UTIL_PATH),
-                ('shared_mem', self._SHARED_MEM_PATH),
-                ('dedicated_mem', self._DEDICATED_MEM_PATH),
-            ):
-                handle = ctypes.c_void_p()
-                ret = self._PdhAddCounterW(query, path, 0, ctypes.byref(handle))
-                if ret == self._ERROR_SUCCESS:
-                    self._counters[name] = handle
+        for name, path in (
+            ('util', self._UTIL_PATH),
+            ('shared_mem', self._SHARED_MEM_PATH),
+            ('dedicated_mem', self._DEDICATED_MEM_PATH),
+        ):
+            handle = ctypes.c_void_p()
+            ret = self._PdhAddCounterW(query, path, 0, ctypes.byref(handle))
+            if ret == self._ERROR_SUCCESS:
+                self._counters[name] = handle
 
-            if not self._counters:
-                raise OSError('no GPU PDH counters available')
+        if not self._counters:
+            raise OSError('no GPU PDH counters available')
 
-            # Prime: utilization is rate-based and needs two collects before
-            # the first real value.
-            self._PdhCollectQueryData(query)
-            self._initialized = True
-        except Exception:
-            self._disabled = True
+        # Prime: utilization is rate-based and needs two collects before
+        # the first real value.
+        self._PdhCollectQueryData(query)
+        self._initialized = True
 
-    def _read_array(self, handle):
-        """Return [(instance_name, value), ...] for a wildcard counter."""
+    def _read_array(self, handle) -> list[tuple[str, int, float]]:
+        """Every instance of a wildcard counter, as (name, status, value).
+
+        Raises:
+            OSError: either call of the read failed.
+        """
         size = ctypes.c_ulong(0)
         count = ctypes.c_ulong(0)
         # First pass with a null buffer reports the required size.
-        ret = self._PdhGetFormattedCounterArrayW(
-            handle,
-            self._PDH_FMT_DOUBLE,
-            ctypes.byref(size),
-            ctypes.byref(count),
-            None,
+        ret = (
+            self._PdhGetFormattedCounterArrayW(
+                handle,
+                self._PDH_FMT_DOUBLE,
+                ctypes.byref(size),
+                ctypes.byref(count),
+                None,
+            )
+            & 0xFFFFFFFF
         )
-        if (ret & 0xFFFFFFFF) != _PDH_MORE_DATA or size.value == 0:
-            return []
+        if ret == self._ERROR_SUCCESS or (ret == _PDH_MORE_DATA and size.value == 0):
+            return []  # no instance of the counter exists
+        if ret != _PDH_MORE_DATA:
+            raise OSError(f'PdhGetFormattedCounterArrayW failed: 0x{ret:08x}')
         buf = (ctypes.c_byte * size.value)()
         ret = self._PdhGetFormattedCounterArrayW(
             handle,
@@ -937,65 +1013,105 @@ class _GpuPdhCountersOnce:
             ctypes.cast(buf, ctypes.POINTER(self._ITEM)),
         )
         if ret != self._ERROR_SUCCESS:
-            return []
+            raise OSError(f'PdhGetFormattedCounterArrayW failed: 0x{ret & 0xFFFFFFFF:08x}')
         items = ctypes.cast(buf, ctypes.POINTER(self._ITEM * count.value)).contents
-        out = []
-        for it in items:
-            # CStatus 0 (VALID_DATA) / 1 (NEW_DATA) both carry a usable value.
-            if it.FmtValue.CStatus in (0, 1):
-                out.append((it.szName or '', float(it.FmtValue.doubleValue)))
-        return out
+        return [
+            (it.szName or '', it.FmtValue.CStatus, float(it.FmtValue.doubleValue)) for it in items
+        ]
 
-    def query(self):
-        """Return GPU metrics dict for this process, or {} if unavailable."""
-        if self._disabled:
-            return {}
-        if not self._initialized:
-            self._init()
-            if self._disabled:
-                return {}
-        try:
-            if self._PdhCollectQueryData(self._query) != self._ERROR_SUCCESS:
-                return {}
-            out = {}
-            if 'util' in self._counters:
-                util_total = 0.0
-                util_3d = 0.0
-                for name, val in self._read_array(self._counters['util']):
-                    if self._pid_tag in name:
-                        util_total += val
-                        if name.endswith('engtype_3D'):
-                            util_3d += val
-                out['gpu_util_total_percent'] = util_total
-                out['gpu_util_3d_percent'] = util_3d
-            for key, field in (
-                ('shared_mem', 'gpu_shared_mem_mb'),
-                ('dedicated_mem', 'gpu_dedicated_mem_mb'),
-            ):
-                if key in self._counters:
-                    total = sum(
-                        v for n, v in self._read_array(self._counters[key]) if self._pid_tag in n
-                    )
-                    out[field] = total / (1024 * 1024)
-            return out
-        except Exception:
-            return {}
+    def _this_process(self, counter: str) -> list[tuple[str, int, float]] | None:
+        """This process's instances of ``counter``; None where this build
+        lacks the counter."""
+        if counter not in self._counters:
+            return None
+        return [
+            item for item in self._read_array(self._counters[counter]) if self._pid_tag in item[0]
+        ]
+
+    @staticmethod
+    def _summed(items, engine: str = '', unit: float = 1.0) -> float | CounterFailed | None:
+        """The instances' sum in ``unit``, over those of ``engine`` when it
+        is named; the first failed instance's CounterFailed instead."""
+        if items is None:
+            return None
+        total = 0.0
+        for name, status, value in items:
+            if not name.endswith(engine):
+                continue
+            if status not in _PDH_VALID_STATUSES:
+                return CounterFailed(status)
+            total += value
+        return total / unit
+
+    def query(self) -> GpuReading:
+        """This process's GPU use, summed over its instances.
+
+        A process with no instance of a counter reads 0.0 there.
+
+        Raises:
+            OSError: the query's start, its collect or a counter's read
+                failed; a failed start is raised again on every call.
+        """
+        self._collected()
+        util = self._this_process('util')
+        mib = 1024 * 1024
+        return GpuReading(
+            util_total_percent=self._summed(util),
+            util_3d_percent=self._summed(util, engine='engtype_3D'),
+            shared_mem_mb=self._summed(self._this_process('shared_mem'), unit=mib),
+            dedicated_mem_mb=self._summed(self._this_process('dedicated_mem'), unit=mib),
+        )
 
 
 _gpu_pdh_singleton = _GpuPdhCountersOnce() if _IS_WINDOWS else None
 
 
-def query_gpu_metrics():
+def query_gpu_metrics() -> GpuReading | None:
     """Vendor-agnostic GPU utilization + memory for this process.
 
-    Returns {} on non-Windows or if GPU PDH counters are unavailable. Keys when
-    present: gpu_util_total_percent, gpu_util_3d_percent, gpu_shared_mem_mb,
-    gpu_dedicated_mem_mb. Works for AMD / Intel / NVIDIA via the WDDM GPU Engine
-    counters (the source Task Manager's GPU column reads).
+    Works for AMD / Intel / NVIDIA via the WDDM GPU Engine counters (the
+    source Task Manager's GPU column reads).
+
+    Returns:
+        This process's GpuReading; None off Windows, where the counters
+        do not exist.
+
+    Raises:
+        OSError: as ``_GpuPdhCountersOnce.query``.
     """
     if _gpu_pdh_singleton is None:
-        return {}
+        return None
     return _gpu_pdh_singleton.query()
+
+
+def gui_resources() -> tuple[int, int] | None:
+    """This process's GDI and USER object counts; None off Windows, where
+    they do not exist.
+
+    GDI is what causes Windows-wide slowdown after 24h+ runs. Every
+    `Texture.create()` and unclosed matplotlib figure adds a GDI handle.
+    Process limit is 10,000; Windows desktop degrades around 5,000.
+    """
+    if not _IS_WINDOWS:
+        return None
+    GR_GDIOBJECTS = 0
+    GR_USEROBJECTS = 1
+    kernel32 = ctypes.windll.kernel32
+    user32 = ctypes.windll.user32
+    # Declare argtypes / restype so the 64-bit Windows HANDLE
+    # is passed without truncation. Default ctypes types are
+    # c_int (4 bytes signed), which silently truncates a 64-bit
+    # pseudo-handle and causes GetGuiResources to return 0 -- a
+    # broken metric that masquerades as "no GDI usage" in
+    # metrics.log on healthy systems. (Repeated assignments are
+    # idempotent, so doing this each call is safe.)
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    user32.GetGuiResources.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    user32.GetGuiResources.restype = ctypes.c_uint
+    handle = kernel32.GetCurrentProcess()
+    return user32.GetGuiResources(handle, GR_GDIOBJECTS), user32.GetGuiResources(
+        handle, GR_USEROBJECTS
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1008,21 +1124,195 @@ def query_gpu_metrics():
 
 _rate_state = {}  # {key: (last_value, last_ts)}
 
+# The shortest gap over which an interval reading is taken: under it a
+# rate would divide by next to nothing.
+_MIN_INTERVAL_S = 0.5
 
-def _delta_rate(key, current_value, now=None):
-    """Return per-second rate for a cumulative counter. Returns 0.0 on first
-    call or if time delta is too small to be meaningful."""
+
+def delta_rate(key: str, current_value: float, now: float | None = None) -> float | None:
+    """The per-second rate of a cumulative counter since its last reading.
+
+    Returns:
+        The rate; None with no earlier reading of ``key``, or one under
+        half a second ago.
+    """
     if now is None:
         now = _time.monotonic()
     prev = _rate_state.get(key)
     _rate_state[key] = (current_value, now)
     if prev is None:
-        return 0.0
+        return None
     last_value, last_ts = prev
     dt = now - last_ts
-    if dt < 0.5:  # avoid divide-by-near-zero on rapid back-to-back calls
-        return 0.0
+    if dt < _MIN_INTERVAL_S:
+        return None
     return (current_value - last_value) / dt
+
+
+# The one psutil handle for THIS process, so every reading of it is taken
+# through the same object.
+_SELF_PROC = None
+
+
+def self_process() -> psutil.Process:
+    """This process's one psutil handle."""
+    global _SELF_PROC
+    if _SELF_PROC is None:
+        _SELF_PROC = psutil.Process(os.getpid())
+    return _SELF_PROC
+
+
+def process_cpu_percent() -> float | None:
+    """This process's CPU since the previous call; 100.0 is one full core.
+
+    The same figure psutil's ``Process.cpu_percent`` gives, from a baseline
+    this module holds, so the first call answers that it has none rather
+    than psutil's 0.0.
+
+    Returns:
+        The percent; None on the first call, or one under half a second
+        after the previous.
+    """
+    times = self_process().cpu_times()
+    rate = delta_rate('process_cpu_s', times.user + times.system)
+    return None if rate is None else rate * 100.0
+
+
+# The system's CPU times at the previous call. psutil's own cpu_percent()
+# keeps its baseline per calling thread, and the metrics tick runs on a
+# fresh timer thread each time, so a thread with no baseline read 0.0.
+_system_cpu_last = {}  # {'times': psutil cpu_times}
+
+# What psutil counts as idle, and the guest time Linux also counts in user.
+_IDLE_CPU_FIELDS = ('idle', 'iowait')
+_GUEST_CPU_FIELDS = ('guest', 'guest_nice')
+
+
+def system_cpu_percent() -> float | None:
+    """The whole host's CPU busy since the previous call, in percent.
+
+    Computed as psutil's ``cpu_percent`` computes it, from one baseline
+    whatever thread calls.
+
+    Returns:
+        The percent; None on the first call, or where no CPU time has
+        passed since the previous.
+    """
+    now = psutil.cpu_times()
+    last = _system_cpu_last.get('times')
+    _system_cpu_last['times'] = now
+    if last is None:
+        return None
+    return cpu_busy_percent(last, now)
+
+
+def cpu_busy_percent(before: NamedTuple, after: NamedTuple) -> float | None:
+    """The whole host's CPU busy between two ``psutil.cpu_times()`` readings, in percent.
+
+    Computed as psutil's ``cpu_percent`` computes it: each field's delta
+    floored at zero, the guest fields left out of the total and iowait
+    counted idle where the host has it.
+
+    Args:
+        before: The earlier reading.
+        after: The later reading, of the same host.
+
+    Returns:
+        The percent; None where no CPU time passed between the two.
+    """
+    deltas = {
+        field: max(0.0, getattr(after, field) - getattr(before, field)) for field in after._fields
+    }
+    total = sum(v for field, v in deltas.items() if field not in _GUEST_CPU_FIELDS)
+    if total <= 0.0:
+        return None
+    idle = sum(deltas[field] for field in _IDLE_CPU_FIELDS if field in deltas)
+    return (total - idle) / total * 100.0
+
+
+# A process's CPU seconds so far, keyed by (pid, create_time) so a pid the OS
+# gave to a new process is never paired with the one that had it before.
+ProcessCpuSeconds = dict[tuple[int, float], tuple[str, float]]
+
+
+def process_cpu_seconds() -> tuple[ProcessCpuSeconds, int]:
+    """Every process's CPU seconds so far, and how many the OS would not let this one read.
+
+    A process that ends while the table is read is left out. One whose
+    CPU time or start the OS keeps from this process is counted, not read:
+    on macOS a non-root user cannot read about a third, ``WindowServer``
+    and ``kernel_task`` among them. One whose name the OS keeps is read
+    and named by its pid.
+
+    The walk asks psutil for no names: a name is read after it, one
+    process at a time (``_process_name``), so a name psutil cannot give
+    never ends the walk.
+
+    Returns:
+        ``({(pid, create_time): (name, user + system seconds)}, denied)``.
+    """
+    seconds: ProcessCpuSeconds = {}
+    denied = 0
+    for proc in psutil.process_iter(['create_time', 'cpu_times']):
+        times, created = proc.info['cpu_times'], proc.info['create_time']
+        if times is None or created is None:
+            denied += 1
+            continue
+        seconds[(proc.pid, created)] = (_process_name(proc), times.user + times.system)
+    return seconds, denied
+
+
+def _process_name(proc: psutil.Process) -> str:
+    """``proc``'s name, or ``pid N`` when psutil cannot give it.
+
+    On POSIX psutil reads a name of 15 characters or more through the
+    process's command line, and on macOS that read, refused for a process
+    the OS would not give it (seen once, in a test run full of processes
+    starting and ending), raised ``SystemError`` from psutil's own C code
+    (psutil 7.2.2) rather than ``AccessDenied``. Both mean the same here: the name is not this
+    process's to read.
+    """
+    try:
+        name = proc.name()
+    except (psutil.Error, SystemError):
+        return f'pid {proc.pid}'
+    return name or f'pid {proc.pid}'
+
+
+def program_cpu_shares(
+    before: ProcessCpuSeconds,
+    after: ProcessCpuSeconds,
+    window_s: float,
+    cores: int,
+    left_out: frozenset[int],
+) -> list[tuple[str, int, float]]:
+    """Each process's share of the whole machine's CPU between two ``process_cpu_seconds`` tables.
+
+    100% is every logical core busy for the whole window, as Task Manager
+    counts it. Only a process in both tables is shared: one that ended or
+    started inside the window has no share.
+
+    Args:
+        before: The table at the window's start.
+        after: The table at its end.
+        window_s: The seconds between the two.
+        cores: The host's logical cores.
+        left_out: The pids that are not other programs (this process; on
+            Windows pid 0, the System Idle Process).
+
+    Returns:
+        ``(name, pid, percent)`` for each process, largest share first;
+        empty for a window with no length.
+    """
+    if window_s <= 0.0:
+        return []
+    capacity_s = window_s * cores
+    shares = [
+        (name, pid, (cpu_s - before[(pid, created)][1]) / capacity_s * 100.0)
+        for (pid, created), (name, cpu_s) in after.items()
+        if pid not in left_out and (pid, created) in before
+    ]
+    return sorted(shares, key=lambda share: share[2], reverse=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1043,61 +1333,50 @@ def _delta_rate(key, current_value, now=None):
 # entry -- acceptable, since the deployment + bench target is Windows.
 # ---------------------------------------------------------------------------
 
-_thread_cpu_state = {}  # {tid: (cpu_seconds, wall_ts)}
+_thread_cpu_state = {'ts': None, 'cpu': {}}  # the previous call's wall time and {tid: cpu_seconds}
 
 
-def thread_cpu_percentages(proc=None, now=None):
+def thread_cpu_percentages(
+    proc: psutil.Process | None = None, now: float | None = None
+) -> dict[str, float] | None:
     """Per-thread CPU percent averaged over the interval since the last call.
 
-    Returns {thread_label: percent}. Empty on the first call (no baseline yet)
-    or on error. Same-named threads (e.g. pool workers) are summed under one
-    label. 100.0 means one full logical core; the sum across threads can
-    exceed 100 on a multi-core host.
+    Same-named threads (e.g. pool workers) are summed under one label.
+    100.0 means one full logical core; the sum across threads can exceed
+    100 on a multi-core host.
+
+    Returns:
+        {thread_label: percent} for each thread that had a reading at the
+        previous call: a thread born since, or whose id a new thread took,
+        has none. None on the first call, or one under half a second after
+        the previous.
+
+    Raises:
+        psutil.Error: the process's threads could not be read.
     """
     if proc is None:
-        proc = psutil.Process(os.getpid())
+        proc = self_process()
     if now is None:
         now = _time.monotonic()
-    try:
-        threads = proc.threads()
-    except Exception:
-        return {}
+    cpu_now = {th.id: th.user_time + th.system_time for th in proc.threads()}
+    last_ts, cpu_last = _thread_cpu_state['ts'], _thread_cpu_state['cpu']
+    # Replaced whole, so a thread that exited leaves no state behind.
+    _thread_cpu_state['ts'], _thread_cpu_state['cpu'] = now, cpu_now
+    if last_ts is None or now - last_ts < _MIN_INTERVAL_S:
+        return None
+    dt = now - last_ts
 
     # native_id -> python thread name; native threads with no Python wrapper
     # fall back to tid_<id>.
-    name_by_tid = {}
-    try:
-        for t in threading.enumerate():
-            nid = getattr(t, 'native_id', None)
-            if nid is not None:
-                name_by_tid[nid] = t.name
-    except Exception:
-        pass
+    name_by_tid = {t.native_id: t.name for t in threading.enumerate() if t.native_id is not None}
 
     out = {}
-    seen = set()
-    for th in threads:
-        tid = th.id
-        seen.add(tid)
-        cpu = th.user_time + th.system_time
-        prev = _thread_cpu_state.get(tid)
-        _thread_cpu_state[tid] = (cpu, now)
-        if prev is None:
+    for tid, cpu in cpu_now.items():
+        last_cpu = cpu_last.get(tid)
+        if last_cpu is None or cpu < last_cpu:
             continue
-        last_cpu, last_ts = prev
-        dt = now - last_ts
-        if dt < 0.5:  # avoid divide-by-near-zero on rapid back-to-back calls
-            continue
-        pct = (cpu - last_cpu) / dt * 100.0
-        if pct < 0.0:  # counter reset or tid reuse -- treat as no sample
-            pct = 0.0
         label = name_by_tid.get(tid, f'tid_{tid}')
-        out[label] = out.get(label, 0.0) + pct
-
-    # Drop state for threads that exited so the cache can't grow unbounded.
-    for dead in [tid for tid in _thread_cpu_state if tid not in seen]:
-        del _thread_cpu_state[dead]
-
+        out[label] = out.get(label, 0.0) + (cpu - last_cpu) / dt * 100.0
     return out
 
 
@@ -1108,323 +1387,90 @@ def thread_cpu_percentages(proc=None, now=None):
 # If MsMpEng's IO read rate climbs proportional to our save rate, that's
 # the smoking gun for Defender being on the slowdown's critical path.
 #
-# Cache the PID across calls (psutil.process_iter is expensive). Re-resolve
-# only if the cached PID has died.
+# Cache the process across calls (psutil.process_iter is expensive).
+# Re-resolve only if the cached one has died.
 # ---------------------------------------------------------------------------
 
-_defender_pid_cache = {'pid': None, 'process': None}
+_defender_process_cache = {'process': None}
 
 
-def query_defender_metrics():
-    """Return MsMpEng.exe metrics dict, or {} if not running / not Windows.
+class DefenderReading(NamedTuple):
+    """MsMpEng.exe's memory and the bytes it has read. Its I/O fields are
+    the refusal where Windows refuses this process a read of its I/O, and
+    the rate is None with no earlier reading."""
 
-    Cumulative IO read MB is included; the caller is expected to also call
-    _delta_rate for the per-sec rate.
+    private_mb: float
+    rss_mb: float
+    io_read_total_mb: float | psutil.AccessDenied
+    io_read_mbps: float | psutil.AccessDenied | None
+
+
+def _defender_process() -> psutil.Process | None:
+    """The running MsMpEng.exe, or None when none is running."""
+    proc = _defender_process_cache['process']
+    if proc is not None and proc.is_running():
+        return proc
+    _defender_process_cache['process'] = None
+    for p in psutil.process_iter(['name']):
+        if (p.info['name'] or '').lower() == 'msmpeng.exe':
+            _defender_process_cache['process'] = p
+            return p
+    return None
+
+
+def query_defender_metrics() -> DefenderReading | None:
+    """MsMpEng.exe's memory and I/O.
+
+    Returns:
+        Its DefenderReading; None off Windows, or with MsMpEng not running.
+
+    Raises:
+        psutil.Error: its memory could not be read; a process that has
+            exited is resolved again on the next call.
     """
     if not _IS_WINDOWS:
-        return {}
-
-    proc = _defender_pid_cache.get('process')
-    try:
-        if proc is None or not proc.is_running():
-            for p in psutil.process_iter(['pid', 'name']):
-                try:
-                    if p.info['name'] and p.info['name'].lower() == 'msmpeng.exe':
-                        proc = psutil.Process(p.info['pid'])
-                        _defender_pid_cache['pid'] = proc.pid
-                        _defender_pid_cache['process'] = proc
-                        break
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    continue
-            else:
-                _defender_pid_cache['pid'] = None
-                _defender_pid_cache['process'] = None
-                return {}
-    except Exception:
-        return {}
-
+        return None
+    proc = _defender_process()
+    if proc is None:
+        return None
     try:
         mem = proc.memory_info()
-        out = {
-            'defender_private_mb': getattr(mem, 'private', mem.rss) / (1024 * 1024),
-            'defender_rss_mb': mem.rss / (1024 * 1024),
-        }
-        try:
-            io = proc.io_counters()
-            out['defender_io_read_mb_total'] = io.read_bytes / (1024 * 1024)
-            out['defender_io_read_mbps'] = _delta_rate('defender_io_read', io.read_bytes) / (
-                1024 * 1024
-            )
-        except (psutil.AccessDenied, AttributeError):
-            pass
-        return out
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
-        _defender_pid_cache['pid'] = None
-        _defender_pid_cache['process'] = None
-        return {}
-    except Exception:
-        return {}
-
-
-# A single persistent Process handle for THIS process. psutil's
-# Process.cpu_percent() reports CPU since the PRIOR call on the SAME object, so a
-# fresh Process per snapshot always reads 0.0 -- no reference point -- which made
-# the [PROCESS METRICS] process-CPU figure log 0.0% on every snapshot. Caching
-# the handle (and priming it once on creation) makes each snapshot's process CPU
-# the average over the inter-snapshot interval, the way the module-level
-# psutil.cpu_percent() already reports the system figure.
-_SELF_PROC = None
-
-
-def _self_process():
-    global _SELF_PROC
-    if _SELF_PROC is None:
-        _SELF_PROC = psutil.Process(os.getpid())
-        _SELF_PROC.cpu_percent()  # prime the delta reference (this first read is 0.0)
-    return _SELF_PROC
-
-
-def system_metrics(path: str = '/', *, collect_open_files: bool) -> dict:
-    """Return a one-shot snapshot of process and host resource state.
-
-    Used by `log_system_metrics()`. Failures on individual metrics
-    return -1 / None / 0.0 so callers can log "this metric isn't
-    available on this platform" without the whole snapshot blowing up.
-
-    `collect_open_files` has no default on purpose. The per-handle
-    enumeration it controls is expensive enough to stall the whole
-    process (see its block below), so every caller states its choice
-    rather than inheriting one -- a silent default is how that
-    enumeration came to run unconditionally in the first place.
-
-    Long-run leak detection: GDI/handle/thread/GC counts should plateau
-    in steady state. A steady upward trend across successive snapshots
-    indicates a leak; GDI is the one to watch first on Windows, where the
-    desktop degrades near 5,000 objects and a process is capped at 10,000.
-    """
-    proc = _self_process()
-    disk = psutil.disk_usage(path)
-    vmem = psutil.virtual_memory()
-
-    metrics = {
-        # CPU
-        'cpu_percent_total': psutil.cpu_percent(),
-        'cpu_percent_python': proc.cpu_percent(),
-        'cpu_cores_logical': psutil.cpu_count(logical=True),
-        'cpu_cores_physical': psutil.cpu_count(logical=False),
-        # RAM
-        'ram_available_gb': vmem.available / 1e9,
-        'ram_percent_total': vmem.percent,
-        'ram_used_python_percent': proc.memory_percent(),
-        'ram_used_python_mb': proc.memory_info().rss / 1e6,
-        'ram_used_total_mb': vmem.used / 1e6,
-        # Disk
-        'disk_free_gb': disk.free / 1024**3,
-        'disk_used_percent': disk.percent,
-    }
-
-    # --- Private memory bytes (Windows-specific; falls back to RSS) ---
-    # Working Set / RSS underreports because Windows can trim it while the
-    # process still holds committed virtual memory. Private bytes is what
-    # Task Manager calls "Memory (private working set)" and is the actual
-    # leak indicator.
-    try:
-        mem = proc.memory_info()
-        private = getattr(mem, 'private', mem.rss)
-        metrics['ram_private_mb'] = private / 1e6
-    except Exception:
-        metrics['ram_private_mb'] = -1
-
-    # --- System swap (catches page-file pressure even when "RAM looks low") ---
-    try:
-        swap = psutil.swap_memory()
-        metrics['swap_percent'] = swap.percent
-        metrics['swap_used_gb'] = swap.used / 1e9
-    except Exception:
-        metrics['swap_percent'] = -1
-        metrics['swap_used_gb'] = -1
-
-    # --- OS handles (Windows) / file descriptors (POSIX) ---
-    # Windows caps process handles around 16M but typical apps run
-    # 500-2000. A steady climb of a few handles per minute is a leak
-    # of file/socket/thread handles. POSIX fds equivalent.
-    try:
-        if _IS_WINDOWS:
-            metrics['os_handles'] = proc.num_handles()
-        else:
-            metrics['os_handles'] = proc.num_fds()
-    except Exception:
-        metrics['os_handles'] = -1
-
-    # --- Open files count (opt-in; off unless a bench operator asks) ---
-    # Tells you which files are leaked when handles climb, but it costs
-    # one os.stat per open handle -- so it scales with the very quantity
-    # it exists to watch, and is most expensive during the leak it is
-    # meant to catch. On Windows it also enumerates through a
-    # C-extension call that holds the GIL, stalling every thread in the
-    # process, and a handle whose name query times out is silently
-    # skipped -- so the count reads LOW exactly when it matters. The
-    # flat-cost `os_handles` above is the trend indicator; this is the
-    # follow-up you switch on deliberately.
-    #
-    # Absent when off, never -1: -1 already means "ran and failed", and
-    # a chosen configuration must not be indistinguishable from a broken
-    # probe.
-    if collect_open_files:
-        try:
-            metrics['open_files_count'] = len(proc.open_files())
-        except Exception:
-            metrics['open_files_count'] = -1
-
-    # --- Process I/O bytes (cumulative + rates, per-process) ---
-    # Distinguishes "we wrote 50 GB this hour" from "Windows Defender did".
-    # Both bytes counters reset only when the process restarts.
-    # The rates are averages over the gap since the previous tick, so they
-    # mean different things at different cadences: at the 60 s engineering
-    # interval they read as MB/sec of TIFF writes and can be cross-referenced
-    # against the Defender IO read rate; at the hourly production interval
-    # they are hour-averages and will flatten any burst.
+    except psutil.NoSuchProcess:
+        _defender_process_cache['process'] = None
+        raise
+    mib = 1024 * 1024
     try:
         io = proc.io_counters()
-        metrics['io_read_mb'] = io.read_bytes / 1e6
-        metrics['io_write_mb'] = io.write_bytes / 1e6
-        metrics['io_read_mbps'] = _delta_rate('proc_io_read', io.read_bytes) / 1e6
-        metrics['io_write_mbps'] = _delta_rate('proc_io_write', io.write_bytes) / 1e6
-    except Exception:
-        metrics['io_read_mb'] = -1
-        metrics['io_write_mb'] = -1
-        metrics['io_read_mbps'] = -1
-        metrics['io_write_mbps'] = -1
-
-    # --- Page faults (rate) ---
-    # Sustained > 1000 pf/sec on a desktop = real memory pressure (paging
-    # working set in/out). Useful as a sanity signal -- if pf/sec stays low
-    # while standby grows, the slowdown is allocator/standby-cache, not
-    # real paging. If pf/sec spikes during slow state, real paging.
-    # That threshold only means anything at the sub-minute engineering
-    # cadence: averaged over an hour, a paging storm lasting minutes
-    # disappears into the mean.
-    try:
-        mem = proc.memory_info()
-        pf = getattr(mem, 'pfaults', None) or getattr(mem, 'num_page_faults', None)
-        if pf is not None:
-            metrics['page_faults_total'] = pf
-            metrics['page_faults_per_sec'] = _delta_rate('page_faults', pf)
-    except Exception:
-        pass
-
-    # --- GDI / USER objects (Windows only -- main long-run-stability concern) ---
-    # GDI is what causes Windows-wide slowdown after 24h+ runs. Every
-    # `Texture.create()` and unclosed matplotlib figure adds a GDI handle.
-    # Process limit is 10,000; Windows desktop degrades around 5,000.
-    if _IS_WINDOWS:
-        try:
-            GR_GDIOBJECTS = 0
-            GR_USEROBJECTS = 1
-            kernel32 = ctypes.windll.kernel32
-            user32 = ctypes.windll.user32
-            # Declare argtypes / restype so the 64-bit Windows HANDLE
-            # is passed without truncation. Default ctypes types are
-            # c_int (4 bytes signed), which silently truncates a 64-bit
-            # pseudo-handle and causes GetGuiResources to return 0 -- a
-            # broken metric that masquerades as "no GDI usage" in
-            # metrics.log on healthy systems. (Repeated assignments are
-            # idempotent, so doing this each call is safe.)
-            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
-            user32.GetGuiResources.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-            user32.GetGuiResources.restype = ctypes.c_uint
-            handle = kernel32.GetCurrentProcess()
-            metrics['gdi_objects'] = user32.GetGuiResources(handle, GR_GDIOBJECTS)
-            metrics['user_objects'] = user32.GetGuiResources(handle, GR_USEROBJECTS)
-        except Exception:
-            metrics['gdi_objects'] = -1
-            metrics['user_objects'] = -1
+    except psutil.AccessDenied as refused:
+        io_read_total_mb, io_read_mbps = refused, refused
     else:
-        metrics['gdi_objects'] = -1
-        metrics['user_objects'] = -1
-
-    # --- Thread count + names ---
-    # Should plateau within ~30s of startup at ~20-25 (8 executors * 2
-    # threads + camera + main + a few Kivy). Steady growth means an
-    # executor/handler is spawning without joining.
-    try:
-        metrics['thread_count'] = threading.active_count()
-        metrics['thread_names'] = sorted(t.name for t in threading.enumerate())
-    except Exception:
-        metrics['thread_count'] = -1
-        metrics['thread_names'] = []
-
-    # --- Python heap (catches reference-cycle / closure-capture leaks) ---
-    # The count is of the memory blocks Python's allocator holds, which it
-    # keeps as a running total. Not len(gc.get_objects()): that list hands
-    # this thread every object the collector tracks, a tuple another thread
-    # is still building among them, and that thread's tuple() then raises
-    # SystemError -- a protocol run ended that way.
-    # Steady linear growth indicates accumulation, typically from
-    # observers/callbacks holding refs; the growth-rate thresholds are
-    # the allocated_blocks_growth_per_hr row in PERFORMANCE_BUDGETS.md.
-    try:
-        metrics['allocated_blocks'] = sys.getallocatedblocks()
-        gc_stats = gc.get_stats()
-        metrics['gc_gen0_collections'] = gc_stats[0]['collections']
-        metrics['gc_gen1_collections'] = gc_stats[1]['collections']
-        metrics['gc_gen2_collections'] = gc_stats[2]['collections']
-    except Exception:
-        metrics['allocated_blocks'] = -1
-        metrics['gc_gen0_collections'] = -1
-        metrics['gc_gen1_collections'] = -1
-        metrics['gc_gen2_collections'] = -1
-
-    # --- Windows PDH memory counters ---
-    # Standby cache + nonpaged pool are the specific signals for
-    # diagnosing buffer-churn / slow-onset memory growth on Windows.
-    try:
-        pdh = query_windows_perf_counters()
-        for k, v in pdh.items():
-            metrics[f'pdh_{k}'] = v
-    except Exception:
-        pass
-
-    # --- Defender (MsMpEng.exe) metrics ---
-    try:
-        for k, v in query_defender_metrics().items():
-            metrics[k] = v
-    except Exception:
-        pass
-
-    # --- Live GC depth (uncollected objects per generation) ---
-    # Existing gc_genN_collections counts collections-since-start (a counter).
-    # gc.get_count() is the CURRENT depth -- pairs with the counter to show
-    # both rate (collections/min) and steady-state pressure (depth growing
-    # = generation 2 leaks).
-    try:
-        c = gc.get_count()
-        if len(c) >= 3:
-            metrics['gc_count_gen0'] = c[0]
-            metrics['gc_count_gen1'] = c[1]
-            metrics['gc_count_gen2'] = c[2]
-    except Exception:
-        pass
-
-    return metrics
+        io_read_total_mb = io.read_bytes / mib
+        rate = delta_rate('defender_io_read', io.read_bytes)
+        io_read_mbps = None if rate is None else rate / mib
+    return DefenderReading(
+        private_mb=getattr(mem, 'private', mem.rss) / mib,
+        rss_mb=mem.rss / mib,
+        io_read_total_mb=io_read_total_mb,
+        io_read_mbps=io_read_mbps,
+    )
 
 
-def check_disk_space(path='/') -> float:
+class HostBoot(NamedTuple):
+    """When the host booted (seconds since the epoch) and how long it has
+    been up (hours)."""
+
+    boot_epoch_s: float
+    uptime_hr: float
+
+
+def host_boot() -> HostBoot:
+    """The host's boot instant and uptime, read once.
+
+    Uptime is the wall clock now less the boot instant: the host states its
+    boot on the wall clock alone, so the two are read on one clock.
     """
-    Returns free disk space in MB
-    """
-
-    disk = psutil.disk_usage(path)
-    free_space_mb = disk.free / (1024**2)
-    return free_space_mb
-
-
-# Per-step disk-write estimates (MB). An image step writes one file; a video
-# step scales with its recording length, so a flat per-video figure under-counts
-# a long capture by orders of magnitude.
-ESTIMATED_IMAGE_STEP_MB = 8  # ~1900x1900 16-bit TIFF (~7.2 MB) + metadata
-ESTIMATED_VIDEO_STEP_MB = 50  # floor for a short compressed MP4
-_MP4_COMPRESSION_FRACTION = 0.1  # MP4 ~ a tenth of the raw per-frame bytes
+    boot_epoch_s = psutil.boot_time()
+    return HostBoot(boot_epoch_s=boot_epoch_s, uptime_hr=(_time.time() - boot_epoch_s) / 3600.0)
 
 
 def read_video_config(step) -> dict:
@@ -1452,81 +1498,14 @@ def read_video_config(step) -> dict:
     return video_config if isinstance(video_config, dict) else {}
 
 
-def _coerce_positive_float(value) -> float:
-    """Coerce a Video Config numeric to a float >= 0, defaulting bad input to 0.
-
-    Video Config values come from a user-edited protocol and may be a
-    non-numeric string or a NaN; float() raises on the former and NaN poisons
-    the frame-count arithmetic. Both collapse to 0 (a missing dimension), which
-    floors the estimate rather than raising and disabling the disk guard.
-    """
-    try:
-        result = float(value)
-    except (TypeError, ValueError):
-        return 0.0
-    # NaN != NaN; a NaN duration means "unknown", treated as 0.
-    return result if result == result and result > 0 else 0.0
-
-
-def estimate_step_write_mb(
-    step: 'pd.Series | Mapping[str, object] | None',
-    *,
-    video_as_frames: bool = False,
-    video_fps: float | None,
-) -> float:
-    """Estimate the disk a single protocol step will write, in MB.
-
-    One owner for write-size estimation, shared by the pre-scan free-space check
-    and the per-write threshold so the two cannot drift. An image step writes
-    one file. A video step scales with the recording: the frame count is
-    duration_s * the rate the recording is sized at (``video_sizing_fps``: the
-    global limit, else the camera's delivered rate), and each frame costs
-    about one image when saved as individual TIFFs (video_as_frames) or a
-    compressed fraction of that in an MP4.
-
-    A None / malformed step or Video Config sizes to the single-image
-    estimate.
-
-    Args:
-        step: A protocol step (pandas Series / dict / None); reads Acquire +
-            Video Config.
-        video_as_frames: Run-level flag -- video saved as individual frames
-            rather than a compressed MP4.
-        video_fps: The rate a video step is sized at
-            (``video_cadence.video_sizing_fps``); None when it is not known,
-            which only a protocol with no video step may pass.
-
-    Returns:
-        Estimated megabytes the step will write to disk.
-
-    Raises:
-        ValueError: ``step`` is a video step and ``video_fps`` is None.
-    """
-    get = getattr(step, 'get', None)
-    if get is None or get('Acquire') != AcquireMode.VIDEO:
-        return ESTIMATED_IMAGE_STEP_MB
-    if video_fps is None:
-        raise ValueError('A video step cannot be sized without the rate it records at.')
-    video_config = read_video_config(step)
-    duration_s = _coerce_positive_float(video_config.get('duration'))
-    frames = max(1, int(duration_s * video_fps))
-    if video_as_frames:
-        return frames * ESTIMATED_IMAGE_STEP_MB
-    return max(
-        ESTIMATED_VIDEO_STEP_MB, frames * ESTIMATED_IMAGE_STEP_MB * _MP4_COMPRESSION_FRACTION
-    )
-
-
-# Free-space floor (2 GB) below which capture work refuses to start and
-# a running manual recording stops gracefully. One canonical value: the
-# protocol scan loop and the recording controllers share it so the
-# capture paths cannot drift on what "disk almost full" means.
+# Free-space floor (2 GB) below which work refuses to start
+# (room_to_start), and the reserve a recording's frames keep for what it
+# writes after a stop (recording_write_mb).
 MIN_REQUIRED_DISK_MB = 2048
 
-# Minimum free disk for a SINGLE protocol write, in MB. Distinct from the
-# whole-run MIN_REQUIRED_DISK_MB above: each individual capture must have
-# at least this much headroom beyond its own estimated size before it is
-# allowed to write, so one write cannot fill the last sliver of a disk.
+# Headroom every write keeps beyond its own estimated size while a run or
+# a recording writes (room_to_write), so one write cannot fill the last
+# sliver of a disk.
 MIN_PER_WRITE_DISK_MB = 500
 
 # How often a recording's write lane re-probes free disk while draining.
@@ -1562,12 +1541,11 @@ def format_disk_size_mb(mb: float) -> str:
 def check_disk_space_ok(path: str | os.PathLike, required_mb: float) -> tuple[bool, float]:
     """Probe free disk space and compare against a threshold.
 
-    Single canonical disk probe shared by protocol_image_writer, the
-    protocol scan loop, and the record pre-flight in main_display. Each
-    caller keeps its own threshold + abort/notification policy; only
-    the probe itself is shared so the three sites cannot drift on
-    backend choice (shutil vs psutil disagree on Windows partition
-    mounts) or unit conversion.
+    The one reading of free space, so no two readers drift on backend
+    choice (shutil vs psutil disagree on Windows partition mounts) or unit
+    conversion. Whether there is room is decided by its two judges,
+    ``room_to_start`` and ``room_to_write``; the startup notice reads it
+    and judges its own line (``host_resources``).
 
     Args:
         path: Filesystem path to probe (str or pathlib.Path). It need not
@@ -1592,42 +1570,191 @@ def check_disk_space_ok(path: str | os.PathLike, required_mb: float) -> tuple[bo
     return (free_mb >= required_mb, free_mb)
 
 
-def get_extra_disks_info(exclude_path: str = '/') -> str | None:
+@dataclasses.dataclass(frozen=True)
+class NoRoomToStart:
+    """Why a start was refused for the free space where it would save.
+
+    Attributes:
+        reason: ``'disk_space_insufficient'`` -- the free space is below
+            what the start needs. ``'capture_location_unusable'`` -- the
+            free space could not be read.
+        message: The words for the person: what is free, where, and what
+            is needed.
     """
-    Returns formatted disk information for extra disks (excluding the disk containing exclude_path).
-    Returns None if only the excluded disk exists or no extra disks are found.
-    Returns formatted string like: "D: 250.5 GB free (15.2% used) | E: 100.3 GB free (8.5% used)"
+
+    reason: Literal['disk_space_insufficient', 'capture_location_unusable']
+    message: str
+
+
+def room_to_start(
+    folder: str | os.PathLike, what: str, will_write_mb: float | None = None
+) -> NoRoomToStart | None:
+    """Whether *folder* has the free space for *what* to start writing there.
+
+    The one judge of a start's free space: a run, a manual recording and a
+    post-processing build each ask it before anything is committed, and
+    raise their own refusal with what it answers. A start needs what it
+    will write plus the ``MIN_PER_WRITE_DISK_MB`` every write keeps, as the
+    checks while it writes ask (``room_to_write``), and never less than
+    ``MIN_REQUIRED_DISK_MB``; work that records counts its frames' reserve
+    in what it will write (``recording_write_mb``). A folder whose free
+    space cannot be read is refused, since nothing that starts there could
+    be kept.
+
+    Args:
+        folder: The save location, already read as there.
+        what: The thing starting, as the words name it mid-sentence
+            ("a recording", "the run (3 scans of about 4.0 GB)").
+        will_write_mb: What the start will write, in MB; None when that is
+            not known before it is made and nothing written later keeps a
+            reserve (a build).
+
+    Returns:
+        None when it fits, else why not.
     """
+    needs_mb = (
+        MIN_REQUIRED_DISK_MB
+        if will_write_mb is None
+        else max(MIN_REQUIRED_DISK_MB, will_write_mb + MIN_PER_WRITE_DISK_MB)
+    )
     try:
-        import psutil
-
-        disk_partitions = psutil.disk_partitions(all=False)
-
-        # Find which partition contains the exclude_path
-        excluded_device = None
-        try:
-            for partition in disk_partitions:
-                if exclude_path.startswith(partition.mountpoint):
-                    excluded_device = partition.device
-                    break
-        except Exception:
-            pass
-
-        disk_info_list = []
-        for partition in disk_partitions:
-            # Skip the excluded device/path
-            if excluded_device and partition.device == excluded_device:
-                continue
-
-            try:
-                usage = psutil.disk_usage(partition.mountpoint)
-                disk_info_list.append(
-                    f'{partition.device}: {usage.free / (1024**3):.1f} GB free ({usage.percent:.1f}% used)'
-                )
-            except (PermissionError, OSError):
-                continue
-
-        return ' | '.join(disk_info_list) if disk_info_list else None
-
-    except Exception:
+        fits, free_mb = check_disk_space_ok(folder, needs_mb)
+    except OSError as e:
+        return NoRoomToStart(
+            reason='capture_location_unusable',
+            message=(
+                f'The free space at {folder} cannot be read ({e}), so {what} cannot start '
+                'there. Check the drive or choose another save location, then try again.'
+            ),
+        )
+    if fits:
         return None
+    return NoRoomToStart(
+        reason='disk_space_insufficient',
+        message=(
+            f'{_short_of(free_mb, folder, what, needs_mb, "to start")} Free space or choose '
+            'another save location, then try again.'
+        ),
+    )
+
+
+def _short_of(free_mb: float, folder, what: str, needs_mb: float, when: str) -> str:
+    """The judges' sentence: what is free, where, what is needed, and the shortfall.
+
+    The shortfall is stated whole because the two sizes are rounded for
+    the reader, and near the line they round to the same figure.
+    """
+    return (
+        f'{format_disk_size_mb(free_mb)} is free at {folder}, and {what} needs '
+        f'{format_disk_size_mb(needs_mb)} {when}, '
+        f'{format_disk_size_mb(needs_mb - free_mb)} more than is free.'
+    )
+
+
+def room_to_write(folder: str | os.PathLike, what: str, write_mb: float) -> str | None:
+    """Whether *folder* still has room for *what*, a write about to land there.
+
+    The one judge of free space while a run or a recording writes: a write
+    needs its own size plus ``MIN_PER_WRITE_DISK_MB``, so no write lands in
+    the last of the disk. A folder whose free space cannot be read is said
+    in the log and the write goes ahead: a write that then fails is
+    reported where it fails.
+
+    Args:
+        folder: Where the write lands.
+        what: The write, as the words name it mid-sentence ("a scan of 12
+            steps", "step 3's image").
+        write_mb: The write's size in MB.
+
+    Returns:
+        None when it fits or the free space could not be read, else the
+        words for the person: what is free, where, and what was needed.
+    """
+    needs_mb = write_mb + MIN_PER_WRITE_DISK_MB
+    try:
+        fits, free_mb = check_disk_space_ok(folder, needs_mb)
+    except OSError as e:
+        logger.warning(f'[Disk] Free space at {folder} could not be read; {what} goes ahead: {e}')
+        return None
+    if fits:
+        return None
+    message = (
+        f'{_short_of(free_mb, folder, what, needs_mb, "to write")} Stopped so that what '
+        'is on disk is kept.'
+    )
+    logger.error(f'[Disk] {message}')
+    return message
+
+
+def recording_write_mb(frames_mb: float = 0.0) -> float:
+    """What work that records *frames_mb* of frames is judged as writing, in MB.
+
+    What a recording still has to write after a stop is not known (its
+    backlog in memory, and a stack of its frames when it builds one), so
+    its frames keep ``MIN_REQUIRED_DISK_MB`` free beyond what they write,
+    on every check while they record (``DiskCheckInterval``). A start or a
+    check before the frames asks for the same, so what it admits is not
+    stopped by the frames' first check.
+    """
+    return frames_mb + MIN_REQUIRED_DISK_MB
+
+
+class DiskCheckInterval:
+    """A recording's free-space check, read at most once every ``DISK_FLOOR_CHECK_INTERVAL_S``.
+
+    A recording's write lanes reach it concurrently; the interval is read
+    and set under one lock, so of lanes reaching it together one reads, and
+    at most one reports. It keeps the frames' reserve (``recording_write_mb``).
+    """
+
+    def __init__(self, elapsed_clock) -> None:
+        self._elapsed_clock = elapsed_clock
+        self._lock = threading.Lock()
+        self._last_s = 0.0
+
+    def room_to_write(self, folder: str | os.PathLike, what: str) -> str | None:
+        """``room_to_write`` for the recording's frames when the interval is due, else None."""
+        now = self._elapsed_clock()
+        with self._lock:
+            if now - self._last_s < DISK_FLOOR_CHECK_INTERVAL_S:
+                return None
+            self._last_s = now
+        return room_to_write(folder, what, recording_write_mb())
+
+
+def get_extra_disks_info(exclude_path: str = '/') -> str | None:
+    """The free space of every disk but the one holding ``exclude_path``.
+
+    The disk holding it is every mount on its device (``st_dev``), never a
+    mountpoint its path starts with: on macOS the home folder lives on
+    ``/System/Volumes/Data`` while its path starts only with ``/``, and on
+    Linux ``/`` is a prefix of every path. A volume the system hides from
+    the user (macOS's ``dontbrowse``: VM, Preboot and the other system
+    volumes) is no disk a person saves to. A partition whose usage cannot
+    be read is left out.
+
+    Returns:
+        A string like "D: 250.5 GB free (15.2% used) | E: 100.3 GB free
+        (8.5% used)"; None when no other disk is mounted.
+
+    Raises:
+        OSError: the partitions could not be listed, or ``exclude_path``
+            cannot be read.
+    """
+    excluded_device = os.stat(exclude_path).st_dev
+
+    disk_info_list = []
+    for partition in psutil.disk_partitions(all=False):
+        if 'dontbrowse' in partition.opts.split(','):
+            continue
+        try:
+            if os.stat(partition.mountpoint).st_dev == excluded_device:
+                continue
+            usage = psutil.disk_usage(partition.mountpoint)
+        except OSError:
+            continue
+        disk_info_list.append(
+            f'{partition.device}: {usage.free / (1024**3):.1f} GB free ({usage.percent:.1f}% used)'
+        )
+
+    return ' | '.join(disk_info_list) if disk_info_list else None

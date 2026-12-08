@@ -8,6 +8,7 @@ import types
 import typing
 from typing import TYPE_CHECKING, ClassVar
 
+from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.lvp_logger import logger
 
 import _lumascope.modules.common_utils as common_utils
@@ -48,7 +49,8 @@ def _refuse_unless_whole(contents: dict, path: pathlib.Path) -> None:
         raise InstallationFileError(path, "has no 'data' object of tiling grids")
     for label, grid in grids.items():
         if not (
-            isinstance(grid, dict) and all(type(grid.get(field)) is int for field in ('m', 'n'))
+            isinstance(grid, dict)
+            and all(is_integer_number(grid.get(field)) for field in ('m', 'n'))
         ):
             raise InstallationFileError(
                 path, f"has a grid {label!r} without a whole-number 'm' and 'n'"
@@ -73,8 +75,9 @@ class TilingConfig:
     """The tiling grids an installation offers.
 
     Attributes:
-        available: Each grid's label, as ``create_protocol`` and
-            ``Protocol.apply_tiling`` accept it.
+        available: Each grid's label (``'3x3'``), as
+            ``ScopeSession.new_protocol`` and ``ScopeSession.apply_tiling``
+            accept it; ``'1x1'`` is no tiling.
         default: The grid to preselect, one of ``available``.
     """
 
@@ -184,6 +187,17 @@ class TilingGrids:
         """
         return '1x1'
 
+    @staticmethod
+    def mixed_tiling_label() -> str:
+        """The label for a protocol whose steps do not all carry one grid.
+
+        Tiled steps beside untiled ones, or two grids: no one grid's name
+        is true of what such a protocol acquires. Static for the reason
+        ``no_tiling_label`` is, and never a grid this installation offers,
+        so a build asked for it is refused as one.
+        """
+        return 'Mixed'
+
     def _calc_range(
         self,
         config_label: str,
@@ -241,7 +255,7 @@ class TilingGrids:
         *,
         capabilities: 'ScopeCapabilities',
     ) -> dict:
-        """Tile centre offsets for a grid, from the optics the caller hands in.
+        """Tile center offsets for a grid, from the optics the caller hands in.
 
         The spacing derives from the field of view, which derives from the
         scope's optics and the step's objective; the layout holds no scope, so

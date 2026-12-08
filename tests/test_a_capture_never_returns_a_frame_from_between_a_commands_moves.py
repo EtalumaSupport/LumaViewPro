@@ -59,7 +59,7 @@ def _between(scope, monkeypatch, command) -> tuple[int, list[int]]:
     The changes are read as ``invalidate`` records them: a stand-in by
     design, an observer that passes each call through unchanged.
     """
-    fv = scope.frame_validity
+    fv = scope._frame_validity
     recorded = []
     invalidate = fv.invalidate
 
@@ -103,11 +103,13 @@ def test_going_to_a_step_on_another_objective_returns_no_frame_from_between_its_
     sim_turreted_session, scope, monkeypatch
 ):
     session = sim_turreted_session
-    session.set_channel_acquire('BF', 'image')
+    session.set_channel_settings('BF', acquire='image')
     protocol = session.create_empty_protocol()
     session.add_step(protocol)
     scope.motion.move_turret(2)
-    scope.motion.move_xy(x_um=23_000.0)
+    # Each axis somewhere of its own, so going to this step moves every one:
+    # an axis already where a step asks is sent nothing.
+    scope.motion.move_xy(x_um=23_000.0, y_um=24_000.0)
     scope.motion.move_z(2_500.0)
     session.add_step(protocol)
     session.go_to_step(protocol, 0)
@@ -139,10 +141,21 @@ def test_a_two_axis_command_returns_no_frame_from_between_its_moves(scope, monke
     assert between == []
 
 
+def test_centering_on_a_point_returns_no_frame_from_between_its_moves(scope, monkeypatch):
+    _load_the_host(monkeypatch, scope.motion)
+
+    moves, between = _between(
+        scope, monkeypatch, lambda: scope.motion.start_center_on(0.6, 0.4).result(timeout=_WAIT_S)
+    )
+
+    assert moves == 2
+    assert between == []
+
+
 def test_a_command_gives_an_in_force_time_only_to_the_changes_it_held(scope):
     """A turret change's turret change, held while Z was put back, is given
     the close's time; the X and Y move before it keeps its own."""
-    fv = scope.frame_validity
+    fv = scope._frame_validity
     xy_before = fv.changes()['xy_move'].in_force_ns
     assert xy_before is not None
 
@@ -154,10 +167,10 @@ def test_a_command_gives_an_in_force_time_only_to_the_changes_it_held(scope):
 
 
 def test_a_stop_during_a_turret_changes_park_closes_the_command(scope):
-    parked = scope.simulation.hold_axis('Z')
+    parked = scope.simulation.start_hold_axis('Z')
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
         change = pool.submit(scope.motion.move_turret, 2)
-        assert parked.wait(_WAIT_S), 'the park never got part of the way'
+        parked.result(_WAIT_S)
         scope.motion.stop_motion()
         with pytest.raises(MoveStoppedError):
             change.result(timeout=_WAIT_S)
@@ -176,13 +189,13 @@ def _slot_when_the_turret_came_into_force(scope, monkeypatch, command) -> int | 
     The stamps are read as ``motion_settled`` is called: a stand-in by
     design, an observer that passes each call through unchanged.
     """
-    fv = scope.frame_validity
+    fv = scope._frame_validity
     slot_at = {}
     motion_settled = fv.motion_settled
 
     def observed(source, at_ns, *, moving_seen_ns):
         if source == 'turret':
-            slot_at[at_ns] = scope.motion.turret_status().slot
+            slot_at[at_ns] = scope.motion.turret_status.slot
         motion_settled(source, at_ns, moving_seen_ns=moving_seen_ns)
 
     monkeypatch.setattr(fv, 'motion_settled', observed)

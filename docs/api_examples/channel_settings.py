@@ -2,8 +2,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Channels, each with its own current, exposure and gain, on the simulator.
 
-A channel's current, exposure and gain are settings, stored per channel:
-written by path, they reach the camera when the channel is shown, and a
+A channel's current, exposure and gain are its settings, written together
+by ``set_channel_settings``: they reach the camera when the channel is shown, and a
 still of the channel is taken with them. This saves a still of brightfield
 and of a fluorescence channel that way, then one still after writing the
 camera directly, which the still's record tells apart. Prints what each
@@ -11,7 +11,7 @@ record says.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/channel_settings.py
+    venv/bin/python docs/api_examples/channel_settings.py
 
 The same stills over REST are ``channel_settings.sh``.
 """
@@ -31,35 +31,46 @@ RAW_GAIN_DB = 3.0
 
 
 def report(still):
-    frame = still.frame
+    record = still.record
     print(f'Saved {still.file.name}')
-    print(f'  channel {still.channel}, camera held {frame.held_channel}')
-    print(f'  {frame.exposure_ms} ms, {frame.gain_db} dB')
-    print(f'  current of each LED lit, by address: {dict(frame.illumination_ma)} mA')
+    print(f'  channel {still.channel}, camera held {record.held_channel}')
+    print(f'  {record.exposure_ms} ms, {record.gain_db} dB')
+    print(f'  current of each LED lit, by address: {dict(record.illumination_by_address_ma)} mA')
     print(f'  brightest pixel {still.statistics.maximum}')
 
 
 def main():
     # No settings_file is passed, so these writes are not saved to the
     # user's configuration.
-    session = ScopeSession.create(ScopeSession.load_user_settings('.'), simulate=True)
+    session = ScopeSession.create(
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
+    )
     try:
-        session.run_application_session()
+        session.startup_motion()
+        # A new install has not been told which objective is mounted, and a
+        # saved still and a run are refused until it has. Answer with the
+        # objective in the light path (on the simulator, the one it proposes).
+        question = session.objective_question
+        if question is not None:
+            session.confirm_objective(question.proposed, slot=question.turret_slot)
         scope = session.scope
         scope.motion.move_to_well('B2')
 
         stored = {}
         for channel, (current_ma, exposure_ms, gain_db) in CHANNELS.items():
-            # A write outside a setting's range is refused, never clamped.
-            session.update_settings(f'{channel}.illumination_ma', current_ma)
-            session.update_settings(f'{channel}.exposure_ms', exposure_ms)
-            session.update_settings(f'{channel}.gain_db', gain_db)
+            # One write, judged whole: a value the setting cannot hold is
+            # refused, and then none of the three is stored. A value past this
+            # scope's camera or LED is stored at the limit and told
+            # ('value_clamped').
+            session.set_channel_settings(
+                channel, illumination_ma=current_ma, exposure_ms=exposure_ms, gain_db=gain_db
+            )
 
             # Showing the channel puts its stored exposure and gain on the
             # camera; lighting it lights it at its stored current.
             session.show_channel(channel)
             session.light_shown_channel(True)
-            saving = session.manual_capture.capture(false_color_on=False)
+            saving = session.manual_capture.start_save_still()
             stored[channel] = saving.result(timeout=30)[0]
             session.light_shown_channel(False)
             report(stored[channel])
@@ -71,7 +82,7 @@ def main():
         session.light_shown_channel(True)
         scope.camera.set_exposure_ms(RAW_EXPOSURE_MS)
         scope.camera.set_gain_db(RAW_GAIN_DB)
-        raw = session.manual_capture.capture(false_color_on=False).result(timeout=30)[0]
+        raw = session.manual_capture.start_save_still().result(timeout=30)[0]
         session.light_shown_channel(False)
         report(raw)
         return stored, raw

@@ -26,9 +26,7 @@ import _lumascope.drivers.sim_wire.backend as sim_backend
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError
 from _lumascope.lib.lumascope_error import Fault
 from _lumascope.modules.exceptions import HardwareCommandRefusedError
-from _lumascope.modules.lumascope_api.bring_up import Part
 from _lumascope.modules.lumascope_api.illumination import (
-    IlluminationAPI,
     LedState,
     LedTransition,
     LedTransitionCtx,
@@ -42,9 +40,8 @@ pytestmark = pytest.mark.firmware_tier
 
 
 @pytest.fixture
-def scope(centre_posts):
-    """(the illumination API, the simulated LED board, the centre's posts,
-    the scope's faults)."""
+def wire_session():
+    """A session over the firmware-tier LED board, its oracle on."""
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
             sim_backend, 'LedBoardSpec', functools.partial(sim_backend.LedBoardSpec, oracle=True)
@@ -55,14 +52,21 @@ def scope(centre_posts):
             warn_pre_release=False,
         )
     try:
-        yield (
-            session.scope.illumination,
-            session.scope._led_driver._backend.led_board,
-            centre_posts,
-            session.scope.simulation,
-        )
+        yield session
     finally:
         session.shutdown()
+
+
+@pytest.fixture
+def scope(wire_session, centre_posts):
+    """(the illumination API, the simulated LED board, the centre's posts,
+    the scope's faults)."""
+    return (
+        wire_session.scope.illumination,
+        wire_session.scope._led_driver._backend.led_board,
+        centre_posts,
+        wire_session.scope.simulation,
+    )
 
 
 def _warnings(posts) -> list:
@@ -73,9 +77,7 @@ def _warnings(posts) -> list:
 def _believed(illumination) -> dict:
     """Address -> mA, for each address the API believes is lit."""
     return {
-        r.address: r.illumination_ma
-        for r in illumination.get_led_states()
-        if r.state is LedState.LIT
+        r.address: r.illumination_ma for r in illumination.led_states if r.state is LedState.LIT
     }
 
 
@@ -100,7 +102,7 @@ def test_a_dropped_echo_leaves_the_answer_and_the_api_is_right(scope):
 
 
 def _state(illumination, address: int) -> LedState:
-    return next(r.state for r in illumination.get_led_states() if r.address == address)
+    return next(r.state for r in illumination.led_states if r.address == address)
 
 
 def test_a_write_the_board_did_not_answer_raises_and_its_led_is_unknown(scope):
@@ -203,7 +205,7 @@ def test_after_a_reboot_the_api_does_not_believe_a_channel_lit(scope):
 
 
 def _states(illumination) -> set:
-    return {r.state for r in illumination.get_led_states()}
+    return {r.state for r in illumination.led_states}
 
 
 def test_an_all_off_the_board_did_not_answer_raises_and_every_led_is_unknown(scope):
@@ -215,11 +217,12 @@ def test_an_all_off_the_board_did_not_answer_raises_and_every_led_is_unknown(sco
     assert _states(illumination) == {LedState.UNKNOWN}
 
 
-def test_the_safety_off_the_board_did_not_answer_says_so_without_raising(scope):
+def test_the_safety_off_the_board_did_not_answer_says_so_without_raising(scope, wire_session):
     illumination, _board, _posts, simulation = scope
     illumination.led_on_by_address(0, 10)
     simulation.delay_reply('led', 0.5)
-    assert illumination.force_off() is False
+    with wire_session.diagnostic_claim():
+        assert illumination.force_off() is False
     assert _states(illumination) == {LedState.UNKNOWN}
 
 
@@ -230,37 +233,9 @@ def test_a_lease_release_darkens_the_led_its_unanswered_write_left_unknown(scope
     with pytest.raises(BoardNoReplyError):
         lease.apply(
             LedTransition.MANUAL_STEP,
-            LedTransitionCtx(channel=1, illumination_ma=10.0, preview_on=True),
+            LedTransitionCtx(led_address=1, illumination_ma=10.0, preview_on=True),
         )
     assert 1 in _driven(board)
     lease.release()
     assert _state(illumination, 1) is LedState.DARK
     assert 1 not in _driven(board)
-
-
-def test_a_bring_up_all_off_the_board_did_not_answer_leaves_every_led_unknown(monkeypatch):
-    # a stand-in by design: a fault is armed for the board's next command,
-    # and bring-up writes others first (the firmware STIM probe), so the
-    # delay is armed as bring-up's all-off starts, the first scope off after
-    # connect.
-    scope_off = IlluminationAPI._leds_off_if_present
-    armed = []
-
-    def armed_once(self):
-        if not armed:
-            armed.append(True)
-            self._scope.simulation.delay_reply('led', 0.5)
-        return scope_off(self)
-
-    monkeypatch.setattr(IlluminationAPI, '_leds_off_if_present', armed_once)
-    session = ScopeSession.create(
-        complete_settings(simulator_tier='firmware', microscope='LS850T'),
-        simulate=True,
-        warn_pre_release=False,
-    )
-    try:
-        led = next(p for p in session.scope.bring_up_record().parts if p.part == Part.LED)
-        assert (led.up, led.cause) == (True, 'safety_off_failed')
-        assert _states(session.scope.illumination) == {LedState.UNKNOWN}
-    finally:
-        session.shutdown()

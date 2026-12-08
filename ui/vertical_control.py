@@ -1,5 +1,6 @@
 # Copyright Etaluma, Inc.
 import logging
+from dataclasses import dataclass
 
 from kivy.clock import Clock
 from kivy.properties import BooleanProperty
@@ -13,17 +14,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
 from _lumascope.modules.run_events import RunEvents
-from ui.ui_helpers import (
-    go_to_bookmark,
-    jog,
-    move_home,
-    move_z,
+from _lumascope.modules.gui_request import (
     run_reported,
     run_unasked,
-    show_captured_frame,
+    start_pressed_off_a_refused_edit,
     submit_reported,
-    typed_number,
 )
+from ui.ui_helpers import go_to_bookmark, jog, move_home, move_z, show_captured_frame, typed_number
 
 logger = logging.getLogger('LVP.ui.vertical_control')
 
@@ -33,14 +30,53 @@ logger = logging.getLogger('LVP.ui.vertical_control')
 # ============================================================================
 
 
+@dataclass(frozen=True)
+class _FocusButton:
+    """One of the panel's two focus buttons: one autofocus run, started from where the stage stands or from the floor.
+
+    ``key`` names what the button keeps on the panel, one spelling for
+    all three: its kv id ``<key>_id``, its pending and held flags
+    ``<key>_pending`` / ``<key>_held``, and its run handle ``_<key>_run``.
+    """
+
+    key: str
+    idle_text: str
+    record: str
+    from_the_floor: bool
+
+    @property
+    def widget_id(self) -> str:
+        return f'{self.key}_id'
+
+    @property
+    def run_attr(self) -> str:
+        return f'_{self.key}_run'
+
+    @property
+    def pending_attr(self) -> str:
+        return f'{self.key}_pending'
+
+    @property
+    def held_attr(self) -> str:
+        return f'{self.key}_held'
+
+
+AUTOFOCUS = _FocusButton('autofocus', 'Autofocus', 'AUTOFOCUS', from_the_floor=False)
+FIND_FOCUS = _FocusButton('find_focus', 'Find Focus', 'FIND_FOCUS', from_the_floor=True)
+FOCUS_BUTTONS = (AUTOFOCUS, FIND_FOCUS)
+
+
 class VerticalControl(BoxLayout):
-    # True while this button's own request is on its way to the engine; the
-    # Autofocus button is disabled until that request's redraw.
+    # True while a focus button's own request is on its way to the engine;
+    # that button is disabled until the request's redraw.
     autofocus_pending = BooleanProperty(False)
-    # True while anything but the Autofocus button's own run holds the scope --
-    # another run, a recording, a diagnostic -- as the Session answers; greys
-    # the button, and its own run leaves it live as that run's Stop.
+    find_focus_pending = BooleanProperty(False)
+    # True while anything but a focus button's own run holds the scope --
+    # another run (the other focus button's among them), a recording, a
+    # diagnostic -- as the Session answers; greys the button, and its own
+    # run leaves it live as that run's Stop.
     autofocus_held = BooleanProperty(False)
+    find_focus_held = BooleanProperty(False)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -50,9 +86,10 @@ class VerticalControl(BoxLayout):
         self.is_autofocus = False
         self.record_autofocus_to_file = False
         self._next_pos = None
-        # The handle this button's last start returned: what its Stop
+        # The handle each focus button's last start returned: what its Stop
         # names. The engine answers whether it is live.
         self._autofocus_run: Operation | None = None
+        self._find_focus_run: Operation | None = None
 
         self.queue_slider_position_trigger = Clock.create_trigger(
             lambda dt: self.queue_slider_position(), 0.1
@@ -87,12 +124,12 @@ class VerticalControl(BoxLayout):
         scope = _app_ctx.ctx.lumaview.scope
         if not scope.capabilities.has_focus:
             return
-        self.show_z(scope.motion.axis_positions()['Z'].position_um)
+        self.show_z(scope.motion.axis_positions['Z'].position_um)
 
     def show_z_travel(self) -> None:
         """Span the focus slider over the scope's Z travel.
 
-        The travel is ``MotionAPI.get_axis_limits('Z')``, the one owner of
+        The travel is ``MotionAPI.axis_limits('Z')``, the one owner of
         it; the slider's kv range is a placeholder until this runs at
         bring-up. The range is display: a move past travel is the API's
         refusal, whatever the slider offers.
@@ -100,7 +137,7 @@ class VerticalControl(BoxLayout):
         scope = _app_ctx.ctx.lumaview.scope
         if not scope.capabilities.has_focus:
             return
-        travel = scope.motion.get_axis_limits('Z')
+        travel = scope.motion.axis_limits('Z')
         slider = self.ids['obj_position']
         slider.min = travel.min_um
         slider.max = travel.max_um
@@ -119,7 +156,7 @@ class VerticalControl(BoxLayout):
         has focus, so a drag is not overwritten.
         """
         slider = self.ids['obj_position']
-        target = _app_ctx.ctx.lumaview.scope.motion.get_target_positions().get('Z')
+        target = _app_ctx.ctx.lumaview.scope.motion.target_positions.get('Z')
         if target is not None and not slider.user_interacting:
             slider.value = target
         self._write_z_text(polled)
@@ -202,7 +239,7 @@ class VerticalControl(BoxLayout):
         run_reported(self.ex_set_all_bookmarks, None, 'SET_ALL_BOOKMARKS')
 
     def ex_set_all_bookmarks(self):
-        # Also writes every layer's focus from the Z.
+        # Also writes every channel's focus from the Z.
         _app_ctx.ctx.session.save_all_bookmarks()
 
     def goto_bookmark(self):
@@ -236,23 +273,25 @@ class VerticalControl(BoxLayout):
                 would refuse the answer.
         """
         ctx = _app_ctx.ctx
-        turret = ctx.scope.motion.turret_status()
+        turret = ctx.scope.motion.turret_status
         slot = turret.slot if turret is not None else None
-        for position, assigned in ctx.scope.runtime_state.get_turret_config().items():
+        for position, assigned in ctx.scope.runtime_state.turret_config().items():
             button = self.ids[f'turret_pos_{position}_btn']
             button.state = 'down' if position == slot else 'normal'
             # A name outside the catalogue is shown as assigned, because it
             # is; the active objective there is unknown.
             button.text = f'< {position} >' if assigned is None else assigned
 
-        objective_id = ctx.session.objective_id
+        # The objective, or the refusal that says why it is unknown.
+        objective = ctx.scope.runtime_state.optics_status.objective
+        objective_id = objective if isinstance(objective, str) else None
         self.ids['assign_objective_btn'].text = objective_id or 'Assign Objective'
-        shown = objective_id or 'Unknown'
+        shown = objective_id or f'Unknown ({objective.reason})'
         if ctx.scope.capabilities.has_turret:
             # The turret row is shown only on a scope that has one.
             slots = ' '.join(
                 f'{position}={self.ids[f"turret_pos_{position}_btn"].text}'
-                for position in ctx.scope.runtime_state.get_turret_config()
+                for position in ctx.scope.runtime_state.turret_config()
             )
             shown += f' slot={slot} turret=[{slots}]'
         gui_logger.display('OBJECTIVE', shown)
@@ -265,104 +304,117 @@ class VerticalControl(BoxLayout):
             Clock.schedule_once(lambda dt: self.prompt_if_objective_unknown(), 0)
 
     def run_autofocus_from_ui(self):
-        """Autofocus on the open layer, or stop the autofocus this button started.
+        """Autofocus on the open channel around the stage's Z, or stop the autofocus this button started."""
+        gui_logger.button('AUTOFOCUS')
+        self._press_focus_button(AUTOFOCUS)
+
+    def find_focus_from_ui(self):
+        """Find focus on the open channel from the stage floor up, or stop the run this button started."""
+        gui_logger.button('FIND_FOCUS')
+        self._press_focus_button(FIND_FOCUS)
+
+    def _press_focus_button(self, focus: _FocusButton) -> None:
+        """Start ``focus``'s run on the open channel, or stop the run that button started.
 
         The run is ProtocolRunner.start_autofocus, the one a script or REST
         calls: everything about it -- the objective, the capture, every
         refusal -- is the member's, and the boundary shows a refusal once.
-        This button states only what a running GUI knows: the open drawer
+        The button states only what a running GUI knows: the open drawer
         and the live engineering flag, which is also whether the sweep's
-        characterization data is saved. The run records the GUI as its
-        starter from the host's stamp on the worker that starts it.
+        characterization data is saved, and whether its sweep starts from
+        the floor. The run records the GUI as its starter from the host's
+        stamp on the worker that starts it. Each button's own handler
+        records the press, under the name the GUI log's census reads there.
 
         Whether the press means Stop is the engine's answer -- is the run
         this button started still live -- never the toggle's, which Kivy has
         already flipped. The button changes nothing ahead of the engine's
-        answer; draw_autofocus_button shows it.
+        answer; draw_focus_button shows it.
         """
-        gui_logger.button('AUTOFOCUS')
-        logger.info('[LVP Main  ] VerticalControl.run_autofocus_from_ui()')
+        logger.info(f'[LVP Main  ] VerticalControl pressed {focus.idle_text}')
         ctx = _app_ctx.ctx
-        run = self._autofocus_run
+        run = getattr(self, focus.run_attr)
         if run is not None and run.progress().is_live:
-            self._stop_autofocus(run)
+            self._submit_focus_request(focus, run.stop, stop=True)
+            return
+        if start_pressed_off_a_refused_edit(focus.idle_text, lambda: self.draw_focus_button(focus)):
             return
 
-        member = ctx.session.protocol_runner()
-        layer = ctx.session.shown_channel.channel
-        engineering_mode = ctx.session.engineering_mode
+        member = ctx.session.protocol_runner
+        channel = ctx.session.shown_channel.channel
         events = RunEvents(
             frame_captured=show_captured_frame,
-            run_ended=lambda outcome, *_ended: self._autofocus_run_ended(layer, outcome),
+            run_ended=lambda _ended: self._focus_run_ended(channel),
             on_ui_thread=True,
         )
 
         def _start():
-            self._autofocus_run = member.start_autofocus(
-                channel=layer,
-                save_characterization_data=engineering_mode,
+            started = member.start_autofocus(
+                channel=channel,
+                from_the_floor=focus.from_the_floor,
                 events=events,
             )
+            setattr(self, focus.run_attr, started)
 
-        self._submit_autofocus_request(_start)
+        self._submit_focus_request(focus, _start)
 
-    def _stop_autofocus(self, run: 'Operation') -> None:
-        self._submit_autofocus_request(run.stop, stop=True)
-
-    def _submit_autofocus_request(self, call, stop: bool = False) -> None:
+    def _submit_focus_request(self, focus: _FocusButton, call, stop: bool = False) -> None:
         # The button is disabled until this request's own redraw, so a
         # second press cannot race the first one to the pool.
-        self.autofocus_pending = True
-        submit_reported(call, self._autofocus_request_done, 'AUTOFOCUS', stop=stop)
+        setattr(self, focus.pending_attr, True)
 
-    def _autofocus_request_done(self):
-        self.autofocus_pending = False
-        self.draw_autofocus_button()
+        def _done():
+            setattr(self, focus.pending_attr, False)
+            self.draw_focus_button(focus)
 
-    def draw_autofocus_button(self):
-        """Show the autofocus this button started, as the engine reports it.
+        submit_reported(call, _done, focus.record, stop=stop, lane=_app_ctx.ctx.worker_pool)
 
-        The only code that styles the button: after each of its own
+    def draw_focus_buttons(self) -> None:
+        """Draw each focus button from its own run, on the run-state edge."""
+        for focus in FOCUS_BUTTONS:
+            self.draw_focus_button(focus)
+
+    def draw_focus_button(self, focus: _FocusButton) -> None:
+        """Show the run ``focus``'s button started, as the engine reports it.
+
+        The only code that styles a focus button: after each of its own
         requests and on every run-state edge -- including the run's return
-        to idle. It draws this button's own run and nothing else; a
-        protocol's autofocus steps are not this button's to show.
+        to idle. It draws that button's own run and nothing else; a
+        protocol's autofocus steps, and the other focus button's run, are
+        not this button's to show.
         """
         ctx = _app_ctx.ctx
-        run = self._autofocus_run
-        self.autofocus_held = ctx.session.held_by_other(run)
-        button = self.ids['autofocus_id']
+        run = getattr(self, focus.run_attr)
+        held = ctx.session.held_by_other(run)
+        setattr(self, focus.held_attr, held)
+        button = self.ids[focus.widget_id]
         progress = None if run is None else run.progress()
         if progress is None or not progress.is_live:
             button.state = 'normal'
-            button.text = 'Autofocus'
-            gui_logger.display('AUTOFOCUS_BUTTON', f'{button.text} held={self.autofocus_held}')
-            return
-        button.state = 'down'
-        button.text = 'Stopping...' if progress.is_stopping else 'Focusing...'
-        gui_logger.display('AUTOFOCUS_BUTTON', f'{button.text} held={self.autofocus_held}')
+            button.text = focus.idle_text
+        else:
+            button.state = 'down'
+            button.text = 'Stopping...' if progress.is_stopping else 'Focusing...'
+        gui_logger.display(f'{focus.record}_BUTTON', f'{button.text} held={held}')
 
-    def _autofocus_run_ended(self, layer: str | None, outcome) -> None:
-        """Save the focus this button's autofocus chose, as the focus of the layer it focused.
+    def _focus_run_ended(self, channel: str | None) -> None:
+        """Show the camera settings of the channel a focus button's run focused, as the run left them.
 
-        ``layer`` is the drawer open when the button was pressed, which is
-        the layer the run focused, whatever is open now; the Z is the one
-        the run chose, read from its outcome, never the stage, which may
-        have moved since. An autofocus that chose none leaves the layer's
-        focus alone. A refusal of the Z is reported once by the run's
-        delivery.
+        ``channel`` is the drawer open when the button was pressed, which is
+        the channel the run focused, whatever is open now. The run itself
+        saved the Z it chose as that channel's focus (``start_autofocus``),
+        before it let go of the scope; this handler displays.
         """
         ctx = _app_ctx.ctx
-        if layer is None:
+        if channel is None:
             return
         # AF restored the camera from committed settings; an uncommitted
         # text edit (typed, no Enter) would keep showing a value the
         # hardware no longer has. Re-point the widgets at the truth. Not
-        # conditional on a result, and ahead of the save, which can be
-        # refused: the camera restore happens on every terminal path, and
-        # these widgets show illumination, gain and exposure, not focus.
-        ctx.image_settings.layer_lookup(layer=layer).sync_widgets_from_settings()
-        if outcome.af_focus_z_um is not None:
-            ctx.session.save_channel_focus(layer, outcome.af_focus_z_um)
+        # conditional on a result: the camera restore happens on every
+        # terminal path, and these widgets show illumination, gain and
+        # exposure, not focus.
+        ctx.image_settings.channel_control_lookup(channel=channel).sync_widgets_from_settings()
 
     def reset_turret_objective(self):
         """Clear the assignment of the slot in the light path.
@@ -395,7 +447,7 @@ class VerticalControl(BoxLayout):
         # the call's return, and the question is that return.
         run_reported(
             lambda: self._render_objective_question(
-                _app_ctx.ctx.session.current_slot_objective_question()
+                _app_ctx.ctx.session.current_slot_objective_question
             ),
             redraw=None,
             label='ASSIGN_OBJECTIVE',
@@ -408,8 +460,8 @@ class VerticalControl(BoxLayout):
         the current position; withheld with no hardware and while settings
         are provisional). This widget only shows the question and hands
         the choice back. The question runs through the boundary: this runs
-        on Clock callbacks, where a raise exits the app, and the Session's
-        refusal -- the turret in no known slot, an unreadable catalogue --
+        on Clock callbacks, which nothing waits on, and the Session's
+        refusal -- the turret in no known slot, an unreadable catalog --
         is shown once by the one reporter, in its own words.
 
         Args:
@@ -426,9 +478,9 @@ class VerticalControl(BoxLayout):
         """
 
         def _ask():
-            question = _app_ctx.ctx.session.objective_question()
+            question = _app_ctx.ctx.session.objective_question
             if question is None:
-                if not _app_ctx.ctx.session.settings_are_provisional():
+                if _app_ctx.ctx.session.bring_up_record.settings_set_aside is None:
                     self._resolve_objective(on_resolved)
                 return
             self._render_objective_question(question, on_resolved=on_resolved)
@@ -442,7 +494,7 @@ class VerticalControl(BoxLayout):
     def _resolve_objective(self, on_resolved) -> None:
         """Run the continuation through the boundary; a raise is reported, not raised.
 
-        This runs on a Clock callback, where a raise exits the app, and
+        This runs on a Clock callback, which nothing waits on, and
         after a question that raised, where it would replace one reported
         failure with another. Nothing waits on the step it runs, so its
         failure is shown as one.
@@ -466,7 +518,7 @@ class VerticalControl(BoxLayout):
         show_objective_selection_popup(
             title='Objective',
             message=message,
-            objectives=[_app_ctx.ctx.session.scope.objectives[o] for o in question.choices],
+            objectives=[_app_ctx.ctx.session.scope.objective(o) for o in question.choices],
             current_objective_id=question.proposed,
             on_confirm=lambda chosen: self._apply_objective_answer(
                 chosen, question.turret_slot, on_resolved=on_resolved
@@ -529,5 +581,5 @@ class VerticalControl(BoxLayout):
             lambda: motion.move_turret(selected_position),
             self.show_turret_state,
             f'TURRET_POS_{selected_position}',
-            lane=ctx.io_executor,
+            lane=ctx.motion_executor,
         )

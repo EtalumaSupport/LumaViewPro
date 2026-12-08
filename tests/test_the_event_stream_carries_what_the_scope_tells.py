@@ -7,8 +7,8 @@ each name the run by its job, its first ones included, which can come
 before the call that started it returns; every job's end is ``job_ended``,
 with the job, a run's after its ``run_ended``; a field that can hold a live
 object is left out whatever it holds, as the stream's description says;
-an outcome is on the stream only
-when nobody asked for it, once per ``outcome_id``; a reconnect with
+a notice and an outcome nobody asked for are on the stream, once per
+``outcome_id``, and a refusal or fault that answered a call is not; a reconnect with
 ``Last-Event-ID`` is sent what it missed, or ``reset`` and ``status`` once
 that is no longer held; a quiet stream carries a comment; a stream that
 has closed hears nothing more; ``closing`` is the last event of every
@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import datetime
 import json
 import threading
 
@@ -35,8 +36,9 @@ import uvicorn
 
 import _lumascope.rest.events
 from _lumascope.modules import wire_encoding
+from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.api_surface import api_fields
-from _lumascope.modules.exceptions import LiveFolderPathRefusedError
+from _lumascope.modules.exceptions import PathRefusedError, ScopeModelDeferredNotice
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.scope_session import ScopeSession
@@ -141,14 +143,38 @@ def test_the_first_event_is_the_status_with_the_current_id(client):
     assert first['id'].isdigit()
     assert set(first['data']) == {
         'live_work',
-        'lock',
+        'controls_lock',
         'control',
+        'something_to_stop',
         'run_refused',
         'axes',
         'turret',
-        'parts',
         'camera_streaming',
+        'host_reading',
+        'slow_camera_stop',
+        'simulator_tier',
     }
+
+
+def test_a_grab_state_the_camera_does_not_answer_is_null_and_the_stream_goes_on(session, client):
+    """The status event carries ``camera_streaming`` as null when the camera
+    does not answer its grab state, and the stream is not ended by it."""
+    session.scope.simulation.refuse_camera_read('grabbing', 'failed', count=1000)
+    try:
+        with _reading(client) as stream:
+            first = stream.next()
+            assert first['event'] == 'status'
+            assert first['data']['camera_streaming'] is None
+            assert (
+                client.post(
+                    '/api/v1/scope/illumination/led_on',
+                    json={'channel': LED0, 'illumination_ma': 10.0},
+                ).status_code
+                == 200
+            )
+            assert stream.next()['event'] != 'error'
+    finally:
+        session.scope._camera_driver.allow_read('grabbing')
 
 
 def test_a_listener_members_event_is_its_record(client):
@@ -163,26 +189,25 @@ def test_a_listener_members_event_is_its_record(client):
         )
         led = stream.until('led')[-1]
 
-    assert led['data'] == {'address': 0, 'name': LED0, 'state': 'lit', 'illumination_ma': 10.0}
+    assert led['data'] == {'address': 0, 'channel': LED0, 'state': 'lit', 'illumination_ma': 10.0}
     assert int(led['id']) > 0
 
 
 def test_every_event_of_a_run_names_the_run_its_call_handed_out(client, session, monkeypatch):
     home_sim_scope(session.scope)
-    session.settings['BF']['acquire'] = 'image'
+    session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
     protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
     assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-    runner = client.post('/api/v1/protocol_runner').json()['handle']
     # The run is dispatched before its call returns, so its first event can
     # come first; this call returns only once it has, every time.
-    the_runner = session.protocol_runner()
+    the_runner = session.protocol_runner
     real = the_runner.start_single_scan
 
     def returns_after_the_first_event(*args, events, **kwargs):
         told = threading.Event()
 
-        def scan_started(*a):
-            events.scan_started(*a)
+        def scan_started(started):
+            events.scan_started(started)
             told.set()
 
         run = real(*args, events=dataclasses.replace(events, scan_started=scan_started), **kwargs)
@@ -194,7 +219,7 @@ def test_every_event_of_a_run_names_the_run_its_call_handed_out(client, session,
     with _reading(client) as stream:
         stream.until('status')
         run = client.post(
-            f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+            '/api/v1/protocol_runner/start_single_scan',
             json={'protocol': protocol, 'enable_image_saving': False},
         ).json()
         events = stream.until('run_ended')
@@ -216,12 +241,11 @@ def test_every_event_of_a_run_names_the_run_its_call_handed_out(client, session,
 
 def _run_one_step(client, session):
     home_sim_scope(session.scope)
-    session.settings['BF']['acquire'] = 'image'
+    session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
     protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
     assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-    runner = client.post('/api/v1/protocol_runner').json()['handle']
     return client.post(
-        f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+        '/api/v1/protocol_runner/start_single_scan',
         json={'protocol': protocol, 'enable_image_saving': False},
     )
 
@@ -233,25 +257,34 @@ def test_each_run_state_edge_sends_the_status_in_the_order_heard(client, session
         events = stream.until('job_ended')
 
         def last_state():
-            return [e for e in events if e.get('event') == 'run_state'][-1]['data']
+            return [e for e in events if e['event'] == 'status'][-1]['data']
 
-        # The run lets go before its job ends, but a file write can hold the
-        # controls a moment longer; its release is an edge of its own.
-        while last_state()['lock']['run_lockout']:
-            events.append(stream.next())
+        # The run releases its claim, then goes idle, each an edge with its
+        # own status, and a file write can hold the controls a moment longer.
+        # A status is completed on the stream's reader and job_ended on
+        # another thread, so either can reach the stream first: read on until
+        # the run's last edge, the one that leaves nothing locked or at work.
+        # An edge never sent fails at the client's read timeout.
+        while last_state()['controls_lock']['run_lockout'] or last_state()['live_work']['work']:
+            event = stream.next()
+            if 'comment' not in event:
+                events.append(event)
 
-    states = [e['data'] for e in events if e['event'] == 'run_state']
+    states = [e['data'] for e in events if e['event'] == 'status']
     assert {
         'live_work',
-        'lock',
+        'controls_lock',
         'control',
+        'something_to_stop',
         'run_refused',
         'axes',
         'turret',
-        'parts',
         'camera_streaming',
+        'host_reading',
+        'slow_camera_stop',
+        'simulator_tier',
     } == set(states[0])
-    lockouts = [s['lock']['run_lockout'] for s in states]
+    lockouts = [s['controls_lock']['run_lockout'] for s in states]
     # Held from the run's grant until it lets go, and never held again after.
     assert True in lockouts, lockouts
     first_held = lockouts.index(True)
@@ -264,9 +297,9 @@ def test_each_run_state_edge_sends_the_status_in_the_order_heard(client, session
 
 def test_a_status_read_waiting_on_the_camera_does_not_hold_the_edge(client, session, monkeypatch):
     # A stand-in by design: the simulator cannot yet hold its camera in a
-    # grab stop, which on a Basler makes is_streaming wait (P-16, measured).
+    # grab stop, which on a Basler makes read_streaming wait (P-16, measured).
     released = threading.Event()
-    real = session.scope.imaging.is_streaming
+    real = session.scope.imaging.read_streaming
     transitioning = threading.current_thread()
     asked_on = []
 
@@ -278,18 +311,18 @@ def test_a_status_read_waiting_on_the_camera_does_not_hold_the_edge(client, sess
 
     with _reading(client) as stream:
         stream.until('status')
-        monkeypatch.setattr(session.scope.imaging, 'is_streaming', waits_on_a_grab_stop)
+        monkeypatch.setattr(session.scope.imaging, 'read_streaming', waits_on_a_grab_stop)
         try:
             with session.diagnostic_claim():
                 pass
         finally:
             released.set()
-        events = stream.until('run_state')
+        events = stream.until('status')
 
     # The grant and the release are made on this thread; the camera is never
     # asked on it, and the grant's event still says what held the scope.
     assert asked_on and transitioning not in asked_on, asked_on
-    assert events[-1]['data']['lock']['run_named'] == 'A diagnostic is in progress.'
+    assert events[-1]['data']['controls_lock']['run_named'] == 'A diagnostic is in progress.'
 
 
 @api_fields('outcome', 'protocol')
@@ -333,12 +366,21 @@ def test_a_field_that_can_hold_a_live_object_is_left_out_while_it_holds_none(ses
     assert json.loads(frame.split('data: ', 1)[1]) == {'outcome': 'completed'}
 
 
-def test_an_outcome_nobody_asked_for_is_sent_once_and_an_answered_one_never(client):
+def test_a_notice_and_an_outcome_nobody_asked_for_are_sent_once_and_an_answered_fault_never(
+    client,
+):
+    """A fault that answered a call is its asker's and is not sent; a notice
+    is sent though it answered a call, and an unasked outcome once."""
     unasked = RuntimeError('unasked outcome')
     with _reading(client) as stream:
         stream.until('status')
         notifications.report_outcome(
             RuntimeError('answered outcome'), solicited=True, category='Answered'
+        )
+        notifications.report_outcome(
+            ScopeModelDeferredNotice('LS560'),
+            solicited=True,
+            category='Noticed',
         )
         notifications.report_outcome(unasked, solicited=False, category='Unasked')
         notifications.report_outcome(unasked, solicited=False, category='Unasked')
@@ -348,14 +390,41 @@ def test_an_outcome_nobody_asked_for_is_sent_once_and_an_answered_one_never(clie
         events = stream.until('led')
 
     outcomes = [e['data'] for e in events if e['event'] == 'outcome']
-    assert [o['category'] for o in outcomes] == ['Unasked']
-    assert outcomes[0]['solicited'] is False
+    assert [(o['category'], o['kind'], o['solicited']) for o in outcomes] == [
+        ('Noticed', 'notice', True),
+        ('Unasked', 'fault', False),
+    ]
+
+
+@pytest.fixture
+def ls620_session(tmp_path):
+    """A simulated LS620, a scope whose model is the saved selection."""
+    s = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path / 'live'), microscope='LS620'), simulate=True
+    )
+    yield s
+    s.shutdown()
+
+
+def test_a_model_set_for_the_next_start_is_sent_to_the_client_that_set_it(ls620_session):
+    with _serving(ls620_session) as client, _reading(client) as stream:
+        stream.until('status')
+        answer = client.put('/api/v1/selected_model', json={'model': 'LS560'})
+        assert answer.status_code == 200
+        assert answer.json() == 'LS560'
+        client.post(
+            '/api/v1/scope/illumination/led_on', json={'channel': LED0, 'illumination_ma': 10.0}
+        )
+        events = stream.until('led')
+
+    outcomes = [(e['data']['kind'], e['data']['reason']) for e in events if e['event'] == 'outcome']
+    assert outcomes == [('notice', 'scope_model_deferred')]
 
 
 def test_an_outcomes_event_carries_its_cause_and_a_plain_post_none(client):
     """The wire event says what the in-process outcome says: a refusal's cause
     from its type's declaration, and None for a post with no outcome behind it."""
-    refused = LiveFolderPathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
+    refused = PathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
     with _reading(client) as stream:
         stream.until('status')
         notifications.report_outcome(refused, solicited=False, category='Unasked')
@@ -371,6 +440,19 @@ def test_an_outcomes_event_carries_its_cause_and_a_plain_post_none(client):
         'request',
     )
     assert outcomes['Plain']['cause'] is None
+
+
+def test_an_outcomes_event_states_when_it_was_posted_as_a_time_with_its_offset(client):
+    with _reading(client) as stream:
+        stream.until('status')
+        notifications.warning('Plain', 'A plain post', 'No outcome is behind it.')
+        client.post(
+            '/api/v1/scope/illumination/led_on', json={'channel': LED0, 'illumination_ma': 10.0}
+        )
+        events = stream.until('led')
+
+    (posted,) = [e['data'] for e in events if e['event'] == 'outcome']
+    assert datetime.datetime.fromisoformat(posted['wall_time']).utcoffset() is not None, posted
 
 
 def test_a_reconnect_is_sent_what_it_missed_and_no_status(client):
@@ -407,6 +489,18 @@ def test_a_reconnect_past_what_is_held_is_sent_reset_then_status(session, monkey
 
     assert (first['event'], second['event']) == ('reset', 'status')
     assert second['id'] == first['id']
+
+
+def test_a_reconnect_from_an_id_that_is_no_whole_number_is_sent_reset_then_status(client):
+    # '\xb2' arrives as U+00B2, a superscript two, a digit to str.isdigit that int will not read,
+    # and 5000 nines pass isdigit and are past int's digit cap: each ended
+    # the stream.
+    sent = {}
+    for last in (b'\xb2', '9' * 5000):
+        with _reading(client, **{'Last-Event-ID': last}) as stream:
+            sent[last] = (stream.next()['event'], stream.next()['event'])
+
+    assert sent == dict.fromkeys((b'\xb2', '9' * 5000), ('reset', 'status'))
 
 
 def test_a_quiet_stream_carries_a_comment(client, monkeypatch):
@@ -474,7 +568,7 @@ def test_every_jobs_end_is_an_event_with_the_job(client, session, monkeypatch):
     with _reading(client) as stream:
         stream.until('status')
         move = client.post('/api/v1/scope/motion/start_move_z_by', json={'dz_um': 10.0}).json()
-        still = client.post('/api/v1/manual_capture/capture', json={'false_color_on': False}).json()
+        still = client.post('/api/v1/manual_capture/start_save_still', json={}).json()
         held = client.post(
             '/api/v1/scope/illumination/leds_off', headers={'Prefer': 'respond-async'}
         ).json()

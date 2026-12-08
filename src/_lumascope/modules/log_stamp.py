@@ -9,7 +9,8 @@ This module
 imports only the standard library and does nothing at import, so the FX2
 driver step (LocalSystem, at uninstall), the profiler (under sudo) and the
 engineering plugin's tests can share the stamp without importing
-``lvp_logger``, which opens the log files when it loads.
+``lvp_logger``, which loads the settings channel and whose start opens the
+log files.
 """
 
 from __future__ import annotations
@@ -26,6 +27,10 @@ MAIN_LAYOUT = '[%(levelname)s] [%(threadName)s] - %(filename)s - %(message)s'
 # serial traffic. Which thread sent a command separates a lane's own write
 # from one made beside it.
 TRACE_LAYOUT = '[%(threadName)s] %(message)s'
+
+# A window's file (bringup.log, run_start.log), which holds the serial, camera and api lines
+# together in the order they were logged: each names the stream it came from.
+WINDOW_LAYOUT = '[%(name)s] [%(threadName)s] %(message)s'
 
 
 def make_formatter(layout: str) -> logging.Formatter:

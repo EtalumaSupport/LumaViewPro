@@ -9,7 +9,7 @@ section of the shipped motor defaults (``Tmcm6110Config``).
 
 Positions are microsteps on the board, 0 at each axis's index (Z's: its
 switch, backed off upward) and negative away from it. The API sees
-micrometres in the frame the plate transform shares with every model: the
+micrometers in the frame the plate transform shares with every model: the
 board's 0 sits at the axis's index position from the config, and its
 direction says which way the API's position grows. X grows away from the plate's column-12 end, as
 on the EL-0940, so X runs down from its index; Y and Z run up from theirs.
@@ -36,7 +36,6 @@ import struct
 import threading
 import time
 from collections.abc import Mapping
-from functools import partial
 from typing import ClassVar, NamedTuple, NoReturn
 
 import serial
@@ -49,8 +48,9 @@ from _lumascope.drivers.exceptions import (
     HardwareError,
     MotionInterlockError,
     MotionNotCompletedError,
-    PartAbsentError,
+    _PartAbsentError,
 )
+from _lumascope.drivers import motion_units
 from _lumascope.drivers.motorconfig import read_only_axes_config
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
@@ -298,13 +298,7 @@ class Tmcm6110Board:
             self.disconnect()
             raise
         self.axes_config = read_only_axes_config(
-            {
-                axis: {
-                    'limits': self.motorconfig.limits_um(axis),
-                    'move_func': partial(self._um2ustep, axis),
-                }
-                for axis in MOTORS
-            }
+            {axis: {'limits': self.motorconfig.limits_um(axis)} for axis in MOTORS}
         )
         logger.info(f'[TMCM-6110 ] Found {self.firmware_version} on {self.port}')
 
@@ -516,11 +510,11 @@ class Tmcm6110Board:
 
     def _motor(self, axis: str) -> int:
         if axis not in MOTORS:
-            raise PartAbsentError(f'Unsupported axis ({axis})')
+            raise _PartAbsentError(f'Unsupported axis ({axis})')
         return MOTORS[axis]
 
     def _index_usteps(self, axis: str) -> int:
-        return self._um2ustep(axis, self.motorconfig.index_position_um(axis))
+        return self.position_to_steps(axis, self.motorconfig.index_position_um(axis))
 
     def _to_board(self, axis: str, usteps: int) -> int:
         """An API position in microsteps as the board's position."""
@@ -547,13 +541,12 @@ class Tmcm6110Board:
         return 0.0
 
     def move_abs_pos(self, axis: str, pos: float) -> None:
-        """Move to ``pos`` micrometres, in one leg.
+        """Move to ``pos`` micrometers, in one leg.
 
         Travel is not checked here: the motion API refuses a target
         outside travel before it calls this.
         """
-        self._motor(axis)
-        self.move(axis, self.axes_config[axis]['move_func'](pos))
+        self.move(axis, self.position_to_steps(axis, pos))
 
     def _read_usteps(self, axis: str, parameter: int) -> int:
         return self._from_board(axis, self._exchange(GAP, parameter, self._motor(axis)))
@@ -575,11 +568,25 @@ class Tmcm6110Board:
         return self._read_usteps(axis, AP_ACTUAL_POSITION)
 
     def steps_to_position(self, axis: str, steps: int) -> float:
-        """The micrometres ``current_pos`` answers for ``steps`` API microsteps."""
-        return self._ustep2um(axis, steps)
+        """The micrometers ``current_pos`` answers for ``steps`` API microsteps.
+
+        Raises:
+            HardwareError: ``axis`` is not X, Y or Z: the stage has no turret.
+        """
+        self._motor(axis)
+        return motion_units.steps_to_position(self.motorconfig, axis, steps)
+
+    def position_to_steps(self, axis: str, position: float) -> int:
+        """The API microsteps of ``position`` micrometers.
+
+        Raises:
+            HardwareError: ``axis`` is not X, Y or Z: the stage has no turret.
+        """
+        self._motor(axis)
+        return motion_units.position_to_steps(self.motorconfig, axis, position)
 
     def target_pos(self, axis: str) -> float:
-        """The board's target in micrometres.
+        """The board's target in micrometers.
 
         Raises:
             HardwareError: the board did not report the position.
@@ -587,7 +594,7 @@ class Tmcm6110Board:
         return self.steps_to_position(axis, self.target_pos_steps(axis))
 
     def current_pos(self, axis: str) -> float:
-        """The actual position in micrometres.
+        """The actual position in micrometers.
 
         Raises:
             HardwareError: the board did not report the position.
@@ -751,7 +758,7 @@ class Tmcm6110Board:
 
     def _home_z(self) -> None:
         """Z to its switch, then up off it, where the position becomes 0:
-        a move back down meets the switch a few micrometres above the 0 the
+        a move back down meets the switch a few micrometers above the 0 the
         search sets, so a 0 on the switch would stop Z short of every move
         to 0."""
         search = self.motorconfig.homing('Z')['Switch Search']
@@ -827,7 +834,7 @@ class Tmcm6110Board:
         self._home_send(SAP, AP_ACTUAL_POSITION, motor, 0)
 
     def thome(self) -> None:
-        raise PartAbsentError('the TMCM-6110 stage has no turret')
+        raise _PartAbsentError('the TMCM-6110 stage has no turret')
 
     def has_homed(self) -> bool:
         """False: the board keeps no record of a home, as ``detect_homed_axes``
@@ -877,7 +884,7 @@ class Tmcm6110Board:
             for axis in self._ACCELERATION_AXES
         }
 
-    def set_acceleration_limit(self, axis: str, parameter: str, val_pct: int) -> None:
+    def set_acceleration_limit_pct(self, axis: str, parameter: str, val_pct: int) -> None:
         """Set the axis's acceleration (and so its deceleration) to
         ``val_pct`` of full.
 
@@ -902,44 +909,10 @@ class Tmcm6110Board:
 
     def set_acceleration_limits(self, val_pct: int) -> None:
         for axis in self._ACCELERATION_AXES:
-            self.set_acceleration_limit(axis, 'acceleration', val_pct)
+            self.set_acceleration_limit_pct(axis, 'acceleration', val_pct)
 
     def set_precision_mode(self, axis: str, enabled: bool) -> None:
         """No precision mode on the TMCM-6110: nothing to set."""
-
-    # ------------------------------------------------------------------
-    # Unit conversion
-    # ------------------------------------------------------------------
-
-    def _ustep2um(self, axis: str, ustep: int) -> float:
-        return ustep * 1000 / self.motorconfig.usteps_per_mm(axis)
-
-    def _um2ustep(self, axis: str, um: float) -> int:
-        return round(self.motorconfig.usteps_per_mm(axis) * um / 1000)
-
-    def z_ustep2um(self, ustep: int) -> float:
-        return self._ustep2um('Z', ustep)
-
-    def z_um2ustep(self, um: float) -> int:
-        return self._um2ustep('Z', um)
-
-    def xy_ustep2um(self, ustep: int) -> float:
-        return self._ustep2um('X', ustep)
-
-    def xy_um2ustep(self, um: float) -> int:
-        return self._um2ustep('X', um)
-
-    def t_ustep2deg(self, ustep: int) -> float:
-        raise RuntimeError('the TMCM-6110 stage has no turret to convert for')
-
-    def t_ustep2pos(self, ustep: int) -> int:
-        raise RuntimeError('the TMCM-6110 stage has no turret to convert for')
-
-    def t_deg2ustep(self, degrees: float) -> int:
-        raise RuntimeError('the TMCM-6110 stage has no turret to convert for')
-
-    def t_pos2ustep(self, position: int) -> int:
-        raise RuntimeError('the TMCM-6110 stage has no turret to convert for')
 
     # ------------------------------------------------------------------
     # Info
@@ -975,10 +948,20 @@ class Tmcm6110Board:
     def get_axes_config(self) -> Mapping:
         return self.axes_config
 
-    def get_axis_limits(self, axis: str) -> Mapping[str, float] | None:
+    def axis_limits(self, axis: str) -> Mapping[str, float] | None:
         if axis not in self.axes_config:
-            raise PartAbsentError(f'Unsupported axis ({axis})')
+            raise _PartAbsentError(f'Unsupported axis ({axis})')
         return self.axes_config[axis]['limits']
+
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor.
+
+        Raises:
+            HardwareError: no board was found, so there is no config.
+        """
+        if self.motorconfig is None:
+            raise _PartAbsentError('No TMCM-6110 found: no stage floor')
+        return self.motorconfig.floor_focus_z_um()
 
     # ------------------------------------------------------------------
     # What the board has no part in

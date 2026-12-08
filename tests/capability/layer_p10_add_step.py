@@ -15,28 +15,28 @@ import harness
 s, live = harness.make_session('p10', home=True)
 try:
     scope = s.scope
-    for layer in s.get_layer_configs():
-        s.settings[layer]['acquire'] = None
-    s.settings['BF']['acquire'] = 'image'
+    for layer in s.get_channel_configs():
+        s.set_channel_settings(layer, acquire=None)
+    s.set_channel_settings('BF', acquire='image')
 
-    protocol = scope.protocols.create_protocol(empty_config=s.get_sequenced_capture_config())
+    protocol = s.create_empty_protocol()
     names = s.add_step(protocol, before_step_index=0)
-    print('P10: add_step ->', names, 'steps now', protocol.num_steps())
+    print('P10: add_step ->', names, 'steps now', protocol.num_steps)
     harness.check(
         'a script can add a step through the Session',
-        protocol.num_steps() == 1 and protocol.step_row(step_index=0)['Color'] == 'BF',
+        protocol.num_steps == 1 and protocol.step_row(step_index=0)['channel'] == 'BF',
     )
 
     from _lumascope.modules.exceptions import ProtocolRunRefusedError
 
-    s.settings['BF']['acquire'] = None
+    s.set_channel_settings('BF', acquire=None)
     refused = False
     try:
         s.add_step(protocol, before_step_index=0)
     except ProtocolRunRefusedError as e:
-        refused = e.reason == 'no_acquiring_layer'
+        refused = e.reason == 'no_acquiring_channel'
     harness.check('an add that would add nothing is refused at the API', refused)
-    harness.check('the refusal added nothing', protocol.num_steps() == 1)
+    harness.check('the refusal added nothing', protocol.num_steps == 1)
 except Exception:
     traceback.print_exc()
     harness.check('probe completed without an unexpected raise', False)

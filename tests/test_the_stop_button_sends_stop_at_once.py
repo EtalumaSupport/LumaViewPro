@@ -67,7 +67,7 @@ def test_a_press_sends_stop_off_the_gui_thread_with_the_lane_and_pool_held(sessi
         told.set()
 
     session.scope.motion.add_stop_press_listener(heard)
-    lane_held = _hold(session.scope._io_executor)
+    lane_held = _hold(session.scope.motion_lane())
     pool_held = _hold(session.executor_bundle.worker_pool)
     try:
         ui_helpers.stop_the_stage()

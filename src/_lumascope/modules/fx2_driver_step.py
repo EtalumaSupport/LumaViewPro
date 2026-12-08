@@ -1,10 +1,14 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Lumascope Classic's driver step on Windows: our WinUSB package bound,
-stale ones cleared.
+"""The Lumascope Classic's driver step on Windows: our WinUSB package takes
+both of the scope's USB identities from every other package.
 
-Run elevated: ``install`` by the app's Repair, on the person's desktop, where
-Windows can ask whether to install software from Etaluma; ``uninstall`` by
-the installer. Every step and every Windows answer goes to
+Run elevated from the install folder: ``install`` by the app's Repair, on
+the person's desktop, where Windows can ask whether to install software from
+Etaluma; ``uninstall`` by the installer. The installer adds our package
+itself, with Windows' ``pnputil`` (``Package.wxs``), and runs no Python: it
+needs no removal, our package outranking LumaView's. Repair is the net for
+what that leaves: a package declined, or one that outranks ours, which only
+removing it can fix. Every step and every Windows answer goes to
 ``<install>\\logs\\driver_<step>_<version>_<time>.log``.
 
 Install, in order:
@@ -13,18 +17,20 @@ Install, in order:
 2. Add our package to the driver store; Windows asks the person first,
    unless they chose to always trust Etaluma. When it does not enter the
    store -- the person declined, or Windows refused the package -- the step
-   stops here and removes nothing, so a working Zadig or LumaView Classic
-   binding is never stripped from a PC our package cannot replace it on.
-3. For the running firmware's identity (ours alone), export and then remove
-   every other vendor's package that names it, so uninstall can restore it.
-   The bootloader's identity is every EEPROM-less Cypress FX2's, so nothing
-   is removed for it: our newer package outranks an older one there.
+   stops here and removes nothing, so a scope is never left with no driver
+   on a PC our package cannot go onto.
+3. Remove every other package that names either identity, whoever's
+   (LumaView's libusbK, a Zadig binding, another vendor's), whole: a vendor
+   package naming the bootloader beside its own device's ID loses that too,
+   and the log names every ID each removed package named. Nothing is kept
+   to restore: LumaView is not kept working once LumaViewPro takes over.
 4. Bind the present devices to our package, remove our older packages,
    remove the past devices of both identities so each is matched afresh on
    its next plug, and record the bindings again.
 
-Uninstall removes our packages, restores what install exported, and logs
-what it did and what it left.
+Uninstall removes our packages and restores nothing, so the scope falls back
+to any other package still in the store (LumaView's, on a PC that had it) or
+has no driver until LumaViewPro is installed again; it logs what it did.
 
 The app's Repair runs install as an administrator from the installed build
 (``run_as_administrator``); ``repair_refusal`` says where it cannot.
@@ -36,7 +42,6 @@ import enum
 import logging
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 from typing import Protocol
@@ -45,8 +50,11 @@ from _lumascope.drivers.exceptions import CameraUsbLookupFailedError
 from _lumascope.drivers.usb_driver_binding import (
     FX2_BOOTLOADER,
     FX2_FIRMWARE,
+    OUR_INF,
     DeviceBinding,
     StorePackage,
+    UsbIdentityState,
+    identity_state,
     read_package,
     store_inf_folder,
     store_packages,
@@ -59,10 +67,8 @@ from _lumascope.modules.path_utils import AppRuntime, app_runtime, launch_root, 
 log = logging.getLogger('LVP.fx2_driver_step')
 
 IDENTITIES = (FX2_BOOTLOADER, FX2_FIRMWARE)
-PACKAGE_INF = 'Lumascope_Classic.inf'
 # Where the installer puts the package, under the install folder.
 PACKAGE_DIR = pathlib.Path('drivers', 'fx2')
-REMOVED_FOLDER = 'removed'
 # The installed name of this step's executable, beside the app's; the build
 # names it in scripts/appBuild/config/fx2_bundle.py, and a test holds the two
 # equal.
@@ -74,6 +80,10 @@ REPAIR_WAIT_S = 300.0
 # The step's exit when Windows did not accept our package, so Repair tells
 # it apart from a step that failed part way.
 NOT_ACCEPTED_EXIT = 3
+# The step's exit when it cannot write its log, before it changes anything:
+# the log is its only record, and the error raised out of the windowed
+# executable would be Windows' crash dialog on the person's desktop.
+LOG_UNWRITABLE_EXIT = 4
 
 
 class Installed(enum.Enum):
@@ -110,9 +120,9 @@ class WindowsMachine:
         return result.returncode, (result.stdout + result.stderr).strip()
 
     def device_bindings(self, hardware_id: str) -> list[DeviceBinding]:
-        # winusb_iso loads the Windows DLLs at import, so it is imported
+        # windows_usb loads the Windows DLLs at import, so it is imported
         # where it is called, and this module imports on every host.
-        from _lumascope.drivers.winusb_iso import device_bindings
+        from _lumascope.drivers.windows_usb import device_bindings
 
         return device_bindings(hardware_id)
 
@@ -125,10 +135,10 @@ def install(machine: Machine, package_dir: pathlib.Path) -> Installed:
 
     Args:
         machine: The PC (``WindowsMachine``).
-        package_dir: ``<install>\\drivers\\fx2``: the stamped INF and its
-            signed catalog.
+        package_dir: ``<install>\\drivers\\fx2``: the signed INF and its
+            catalog.
     """
-    inf = package_dir / PACKAGE_INF
+    inf = package_dir / OUR_INF
     _record(machine, 'before install')
     code, _ = _pnputil(machine, '/add-driver', str(inf))
     ours = _our_current_package(machine, inf)
@@ -140,27 +150,24 @@ def install(machine: Machine, package_dir: pathlib.Path) -> Installed:
         )
         return Installed.NOT_ACCEPTED
     log.info(f'{inf.name} is in the driver store as {ours.inf} ({ours.driver_ver})')
-    exported = _export_and_remove_others(machine, package_dir / REMOVED_FOLDER)
+    others_removed = _remove_others(machine)
     _pnputil(machine, '/add-driver', str(inf), '/install')
     older_removed = _remove_older_ours(machine, ours)
     past_removed = _remove_past_devices(machine)
     bound = _present_devices_on(machine, ours)
     _record(machine, 'after install')
-    complete = all((exported, older_removed, past_removed, bound))
+    complete = all((others_removed, older_removed, past_removed, bound))
     return Installed.BOUND if complete else Installed.INCOMPLETE
 
 
-def uninstall(machine: Machine, package_dir: pathlib.Path) -> bool:
-    """Remove our packages and restore what install removed. True when every step did."""
+def uninstall(machine: Machine) -> bool:
+    """Remove our packages. True when every removal did."""
     _record(machine, 'before uninstall')
     complete = True
     for package in _our_packages(machine):
         code, _ = _pnputil(machine, '/delete-driver', package.inf, '/uninstall')
         complete = complete and code == 0
-    complete = _restore_removed(machine, package_dir / REMOVED_FOLDER) and complete
     _record(machine, 'after uninstall')
-    if (package_dir / REMOVED_FOLDER).exists():
-        log.warning(f'left in {package_dir}: {REMOVED_FOLDER}')
     return complete
 
 
@@ -207,18 +214,19 @@ def _our_current_package(machine: Machine, inf: pathlib.Path) -> StorePackage | 
     return None
 
 
-def _export_and_remove_others(machine: Machine, removed_dir: pathlib.Path) -> bool:
+def _remove_others(machine: Machine) -> bool:
+    others = {
+        package.inf: package
+        for identity in IDENTITIES
+        for package in machine.store_packages(identity)
+        if not package.ours
+    }
     complete = True
-    for package in machine.store_packages(FX2_FIRMWARE):
-        if package.ours:
-            continue
-        target = removed_dir / package.inf
-        target.mkdir(parents=True, exist_ok=True)
-        code, _ = _pnputil(machine, '/export-driver', package.inf, str(target))
-        if code != 0:
-            log.error(f'{package.inf} could not be exported, so it is left in the store')
-            complete = False
-            continue
+    for package in others.values():
+        log.info(
+            f'removing {package.inf}, {package.provider} {package.driver_ver}, '
+            f'which names {", ".join(package.hardware_ids)}'
+        )
         code, _ = _pnputil(machine, '/delete-driver', package.inf, '/uninstall')
         complete = complete and code == 0
     return complete
@@ -250,12 +258,17 @@ def _remove_past_devices(machine: Machine) -> bool:
 
 
 def _present_devices_on(machine: Machine, ours: StorePackage) -> bool:
-    """Whether every present device of both identities is bound to ``ours``.
+    """Whether every present device of both identities is bound to ``ours`` and started.
 
     The bind is read from what Windows bound, not from ``pnputil``'s exit
-    code, which does not say which devices it moved.
+    code, which does not say which devices it moved; a device bound to
+    ``ours`` that Windows did not start (a problem code) drives nothing, so
+    it is not bound either. With no device of either identity present,
+    nothing was bound, and the install is not complete: LumaViewPro's
+    Repair reads the same and fails, so the log and its answer agree.
     """
     complete = True
+    states = []
     for identity in IDENTITIES:
         try:
             bindings = machine.device_bindings(identity)
@@ -263,30 +276,19 @@ def _present_devices_on(machine: Machine, ours: StorePackage) -> bool:
             log.error(f'the devices of {identity} could not be read, so the bind is unknown: {e}')
             complete = False
             continue
+        states.append(identity_state(bindings))
         for binding in bindings:
-            if binding.present and binding.inf != ours.inf:
+            if not binding.present:
+                continue
+            if binding.inf != ours.inf:
                 log.error(f'not bound to {ours.inf}: {binding.describe()}')
                 complete = False
-    return complete
-
-
-def _restore_removed(machine: Machine, removed_dir: pathlib.Path) -> bool:
-    if not removed_dir.exists():
-        return True
-    complete = True
-    for exported in sorted(removed_dir.iterdir()):
-        infs = sorted(exported.glob('*.inf'))
-        restored = bool(infs)
-        for inf in infs:
-            code, _ = _pnputil(machine, '/add-driver', str(inf), '/install')
-            restored = restored and code in (0, 3010)
-        if restored:
-            shutil.rmtree(exported)
-        else:
-            log.error(f'{exported.name} was not restored; its export is left in {exported}')
-            complete = False
-    if not any(removed_dir.iterdir()):
-        removed_dir.rmdir()
+            elif not binding.started:
+                log.error(f'bound to {ours.inf} and not started by Windows: {binding.describe()}')
+                complete = False
+    if states and all(state is UsbIdentityState.NO_DEVICE for state in states):
+        log.error('no Lumascope Classic is present, so no device was bound')
+        complete = False
     return complete
 
 
@@ -297,14 +299,14 @@ def repair_refusal() -> str | None:
     Repair needs Windows, which binds a driver to each USB device, and an
     installed build that carries this step's executable and the signed
     package beside it: a source run or a build run from ``dist`` has
-    neither, and a build made without a signing certificate leaves both out.
+    neither, and every installation has both unless its files are gone.
     """
     if sys.platform != 'win32':
         return 'repair_needs_windows'
     if app_runtime() != AppRuntime.INSTALLED:
         return 'repair_needs_installed_build'
     root = launch_root()
-    if not (root / DRIVER_STEP_EXE).is_file() or not (root / PACKAGE_DIR / PACKAGE_INF).is_file():
+    if not (root / DRIVER_STEP_EXE).is_file() or not (root / PACKAGE_DIR / OUR_INF).is_file():
         return 'repair_needs_driver_package'
     return None
 
@@ -407,34 +409,36 @@ def run_as_administrator(executable: pathlib.Path, argument: str, wait_s: float)
 
 
 def main(argv: list[str]) -> int:
-    """``lvp_fx2_driver_step install|uninstall``, run from the install folder."""
+    """``lvp_fx2_driver_step install|uninstall``, run from the install folder,
+    its package under ``drivers\\fx2``."""
+    here = launch_root()
     if len(argv) != 1 or argv[0] not in ('install', 'uninstall'):
         print('usage: lvp_fx2_driver_step install|uninstall', file=sys.stderr)
         return 2
-    install_dir = launch_root()
+    package_dir, logs = here / PACKAGE_DIR, here / 'logs'
     version, _ = read_version()
-    logs = install_dir / 'logs'
-    logs.mkdir(exist_ok=True)
     stamp = wall_time.now().strftime('%Y%m%d_%H%M%S')
-    handler = logging.FileHandler(
-        logs / f'driver_{argv[0]}_{version}_{stamp}.log', encoding='utf-8'
-    )
+    try:
+        logs.mkdir(exist_ok=True)
+        handler = logging.FileHandler(
+            logs / f'driver_{argv[0]}_{version}_{stamp}.log', encoding='utf-8'
+        )
+    except OSError:
+        return LOG_UNWRITABLE_EXIT
     handler.setFormatter(make_formatter('%(levelname)s %(message)s'))
     log.addHandler(handler)
     log.setLevel(logging.INFO)
     try:
         log.info(
-            f'LumaViewPro {version} FX2 driver step: {argv[0]}, from {install_dir}, '
-            f'PID {os.getpid()}'
+            f'LumaViewPro {version} FX2 driver step: {argv[0]}, from {here}, PID {os.getpid()}'
         )
-        package_dir = install_dir / PACKAGE_DIR
         installed = None
         try:
             if argv[0] == 'install':
                 installed = install(WindowsMachine(), package_dir)
                 complete = installed is Installed.BOUND
             else:
-                complete = uninstall(WindowsMachine(), package_dir)
+                complete = uninstall(WindowsMachine())
         except Exception:
             # The top of the step: this executable has no console, and its exit
             # code says only that it failed, so the log is the only place the

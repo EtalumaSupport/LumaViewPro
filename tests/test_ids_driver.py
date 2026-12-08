@@ -14,6 +14,7 @@ The live grab loop and real conversion are bench-gated.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from types import SimpleNamespace
@@ -22,6 +23,7 @@ from unittest.mock import MagicMock, call, patch
 import ids_peak_ipl
 import numpy as np
 import pytest
+from ids_peak import ids_peak
 
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import HandOver
@@ -30,10 +32,14 @@ from _lumascope.drivers.idscamera import (
     IDSCamera,
     _ids_delivery_significant_bits,
     _ids_delivery_target,
-    _ids_ipl_target,
-    ids_significant_bits,
 )
-from _lumascope.drivers.exceptions import CameraUsbOpenFailedError
+from _lumascope.drivers.exceptions import (
+    CameraReadFailedError,
+    CameraSetupFailedError,
+    CameraStreamStartFailedError,
+    CameraWriteFailedError,
+)
+from _lumascope.modules.lumascope_api.camera import ImageMode
 from tests.camera_fakes import bare_ids_camera
 from tests.log_capture import records_of
 
@@ -94,60 +100,12 @@ class _RecordingNodemap:
     def __init__(self, preset=None):
         self.nodes: dict[str, _RecordingNode] = dict(preset or {})
 
+    def HasNode(self, name):
+        # Holds every name: FindNode makes the node it is asked for.
+        return True
+
     def FindNode(self, name):
         return self.nodes.setdefault(name, _RecordingNode())
-
-
-class TestSignificantBitsFromFormat:
-    @pytest.mark.parametrize(
-        'wire,expected',
-        [
-            ('Mono12g24IDS', 12),
-            ('Mono12p', 12),
-            ('Mono12', 12),
-            ('Mono10g40IDS', 10),
-            ('Mono10p', 10),
-            ('Mono10', 10),
-            ('Mono8', 8),
-            ('Mono8g', 8),
-            ('Mono16', 16),  # leading-bit-count fallback for an unprefixed name
-            ('BayerRG8', 8),  # no Mono token -> safe 8-bit default
-            ('', 8),
-        ],
-    )
-    def test_significant_bits(self, wire, expected):
-        assert ids_significant_bits(wire) == expected
-
-    def test_unrecognized_format_warns_but_defaults_8(self, caplog):
-        # A non-Mono (color/packed) name is unexpected on this mono-only driver:
-        # still default to 8, but WARN so it is loud rather than silently stamped.
-        with caplog.at_level(logging.WARNING):
-            assert ids_significant_bits('BayerRG12') == 8
-        assert len(_cam_lines(caplog, logging.WARNING)) == 1, caplog.messages
-
-    def test_recognized_mono_format_does_not_warn(self, caplog):
-        with caplog.at_level(logging.WARNING):
-            assert ids_significant_bits('Mono12') == 12
-        assert _cam_lines(caplog, logging.WARNING) == []
-
-    def test_empty_format_defaults_8_quietly(self, caplog):
-        # An empty/None format is a failed-read sentinel, not a color camera --
-        # default to 8 without the misleading "unrecognized color format" warning.
-        with caplog.at_level(logging.WARNING):
-            assert ids_significant_bits('') == 8
-            assert ids_significant_bits(None) == 8
-        assert _cam_lines(caplog, logging.WARNING) == []
-
-
-class TestIplTarget:
-    def test_mono12_unpacks_to_mono12(self):
-        assert _ids_ipl_target('Mono12g24IDS') is ids_peak_ipl.PixelFormatName_Mono12
-
-    def test_mono10_unpacks_to_mono10(self):
-        assert _ids_ipl_target('Mono10g40IDS') is ids_peak_ipl.PixelFormatName_Mono10
-
-    def test_mono8_stays_mono8(self):
-        assert _ids_ipl_target('Mono8') is ids_peak_ipl.PixelFormatName_Mono8
 
 
 class TestDeliveryTarget:
@@ -168,11 +126,6 @@ class TestDeliveryTarget:
         assert _ids_delivery_significant_bits('Mono10g40IDS') == 8
         assert _ids_delivery_significant_bits('Mono12g24IDS') == 12
         assert _ids_delivery_significant_bits('Mono8') == 8
-
-    def test_mono10_delivery_depth_differs_from_native_wire_depth(self):
-        # The Mono10 wire is 10-bit native but delivered as 8-bit in 8-bit mode.
-        assert ids_significant_bits('Mono10g40IDS') == 10
-        assert _ids_delivery_significant_bits('Mono10g40IDS') == 8
 
 
 class TestDepthContract:
@@ -211,11 +164,12 @@ class TestFrameRateCap:
         # Target is only written when enabled.
         assert 'AcquisitionFrameRateTarget' not in nodes
 
-    def test_inactive_camera_is_a_noop(self):
+    def test_an_inactive_camera_raises_and_writes_nothing(self):
         cam = bare_ids_camera()
         cam.active = False
         cam.remote_nodemap = _RecordingNodemap()
-        cam.set_max_acquisition_frame_rate(True, 16.0)
+        with pytest.raises(CameraWriteFailedError, match='no camera is open'):
+            cam.set_max_acquisition_frame_rate(True, 16.0)
         assert cam.remote_nodemap.nodes == {}
 
 
@@ -276,7 +230,7 @@ class TestFreeRunConfig:
         # low by an earlier long exposure: a bundle must say so.
         class _RefusingNode(_RecordingNode):
             def SetValue(self, v):
-                raise RuntimeError('OUT_OF_RANGE')
+                raise ids_peak.Exception('OUT_OF_RANGE')
 
         cam = self._cam()
         cam.remote_nodemap.nodes['AcquisitionFrameRate'] = _RefusingNode(maximum=45.0)
@@ -287,10 +241,8 @@ class TestFreeRunConfig:
 
     def test_a_camera_without_the_rate_node_is_not_a_warning(self, caplog):
         class _NoRateNodemap(_RecordingNodemap):
-            def FindNode(self, name):
-                if name == 'AcquisitionFrameRate':
-                    raise RuntimeError('NotFound')
-                return super().FindNode(name)
+            def HasNode(self, name):
+                return name != 'AcquisitionFrameRate'
 
         cam = self._cam()
         cam.remote_nodemap = _NoRateNodemap()
@@ -333,16 +285,24 @@ class TestGainDbConversion:
         assert cam.gain(30.0) == pytest.approx(30.0, abs=0.01)
         assert cam.remote_nodemap.nodes['Gain'].value == pytest.approx(31.62, abs=0.05)
 
-    def test_gain_at_cap_clamps_factor_to_node_maximum(self):
-        """The reported max gain converts back to a factor a float epsilon ABOVE
-        Gain.Maximum(), so the camera rejected its own cap (OUT_OF_RANGE). The
-        written factor must be reconciled to the node maximum, never exceed it."""
-        cam = self._cam_with_gain_node(maximum=31.622776)
-        # 30 dB -> 10**(30/20) = 31.6227766..., just over the 31.622776 cap.
-        assert cam.gain(30.0) == pytest.approx(30.0, abs=1e-3)
+    def test_the_reported_maximum_is_written_as_the_node_maximum(self):
+        """The gain the camera reports as its maximum, 20 * log10(Maximum()),
+        converts back to a factor a float epsilon off Gain.Maximum(), which
+        the camera refuses past its cap (OUT_OF_RANGE). That round trip is
+        written as the node's own maximum."""
+        maximum = 31.622776
+        cam = self._cam_with_gain_node(maximum=maximum)
+        cam.gain(20.0 * math.log10(maximum))
+        assert cam.remote_nodemap.nodes['Gain'].value == maximum
+
+    def test_a_gain_past_the_maximum_reaches_the_camera_as_asked(self):
+        """The driver encodes; the API judges. A factor past the node's range
+        by more than the round trip is not clamped: the camera refuses it."""
+        maximum = 31.622776
+        cam = self._cam_with_gain_node(maximum=maximum)
+        cam.gain(20.0 * math.log10(maximum) + 0.5)
         written = cam.remote_nodemap.nodes['Gain'].value
-        assert written <= 31.622776  # clamped, not the overshoot
-        assert written == pytest.approx(31.622776)
+        assert written == pytest.approx(maximum * 10.0 ** (0.5 / 20.0))
 
     def test_selects_analog_all(self):
         cam = self._cam_with_gain_node()
@@ -362,15 +322,14 @@ class TestGainDbConversion:
                 'ExposureTime': _RecordingNode(value=1e4, minimum=20.0, maximum=2e6),
             }
         )
-        cam._query_dynamic_capabilities()
-        assert cam.profile.gain.total_min_db == pytest.approx(0.0, abs=0.01)
-        assert cam.profile.gain.total_max_db == pytest.approx(30.0, abs=0.1)
+        assert cam.min_gain == pytest.approx(0.0, abs=0.01)
+        assert cam.max_gain == pytest.approx(30.0, abs=0.1)
+        assert (cam.min_exposure, cam.max_exposure) == (0.02, 2000.0)
 
-    def test_exposure_below_live_min_clamps_to_floor(self):
-        # The live-view slider's 0.01ms startup default is applied before the
-        # saved exposure loads; 10us is below the camera's live minimum and an
-        # unclamped SetValue throws OUT_OF_RANGE. exposure_t reconciles it UP to
-        # the node Minimum() (mirroring the Pylon driver) and applies the floor.
+    def test_an_exposure_below_the_floor_reaches_the_camera_as_asked(self):
+        """The driver encodes; the API judges. A request below the node's
+        minimum is written as asked, never raised to the floor: the range is
+        ``CameraAPI.set_exposure_ms``'s to refuse."""
         cam = bare_ids_camera()
         cam.profile = CameraProfile()
         cam.active = MagicMock()
@@ -378,14 +337,33 @@ class TestGainDbConversion:
         cam.remote_nodemap = _RecordingNodemap(
             {'ExposureTime': _RecordingNode(value=1e4, minimum=31.245791, maximum=2e6)}
         )
-        # The clamped microseconds are RETURNED, not a bare success flag: the
-        # caller stamps them as its frame-validity chunk target, and a target
-        # taken from the 10us request would miss every frame the camera then
-        # reports at 31.2us.
-        assert cam.exposure_t(0.01) == pytest.approx(31.245791)
-        node = cam.remote_nodemap.nodes['ExposureTime']
-        assert node.value == pytest.approx(31.245791)
-        assert cam._last_exposure_ms == pytest.approx(31.245791 / 1000)
+        cam.exposure_t(0.01)
+        assert cam.remote_nodemap.nodes['ExposureTime'].value == pytest.approx(10.0)
+
+    def test_an_exposure_the_camera_refuses_is_raised_refused(self):
+        """A value the camera will not take is refused by the SDK and raised,
+        the camera keeping the exposure it had: the caller records no
+        chunk-match target for a value the camera never took."""
+
+        class _RangedNode(_RecordingNode):
+            # a stand-in by design: the SDK's own range check, which no
+            # simulated IDS body runs.
+            def SetValue(self, v):
+                if not self._min <= v <= self._max:
+                    raise ids_peak.Exception('OUT_OF_RANGE')
+                super().SetValue(v)
+
+        cam = bare_ids_camera()
+        cam.profile = CameraProfile()
+        cam.active = MagicMock()
+        cam.cam_image_handler = None
+        cam.remote_nodemap = _RecordingNodemap(
+            {'ExposureTime': _RangedNode(value=1e4, minimum=31.245791, maximum=2e6)}
+        )
+        for refused_ms in (0.01, 3000.0):
+            with pytest.raises(CameraWriteFailedError, match='OUT_OF_RANGE'):
+                cam.exposure_t(refused_ms)
+        assert cam.remote_nodemap.nodes['ExposureTime'].value == pytest.approx(1e4)
 
     def test_exposure_above_live_min_passes_through(self):
         cam = bare_ids_camera()
@@ -548,8 +526,7 @@ def _ids_handler(data_stream):
     handler._slot = idscamera._LatestBufferSlot(handler._requeue)
     handler._poll_thread = None
     handler._worker_thread = None
-    handler._frame_generation = 0
-    handler._frame_gen_cond = threading.Condition()
+    handler._started_at = None
     handler._stall_started = None
     handler._last_presence_probe = 0.0
     handler._absence_confirmations = 0
@@ -949,6 +926,23 @@ class TestWedgedBufferBreaksLoop:
         assert len(_cam_lines(caplog, logging.ERROR)) == 1
         h._parent._handle_device_lost.assert_called_once()  # same drop as the buffer path
 
+    def test_a_lost_stream_line_names_its_thread_and_tells_an_earlier_streams_apart(self, caplog):
+        """The line names the thread that met the lost stream, and its stream
+        beside the camera's current one, so a thread left from an earlier
+        connection reads apart from the live one."""
+        ds = MagicMock()
+        h = _ids_handler(ds)
+        h._parent.data_stream = MagicMock()
+        for classify in (h._handle_wait_error, h._handle_buffer_error):
+            caplog.clear()
+            with caplog.at_level(logging.WARNING):
+                classify(RuntimeError('dataStreamHandle is invalid!'))
+            (line,) = _cam_lines(caplog, logging.ERROR)
+            assert f'thread={threading.current_thread().name} ' in line
+            assert f'stream={id(ds):#x} ' in line
+            assert f'camera stream={id(h._parent.data_stream):#x} ' in line
+            assert 'since start=never' in line
+
     def test_buffer_device_lost_routes_to_single_owner(self):
         # A removal surfacing as a buffer-access raise (the DeviceLost callback was
         # missed) must route to the single removal owner -- mirrors the typed
@@ -1102,8 +1096,9 @@ class TestStartGrabbingRollback:
         # Entry reclaim sees an empty pool (no prior stale pool); the rollback
         # after the failure sees the pool this start announced.
         cam.data_stream.AnnouncedBuffers.side_effect = [[], announced]
-        cam.data_stream.StartAcquisition.side_effect = RuntimeError('start failed')
-        cam.start_grabbing()
+        cam.data_stream.StartAcquisition.side_effect = ids_peak.Exception('start failed')
+        with pytest.raises(CameraStreamStartFailedError, match='start failed'):
+            cam.start_grabbing()
         # Transport lock released after it was taken (SetValue(1) then SetValue(0)).
         lock_node = cam.remote_nodemap.FindNode('TLParamsLocked')
         assert call(0) in lock_node.SetValue.call_args_list
@@ -1118,8 +1113,9 @@ class TestStartGrabbingRollback:
         announced = [MagicMock()]
         # Entry reclaim sees an empty pool; rollback sees the announced pool.
         cam.data_stream.AnnouncedBuffers.side_effect = [[], announced]
-        cam.data_stream.AllocAndAnnounceBuffer.side_effect = RuntimeError('alloc failed')
-        cam.start_grabbing()
+        cam.data_stream.AllocAndAnnounceBuffer.side_effect = ids_peak.Exception('alloc failed')
+        with pytest.raises(CameraStreamStartFailedError, match='alloc failed'):
+            cam.start_grabbing()
         assert cam.data_stream.RevokeBuffer.call_count == len(announced)
 
     def test_start_grabbing_declines_on_a_camera_that_never_connected(self):
@@ -1152,6 +1148,75 @@ class TestStartGrabbingRollback:
         cam._rollback_failed_start()  # must not raise
 
 
+class TestStartTakesTheTransportLockFirst:
+    """A stream start takes the transport lock (TLParamsLocked = 1) after the
+    free-run set-up and before it reads the payload size and announces its
+    buffers, the order IDS's firmware 4.0 asks for; a camera that refuses the
+    lock fails the start there, before AcquisitionStart, which firmware 4.0
+    refuses without the lock."""
+
+    # A stand-in by design: the simulated scope does not run the IDS driver,
+    # so the SDK's node map and data stream stand for the camera, one node per
+    # name, each call on them recorded in the order the camera would see it.
+    def _cam(self, lock_refused=False):
+        cam = bare_ids_camera()
+        cam.is_grabbing = MagicMock(return_value=False)
+        cam.cam_image_handler = MagicMock()
+        cam.cam_image_handler.threads_quiesced.return_value = True
+        cam.data_stream.NumBuffersAnnouncedMinRequired.return_value = 1
+        cam.data_stream.AnnouncedBuffers.return_value = []
+        seen = []
+        nodes = {}
+
+        def node(name):
+            if name not in nodes:
+                n = MagicMock(name=name)
+                n.Minimum.return_value = 1
+                n.Maximum.return_value = 100
+
+                def set_value(value, name=name):
+                    seen.append((name, value))
+                    if lock_refused and name == 'TLParamsLocked' and value == 1:
+                        raise ids_peak.Exception('access denied')
+
+                n.SetValue.side_effect = set_value
+                n.Execute.side_effect = lambda name=name: seen.append((name, 'run'))
+                n.Value.side_effect = lambda name=name: seen.append((name, 'read')) or 1000
+                nodes[name] = n
+            return nodes[name]
+
+        cam.remote_nodemap.HasNode.side_effect = lambda name: True
+        cam.remote_nodemap.FindNode.side_effect = node
+        cam.data_stream.AllocAndAnnounceBuffer.side_effect = lambda size: (
+            seen.append(('stream', 'announce')) or MagicMock()
+        )
+        cam.data_stream.StartAcquisition.side_effect = lambda *args: seen.append(
+            ('stream', 'start')
+        )
+        return cam, seen
+
+    def test_a_refused_lock_fails_the_start_before_acquisition_starts(self):
+        cam, seen = self._cam(lock_refused=True)
+        with pytest.raises(CameraStreamStartFailedError, match='TLParamsLocked = 1'):
+            cam.start_grabbing()
+        assert ('AcquisitionStart', 'run') not in seen
+        assert ('stream', 'announce') not in seen
+        assert ('stream', 'start') not in seen
+
+    def test_the_lock_follows_the_free_run_set_up_and_precedes_the_buffers(self):
+        cam, seen = self._cam()
+        cam.start_grabbing()
+        order = [
+            seen.index(('DeviceLinkThroughputLimit', 100)),
+            seen.index(('TLParamsLocked', 1)),
+            seen.index(('PayloadSize', 'read')),
+            seen.index(('stream', 'announce')),
+            seen.index(('stream', 'start')),
+            seen.index(('AcquisitionStart', 'run')),
+        ]
+        assert order == sorted(order), seen
+
+
 class TestBufferPoolReclaim:
     """The announced buffer pool must not grow across stop/start cycles. A stop
     that could not quiesce its grab threads leaves its pool announced (revoking
@@ -1182,7 +1247,8 @@ class TestBufferPoolReclaim:
     def test_start_aborts_without_stacking_when_threads_not_quiesced(self):
         cam = self._cam()
         cam.cam_image_handler.threads_quiesced.return_value = False  # prior threads still live
-        cam.start_grabbing()
+        with pytest.raises(CameraStreamStartFailedError, match='have not quiesced'):
+            cam.start_grabbing()
         # Nothing stacked: no fresh pool announced, no acquisition started.
         cam.data_stream.AllocAndAnnounceBuffer.assert_not_called()
         cam.data_stream.StartAcquisition.assert_not_called()
@@ -1328,7 +1394,8 @@ class TestBufferPoolReclaim:
         # unknown/un-reclaimed one (the swallowed-error stacking leak).
         cam = self._cam()
         cam.data_stream.AnnouncedBuffers.side_effect = RuntimeError('stream unhappy')
-        cam.start_grabbing()
+        with pytest.raises(CameraStreamStartFailedError, match='could not be reclaimed'):
+            cam.start_grabbing()
         cam.data_stream.AllocAndAnnounceBuffer.assert_not_called()
         cam.data_stream.StartAcquisition.assert_not_called()
 
@@ -1370,14 +1437,14 @@ def _descriptor(serial, key='KEY-NEW'):
 
 
 class TestBinningReadSentinel:
-    def test_get_binning_size_returns_minus_one_on_read_failure(self):
-        # 1 is a LEGAL binning factor, so it cannot double as the failure
-        # sentinel: an active read that throws must return the out-of-band -1
-        # (a value-validating caller rejects it), not 1 (which would read as a
-        # real 1x camera and silently de-bin a 2x body downstream).
+    def test_a_failed_binning_read_raises_and_keeps_the_camera(self):
+        # 1 is a LEGAL binning factor, so no value can tell a failed read: it
+        # raises, and the camera is kept (removal is the DeviceLost callback's).
         cam = bare_ids_camera()
-        cam.remote_nodemap.FindNode.side_effect = Exception('node read failed')
-        assert cam.get_binning_size() == -1
+        cam.remote_nodemap.FindNode.side_effect = ids_peak.Exception('node read failed')
+        with pytest.raises(CameraReadFailedError, match='node read failed'):
+            cam.get_binning_size()
+        cam._mark_disconnected.assert_not_called()
 
 
 class TestDeviceLostCallback:
@@ -1437,8 +1504,8 @@ class TestDeviceLostCallback:
         cam.disconnect = MagicMock()
         cam._schedule_async_teardown()
         cam._schedule_async_teardown()  # second is a no-op via the latch
-        deadline = time.time() + 2.0
-        while cam.disconnect.call_count < 1 and time.time() < deadline:
+        deadline = time.monotonic() + 2.0
+        while cam.disconnect.call_count < 1 and time.monotonic() < deadline:
             time.sleep(0.01)
         assert cam.disconnect.call_count == 1  # exactly once despite two schedules
 
@@ -1544,8 +1611,9 @@ class TestConnectFailureUnregistersCallback:
         # so the connect aborts with a live registration in place.
         cam._load_profile = MagicMock(side_effect=RuntimeError('profile load boom'))
 
-        # A found camera that fails is raised, not told as no camera.
-        with pytest.raises(CameraUsbOpenFailedError):
+        # A found camera that fails after its open is raised as its set-up's
+        # failure, not told as no camera.
+        with pytest.raises(CameraSetupFailedError):
             cam.connect()
         # The callback registered during the aborted connect was torn down.
         dm.UnregisterDeviceLostCallback.assert_called_once()
@@ -1560,7 +1628,7 @@ class TestConnectFailureUnregistersCallback:
         cam = self._drive_connect(monkeypatch, dm)
         cam._load_profile = MagicMock(side_effect=ConnectionError('late connection error'))
 
-        with pytest.raises(CameraUsbOpenFailedError):
+        with pytest.raises(CameraSetupFailedError):
             cam.connect()
         dm.UnregisterDeviceLostCallback.assert_called_once()
         assert cam._device_lost_callback_handle is None
@@ -1763,8 +1831,8 @@ class TestPipelineLifecycle:
 
     @staticmethod
     def _wait_until(pred, timeout=2.0):
-        deadline = time.time() + timeout
-        while not pred() and time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while not pred() and time.monotonic() < deadline:
             time.sleep(0.01)
 
     def test_complete_buffer_stored_and_requeued_once(self):
@@ -1924,40 +1992,67 @@ class TestPipelineLifecycle:
         assert h._poll_thread is None and h._worker_thread is None
 
 
-class TestFrameGenerationGate:
-    """grab_new_capture returns a NEW frame via the handler's frame-generation
-    gate -- not by driving the data stream itself (the QueueBuffer-race fix)."""
+class TestANewCaptureWaitsForAStoredFrame:
+    """grab_new_capture returns a frame the worker stored after the call.
 
-    def test_worker_store_advances_generation(self):
-        b0 = _FakeBuffer('b0')
-        ds = _FakeDataStream([b0])
-        h = _ids_handler(ds)
+    A frame the worker unpacks but does not store -- one made under another
+    window -- is not a new frame: a capture woken by it would hand back the
+    frame stored before it asked.
+    """
+
+    def _streaming(self):
+        from _lumascope.drivers.camera import FrameWindow
+
+        h = _ids_handler(_FakeDataStream([]))
         h._unpack = lambda buf: (buf.tag, 12)
-        h._store_frame = lambda *a, **k: None
-        gen0 = h.frame_generation()
+        h.frame_window = FrameWindow(acquired_width=8, acquired_height=8, crop=None)
+        cam = bare_ids_camera()
+        cam.cam_image_handler = h
+        stored = threading.Event()
+        h.register_frame_callback(lambda frame: stored.set())
         h.start()
-        TestPipelineLifecycle._wait_until(lambda: h.frame_generation() > gen0)
-        h.stop()
-        assert h.frame_generation() > gen0  # storing a frame advanced the counter
+        h._slot.put(_FakeBuffer(np.zeros((8, 8), np.uint16)), h.hand_over())
+        assert stored.wait(2.0), 'the worker stored no first frame'
+        return cam, h
 
-    def test_wait_for_new_frame_times_out_when_no_advance(self):
-        ds = _FakeDataStream([])
-        h = _ids_handler(ds)
-        # No worker -> generation never advances -> the bounded wait returns False.
-        assert h.wait_for_new_frame(h.frame_generation(), 0.05) is False
+    @staticmethod
+    def _new_capture_while_feeding(cam, h, shape):
+        # Frames keep arriving through the whole wait, as a stream's do; the
+        # 10 ms paces the feed and decides nothing.
+        result = []
+        waiter = threading.Thread(target=lambda: result.append(cam.grab_new_capture(0.5)))
+        waiter.start()
+        while waiter.is_alive():
+            h._slot.put(_FakeBuffer(np.zeros(shape, np.uint16)), h.hand_over())
+            time.sleep(0.01)
+        waiter.join()
+        return result[0]
 
-    def test_wait_for_new_frame_returns_true_after_bump(self):
-        ds = _FakeDataStream([])
-        h = _ids_handler(ds)
-        since = h.frame_generation()
+    def test_a_frame_of_another_window_does_not_end_the_wait(self):
+        cam, h = self._streaming()
+        before = cam.grab()
+        try:
+            got = self._new_capture_while_feeding(cam, h, (4, 4))
+        finally:
+            h.stop()
+        assert got is None, (
+            f'returned seq={got.seq}, the frame stored before the call (seq={before.seq})'
+        )
 
-        def _bump():
-            with h._frame_gen_cond:
-                h._frame_generation += 1
-                h._frame_gen_cond.notify_all()
+    def test_a_frame_stored_after_the_call_ends_it(self):
+        cam, h = self._streaming()
+        before = cam.grab()
+        try:
+            got = self._new_capture_while_feeding(cam, h, (8, 8))
+        finally:
+            h.stop()
+        assert got is not None
+        assert got.seq > before.seq
 
-        threading.Timer(0.02, _bump).start()
-        assert h.wait_for_new_frame(since, 1.0) is True
+
+class TestANewCaptureLeavesTheStreamToTheWorker:
+    """grab_new_capture waits on the store, never on the data stream itself
+    (the QueueBuffer-race fix)."""
 
     def test_grab_new_capture_does_not_drive_data_stream(self):
         # Structural guard: the fix is only safe if grab_new_capture never calls
@@ -1977,7 +2072,7 @@ class TestFrameGenerationGate:
         ]
         assert bad == [], (
             'grab_new_capture must not drive the data stream directly; route '
-            f'through the handler frame-gate instead. Found: {bad}'
+            f'through the handler store instead. Found: {bad}'
         )
 
 
@@ -1985,11 +2080,9 @@ class TestLiveExposureMinimum:
     """get_min_exposure must report the camera's LIVE ExposureTime node
     minimum, not the value cached in the profile at connect.
 
-    The node minimum drifts above the connect-time value once other settings
-    change (pixel clock, frame rate, AOI), so a sweep that sources the floor
-    from the stale cache requests an exposure below what the camera will now
-    accept and the SDK rejects it. The accessor reads the live node so callers
-    get the floor the camera will honor right now.
+    The node minimum moves from the connect-time value as the readout
+    changes (it falls at binning 2 on the U3-34LxXLS-M), so the accessor
+    reads the live node and callers get the floor the camera honours now.
     """
 
     def test_reports_live_node_minimum_not_cached_profile(self):
@@ -1998,7 +2091,7 @@ class TestLiveExposureMinimum:
         cam = bare_ids_camera()
         # Live node floor (us) has risen above the connect-time cache.
         cam.remote_nodemap = _RecordingNodemap(
-            preset={'ExposureTime': _RecordingNode(minimum=37.171717)}
+            preset={'ExposureTime': _RecordingNode(minimum=37.171717, maximum=2e6)}
         )
         cam.profile = SimpleNamespace(exposure_min_us=31.0)
 
@@ -2028,27 +2121,32 @@ class TestLiveExposureMinimum:
         )
         cam.profile = SimpleNamespace(exposure_min_us=31.0)
 
-        with pytest.raises(CameraReadFailedError, match='Minimum exposure read failed'):
+        with pytest.raises(CameraReadFailedError, match='Exposure range read failed'):
             cam.get_min_exposure()
 
 
-def _unanswered() -> RuntimeError:
-    """What the driver's classifier reads as the camera not answering.
+def _unanswered() -> Exception:
+    """The SDK's timeout, as the camera not answering raises it.
 
-    ``ids_peak`` is a MagicMock under test, so ``_exc_is`` classifies by the
-    message's text, the path an SDK build without the typed name takes.
+    The suite's ``ids_peak`` stand-in carries the SDK's exception classes, so
+    this is the type a real body raises: a getter turns it into
+    ``CameraReadFailedError``, and a writer's classifier reads it as no answer.
     """
     # The node is not named, so a writer's words must name its setting themselves.
-    return RuntimeError('GC_ERR_TIMEOUT: timeout waiting for the device')
+    return ids_peak.TimeoutException('GC_ERR_TIMEOUT: timeout waiting for the device')
 
 
 class _SdkNode:
     """One remote node: a value, its range, and the accesses the camera does
     not answer.
 
-    ``unanswered`` names the methods that time out. ``unanswered_reads``
-    times the value reads out only ``'before'`` the node is first written or
-    only ``'after'`` it, to tell a read ahead of a write from a read-back.
+    ``unanswered`` names the methods that time out, ``refused`` the ones
+    the camera refuses. ``unanswered_reads`` times the value reads out only
+    ``'before'`` the node is first written or only ``'after'`` it, to tell a
+    read ahead of a write from a read-back. ``resets`` is a node a write of
+    this one turns False, as a readout write resets the U3-34L's
+    HighConversionGain; which readout node does it on the body is not
+    recorded, so a test names it, and none does it by default.
     """
 
     def __init__(
@@ -2061,6 +2159,8 @@ class _SdkNode:
         entries=(),
         unanswered=(),
         unanswered_reads=None,
+        refused=(),
+        resets=None,
     ):
         self.name = name
         self.value = value
@@ -2068,11 +2168,21 @@ class _SdkNode:
         self._entries = entries
         self.unanswered = set(unanswered)
         self.unanswered_reads = unanswered_reads
+        self.refused = set(refused)
+        self.resets = resets
         self.writes = []
 
     def _ask(self, method):
         if method in self.unanswered:
             raise _unanswered()
+        if method in self.refused:
+            raise ids_peak.BadAccessException(f'GC_ERR_ACCESS_DENIED: {self.name} refused')
+
+    def _written(self, v):
+        self.writes.append(v)
+        self.value = v
+        if self.resets is not None:
+            self.resets.value = False
 
     def _read(self, method):
         self._ask(method)
@@ -2106,13 +2216,18 @@ class _SdkNode:
 
     def SetValue(self, v):
         self._ask('SetValue')
-        self.writes.append(v)
-        self.value = v
+        self._written(v)
 
     def SetCurrentEntry(self, entry):
         self._ask('SetCurrentEntry')
-        self.writes.append(entry)
-        self.value = entry
+        self._written(entry)
+
+    def IsReadable(self):
+        return True
+
+
+class _SdkEnumNode(_SdkNode, ids_peak.EnumerationNode):
+    """An enumeration node: its value read is its current entry's name."""
 
 
 class _SdkNodemap:
@@ -2136,16 +2251,16 @@ def _camera_answering_except(*overrides: _SdkNode):
         for node in (
             _SdkNode('ExposureTime', value=10000.0, minimum=20.0, maximum=2e6),
             _SdkNode('Gain', value=1.0, minimum=1.0, maximum=31.62),
-            _SdkNode('GainSelector', value='AnalogAll'),
+            _SdkEnumNode('GainSelector', value='AnalogAll'),
             _SdkNode('Width', value=3504, minimum=48, maximum=3504, increment=48),
             _SdkNode('Height', value=3544, minimum=4, maximum=3544, increment=4),
             _SdkNode('OffsetX', value=0, minimum=0, increment=8),
             _SdkNode('OffsetY', value=0, minimum=0, increment=2),
             _SdkNode('BinningVertical', value=1, maximum=2),
             _SdkNode('BinningHorizontal', value=1, maximum=2),
-            _SdkNode('PixelFormat', value='Mono8', entries=('Mono8', 'Mono12')),
+            _SdkEnumNode('PixelFormat', value='Mono8', entries=('Mono8', 'Mono12')),
             _SdkNode('BlackLevel', value=3.0, minimum=0.0, maximum=255.0),
-            _SdkNode('BlackLevelAuto', value='Off'),
+            _SdkEnumNode('BlackLevelAuto', value='Off'),
         )
     }
     nodes.update({node.name: node for node in overrides})
@@ -2187,8 +2302,8 @@ _DECIDING_WRITES = {
 
 class TestASettingWriteTheCameraDoesNotAnswer:
     """A setting write the camera does not answer is told apart from one it
-    refused: the refusal returns False, the unanswered write raises
-    CameraNoAnswerError so the API can send it once more, and the camera is not
+    refused: the refusal raises CameraWriteFailedError, the unanswered write
+    raises CameraNoAnswerError so the API can send it once more, and the camera is not
     taken for removed (a timeout is a camera still on the bus).
 
     A read the write cannot be computed without is a no-answer too: nothing
@@ -2235,37 +2350,42 @@ class TestASettingWriteTheCameraDoesNotAnswer:
             cam.set_frame_size(1900, 1900)
         assert cam._frame_window is None
 
-    def test_an_unanswered_read_the_write_needs_is_a_no_answer_and_writes_nothing(self):
+    def test_an_unanswered_read_the_write_needs_writes_nothing(self):
+        """A range or entry list the write reads in its own body (``_bounds``,
+        ``_entries``) is a no-answer (sent again by the API); a getter the
+        write reads first (the frame grid, the auto black level) raises its
+        read failure, refused by the API as a write not sent. Either way
+        nothing is written."""
         from _lumascope.drivers.exceptions import CameraNoAnswerError
 
         # writer: (the node read ahead of the write, that read, the call, the
-        # setting's own node). Gain's selector is written before its range is
-        # read, since the range is the selected amplifier's; Gain is not.
+        # setting's own node, what it raises). Gain's selector is written before
+        # its range is read, since the range is the selected amplifier's; Gain
+        # is not.
+        # exposure_t reads nothing ahead of its write: the request is written
+        # as asked.
         reads = {
-            'exposure_t': (
-                'ExposureTime',
-                'Minimum',
-                lambda cam: cam.exposure_t(10.0),
-                'ExposureTime',
-            ),
-            'gain': ('Gain', 'Maximum', lambda cam: cam.gain(6.0), 'Gain'),
+            'gain': ('Gain', 'Maximum', lambda cam: cam.gain(6.0), 'Gain', CameraNoAnswerError),
             'set_frame_size': (
                 'Width',
                 'Increment',
                 lambda cam: cam.set_frame_size(1900, 1900),
                 'Width',
+                CameraReadFailedError,
             ),
             'set_black_level': (
                 'BlackLevelAuto',
                 'CurrentEntry',
                 lambda cam: cam.set_black_level(3.0),
                 'BlackLevel',
+                CameraReadFailedError,
             ),
             'set_pixel_format': (
                 'PixelFormat',
                 'AvailableEntries',
                 lambda cam: cam.set_pixel_format('Mono12'),
                 'PixelFormat',
+                CameraNoAnswerError,
             ),
             # The selector left unresolved at connect is resolved by the write.
             'gain (its selector)': (
@@ -2273,17 +2393,20 @@ class TestASettingWriteTheCameraDoesNotAnswer:
                 'AvailableEntries',
                 lambda cam: (setattr(cam, '_gain_selector', None), cam.gain(6.0))[1],
                 'Gain',
+                CameraNoAnswerError,
             ),
         }
         offenders = []
-        for writer, (node_name, method, write, setting_node) in reads.items():
+        for writer, (node_name, method, write, setting_node, raises) in reads.items():
             cam = _camera_answering_except()
             cam.remote_nodemap.nodes[node_name].unanswered.add(method)
             try:
                 result = write(cam)
-            except CameraNoAnswerError as e:
-                if 'not written' not in str(e):
-                    offenders.append(f'{writer}: words {str(e)!r} do not say nothing was written')
+            except (CameraNoAnswerError, CameraReadFailedError) as e:
+                if type(e) is not raises:
+                    offenders.append(f'{writer}: raised {type(e).__name__}, not {raises.__name__}')
+                elif 'GC_ERR_TIMEOUT' not in str(e):
+                    offenders.append(f"{writer}: words {str(e)!r} drop the SDK's text")
             except Exception as e:
                 offenders.append(f'{writer}: raised {type(e).__name__}({e})')
             else:
@@ -2292,18 +2415,189 @@ class TestASettingWriteTheCameraDoesNotAnswer:
                 offenders.append(f'{writer}: wrote {setting_node} after the read failed')
         assert offenders == []
 
-    def test_a_short_cut_read_the_camera_does_not_answer_still_writes(self):
-        # Binning reads the current factor ahead of its write; a timeout there
-        # is tolerated and the write goes ahead.
+    def test_a_binning_write_whose_binning_read_is_not_answered_writes_nothing(self):
+        # Binning reads the current factor ahead of its write, to know whether
+        # the window still fits; a read that fails sends nothing.
         cam = _camera_answering_except(
             _SdkNode('BinningVertical', value=1, maximum=2, unanswered_reads='before')
         )
-        assert cam.set_binning_size(2) is True
-        assert cam.remote_nodemap.nodes['BinningVertical'].writes == [2]
+        with pytest.raises(CameraReadFailedError, match='GC_ERR_TIMEOUT'):
+            cam.set_binning_size(2)
+        assert cam.remote_nodemap.nodes['BinningVertical'].writes == []
 
     def test_a_read_back_the_camera_does_not_answer_is_the_write_applied(self):
+        """The write took; only the level in effect is unknown, so nothing is answered."""
         cam = _camera_answering_except(
             _SdkNode('BlackLevel', value=0.0, minimum=0.0, maximum=255.0, unanswered_reads='after')
         )
-        assert cam.set_black_level(3.0) == 3.0
+        assert cam.set_black_level(3.0) is None
         assert cam.remote_nodemap.nodes['BlackLevel'].writes == [3.0]
+
+
+def _ids_with(nodes: dict):
+    """An IDS camera whose remote nodemap holds exactly ``nodes``."""
+    cam = bare_ids_camera()
+    cam.remote_nodemap.HasNode.side_effect = lambda name: name in nodes
+    cam.remote_nodemap.FindNode.side_effect = nodes.__getitem__
+    return cam
+
+
+class TestConversionGain:
+    """``supports_conversion_gain_mode`` and ``set_conversion_gain_mode`` on the
+    IDS body: the node is ``HighConversionGain``, a boolean where the
+    firmware has it (3.95, read on a U3-34L); a body without it is
+    unsupported, and a node of another type is reported, not driven."""
+
+    def test_a_boolean_node_is_supported_and_high_and_low_reach_it_as_true_and_false(self):
+        node = ids_peak.BooleanNode(False)
+        cam = _ids_with({'HighConversionGain': node})
+        assert cam.supports_conversion_gain_mode() is True
+        cam.set_conversion_gain_mode('High')
+        assert node.Value() is True
+        cam.set_conversion_gain_mode('Low')
+        assert node.Value() is False
+
+    def test_a_body_without_the_node_is_unsupported_and_a_write_is_refused(self):
+        cam = _ids_with({})
+        assert cam.supports_conversion_gain_mode() is False
+        with pytest.raises(CameraWriteFailedError, match='does not offer it'):
+            cam.set_conversion_gain_mode('High')
+
+    def test_a_node_that_is_not_a_boolean_is_reported_and_not_written(self):
+        node = ids_peak.EnumerationNode('HCG')
+        node.SetCurrentEntry = MagicMock()
+        node.SetValue = MagicMock()
+        cam = _ids_with({'HighConversionGain': node})
+        with pytest.raises(CameraWriteFailedError, match=r"reads 'HCG', not a boolean"):
+            cam.set_conversion_gain_mode('High')
+        node.SetCurrentEntry.assert_not_called()
+        node.SetValue.assert_not_called()
+
+    def test_a_node_with_no_value_to_read_is_reported_and_not_written(self):
+        node = ids_peak.BooleanNode(False, readable=False)
+        node.SetValue = MagicMock()
+        cam = _ids_with({'HighConversionGain': node})
+        with pytest.raises(CameraWriteFailedError, match='holds no value to read'):
+            cam.set_conversion_gain_mode('High')
+        node.SetValue.assert_not_called()
+
+    def test_a_probe_that_fails_raises_a_failed_read(self):
+        cam = bare_ids_camera()
+        cam.remote_nodemap.HasNode.side_effect = ids_peak.Exception('peak: probe failed')
+        with pytest.raises(CameraReadFailedError, match='HighConversionGain probe failed'):
+            cam.supports_conversion_gain_mode()
+
+
+def _ids_scope(*overrides: _SdkNode):
+    """The camera API over the real IDS driver on a U3-34L body whose nodes
+    answer, but for the ones overridden, bound to the template's settings."""
+    from _lumascope.drivers import camera_profiles
+    from _lumascope.modules.lumascope_api import Lumascope
+    from tests.scope_fakes import (
+        bind_settings_like_a_session,
+        give_camera_and_imaging,
+        give_camera_capabilities,
+        give_stub_lanes,
+    )
+
+    cam = _camera_answering_except(
+        _SdkEnumNode('PixelFormat', value='Mono10g40IDS', entries=('Mono10g40IDS', 'Mono12g24IDS')),
+        *overrides,
+    )
+    cam.profile = camera_profiles.lookup_profile('U3-34L0XCP-M')
+    cam.cam_image_handler = None
+    cam._device_removed = False
+    # A readout write that resets the conversion gain is the U3-34L's.
+    # a stand-in by design: a fault the simulated camera cannot produce (a simulator gap)
+    scope = Lumascope.__new__(Lumascope)
+    scope._camera_driver = cam
+    give_stub_lanes(scope)
+    give_camera_capabilities(scope, cam)
+    camera = give_camera_and_imaging(scope)
+    bind_settings_like_a_session(scope)
+    return camera, cam
+
+
+# The readout writes, each with the nodes it writes: the binning frames
+# after it, so it writes the window's nodes too.
+_READOUT_WRITES = {
+    'set_image_mode': (
+        lambda camera: camera.set_image_mode(ImageMode.SCIENTIFIC),
+        ('PixelFormat',),
+    ),
+    'set_binning': (
+        lambda camera: camera.set_binning(2),
+        ('OffsetX', 'OffsetY', 'BinningVertical', 'BinningHorizontal', 'Width', 'Height'),
+    ),
+    'set_frame_size': (
+        lambda camera: camera.set_frame_size(1000, 1000),
+        ('OffsetX', 'OffsetY', 'Width', 'Height'),
+    ),
+}
+
+
+class TestHighConversionGainAcrossAReadoutWrite:
+    """``CameraAPI`` on the IDS driver: an image-mode, binning or frame write
+    leaves high conversion gain as it was, on a body that resets the mode
+    when a readout node is written (the U3-34L, firmware 4.0, ids_peak 1.17);
+    where the mode cannot be put back, the write is refused and the API holds
+    the mode not known."""
+
+    def test_every_readout_write_keeps_the_mode_whichever_node_resets_it(self):
+        offenders = []
+        for writer, (write, nodes) in _READOUT_WRITES.items():
+            for node_name in nodes:
+                hcg = _SdkNode('HighConversionGain', value=False)
+                camera, cam = _ids_scope(hcg)
+                cam.remote_nodemap.nodes[node_name].resets = hcg
+                camera.set_high_conversion_gain(True)
+                write(camera)
+                if hcg.value is not True:
+                    offenders.append(
+                        f'{writer}, reset by {node_name}: the camera holds {hcg.value}'
+                    )
+                if camera.high_conversion_gain is not True:
+                    offenders.append(
+                        f'{writer}, reset by {node_name}: the API holds '
+                        f'{camera.high_conversion_gain}'
+                    )
+        assert offenders == []
+
+    def test_a_readout_write_refused_or_not_put_back_holds_the_mode_not_known(self):
+        """Refused at its own node, a readout write may have reset the mode
+        before it; landed and the mode refused after it, the mode is off."""
+        from _lumascope.modules.exceptions import CameraSettingFailedError
+
+        offenders = []
+        for case, refused_node, method in (
+            ('the binning refused', 'BinningHorizontal', 'SetValue'),
+            ('the mode not put back', 'HighConversionGain', 'SetValue'),
+        ):
+            hcg = _SdkNode('HighConversionGain', value=False)
+            camera, cam = _ids_scope(hcg)
+            cam.remote_nodemap.nodes['BinningVertical'].resets = hcg
+            camera.set_high_conversion_gain(True)
+            cam.remote_nodemap.nodes[refused_node].refused.add(method)
+            try:
+                camera.set_binning(2)
+            except CameraSettingFailedError as refused:
+                if refused.reason != 'camera_rejected':
+                    offenders.append(f'{case}: reason {refused.reason!r}')
+            else:
+                offenders.append(f'{case}: not refused')
+            if camera.high_conversion_gain is not None:
+                offenders.append(f'{case}: the API holds {camera.high_conversion_gain}')
+        assert offenders == []
+
+    def test_a_refused_readout_write_on_a_body_without_the_mode_keeps_it_off(self):
+        from _lumascope.modules.exceptions import CameraSettingFailedError
+
+        camera, cam = _ids_scope()
+        # Off held, as bring-up applies the stored setting.
+        camera.set_high_conversion_gain(False)
+        assert camera.high_conversion_gain is False
+        cam.remote_nodemap.nodes['BinningHorizontal'].refused.add('SetValue')
+        with pytest.raises(CameraSettingFailedError) as refused:
+            camera.set_binning(2)
+        assert refused.value.reason == 'camera_rejected'
+        assert camera.high_conversion_gain is False

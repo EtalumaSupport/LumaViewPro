@@ -23,7 +23,7 @@ from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.lumascope_api.frame_record import SettingSource
 from _lumascope.modules.lumascope_api.imaging import ImagingAPI
 from tests.frame_records import frame_record, plate
-from _lumascope.modules.layer_record import release_color
+from _lumascope.modules.channel_record import release_color
 
 
 LIVE_EXPOSURE_MS = 33.0
@@ -63,7 +63,7 @@ def _imaging(chunk_reads=None):
     camera._camera_cache_lock = threading.Lock()
     camera._camera_cache = {'binning': 1}
     camera._state_lock = threading.Lock()
-    camera._held_layer = None
+    camera._held_channel = None
     # The fresh reads a frame's record takes on the lane, beside the grab.
     camera._read_fresh = {'exposure_ms': LIVE_EXPOSURE_MS, 'gain_db': LIVE_GAIN_DB}.get
     camera._read_black_level_impl = lambda: None
@@ -85,7 +85,7 @@ def _record(imaging, chunks):
         judgments=(),
         saturated_fraction=None,
         dark=None,
-        auto_gain=None,
+        auto_gain_convergence=None,
     )
 
 
@@ -159,7 +159,7 @@ def test_chunk_provenance_fields_recorded():
         _imaging(), {'ExposureTime': 5000.0, 'Gain': 3.0, 'Timestamp': 42, 'FrameID': 7}
     )
     assert record.camera_timestamp_ticks == 42
-    assert record.camera_tick_hz == 1_000_000_000
+    assert record.camera_timestamp_tick_hz == 1_000_000_000
     assert record.frame_id == 7
 
 

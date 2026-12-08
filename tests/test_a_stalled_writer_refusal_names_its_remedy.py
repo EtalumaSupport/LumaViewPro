@@ -27,18 +27,19 @@ from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from _lumascope.modules.sequential_io_executor import ENQUEUED
-from tests.scope_fakes import real_executor_bundle, spec_scope
+from tests.scope_fakes import construct_session, real_executor_bundle, spec_scope
 from tests.settings_fixtures import complete_settings
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 @pytest.fixture
 def session():
     bundle = real_executor_bundle(file_io_executor=MagicMock())
-    session = ScopeSession(settings={}, scope=spec_scope(), executor_bundle=bundle)
+    session = construct_session(settings={}, scope=spec_scope(), executor_bundle=bundle)
     yield session
     # The planted writes went to a scripted lane that never runs them, so
     # nothing would ever land them; the session cannot close until they settle.
-    batch = session.sequenced_capture_runner.write_batch()
+    batch = session._sequenced_capture_runner.write_batch()
     if batch is not None:
         batch.abandon('the test is over')
 
@@ -48,23 +49,24 @@ def _draining(session, *, stalled: bool, writes: int = 1) -> RunWriteBatch:
     lane = session.file_io_executor
     lane.put.return_value = ENQUEUED
     lane.in_flight_task_stalled.return_value = stalled
-    lane.describe_running_task.return_value = "write_capture 'B2_BF' 45s in flight"
+    lane.running_work.return_value = ('B2_BF', 45.0)
     batch = RunWriteBatch(lane)
     for i in range(writes):
         batch.submit(lambda: None, {}, what=f'The image {i}', pace_until=None)
     batch.close()
-    session.sequenced_capture_runner._write_batch = batch
+    session._sequenced_capture_runner._write_batch = batch
     return batch
 
 
 def _refused_start(session, tmp_path) -> ProtocolRunRefusedError:
     with pytest.raises(ProtocolRunRefusedError) as refused:
-        session.sequenced_capture_runner.prepare(
+        session._sequenced_capture_runner.prepare(
             protocol=MagicMock(),
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='t',
             image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-            autogain_settings={},
+            autogain_settings=AutoGainSettings(
+                target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+            ),
             parent_dir=tmp_path,
         )
     return refused.value
@@ -79,7 +81,7 @@ class TestTheRefusalCarriesItsRemedy:
 
         assert refusal.reason == 'files_writing_stalled'
         assert refusal.remedy is not None, 'the refusal names no way out of it'
-        assert refusal.remedy.member == 'recover_file_writer'
+        assert refusal.remedy.name == 'recover_file_writer'
         assert '3' in refusal.remedy.confirm_text, 'the offer must say what recovering loses'
         assert '3 unsaved image(s)' in refusal.message, 'the prompt must say what recovering loses'
 
@@ -99,16 +101,16 @@ class TestTheSessionAppliesARemedyByName:
         batch = _draining(session, stalled=True, writes=2)
         refusal = _refused_start(session, tmp_path)
 
-        assert session.apply_remedy(refusal.remedy) == 2
+        assert session.apply_remedy(refusal.remedy.name).images_given_up == 2
         session.file_io_executor.replace_stuck_worker.assert_called_once()
         assert batch.outcome == 'incomplete'
 
     def test_a_name_the_session_does_not_offer_is_refused_where_the_remedy_is_built(self):
         """A remedy names a member; it holds only a ``RemedyName``, so no other is reachable."""
         with pytest.raises(ArgumentRefusedError) as refused:
-            Remedy(member='shutdown', confirm_text='Go', cancel_text='No')
+            Remedy(name='shutdown', confirm_text='Go', cancel_text='No')
 
-        assert (refused.value.reason, refused.value.argument) == ('not_offered', 'Remedy.member')
+        assert (refused.value.reason, refused.value.argument) == ('not_offered', 'Remedy.name')
         assert refused.value.offered == tuple(RemedyName)
 
     def test_every_name_a_remedy_can_hold_reaches_its_member(self):
@@ -119,7 +121,7 @@ class TestTheSessionAppliesARemedyByName:
         try:
             for name in RemedyName:
                 with pytest.raises(Refusal):
-                    idle.apply_remedy(Remedy(member=name, confirm_text='Go', cancel_text='No'))
+                    idle.apply_remedy(name)
         finally:
             idle.shutdown()
 
@@ -134,7 +136,7 @@ class TestTheSessionAppliesARemedyByName:
             refused = {}
             for name in RemedyName:
                 with pytest.raises(ControlSessionRefusedError) as raised:
-                    idle.apply_remedy(Remedy(member=name, confirm_text='Go', cancel_text='No'))
+                    idle.apply_remedy(name)
                 refused[name] = raised.value.reason
         finally:
             idle.shutdown()
@@ -149,7 +151,7 @@ class TestTheReporterCarriesTheRemedyToItsListeners:
         refusal = ProtocolRunRefusedError(
             reason='files_writing_stalled',
             message='Recover it.',
-            remedy=Remedy(member='recover_file_writer', confirm_text='Go', cancel_text='Wait'),
+            remedy=Remedy(name='recover_file_writer', confirm_text='Go', cancel_text='Wait'),
         )
         center = NotificationCenter()
         heard = []

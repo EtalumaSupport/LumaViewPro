@@ -27,7 +27,9 @@ from _lumascope.modules.exceptions import (
     MissingPart,
     MoveFaultError,
 )
-from _lumascope.modules.lumascope_api._constants import AxisPosition, AxisState, TurretStatus
+from _lumascope.modules.scope_parts import Part
+from _lumascope.modules.lumascope_api._constants import AxisPosition, TurretStatus
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.lumascope_api.diagnostics import MotorBoardInfo
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.scope_session import ScopeSession
@@ -44,7 +46,7 @@ def scope():
     )
     try:
         session.scope.motion.home()
-        assert session.scope.motion.axes_without_position() == {}
+        assert session.scope.motion.axes_without_position == {}
         yield session.scope
     finally:
         session.shutdown()
@@ -59,7 +61,7 @@ def test_after_a_reboot_the_api_no_longer_claims_to_know_the_stage(scope):
         scope.motion.move_z(100.0)
     assert (first.value.reason, first.value.cause) == ('not_connected', RefusalCause.RESTART)
 
-    assert scope.motion.axes_without_position() == dict.fromkeys('XYZT', AxisState.UNKNOWN)
+    assert scope.motion.axes_without_position == dict.fromkeys('XYZT', AxisState.UNKNOWN)
     with pytest.raises(HardwareCommandRefusedError) as refused:
         scope.motion.move_z(100.0)
     assert (refused.value.reason, refused.value.cause) == ('not_connected', RefusalCause.RESTART)
@@ -67,11 +69,12 @@ def test_after_a_reboot_the_api_no_longer_claims_to_know_the_stage(scope):
 
 # The first command on each motion path after a reboot, and how it ends: a
 # position read before anything drives is refused; a drive or a home that
-# meets the loss ends in its fault.
+# meets the loss ends in its fault. The turret's Z park goes to the bottom,
+# where no backlash leg can fire, so it reads nothing and drives.
 _FIRST_AFTER_A_REBOOT = {
     'move_z_by': (lambda m: m.move_z_by(10.0), HardwareCommandRefusedError, 'not_connected'),
     'move_xy': (lambda m: m.move_xy(x_um=5000.0), MoveFaultError, 'board_lost'),
-    'move_turret': (lambda m: m.move_turret(2), HardwareCommandRefusedError, 'not_connected'),
+    'move_turret': (lambda m: m.move_turret(2), MoveFaultError, 'board_lost'),
     'home': (lambda m: m.home(), HomingFaultError, 'board_lost'),
 }
 
@@ -121,7 +124,7 @@ def test_a_cable_pulled_mid_move_faults_the_axis_within_the_deadline_and_says_so
             time.sleep(0.05)
         assert time.monotonic() - pulled >= motion._DISCONNECT_FAULT_S
         # The board is lost, so no axis knows its position, not only the one moving.
-        assert motion.axes_without_position() == dict.fromkeys(('X', 'Y', 'Z', 'T'), 'unknown')
+        assert motion.axes_without_position == dict.fromkeys(('X', 'Y', 'Z', 'T'), 'unknown')
         errors = [(n.category, n.title) for n in centre_posts if n.severity == Severity.ERROR]
         assert errors == [('Motion', 'Motor Board Disconnected')]
     finally:
@@ -141,23 +144,27 @@ def test_a_board_lost_while_every_axis_is_idle_reads_as_lost(model):
         motion = scope.motion
         motion.home()
         scope.simulation.unplug('motor')
-        with pytest.raises(HardwareCommandRefusedError):
-            motion.move_z(100.0)  # the exchange that finds the board gone
+        # The exchange that finds the board gone: a Z move to the bottom
+        # takes no backlash leg on any model, so it reads nothing and its
+        # target write meets the loss.
+        with pytest.raises(MoveFaultError) as lost:
+            motion.move_z(0.0)
+        assert lost.value.reason == 'board_lost'
         assert scope.motor_connected is False
 
         unknown = AxisPosition(AxisState.UNKNOWN, None)
-        assert motion.axis_positions() == dict.fromkeys(('X', 'Y', 'Z'), unknown)
+        assert motion.axis_positions == dict.fromkeys(('X', 'Y', 'Z'), unknown)
         assert session.status.axes == dict.fromkeys(('X', 'Y', 'Z'), unknown)
         turret = TurretStatus(AxisState.UNKNOWN, None) if 'T' in scope.capabilities.axes else None
-        assert (motion.turret_status(), session.status.turret) == (turret, turret)
-        assert motion.axes_without_position().keys() - {'T'}
+        assert (motion.turret_status, session.status.turret) == (turret, turret)
+        assert motion.axes_without_position.keys() - {'T'}
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            motion.interlocks()
+            motion.read_interlocks()
         assert (refused.value.reason, refused.value.missing) == (
             'not_connected',
-            MissingPart.MOTOR_CONTROLLER,
+            MissingPart(Part.MOTOR),
         )
-        assert scope.diagnostics.get_motor_info() == MotorBoardInfo(None, None, None, None, None)
+        assert scope.diagnostics.motor_info == MotorBoardInfo(None, None, None, None, None)
     finally:
         session.shutdown()
 
@@ -180,7 +187,9 @@ def test_a_lost_board_stays_lost_through_a_replug_and_a_diagnostic(scope, board)
         finds_it(scope)
     scope.simulation.replug(board)
 
-    assert scope.diagnostics.send_diagnostic_command(board, 'INFO') == 'Board not connected'
+    with pytest.raises(HardwareCommandRefusedError) as diagnostic:
+        scope.diagnostics.send_diagnostic_command(board, 'INFO')
+    assert diagnostic.value.reason == 'not_connected'
     assert connected(scope) is False
     with pytest.raises(HardwareCommandRefusedError) as refused:
         finds_it(scope)
@@ -199,7 +208,7 @@ def test_over_the_wire_a_lost_board_is_a_restart_refusal():
         with TestClient(build_app(session)) as client:
             # A move reaches the board itself, so it answers the loss whether
             # or not an exchange found it first.
-            answer = client.post('/api/v1/scope/motion/move_z_by', json={'dz_um': 1.0})
+            answer = client.post('/api/v1/scope/motion/start_move_z_by', json={'dz_um': 1.0})
         assert (answer.status_code, answer.json()['reason']) == (503, 'not_connected')
     finally:
         session.shutdown()
@@ -211,8 +220,8 @@ def test_over_the_wire_a_lost_board_is_a_restart_refusal():
 
 _HOMES = {
     'all': lambda motion: motion.home(),
-    'T': lambda motion: motion.home(axis='T'),
-    'Z': lambda motion: motion.home(axis='Z'),
+    'T': lambda motion: motion.home(target='T'),
+    'Z': lambda motion: motion.home(target='Z'),
 }
 
 

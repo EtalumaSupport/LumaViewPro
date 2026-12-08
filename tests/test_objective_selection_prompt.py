@@ -5,8 +5,8 @@ Whether the objective is unknowable is the Session's decision (see
 test_session_objective_question.py). This widget only renders the
 question the Session returns, hands the choice back through
 ``confirm_objective`` and shows what happened -- and every failure on
-that path becomes a notification, because it runs on Clock callbacks,
-where a raise exits the app.
+that path becomes a notification in its own words, because it runs on
+Clock callbacks, which nothing waits on.
 """
 
 import ast
@@ -39,18 +39,21 @@ class _ScriptedSession:
         self.provisional = provisional
         self.confirmed = []
         self.cleared = []
-        self.scope = SimpleNamespace(objectives=SHIPPED_OBJECTIVES)
+        self.scope = SimpleNamespace(objective=SHIPPED_OBJECTIVES.__getitem__)
 
+    @property
     def objective_question(self):
         if isinstance(self.question, Exception):
             raise self.question
         return self.question
 
-    def settings_are_provisional(self):
-        # The renderer asks this before running a startup continuation on a
-        # question that is not owed: while settings are provisional the host
-        # re-asks later, so nothing may be hung on this pass.
-        return self.provisional
+    @property
+    def bring_up_record(self):
+        # The renderer asks whether a settings file is set aside before
+        # running a startup continuation on a question that is not owed:
+        # while settings are provisional the host re-asks later, so nothing
+        # may be hung on this pass.
+        return SimpleNamespace(settings_set_aside=object() if self.provisional else None)
 
     def confirm_objective(self, objective_id, slot=None):
         if isinstance(self.changed, Exception):
@@ -171,7 +174,7 @@ class TestTheQuestionIsRendered:
         assert [(n.severity, n.title) for n in centre_posts] == [
             (Severity.ERROR, 'Configuration Fault')
         ]
-        assert 'bound' not in centre_posts[0].message
+        assert 'bound' not in centre_posts[0].detail
         assert h.error_popups == []
 
 
@@ -193,7 +196,7 @@ class TestTheContinuationFollowsTheQuestion:
         h = _Harness(monkeypatch, _ScriptedSession(ObjectiveUnknownError('slot_unknown')))
         runs = self._prompt(h)
         assert [n.title for n in centre_posts] == ['Objective Unknown']
-        assert 'home the scope' in centre_posts[0].message
+        assert 'home the scope' in centre_posts[0].detail
         assert h.popups == [] and h.error_popups == []
         assert runs == [1]
 
@@ -291,18 +294,18 @@ class TestTheAnswerReachesTheSession:
         assert h.stand.shown == [True]
 
     def test_a_raise_inside_the_answer_is_one_notification(self, monkeypatch, centre_posts):
-        from _lumascope.modules.exceptions import CatalogueNameRefusedError
+        from _lumascope.modules.exceptions import CatalogNameRefusedError
         from _lumascope.modules.notification_center import Severity
 
         # The refusal the Session's owner raises for a name the catalogue lacks.
-        refused = CatalogueNameRefusedError(
-            'objective_not_in_catalogue', argument='objective_id', value='x', offered=('20x Oly',)
+        refused = CatalogNameRefusedError(
+            'objective_not_in_catalog', argument='objective_id', value='x', offered=('20x Oly',)
         )
         session = _ScriptedSession(self._question(), changed=refused)
         h = _Harness(monkeypatch, session)
         h.prompt()
         h.answer('x')
-        assert [(n.severity, n.message) for n in centre_posts] == [(Severity.WARNING, str(refused))]
+        assert [(n.severity, n.detail) for n in centre_posts] == [(Severity.WARNING, str(refused))]
         assert h.error_popups == []
 
 
@@ -414,7 +417,7 @@ class TestResetLeavesTheSlotCleared:
         h = _Harness(monkeypatch, session)
         h.stand.reset_turret_objective()
         assert [n.title for n in centre_posts] == ['Objective Unknown']
-        assert 'home the scope' in centre_posts[0].message
+        assert 'home the scope' in centre_posts[0].detail
         assert h.error_popups == []
         assert h.stand.shown == [False]
 
@@ -461,22 +464,24 @@ class TestAnUnknownSlotSaysWhatHappensNext:
         from tests.settings_fixtures import complete_settings
 
         session = ScopeSession.create(
-            complete_settings(live_folder=str(tmp_path), microscope='LS850T'), simulate=True
+            complete_settings(
+                live_folder=str(tmp_path), microscope='LS850T', objective_confirmed=None
+            ),
+            simulate=True,
         )
         try:
             # Bring-up alone leaves the slot unknown, and nothing is confirmed.
-            monkeypatch.setattr(session, 'settings_are_provisional', lambda: False)
             monkeypatch.setattr(type(session.scope), 'no_hardware', property(lambda self: False))
             h = _Harness(monkeypatch, session)
             h.prompt()
 
             assert h.popups == [] and h.error_popups == []
             assert [n.title for n in centre_posts] == ['Objective Unknown']
-            message = centre_posts[0].message
+            message = centre_posts[0].detail
             assert 'home the scope' in message
             assert 'may be wrong' not in message
 
             with pytest.raises(ObjectiveUnknownError):
-                session.manual_capture.capture(false_color_on=False).result(timeout=30)
+                session.manual_capture.start_save_still().result(timeout=30)
         finally:
             session.shutdown()

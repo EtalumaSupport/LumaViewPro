@@ -18,7 +18,7 @@ import threading
 import pytest
 
 from _lumascope.modules.exceptions import MoveFaultError, MoveNotCompletedError
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -96,7 +96,7 @@ def test_the_executor_shows_the_failure_in_its_own_words(centre_posts):
     result, exception = task.run()
     executor._on_task_done(task, result, exception)
 
-    assert [n.message for n in centre_posts] == [str(MoveFaultError('T', 'faulted'))]
+    assert [n.detail for n in centre_posts] == [str(MoveFaultError('T', 'faulted'))]
 
 
 def test_another_axis_timing_out_does_not_fail_an_arrived_move(session, monkeypatch):

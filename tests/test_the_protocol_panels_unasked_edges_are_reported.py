@@ -5,8 +5,10 @@ Two of the panel's code paths run with no person waiting on them: the step
 editor's debounced redraw, a clock trigger, and the shutdown override that
 stops a live run when the application closes. A raise out of either used
 to be caught at the site and turned into a blank label or an ERROR line
-the panel wrote itself; uncaught, it would reach Kivy's main loop and
-close the application. Both now run through the GUI's unasked boundary.
+the panel wrote itself; uncaught, the shutdown override's raise would end
+the close, and the redraw's would reach Kivy's main loop with the step
+editor's remaining work lost. Both now run through the GUI's unasked
+boundary.
 
 These tests drive the real handlers with the widget tree stubbed.
 """
@@ -63,10 +65,10 @@ LAYER_CONFIG = {
     'gain_db': 0.0,
     'auto_gain': False,
     'exposure_ms': 10.0,
-    'sum': 1,
+    'frames_summed': 1,
     'acquire': 'image',
-    'video_config': {},
-    'focus': None,
+    'video_duration_s': 5,
+    'focus_z_um': None,
 }
 
 
@@ -79,12 +81,11 @@ def _protocol(num_steps):
             channel_group_id=protocol.new_channel_group_id(),
             turret_slot=-1,
             step_name=None,
-            layer='BF',
-            layer_config=LAYER_CONFIG,
+            channel='BF',
+            channel_config=LAYER_CONFIG,
             plate_position=PlateLocation(x_mm=float(i), y_mm=0.0, z_um=0.0),
             objective_id='10x Oly',
-            stim_configs={},
-            after_step_index=protocol.num_steps() - 1,
+            after_step_index=protocol.num_steps - 1,
         )
     return protocol
 

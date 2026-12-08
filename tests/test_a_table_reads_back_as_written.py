@@ -26,15 +26,27 @@ from tests.test_post_processing_stays_inside_its_folder import _project, _run_fo
 from tests.test_protocol_roundtrip import _build_protocol, _make_step
 from _lumascope.modules.protocol import StoredNames
 from tests.protocol_fixtures import protocol_from_file
+from tests.installation_fixtures import shipped_grids
 
 NA_WORDS = ['NA', 'None', 'nan', 'null', 'NaN', 'NULL', 'N/A', '#N/A', '']
 
 
 @pytest.mark.parametrize('text', NA_WORDS)
 def test_every_cell_is_the_text_written(text):
-    header, rows = read_table(f'Name\tX\n{text}\t1\n', sep='\t')
+    header, rows = read_table(f'Name\tX\n{text}\t1\n'.splitlines(keepends=True), sep='\t')
     assert header == ['Name', 'X']
     assert rows == [[text, '1']]
+
+
+def test_equal_cell_texts_are_one_object():
+    """A protocol's cells are a few thousand texts repeated on every row; each is held once."""
+    lines = ['Name\tWell\n', 'a\tA1\n', 'b\tA1\n', 'c\tA1\n']
+
+    _, rows = read_table(lines, sep='\t')
+
+    wells = [row[1] for row in rows]
+    assert wells == ['A1'] * 3
+    assert all(well is wells[0] for well in wells)
 
 
 @pytest.mark.parametrize(
@@ -50,7 +62,7 @@ def test_every_cell_is_the_text_written(text):
 )
 def test_a_table_no_writer_produces_is_refused(text, words):
     with pytest.raises(ValueError, match=words):
-        read_table(text, sep='\t')
+        read_table(text.splitlines(keepends=True), sep='\t')
 
 
 @pytest.mark.parametrize('name', ['NA', 'None', 'nan', 'null', 'NaN', 'NULL'])
@@ -145,7 +157,9 @@ def test_a_count_of_images_named_outside_ascii_reads_back(tmp_path):
     image = np.zeros((64, 64), dtype=np.uint8)
     image[10:30, 10:30] = 200
     cv2.imwrite(str(tmp_path / NON_ASCII_IMAGE), image)
-    PostProcessing().apply_cell_count_to_folder(path=str(tmp_path), method=CellCountMethod())
+    PostProcessing().apply_cell_count_to_folder(
+        path=str(tmp_path), method=CellCountMethod(), tiling_grids=shipped_grids()
+    )
 
     assert (tmp_path / 'results.csv').read_bytes().decode('utf-8')
     assert read_cell_count_results(tmp_path / 'results.csv')['file'].tolist() == [NON_ASCII_IMAGE]

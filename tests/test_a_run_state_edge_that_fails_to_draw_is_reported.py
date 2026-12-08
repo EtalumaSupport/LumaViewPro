@@ -3,9 +3,10 @@
 
 The GUI hears each run-state edge by scheduling ``publish_run_state`` on the
 clock. A raise out of a clock callback reaches Kivy's main loop, whose crash
-guard re-raises anything a plugin did not cause, and the application closes.
-No person asked for that redraw and nothing waits on it, so its fault is
-reported where it stops, unsolicited, and the next edge draws again.
+guard ends the application during the start, when edges already come (the
+startup motion holds the scope). No person asked for that redraw and
+nothing waits on it, so its fault is reported where it stops, unsolicited,
+and the next edge draws again.
 """
 
 import ast
@@ -16,7 +17,7 @@ from tests.ast_seams import find_def
 
 class TestRunUnasked:
     def test_a_draw_that_raises_is_reported_unasked_and_not_raised(self, monkeypatch):
-        from ui.ui_helpers import run_unasked
+        from _lumascope.modules.gui_request import run_unasked
 
         reports = []
         monkeypatch.setattr(
@@ -33,7 +34,7 @@ class TestRunUnasked:
         assert reports[0][1]['solicited'] is False, 'no person asked for a run-state redraw'
 
     def test_each_edge_draws_again_after_a_failed_one(self, monkeypatch):
-        from ui.ui_helpers import run_unasked
+        from _lumascope.modules.gui_request import run_unasked
 
         reports = []
         monkeypatch.setattr(
@@ -54,14 +55,15 @@ class TestRunUnasked:
 
 
 def test_the_apps_run_state_listener_draws_through_run_unasked():
-    on_start = find_def('lumaviewpro.py', 'on_start', class_name='LumaViewProApp')
-    assert on_start is not None, 'LumaViewProApp.on_start is gone'
+    # The fit step starts the window once the session exists.
+    fit = find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
+    assert fit is not None, 'LumaViewProApp._fit is gone'
     listeners = [
         node
-        for node in ast.walk(on_start)
+        for node in ast.walk(fit)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
-        and node.func.attr == 'add_run_state_listener'
+        and node.func.attr == 'add_status_listener'
     ]
     assert len(listeners) == 1, 'the App registers one run-state listener'
     registered = ast.unparse(listeners[0])
@@ -74,5 +76,6 @@ def test_the_apps_run_state_listener_draws_through_run_unasked():
         registered = ast.unparse(member)
     assert 'publish_run_state' in registered
     assert 'run_unasked' in registered, (
-        'publish_run_state runs bare on the clock: a raise in it closes the application'
+        'publish_run_state runs bare on the clock: a raise in it during the start '
+        'ends the application'
     )

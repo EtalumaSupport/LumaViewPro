@@ -90,10 +90,10 @@ def _job_ended(lines, job_id: str) -> dict:
 def _start_a_scan(session, **events):
     """A run started in-process, as the GUI or a script starts one."""
     home_sim_scope(session.scope)
-    session.set_channel_acquire('BF', 'image')
+    session.set_channel_settings('BF', acquire='image')
     protocol = session.create_empty_protocol()
     session.add_step(protocol)
-    return session.protocol_runner().start_single_scan(
+    return session.protocol_runner.start_single_scan(
         protocol=protocol, enable_image_saving=False, events=RunEvents(**events)
     )
 
@@ -122,7 +122,7 @@ def test_a_run_another_caller_started_is_one_job_whose_end_reaches_the_stream(se
         try:
             run = _start_a_scan(session, run_ended=run_ended)
             assert ending.wait(10)
-            assert not session.sequenced_capture_runner.run_live
+            assert not session._sequenced_capture_runner.run_live
             read = client.post('/api/v1/last_run')
             again = client.post('/api/v1/last_run')
         finally:
@@ -150,7 +150,30 @@ def test_a_run_read_after_it_ended_is_its_finished_job(session):
         read = client.post('/api/v1/last_run')
         ended = _job_ended(stream, read.json()['id'])
 
-    # The job's end is told at the read: its operation was already done.
-    assert read.status_code == 202, read.text
+    # The job's end is told at the read: its operation was already done, so
+    # it is answered 200.
+    assert read.status_code == 200, read.text
     assert (ended['data']['id'], ended['data']['status']) == (read.json()['id'], 'completed')
     assert ended['data']['result']['status'] == outcome.status
+
+
+def test_a_forgotten_run_job_is_held_again_when_the_last_run_names_it(session):
+    """The id ``last_run`` answers is always read, a job the client forgot among them.
+
+    A client that forgot the ended run's job, then asks ``last_run`` again,
+    is answered the same job, held again, so its address reads the run's
+    outcome, not a 404.
+    """
+    run = _start_a_scan(session)
+    outcome = run.result(timeout=30)
+
+    with _serving(session) as client:
+        first = client.post('/api/v1/last_run')
+        forgot = client.delete(f'/api/v1/jobs/{first.json()["id"]}')
+        again = client.post('/api/v1/last_run')
+        read = client.get(f'/api/v1/jobs/{again.json()["id"]}')
+
+    assert forgot.status_code == 204, forgot.text
+    assert again.json()['id'] == first.json()['id']
+    assert read.status_code == 200, read.text
+    assert read.json()['result']['status'] == outcome.status

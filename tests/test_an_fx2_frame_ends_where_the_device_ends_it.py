@@ -98,7 +98,7 @@ def test_a_failed_packet_damages_its_frame_and_not_the_next():
     first = _frame(2048 + R)
     stream.packet(DELIM)
     _feed(stream, first[:10])
-    stream.fail()
+    stream.fail('ISO packet failed, libusb status 1')
     _feed(stream, first[10:])
     _feed(stream, [DELIM, *_frame(2048 + R)])
 
@@ -109,13 +109,18 @@ def test_a_failed_packet_damages_its_frame_and_not_the_next():
 
 
 def _libusb_transport(stream):
+    """The libusb transport's ISO callback on a stream that is running."""
     transport = fx2driver._LibusbTransport()
     transport._stream = stream
+    transport._streaming = True
     return transport
 
 
 def _transfer(status, packets=()):
-    return SimpleNamespace(getStatus=lambda: status, iterISO=lambda: iter(packets))
+    # Resubmitted while the stream runs; no device takes it here.
+    return SimpleNamespace(
+        getStatus=lambda: status, iterISO=lambda: iter(packets), submit=lambda: None
+    )
 
 
 def test_a_libusb_transfer_that_fails_whole_damages_the_frame_it_fell_in():
@@ -143,38 +148,6 @@ def test_libusb_hands_each_packet_on_as_a_packet():
     # Joined into one run the two frames would be one chunk; as packets they
     # end where the device ended them.
     assert _lengths(stream) == [(FB, False), (FB, False)]
-
-
-def test_the_windows_reader_feeds_packets_and_failures_to_the_stream(monkeypatch):
-    readers = []
-
-    class Reader:
-        def __init__(self, vid, pid, **kwargs):
-            self.kwargs = kwargs
-            self.device = SimpleNamespace(control_transfer=lambda *a, **kw: 0)
-            readers.append(self)
-
-        def start(self):
-            pass
-
-        def stop(self):
-            pass
-
-    monkeypatch.setattr('_lumascope.drivers.winusb_iso.WinUsbIsoReader', Reader)
-    monkeypatch.setattr(fx2driver._WinUsbTransport, '_release_idle', lambda self: None)
-    stream = fx2_stream()
-    fx2driver._WinUsbTransport().start_stream(stream, on_gone=lambda: None)
-    on_data, on_error = readers[0].kwargs['on_data'], readers[0].kwargs['on_error']
-
-    first = _frame(2048 + R)
-    on_data(DELIM)
-    for p in first[:10]:
-        on_data(p)
-    on_error()  # a failed packet or read, from the reader's one thread, in order
-    for p in [*first[10:], DELIM, *_frame(2048 + R)]:
-        on_data(p)
-
-    assert _lengths(stream) == [(FB, True), (FB, False)]
 
 
 # -- starts, window changes, and a stream with no frame end --------------------
@@ -240,7 +213,8 @@ def test_a_frame_a_failure_fell_in_is_not_stored_even_at_its_length():
     first = _frame(2048 + R)
     stream.packet(DELIM)
     _feed(stream, first[:10])
-    stream.fail()  # a failed packet: the frame's length can still come out right
+    # A failed packet: the frame's length can still come out right.
+    stream.fail('ISO packet failed, libusb status 1')
     _feed(stream, first[10:])
     _feed(stream, [DELIM, *_frame(2048 + R)])
 
@@ -332,7 +306,7 @@ def session():
     settings['simulator_tier'] = 'fast'
     session = ScopeSession.create(settings, simulate=True)
     session.scope.imaging.enable_streaming()
-    assert _wait_until(lambda: session.scope.imaging.get_image() is not None, 5.0)
+    assert _wait_until(lambda: session.scope.imaging.capture_image() is not None, 5.0)
     yield session
     session.shutdown()
 
@@ -358,7 +332,7 @@ def test_a_simulated_ls620_stores_every_frame_whatever_its_delimiters(session, f
 
 
 def test_the_stream_and_stop_lines_say_how_often_the_delimiter_failed(session, caplog):
-    caplog.set_level(logging.INFO, logger='lvp_logger')
+    caplog.set_level(logging.INFO, logger='LVP')
     camera = session.scope._camera_driver
     camera.STATS_LOG_INTERVAL = 0.2
     transport = session.scope._led_driver._fx2._transport

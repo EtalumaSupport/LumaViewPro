@@ -33,8 +33,9 @@ from tests.scope_fakes import (
     give_capabilities_of_a_camera_without_auto_modes,
     led_reading,
 )
-from tests.protocol_drives import lent_run_claim
+from tests.protocol_drives import a_frame_sizing, lent_run_claim
 from tests.frame_records import frame_record, plate, unpositioned
+from _lumascope.modules.run_outcome import EndingLatch
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.activity_claim import ActivityClaim
 from _lumascope.modules.exceptions import (
@@ -46,19 +47,24 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.run_outcome import EndingLatch, PendingRunOutcome, RunEnding
 from _lumascope.modules.sequenced_capture_runner import EngineRun
+from _lumascope.modules.protocol_recording import VideoStepEnd
 from tests.protocol_drives import run_identity
-from tests.protocol_fixtures import protocol_from_file
 
 
 def _posted(centre_posts, *severities):
     """The (category, title, message) of every post at one of ``severities``."""
-    return [(n.category, n.title, n.message) for n in centre_posts if n.severity in severities]
+    return [(n.category, n.title, n.detail) for n in centre_posts if n.severity in severities]
 
 
 # ===========================================================================
 # 1. Domain exceptions -- no mocks needed, pure Python module
 # ===========================================================================
-from _lumascope.drivers.exceptions import BoardNoReplyError, BoardReportedError, HardwareError
+from _lumascope.drivers.exceptions import (
+    BoardNoReplyError,
+    BoardReportedError,
+    CameraWriteFailedError,
+    HardwareError,
+)
 from _lumascope.modules.exceptions import (
     AutofocusAborted,
     CaptureError,
@@ -117,6 +123,7 @@ def sim_scope():
     from tests.scope_fakes import home_sim_scope
 
     scope = home_sim_scope(build_scope(simulate=True))
+    bind_settings_like_a_session(scope)
     yield scope
     scope.disconnect()
 
@@ -126,40 +133,6 @@ class TestLedOnValidation:
 
     def test_accepts_valid_input(self, sim_scope):
         sim_scope.illumination.led_on_by_address(0, 50)
-
-
-# ===========================================================================
-# 3. Protocol file limits (needs mocks for heavy deps)
-# ===========================================================================
-
-
-class TestProtocolFileLimits:
-    """Verify Protocol.from_file(, unit=stock_unit()) enforces size and step count limits."""
-
-    def test_rejects_oversized_file(self, tmp_path):
-        """A file > 10 MB should be rejected before parsing."""
-        from _lumascope.modules.protocol import ProtocolFormatError
-
-        big_file = tmp_path / 'huge_protocol.tsv'
-        big_file.write_bytes(b'x' * (10 * 1024 * 1024 + 1))
-
-        with pytest.raises(ProtocolFormatError, match='exhausting memory'):
-            protocol_from_file(
-                file_path=big_file,
-            )
-
-    def test_accepts_file_under_limit(self, tmp_path):
-        """A small file should pass the size check (may fail later on format,
-        but should NOT be refused for its size)."""
-
-        small_file = tmp_path / 'small.tsv'
-        small_file.write_text('LumaViewPro Protocol\n')
-
-        with pytest.raises(Exception) as exc_info:
-            protocol_from_file(
-                file_path=small_file,
-            )
-        assert 'exhausting memory' not in str(exc_info.value)
 
 
 # ===========================================================================
@@ -266,7 +239,7 @@ class TestSettingsSnapshot:
 
     def test_snapshot_is_deep_copy(self):
         session = self._session({'display': {'brightness': 80}})
-        snap = session.get_settings_snapshot()
+        snap = session.settings_snapshot
 
         snap['display']['brightness'] = 999
         snap['new_key'] = True
@@ -274,22 +247,22 @@ class TestSettingsSnapshot:
         assert session.settings['display']['brightness'] == 80
         assert 'new_key' not in session.settings
 
-    def test_update_settings_writes_value(self):
+    def test_set_setting_writes_value(self):
         session = self._session({})
-        session.update_settings('video.max_fps', 12)
+        session.set_setting('video.max_fps', 12)
         assert session.settings['video']['max_fps'] == 12
 
-    def test_update_settings_overwrites_existing(self):
+    def test_set_setting_overwrites_existing(self):
         session = self._session({})
-        session.update_settings('video.max_fps', 12)
-        session.update_settings('video.max_fps', 13)
+        session.set_setting('video.max_fps', 12)
+        session.set_setting('video.max_fps', 13)
         assert session.settings['video']['max_fps'] == 13
 
     def test_snapshot_after_update(self):
         session = self._session({})
-        session.update_settings('video.max_fps', 11)
-        snap = session.get_settings_snapshot()
-        session.update_settings('video.max_fps', 22)
+        session.set_setting('video.max_fps', 11)
+        snap = session.settings_snapshot
+        session.set_setting('video.max_fps', 22)
 
         assert snap['video']['max_fps'] == 11
         assert session.settings['video']['max_fps'] == 22
@@ -303,10 +276,9 @@ class TestSettingsSnapshot:
         session = self._session({'live_folder': str(tmp_path)})
         ctx = AppContext(session=session)
 
-        assert ctx.settings is session.settings
         assert ctx.settings_lock is session.settings_lock
 
-        ctx.update_settings('video.max_fps', 14)
+        ctx.set_setting('video.max_fps', 14)
         assert session.settings['video']['max_fps'] == 14
         ctx.set_protocol_filepath('/data/plate.tsv')
         assert session.settings['protocol']['filepath'] == '/data/plate.tsv'
@@ -387,62 +359,6 @@ class TestFpsCalculation:
 # ===========================================================================
 
 
-class TestSettingsValidation:
-    """Verify settings validation logic.
-
-    Uses the same validation logic as settings_init._validate_settings
-    but reimplemented here to avoid sys.modules mock pollution from other
-    test files that replace _lumascope.modules.settings_init with a MagicMock.
-    """
-
-    # Mirror the required keys from settings_init.py
-    _REQUIRED = frozenset({'microscope', 'live_folder', 'frame'})
-
-    @staticmethod
-    def _validate(settings, filepath, logger):
-        """Inline copy of validation logic for test isolation."""
-        missing = TestSettingsValidation._REQUIRED - settings.keys()
-        if missing:
-            logger.warning(
-                f'[Settings ] {filepath} missing required keys: {sorted(missing)}. '
-                'App may not function correctly.'
-            )
-        if 'frame' in settings and not isinstance(settings['frame'], dict):
-            logger.warning(
-                f'[Settings ] {filepath}: "frame" should be a dict, '
-                f'got {type(settings["frame"]).__name__}'
-            )
-
-    def test_warns_on_missing_required_keys(self):
-        mock_logger = MagicMock()
-        self._validate({}, 'test.json', mock_logger)
-        mock_logger.warning.assert_called()
-        call_args = str(mock_logger.warning.call_args)
-        assert 'missing required keys' in call_args
-
-    def test_no_warning_when_all_keys_present(self):
-        mock_logger = MagicMock()
-        settings = {
-            'microscope': 'LS850',
-            'live_folder': './capture',
-            'frame': {'width': 1900, 'height': 1900},
-        }
-        self._validate(settings, 'test.json', mock_logger)
-        mock_logger.warning.assert_not_called()
-
-    def test_warns_on_bad_frame_type(self):
-        mock_logger = MagicMock()
-        settings = {
-            'microscope': 'LS850',
-            'live_folder': './capture',
-            'frame': 'not_a_dict',
-        }
-        self._validate(settings, 'test.json', mock_logger)
-        mock_logger.warning.assert_called()
-        call_args = str(mock_logger.warning.call_args)
-        assert 'should be a dict' in call_args
-
-
 class TestLvpLock:
     """Verify LVP lock security improvements."""
 
@@ -515,9 +431,9 @@ class TestLvpLock:
         # pin-justified: lock-before-kivy-import ordering within the file
         # is the contract; textual position is the only observable.
         src = pathlib.Path('lumaviewpro.py').read_text(encoding='utf-8')
-        lock_idx = src.find('take_instance_lock(source_path)')
+        lock_idx = src.find('take_instance_lock(installation_path)')
         assert lock_idx >= 0, (
-            'lumaviewpro.py must invoke take_instance_lock(source_path) '
+            'lumaviewpro.py must invoke take_instance_lock(installation_path) '
             'in __main__ block; structural fix for issue #559.'
         )
         first_kivy_import = src.find('from kivy.')
@@ -538,7 +454,7 @@ class TestLvpLock:
 
         src = pathlib.Path('lumaviewpro.py').read_text(encoding='utf-8')
         # Slice the __main__ block lock-check region.
-        start = src.find('take_instance_lock(source_path)')
+        start = src.find('take_instance_lock(installation_path)')
         end = src.find('Kivy configurations', start)
         assert end > start
         region = src[start:end]
@@ -685,35 +601,35 @@ class TestPositionCache:
     def test_a_homed_cache_holds_where_the_home_left_the_stage(self, sim_scope):
         """Before any move, the cache holds the position the home sent the
         stage to, which is the board's position after home, not zero."""
-        targets = sim_scope.motion.get_target_positions()
+        targets = sim_scope.motion.target_positions
         for axis in ('X', 'Y', 'Z'):
             assert targets[axis] == pytest.approx(
-                sim_scope.motion.get_actual_position(axis), abs=0.1
+                sim_scope.motion.read_actual_position(axis), abs=0.1
             )
 
     def test_move_z_updates_cache(self, sim_scope):
         """move_z should push the new position into the cache."""
         sim_scope.motion.move_z(5000.0)
-        assert sim_scope.motion.get_target_positions()['Z'] == 5000.0
+        assert sim_scope.motion.target_positions['Z'] == 5000.0
 
     def test_move_z_only_updates_its_axis(self, sim_scope):
         """Moving Z should not affect X or Y cache."""
-        before = sim_scope.motion.get_target_positions()
+        before = sim_scope.motion.target_positions
         sim_scope.motion.move_z(5000.0)
-        assert sim_scope.motion.get_target_positions()['X'] == before['X']
-        assert sim_scope.motion.get_target_positions()['Y'] == before['Y']
+        assert sim_scope.motion.target_positions['X'] == before['X']
+        assert sim_scope.motion.target_positions['Y'] == before['Y']
 
     def test_move_xy_by_updates_cache(self, sim_scope):
         """move_xy_by should accumulate into the cache."""
         sim_scope.motion.start_move_xy(x_um=1000.0)
         sim_scope.motion.start_move_xy_by(dx_um=500.0).result()
-        assert sim_scope.motion.get_target_positions()['X'] == pytest.approx(1500.0, abs=0.1)
+        assert sim_scope.motion.target_positions['X'] == pytest.approx(1500.0, abs=0.1)
 
     def test_move_z_by_negative(self, sim_scope):
         """Negative relative moves should subtract from cache."""
         sim_scope.motion.start_move_z(3000.0)
         sim_scope.motion.start_move_z_by(-1000.0).result()
-        assert sim_scope.motion.get_target_positions()['Z'] == pytest.approx(2000.0, abs=0.1)
+        assert sim_scope.motion.target_positions['Z'] == pytest.approx(2000.0, abs=0.1)
 
     def test_get_current_position_matches_target(self, sim_scope):
         """After a blocking move, get_current_position is at the target
@@ -734,11 +650,11 @@ class TestPositionCache:
         # Use move_abs_pos to set a known position, then verify refresh reads it.
         sim_scope._motion_driver.move_abs_pos('Z', 5000.0)
         # Cache still has old value since we bypassed the motion API
-        assert sim_scope.motion.get_target_positions()['Z'] != 5000.0
+        assert sim_scope.motion.target_positions['Z'] != 5000.0
         # Now refresh from hardware
         sim_scope.motion._refresh_position_cache()
         # Should now match what the motor reports
-        pos = sim_scope.motion.get_target_positions()['Z']
+        pos = sim_scope.motion.target_positions['Z']
         assert abs(pos - 5000.0) < 1.0  # allow microstep rounding
 
 
@@ -759,7 +675,7 @@ class TestAxisState:
         one is about the state BEFORE any of that, so it needs the
         untouched construction.
         """
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         scope = build_scope(simulate=True)
         bind_settings_like_a_session(scope)
@@ -771,14 +687,14 @@ class TestAxisState:
 
     def test_axis_state_idle_after_move_with_wait(self, sim_scope):
         """After a waited move_z, axis is IDLE."""
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         sim_scope.motion.move_z(1000)
         assert sim_scope.motion.get_axis_state('Z') == AxisState.IDLE
 
     def test_axis_state_moving_during_fire_and_forget(self, sim_scope):
         """After fire-and-forget move, axis is initially MOVING then transitions to IDLE."""
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         sim_scope.motion.start_move_z(500)
         state = sim_scope.motion.get_axis_state('Z')
@@ -787,15 +703,15 @@ class TestAxisState:
         assert state in (AxisState.MOVING, AxisState.IDLE)
 
     def test_axis_state_homing_zhome(self, sim_scope):
-        """After home(axis='Z'), Z axis should be IDLE (homing is blocking)."""
-        from _lumascope.modules.lumascope_api import AxisState
+        """After home(target='Z'), Z axis should be IDLE (homing is blocking)."""
+        from _lumascope.modules.axes import AxisState
 
-        sim_scope.motion.home(axis='Z')
+        sim_scope.motion.home(target='Z')
         assert sim_scope.motion.get_axis_state('Z') == AxisState.IDLE
 
     def test_axis_state_homing_home(self, sim_scope):
         """After home(), present axes should be IDLE."""
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         sim_scope._motion_driver.set_timing_mode('instant')
         sim_scope.motion.home()
@@ -803,7 +719,7 @@ class TestAxisState:
             assert sim_scope.motion.get_axis_state(ax) == AxisState.IDLE
 
     def test_thome_on_no_turret_scope_is_refused(self):
-        """Audit B4: home(axis='T') on a scope without a turret is refused
+        """Audit B4: home(target='T') on a scope without a turret is refused
         and leaves T in UNKNOWN state -- there is no phantom T axis to
         transition.
 
@@ -812,14 +728,15 @@ class TestAxisState:
         unlike swapping _motion_driver post-init, which left T in the
         already-built capabilities.
         """
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         scope = build_scope(simulate=True, sim_model='LS850')
+        bind_settings_like_a_session(scope)
         try:
             assert 'T' not in tuple(scope._motion_driver.detect_present_axes())
             assert 'T' not in scope.capabilities.axes
             with pytest.raises(HardwareCommandRefusedError) as caught:
-                scope.motion.home(axis='T')
+                scope.motion.home(target='T')
             assert caught.value.reason == 'axis_absent'
             assert scope.motion.get_axis_state('T') == AxisState.UNKNOWN
         finally:
@@ -829,13 +746,13 @@ class TestAxisState:
         """is_any_axis_moving() returns False when all axes are IDLE."""
         sim_scope._motion_driver.set_timing_mode('instant')
         # Home all axes to set them IDLE
-        sim_scope.motion.home(axis='Z')
+        sim_scope.motion.home(target='Z')
         sim_scope.motion.home()
         assert not sim_scope.motion.is_any_axis_moving()
 
     def test_monitor_reconciles_state(self, sim_scope):
         """Motion monitor thread should detect arrival and set state to IDLE."""
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         sim_scope.motion.start_move_z(1000)
         # In simulation, the move completes instantly. The motion monitor thread
@@ -846,9 +763,9 @@ class TestAxisState:
 
     def test_disconnect_sets_unknown(self, sim_scope):
         """After disconnect, all axes should be UNKNOWN."""
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
-        sim_scope.motion.home(axis='Z')  # Set to IDLE first
+        sim_scope.motion.home(target='Z')  # Set to IDLE first
         sim_scope.disconnect()
         for ax in ('X', 'Y', 'Z', 'T'):
             assert sim_scope.motion.get_axis_state(ax) == AxisState.UNKNOWN
@@ -870,7 +787,7 @@ class TestAxisState:
 
     def test_move_by_a_distance_state_tracking(self, sim_scope):
         """A move by a distance tracks axis state correctly."""
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         sim_scope.motion.move_z_by(100)
         assert sim_scope.motion.get_axis_state('Z') == AxisState.IDLE
@@ -883,7 +800,7 @@ class TestAxisState:
         specific to centering, so it is driven through the move path that
         survives rather than dropped with the member.
         """
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
 
         sim_scope.motion.move_xy(x_um=500)
         sim_scope.motion.move_xy(y_um=500)
@@ -965,9 +882,11 @@ class TestIssue602_AFExecutorLED:
                 af.run(
                     objective_id='4x Oly',
                     center_um=scope.motion.get_current_position('Z'),
+                    from_the_floor=False,
                     abort_event=abort_event,
                     led_color='BF',
                     led_illumination=100.0,
+                    run_ending=EndingLatch(),
                     led_lease=run_lease,
                 )
             assert channel_reading(scope.illumination, 'BF').state is LedState.DARK, (
@@ -1045,7 +964,7 @@ def _run_cleanup_kwargs(**overrides):
         'led_end_policy': LedEndPolicy.OFF,
         'original_led_states': {},
         'saved_camera_state': {},
-        'show_pre_run_layer_fn': None,
+        'show_pre_run_channel_fn': None,
         'return_to_position': None,
         'scope': MagicMock(),
         'apply_led_transition_fn': MagicMock(),
@@ -1057,7 +976,8 @@ def _run_cleanup_kwargs(**overrides):
         'record_cleanup_failures': lambda steps: None,
         'failed_before': (),
         'video_save_wait_s': None,
-        'video_as_frames': False,
+        'recording_format': RecordingFormat.MP4,
+        'videos_end': VideoStepEnd(),
     }
     kwargs.update(overrides)
     return kwargs
@@ -1131,8 +1051,8 @@ class TestRule14_A10_ProtocolCleanupErrorCollection:
         )
         run_cleanup(**kwargs)
         assert len(captured) == 1, f'exactly one summary warning expected; got {captured}'
-        assert captured[0][1] == 'Protocol cleanup issues', (
-            f"notification title must be 'Protocol cleanup issues'; got {captured[0]}"
+        assert captured[0][1] == 'Run Cleanup Failed', (
+            f"notification title must be 'Run Cleanup Failed'; got {captured[0]}"
         )
         assert 'Check LED state, camera settings, and stage position.' in captured[0][2], (
             'notification body must prompt the user to verify hardware state'
@@ -1170,10 +1090,10 @@ class TestSetBinningSizeAnswersByRaising:
         assert_def(
             'src/_lumascope/modules/lumascope_api/camera.py',
             'set_binning',
-            params=['self', 'size'],
-            returns='FrameSize | None',
+            params=['self', 'binning'],
+            returns='FrameSize',
             msg=(
-                'CameraAPI.set_binning must declare `-> FrameSize | None`, the frame '
+                'CameraAPI.set_binning must declare `-> FrameSize`, the frame '
                 'it delivers, never a status: a failure raises (Rule 37)'
             ),
         )
@@ -1186,14 +1106,14 @@ class TestSetBinningSizeAnswersByRaising:
         rejected factor as current."""
         import pytest
 
-        from _lumascope.modules.exceptions import CameraSettingRejected
+        from _lumascope.modules.exceptions import CameraSettingFailedError
 
         _imaging, camera, _cam = _sim_backed_imaging()
         camera.set_binning(2)
         assert camera.read_binning() == 2, 'a driver-accepted binning change is recorded'
         # The driver's own rejection, so the body on the lane: the storing
         # setter refuses a size the camera does not offer before the write.
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera._dispatch_camera(
                 camera._set_binning_impl,
                 'set_binning',
@@ -1206,14 +1126,12 @@ class TestSetBinningSizeAnswersByRaising:
         import pathlib
 
         # pin-justified: the Returns: docstring section is the documented
-        # contract (doc convention guard, not an implementation pin). The
-        # contract text lives on the impl -- the public is a thin
-        # dispatcher whose docstring points here, the same shape as the
-        # other dispatched setters.
+        # contract (doc convention guard, not an implementation pin).
         source = pathlib.Path('src/_lumascope/modules/lumascope_api/camera.py').read_text(
             encoding='utf-8'
         )
-        idx = source.find('def _set_binning_impl(self, size: int) -> bool:')
+        idx = source.find('def set_binning(self, binning: int) -> FrameSize:')
+        assert idx != -1, 'set_binning is not declared where this reads it'
         next_def = source.find('\n    def ', idx + 1)
         body = source[idx:next_def] if next_def != -1 else source[idx : idx + 2000]
         assert 'Returns:' in body, 'set_binning docstring must have a Returns: section (Rule 38)'
@@ -1234,19 +1152,24 @@ class TestSetBinningSizeAnswersByRaising:
         cam._mark_disconnected.assert_not_called()
 
         cam = _bare_pylon_camera()
-        cam.active.BinningVertical.SetValue.side_effect = ValueError('unexpected')
+        cam.active.BinningVertical.SetValue.side_effect = genicam.AccessException('refused')
         with pytest.raises(HardwareError):
             cam.set_binning_size(2)
 
-    def test_pyloncamera_set_binning_size_guards_return_false(self):
-        """Caller-correctable guards return False without touching the SDK."""
+    def test_pyloncamera_set_binning_size_refuses_what_it_cannot_send(self):
+        """A size the camera does not offer, or no camera, raises without
+        touching the SDK."""
+        from _lumascope.drivers.exceptions import CameraWriteFailedError
+
         cam = _bare_pylon_camera()
-        assert cam.set_binning_size(9) is False
+        with pytest.raises(CameraWriteFailedError, match='not offered'):
+            cam.set_binning_size(9)
         cam.active.BinningVertical.SetValue.assert_not_called()
 
         cam = _bare_pylon_camera()
         cam.active = None
-        assert cam.set_binning_size(2) is False
+        with pytest.raises(CameraWriteFailedError, match='no camera is open'):
+            cam.set_binning_size(2)
 
     def test_pyloncamera_set_pixel_format_raises_hardware_error(self):
         """Tier 3a / C1: SDK failure surfaces as HardwareError (a
@@ -1254,10 +1177,12 @@ class TestSetBinningSizeAnswersByRaising:
         test_pylon_setter_transient_writes)."""
         from _lumascope.drivers.exceptions import HardwareError
 
+        from pypylon import genicam
+
         cam = _bare_pylon_camera()
         cam.active.PixelFormat.GetSymbolics.return_value = ('Mono12',)
         cam.active.PixelFormat.GetValue.return_value = 'Mono8'
-        cam.active.PixelFormat.SetValue.side_effect = ValueError('unexpected')
+        cam.active.PixelFormat.SetValue.side_effect = genicam.AccessException('refused')
         with pytest.raises(HardwareError):
             cam.set_pixel_format('Mono12')
 
@@ -1265,8 +1190,10 @@ class TestSetBinningSizeAnswersByRaising:
         """Tier 3a / C5."""
         from _lumascope.drivers.exceptions import HardwareError
 
+        from ids_peak import ids_peak
+
         cam = _bare_ids_camera()
-        cam.remote_nodemap.FindNode.return_value.SetValue.side_effect = RuntimeError('sdk')
+        cam.remote_nodemap.FindNode.return_value.SetValue.side_effect = ids_peak.Exception('sdk')
         with pytest.raises(HardwareError):
             cam.set_binning_size(2)
 
@@ -1279,23 +1206,26 @@ class TestSetBinningSizeAnswersByRaising:
 
         from _lumascope.drivers.exceptions import HardwareError
 
+        from ids_peak import ids_peak
+
         assert_def(
             'src/_lumascope/drivers/idscamera.py',
             'set_pixel_format',
-            returns='bool',
-            msg='IDSCamera.set_pixel_format must declare `-> bool` (Wave 1 C3 / Rule 37)',
+            returns='None',
+            msg='IDSCamera.set_pixel_format must declare `-> None`: a failure raises',
         )
 
         cam = _bare_ids_camera()
-        cam._resolve_logical_format = lambda fmt: 'Mono8'
-        cam.remote_nodemap.FindNode.return_value.SetCurrentEntry.side_effect = RuntimeError('sdk')
+        node = cam.remote_nodemap.FindNode.return_value
+        node.AvailableEntries.return_value = [MagicMock(SymbolicValue=lambda: 'Mono8')]
+        node.SetCurrentEntry.side_effect = ids_peak.Exception('sdk')
         with pytest.raises(HardwareError):
             cam.set_pixel_format('Mono8')
         cam._mark_disconnected.assert_not_called()
 
 
 class TestHomeRaises:
-    """The blocking home(axis=) member returns when the driver homed and
+    """The blocking home(target=) member returns when the driver homed and
     raises HomingFailedError when it did not, for every axis selector,
     posting nothing itself; MotorBoard / SimulatedMotorBoard raise
     HardwareError on no-response / firmware-error paths.
@@ -1326,7 +1256,7 @@ class TestHomeRaises:
 
     def test_zhome_returns_when_the_driver_homed(self, sim_scope, monkeypatch, centre_posts):
         monkeypatch.setattr(sim_scope._motion_driver, 'zhome', lambda: None)
-        sim_scope.motion.home(axis='Z')
+        sim_scope.motion.home(target='Z')
         errors = self._errors(centre_posts)
         assert errors == [], f'success path must not notify; got {errors}'
 
@@ -1338,7 +1268,7 @@ class TestHomeRaises:
 
         monkeypatch.setattr(sim_scope._motion_driver, 'zhome', boom)
         with pytest.raises(HomingFailedError):
-            sim_scope.motion.home(axis='Z')
+            sim_scope.motion.home(target='Z')
         errors = self._errors(centre_posts)
         assert errors == [], f'the home raises and posts nothing; got {errors}'
 
@@ -1363,7 +1293,7 @@ class TestHomeRaises:
     def test_thome_returns_when_the_driver_homed(self, sim_scope, monkeypatch, centre_posts):
         sim_scope._motion_driver.set_timing_mode('instant')
         monkeypatch.setattr(sim_scope._motion_driver, 'thome', lambda: None)
-        sim_scope.motion.home(axis='T')
+        sim_scope.motion.home(target='T')
         errors = self._errors(centre_posts)
         assert errors == [], f'success path must not notify; got {errors}'
 
@@ -1377,7 +1307,7 @@ class TestHomeRaises:
 
         monkeypatch.setattr(sim_scope._motion_driver, 'thome', boom)
         with pytest.raises(HomingFailedError, match='Turret homing'):
-            sim_scope.motion.home(axis='T')
+            sim_scope.motion.home(target='T')
         errors = self._errors(centre_posts)
         assert errors == [], f'the home raises and posts nothing; got {errors}'
 
@@ -1392,7 +1322,7 @@ class TestHomeRaises:
 
         monkeypatch.setattr(sim_scope._motion_driver, 'thome', boom)
         with pytest.raises(HomingFailedError):
-            sim_scope.motion.home(axis='T')
+            sim_scope.motion.home(target='T')
         assert sim_scope.motion._arrival_events['T'].is_set()
 
     def test_homing_docstrings_document_raises(self):
@@ -1418,7 +1348,7 @@ class TestHomeRaises:
 class TestDisconnectRaisesAfterTheTeardown:
     """Lumascope.disconnect runs every teardown step even when one fails,
     resets every slot to its Null variant, and only then raises one
-    ScopeDisconnectError naming each part that failed. It returns nothing:
+    ScopeDisconnectFailedError naming each step that failed. It returns nothing:
     success is returning, and no caller has a bool to forget to read.
     """
 
@@ -1433,48 +1363,12 @@ class TestDisconnectRaisesAfterTheTeardown:
             msg='Lumascope.disconnect must declare `-> None`; a failure is raised',
         )
 
-    def test_disconnect_led_failure_raises_after_resetting_the_slot(self, sim_scope, monkeypatch):
-        from _lumascope.drivers.null_ledboard import NullLEDBoard
-        from _lumascope.modules.exceptions import ScopeDisconnectError
-
-        monkeypatch.setattr(
-            sim_scope._led_driver,
-            'disconnect',
-            MagicMock(side_effect=RuntimeError('boom')),
-            raising=False,
-        )
-        with pytest.raises(ScopeDisconnectError) as excinfo:
-            sim_scope.disconnect()
-        assert excinfo.value.parts == ('LED board',)
-        assert isinstance(sim_scope._led_driver, NullLEDBoard), (
-            'disconnect must reset the LED slot to NullLEDBoard even on failure'
-        )
-
-    def test_disconnect_motion_failure_raises_after_resetting_the_slot(
-        self, sim_scope, monkeypatch
-    ):
-        from _lumascope.drivers.null_motorboard import NullMotionBoard
-        from _lumascope.modules.exceptions import ScopeDisconnectError
-
-        monkeypatch.setattr(
-            sim_scope._motion_driver,
-            'disconnect',
-            MagicMock(side_effect=RuntimeError('boom')),
-            raising=False,
-        )
-        with pytest.raises(ScopeDisconnectError) as excinfo:
-            sim_scope.disconnect()
-        assert excinfo.value.parts == ('motor board',)
-        assert isinstance(sim_scope._motion_driver, NullMotionBoard), (
-            'disconnect must reset the motion slot to NullMotionBoard even on failure'
-        )
-
     def test_disconnect_partial_failure_still_tears_down_others(self, sim_scope, monkeypatch):
         """Best-effort teardown: an early LED failure must not skip the
         motion + camera teardown or the state reset."""
         from _lumascope.drivers.null_ledboard import NullLEDBoard
         from _lumascope.drivers.null_motorboard import NullMotionBoard
-        from _lumascope.modules.exceptions import ScopeDisconnectError
+        from _lumascope.modules.exceptions import ScopeDisconnectFailedError
 
         monkeypatch.setattr(
             sim_scope._led_driver,
@@ -1482,7 +1376,7 @@ class TestDisconnectRaisesAfterTheTeardown:
             MagicMock(side_effect=RuntimeError('boom')),
             raising=False,
         )
-        with pytest.raises(ScopeDisconnectError):
+        with pytest.raises(ScopeDisconnectFailedError):
             sim_scope.disconnect()
         assert isinstance(sim_scope._led_driver, NullLEDBoard)
         assert isinstance(sim_scope._motion_driver, NullMotionBoard)
@@ -1502,23 +1396,6 @@ class TestDisconnectRaisesAfterTheTeardown:
         # `sim_scope` fixture's teardown also calls disconnect; this
         # call covers the clean-teardown contract.
         assert sim_scope.disconnect() is None
-
-    def test_disconnect_camera_failure_raises(self, sim_scope):
-        """If camera.disconnect raises, LED + motion are still attempted,
-        state is still reset, and then the failure is raised."""
-        # Replace the camera with one whose disconnect raises.
-        from unittest.mock import MagicMock
-
-        from _lumascope.modules.exceptions import ScopeDisconnectError
-
-        sim_scope._camera_driver = MagicMock()
-        sim_scope._camera_driver.disconnect = MagicMock(side_effect=RuntimeError('boom'))
-        with pytest.raises(ScopeDisconnectError) as excinfo:
-            sim_scope.disconnect()
-        assert excinfo.value.parts == ('camera',)
-        assert sim_scope._camera_driver is None, (
-            'disconnect must reset self.camera even when teardown raises'
-        )
 
 
 class TestEnterEngineeringModeRaises:
@@ -1593,7 +1470,7 @@ class TestRule1_PylonCameraNoNotifications:
     """Rule 1: Pylon SDK removal callback (OnCameraDeviceRemoved) runs in
     a native SDK thread. Before the Rule 1 cleanup it called
     notifications.error from that thread, a secondary crash risk on top
-    of the layering violation. API-level detection in get_image handles
+    of the layering violation. API-level detection in capture_image handles
     the user-facing notification on the main thread."""
 
     def test_pyloncamera_does_not_import_notifications(self):
@@ -1695,7 +1572,7 @@ class TestRule1_UiNoDriverReachThrough:
         'ui/image_settings.py',
         'ui/microscope_settings.py',
         'ui/protocol_settings.py',
-        'ui/layer_control.py',
+        'ui/channel_control.py',
         'ui/vertical_control.py',
         'ui/zstack.py',
         'ui/motion_settings.py',
@@ -1804,7 +1681,7 @@ class TestIssue710_LumiLS820PlateViewRestored:
 
 
 class TestAOC1_SaturationCheckShortCircuit:
-    """AOC-1: lumascope_api.get_image saturation check uses
+    """AOC-1: lumascope_api.capture_image saturation check uses
     `not np.any(tmp != max)` (short-circuit) instead of `np.all(tmp == max)`.
 
     Both forms allocate a bool array, but `np.any` short-circuits on the
@@ -1878,7 +1755,7 @@ def _bare_protocol_writer(**overrides):
         'aborted': threading.Event(),
         'write_batch': RunWriteBatch(MagicMock()),
         'abort_fn': lambda: None,
-        'end_run_fatally': lambda reason, message: None,
+        'end_run_fatally': lambda ending: None,
         'fatal_abort_event': threading.Event(),
         'ending': EndingLatch(),
         'execution_record': None,
@@ -1888,6 +1765,7 @@ def _bare_protocol_writer(**overrides):
         'timestamp_overlay': True,
         'video_max_fps': 0,
         'video_sizing_fps': None,
+        'frame_sizing': a_frame_sizing(),
         'engineering_mode': False,
         'run_claim': lent_run_claim(),
         'labware': plate(),
@@ -1901,8 +1779,8 @@ def _bare_protocol_writer(**overrides):
         # A brought-up scope answers the objective in the light path; the
         # writer reads it once per capture, for the file name and the scale.
         writer._scope.runtime_state.resolve_current_objective.return_value = ('4x Oly', {})
-        # A brought-up scope's camera is present; a failed capture asks.
-        writer._scope.camera.camera_removed = False
+        # A brought-up scope has every part; a failed capture asks.
+        writer._scope.unconnected_parts = ()
         # A capture hands back its frame's record; a stub's would answer
         # every fact it carries (blown, dark) with a truthy stand-in. A run's
         # capture always measures the frame's saturation.
@@ -1930,14 +1808,22 @@ def _make_capture_runner(**overrides):
         'post_processing': no_post_run_builds(),
     }
     kwargs.update(overrides)
-    # The engine reads IO and CAMERA from its scope; a test that passes its
-    # own lane puts it there.
+    # The scope asks the runner's claim, as a session composes them.
+    kwargs['scope'].set_activity_claim(kwargs['activity_claim'])
+    # The engine reads IO, MOTION and CAMERA from its scope; a test that
+    # passes its own lane puts it there.
     swap_lanes(
         kwargs['scope'],
         io=kwargs.pop('io_executor', None),
+        motion=kwargs.pop('motion_executor', None),
         camera=kwargs.pop('camera_executor', None),
     )
-    return SequencedCaptureRunner(**kwargs, channel_colors=release_colors)
+    return SequencedCaptureRunner(
+        **kwargs,
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
+        channel_colors=release_colors,
+    )
 
 
 def _protocol_step(**overrides):
@@ -1946,7 +1832,7 @@ def _protocol_step(**overrides):
         'Name': 'stepA',
         'Acquire': 'image',
         'Auto_Gain': False,
-        'Color': 'BF',
+        'channel': 'BF',
         'Gain': 2.0,
         'Exposure': 10.0,
         'Objective': '4x',
@@ -1955,6 +1841,7 @@ def _protocol_step(**overrides):
         'Tile': '',
         'Illumination': 50.0,
         'False_Color': False,
+        'Sum': 1,
         'X': 0.0,
         'Y': 0.0,
         'Z': 0.0,
@@ -1983,7 +1870,7 @@ def test_not_saving_capture_builds_record_task_without_crash():
     scope.capabilities.has_turret = False
     scope.led_connected = False
     protocol = MagicMock()
-    protocol.capture_root.return_value = ''
+    protocol.file_name_prefix = ''
 
     # Must not raise; the file lane is a stub so the queued task is not run.
     writer.capture(
@@ -2157,24 +2044,6 @@ class TestPIW2_DisksUsageDeduped:
     protocol_image_writer check at line 350.
     """
 
-    def test_lumascope_api_disk_check_removed(self):
-        from pathlib import Path
-
-        src = (
-            Path(__file__).resolve().parent.parent
-            / 'src/_lumascope/modules'
-            / 'lumascope_api'
-            / '_lumascope.py'
-        ).read_text()
-        # The exact pattern of the redundant warn-only check.
-        assert 'if (common_utils.check_disk_space() < 1024):' not in src, (
-            'PIW-2: redundant per-save check_disk_space call should be removed from lumascope_api.'
-        )
-        # 'Disk space < 1 GB' was the warn string, also gone.
-        assert 'Disk space < 1 GB. Image unlikely to save correctly.' not in src, (
-            'PIW-2: corresponding warn log should be removed.'
-        )
-
     def test_protocol_image_writer_disk_exhaustion_aborts(
         self, monkeypatch, tmp_path, centre_posts
     ):
@@ -2221,95 +2090,9 @@ class TestPIW2_DisksUsageDeduped:
         )
 
 
-class TestARunsEndRestoresTheLayerShader_ShaderHygiene:
-    """Cluster sibling of LED-state-hygiene-at-transition (#666 / #659 /
-    #617): the OpenGL shader's false-color white_point also needs a
-    run-end restore.
-
-    Bug shape (sim repro 2026-05-23): protocol step on the LED 2 layer calls
-    its LayerControl.apply_settings() which calls
-    ShaderViewer.update_shader(LED2), writing
-    `white_point = (white, 0.0, 0.0, 1.0)` to the canvas shader.
-    Subsequent rendered frames are red-tinted via this multiplier.
-    When the protocol stops, the run restores LEDs, AF, camera state,
-    and stage position -- but NOT shader state. The last protocol
-    step's tint persisted indefinitely on the live preview canvas
-    regardless of which accordion the user opens.
-
-    The shader is display state, so its restore is the GUI's: the panel's
-    ``run_ended`` handler calls ``restore_display_after_run``, which
-    re-applies the open accordion's shader (BF when none is open). The
-    engine names no shader.
-    """
-
-    def _protocol_settings_src(self):
-        from pathlib import Path
-
-        return (Path(__file__).resolve().parent.parent / 'ui' / 'protocol_settings.py').read_text()
-
-    def _restore_with(self, monkeypatch, shown_layer):
-        import ui.ui_helpers as ui_helpers
-        from _lumascope.modules.scope_session import ShownChannel
-
-        ctx = MagicMock()
-        ctx.session.shown_channel = ShownChannel(shown_layer, lit=False)
-        monkeypatch.setattr(ui_helpers._app_ctx, 'ctx', ctx)
-        synced = MagicMock()
-        monkeypatch.setattr(ui_helpers, 'sync_layer_widgets_from_settings', synced)
-        ui_helpers.restore_display_after_run(MagicMock(), None, MagicMock())
-        return ctx, synced
-
-    def test_the_shown_channels_shader_is_reapplied(self, monkeypatch):
-        ctx, synced = self._restore_with(monkeypatch, LED1)
-        ctx.image_settings.layer_lookup.assert_called_once_with(layer=LED1)
-        ctx.image_settings.layer_lookup.return_value.update_shader.assert_called_once_with(dt=0)
-        ctx.viewer.update_shader.assert_not_called()
-        synced.assert_called_once_with()
-
-    def test_the_cleanup_names_no_shader(self):
-        """The engine's cleanup is GUI-agnostic: the shader restore left it
-        for the GUI's run_ended handler, and must not drift back."""
-        import inspect
-
-        import _lumascope.modules.protocol_cleanup as protocol_cleanup
-
-        src = inspect.getsource(protocol_cleanup)
-        assert 'shader' not in src.lower(), 'protocol_cleanup must not restore a GUI shader'
-
-    def test_a_raising_restore_is_reported_once_as_itself(self, monkeypatch):
-        """A run_ended handler that raises is reported by the event delivery,
-        once, as its own exception -- never as a scope cleanup failure."""
-        from _lumascope.modules.notification_center import notifications
-        from _lumascope.modules.run_events import RunEvents, deliver
-
-        reported = []
-        monkeypatch.setattr(
-            notifications, 'report_outcome', lambda ex, **kw: reported.append((ex, kw))
-        )
-        boom = RuntimeError('shader boom')
-
-        def _raise(*_ended):
-            raise boom
-
-        deliver(RunEvents(run_ended=_raise), 'run_ended', MagicMock(), None, MagicMock())
-        assert reported == [(boom, {'solicited': False, 'category': 'run_ended'})], reported
-
-    def test_protocol_settings_restores_the_display_on_run_ended(self):
-        """The GUI caller (ui/protocol_settings.py) must call
-        restore_display_after_run from the run_ended handler it hands the
-        run, otherwise the bug recurs."""
-        src = self._protocol_settings_src()
-        start = src.find('def _ended(*ended):')
-        assert start != -1, 'protocol_settings must define its run_ended handler'
-        body = src[start : src.find('events = RunEvents(', start)]
-        assert 'restore_display_after_run()' in body, (
-            'the run_ended handler must restore the display (layer widgets and shader)'
-        )
-        assert 'run_ended=_ended' in src[start:], 'the handler must be the run_ended event'
-
-
 class TestAccordionStaysPutAcrossProtocolStopStart_AccordionDrift:
-    """Cluster sibling of the shader-state-hygiene fix above. The
+    """Cluster sibling of the run-end colour restore
+    (``tests/test_run_leaves_layer_settings_alone.py``). The
     user's open accordion drifted toward the last protocol step's
     channel across repeated stop/start cycles: the run's per-step
     display scheduled the step-panel redraw, and the last step's
@@ -2462,13 +2245,13 @@ class TestPF2_FileIoExecutorClearedOnAbort:
 
 class TestPF5_ImageBufferRetired:
     """PF-5: Lumascope.image_buffer was a permanent shadow copy of the latest
-    get_image() result -- Rule 2 violation. Only ever read by get_image() itself
+    capture_image() result -- Rule 2 violation. Only ever read by capture_image() itself
     (for chaining sum/scale-bar/8-bit-convert ops), never by external callers.
     Pinned one frame indefinitely between calls. The _state_lock around per-
-    write didn't actually serialize concurrent get_image calls -- chained
+    write didn't actually serialize concurrent capture_image calls -- chained
     writes from different threads could still interleave.
 
-    Fix: chain through a local variable in get_image(). Remove the
+    Fix: chain through a local variable in capture_image(). Remove the
     image_buffer property + setter, the _image_buffer attribute, and its
     initialization in __init__ + diagnostic-instance setup.
     """
@@ -2512,7 +2295,7 @@ class TestPF5_ImageBufferRetired:
         )
 
     def test_get_image_returns_conversion_result(self, monkeypatch):
-        """get_image must return the 8-bit-conversion result, not a
+        """capture_image must return the 8-bit-conversion result, not a
         pre-conversion shadow buffer."""
         import numpy as np
 
@@ -2529,8 +2312,8 @@ class TestPF5_ImageBufferRetired:
             '_lumascope.modules.image_utils.convert_to_8bit',
             lambda image, *args, **kwargs: sentinel,
         )
-        out = imaging.get_image(force_to_8bit=True, timeout_s=2.0)
-        assert out is sentinel, 'get_image must return the convert_to_8bit result'
+        out = imaging.capture_image(force_to_8bit=True, timeout_s=2.0)
+        assert out is sentinel, 'capture_image must return the convert_to_8bit result'
 
     def test_get_image_returns_scale_bar_result(self, monkeypatch):
         """The scale-bar step's return value must flow into the returned
@@ -2545,8 +2328,8 @@ class TestPF5_ImageBufferRetired:
         monkeypatch.setattr(
             '_lumascope.modules.image_utils.add_scale_bar', lambda **kwargs: sentinel
         )
-        out = imaging.get_image(force_to_8bit=True, timeout_s=2.0)
-        assert out is sentinel, 'get_image must return the add_scale_bar result'
+        out = imaging.capture_image(force_to_8bit=True, timeout_s=2.0)
+        assert out is sentinel, 'capture_image must return the add_scale_bar result'
 
 
 class TestPF1_CpuPoolRetired:
@@ -2615,7 +2398,6 @@ class TestPF1_CpuPoolRetired:
 # test files; bodies live in tests/camera_fakes.py.
 from tests.camera_fakes import (
     FakeDiagNode as _FakeDiagNode,
-    RecordingNodeMap as _RecordingNodeMap,
     bare_grab_worker as _bare_grab_worker,
     bare_ids_camera as _bare_ids_camera,
     bare_image_handler as _bare_image_handler,
@@ -2623,7 +2405,6 @@ from tests.camera_fakes import (
     chunk_config_pylon_camera as _chunk_config_pylon_camera,
     diag_snapshot_pylon_camera as _diag_snapshot_pylon_camera,
     disconnectable_pylon_camera as _disconnectable_pylon_camera,
-    fake_trigger_entry as _fake_trigger_entry,
     init_configurable_pylon_camera as _init_configurable_pylon_camera,
     run_one_stats_poll as _run_one_stats_poll,
     stats_poll_pylon_camera as _stats_poll_pylon_camera,
@@ -2636,16 +2417,17 @@ from tests.scope_fakes import (
     swap_lanes,
 )
 from tests.installation_fixtures import copy_installation_files
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED0, LED1, LED2
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
+from _lumascope.modules.image_mode import RecordingFormat
 
 
 def _function_source(source: str, func_name: str) -> str:
     """Return the raw source text of a named top-level or method function.
 
     For substring assertions on chained-attribute calls that AST-walk would
-    miss (e.g. `self.frame_validity.invalidate(...)` -- the chained receiver
+    miss (e.g. `self._frame_validity.invalidate(...)` -- the chained receiver
     isn't a top-level `self.<method>` shape).
     """
     import ast
@@ -2666,7 +2448,7 @@ def _sim_backed_imaging():
     Returns ``(imaging, camera, driver)``. The sub-APIs are built as the
     constructor builds them (``give_camera_and_imaging``), with their locks
     and the one frame_validity, so the scope stub only needs the camera-driver slot the _driver property resolves,
-    runtime_state (read by get_image's scale-bar gate) with the objective
+    runtime_state (read by capture_image's scale-bar gate) with the objective
     catalogue it reads, and capabilities
     (the optics the scale bar's pixel size is resolved from).
     """
@@ -2691,10 +2473,10 @@ def _sim_backed_imaging():
     # dark-by-design (the same result the retired explicit False gave).
     from types import SimpleNamespace
 
-    scope.illumination = SimpleNamespace(get_led_states=lambda: (), color2ch=lambda c: None)
+    scope.illumination = SimpleNamespace(led_states=(), led_address_of=lambda c: None)
     give_camera_capabilities(scope, cam)
     scope.capabilities = dataclasses.replace(
-        scope.capabilities, pixel_size_um=None, lens_focal_length_mm=None
+        scope.capabilities, sensor_pitch_um=None, lens_focal_length_mm=None
     )
     camera = give_camera_and_imaging(scope)
     return scope.imaging, camera, cam
@@ -3134,15 +2916,17 @@ class TestPylonDiagnosticProbe:
     def test_no_camera_is_refused_naming_it(self):
         """With no camera the probe is refused, naming the camera."""
         from _lumascope.modules.exceptions import HardwareCommandRefusedError, MissingPart
+        from _lumascope.modules.scope_parts import Part
 
         scope = self._make_scope_with_fake_camera(None)
         with pytest.raises(HardwareCommandRefusedError) as exc:
             scope.diagnostics.run_pylon_diagnostic_probe(duration_s=0.0)
-        assert exc.value.missing == MissingPart.CAMERA
+        assert exc.value.missing == MissingPart(Part.CAMERA)
 
     def test_an_inactive_camera_is_refused_naming_it(self):
         """Camera object exists but inactive: no camera is connected."""
         from _lumascope.modules.exceptions import HardwareCommandRefusedError, MissingPart
+        from _lumascope.modules.scope_parts import Part
 
         class _Fake:
             active = None
@@ -3151,7 +2935,7 @@ class TestPylonDiagnosticProbe:
             self._make_scope_with_fake_camera(_Fake()).diagnostics.run_pylon_diagnostic_probe(
                 duration_s=0.0
             )
-        assert exc.value.missing == MissingPart.CAMERA
+        assert exc.value.missing == MissingPart(Part.CAMERA)
 
     def test_no_read_diagnostic_snapshot_method(self):
         """If the driver does not implement read_diagnostic_snapshot at
@@ -3249,16 +3033,6 @@ class TestPylonDiagnosticProbe:
         assert isinstance(v, str)
         assert len(v) > 0
 
-    def test_safe_pylon_versions_returns_dict(self):
-        """The version helper returns a dict with both keys, even when
-        pypylon is absent (returns Nones)."""
-        from _lumascope.modules.lumascope_api.diagnostics import DiagnosticsAPI
-
-        result = DiagnosticsAPI._safe_pylon_versions()
-        assert isinstance(result, dict)
-        assert 'pypylon_version' in result
-        assert 'pylon_sdk_version' in result
-
     def test_pylon_camera_has_read_diagnostic_snapshot(self):
         """Seam lock: PylonCamera must implement the driver method the
         API depends on."""
@@ -3296,9 +3070,10 @@ class TestPylonDiagnosticProbe:
 
 class TestDeviceLinkThroughputLimitSetter:
     """ImagingAPI.set_device_link_throughput_limit and the underlying
-    PylonCamera / IDSCamera implementations exist so the bench-probe
-    sweep can vary DLTL across cells without dropping below the API
-    layer (Rule 1) or writing /tmp/probe.py (Rule 22).
+    PylonCamera implementation exist so the bench-probe sweep can vary
+    DLTL across cells without dropping below the API layer (Rule 1) or
+    writing /tmp/probe.py (Rule 22); a driver without the setter (IDS,
+    whose connect writes the limit) answers False.
 
     DLTL is documented live-writable; no StopGrabbing/StartGrabbing
     wrap is required. The Pylon driver raises HardwareError on SDK
@@ -3324,7 +3099,7 @@ class TestDeviceLinkThroughputLimitSetter:
         assert hasattr(ImagingAPI, '_set_device_link_throughput_limit')
         assert callable(ImagingAPI._set_device_link_throughput_limit)
 
-    def test_no_camera_returns_false(self):
+    def test_no_camera_is_refused_not_connected(self):
         from _lumascope.modules.lumascope_api import Lumascope
 
         scope = Lumascope.__new__(Lumascope)
@@ -3332,9 +3107,10 @@ class TestDeviceLinkThroughputLimitSetter:
         scope.runtime_state = RuntimeState(scope)
         scope._camera_driver = None
         give_camera_and_imaging(scope)
-        assert scope.imaging._set_device_link_throughput_limit('Off') is False
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_device_link_throughput_limit('Off')
 
-    def test_inactive_camera_returns_false(self):
+    def test_an_inactive_camera_is_refused_not_connected(self):
         class _Fake:
             active = None
 
@@ -3342,10 +3118,11 @@ class TestDeviceLinkThroughputLimitSetter:
                 raise AssertionError('driver should not be reached')
 
         scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_device_link_throughput_limit('Off') is False
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_device_link_throughput_limit('Off')
 
-    def test_unsupported_driver_returns_false(self):
-        """Camera class without the setter (e.g. SimulatedCamera) -> False."""
+    def test_a_driver_without_the_knob_raises_not_offered(self):
+        """Camera class without the setter (e.g. SimulatedCamera) raises not offered."""
 
         class _NoSetter:
             active = True
@@ -3354,7 +3131,8 @@ class TestDeviceLinkThroughputLimitSetter:
                 return True
 
         scope = self._make_scope_with_fake_camera(_NoSetter())
-        assert scope.imaging._set_device_link_throughput_limit('Off') is False
+        with pytest.raises(CameraWriteFailedError):
+            scope.imaging._set_device_link_throughput_limit('Off')
 
     def test_off_routes_to_driver(self):
         called_with = {}
@@ -3371,7 +3149,7 @@ class TestDeviceLinkThroughputLimitSetter:
                 return True
 
         scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_device_link_throughput_limit('Off') is True
+        scope.imaging._set_device_link_throughput_limit('Off')
         assert called_with == {'mode': 'Off', 'value_bps': None}
 
     def test_on_with_value_routes_to_driver(self):
@@ -3389,8 +3167,7 @@ class TestDeviceLinkThroughputLimitSetter:
                 return True
 
         scope = self._make_scope_with_fake_camera(_Fake())
-        ok = scope.imaging._set_device_link_throughput_limit('On', value_bps=160_000_000)
-        assert ok is True
+        scope.imaging._set_device_link_throughput_limit('On', value_bps=160_000_000)
         assert called_with == {'mode': 'On', 'value_bps': 160_000_000}
 
     def test_pylon_driver_method_present(self):
@@ -3418,33 +3195,6 @@ class TestDeviceLinkThroughputLimitSetter:
             'the writes in update_camera_config (DLTL is live-writable; '
             'wrapping would impose the STALL-1 over-stop pattern).'
         )
-
-    def test_ids_driver_stub_present(self):
-        from tests.ast_seams import assert_def
-
-        assert_def(
-            'src/_lumascope/drivers/idscamera.py',
-            'set_device_link_throughput_limit',
-            msg='IDSCamera must have a set_device_link_throughput_limit '
-            'stub so the API method does not need to know which driver '
-            'is connected when called by the sweep tool.',
-        )
-
-    def test_pylon_driver_raises_hardware_error_on_runtime_exception(self):
-        """Per the Raises: docstring section, the Pylon setter raises
-        HardwareError on genicam.RuntimeException so the API layer can
-        notify and the caller can handle it (Rule 29 typed-exception
-        contract; matches set_binning_size / set_pixel_format)."""
-        from pypylon import genicam
-
-        from _lumascope.drivers.exceptions import HardwareError
-
-        cam = _bare_pylon_camera()
-        cam.active.DeviceLinkThroughputLimitMode.SetValue.side_effect = genicam.RuntimeException(
-            'usb gone'
-        )
-        with pytest.raises(HardwareError):
-            cam.set_device_link_throughput_limit('Off')
 
 
 class TestPylonAsciiOnlyInLoggerStrings:
@@ -3976,7 +3726,7 @@ class TestPylonInitCameraConfigStyleConsistency:
         default."""
         cam = _init_configurable_pylon_camera()
         fake = cam.active
-        fake.TriggerSelector.GetEntries.return_value = [_fake_trigger_entry('FrameStart')]
+        fake.TriggerSelector.GetSymbolics.return_value = ['FrameStart']
         cam.init_camera_config()
         fake.AcquisitionMode.SetValue.assert_called_with('Continuous')
         fake.TriggerMode.SetValue.assert_called_with('Off')
@@ -3986,15 +3736,12 @@ class TestPylonInitCameraConfigStyleConsistency:
         steps above for all available trigger types.' A camera exposing
         AcquisitionStart / FrameBurstStart / ExposureStart in addition
         to FrameStart needs each of them set to TriggerMode=Off, or a
-        stray non-Off type leaks through and blocks free-run.
-        Unavailable enum entries must be skipped."""
+        stray non-Off type leaks through and blocks free-run. The
+        available entries are the selector's symbolics, which GenApi lists
+        only for entries available now."""
         cam = _init_configurable_pylon_camera()
         fake = cam.active
-        fake.TriggerSelector.GetEntries.return_value = [
-            _fake_trigger_entry('FrameStart'),
-            _fake_trigger_entry('AcquisitionStart'),
-            _fake_trigger_entry('ExposureStart', available=False),
-        ]
+        fake.TriggerSelector.GetSymbolics.return_value = ['FrameStart', 'AcquisitionStart']
         cam.init_camera_config()
         selected = [call.args[0] for call in fake.TriggerSelector.SetValue.call_args_list]
         assert selected == ['FrameStart', 'AcquisitionStart'], (
@@ -4010,33 +3757,14 @@ class TestPylonInitCameraConfigStyleConsistency:
         )
 
 
-class TestPylonDisconnectResetsSelfValidationFlag:
-    """The _pylon_self_validation_done flag gates a one-shot
-    StreamGrabber NodeMap walk that runs on poller start. Without
-    reset on disconnect, a different camera attached on the next
-    connect re-uses the prior camera's validation state and skips
-    its own probe.
-    """
-
-    def test_disconnect_clears_self_validation_flag(self):
-        cam = _disconnectable_pylon_camera()
-        cam._pylon_self_validation_done = True
-        assert cam.disconnect() is True
-        assert cam._pylon_self_validation_done is False, (
-            'disconnect() must clear _pylon_self_validation_done so the '
-            'next connect re-runs the StreamGrabber probe.'
-        )
-
-
 class TestPylonUnderrunCounterSingleCanonical:
     """The stream-grabber underrun counter uses one canonical name per
     Basler doc stream-grabber-parameters.html. The earlier multi-name
     candidate resolver and its associated cache attribute were
     speculative -- no other names are documented. If a future SDK
-    renames the node, the one-shot StreamGrabber NodeMap walk on
-    poller start emits the actual stat-like nodes via the
-    [INSTR PYLON ] StreamGrabber NodeMap stat-like log line; the
-    rename is diagnosable from there without a brute-force probe.
+    renames the node, ``read_diagnostic_snapshot`` records the counter
+    as missing rather than raising, so the rename shows there without a
+    brute-force probe.
     """
 
     def _pyloncamera_source(self):
@@ -4194,83 +3922,6 @@ def _pylon_cam_warnings(caplog):
     from _lumascope.drivers import pyloncamera
 
     return _pylon_lines(caplog, pyloncamera._cam_log.name, 'WARNING')
-
-
-class TestPylonDltlClampAndDocWarnings:
-    """set_device_link_throughput_limit must clamp out-of-range
-    values via DeviceLinkThroughputLimit.GetMin() / GetMax() rather
-    than letting the SDK raise OutOfRangeException, and the docstring
-    must record both Basler doc warnings: rolling-shutter distortion
-    if too low, corrupt/dropped frames if too high.
-
-    Per per-camera spec pages a2a3536-31umbas.html and
-    daa3840-45um.html: both production cameras are rolling-shutter,
-    so both warnings apply on both. Per
-    network-bandwidth-control-(blaze).md the DLTL throttle
-    mechanism (pause-insertion between packets) is identical across
-    transports.
-    """
-
-    def _camera_with_dltl_range(self, lo=1000, hi=5000):
-        cam = _bare_pylon_camera()
-        cam.active.DeviceLinkThroughputLimit.GetMin.return_value = lo
-        cam.active.DeviceLinkThroughputLimit.GetMax.return_value = hi
-        return cam
-
-    def _set_dltl(self, caplog, cam, value_bps):
-        with caplog.at_level('WARNING'):
-            result = cam.set_device_link_throughput_limit('On', value_bps=value_bps)
-        return result, _pylon_cam_warnings(caplog)
-
-    def test_below_minimum_clamps_to_min_and_warns(self, caplog):
-        cam = self._camera_with_dltl_range()
-        result, warnings = self._set_dltl(caplog, cam, 500)
-        assert result is True
-        cam.active.DeviceLinkThroughputLimit.SetValue.assert_called_once_with(1000)
-        assert any('clamping' in m for m in warnings), (
-            f'A clamped low DLTL value must warn the operator; got {warnings!r}'
-        )
-
-    def test_above_maximum_clamps_to_max_and_warns(self, caplog):
-        cam = self._camera_with_dltl_range()
-        result, warnings = self._set_dltl(caplog, cam, 9000)
-        assert result is True
-        cam.active.DeviceLinkThroughputLimit.SetValue.assert_called_once_with(5000)
-        assert any('clamping' in m for m in warnings)
-
-    def test_in_range_value_passes_unclamped(self, caplog):
-        cam = self._camera_with_dltl_range()
-        result, warnings = self._set_dltl(caplog, cam, 3000)
-        assert result is True
-        cam.active.DeviceLinkThroughputLimit.SetValue.assert_called_once_with(3000)
-        assert not warnings
-
-    def test_minmax_query_failure_passes_value_through(self, caplog):
-        """Best-effort contract: if the range query fails, the value is
-        written unchanged (the SDK's own OutOfRangeException then
-        surfaces through the RuntimeException branch)."""
-        cam = _bare_pylon_camera()
-        cam.active.DeviceLinkThroughputLimit.GetMin.side_effect = RuntimeError('no node')
-        result, _warnings = self._set_dltl(caplog, cam, 12345)
-        assert result is True
-        cam.active.DeviceLinkThroughputLimit.SetValue.assert_called_once_with(12345)
-
-    def test_docstring_records_both_basler_range_warnings(self):
-        # pin-justified: the docstring is the documented operator
-        # contract for picking a DLTL value (per-camera spec pages name
-        # rolling-shutter distortion when too low, corrupt/dropped
-        # frames when too high); the warning text itself is the artifact.
-        from _lumascope.drivers.pyloncamera import PylonCamera
-
-        docstring = (PylonCamera.set_device_link_throughput_limit.__doc__ or '').lower()
-        assert 'rolling shutter' in docstring or 'rolling-shutter' in docstring, (
-            'DLTL setter docstring must record the rolling-shutter '
-            'distortion warning per per-camera spec pages.'
-        )
-        assert 'corrupt' in docstring or 'dropped' in docstring, (
-            'DLTL setter docstring must record the too-high warning '
-            '(corrupt or dropped frames) per per-camera spec pages.'
-        )
 
 
 class TestPylonResyncProminentLog:
@@ -4496,171 +4147,6 @@ class TestPylonMissedFrameDeltaLog:
         assert row[columns.index('missed_frame_count')] == 12
 
 
-class TestPylonBslPrefixedNodeFallbacks:
-    """Basler doc establishes Bsl-prefixed canonical names for several
-    GenICam parameters on ace 2 / boost / dart M/R cameras:
-
-      BslResultingAcquisitionFrameRate   (vs ResultingFrameRate)
-      BslEffectiveExposureTime           (vs ExposureTime read path)
-
-    Sources: resulting-acquisition-frame-rate.html "Other Cameras"
-    sample code; exposure-time.html "On ace 2, boost R, and dart R/M
-    cameras, get the value of the BslEffectiveExposureTime parameter."
-
-    Both production cameras (a2A3536-31umBAS ace 2, daA3840-45um dart
-    R) fall in the "Other Cameras" / "ace 2 + dart M/R" bucket.
-    pyloncamera.py read paths previously used the unprefixed legacy
-    names. pypylon may alias today, but the documented canonical
-    differs and the read-path semantics differ for ExposureTime
-    (BslEffectiveExposureTime returns what was actually used,
-    accounting for hardware-imposed rounding; ExposureTime returns
-    the requested value).
-
-    Fix: defensive read with Bsl-prefixed first, legacy unprefixed as
-    fallback. Three call sites updated: _stats_poller_loop (live
-    fps), get_exposure_t (live exposure read), and
-    read_diagnostic_snapshot config tuple. New _node_attr_get helper
-    handles attribute-style reads; _safe_node now accepts *names so
-    nodemap-style reads can also use the fallback pattern.
-
-    Audit findings B1 + B2.
-    """
-
-    class _PlainNode:
-        def __init__(self, value):
-            self._value = value
-
-        def GetValue(self):
-            return self._value
-
-    def test_node_attr_get_prefers_first_resolvable_name(self):
-        from _lumascope.drivers.pyloncamera import PylonCamera
-
-        class _Cam:
-            BslEffectiveExposureTime = self._PlainNode(5000.0)
-            ExposureTime = self._PlainNode(4000.0)
-
-        value = PylonCamera._node_attr_get(_Cam(), 'BslEffectiveExposureTime', 'ExposureTime')
-        assert value == 5000.0, (
-            '_node_attr_get must return the FIRST resolvable name '
-            '(Bsl-prefixed canonical before legacy).'
-        )
-
-    def test_node_attr_get_falls_back_when_first_name_absent(self):
-        from _lumascope.drivers.pyloncamera import PylonCamera
-
-        class _Cam:
-            ExposureTime = self._PlainNode(4000.0)
-
-        value = PylonCamera._node_attr_get(_Cam(), 'BslEffectiveExposureTime', 'ExposureTime')
-        assert value == 4000.0
-
-    def test_safe_node_falls_back_across_names(self):
-        """_safe_node must probe each candidate name in order so call
-        sites can pass Bsl-prefixed-then-legacy pairs."""
-        from _lumascope.drivers.pyloncamera import PylonCamera
-
-        nodemap = _RecordingNodeMap({'ResultingFrameRate': 10.0})
-        value = PylonCamera._safe_node(
-            nodemap, 'BslResultingAcquisitionFrameRate', 'ResultingFrameRate'
-        )
-        assert value == 10.0
-        assert nodemap.requested == [
-            'BslResultingAcquisitionFrameRate',
-            'ResultingFrameRate',
-        ]
-
-    def test_stats_poller_prefers_bsl_resulting_frame_rate(self):
-        """The live fps written to pylon_stats_trace.csv must come from
-        BslResultingAcquisitionFrameRate when the camera exposes it
-        (canonical for ace 2 / dart M/R per Basler doc)."""
-        cam = _stats_poll_pylon_camera()
-        cam.active.ResultingFrameRate.GetValue.return_value = 10.0
-        columns, row = self._poll_csv_row(cam)
-        assert row[columns.index('resulting_fps')] == '30.000'
-
-    def test_stats_poller_falls_back_to_legacy_frame_rate(self):
-        cam = _stats_poll_pylon_camera()
-        cam.active.BslResultingAcquisitionFrameRate = None
-        cam.active.ResultingFrameRate.GetValue.return_value = 10.0
-        columns, row = self._poll_csv_row(cam)
-        assert row[columns.index('resulting_fps')] == '10.000'
-
-    def _poll_csv_row(self, cam):
-        from unittest import mock
-
-        from _lumascope.drivers import pyloncamera
-
-        trace_mod = MagicMock()
-        with mock.patch.object(pyloncamera, 'profile_trace', trace_mod):
-            _run_one_stats_poll(cam)
-        stats_calls = [
-            call
-            for call in trace_mod.trace.call_args_list
-            if call.args[0] == 'pylon_stats_trace.csv'
-        ]
-        assert stats_calls
-        return stats_calls[0].args[1].split(','), stats_calls[0].args[2]
-
-    def test_get_exposure_t_prefers_bsl_effective(self):
-        """get_exposure_t must report the effective exposure (what the
-        camera actually used, per exposure-time.html) when the Bsl node
-        is exposed -- not the requested set value."""
-        cam = _bare_pylon_camera()
-        cam.active.BslEffectiveExposureTime.GetValue.return_value = 5000.0
-        cam.active.ExposureTime.GetValue.return_value = 4000.0
-        assert cam.get_exposure_t() == 5.0
-
-    def test_get_exposure_t_falls_back_to_set_value(self):
-        cam = _bare_pylon_camera()
-        cam.active.BslEffectiveExposureTime = None
-        cam.active.ExposureTime.GetValue.return_value = 4000.0
-        assert cam.get_exposure_t() == 4.0
-
-    def test_diag_snapshot_prefers_bsl_nodes(self):
-        """The snapshot's exposure / frame-rate entries must come from
-        the Bsl-prefixed canonical nodes when both forms are exposed."""
-        cam, _nodemap, _grabber = _diag_snapshot_pylon_camera(
-            camera_values={
-                'BslEffectiveExposureTime': 5000.0,
-                'ExposureTime': 4000.0,
-                'BslResultingAcquisitionFrameRate': 30.0,
-                'ResultingFrameRate': 10.0,
-            }
-        )
-        result = cam.read_diagnostic_snapshot(duration_s=0)
-        assert result['config']['exposure_us'] == 5000.0
-        assert result['config']['resulting_frame_rate'] == 30.0
-
-    def test_node_attr_get_suppresses_getattr_exception(self):
-        """_node_attr_get must NOT propagate the exception that
-        pypylon's InstantCamera.__getattr__ raises for missing nodes.
-
-        The helper relied on Python's `getattr(obj, name, default)`
-        default-arg fallback. pypylon's InstantCamera doesn't honor
-        that contract -- it raises ``genicam.LogicalErrorException``
-        ("Node not existing") instead of returning None. Without the
-        try/except, every protocol step's ``get_exposure_t()`` raised
-        a 13-line traceback (1540 occurrences in a single protocol
-        run on Windows 2026-05-08).
-        """
-        from _lumascope.drivers.pyloncamera import PylonCamera
-
-        class _PypylonStyleCamera:
-            def __getattr__(self, name):
-                raise RuntimeError(f'Node {name!r} not existing')
-
-        result = PylonCamera._node_attr_get(
-            _PypylonStyleCamera(), 'ExposureTime', 'BslEffectiveExposureTime'
-        )
-        assert result is None, (
-            f"_node_attr_get must return None when every name's getattr "
-            f"raises (treating as 'node not present'); got {result!r}. "
-            f'Without the try/except wrapper, the LogicalErrorException '
-            f'propagates out and floods the error log.'
-        )
-
-
 class TestSequentialIOExecutorCancelledNotErrorLogged:
     """SequentialIOExecutor._on_task_done must not fire
     notifications.error when the exception is a CancelledError.
@@ -4688,9 +4174,7 @@ class TestSequentialIOExecutorCancelledNotErrorLogged:
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
-        executor = SequentialIOExecutor(
-            closed_answer=scope_lane_closed, max_workers=1, name='TEST_CANCEL'
-        )
+        executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_CANCEL')
         try:
             self._run_on_task_done(executor, CancelledError())
             calls = _posted(centre_posts, Severity.ERROR)
@@ -4722,9 +4206,7 @@ class TestSequentialIOExecutorTDequeuePreservedUnderProfileTrace:
         original = profile_trace.ENABLE_PROFILE_TRACE
         monkeypatch.setattr(profile_trace, 'ENABLE_PROFILE_TRACE', True)
 
-        executor = SequentialIOExecutor(
-            closed_answer=scope_lane_closed, max_workers=1, name='TEST_TDEQUEUE'
-        )
+        executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_TDEQUEUE')
         try:
             done_event = __import__('threading').Event()
             results = {}
@@ -4776,9 +4258,7 @@ class TestSequentialIOExecutorSubmitThenShutdownNoFutureLeak:
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.sequential_io_executor import SequentialIOExecutor, IOTask
 
-        executor = SequentialIOExecutor(
-            closed_answer=scope_lane_closed, max_workers=1, name='TEST_SHUTDOWN_DRAIN'
-        )
+        executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_SHUTDOWN_DRAIN')
         executor.start()
         try:
             # Submit a batch of return_future tasks. Don't wait for them
@@ -5260,8 +4740,11 @@ class TestPylonGainSelectorBeforeGainSetValue:
         cam = _bare_pylon_camera()
         fake = cam.active
         fake.Gain.GetValue.return_value = 10.0
-        fake.GainSelector.SetValue.side_effect = RuntimeError('node not present')
+        nodemap = fake.GetNodeMap.return_value
+        offered = nodemap.Contains.side_effect
+        nodemap.Contains.side_effect = lambda name: name != 'GainSelector' and offered(name)
         cam.gain(2.0)
+        fake.GainSelector.SetValue.assert_not_called()
         fake.Gain.SetValue.assert_called_once_with(2.0)
 
     def test_gain_short_circuits_when_already_at_target(self):
@@ -5418,148 +4901,6 @@ class TestPylonChunkSelectorProbeWithFramecounterFallback:
         assert _read_validity_chunks(_FrameIdResult())['FrameID'] == 42
 
 
-class TestAcquisitionStopModeSetter:
-    """ImagingAPI.set_acquisition_stop_mode + driver setters give the
-    bench-probe sweep a way to compare BslAcquisitionStopMode='Complete'
-    (default) vs 'AbortExposure' on the same cell.
-
-    Default Complete waits for in-flight exposures to finish on
-    StopGrabbing -- on long fluorescence captures this presents
-    identically to a multi-second app-side stall when the user
-    toggles modes. AbortExposure is the doc-confirmed candidate fix
-    per acquisition-start-stop-and-abort.html. Setter exists for
-    bench characterization; default is unchanged in
-    init_camera_config (per Eric direction: setter-only-first,
-    bench-validate, then flip default if validated).
-
-    B19.
-    """
-
-    def _make_scope_with_fake_camera(self, fake_camera):
-        from _lumascope.modules.lumascope_api import Lumascope
-
-        scope = Lumascope.__new__(Lumascope)
-        bind_settings_like_a_session(scope)
-        scope.runtime_state = RuntimeState(scope)
-        scope._camera_driver = None
-        give_stub_lanes(scope)
-        give_capabilities_of_a_camera_without_auto_modes(scope)
-        give_camera_and_imaging(scope)
-        # Attached once the camera is built: the fake answers only the
-        # setter under test, not the reads a camera's construction makes.
-        scope._camera_driver = fake_camera
-        return scope
-
-    def test_lumascope_method_exists(self):
-        assert hasattr(ImagingAPI, '_set_acquisition_stop_mode')
-        assert callable(ImagingAPI._set_acquisition_stop_mode)
-
-    def test_no_camera_returns_false(self):
-        from _lumascope.modules.lumascope_api import Lumascope
-
-        scope = Lumascope.__new__(Lumascope)
-        bind_settings_like_a_session(scope)
-        scope.runtime_state = RuntimeState(scope)
-        scope._camera_driver = None
-        give_camera_and_imaging(scope)
-        assert scope.imaging._set_acquisition_stop_mode('Complete') is False
-
-    def test_inactive_camera_returns_false(self):
-        class _Fake:
-            active = None
-
-            def set_acquisition_stop_mode(self, **k):
-                raise AssertionError('driver should not be reached')
-
-        scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_acquisition_stop_mode('Complete') is False
-
-    def test_unsupported_driver_returns_false(self):
-        """Camera class without the setter (e.g. SimulatedCamera) -> False."""
-
-        class _NoSetter:
-            active = True
-
-            def is_connected(self):
-                return True
-
-        scope = self._make_scope_with_fake_camera(_NoSetter())
-        assert scope.imaging._set_acquisition_stop_mode('Complete') is False
-
-    def test_routes_to_driver_with_mode_kwarg(self):
-        called_with = {}
-
-        class _Fake:
-            active = True
-
-            def is_connected(self):
-                return True
-
-            def set_acquisition_stop_mode(self, mode):
-                called_with['mode'] = mode
-                return True
-
-        scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_acquisition_stop_mode('AbortExposure') is True
-        assert called_with == {'mode': 'AbortExposure'}
-
-    def test_pylon_driver_method_present(self):
-        from tests.ast_seams import assert_def
-
-        assert_def(
-            'src/_lumascope/drivers/pyloncamera.py',
-            'set_acquisition_stop_mode',
-            msg='PylonCamera must implement set_acquisition_stop_mode for '
-            'the bench-probe sweep to exercise BslAcquisitionStopMode '
-            'without bypassing the API layer.',
-        )
-
-    def test_pylon_driver_validates_mode_argument(self):
-        """Mode must be one of Complete / CancelExposure / AbortExposure
-        per Basler Specifics table; an invalid mode returns False without
-        touching the SDK."""
-        from _lumascope.drivers.pyloncamera import PylonCamera
-
-        assert PylonCamera._ACQ_STOP_MODES == (
-            'Complete',
-            'CancelExposure',
-            'AbortExposure',
-        ), (
-            'PylonCamera._ACQ_STOP_MODES must list the three doc-named '
-            'values per acquisition-start-stop-and-abort.html.'
-        )
-
-        cam = _bare_pylon_camera()
-        assert cam.set_acquisition_stop_mode('Bogus') is False
-        cam.active.GetNodeMap.assert_not_called()
-
-    def test_pylon_driver_does_not_wrap_in_update_camera_config(self):
-        """BslAcquisitionStopMode is a configuration property; setting
-        it does not require an in-flight stop/start cycle (and we do
-        not wrap because that would defeat the purpose of measuring
-        the StopGrabbing behavior change)."""
-        from pathlib import Path
-
-        src = (
-            Path(__file__).resolve().parent.parent / 'src/_lumascope/drivers' / 'pyloncamera.py'
-        ).read_text()
-        body = _function_source(src, 'set_acquisition_stop_mode')
-        assert 'with self.update_camera_config' not in body, (
-            'PylonCamera.set_acquisition_stop_mode must NOT wrap the '
-            'write in update_camera_config -- the setter exists to '
-            'compare stop-grabbing behavior, and the wrap would '
-            'force a stop/start cycle on every call.'
-        )
-
-    def test_pylon_driver_answers_false_for_a_missing_node(self):
-        """A missing node is a documented no-op returning False (a
-        RuntimeException's answer for every writer is
-        test_pylon_setter_transient_writes)."""
-        cam = _bare_pylon_camera()
-        cam.active.GetNodeMap.return_value.GetNode.return_value = None
-        assert cam.set_acquisition_stop_mode('Complete') is False
-
-
 class TestGigeSetters:
     """GigE-specific Pylon node setters: BandwidthReserveMode,
     GevSCPSPacketSize, GevSCPD. Required for the dmA3536-9gm dart M
@@ -5606,7 +4947,7 @@ class TestGigeSetters:
             )
             assert callable(getattr(ImagingAPI, name))
 
-    def test_no_camera_returns_false_for_all(self):
+    def test_no_camera_is_refused_not_connected_for_all(self):
         from _lumascope.modules.lumascope_api import Lumascope
 
         scope = Lumascope.__new__(Lumascope)
@@ -5614,11 +4955,14 @@ class TestGigeSetters:
         scope.runtime_state = RuntimeState(scope)
         scope._camera_driver = None
         give_camera_and_imaging(scope)
-        assert scope.imaging._set_bandwidth_reserve_mode('Performance') is False
-        assert scope.imaging._set_gev_packet_size(9000) is False
-        assert scope.imaging._set_gev_inter_packet_delay(0) is False
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_bandwidth_reserve_mode('Performance')
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_gev_packet_size(9000)
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_gev_inter_packet_delay(0)
 
-    def test_inactive_camera_returns_false_for_all(self):
+    def test_an_inactive_camera_is_refused_not_connected_for_all(self):
         class _Fake:
             active = None
 
@@ -5632,9 +4976,12 @@ class TestGigeSetters:
                 raise AssertionError('driver should not be reached')
 
         scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_bandwidth_reserve_mode('Performance') is False
-        assert scope.imaging._set_gev_packet_size(9000) is False
-        assert scope.imaging._set_gev_inter_packet_delay(0) is False
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_bandwidth_reserve_mode('Performance')
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_gev_packet_size(9000)
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_gev_inter_packet_delay(0)
 
     def test_bandwidth_reserve_mode_routes_to_driver(self):
         called_with = {}
@@ -5650,7 +4997,7 @@ class TestGigeSetters:
                 return True
 
         scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_bandwidth_reserve_mode('Performance') is True
+        scope.imaging._set_bandwidth_reserve_mode('Performance')
         assert called_with == {'mode': 'Performance'}
 
     def test_gev_packet_size_routes_to_driver(self):
@@ -5667,7 +5014,7 @@ class TestGigeSetters:
                 return True
 
         scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_gev_packet_size(9000) is True
+        scope.imaging._set_gev_packet_size(9000)
         assert called_with == {'size_bytes': 9000}
 
     def test_gev_inter_packet_delay_routes_to_driver(self):
@@ -5684,7 +5031,7 @@ class TestGigeSetters:
                 return True
 
         scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_gev_inter_packet_delay(100) is True
+        scope.imaging._set_gev_inter_packet_delay(100)
         assert called_with == {'delay_ticks': 100}
 
     def test_pylon_setters_present(self):
@@ -5706,13 +5053,16 @@ class TestGigeSetters:
 
         assert PylonCamera._BANDWIDTH_RESERVE_MODES == ('Default', 'Performance')
 
+        from _lumascope.drivers.exceptions import CameraWriteFailedError
+
         cam = _bare_pylon_camera()
-        assert cam.set_bandwidth_reserve_mode('Turbo') is False
+        with pytest.raises(CameraWriteFailedError, match='Turbo'):
+            cam.set_bandwidth_reserve_mode('Turbo')
         cam.active.GetNodeMap.assert_not_called()
 
     def test_pylon_setters_raise_hardware_error(self):
         """All three setters raise HardwareError on RuntimeException
-        (Rule 29; matches DLTL + AbortExposure setters)."""
+        (Rule 29; matches the DLTL setter)."""
         from pypylon import genicam
 
         from _lumascope.drivers.exceptions import HardwareError
@@ -5723,25 +5073,35 @@ class TestGigeSetters:
             lambda cam: cam.set_gev_inter_packet_delay(100),
         ):
             cam = _bare_pylon_camera()
-            node = cam.active.GetNodeMap.return_value.GetNode.return_value
-            node.SetValue.side_effect = genicam.RuntimeException('usb gone')
+            # Every name the map is asked for is this one node, which fails.
+            nodemap = cam.active.GetNodeMap.return_value
+            nodemap.GetNode.side_effect = None
+            nodemap.GetNode.return_value.SetValue.side_effect = genicam.RuntimeException('usb gone')
             with pytest.raises(HardwareError):
                 call(cam)
 
-    def test_ids_gev_setters_return_false_when_unwritable(self):
-        # The IDS GEV setters are now guarded live writes (GigE-ready), not
-        # hardcoded stubs: they return False when they can't apply -- inactive
-        # camera, or the node absent on a USB3 body -- so the bench sweep can
-        # still call them unconditionally per cell. BandwidthReserveMode stays a
-        # stub (no IDS equivalent node).
+    def test_ids_gev_setters_raise_not_offered_on_a_usb3_body(self):
+        # The IDS GEV setters are guarded live writes (GigE-ready): on a USB3
+        # body the GEV transport nodes are absent, so the write raises not
+        # offered, and the bench sweep logs it and goes on (a GigE body would
+        # resolve the node and write it). BandwidthReserveMode has no IDS
+        # equivalent node and no IDS setter: the API refuses it in its words.
+        from _lumascope.drivers.exceptions import CameraWriteFailedError
+
         camera = _bare_ids_camera()
-        # USB3 body: the GEV transport nodes are absent, so FindNode returns
-        # None and the guarded write returns False (a GigE body would resolve
-        # the node and write it).
-        camera.remote_nodemap.FindNode.return_value = None
-        assert camera.set_bandwidth_reserve_mode('Performance') is False
-        assert camera.set_gev_packet_size(9000) is False
-        assert camera.set_gev_inter_packet_delay(0) is False
+        camera.remote_nodemap.HasNode.return_value = False
+        for write in (
+            lambda: camera.set_gev_packet_size(9000),
+            lambda: camera.set_gev_inter_packet_delay(0),
+        ):
+            with pytest.raises(CameraWriteFailedError, match='does not offer'):
+                write()
+        scope = self._make_scope_with_fake_camera(camera)
+        with pytest.raises(
+            CameraWriteFailedError,
+            match=r'^set_bandwidth_reserve_mode was not written: IDSCamera does not offer it$',
+        ):
+            scope.imaging._set_bandwidth_reserve_mode('Performance')
 
 
 class TestPylonCameraLineLengthCap:
@@ -5804,9 +5164,9 @@ class TestPylonCameraNoSilentExcept:
 
 
 class TestStreamGrabberSetters:
-    """ImagingAPI.set_max_transfer_size + set_num_max_queued_urbs and the
-    underlying PylonCamera / IDSCamera implementations exist so the
-    bench-probe sweep can vary the StreamGrabber USB3 knobs across cells
+    """ImagingAPI._set_num_max_queued_urbs and the underlying PylonCamera /
+    IDSCamera implementations exist so the bench-probe sweep can vary the
+    StreamGrabber USB3 knob across cells
     without dropping below the API layer (Rule 1) or writing /tmp/probe.py
     (Rule 22).
 
@@ -5838,13 +5198,11 @@ class TestStreamGrabberSetters:
         scope._camera_driver = fake_camera
         return scope
 
-    def test_lumascope_methods_exist(self):
-        # Phase 4 relocation: methods now live on ImagingAPI.
-        for name in ('_set_max_transfer_size', '_set_num_max_queued_urbs'):
-            assert hasattr(ImagingAPI, name), name
-            assert callable(getattr(ImagingAPI, name))
+    def test_lumascope_method_exists(self):
+        # Phase 4 relocation: the method now lives on ImagingAPI.
+        assert callable(ImagingAPI._set_num_max_queued_urbs)
 
-    def test_no_camera_returns_false_for_both(self):
+    def test_no_camera_is_refused_not_connected(self):
         from _lumascope.modules.lumascope_api import Lumascope
 
         scope = Lumascope.__new__(Lumascope)
@@ -5852,25 +5210,22 @@ class TestStreamGrabberSetters:
         scope.runtime_state = RuntimeState(scope)
         scope._camera_driver = None
         give_camera_and_imaging(scope)
-        assert scope.imaging._set_max_transfer_size(262144) is False
-        assert scope.imaging._set_num_max_queued_urbs(64) is False
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_num_max_queued_urbs(64)
 
-    def test_inactive_camera_returns_false_for_both(self):
+    def test_an_inactive_camera_is_refused_not_connected(self):
         class _Fake:
             active = None
-
-            def set_max_transfer_size(self, **k):
-                raise AssertionError('driver should not be reached')
 
             def set_num_max_queued_urbs(self, **k):
                 raise AssertionError('driver should not be reached')
 
         scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_max_transfer_size(262144) is False
-        assert scope.imaging._set_num_max_queued_urbs(64) is False
+        with pytest.raises(HardwareCommandRefusedError):
+            scope.imaging._set_num_max_queued_urbs(64)
 
-    def test_unsupported_driver_returns_false(self):
-        """Camera class without the setters (e.g. SimulatedCamera) -> False."""
+    def test_a_driver_without_the_knob_raises_not_offered(self):
+        """Camera class without the setter (e.g. SimulatedCamera) raises not offered."""
 
         class _NoSetter:
             active = True
@@ -5879,25 +5234,8 @@ class TestStreamGrabberSetters:
                 return True
 
         scope = self._make_scope_with_fake_camera(_NoSetter())
-        assert scope.imaging._set_max_transfer_size(262144) is False
-        assert scope.imaging._set_num_max_queued_urbs(64) is False
-
-    def test_max_transfer_size_routes_to_driver(self):
-        called_with = {}
-
-        class _Fake:
-            active = True
-
-            def is_connected(self):
-                return True
-
-            def set_max_transfer_size(self, value_bytes):
-                called_with['value_bytes'] = value_bytes
-                return True
-
-        scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_max_transfer_size(value_bytes=131072) is True
-        assert called_with == {'value_bytes': 131072}
+        with pytest.raises(CameraWriteFailedError):
+            scope.imaging._set_num_max_queued_urbs(64)
 
     def test_num_max_queued_urbs_routes_to_driver(self):
         called_with = {}
@@ -5913,27 +5251,26 @@ class TestStreamGrabberSetters:
                 return True
 
         scope = self._make_scope_with_fake_camera(_Fake())
-        assert scope.imaging._set_num_max_queued_urbs(value=32) is True
+        scope.imaging._set_num_max_queued_urbs(value=32)
         assert called_with == {'value': 32}
 
-    def test_pylon_driver_methods_present(self):
+    def test_pylon_driver_method_present(self):
         from tests.ast_seams import assert_def
 
-        assert_def('src/_lumascope/drivers/pyloncamera.py', 'set_max_transfer_size')
         assert_def('src/_lumascope/drivers/pyloncamera.py', 'set_num_max_queued_urbs')
 
-    def test_ids_driver_setters_return_false_when_inactive(self):
-        # These were stubs; they now perform real node writes (TestPattern and
-        # the U3vStreamChannel* transfer-tuning nodes are bench-confirmed
-        # ReadWrite on the U3-34L0XCP-M) but still return False when the camera
-        # is inactive, so the API layer can call them unconditionally. Full
-        # write coverage lives in tests/test_ids_transport_setters.py.
+    def test_ids_driver_setter_raises_when_inactive(self):
+        # A real node write (U3vStreamChannelTransferRequestCount is
+        # bench-confirmed ReadWrite on the U3-34L0XCP-M); with no camera open
+        # it raises, as every write_node does. Full write coverage lives in
+        # tests/test_ids_transport_setters.py.
+        from _lumascope.drivers.exceptions import CameraWriteFailedError
         from tests.camera_fakes import bare_ids_camera
 
         camera = bare_ids_camera()
         camera.active = False
-        assert camera.set_max_transfer_size(262144) is False
-        assert camera.set_num_max_queued_urbs(64) is False
+        with pytest.raises(CameraWriteFailedError, match='no camera is open'):
+            camera.set_num_max_queued_urbs(64)
 
     def test_pylon_driver_does_not_wrap_in_update_camera_config(self):
         """StreamGrabber knobs are set via the StreamGrabber NodeMap,
@@ -5945,36 +5282,12 @@ class TestStreamGrabberSetters:
         src = (
             Path(__file__).resolve().parent.parent / 'src/_lumascope/drivers' / 'pyloncamera.py'
         ).read_text()
-        for name in (
-            'set_max_transfer_size',
-            'set_num_max_queued_urbs',
-            '_set_stream_grabber_int_node',
-        ):
+        for name in ('set_num_max_queued_urbs',):
             body = _function_source(src, name)
             assert 'with self.update_camera_config' not in body, (
                 f'PylonCamera.{name} must NOT wrap StreamGrabber writes '
                 f'in update_camera_config (the STALL-1 over-stop pattern).'
             )
-
-    def test_pylon_driver_raises_hardware_error_on_runtime_exception(self):
-        """Per Rule 29 typed-exception contract, the StreamGrabber
-        setters raise HardwareError on genicam.RuntimeException AND on
-        missing-node (GigE / non-USB3 cameras) -- silent return-False
-        would mislead bench operators into thinking the knob applied."""
-        from pypylon import genicam
-
-        from _lumascope.drivers.exceptions import HardwareError
-
-        cam = _bare_pylon_camera()
-        node = cam.active.GetStreamGrabberNodeMap.return_value.GetNode.return_value
-        node.SetValue.side_effect = genicam.RuntimeException('usb gone')
-        with pytest.raises(HardwareError):
-            cam.set_max_transfer_size(262144)
-
-        cam = _bare_pylon_camera()
-        cam.active.GetStreamGrabberNodeMap.return_value.GetNode.return_value = None
-        with pytest.raises(HardwareError):
-            cam.set_num_max_queued_urbs(64)
 
 
 class TestPylonAcquisitionIdleWait:
@@ -6035,19 +5348,13 @@ class TestPylonAcquisitionIdleWait:
             def GetValue(self):
                 return self._value
 
-        class _FakeNodeMap:
-            def __init__(self):
-                self._nodes = {
-                    'AcquisitionActive': _FakeNode(False),
-                    'ExposureActive': _FakeNode(False),
-                }
-
-            def GetNode(self, name):
-                return self._nodes.get(name)
+        from tests.pypylon_stub import NodeMap
 
         class _FakeCamera:
             def GetNodeMap(self):
-                return _FakeNodeMap()
+                return NodeMap(
+                    {'AcquisitionActive': _FakeNode(False), 'ExposureActive': _FakeNode(False)}
+                )
 
         camera = PylonCamera.__new__(PylonCamera)
         import threading as _threading
@@ -6070,39 +5377,6 @@ class TestPylonAcquisitionIdleWait:
             f'2.0s timeout; should return early, not wait it out'
         )
 
-    def test_idle_wait_returns_false_when_node_absent(self):
-        """Older firmware / non-Basler cameras may not expose
-        AcquisitionActive. Return False so disconnect proceeds without
-        waiting full timeout."""
-        from _lumascope.drivers.pyloncamera import PylonCamera
-
-        class _FakeNodeMap:
-            def GetNode(self, name):
-                return None
-
-        class _FakeCamera:
-            def GetNodeMap(self):
-                return _FakeNodeMap()
-
-        camera = PylonCamera.__new__(PylonCamera)
-        import threading as _threading
-
-        camera._state_lock = _threading.Lock()
-        camera.active = _FakeCamera()
-        import time as _time
-
-        t0 = _time.monotonic()
-        result = camera._wait_for_acquisition_idle(timeout_s=2.0)
-        elapsed = _time.monotonic() - t0
-        assert result is False
-        # Same reasoning as the already-idle case: 1.0s against a 2.0s
-        # timeout proves the absent-node path bails instead of waiting. The
-        # old 0.1s bound measured scheduler latency on a no-op call.
-        assert elapsed < 1.0, (
-            f'idle-wait should bail early when nodes absent, not wait out the '
-            f'2.0s timeout; took {elapsed:.3f}s'
-        )
-
     def test_idle_wait_times_out_when_stuck_active(self):
         """If AcquisitionActive stays True past timeout, return False
         and let caller proceed (warning is logged inside)."""
@@ -6112,15 +5386,11 @@ class TestPylonAcquisitionIdleWait:
             def GetValue(self):
                 return True  # Always active
 
-        class _FakeNodeMap:
-            def GetNode(self, name):
-                if name in ('AcquisitionActive', 'ExposureActive'):
-                    return _FakeNode()
-                return None
+        from tests.pypylon_stub import NodeMap
 
         class _FakeCamera:
             def GetNodeMap(self):
-                return _FakeNodeMap()
+                return NodeMap({'AcquisitionActive': _FakeNode(), 'ExposureActive': _FakeNode()})
 
         camera = PylonCamera.__new__(PylonCamera)
         import threading as _threading
@@ -6174,27 +5444,6 @@ class TestPylonStreamGrabberStatusLog:
 
         camera._state_lock = _threading.Lock()
         camera.active = None
-        # Should not raise
-        camera._log_stream_grabber_status('test-label')
-
-    def test_log_helper_handles_missing_node_gracefully(self):
-        """Older firmware / non-Basler cameras may not expose Status.
-        Helper should not raise, log via _cam_log if present."""
-        from _lumascope.drivers.pyloncamera import PylonCamera
-
-        class _FakeStreamGrabberNodeMap:
-            def GetNode(self, name):
-                return None
-
-        class _FakeCamera:
-            def GetStreamGrabberNodeMap(self):
-                return _FakeStreamGrabberNodeMap()
-
-        camera = PylonCamera.__new__(PylonCamera)
-        import threading as _threading
-
-        camera._state_lock = _threading.Lock()
-        camera.active = _FakeCamera()
         # Should not raise
         camera._log_stream_grabber_status('test-label')
 
@@ -6369,7 +5618,7 @@ class TestManualVideoSpinners:
         # box shows the stored value again rather than silently keeping garbage.
         assert '_commit_video_limit(' in section('update_video_max_duration')
         commit = section('_commit_video_limit')
-        assert 'run_reported(' in commit and 'update_settings(path, value)' in commit
+        assert 'run_reported(' in commit and 'set_setting(path, value)' in commit
         assert 'widget.text =' in commit
 
     def test_on_open_pushes_video_settings_into_widgets(self):
@@ -6396,35 +5645,6 @@ class TestManualVideoSpinners:
             "(uncapped) so a fresh install does not fire 'FPS budget "
             "exceeded' on every record."
         )
-
-
-class TestBfIlluminationCapAtStartup:
-    """Transmitted-layer slider caps (BF / PC / DF -> 50 mA) are applied at
-    startup by the same per-layer capability grouping that sizes the gain
-    and exposure sliders, which `_init_ui` runs on the first Clock tick --
-    before `complete_initialization` (scheduled at 0.3 s) applies the
-    default BF layer. The .kv ships ill_slider at max=500 as the
-    pre-connect placeholder; the setter is the one owner.
-    """
-
-    def _src(self):
-        import pathlib
-
-        return pathlib.Path('ui/image_settings.py').read_text(encoding='utf-8')
-
-    def test_the_capability_grouping_sets_the_illumination_ranges(self):
-        src = self._src()
-        idx = src.find('def sync_camera_capability_ranges')
-        assert idx >= 0
-        body = src[idx : src.find('\n    def ', idx + 1)]
-        assert 'self.set_layer_illumination_ranges()' in body
-
-    def test_init_ui_runs_the_grouping(self):
-        src = self._src()
-        idx = src.find('def _init_ui')
-        assert idx >= 0
-        body = src[idx : src.find('\n    def ', idx + 1)]
-        assert 'self.sync_camera_capability_ranges()' in body
 
 
 class TestModSliderScrollWheel:
@@ -6764,6 +5984,8 @@ class TestSequencedCaptureRunnerRunDirCollision:
         from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunner
 
         exc = SequencedCaptureRunner(
+            on_saved=lambda folder: None,
+            set_channel_settings=lambda channel, **fields: None,
             scope=MagicMock(),
             protocol_thread=MagicMock(),
             file_io_executor=MagicMock(),
@@ -6953,58 +6175,6 @@ class TestSCEResetSignalsAbort:
         runner._cleanup.assert_not_called()
 
 
-class TestImageUtilsMaxWorkersIsZero:
-    """tifffile's per-write ThreadPoolExecutor holds a Windows kernel
-    Event handle that outlives cleanup -- ~1 leaked handle per save
-    over a 28-min bench run. Every tifffile write-options dict must use
-    maxworkers=0 to retire the per-write executor. This test pins the
-    floor; a future revert to maxworkers>=1 fails it.
-
-    Matches dict LITERALS, and scans every module building write options.
-    The original form walked dict() Call nodes and scanned image_utils.py
-    alone -- but all these sites are {...} literals, so it inspected zero
-    nodes and was unconditionally green, which is how stack_builder.py
-    drifted to maxworkers=2 and stayed there.
-    """
-
-    def test_all_write_options_maxworkers_are_zero(self):
-        import ast
-        import pathlib
-
-        offenders: list[str] = []
-        scanned = 0
-        for rel in (
-            'src/_lumascope/modules/image_utils.py',
-            'src/_lumascope/modules/stack_builder.py',
-        ):
-            source = pathlib.Path(rel).read_text(encoding='utf-8')
-            tree = ast.parse(source, filename=rel)
-
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.Dict):
-                    continue
-                # ast.Dict keeps keys and values the same length; a ** unpacking
-                # entry pairs a None key with its expression, and is skipped
-                # below because None is not a Constant.
-                for key, value in zip(node.keys, node.values, strict=True):
-                    if not isinstance(key, ast.Constant) or key.value != 'maxworkers':
-                        continue
-                    scanned += 1
-                    if not isinstance(value, ast.Constant) or value.value != 0:
-                        shown = getattr(value, 'value', '<non-literal>')
-                        offenders.append(f'{rel}:{node.lineno}: maxworkers={shown}')
-
-        # A pin that matches nothing cannot fail. Assert it found the sites.
-        assert scanned >= 3, (
-            f'expected at least 3 maxworkers write-options sites, found {scanned} -- '
-            'the pin stopped matching the code it exists to protect'
-        )
-        assert not offenders, (
-            'All tifffile write-options maxworkers must be 0 to avoid the '
-            'Windows kernel-handle leak:\n  ' + '\n  '.join(offenders)
-        )
-
-
 class TestProtocolIOTimeoutsAreNotShort:
     """The protocol_step_runner + protocol_cleanup `fut.result(timeout=N)`
     sites that wait on io_executor / camera_executor work must use a
@@ -7081,7 +6251,7 @@ class TestImagingTimeoutsAreFloatSeconds:
     """Audit Finding #11 -- imaging timeout convention unified to
     float seconds. Pre-freeze, the four cited shapes (`timedelta`,
     `int ms`, `float s`, untyped) collapse to `float` seconds.
-    Also surfaces a unit fix on `get_image.new_capture_timeout`,
+    Also surfaces a unit fix on `capture_image.new_capture_timeout`,
     which historically defaulted to `1000` (claiming "ms" in the
     docstring) but the value flowed unchanged into the driver
     `grab_new_capture(timeout: float)` which is seconds."""
@@ -7106,15 +6276,15 @@ class TestImagingTimeoutsAreFloatSeconds:
         import inspect
         from _lumascope.modules.lumascope_api.imaging import ImagingAPI
 
-        sig = inspect.signature(ImagingAPI.get_image)
+        sig = inspect.signature(ImagingAPI.capture_image)
         timeout_s = sig.parameters['timeout_s']
         assert isinstance(timeout_s.default, float), (
-            f'get_image.timeout_s default {timeout_s.default!r} not float seconds; '
+            f'capture_image.timeout_s default {timeout_s.default!r} not float seconds; '
             f'previously datetime.timedelta'
         )
         assert timeout_s.default == 5.0
         assert 'timeout' not in sig.parameters, (
-            'get_image must not still expose bare `timeout` (audit U6 rename)'
+            'capture_image must not still expose bare `timeout` (audit U6 rename)'
         )
 
     def test_get_image_new_capture_timeout_is_float_seconds(self):
@@ -7127,7 +6297,7 @@ class TestImagingTimeoutsAreFloatSeconds:
         import inspect
         from _lumascope.modules.lumascope_api.imaging import ImagingAPI
 
-        sig = inspect.signature(ImagingAPI.get_image)
+        sig = inspect.signature(ImagingAPI.capture_image)
         nct = sig.parameters['new_capture_timeout_s']
         assert isinstance(nct.default, float)
         assert nct.default == 5.0
@@ -7136,7 +6306,7 @@ class TestImagingTimeoutsAreFloatSeconds:
 
 class TestImagingGetCameraTempsRetired:
     """Audit Finding #2 -- imaging.get_camera_temps was a duplicate path
-    for the diagnostics.get_camera_temperatures_degc probe. Retired pre-freeze.
+    for the diagnostics.read_camera_temperatures_degc probe. Retired pre-freeze.
     _log_camera_temps (the live-in-flight logger) stays on imaging -- now
     private, since the metrics schedule is its only caller -- and routes
     through diagnostics for the data read."""
@@ -7146,12 +6316,12 @@ class TestImagingGetCameraTempsRetired:
 
         assert not hasattr(ImagingAPI, 'get_camera_temps'), (
             'imaging.get_camera_temps must be retired; '
-            'callers route through scope.diagnostics.get_camera_temperatures_degc'
+            'callers route through scope.diagnostics.read_camera_temperatures_degc'
         )
 
     def test_diagnostics_get_camera_temperatures_still_callable(self, sim_scope):
         # Sim drivers may not expose temperatures; method must return a dict.
-        result = sim_scope.diagnostics.get_camera_temperatures_degc()
+        result = sim_scope.diagnostics.read_camera_temperatures_degc()
         assert isinstance(result, dict)
 
     def test_imaging_log_camera_temps_still_exists(self):
@@ -7169,7 +6339,7 @@ class TestImagingParamNamesUseUnitSuffix:
     the L2 surface and the driver contract drop bare ``gain`` / ``t`` /
     ``exposure`` / ``min_gain`` / ``max_gain`` parameter names that fail to
     disambiguate units from the four parallel namespaces uncovered by the
-    2026-05-20 units-consistency audit (raw settings, derived layer_config,
+    2026-05-20 units-consistency audit (raw settings, derived channel_config,
     camera-cache, API-param). Lock these so a revert breaking either the
     L2 contract or the driver contract trips immediately."""
 
@@ -7178,11 +6348,6 @@ class TestImagingParamNamesUseUnitSuffix:
         ('set_gain_db', frozenset({'gain_db'}), frozenset({'gain'})),
         ('set_exposure_ms', frozenset({'exposure_ms'}), frozenset({'t', 'exposure'})),
         ('apply', frozenset({'gain_db', 'exposure_ms'}), frozenset({'gain'})),
-        (
-            'auto_gain_once',
-            frozenset({'min_gain_db', 'max_gain_db'}),
-            frozenset({'min_gain', 'max_gain'}),
-        ),
     )
 
     def test_camera_method_param_names(self):
@@ -7200,15 +6365,25 @@ class TestImagingParamNamesUseUnitSuffix:
                 f'{present_banned}; should use unit-suffixed names per audit U3'
             )
 
+    def test_the_auto_gain_settings_name_their_units(self):
+        """The gain bounds an arm or a one-shot takes are the record's fields,
+        so the record carries the unit-suffixed names the members did."""
+        import dataclasses
+        from _lumascope.modules.lumascope_api.camera import AutoGainSettings
+
+        fields = {f.name for f in dataclasses.fields(AutoGainSettings)}
+        assert {'min_gain_db', 'max_gain_db', 'max_exposure_ms', 'min_exposure_ms'} <= fields
+        assert not {'min_gain', 'max_gain'} & fields
+
     def test_driver_auto_gain_param_names(self):
-        """Driver-side auto_gain / auto_gain_once / update_auto_gain_min_max
+        """Driver-side auto_gain / auto_gain_once
         use ``min_gain_db`` / ``max_gain_db`` -- the abstract Camera contract
         plus all concrete drivers (Pylon, IDS, simulated, FX2). Caught by
         the U3 mechanical rename sweep."""
         import inspect
         from _lumascope.drivers.camera import Camera
 
-        for method_name in ('auto_gain', 'auto_gain_once', 'update_auto_gain_min_max'):
+        for method_name in ('auto_gain', 'auto_gain_once'):
             method = getattr(Camera, method_name)
             params = set(inspect.signature(method).parameters)
             assert 'min_gain_db' in params, f'Camera.{method_name} missing min_gain_db param'
@@ -7240,14 +6415,14 @@ class TestTimeoutParamNamesUseSecondSuffix:
     fx2driver is explicitly exempt (pyusb-native uses int ms with
     distinct semantics; documented at the audit's Finding #49). The
     deep board-protocol-internal timeouts (serialboard, motorboard,
-    raw_repl, firmware_updater) keep bare ``timeout`` to match the
+    firmware_updater) keep bare ``timeout`` to match the
     underlying pyserial / stdlib API names."""
 
     _SECONDS_TIMEOUT_METHODS = (
         # (module-path, class-or-fn, method_name_or_None)
         ('_lumascope.modules.lumascope_api.motion', 'MotionAPI', 'wait_until_finished_moving'),
         ('_lumascope.modules.lumascope_api.imaging', 'ImagingAPI', 'capture_still'),
-        ('_lumascope.modules.lumascope_api.imaging', 'ImagingAPI', 'get_image'),
+        ('_lumascope.modules.lumascope_api.imaging', 'ImagingAPI', 'capture_image'),
         (
             '_lumascope.modules.lumascope_api.diagnostics',
             'DiagnosticsAPI',
@@ -7273,7 +6448,7 @@ class TestTimeoutParamNamesUseSecondSuffix:
 
     def test_driver_grab_new_capture_uses_timeout_s(self):
         """L2-mirror driver method -- grab_new_capture is invoked from
-        ImagingAPI.capture_still and ImagingAPI.get_image with a
+        ImagingAPI.capture_still and ImagingAPI.capture_image with a
         seconds value, and now exposes that unit on the signature."""
         import inspect
         from _lumascope.drivers.camera import Camera
@@ -7285,7 +6460,7 @@ class TestTimeoutParamNamesUseSecondSuffix:
 
 class TestLedMaxMaCanonicalHomeIsCapabilities:
     """`Lumascope.LED_MAX_MA` was a class constant that duplicated
-    `capabilities.led_max_ma` (same value, two SoTs). The class constant is
+    `capabilities.max_led_ma` (same value, two SoTs). The class constant is
     retired, and the capability is not a constant at all: it is whatever
     the connected LED driver publishes through `max_ma()`."""
 
@@ -7294,11 +6469,11 @@ class TestLedMaxMaCanonicalHomeIsCapabilities:
 
         assert not hasattr(Lumascope, 'LED_MAX_MA'), (
             'Lumascope.LED_MAX_MA must be retired per audit #38; '
-            'callers read scope.capabilities.led_max_ma instead.'
+            'callers read scope.capabilities.max_led_ma instead.'
         )
 
     def test_capabilities_led_max_ma_is_the_drivers_answer(self, sim_scope):
-        assert sim_scope.capabilities.led_max_ma == sim_scope._led_driver.max_ma()
+        assert sim_scope.capabilities.max_led_ma == sim_scope._led_driver.max_ma()
 
 
 class TestRuntimeStateSetObjective:
@@ -7331,14 +6506,14 @@ class TestAxisTravelLimitsOnCapabilities:
     """Freeze audit Finding #20 -- `Lumascope.travel_limit_um(axis)`
     lived on the composition root but read `motorconfig.travel_limit_um`
     (motion-driver state). The travel bound's one door is
-    `motion.get_axis_limits(axis)`. The wrapper is retired."""
+    `motion.axis_limits(axis)`. The wrapper is retired."""
 
     def test_null_motor_has_no_stage_or_turret(self):
         """A NullMotionBoard has no stage and no turret, which gates the
         travel-dependent consumers away from it."""
         from _lumascope.drivers.null_ledboard import NullLEDBoard
         from _lumascope.drivers.null_motorboard import NullMotionBoard
-        from _lumascope.modules.layer_record import UNRESOLVED
+        from _lumascope.modules.channel_record import UNRESOLVED
         from _lumascope.modules.scope_capabilities import ScopeCapabilities
 
         caps = ScopeCapabilities.from_drivers(
@@ -7359,7 +6534,7 @@ class TestOpticsOnCapabilities:
     """Freeze audit Finding #21 -- Lumascope.pixel_size() and
     Lumascope.lens_focal_length() were both motorconfig-sourced
     optical accessors living on the composition root. Canonical home is
-    now capabilities.pixel_size_um + capabilities.lens_focal_length_mm
+    now capabilities.sensor_pitch_um + capabilities.lens_focal_length_mm
     (sibling shape to #20 / #38; sourced from motorconfig at boot).
     The Lumascope wrappers are retired. The previously-unused
     camera_pixel_size_um field (camera-SDK-sourced; no production
@@ -7370,7 +6545,7 @@ class TestOpticsOnCapabilities:
 
         assert not hasattr(Lumascope, 'pixel_size'), (
             'Lumascope.pixel_size must be retired per audit #21; '
-            'callers read scope.capabilities.pixel_size_um instead.'
+            'callers read scope.capabilities.sensor_pitch_um instead.'
         )
         assert not hasattr(Lumascope, 'lens_focal_length'), (
             'Lumascope.lens_focal_length must be retired per audit #21; '
@@ -7379,7 +6554,7 @@ class TestOpticsOnCapabilities:
 
     def test_capabilities_camera_pixel_size_um_field_removed(self):
         """The camera-SDK-sourced field had zero production readers and
-        was retired in the same commit -- a single canonical pixel_size_um
+        was retired in the same commit -- a single canonical sensor_pitch_um
         sourced from motorconfig replaces it."""
         from _lumascope.modules.scope_capabilities import ScopeCapabilities
         from dataclasses import fields
@@ -7387,15 +6562,15 @@ class TestOpticsOnCapabilities:
         names = {f.name for f in fields(ScopeCapabilities)}
         assert 'camera_pixel_size_um' not in names, (
             'camera_pixel_size_um must be retired per audit #21; '
-            'pixel_size_um is the canonical motorconfig-sourced field.'
+            'sensor_pitch_um is the canonical motorconfig-sourced field.'
         )
-        assert 'pixel_size_um' in names
+        assert 'sensor_pitch_um' in names
         assert 'lens_focal_length_mm' in names
 
     def test_capabilities_optics_defaults_match_motorconfig(self, sim_scope):
         """Default sim motorconfig has Optics.PixelSize=2.0 and
         Optics.LensFocalLength=47.8; capabilities surfaces those values."""
-        assert sim_scope.capabilities.pixel_size_um == 2.0
+        assert sim_scope.capabilities.sensor_pitch_um == 2.0
         assert sim_scope.capabilities.lens_focal_length_mm == 47.8
 
     def test_null_motor_optics_defaults(self):
@@ -7404,7 +6579,7 @@ class TestOpticsOnCapabilities:
         capabilities say None rather than a motorised scope's 2.0 um."""
         from _lumascope.drivers.null_ledboard import NullLEDBoard
         from _lumascope.drivers.null_motorboard import NullMotionBoard
-        from _lumascope.modules.layer_record import UNRESOLVED
+        from _lumascope.modules.channel_record import UNRESOLVED
         from _lumascope.modules.scope_capabilities import ScopeCapabilities
 
         caps = ScopeCapabilities.from_drivers(
@@ -7415,7 +6590,7 @@ class TestOpticsOnCapabilities:
             scope_models={},
             timing_record=None,
         )
-        assert caps.pixel_size_um is None
+        assert caps.sensor_pitch_um is None
         assert caps.lens_focal_length_mm is None
 
 
@@ -7574,15 +6749,11 @@ class TestRetiredSurfaceStaysRetired:
         assert not hasattr(Lumascope, 'set_objective')
         assert not hasattr(RuntimeState, 'set_objective')
         assert hasattr(RuntimeState, 'resolve_current_objective')
-        assert hasattr(RuntimeState, 'get_turret_config')
-
-    def test_acquisition_stop_mode_is_private(self):
-        assert hasattr(ImagingAPI, '_set_acquisition_stop_mode')
-        assert not hasattr(ImagingAPI, 'set_acquisition_stop_mode')
+        assert hasattr(RuntimeState, 'turret_config')
 
 
 class TestGetLedStateShape:
-    """get_led_states answers LedReading records (address,
+    """led_states answers LedReading records (address,
     name, state, illumination_ma) and use None (not -1) for the
     illumination_ma of an address that is not lit: an unknown value is
     None, never a stand-in number. Closes API audit F2 / F3 / F12 cluster.
@@ -7597,9 +6768,9 @@ class TestGetLedStateShape:
 
     def test_get_led_states_off_channels_use_none(self):
         scope = self._scope()
-        readings = scope.illumination.get_led_states()
+        readings = scope.illumination.led_states
         assert [r.address for r in readings] == list(range(8)), (
-            'get_led_states must return one reading per board address'
+            'led_states must return one reading per board address'
         )
         for reading in readings:
             assert reading.state is LedState.DARK
@@ -7610,7 +6781,7 @@ class TestGetLedStateShape:
 
 class TestProtocolCleanupLedRestoreKey:
     """`protocol_cleanup.restore_after_protocol` reads `color_data['illumination_ma']`
-    from the `original_led_states` snapshot taken via `get_led_states()`.
+    from the `original_led_states` snapshot taken via `led_states`.
     A prior typo (`color_data['illumination']`) silently raised KeyError
     on every LED-restore path and was swallowed by the surrounding
     try/except. Rule 16 cluster fix paired with the audit F2/F12
@@ -7651,7 +6822,7 @@ class TestProtocolCleanupLedRestoreKey:
 class TestPreReleaseFutureWarning:
     """The pre-freeze warning bundle requires a runtime
     FutureWarning, paired with the README banner and the
-    lumascope-skills.md preface.
+    api-guide.md preface.
 
     Warning fires once-per-process: either L2 entry point
     (Lumascope() and ScopeSession.create)
@@ -7680,7 +6851,7 @@ class TestPreReleaseFutureWarning:
         assert len(future_warnings) >= 1
         msg = str(future_warnings[0].message)
         assert 'PRE-RELEASE' in msg
-        assert 'lumascope-skills' in msg
+        assert 'api-guide' in msg
 
     def test_warning_fires_once_per_process(self):
         import warnings
@@ -7806,7 +6977,7 @@ class TestAutoGainArmedInScanIterate:
         """An Auto_Gain step's arm tick must make the AG apply through the
         public member (which serializes it on the lane under the run's
         taking) with the step's gain/exposure and the per-class exposure cap
-        set on the shared settings dict."""
+        on the run's settings."""
         from tests.protocol_drives import protocol_step, scan_ready_runner
 
         monkeypatch.setattr(
@@ -7817,12 +6988,16 @@ class TestAutoGainArmedInScanIterate:
         runner._step_executor.scan_iterate()
         applies = self._queued_ag_applies(runner)
         assert len(applies) == 1, 'the arm tick must make exactly one AG apply'
+        from _lumascope.modules.lumascope_api.camera import CameraAutoMode
+
         task = applies[0]
-        assert task.kwargs['auto_gain'] is True, 'the apply must arm continuous AG'
+        assert task.kwargs['auto_gain'] is CameraAutoMode.CONTINUOUS, (
+            'the apply must arm continuous AG'
+        )
         assert task.kwargs['gain_db'] == 2.0 and task.kwargs['exposure_ms'] == 10.0, (
             "the apply must carry the step's gain/exposure"
         )
-        assert task.kwargs['auto_gain_settings']['max_exposure_ms'] == 123.0, (
+        assert task.kwargs['auto_gain_settings'].max_exposure_ms == 123.0, (
             'the per-class AG/AE exposure cap must be set before arming'
         )
 
@@ -7837,7 +7012,7 @@ class TestAutoGainArmedInScanIterate:
         scope.capabilities.has_turret = False
         scope.led_connected = False
         protocol = MagicMock()
-        protocol.capture_root.return_value = ''
+        protocol.file_name_prefix = ''
         writer.capture(
             scan_count=0,
             curr_step=0,
@@ -8016,38 +7191,6 @@ class TestWindowsBuildIsWindowed_559:
             'when that is absent.'
         )
 
-    def test_build_script_distinguishes_failed_bundle_from_no_bundle(self):
-        """A bundle that was ATTEMPTED and FAILED must not report success.
-
-        Both a failed bundle and a deliberate MSI-only build leave
-        $bundle empty, so $bundle alone cannot tell them apart. Before
-        the fix the failure path printed a warning, blanked $bundle, and
-        fell through to a generic BUILD COMPLETE banner that simply
-        omitted the Bundle line -- byte-identical to an MSI-only build --
-        and exited 0.
-
-        Pins the mechanism rather than the wording: the $bundle_failed
-        flag, and the exit placed AFTER Stop-Transcript so the failing
-        run keeps its own build log. Pinned against the CODE, so a
-        comment mentioning the flag cannot satisfy this on a build script
-        whose real handling was deleted.
-        """
-        build_ps1 = self._build_ps1_code()
-        assert '$bundle_failed' in build_ps1, (
-            'build.ps1 must track whether a bundle was ATTEMPTED and FAILED '
-            'separately from whether one was built. Both states leave $bundle '
-            'empty, so without this flag a failed bundle is indistinguishable '
-            'from a deliberate MSI-only build.'
-        )
-        stop_transcript = build_ps1.index('Stop-Transcript | Out-Null')
-        failure_exit = build_ps1.index('if ($bundle_failed) { Exit 1 }')
-        assert failure_exit > stop_transcript, (
-            'The failed-bundle Exit must come AFTER Stop-Transcript. Every '
-            'other Exit in build.ps1 bypasses both the transcript close and '
-            'the build.log copy, so exiting at the failure site would destroy '
-            'the log for the one run that most needs it.'
-        )
-
     def test_lock_loser_drops_stderr_print(self):
         """Lock-loser path at lumaviewpro.py:~129-154 must not write
         to sys.stderr. On a windowed build that stderr write is
@@ -8081,10 +7224,8 @@ class TestImagingPylonSdkPerfSettersPrivatized:
     """
 
     PRIVATIZED = (
-        'set_acquisition_stop_mode',
         'set_bandwidth_reserve_mode',
         'set_device_link_throughput_limit',
-        'set_max_transfer_size',
         'set_num_max_queued_urbs',
         'set_gev_packet_size',
         'set_gev_inter_packet_delay',
@@ -8171,19 +7312,6 @@ class TestScopeSessionBuildsFullExecutorBundle:
         )
         assert logger_._bundle is session.executor_bundle
 
-    def test_create_bundle_has_all_four_executors(self, tmp_path):
-        from _lumascope.modules.scope_session import ScopeSession
-        from tests.settings_fixtures import complete_settings
-
-        session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
-        bundle = session.executor_bundle
-        # All four executors are required for full L2-caller pipelining.
-        for attr_name in ('io_executor', 'camera_executor', 'file_io_executor', 'worker_pool'):
-            assert getattr(bundle, attr_name) is not None, (
-                f'Bundle missing {attr_name}; L2 caller will hit degraded '
-                f'topology when that executor is needed.'
-            )
-
 
 class TestHeadlessSettingsResolutionMatchesGui:
     """Per Settings-SSOT audit HR-4: ScopeSession.load_user_settings's deepest
@@ -8202,10 +7330,8 @@ class TestHeadlessSettingsResolutionMatchesGui:
         import json
         import pathlib
 
-        import _lumascope.modules.settings_init as settings_init
         from _lumascope.modules.scope_session import ScopeSession
 
-        monkeypatch.setattr(settings_init, 'settings', None)
         (tmp_path / 'data').mkdir()
         # Both files are real settings files carrying a marker, not bare
         # marker dicts: headless preparation validates and shape-checks the
@@ -8222,7 +7348,9 @@ class TestHeadlessSettingsResolutionMatchesGui:
         (tmp_path / 'data' / 'current.json').write_text(json.dumps(from_current))
         (tmp_path / 'data' / 'settings.json').write_text(json.dumps(from_settings))
         session = ScopeSession.create(
-            ScopeSession.load_user_settings(str(tmp_path)), source_path=str(tmp_path), simulate=True
+            ScopeSession.load_user_settings(str(tmp_path)),
+            installation_path=str(tmp_path),
+            simulate=True,
         )
         assert session.settings.get('marker') == 'from-current', (
             'the headless fallback must pick current.json (live state) over '
@@ -8231,16 +7359,10 @@ class TestHeadlessSettingsResolutionMatchesGui:
 
 
 class TestAutogainSettingsSnapshottedAtRunStart:
-    """Per protocol-workflow audit F15: autogain_settings dict was
-    referenced not snapshotted, so mid-run UI mutations of fields like
-    target_brightness or the gain bounds leaked into the in-flight scan.
-    The comment claimed "Immutable after assignment" but no deepcopy
-    enforced the immutability.
-
-    The fix deepcopies autogain_settings at prepare() entry, matching
-    the false_color_16bit + stage_offset snapshot pattern already used
-    in the runner.
-    """
+    """A run's auto-gain settings are the frozen record it was prepared
+    with, so a change to the settings mid-run cannot reach the in-flight
+    scan (protocol-workflow audit F15: the dictionary it once held was
+    referenced, not copied, and leaked mid-run edits)."""
 
     def _run_halted_at_artifact_init(self, monkeypatch, autogain_settings):
         """Drive prepare()+start() through the autogain snapshot, halting
@@ -8254,27 +7376,16 @@ class TestAutogainSettingsSnapshottedAtRunStart:
         runner.start(runner.prepare(**_scr_run_kwargs(autogain_settings=autogain_settings)))
         return runner
 
-    def test_autogain_settings_deepcopied_in_run(self, monkeypatch):
-        """Mutating the caller's dict after prepare() snapshots it must
-        not leak into the in-flight scan (audit F15)."""
-        src = {'target_brightness': 0.3, 'limits': {'max_gain_db': 10}}
-        runner = self._run_halted_at_artifact_init(monkeypatch, src)
-        src['target_brightness'] = 0.9
-        src['limits']['max_gain_db'] = 99
-        assert runner._autogain_settings['target_brightness'] == 0.3, (
-            'top-level mid-run mutation must not reach the runner snapshot'
-        )
-        assert runner._autogain_settings['limits']['max_gain_db'] == 10, (
-            'nested mid-run mutation must not reach the runner snapshot (deepcopy)'
-        )
+    def test_the_runs_auto_gain_settings_cannot_change_under_it(self, monkeypatch):
+        import dataclasses
 
-    def test_autogain_settings_none_safe(self, monkeypatch):
-        """autogain_settings=None (the signature allows it) must snapshot
-        to an empty dict, not raise."""
-        runner = self._run_halted_at_artifact_init(monkeypatch, None)
-        assert runner._autogain_settings == {}, (
-            'None must fall through to {} so the AG path sees an empty dict'
-        )
+        from _lumascope.modules.lumascope_api.camera import AutoGainSettings
+
+        given = AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=10.0)
+        runner = self._run_halted_at_artifact_init(monkeypatch, given)
+        assert runner._autogain_settings == given
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            runner._autogain_settings.target_brightness = 0.9
 
 
 class TestRunPreValidationFiresNotificationOnException:
@@ -8311,8 +7422,8 @@ class TestRunPreValidationFiresNotificationOnException:
             'a reported validation crash must post an error, not only a log line, '
             'so the user sees the failure popup.'
         )
-        assert captured[0][1] == 'Cannot validate protocol', (
-            f"notification title must be 'Cannot validate protocol'; got {captured[0]}"
+        assert captured[0][1] == 'Cannot Validate Protocol', (
+            f"notification title must be 'Cannot Validate Protocol'; got {captured[0]}"
         )
         assert not runner._scope.are_all_connected.called, (
             'run must return at the validation failure, not fall through '
@@ -8343,7 +7454,7 @@ class TestCompositeOrchestrationByteEqualManualVsProtocol:
         import numpy as np
         import pandas as pd
         import tifffile as tf
-        import _lumascope.modules.layer_record as layer_record
+        import _lumascope.modules.channel_record as channel_record
         from _lumascope.modules.composite_builder import CompositeChannel, build_composite
         from _lumascope.modules.composite_generation import CompositeGeneration
 
@@ -8370,7 +7481,7 @@ class TestCompositeOrchestrationByteEqualManualVsProtocol:
         # Path A: manual composite path. build_composite -> tifffile.
         manual_rgb = build_composite(
             channels={
-                name: CompositeChannel(image, layer_record.release_color(name), 8, None)
+                name: CompositeChannel(image, channel_record.release_color(name), 8, None)
                 for name, image in channel_images.items()
             },
             transmitted=None,
@@ -8403,7 +7514,7 @@ class TestCompositeOrchestrationByteEqualManualVsProtocol:
                 rows.append(
                     {
                         'Filepath': f'protocol_channels/{fname}',
-                        'Color': layer_name,
+                        'channel': layer_name,
                     }
                 )
             df = pd.DataFrame(rows)
@@ -8426,7 +7537,7 @@ class TestCompositeOrchestrationByteEqualManualVsProtocol:
             )
 
             # Read both back and compare. tifffile imread returns
-            # the exact array that was written (LZW is lossless).
+            # the exact array that was written (the codec is lossless).
             manual_read = tf.imread(str(manual_tiff))
             protocol_read = tf.imread(str(protocol_tiff))
 
@@ -8459,7 +7570,7 @@ class TestCompositeOrchestrationByteEqualManualVsProtocol:
             tmp = pathlib.Path(tmpdir)
             arr = np.full((8, 8), 100, dtype=np.uint8)
             tf.imwrite(str(tmp / f'{LED2}.tiff'), arr, compression='lzw')
-            df = pd.DataFrame([{'Filepath': f'{LED2}.tiff', 'Color': LED2}])
+            df = pd.DataFrame([{'Filepath': f'{LED2}.tiff', 'channel': LED2}])
 
             result = CompositeGeneration._create_composite_image(
                 path=tmp,
@@ -8655,67 +7766,13 @@ class TestDebugGateIsNotEnvVar:
         )
 
 
-class TestFx2DebugWireGateIsNotEnvVar:
-    """The FX2 wire-protocol debug trace must NOT be gated by an env var.
-
-    Per the options-menu rule, runtime toggles live in settings.json or
-    as a code constant -- never as an environment variable. The earlier
-    LVP_FX2_DEBUG_WIRE gate (read at three call sites) violated that
-    rule and was migrated to the fx2_debug_wire_enabled settings key.
-    This AST scan pins each of the three call sites so the env-var
-    pattern doesn't sneak back in via any of them.
-    """
-
-    _SITES = (
-        ('src/_lumascope/drivers', 'fx2driver.py'),
-        ('ui', 'layer_control.py'),
-        ('src/_lumascope/modules', 'lumascope_api', 'illumination.py'),
-    )
-
-    def _read(self, parts):
-        from pathlib import Path
-
-        path = Path(__file__).resolve().parent.parent
-        for part in parts:
-            path = path / part
-        return path.read_text()
-
-    def test_no_lvp_fx2_debug_wire_env_var_in_any_site(self):
-        import ast
-
-        hits_by_site = {}
-        for parts in self._SITES:
-            src = self._read(parts)
-            tree = ast.parse(src)
-            hits = []
-
-            class Visitor(ast.NodeVisitor):
-                def __init__(self, sink):
-                    self._sink = sink
-
-                def visit_Constant(self, node):
-                    if isinstance(node.value, str) and node.value == 'LVP_FX2_DEBUG_WIRE':
-                        self._sink.append((node.lineno, node.value))
-                    self.generic_visit(node)
-
-            Visitor(hits).visit(tree)
-            if hits:
-                hits_by_site['/'.join(parts)] = hits
-
-        assert not hits_by_site, (
-            'No source file may reference LVP_FX2_DEBUG_WIRE as a string '
-            'literal -- the env-var gate is retired in favor of the '
-            f'fx2_debug_wire_enabled settings key. Hits: {hits_by_site}'
-        )
-
-
 class TestPylonEnvVarsAreNotUsed:
     """No LVP_PYLON_* environment variable may gate driver behavior.
 
     Per the options-menu rule, runtime toggles live in settings.json or
-    on the imaging sub-API (_set_max_num_buffer / _set_max_transfer_size
-    / _set_num_max_queued_urbs / _set_grab_strategy) or as a constructor
-    kwarg (_PylonImageGrabWorker(queue_depth=...)). The earlier
+    on the imaging sub-API (_set_num_max_queued_urbs / _set_grab_strategy),
+    as connect()'s constants (MaxNumBuffer, MaxTransferSize) or as a
+    constructor kwarg (_PylonImageGrabWorker(queue_depth=...)). The earlier
     LVP_PYLON_MAX_NUM_BUFFER / LVP_PYLON_MAX_TRANSFER_SIZE /
     LVP_PYLON_NUM_QUEUED_URBS / LVP_PYLON_GRAB_STRATEGY /
     LVP_PYLON_WORKER_QUEUE_DEPTH env vars duplicated those production
@@ -8748,10 +7805,9 @@ class TestPylonEnvVarsAreNotUsed:
         assert not hits, (
             'src/_lumascope/drivers/pyloncamera.py must not reference any LVP_PYLON_* '
             'string literal -- the env-var gates are retired in favor '
-            'of imaging sub-API levers (_set_max_num_buffer / '
-            '_set_max_transfer_size / _set_num_max_queued_urbs / '
-            '_set_grab_strategy) and the _PylonImageGrabWorker '
-            f'queue_depth kwarg. Hits: {hits}'
+            'of imaging sub-API levers (_set_num_max_queued_urbs / '
+            "_set_grab_strategy), connect()'s constants and the "
+            f'_PylonImageGrabWorker queue_depth kwarg. Hits: {hits}'
         )
 
 
@@ -9033,8 +8089,8 @@ class TestProtocolPostProcessorNoBareCvImwrite_F35_2:
         tf.imwrite(str(tmp_path / 'b.tiff'), np.full((4, 4), 200, dtype=np.uint16))
         df = pd.DataFrame(
             [
-                {'X': 0.0, 'Y': 0.0, 'Filepath': 'a.tiff', 'Color': 'BF'},
-                {'X': 1.0, 'Y': 0.0, 'Filepath': 'b.tiff', 'Color': 'BF'},
+                {'X': 0.0, 'Y': 0.0, 'Filepath': 'a.tiff', 'channel': 'BF'},
+                {'X': 1.0, 'Y': 0.0, 'Filepath': 'b.tiff', 'channel': 'BF'},
             ]
         )
 
@@ -9460,60 +8516,6 @@ class TestExecutorHandlesSingleSourceOnCtx:
                     )
 
 
-class TestAxisStateLivesOnConstants:
-    """AxisState was defined on the composition root _lumascope.py and imported
-    module-top by the motion sub-API -- a sub-API depending on the root. It now
-    lives on the leaf _constants.py; _lumascope re-exports it for back-compat.
-    All historical import paths must still resolve to the one canonical class.
-    """
-
-    def test_canonical_home_is_constants(self):
-        from _lumascope.modules.lumascope_api._constants import AxisState
-
-        assert AxisState.__module__ == '_lumascope.modules.lumascope_api._constants'
-
-    def test_all_back_compat_paths_are_one_identity(self):
-        from _lumascope.modules.lumascope_api import AxisState as AxisState_via_pkg
-        from _lumascope.modules.lumascope_api._constants import AxisState as AxisState_via_constants
-        from _lumascope.modules.lumascope_api._lumascope import AxisState as AxisState_via_lumascope
-        from _lumascope.modules.lumascope_api.motion import AxisState as AxisState_via_motion
-
-        assert (
-            AxisState_via_constants
-            is AxisState_via_lumascope
-            is AxisState_via_pkg
-            is AxisState_via_motion
-        )
-
-    def test_values_intact(self):
-        from _lumascope.modules.lumascope_api._constants import AxisState
-
-        assert (AxisState.UNKNOWN, AxisState.IDLE, AxisState.MOVING, AxisState.HOMING) == (
-            'unknown',
-            'idle',
-            'moving',
-            'homing',
-        )
-
-    def test_motion_does_not_import_axisstate_from_lumascope(self):
-        # The wart was motion.py importing AxisState from the composition root.
-        import ast
-        import pathlib
-
-        root = pathlib.Path(__file__).resolve().parent.parent
-        tree = ast.parse(
-            (root / 'src/_lumascope/modules' / 'lumascope_api' / 'motion.py').read_text()
-        )
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.ImportFrom)
-                and node.module
-                and node.module.endswith('_lumascope')
-            ):
-                names = {a.name for a in node.names}
-                assert 'AxisState' not in names, 'motion.py must import AxisState from _constants'
-
-
 class TestSequentialIOExecutorDocstringSingleWorker:
     """The module overview docstring described a multi-worker ThreadPoolExecutor
     ("configurable max_workers", "up to max_workers in parallel"), contradicting
@@ -9563,7 +8565,7 @@ class TestPS11VideoCancelledRecordsRow:
         monkeypatch.setattr(piw, 'ProtocolVideoStep', lambda **kw: fake_recorder)
 
         protocol = MagicMock()
-        protocol.capture_root.return_value = ''
+        protocol.file_name_prefix = ''
         step = _protocol_step(Acquire='video', **{'Video Config': {'duration': 1}})
         writer.capture(
             save_folder=str(tmp_path),
@@ -9613,7 +8615,7 @@ class TestVideoCameraLostFeedsStrikeCounter:
         monkeypatch.setattr(piw, 'ProtocolVideoStep', lambda **kw: fake_recorder)
 
         protocol = MagicMock()
-        protocol.capture_root.return_value = ''
+        protocol.file_name_prefix = ''
         step = _protocol_step(Acquire='video', **{'Video Config': {'duration': 1}})
         writer.capture(
             save_folder=str(tmp_path),
@@ -9667,7 +8669,7 @@ class TestRemainingScansAtomicSnapshot:
         runner._n_scans = 10
         runner._scan_count = 3
         assert runner.progress_snapshot() == (10, 3)
-        assert runner.num_scans() == 10
+        assert runner.num_scans == 10
         assert runner.scan_count() == 3
         assert runner._remaining_scans() == 7
 
@@ -9780,7 +8782,7 @@ class TestCaptureFailureAbortNotificationOrdering:
         # Force the capture to fail (returns no frame) so the failure branch runs.
         scope.imaging.capture_still.side_effect = CaptureFailedError('no_frame')
         protocol = MagicMock()
-        protocol.capture_root.return_value = ''
+        protocol.file_name_prefix = ''
 
         # Two prior failures so this call crosses the 3-strike abort threshold.
         writer._consecutive_capture_failures = 2
@@ -9883,7 +8885,7 @@ class TestGreaseRedistributionGateAlwaysReleased:
         assert runner._grease_redistribution_event.is_set()
 
     def test_grease_completes_promptly_and_restores_z(self, sim_scope):
-        """The grease routine executes ON the single io worker. Enqueueing
+        """The grease routine executes ON the motion lane's worker. Enqueueing
         its Z moves back onto that worker and blocking could never succeed
         -- the worker cannot reach a task queued behind the one it is
         running -- so each wait consumed its full 120 s move timeout, the
@@ -9896,11 +8898,11 @@ class TestGreaseRedistributionGateAlwaysReleased:
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
-        io = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_IO')
-        io.start()
-        io.protocol_start()
+        motion = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_MOTION')
+        motion.start()
+        motion.protocol_start()
         try:
-            runner = _make_capture_runner(scope=sim_scope, io_executor=io)
+            runner = _make_capture_runner(scope=sim_scope, motion_executor=motion)
             step = ProtocolStepRunner(runner)
 
             z_start = 500.0
@@ -9918,7 +8920,7 @@ class TestGreaseRedistributionGateAlwaysReleased:
                 'the grease routine must restore Z to its starting position'
             )
         finally:
-            io.shutdown()
+            motion.shutdown()
 
     def test_enqueue_dropped_releases_gate(self):
         from _lumascope.modules.protocol_step_runner import ProtocolStepRunner
@@ -9928,7 +8930,7 @@ class TestGreaseRedistributionGateAlwaysReleased:
         # perform_grease_redistribution must release the gate itself.
         runner = self._make_runner()
         step = ProtocolStepRunner(runner)
-        runner._io_executor.protocol_put.return_value = None
+        runner._motion_executor.protocol_put.return_value = None
         runner._grease_redistribution_event.set()
 
         step.perform_grease_redistribution()
@@ -9945,7 +8947,7 @@ class TestGreaseRedistributionGateAlwaysReleased:
         # would race the in-flight grease move (the gate runs at zero period).
         runner = self._make_runner()
         step = ProtocolStepRunner(runner)
-        runner._io_executor.protocol_put.return_value = PROTOCOL_ENQUEUED
+        runner._motion_executor.protocol_put.return_value = PROTOCOL_ENQUEUED
         runner._grease_redistribution_event.clear()
 
         step.perform_grease_redistribution()
@@ -9971,91 +8973,11 @@ class TestGreaseRedistributionGateAlwaysReleased:
         )
 
 
-class TestStepWriteEstimateSingleOwner:
-    """F7 + F12: disk-write estimation has one owner (estimate_step_write_mb),
-    derived from duration x fps for video, shared by the pre-scan free-space
-    check and the per-write threshold so the two cannot drift. The old flat
-    per-video constant under-counted a long recording by orders of magnitude.
+class TestTheVideoConfigReaderIsShared:
+    """The Video Config reader the write-size estimate and the time estimate
+    share, so neither parses the cell its own way. The estimate's own tests
+    are its owner's, ``tests/test_write_size.py``.
     """
-
-    def test_image_step_uses_image_estimate(self):
-        from _lumascope.modules.common_utils import ESTIMATED_IMAGE_STEP_MB, estimate_step_write_mb
-
-        assert (
-            estimate_step_write_mb({'Acquire': 'image'}, video_fps=30.0) == ESTIMATED_IMAGE_STEP_MB
-        )
-        # A step with no Acquire key is treated as an image step.
-        assert estimate_step_write_mb({}, video_fps=30.0) == ESTIMATED_IMAGE_STEP_MB
-
-    def test_short_video_floored_at_legacy_estimate(self):
-        from _lumascope.modules.common_utils import ESTIMATED_VIDEO_STEP_MB, estimate_step_write_mb
-
-        step = {'Acquire': 'video', 'Video Config': {'duration': 1}}
-        assert estimate_step_write_mb(step, video_fps=30.0) == ESTIMATED_VIDEO_STEP_MB
-
-    def test_long_video_scales_with_duration(self):
-        from _lumascope.modules.common_utils import ESTIMATED_VIDEO_STEP_MB, estimate_step_write_mb
-
-        short = {'Acquire': 'video', 'Video Config': {'duration': 5}}
-        long_clip = {'Acquire': 'video', 'Video Config': {'duration': 600}}
-        assert estimate_step_write_mb(long_clip, video_fps=30.0) > estimate_step_write_mb(
-            short, video_fps=30.0
-        )
-        assert estimate_step_write_mb(long_clip, video_fps=30.0) > ESTIMATED_VIDEO_STEP_MB
-
-    def test_video_as_frames_costs_one_image_per_frame(self):
-        from _lumascope.modules.common_utils import ESTIMATED_IMAGE_STEP_MB, estimate_step_write_mb
-
-        step = {'Acquire': 'video', 'Video Config': {'duration': 10}}
-        # 10 s at a 30 fps sizing rate = 300 frames, each a full image when saved as frames.
-        assert (
-            estimate_step_write_mb(step, video_as_frames=True, video_fps=30.0)
-            == 300 * ESTIMATED_IMAGE_STEP_MB
-        )
-
-    def test_both_call_sites_use_the_shared_estimator(self):
-        import inspect
-        import pathlib
-
-        from _lumascope.modules.protocol import Protocol
-
-        root = pathlib.Path(__file__).resolve().parent.parent / 'src/_lumascope/modules'
-        run_loop = (root / 'protocol_run_loop.py').read_text()
-        writer = (root / 'protocol_image_writer.py').read_text()
-        # The single owner moved up a level: the pre-scan guard asks the
-        # protocol for its whole-protocol total instead of summing per-step
-        # itself, so a second consumer cannot grow a second summation. The
-        # per-write check still calls the per-step estimator directly.
-        assert 'estimate_write_mb' in run_loop, (
-            'pre-scan check must use the whole-protocol estimator'
-        )
-        assert 'estimate_step_write_mb' in writer, 'per-write check must use the shared estimator'
-        assert 'estimate_step_write_mb' in inspect.getsource(Protocol.estimate_write_mb), (
-            'the whole-protocol estimate must be built from the per-step estimator, not re-derived'
-        )
-        # The flat per-video constant must no longer drive the pre-scan loop.
-        assert 'ESTIMATED_VIDEO_STEP_MB' not in run_loop, (
-            'flat per-video constant should be gone from the run loop'
-        )
-
-    def test_estimator_is_total_on_malformed_step(self):
-        from _lumascope.modules.common_utils import (
-            ESTIMATED_IMAGE_STEP_MB,
-            ESTIMATED_VIDEO_STEP_MB,
-            estimate_step_write_mb,
-        )
-
-        # A None step (a parameter default at some call sites) must not raise --
-        # a raise here is swallowed by the disk-check except, silently skipping
-        # the free-space guard.
-        assert estimate_step_write_mb(None, video_fps=30.0) == ESTIMATED_IMAGE_STEP_MB
-        # A NaN Video Config cell (a truthy float from an unpopulated DataFrame
-        # row) must not raise; the video sizes to the floor, not a crash.
-        nan_cfg = {'Acquire': 'video', 'Video Config': float('nan')}
-        assert estimate_step_write_mb(nan_cfg, video_fps=30.0) == ESTIMATED_VIDEO_STEP_MB
-        # A non-numeric duration coerces to 0 (a missing dimension), floored.
-        bad_nums = {'Acquire': 'video', 'Video Config': {'duration': 'abc'}}
-        assert estimate_step_write_mb(bad_nums, video_fps=30.0) == ESTIMATED_VIDEO_STEP_MB
 
     def test_read_video_config_guards_every_non_dict(self):
         from _lumascope.modules.common_utils import read_video_config

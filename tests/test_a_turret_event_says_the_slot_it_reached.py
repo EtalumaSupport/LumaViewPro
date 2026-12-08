@@ -14,7 +14,9 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from _lumascope.modules.lumascope_api import AxisState, TurretStatus
+from _lumascope.modules.lumascope_api import TurretStatus
+from _lumascope.modules.lumascope_api.motion import TurretChanged
+from _lumascope.modules.axes import AxisState
 from _lumascope.rest.app import build_app
 
 
@@ -26,25 +28,23 @@ def test_a_rest_clients_turn_tells_the_listener_the_slot_it_reached(sim_turreted
     motion.add_turret_listener(heard.append)
     try:
         with TestClient(build_app(session)) as client:
-            # The server's longest wait, so the turn's own answer comes back
-            # on a loaded runner rather than its job after the 2 s default.
-            answer = client.post(
-                '/api/v1/scope/motion/move_turret',
-                json={'slot': 2},
-                headers={'Prefer': 'wait=60'},
-            )
+            started = client.post('/api/v1/scope/motion/start_move_turret', json={'slot': 2})
+            assert started.status_code in (200, 202), started.text
+            job = client.get(
+                f'/api/v1/jobs/{started.json()["id"]}', headers={'Prefer': 'wait=60'}
+            ).json()
     finally:
         motion.remove_turret_listener(heard.append)
 
-    assert answer.status_code == 200, answer.text
-    assert heard[-1] == TurretStatus(AxisState.IDLE, 2)
-    assert motion.turret_status() == heard[-1]
-    assert session.status.turret == heard[-1]
+    assert job['status'] == 'completed', job
+    assert heard[-1] == TurretChanged(TurretStatus(AxisState.IDLE, 2))
+    assert motion.turret_status == heard[-1].status
+    assert session.status.turret == heard[-1].status
 
 
 def test_the_position_reads_carry_the_stage_axes_alone(sim_turreted_session):
     motion = sim_turreted_session.scope.motion
 
-    assert set(motion.axis_positions()) == {'X', 'Y', 'Z'}
-    assert set(motion.get_target_positions()) == {'X', 'Y', 'Z'}
+    assert set(motion.axis_positions) == {'X', 'Y', 'Z'}
+    assert set(motion.target_positions) == {'X', 'Y', 'Z'}
     assert set(sim_turreted_session.status.axes) == {'X', 'Y', 'Z'}

@@ -36,8 +36,7 @@ running-state only between prepare and start, inside the shared
 refusal boundary) is locked by tests/test_protocol_start_refusal_ui_gate.py.
 """
 
-from tests.protocol_drives import no_post_run_builds
-import ast
+from tests.protocol_drives import a_claim_its_scope_asks, no_post_run_builds
 import datetime
 import threading
 import time
@@ -50,11 +49,12 @@ from tests.settings_fixtures import complete_settings
 from tests.protocol_drives import bare_capture_runner, run_identity, scr_run_kwargs
 
 
-from _lumascope.modules.lumascope_api.bring_up import Part
-from _lumascope.modules.activity_claim import ActivityClaim, acting
+from _lumascope.modules.scope_parts import Board
+from _lumascope.modules.activity_claim import acting
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.autofocus_thread import AutofocusSweep
 from _lumascope.modules.exceptions import (
+    INTERNAL_FAULT_SENTENCE,
     ControlSessionRefusedError,
     ProtocolNotSavedError,
     ProtocolRunRefusedError,
@@ -72,9 +72,10 @@ from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED0, LED2
 from tests.protocol_fixtures import protocol_of
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 COMPLETION_TIMEOUT = 60  # seconds -- a hang guard: a run's length is not its pass
 # A bound only on a stuck file lane: a loaded host can take seconds to write.
@@ -89,7 +90,7 @@ FILES_WAIT_S = 60
 def _make_simulated_scope():
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = build_scope(simulate=True, source_path='.')
+    s = build_scope(simulate=True, installation_path='.')
     # A bare scope skipped bring-up, which fills the turret from the
     # persisted slots; an empty turret addresses no glass at all.
     configure_turret_like_bringup(s)
@@ -129,11 +130,7 @@ def _shutdown_executors(execs):
 
 
 def _make_autogain_settings():
-    return {
-        'target_brightness': 0.3,
-        'min_gain_db': 0.0,
-        'max_gain_db': 20.0,
-    }
+    return AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
 
 
 def _make_image_capture_config():
@@ -150,7 +147,7 @@ def _build_real_protocol(rows, period_min=1.0, duration_hrs=1.0):
         'period': datetime.timedelta(minutes=period_min),
         'duration': datetime.timedelta(hours=duration_hrs),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -163,7 +160,7 @@ def _make_single_step_protocol(color='BF'):
         'Y': 20.0,
         'Z': 5000.0,
         'Auto_Focus': False,
-        'Color': color,
+        'channel': color,
         'False_Color': False,
         'Illumination': 50.0,
         'Gain': 1.0,
@@ -179,7 +176,6 @@ def _make_single_step_protocol(color='BF'):
         'Z-Stack Group ID': 0,
         'Acquire': 'image',
         'Video Config': {'duration': 1},
-        'Stim_Config': {},
         'Step Index': 0,
         'Label': 'A1_test',
         'Channel Group ID': 0,
@@ -234,11 +230,13 @@ def executor(scope, executors):
 
     swap_lanes(scope, io=executors['io'], camera=executors['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=executors['protocol'],
         file_io_executor=executors['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         autofocus_runner=mock_af,
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
@@ -246,11 +244,10 @@ def executor(scope, executors):
     return exc
 
 
-def _prepare(executor, protocol, tmp_path, events=None, sequence_name='refusal_contract'):
+def _prepare(executor, protocol, tmp_path, events=None):
     return executor.prepare(
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name=sequence_name,
         image_capture_config=_make_image_capture_config(),
         autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
@@ -291,12 +288,13 @@ def _a_closed_batch_still_writing(*, stuck_write=None):
     """The last run's write batch, closed with one write outstanding.
 
     A real batch over a stand-in lane that never runs the write, so the
-    batch stays draining; ``stuck_write`` names a write in flight past the
-    stall threshold, for the stalled answer.
+    batch stays draining; ``stuck_write`` is a write in flight past the
+    stall threshold, as the lane's ``running_work`` gives it (its file and
+    seconds), for the stalled answer.
     """
     lane = MagicMock()
     lane.in_flight_task_stalled.return_value = stuck_write is not None
-    lane.describe_running_task.return_value = stuck_write
+    lane.running_work.return_value = stuck_write
     batch = RunWriteBatch(lane)
     batch.submit(lambda: None, {}, what='a capture', pace_until=None)
     batch.close()
@@ -345,7 +343,7 @@ class TestHeadlessRefusalDoesNotHang:
         from _lumascope.modules.scope_session import ScopeSession
 
         settings = {
-            'stage_offset': {'x': 0.0, 'y': 0.0},
+            'stage_offset': {'x': 5500.0, 'y': 4000.0},
             'live_folder': str(tmp_path),
             # The objective this file's protocols name: a scope with no turret
             # refuses a protocol for any glass other than the selected one.
@@ -362,13 +360,12 @@ class TestHeadlessRefusalDoesNotHang:
         # A headless session does not home: an unhomed scope refuses every
         # XY move, and the run would end on its three-strike ceiling instead.
         home_sim_scope(session.scope)
-        runner = session.protocol_runner()
+        runner = session.protocol_runner
         try:
             # First: a valid run that completes.
             done = threading.Event()
             first = runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='refusal_headless_first',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *_ended: done.set()),
             )
@@ -388,11 +385,10 @@ class TestHeadlessRefusalDoesNotHang:
             with pytest.raises(ProtocolRunRefusedError) as excinfo:
                 runner.start_single_scan(
                     protocol=_build_real_protocol([]),
-                    sequence_name='refusal_headless_refused',
                     parent_dir=str(tmp_path),
                 )
             assert excinfo.value.reason == 'empty_protocol'
-            assert session.activity_claim.run_holder is None, (
+            assert session._activity_claim.run_holder is None, (
                 'a refused run must not leave the session reporting a live run'
             )
 
@@ -400,7 +396,6 @@ class TestHeadlessRefusalDoesNotHang:
             done2 = threading.Event()
             runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='refusal_headless_second',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *_ended: done2.set()),
             )
@@ -437,7 +432,7 @@ class TestLateFailurePreservesNothingAndLeavesNoOrphan:
             executor,
             _make_single_step_protocol(),
             tmp_path,
-            events=RunEvents(run_ended=lambda outcome, *_: completions.append(outcome)),
+            events=RunEvents(run_ended=lambda ended: completions.append(ended.outcome)),
         )
         executor.start(plan)
 
@@ -479,7 +474,7 @@ class TestLateFailurePreservesNothingAndLeavesNoOrphan:
             executor,
             _make_single_step_protocol(),
             tmp_path,
-            events=RunEvents(run_ended=lambda outcome, *_: completions.append(outcome)),
+            events=RunEvents(run_ended=lambda ended: completions.append(ended.outcome)),
         )
 
         def _refused(file_path):
@@ -529,7 +524,7 @@ class TestLateFailurePreservesNothingAndLeavesNoOrphan:
         _run_to_completion(executor, _make_single_step_protocol(), tmp_path)
         output_dir = tmp_path / 'output'
         first_run_dir = executor.run_dir()
-        first_num_scans = executor.num_scans()
+        first_num_scans = executor.num_scans
         # The completed run released the scope, so nobody holds it -- the
         # state the refused prepare below must also leave untouched.
         assert executor.run_started_by() is None, (
@@ -551,9 +546,9 @@ class TestLateFailurePreservesNothingAndLeavesNoOrphan:
         # The crash is chained for the log, never quoted to the person.
         assert 'OSError' not in str(excinfo.value)
         assert 'labware config unreadable' not in str(excinfo.value)
-        # Its words say whose failure it is: the check's, inside LumaViewPro,
-        # never the person's labware or objectives configuration.
-        assert 'inside LumaViewPro' in str(excinfo.value)
+        # Its words say whose failure it is: LumaViewPro's, sent to us in a
+        # support report, never the person's labware or objectives configuration.
+        assert INTERNAL_FAULT_SENTENCE in str(excinfo.value)
         assert 'configuration' not in str(excinfo.value)
 
         # Observationally a no-op: the record getters still answer for
@@ -563,7 +558,7 @@ class TestLateFailurePreservesNothingAndLeavesNoOrphan:
             'a refused prepare must not disturb run_dir(); callers saving '
             'into it would target the wrong location'
         )
-        assert executor.num_scans() == first_num_scans
+        assert executor.num_scans == first_num_scans
         assert executor.run_started_by() is None, (
             'a refused prepare must not make the runner claim to hold the scope'
         )
@@ -588,7 +583,6 @@ class TestTheCompositeChannelFloor:
         return executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_COMPOSITE,
-            sequence_name='composite_floor',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -622,7 +616,7 @@ class TestTheCompositeChannelFloor:
         captured = _capture_notifications(centre_posts)
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             self._prepare_composite(executor, _build_real_protocol(steps), tmp_path)
-        assert excinfo.value.reason == 'composite_two_transmitted_layers'
+        assert excinfo.value.reason == 'composite_two_transmitted_channels'
         assert list(captured) == [], captured
         assert not executor.run_in_progress()
 
@@ -649,7 +643,7 @@ class TestStartCannotSilentlyHalfStart:
                 executor,
                 _make_single_step_protocol(),
                 tmp_path,
-                events=RunEvents(run_ended=lambda outcome, *_: completions.append(outcome)),
+                events=RunEvents(run_ended=lambda ended: completions.append(ended.outcome)),
             )
             executor.start(plan)
 
@@ -679,8 +673,8 @@ class TestStartCannotSilentlyHalfStart:
 _FUNNEL_LOOP = 'test_each_refusal_reason_is_raised_with_its_reason_and_posts_nothing'
 
 # A check that crashed is a fault, not a refusal, so it declares no cause;
-# its two reasons ride the same census and coverage map.
-_RUN_CHECK_FAILED_REASONS = frozenset({'validation_crashed', 'hardware_state_unknown'})
+# its one reason rides the same census and coverage map.
+_RUN_CHECK_FAILED_REASONS = frozenset({'validation_crashed'})
 
 # Every refusal reason the runner can raise, mapped to the test that pins
 # its raise. test_every_runner_refusal_reason_is_covered
@@ -699,7 +693,7 @@ RUNNER_REFUSAL_COVERAGE = {
     'autofocus_running': _FUNNEL_LOOP,
     'empty_protocol': _FUNNEL_LOOP,
     'turret_objectives_unassigned': _FUNNEL_LOOP,
-    'layer_not_on_scope': _FUNNEL_LOOP,
+    'not_on_this_scope': _FUNNEL_LOOP,
     'channel_unknown': (
         'tests/test_an_old_protocol_runs_the_leds_it_was_made_with.py::'
         'test_on_a_unit_without_the_led_an_old_name_is_its_stock_key'
@@ -709,6 +703,10 @@ RUNNER_REFUSAL_COVERAGE = {
     ),
     'objective_not_mounted': (
         'tests/test_a_protocol_needs_its_objectives_on_the_turret.py::TestTheRuleItself'
+    ),
+    'no_room_above_the_floor': (
+        'tests/test_find_focus_finds_a_plane_millimetres_away.py::'
+        'test_an_objective_whose_safe_maximum_is_below_the_floor_is_refused_before_anything_moves'
     ),
     'positions_unreachable': ('tests/test_a_run_needs_the_axes_it_moves.py::test_the_rule'),
     'step_position_missing': (
@@ -755,9 +753,9 @@ RUNNER_REFUSAL_COVERAGE = {
         'tests/test_a_build_outside_the_travel_is_refused.py::'
         'test_a_stack_with_a_slice_outside_the_travel_is_refused'
     ),
-    'camera_setting_out_of_range': (
-        'tests/test_a_run_needs_camera_values_in_range.py'
-        '::test_a_gain_above_the_camera_maximum_is_refused_naming_the_step'
+    'camera_range_unread': (
+        'tests/test_the_camera_range_follows_each_write.py'
+        '::test_a_run_is_refused_while_the_range_is_unread'
     ),
     'validation_failed': _FUNNEL_LOOP,
     # A check that crashed is a fault (RunCheckFailedError), not a refusal:
@@ -767,19 +765,16 @@ RUNNER_REFUSAL_COVERAGE = {
     'validation_crashed': (
         'tests/test_audit_fixes.py::TestRunPreValidationFiresNotificationOnException'
     ),
-    'hardware_state_unknown': (
-        'tests/test_the_ls720_in_the_simulator.py::'
-        'test_a_run_whose_lid_read_fails_is_not_checked_not_refused'
-    ),
     'not_connected': _FUNNEL_LOOP,
     'camera_not_streaming': _FUNNEL_LOOP,
     'camera_not_delivering': _FUNNEL_LOOP,
     'position_unknown': _FUNNEL_LOOP,
     'lid_open_before_motion': _FUNNEL_LOOP,
+    'stage_unpowered_before_motion': _FUNNEL_LOOP,
     # Raised at start(), not prepare(), so it cannot ride the scenario
     # loop (which drives _prepare); it gets the start-tier twin below.
     'recording_active': ('test_start_refused_while_recording_holds_activity_claim'),
-    'exclusive_activity_running': ('test_start_refused_while_a_diagnostic_holds_activity_claim'),
+    'scope_held': ('test_start_refused_while_a_diagnostic_holds_activity_claim'),
     # Raised at prepare() only for a composite run, so the SINGLE_SCAN
     # loop cannot reach it; its own class drives prepare() in that mode.
     'composite_needs_two_channels': (
@@ -799,7 +794,7 @@ RUNNER_REFUSAL_COVERAGE = {
     # Raised by the protocols API's add-step, before any run exists: a
     # click or a script call that would add nothing is refused where the
     # layer set is known, and the GUI's Add Step handler no longer decides.
-    'no_acquiring_layer': ('tests/test_adding_a_step_is_an_api_capability.py::TestTheApiRefuses'),
+    'no_acquiring_channel': ('tests/test_adding_a_step_is_an_api_capability.py::TestTheApiRefuses'),
     # Raised by an update, not a run: the add the step belongs to already
     # takes the channel; its owner's test drives the update.
     'channel_already_in_add': (
@@ -808,25 +803,31 @@ RUNNER_REFUSAL_COVERAGE = {
     # Raised at prepare() only on a turret scope whose steps cannot say
     # which slot they mean; its owner's test drives prepare() and the step
     # navigation alike.
-    'turret_slot_ambiguous': ('tests/test_a_step_records_its_turret_slot.py::TestOldProtocols'),
+    'objective_in_several_slots': (
+        'tests/test_a_step_records_its_turret_slot.py::TestOldProtocols'
+    ),
     'turret_slot_reassigned': ('tests/test_a_step_records_its_turret_slot.py::TestAReassignedSlot'),
     # Raised at prepare() only for a composite run, like the channel floor.
-    'composite_two_transmitted_layers': (
+    'composite_two_transmitted_channels': (
         'tests/test_run_refusal_contract.py::TestTheCompositeChannelFloor'
     ),
-    'objective_not_in_catalogue': (
+    # Raised at prepare() only for a composite run whose settings set a
+    # channel to Video; its owner's test starts the composite from them.
+    'composite_video_channel': (
+        'tests/test_composite_run_refusals.py::TestEveryChannelSetToCaptureIsInTheComposite'
+    ),
+    'objective_not_in_catalog': (
         'tests/test_a_tile_grid_is_the_protocols_to_refuse.py::'
         'test_a_step_with_an_unknown_objective_is_refused_not_tiled_at_nan'
-    ),
-    'step_position_unknown': (
-        'tests/test_adding_a_step_is_an_api_capability.py::TestTheApiRefuses'
     ),
     'capture_location_unusable': (
         'tests/test_a_run_cannot_start_where_it_cannot_save.py::TestTheEngineRefuses'
     ),
-    'sequence_name_invalid': (
-        'tests/test_a_run_name_is_a_name.py::'
-        'test_a_name_that_is_a_path_is_refused_and_nothing_is_written_or_posted'
+    'disk_space_insufficient': (
+        'tests/test_write_size.py::test_a_run_too_big_for_its_disk_is_refused_at_its_start'
+    ),
+    'frame_size_unread': (
+        'tests/test_write_size.py::test_a_run_whose_camera_frame_size_is_unknown_is_refused'
     ),
 }
 
@@ -850,7 +851,7 @@ class TestTheRefusalFunnel:
             mp.setattr(
                 executor,
                 '_write_batch',
-                _a_closed_batch_still_writing(stuck_write="write_capture 'A1_BF' 45s in flight"),
+                _a_closed_batch_still_writing(stuck_write=('A1_BF', 45.0)),
             )
             return _make_single_step_protocol()
 
@@ -863,13 +864,13 @@ class TestTheRefusalFunnel:
             return protocol
 
         def not_connected(mp):
-            mp.setattr(scope, 'unconnected_parts', lambda: (Part.CAMERA,))
+            mp.setattr(type(scope), 'unconnected_parts', property(lambda self: (Board.CAMERA,)))
             return _make_single_step_protocol()
 
         def camera_not_streaming(mp):
             # Open and connected, its feed stopped: the lane read behind the
             # queued commands says so too.
-            mp.setattr(scope.imaging, 'is_streaming', lambda: False)
+            mp.setattr(scope.imaging, 'read_streaming', lambda: False)
             return _make_single_step_protocol()
 
         def camera_not_delivering(mp):
@@ -885,14 +886,20 @@ class TestTheRefusalFunnel:
         def position_unknown(mp):
             # Stated rather than inherited from the fixture's un-homed scope,
             # so the scenario still refuses if the fixture ever homes.
-            mp.setattr(scope.motion, 'axes_without_position', lambda: {'X': 'unknown'})
+            mp.setattr(
+                type(scope.motion), 'axes_without_position', property(lambda self: {'X': 'unknown'})
+            )
             return _make_single_step_protocol()
 
         def lid_open(mp):
             # Homed, so the position gate before it passes; the stage's lid
             # is the board's to report.
-            mp.setattr(scope.motion, 'axes_without_position', lambda: {})
-            mp.setattr(scope.motion, 'interlocks', lambda: frozenset({'lid_open'}))
+            mp.setattr(type(scope.motion), 'axes_without_position', property(lambda self: {}))
+            mp.setattr(scope.motion, 'read_interlocks', lambda: frozenset({'lid_open'}))
+            return _make_single_step_protocol()
+
+        def stage_unpowered(mp):
+            mp.setattr(scope.motion, 'read_interlocks', lambda: frozenset({'stage_unpowered'}))
             return _make_single_step_protocol()
 
         def autofocus_running(mp):
@@ -916,13 +923,13 @@ class TestTheRefusalFunnel:
                 'capabilities',
                 dataclasses.replace(scope.capabilities, has_turret=True),
             )
-            mp.setattr(scope.runtime_state, 'get_turret_config', lambda: {1: '10x Oly'})
+            mp.setattr(scope.runtime_state, 'turret_config', lambda: {1: '10x Oly'})
             return _make_two_objective_protocol()
 
-        def layer_not_on_scope(mp):
+        def not_on_this_scope(mp):
             # The suite's scope has no Lumi layer.
             return _build_real_protocol(
-                [{**_make_single_step_protocol().step_row(step_index=0), 'Color': 'Lumi'}]
+                [{**_make_single_step_protocol().step_row(step_index=0), 'channel': 'Lumi'}]
             )
 
         return [
@@ -937,8 +944,9 @@ class TestTheRefusalFunnel:
             ('camera_not_streaming', camera_not_streaming),
             ('camera_not_delivering', camera_not_delivering),
             ('position_unknown', position_unknown),
-            ('layer_not_on_scope', layer_not_on_scope),
+            ('not_on_this_scope', not_on_this_scope),
             ('lid_open_before_motion', lid_open),
+            ('stage_unpowered_before_motion', stage_unpowered),
         ]
 
     def test_each_refusal_reason_is_raised_with_its_reason_and_posts_nothing(
@@ -1023,7 +1031,7 @@ class TestTheRefusalFunnel:
             assert diagnostic.holds, "a refused start must not touch the diagnostic's claim"
         finally:
             diagnostic.release()
-        assert excinfo.value.reason == 'exclusive_activity_running'
+        assert excinfo.value.reason == 'scope_held'
         assert 'diagnostic' in excinfo.value.message, excinfo.value.message
         assert list(captured) == [], f'the refusal is raised, not posted; got {captured}'
 
@@ -1034,12 +1042,12 @@ class TestTheRefusalFunnel:
         run passes that gate."""
         claim = executor._activity_claim
         with calling(Caller.REST):
-            controller = claim.take_control('plate reader', finishing=lambda: False)
+            controller = claim.take_control('plate reader', finishing=lambda: None)
         try:
             with pytest.raises(ControlSessionRefusedError) as excinfo:
                 _prepare(executor, _make_single_step_protocol(), tmp_path)
             assert excinfo.value.reason == 'control_session_held'
-            assert excinfo.value.control_session == 'plate reader'
+            assert excinfo.value.control_session_name == 'plate reader'
             assert excinfo.value.holder_trigger == Caller.REST
             assert claim.holder is None, 'a refused run takes nothing'
             with acting(controller):
@@ -1065,15 +1073,15 @@ class TestARunThatFailsValidationIsRefusedWithItsErrors:
 
     def test_it_is_titled_for_the_person_and_nothing_starts(self):
         runner, protocol, refusal = self._refused_with(['step 1: X position outside axis limits'])
-        assert refusal.title == 'Validation failed', (
-            f"the refusal's title must be 'Validation failed'; got {refusal.title!r}"
+        assert refusal.title == 'Validation Failed', (
+            f"the refusal's title must be 'Validation Failed'; got {refusal.title!r}"
         )
         assert not protocol.copy_for_execution.called, (
             'run must abort at validation, before snapshotting the protocol'
         )
         assert not runner.run_in_progress(), 'run must not start'
 
-    def test_its_words_list_five_errors_and_point_to_the_log_for_the_rest(self):
+    def test_its_words_list_five_errors_and_count_the_rest(self):
         errors = [f'error number {i}' for i in range(1, 8)]
         _, _, refusal = self._refused_with(errors)
         body = refusal.message
@@ -1082,8 +1090,8 @@ class TestARunThatFailsValidationIsRefusedWithItsErrors:
         assert 'error number 6' not in body and 'error number 7' not in body, (
             f'errors past the fifth must be truncated from the words; got: {body}'
         )
-        assert 'and 2 more (see log)' in body, (
-            f'overflow must point the user to the log for full details; got: {body}'
+        assert body.endswith('... and 2 more'), (
+            f'the errors past the fifth are counted, never sent to the log; got: {body}'
         )
 
 
@@ -1100,52 +1108,20 @@ def test_every_runner_refusal_reason_is_covered():
     src/_lumascope/modules/protocol.py for a commit, and a refusal added in a module
     nobody listed escaped the census in silence. A reason the census
     cannot read as a literal fails it, unless it is a funnel handing on
-    its own parameter, whose callers' literals are collected instead.
+    its own parameter, whose callers' literals are collected instead, or
+    an interlock's entry in ``REFUSED_BEFORE_MOTION``, whose values are.
     This is what makes the refusal suite's enumeration unmissable
-    instead of remembered: exclusive_activity_running shipped with zero
+    instead of remembered: scope_held shipped with zero
     coverage because nothing coupled the scenario list to the refusal
     vocabulary.
     """
     from tests import ast_seams
+    from tests.run_refusal_census import RunRefusalReasons
 
     raised = set()
     unread = []
-
-    class ReasonCollector(ast.NodeVisitor):
-        def __init__(self, rel_path):
-            self.rel_path = rel_path
-            self.params = [set()]
-
-        def _visit_def(self, node):
-            args = node.args
-            names = {a.arg for a in args.posonlyargs + args.args + args.kwonlyargs}
-            self.params.append(names)
-            self.generic_visit(node)
-            self.params.pop()
-
-        visit_FunctionDef = visit_AsyncFunctionDef = _visit_def
-
-        def visit_Call(self, node):
-            callee = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
-            # Any _refuse* funnel or _refusal* builder, not one exact spelling:
-            # a second refusal site naming its funnel for what it refuses would
-            # otherwise be invisible to this census, which is the drift it
-            # exists to stop.
-            is_funnel = callee is not None and callee.startswith('_refus')
-            if is_funnel or callee in ('ProtocolRunRefusedError', 'RunCheckFailedError'):
-                for kw in node.keywords:
-                    if kw.arg != 'reason':
-                        continue
-                    if isinstance(kw.value, ast.Constant):
-                        raised.add(kw.value.value)
-                    elif not (isinstance(kw.value, ast.Name) and kw.value.id in self.params[-1]):
-                        unread.append(
-                            f'{self.rel_path}:{node.lineno} reason={ast.unparse(kw.value)}'
-                        )
-            self.generic_visit(node)
-
     for rel_path, tree in ast_seams.iter_package_modules(('src/_lumascope/modules',)):
-        ReasonCollector(rel_path).visit(tree)
+        RunRefusalReasons(rel_path, raised, unread).visit(tree)
     assert raised, 'found no refusal reasons in production source; the scan is broken'
     assert not unread, (
         f'refusal reasons this census cannot read: {unread}. Pass the reason as a '

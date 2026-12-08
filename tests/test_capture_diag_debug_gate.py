@@ -26,8 +26,9 @@ from _lumascope.modules.run_events import RunEvents
 
 
 from _lumascope.modules.run_outcome import EndingLatch
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
+from tests.protocol_drives import a_frame_sizing
 
 
 def _drive_capture(monkeypatch, debug_enabled):
@@ -37,7 +38,7 @@ def _drive_capture(monkeypatch, debug_enabled):
         aborted=threading.Event(),
         write_batch=RunWriteBatch(MagicMock()),
         abort_fn=lambda: None,
-        end_run_fatally=lambda reason, message: None,
+        end_run_fatally=lambda ending: None,
         fatal_abort_event=threading.Event(),
         ending=EndingLatch(),
         execution_record=None,
@@ -47,6 +48,7 @@ def _drive_capture(monkeypatch, debug_enabled):
         timestamp_overlay=True,
         video_max_fps=0,
         video_sizing_fps=None,
+        frame_sizing=a_frame_sizing(),
         engineering_mode=False,
         run_claim=lent_run_claim(),
         labware=plate(),
@@ -84,7 +86,7 @@ def _drive_capture(monkeypatch, debug_enabled):
         ),
     )
     protocol = MagicMock()
-    protocol.capture_root.return_value = ''
+    protocol.file_name_prefix = ''
     writer.capture(
         scan_count=0,
         curr_step=0,
@@ -94,7 +96,7 @@ def _drive_capture(monkeypatch, debug_enabled):
             'Label': '',
             'Acquire': 'image',
             'Auto_Gain': False,
-            'Color': 'BF',
+            'channel': 'BF',
             'Gain': 2.0,
             'Exposure': 10.0,
             'Objective': '4x',

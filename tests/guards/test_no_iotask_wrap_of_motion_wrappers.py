@@ -1,20 +1,20 @@
 """Regression test: do not wrap self-dispatching motion wrappers in IOTask.
 
 The UI helpers ``ui_helpers.move_z``, ``jog`` and
-``move_home`` already submit their hardware call to the io_executor
-through ``submit_reported(..., lane=io_executor)``. Wrapping
+``move_home`` already submit their hardware call to the motion lane
+through ``submit_reported(..., lane=motion_executor)``. Wrapping
 them in an outer ``IOTask(action=move_z, ...)`` causes TWO
 trips through the executor for one hardware move -- redundant queue puts,
 context switches, and callback dispatches.
 
-The correct pattern is to call the wrapper directly from any non-io_executor
-thread (UI thread, session init, REST handler):
+The correct pattern is to call the wrapper directly from any thread off
+the motion lane (UI thread, session init, REST handler):
 
     move_z(z_um)   # wrapper internally dispatches
 
 Not:
 
-    io_executor.put(IOTask(action=move_z, args=(z_um,)))
+    motion_executor.put(IOTask(action=move_z, args=(z_um,)))
 """
 
 from __future__ import annotations

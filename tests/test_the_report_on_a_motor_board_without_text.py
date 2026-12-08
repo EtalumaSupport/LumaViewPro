@@ -23,7 +23,7 @@ from tests.settings_fixtures import complete_settings
 TEXT_SECTIONS = (
     'firmware_info/motor_info.txt',
     'firmware_info/motor_status.txt',
-    'hardware_checks/tmc5072_registers.txt',
+    'hardware_checks/motor_driver_registers.txt',
 )
 
 
@@ -71,17 +71,17 @@ def _report(session, tmp_path):
 
 class TestTheMotorInfoNamesTheCommandSet:
     def test_a_text_board_names_its_set(self, session):
-        assert session.scope.diagnostics.get_motor_info().command_set == MotorCommandSet.TEXT
+        assert session.scope.diagnostics.motor_info.command_set == MotorCommandSet.TEXT
 
     def test_a_board_without_text_names_none(self, session, monkeypatch):
         monkeypatch.setattr(SimulatedMotorBoard, 'takes_text_commands', False)
 
-        assert session.scope.diagnostics.get_motor_info().command_set is None
+        assert session.scope.diagnostics.motor_info.command_set is None
 
     def test_no_board_names_none(self, session, monkeypatch):
         monkeypatch.setattr(type(session.scope), 'motor_connected', property(lambda self: False))
 
-        assert session.scope.diagnostics.get_motor_info().command_set is None
+        assert session.scope.diagnostics.motor_info.command_set is None
 
 
 def test_every_text_section_says_not_applicable_and_the_board_is_sent_no_text(
@@ -95,7 +95,7 @@ def test_every_text_section_says_not_applicable_and_the_board_is_sent_no_text(
     for rel in TEXT_SECTIONS:
         assert NO_MOTOR_TEXT in (out / rel).read_text(), rel
     latency = (out / 'hardware_checks' / 'serial_latency.txt').read_text()
-    assert NO_MOTOR_TEXT in latency.split('--- Motor Board')[1]
+    assert NO_MOTOR_TEXT in latency.split('--- Motor Controller')[1]
     homing = json.loads((out / 'motion_tests' / 'homing_test.json').read_text())
     for axis, row in homing['axes'].items():
         assert row['home_response'] == 'OK', axis
@@ -115,19 +115,10 @@ def test_the_typed_reads_a_board_without_text_lacks_say_not_applicable(
     out = _report(session, tmp_path)
 
     status = (out / 'firmware_info' / 'motor_status.txt').read_text()
-    assert NO_MOTOR_TEXT in status.split('TMC5072 Driver Status:')[1]
+    assert NO_MOTOR_TEXT in status.split('Motor Driver Status:')[1]
     assert 'None' not in status
     peripherals = (out / 'firmware_info' / 'peripherals.txt').read_text()
     assert peripherals.startswith('Fan: Not applicable: this motor board reports no fan speed')
-
-
-def test_the_serial_number_is_the_drivers_or_unknown(session, monkeypatch, tmp_path):
-    _without_text(monkeypatch, session)
-    monkeypatch.setattr(session.scope._motion_driver, 'get_serial_number', lambda: None)
-
-    report = TechSupportReport(session=session)
-
-    assert report.diag.get_serial_number() == 'UNKNOWN'
 
 
 def test_a_text_board_is_still_asked(session, tmp_path):

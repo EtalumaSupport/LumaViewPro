@@ -7,7 +7,7 @@ directly, so the dispatcher is reached only by external callers -- an SDK
 script, a REST handler, a MATLAB client -- who are never on an executor
 worker and never on the protocol or autofocus thread.
 
-Every scope builds its own IO and CAMERA lanes, a bare ``Lumascope()`` in
+Every scope builds its own IO, MOTION and CAMERA lanes, a bare ``Lumascope()`` in
 a script included, so there is no branch that runs the body on the calling
 thread. Two branches, and this file pins them:
 
@@ -45,9 +45,11 @@ from unittest.mock import patch
 import pytest
 
 from _lumascope.modules.exceptions import HardwareCommandRefusedError
-from _lumascope.modules.lumascope_api.camera import CameraAutoMode
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 from _lumascope.modules.scope_capabilities import FrameSize
 from tests.scope_fakes import homed_sim_scope
+
+_AUTO_GAIN = AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
 
 # Sentinel returned by the probe. The dispatcher must hand it back on both
 # non-refusing branches: a direct call returns what _impl returned, and a
@@ -67,7 +69,7 @@ FAMILIES = [
         'motion',
         'start_move_z',
         {'z_um': 100.0},
-        'io',
+        'motion',
     ),
     # The camera-settings cluster: every public camera-state writer is a
     # dispatcher over its _impl, same three-branch contract. These were
@@ -78,15 +80,12 @@ FAMILIES = [
     (
         'camera',
         'set_auto_gain',
-        {
-            'state': True,
-            'settings': {'target_brightness': 0.3, 'min_gain_db': 0.0, 'max_gain_db': 20.0},
-        },
+        {'mode': CameraAutoMode.CONTINUOUS, 'settings': _AUTO_GAIN},
         'camera',
     ),
     ('camera', 'set_auto_exposure', {'mode': CameraAutoMode.CONTINUOUS}, 'camera'),
     ('camera', 'set_frame_size', {'width': 640, 'height': 480}, 'camera'),
-    ('camera', 'set_binning', {'size': 1}, 'camera'),
+    ('camera', 'set_binning', {'binning': 1}, 'camera'),
     ('camera', 'set_image_mode', {'mode': '8bit'}, 'camera'),
     ('camera', 'set_high_conversion_gain', {'enabled': True}, 'camera'),
     ('camera', 'set_line_noise_reduction', {'enabled': True}, 'camera'),
@@ -94,12 +93,7 @@ FAMILIES = [
     (
         'camera',
         'auto_gain_once',
-        {
-            'state': True,
-            'target_brightness': 0.3,
-            'min_gain_db': 0.0,
-            'max_gain_db': 20.0,
-        },
+        {'settings': _AUTO_GAIN},
         'camera',
     ),
     (
@@ -147,13 +141,13 @@ _BODY_OF = {
     'led_on_by_address': '_led_on_impl',
     'start_move_z': '_move_z_impl',
     'set_image_mode': '_set_pixel_format_impl',
-    'set_high_conversion_gain': '_set_conversion_gain_mode_impl',
+    'set_high_conversion_gain': '_set_high_conversion_gain_impl',
 }
 
 
 @pytest.fixture
 def executors(sim_scope):
-    """The scope's own two lanes, which it built and started.
+    """The scope's own three lanes, which it built and started.
 
     Real lanes rather than doubles: the refusal branch is driven through
     protocol_start(), the production state transition, so a
@@ -162,9 +156,13 @@ def executors(sim_scope):
 
     The lanes are the scope's, so a test's fence would outlive
     it into sim_scope's teardown, which stops the stream through the camera
-    lane; both are lifted again first.
+    lane; each is lifted again first.
     """
-    lanes = {'io': sim_scope.io_lane(), 'camera': sim_scope.camera_lane()}
+    lanes = {
+        'io': sim_scope.io_lane(),
+        'motion': sim_scope.motion_lane(),
+        'camera': sim_scope.camera_lane(),
+    }
     yield lanes
     for lane in lanes.values():
         lane.protocol_end()
@@ -187,17 +185,17 @@ def _install_probe(scope, family, member):
     return sub, threads
 
 
-def test_a_home_runs_on_the_io_lane(sim_scope):
+def test_a_home_runs_on_the_motion_lane(sim_scope):
     """The home, which the caller waits on, runs on the lane too."""
     threads: list[str] = []
 
-    def _home():
+    def _home(restore):
         threads.append(threading.current_thread().name)
 
     with patch.object(sim_scope.motion, '_zhome_impl', _home):
         sim_scope.motion.home('Z')
 
-    assert threads == [sim_scope.io_lane().executor_name]
+    assert threads == [sim_scope.motion_lane().executor_name]
 
 
 @pytest.mark.parametrize(('family', 'member', 'kwargs', 'slot'), FAMILIES, ids=FAMILY_IDS)
@@ -209,7 +207,7 @@ def test_a_shut_lane_refuses_at_once(family, member, kwargs, slot):
     # A scope of its own, not sim_scope: the lane stays shut, and
     # sim_scope's teardown stops the stream through it.
     scope = homed_sim_scope()
-    lane = scope.io_lane() if slot == 'io' else scope.camera_lane()
+    lane = {'io': scope.io_lane, 'motion': scope.motion_lane, 'camera': scope.camera_lane}[slot]()
     lane.shutdown()
     sub, threads = _install_probe(scope, family, member)
 
@@ -233,7 +231,7 @@ def test_protocol_fenced_executor_refuses(sim_scope, executors, family, member, 
     with pytest.raises(HardwareCommandRefusedError) as excinfo:
         getattr(sub, member)(**kwargs)
 
-    assert excinfo.value.reason == 'exclusive_activity_running'
+    assert excinfo.value.reason == 'scope_held'
     assert excinfo.value.member == member
     assert threads == [], f'{family}.{member} ran its body against a protocol-fenced executor'
 
@@ -280,8 +278,8 @@ def test_capture_wait_scales_with_the_declared_work(sim_scope, executors):
     camera = sim_scope.camera
     recorded = {}
     # Settle work pending at submit, so the validity term is not zero.
-    imaging.frame_validity.invalidate('auto_gain', began_ns=None)
-    pending = imaging.frame_validity.owed().frames
+    imaging._frame_validity.invalidate('auto_gain', began_ns=None)
+    pending = imaging._frame_validity.owed().frames
     assert pending > 0
 
     class _RecordingFuture:
@@ -290,7 +288,7 @@ def test_capture_wait_scales_with_the_declared_work(sim_scope, executors):
             return None
 
     with patch.object(executors['camera'], 'put', return_value=_RecordingFuture()):
-        imaging.capture_still(timeout_s=5.0, sum_count=10, sum_delay_s=0.2)
+        imaging.capture_still(timeout_s=5.0, frames_summed=10, sum_delay_s=0.2)
 
     frame_cost = max(
         camera.exposure_ms / 1000.0,

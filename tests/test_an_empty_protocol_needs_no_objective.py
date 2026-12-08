@@ -37,7 +37,7 @@ def test_an_empty_protocol_is_built_while_the_objective_is_unknown(unassigned_tu
 
     protocol = session.create_empty_protocol()
 
-    assert protocol.num_steps() == 0
+    assert protocol.num_steps == 0
 
 
 def test_a_run_config_still_refuses_the_unknown_objective(unassigned_turret_session):
@@ -49,10 +49,10 @@ def test_steps_are_never_built_without_an_objective(tmp_path):
     # A run config whose objective is missing must not become steps stamped
     # with nothing: the builder refuses rather than record no objective.
     session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path), microscope='LS850'), simulate=True
+        complete_settings(live_folder=str(tmp_path), microscope='LS850', BF={'acquire': 'image'}),
+        simulate=True,
     )
     try:
-        session.settings['BF']['acquire'] = 'image'
         config = session.get_sequenced_capture_config()
         config['objective_id'] = None
         with pytest.raises(ProtocolRunRefusedError) as refused:

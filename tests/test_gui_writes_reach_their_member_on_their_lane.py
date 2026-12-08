@@ -51,12 +51,18 @@ def ctx(monkeypatch):
         led_connected=True,
         motor_connected=True,
     )
+    # The one dict the stand-in holds: the context's read of it, and the
+    # store a Session method handed this stand-in as self reads.
+    stored = {LED1: {'illumination_ma': 120.0, 'focus_z_um': 4321.0}}
     context = SimpleNamespace(
         scope=scope,
         lumaview=SimpleNamespace(scope=scope),
         io_executor=object(),
+        motion_executor=object(),
         camera_executor=object(),
-        settings={LED1: {'illumination_ma': 120.0, 'focus': 4321.0}},
+        worker_pool=object(),
+        settings=stored,
+        _settings=stored,
         session=SimpleNamespace(
             controls_locked=False,
             light_shown_channel=MagicMock(),
@@ -79,16 +85,16 @@ def test_an_led_toggle_lights_the_shown_channel_through_the_session(
 ):
     """The button is the shown channel's: its press asks the Session, on the
     worker pool since the Session's member dispatches to the IO lane itself."""
-    import ui.layer_control as layer_control
+    import ui.channel_control as channel_control
 
-    monkeypatch.setattr(layer_control, 'submit_reported', boundary.submit_reported)
-    monkeypatch.setattr(layer_control.gui_logger, 'toggle', MagicMock())
-    widget = SimpleNamespace(layer=LED1, ids={'enable_led_btn': SimpleNamespace(state=state)})
+    monkeypatch.setattr(channel_control, 'submit_reported', boundary.submit_reported)
+    monkeypatch.setattr(channel_control.gui_logger, 'toggle', MagicMock())
+    widget = SimpleNamespace(channel=LED1, ids={'enable_led_btn': SimpleNamespace(state=state)})
 
-    layer_control.LayerControl.led_toggle(widget)
+    channel_control.ChannelControl.led_toggle(widget)
 
     (submit,) = boundary.submits
-    assert submit.lane is None
+    assert submit.lane is ctx.worker_pool
     ctx.session.light_shown_channel.assert_called_once_with(lit)
     ctx.scope.illumination.led_on.assert_not_called()
     ctx.scope.illumination.led_off.assert_not_called()
@@ -104,17 +110,17 @@ def test_an_led_toggle_lights_the_shown_channel_through_the_session(
 def test_the_layer_apply_shows_the_layer_through_the_session(ctx, boundary, monkeypatch):
     """A settings change shows the layer: show_channel puts its LED and camera
     settings on the hardware, so the apply sends no device command itself."""
-    import ui.layer_control as layer_control
+    import ui.channel_control as channel_control
 
-    monkeypatch.setattr(layer_control, 'submit_reported', boundary.submit_reported)
+    monkeypatch.setattr(channel_control, 'submit_reported', boundary.submit_reported)
     widget = MagicMock()
-    widget.layer = LED1
+    widget.channel = LED1
     widget._initializing = False
 
-    layer_control.LayerControl.apply_settings(widget)
+    channel_control.ChannelControl.apply_settings(widget)
 
     (submit,) = boundary.submits
-    assert submit.lane is None
+    assert submit.lane is ctx.worker_pool
     ctx.session.show_channel.assert_called_once_with(LED1)
     assert ctx.scope.illumination.mock_calls == []
     assert ctx.scope.camera.mock_calls == []
@@ -163,7 +169,7 @@ def test_an_advanced_camera_switch_writes_its_member_on_the_camera_lane(
 # ---------------------------------------------------------------------------
 
 
-def test_the_acceleration_limit_is_written_on_the_io_lane(ctx, boundary, monkeypatch):
+def test_the_acceleration_limit_is_written_on_the_motion_lane(ctx, boundary, monkeypatch):
     import ui.advanced_settings as advanced_settings
 
     monkeypatch.setattr(advanced_settings, 'submit_reported', boundary.submit_reported)
@@ -171,56 +177,37 @@ def test_the_acceleration_limit_is_written_on_the_io_lane(ctx, boundary, monkeyp
         _pending_acceleration_pct=40, _show_stored_acceleration_limit=lambda: None
     )
     # The Session member commands the motors and stores what they took.
-    ctx.session.set_acceleration_limit = MagicMock()
+    ctx.session.set_acceleration_limit_pct = MagicMock()
 
     advanced_settings.AdvancedSettings._dispatch_acceleration_to_motor(widget)
 
     (submit,) = boundary.submits
-    assert submit.lane is ctx.io_executor
+    assert submit.lane is ctx.motion_executor
     # The redraw shows the stored limit, so a refused entry does not stay in the box.
     assert submit.redraw is widget._show_stored_acceleration_limit
-    ctx.session.set_acceleration_limit.assert_called_once_with(40)
+    ctx.session.set_acceleration_limit_pct.assert_called_once_with(40)
 
 
-def test_goto_focus_moves_z_to_the_layers_saved_focus(ctx, monkeypatch):
-    import ui.layer_control as layer_control
-    import ui.ui_helpers as ui_helpers
+def test_goto_focus_starts_the_sessions_go_to_focus_on_the_motion_lane(ctx, boundary, monkeypatch):
+    """Go To Focus asks the Session for the channel's focus move, which
+    reads the saved focus and refuses one never saved; the button reads no
+    focus of its own."""
+    import sys
 
-    from _lumascope.modules.scope_session import ScopeSession
+    import ui.channel_control as channel_control
 
-    moved = MagicMock()
-    monkeypatch.setattr(ui_helpers, 'move_z', moved)
-    monkeypatch.setattr(layer_control.gui_logger, 'button', MagicMock())
-    # The saved focus is the Session's answer, read from the settings it holds.
-    ctx.session.saved_focus_z_um = lambda layer: ScopeSession.saved_focus_z_um(ctx, layer)
+    monkeypatch.setattr('_lumascope.modules.gui_request.submit_reported', boundary.submit_reported)
+    monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
+    monkeypatch.setattr(channel_control.gui_logger, 'button', MagicMock())
+    ctx.session.start_go_to_channel_focus = MagicMock()
 
-    layer_control.LayerControl.goto_focus(SimpleNamespace(layer=LED1))
+    channel_control.ChannelControl.goto_focus(SimpleNamespace(channel=LED1))
 
-    moved.assert_called_once_with(4321.0)
-
-
-def test_goto_focus_on_a_channel_never_saved_is_refused_and_moves_nothing(ctx, monkeypatch):
-    import ui.layer_control as layer_control
-    import ui.ui_helpers as ui_helpers
-    from _lumascope.modules.notification_center import notifications
-    from _lumascope.modules.scope_session import ScopeSession
-
-    moved = MagicMock()
-    reported = []
-    monkeypatch.setattr(ui_helpers, 'move_z', moved)
-    monkeypatch.setattr(layer_control.gui_logger, 'button', MagicMock())
-    monkeypatch.setattr(
-        notifications,
-        'report_outcome',
-        lambda exc, **kw: reported.append((type(exc).__name__, kw['category'])),
-    )
-    ctx.settings[LED1]['focus'] = None
-    ctx.session.saved_focus_z_um = lambda layer: ScopeSession.saved_focus_z_um(ctx, layer)
-
-    layer_control.LayerControl.goto_focus(SimpleNamespace(layer=LED1))
-
-    moved.assert_not_called()
-    assert reported == [('FocusNotSavedError', f'UI:GOTO_FOCUS_{LED1}')]
+    (submit,) = boundary.submits
+    assert submit.lane is ctx.motion_executor
+    assert submit.label == f'GOTO_FOCUS_{LED1}'
+    ctx.session.start_go_to_channel_focus.assert_called_once_with(LED1)
+    ctx.scope.motion.start_move_z.assert_not_called()
 
 
 def test_home_stage_homes_every_axis_through_the_reporter(ctx, boundary, monkeypatch):

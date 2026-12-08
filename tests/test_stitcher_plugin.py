@@ -29,7 +29,7 @@ from unittest.mock import patch
 
 from _lumascope.modules.plugins.builtin import stitcher_plugin
 from tests.plugin_test_harness import harness_ctx  # noqa: F401
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.installation_fixtures import shipped_grids
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -125,6 +125,7 @@ def test_processor_returns_processor_result_on_missing_folder(
     lane = SequentialIOExecutor(closed_answer=session_lane_closed, name='POSTPROC_TEST')
     lane.start()
     harness_ctx.post_processing = PostProcessingAPI(
+        on_saved=lambda folder: None,
         lane=lane,
         tiling_grids=shipped_grids(),
         has_turret=lambda: False,
@@ -132,7 +133,7 @@ def test_processor_returns_processor_result_on_missing_folder(
         channel_colors=release_colors,
         # a stand-in by design: no scope here holds anything or drains files.
         scope_holder=lambda: None,
-        files_draining=lambda: False,
+        files_still_writing=lambda before: None,
     )
     stitcher_plugin.register(harness_ctx)
     processor = harness_ctx.plugins.post_processing.get('stitcher')
@@ -229,7 +230,7 @@ def test_processor_real_stitch_via_test_fixtures(harness_ctx, tmp_path):
 
 def _load(harness_ctx, *entry_points):
     with patch('importlib.metadata.entry_points', return_value=list(entry_points)):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
 
 
 def test_the_load_registers_the_stitcher_as_a_built_in(harness_ctx):

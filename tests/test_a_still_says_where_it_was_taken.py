@@ -16,7 +16,7 @@ nothing for that axis, and an LS820 (Z only) records Z and no plate place.
 import pytest
 
 from _lumascope.modules.image_utils import read_file_record
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from tests.test_manual_capture_member import _files, _open_session, _settings
 
 STAGE_X_UM = 40_000.0
@@ -31,7 +31,7 @@ def _session(tmp_path, microscope):
 
 
 def _where_the_stage_is(scope):
-    positions = scope.motion.axis_positions()
+    positions = scope.motion.axis_positions
     to_plate = scope.runtime_state.plate_transform()
     x, y, z = (positions[ax].position_um for ax in ('X', 'Y', 'Z'))
     plate = to_plate(x, y)
@@ -54,16 +54,16 @@ class TestAnXYZScope:
 
         metadata = read_file_record(path)
         assert metadata['plate_pos_mm'] == pytest.approx({'x': plate_x, 'y': plate_y}, abs=1e-3)
-        assert metadata['z_pos_um'] == pytest.approx(z, abs=1e-3)
+        assert metadata['z_um'] == pytest.approx(z, abs=1e-3)
 
     def test_the_overlay_copy_records_the_same_position(self, session):
         raw, overlay = _files(session, crosshairs=True)
 
         raw_metadata = read_file_record(raw)
         overlay_metadata = read_file_record(overlay)
-        assert 'z_pos_um' in raw_metadata
+        assert 'z_um' in raw_metadata
         assert overlay_metadata['plate_pos_mm'] == raw_metadata['plate_pos_mm']
-        assert overlay_metadata['z_pos_um'] == raw_metadata['z_pos_um']
+        assert overlay_metadata['z_um'] == raw_metadata['z_um']
 
     def test_an_axis_without_its_reference_records_nothing_for_it(self, session):
         session.scope.motion._set_axis_state('Z', AxisState.UNKNOWN)
@@ -71,16 +71,16 @@ class TestAnXYZScope:
 
         metadata = read_file_record(path)
         assert 'plate_pos_mm' in metadata
-        assert 'z_pos_um' not in metadata
+        assert 'z_um' not in metadata
 
 
 class TestAZOnlyScope:
     def test_the_file_records_z_and_no_plate_place(self, tmp_path):
         with _session(tmp_path, 'LS820') as session:
             session.scope.motion.move_z(STAGE_Z_UM)
-            z = session.scope.motion.axis_positions()['Z'].position_um
+            z = session.scope.motion.axis_positions['Z'].position_um
             (path,) = _files(session)
 
         metadata = read_file_record(path)
         assert 'plate_pos_mm' not in metadata
-        assert metadata['z_pos_um'] == pytest.approx(z, abs=1e-3)
+        assert metadata['z_um'] == pytest.approx(z, abs=1e-3)

@@ -4,10 +4,11 @@
 """ScopeDisplayThread -- dedicated long-lived thread that paces the
 live-display refresh loop.
 
-Replaces the queue-of-1 SequentialIOExecutor pattern that hosted Bug
-E's orphan-submit retention. The thread owns the FPS-paced loop;
-calls the widget's _render_one_frame(...) per iteration; sleeps via
-_stop_event.wait(timeout=...) for responsive shutdown.
+Replaces a queue-of-1 SequentialIOExecutor, which retained orphaned
+submits. The thread owns the FPS-paced loop; calls the widget's
+_render_one_frame(...) per iteration; renders a held frame handed to it
+before each; and sleeps on one wake event that stop, a held frame and
+resume set, so none waits out a pause, a hold or the pacing.
 
 Public API:
   start(renderer, fps)  -- spawn thread, begin rendering through renderer
@@ -15,19 +16,21 @@ Public API:
   pause() / resume()    -- loop continues but skips work; no Thread
                            teardown, no generation bump
   set_fps(fps)          -- runtime FPS-cap change
-  update_layer_config(open_layer)
+  update_channel_config(open_channel)
                         -- UI-thread publishes Kivy widget state for
                            the next frame
-  bump_protocol_hold(hold_seconds)
+  bump_protocol_hold(hold_seconds, label=)
                         -- protocol-side bumps the hold deadline so
-                           the saved frame stays on screen
+                           the saved frame stays on screen, and names
+                           what it holds (None: nothing named)
+  render_held(render, category)
+                        -- render a held frame on this thread, the
+                           newest only, its failure reported once
   protocol_hold_in_force
                         -- whether that deadline is still ahead; a live
                            blit run during it draws nothing
-  add_frame_listener(callback) / remove_frame_listener(callback)
-                        -- per-frame fan-out hook for future REST
-                           streaming / plugin live-processing.
-                           callback(bytes, shape, generation, monotonic_ts)
+  named_hold            -- the hold's label and seconds left, while a
+                           named hold is in force
 """
 
 import logging
@@ -35,6 +38,8 @@ import threading
 import time
 from collections.abc import Callable
 from typing import Any
+
+from _lumascope.modules.notification_center import notifications
 
 
 logger = logging.getLogger('LVP.modules.scope_display_thread')
@@ -81,16 +86,25 @@ class ScopeDisplayThread:
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._paused = threading.Event()
+        # Set by stop(), render_held() and resume(), so every wait of the
+        # loop ends at once for any of them.
+        self._wake = threading.Event()
 
         # All UI-published volatile state lives under this lock.
         # The loop reads the snapshot once per iteration; UI publishers
         # write whenever state changes. Lock is uncontended in practice
         # (publish rate ~30Hz, render rate <=30Hz).
         self._config_lock = threading.Lock()
-        self._open_layer: str | None = None
+        self._open_channel: str | None = None
         self._fps: int = 30
         self._min_frame_interval: float = 1.0 / 30
         self._protocol_hold_until: float = 0.0
+        # What the hold holds, in the words the status line shows, set by the
+        # same bump as the deadline; None for a hold nobody names.
+        self._hold_label: str | None = None
+        # The newest held frame's render not yet run, and the category its
+        # failure is reported under; a newer one replaces it.
+        self._held_render: tuple[Callable[[], None], str] | None = None
 
         # Wall-clock the loop deliberately spent NOT rendering (protocol /
         # derived-image holds, user pause) since the last _render_one_frame
@@ -104,12 +118,6 @@ class ScopeDisplayThread:
         # Generation counter increments on start(); resume() does NOT
         # bump by default (so pause/resume preserves the visual frame).
         self._generation: int = 0
-
-        # Frame listeners (REST / plugin fan-out). Snapshotted under
-        # lock; called outside the lock so a slow listener can't stall
-        # the render loop. Empty by default; zero-cost.
-        self._listeners_lock = threading.Lock()
-        self._frame_listeners: list[Callable] = []
 
     # ---- lifecycle ----
 
@@ -135,6 +143,7 @@ class ScopeDisplayThread:
 
     def stop(self, timeout: float = 2.0) -> None:
         self._stop_event.set()
+        self._wake.set()
         # Wake the loop if it's in a pause-wait or hold-wait.
         self._paused.clear()
         t = self._thread
@@ -155,7 +164,9 @@ class ScopeDisplayThread:
 
     def resume(self) -> None:
         """Resume rendering iterations after pause()."""
+        # Cleared before the wake, so the woken loop reads it unpaused.
         self._paused.clear()
+        self._wake.set()
 
     # ---- runtime config ----
 
@@ -164,32 +175,38 @@ class ScopeDisplayThread:
             self._fps = fps
             self._min_frame_interval = 0.0 if fps == 0 else 1.0 / max(1, fps)
 
-    def update_layer_config(self, open_layer: str | None) -> None:
+    def update_channel_config(self, open_channel: str | None) -> None:
         with self._config_lock:
-            self._open_layer = open_layer
+            self._open_channel = open_channel
 
-    def bump_protocol_hold(self, hold_seconds: float) -> None:
-        """Set the protocol-hold deadline to monotonic() + hold_seconds.
-        Loop honors the deadline and resumes after it expires."""
+    def bump_protocol_hold(self, hold_seconds: float, *, label: str | None) -> None:
+        """Set the protocol-hold deadline to monotonic() + hold_seconds, holding ``label``.
+
+        Loop honors the deadline and resumes after it expires. The newest
+        bump is the frame on screen, so a bump with no label clears the one
+        an earlier bump set.
+        """
         with self._config_lock:
             self._protocol_hold_until = time.monotonic() + hold_seconds
+            self._hold_label = label
 
-    # ---- listeners ----
+    def render_held(self, render: Callable[[], None], category: str) -> None:
+        """Run ``render`` on this thread at its next turn, in place of any not yet run; from any thread.
 
-    def add_frame_listener(self, callback: Callable) -> None:
-        """Register a per-frame listener. Called after the texture
-        dispatch with (bytes, shape, generation, monotonic_ts).
-        Listener exceptions are caught + logged; the loop continues."""
-        with self._listeners_lock:
-            if callback not in self._frame_listeners:
-                self._frame_listeners.append(callback)
+        A held frame (a run's saved still) is rendered here, not on the
+        thread that sends it, so a run's thread hands it over and goes on.
+        A sender faster than the renders replaces the one waiting, so only
+        the newest is rendered. It runs whether or not the live view is
+        paused, and waits for ``start`` when the loop is not running.
 
-    def remove_frame_listener(self, callback: Callable) -> None:
-        with self._listeners_lock:
-            try:
-                self._frame_listeners.remove(callback)
-            except ValueError:
-                pass
+        Args:
+            render: Renders the frame and posts it to the UI thread.
+            category: What a failure of ``render`` is reported as, once and
+                unasked, through ``report_outcome``.
+        """
+        with self._config_lock:
+            self._held_render = (render, category)
+        self._wake.set()
 
     # ---- inspection ----
 
@@ -209,6 +226,16 @@ class ScopeDisplayThread:
             return self._protocol_hold_until > time.monotonic()
 
     @property
+    def named_hold(self) -> tuple[str, float] | None:
+        """What a named hold holds and its seconds left, while it is in force; else None."""
+        with self._config_lock:
+            left_s = self._protocol_hold_until - time.monotonic()
+            label = self._hold_label
+        if label is None or left_s <= 0:
+            return None
+        return label, left_s
+
+    @property
     def generation(self) -> int:
         return self._generation
 
@@ -218,14 +245,30 @@ class ScopeDisplayThread:
 
     # ---- loop ----
 
+    def _wait(self, timeout: float | None) -> bool:
+        """Wait up to ``timeout`` s (None: until woken), ended early by a wake; True once stopped."""
+        self._wake.wait(timeout=timeout)
+        self._wake.clear()
+        return self._stop_event.is_set()
+
+    def _run_held_render(self) -> None:
+        with self._config_lock:
+            held, self._held_render = self._held_render, None
+        if held is None:
+            return
+        render, category = held
+        notifications.reported(render, category=category)
+
     def _run_loop(self) -> None:
         while not self._stop_event.is_set():
-            # Pause-wait: short tick so resume is responsive without
-            # busy-looping. _stop_event.wait returns True if stop was
-            # signalled; break out of pause + loop on that.
+            self._run_held_render()
+
+            # Pause-wait: sleep until resume, a held frame or stop wakes
+            # the loop. _wait returns True if stop was signalled; break
+            # out of pause + loop on that.
             if self._paused.is_set():
                 pause_wait_start = time.monotonic()
-                if self._stop_event.wait(timeout=0.05):
+                if self._wait(None):
                     return
                 self._intentional_wait_s += time.monotonic() - pause_wait_start
                 continue
@@ -234,16 +277,16 @@ class ScopeDisplayThread:
 
             # Snapshot config under lock; release before doing work.
             with self._config_lock:
-                open_layer = self._open_layer
+                open_channel = self._open_channel
                 min_frame_interval = self._min_frame_interval
                 hold_until = self._protocol_hold_until
 
-            # DISPLAY-1 protocol hold: if a saved frame should stay on
-            # screen, wait until the hold expires. Wait is responsive
-            # to stop_event (zero shutdown latency).
+            # Protocol hold: if a saved frame should stay on screen, wait
+            # until the hold expires. A stop ends the wait at once, and a
+            # held frame handed over ends it to be rendered.
             now = time.monotonic()
             if hold_until > now:
-                if self._stop_event.wait(timeout=hold_until - now):
+                if self._wait(hold_until - now):
                     return
                 self._intentional_wait_s += time.monotonic() - now
                 continue
@@ -259,18 +302,13 @@ class ScopeDisplayThread:
             # we just call its body.
             try:
                 status = widget._render_one_frame(
-                    open_layer=open_layer,
-                    dispatch_time=cycle_start,
+                    open_channel=open_channel,
                     generation=self._generation,
                     intentional_wait_ms=intentional_wait_ms,
                 )
             except Exception:
                 logger.exception('scope_display_thread iteration error')
                 status = STATUS_NOT_READY
-
-            # Fan out to frame listeners on success.
-            if status == STATUS_OK:
-                self._dispatch_listeners(widget)
 
             # FPS pace. Event.wait(timeout=) returns False on timeout,
             # True when stop is signalled. Skip the wait entirely if
@@ -283,27 +321,7 @@ class ScopeDisplayThread:
             # never paced below the camera rate.
             if status != STATUS_OK:
                 wait = max(wait, IDLE_BACKOFF_SECONDS)
-            if wait > 0 and self._stop_event.wait(timeout=wait):
+            if wait > 0 and self._wait(wait):
                 return
 
         logger.info('scope_display_thread exiting')
-
-    def _dispatch_listeners(self, widget) -> None:
-        """Pull the last-rendered bytes/shape from the widget and fan
-        out to listeners. Snapshot the listener list under lock so
-        registrations during dispatch don't race; call listeners
-        outside the lock so a slow listener can't stall others."""
-        with self._listeners_lock:
-            if not self._frame_listeners:
-                return
-            listeners = list(self._frame_listeners)
-        last = getattr(widget, '_last_rendered_frame', None)
-        if last is None:
-            return
-        data, shape, ts = last
-        gen = self._generation
-        for cb in listeners:
-            try:
-                cb(data, shape, gen, ts)
-            except Exception:
-                logger.exception(f'frame_listener {getattr(cb, "__name__", str(cb))} raised')

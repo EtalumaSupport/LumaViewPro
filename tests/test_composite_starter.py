@@ -25,7 +25,8 @@ from tests.stock_channels import LED1
 import ui.composite_capture as cc
 import ui.ui_helpers as ui_helpers
 
-_HOLD_WAIT_S = 10.0
+# Far past any test here; the teardown's clear() lifts it.
+_STALL_S = 600.0
 _END_WAIT_S = 60.0
 
 
@@ -72,9 +73,9 @@ def app_ctx(gui_ctx, held, monkeypatch):
     pool.put.side_effect = _put
     monkeypatch.setattr(gui_ctx.session.executor_bundle, 'worker_pool', pool)
     gui_ctx.ui_listener_bridge = MagicMock()
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     for channel in ('BF', LED1):
-        gui_ctx.session.set_channel_acquire(channel, AcquireMode.IMAGE)
+        gui_ctx.session.set_channel_settings(channel, acquire=AcquireMode.IMAGE)
     asked = []
     started = []
     real_start = ProtocolRunner.start_composite
@@ -103,8 +104,9 @@ def homed(app_ctx):
     home_sim_scope(scope)
     scope.motion.move_z(5000.0)
     yield app_ctx
+    for run in app_ctx.started:
+        run.stop()
     scope.simulation.clear()
-    scope.motion.stop_motion()
     for run in app_ctx.started:
         run.result(timeout=_END_WAIT_S)
 
@@ -112,16 +114,9 @@ def homed(app_ctx):
 @pytest.fixture
 def rival(app_ctx):
     """Another run holds the scope: a REST scan's claim."""
-    claim = app_ctx.session.activity_claim.try_claim('protocol', run=run_identity(Caller.REST))
+    claim = app_ctx.session._activity_claim.try_claim('protocol', run=run_identity(Caller.REST))
     yield claim
     claim.release()
-
-
-@pytest.fixture(autouse=True)
-def _quiet_ui(monkeypatch):
-    """Neutralise the cosmetics so a test reads the toggle, not the theme."""
-    monkeypatch.setattr(cc, 'set_title_event_text', MagicMock())
-    monkeypatch.setattr(cc, 'set_last_save_folder', MagicMock())
 
 
 def _click(starter):
@@ -129,12 +124,14 @@ def _click(starter):
 
 
 def _click_held(homed, starter):
-    """Click with Z's next move held: the composite it starts stays live until
-    the test or the teardown ends it."""
-    reached = homed.scope.simulation.hold_axis('Z')
+    """Click with the camera's stream stalled: the composite it starts, built
+    around where the stage already is, moves nothing and waits for its first
+    frame, so it stays live until the test or the teardown ends it."""
+    homed.scope.simulation.stall_stream(0.0, _STALL_S)
     _click(starter)
-    assert reached.wait(_HOLD_WAIT_S), "the composite's first move never started"
-    return starter._composite_run
+    run = starter._composite_run
+    assert run is not None and not run.done(), 'the press started no live composite'
+    return run
 
 
 def test_the_button_hands_the_press_to_the_engine_and_decides_nothing(homed):
@@ -192,12 +189,11 @@ def test_a_started_run_keeps_its_handle_and_draws_running(homed):
 
 def test_a_redraw_draws_its_button_and_nothing_every_run_shares(app_ctx, monkeypatch):
     # The redraw fires on every run-state edge, including the one where
-    # another run takes the scope: were it to hand equalization, the title
-    # or the LED toggles back as it drew itself idle, it would undo that
-    # run's display. Those are draw_shared_run_displays', drawn once.
+    # another run takes the scope: were it to hand equalization or the LED
+    # toggles back as it drew itself idle, it would undo that run's
+    # display. Those are draw_shared_run_displays', drawn once.
     shared = MagicMock()
     monkeypatch.setattr(ui_helpers, 'live_histo_reverse', shared.live_histo_reverse)
-    monkeypatch.setattr(ui_helpers, 'reset_title', shared.reset_title)
     starter = _Starter()
 
     cc.CompositeCapture.draw_composite_button(starter)
@@ -262,7 +258,7 @@ def test_the_button_greys_while_anything_else_holds_the_scope(homed):
     cc.CompositeCapture.draw_composite_button(starter)
     assert starter.composite_held is False
 
-    diagnostic = homed.session.activity_claim.try_claim('diagnostic')
+    diagnostic = homed.session._activity_claim.try_claim('diagnostic')
     try:
         cc.CompositeCapture.draw_composite_button(starter)
         assert starter.composite_held is True
@@ -272,3 +268,42 @@ def test_the_button_greys_while_anything_else_holds_the_scope(homed):
     _click_held(homed, starter)
     cc.CompositeCapture.draw_composite_button(starter)
     assert starter.composite_held is False, 'its own run is not another holder'
+
+
+def test_the_composite_the_button_started_is_shown_once_merged(homed, gui_ctx):
+    # The run's outcome names the merged file; the button's done callback
+    # reads it and hands it to the display's hold for the user's time.
+    import threading
+
+    from _lumascope.modules import image_utils
+
+    shown = []
+    # a stand-in by design: the display is a Kivy widget; the subject is what
+    # the button hands it.
+    gui_ctx.scope_display = SimpleNamespace(
+        hold_protocol_saved_image=lambda *frame, held: None,
+        post_held_frame=lambda show: show(),
+        hold_derived_image=lambda image, bits, held_s, label: shown.append(
+            (image, bits, held_s, label)
+        ),
+    )
+    gui_ctx.session.set_setting('capture_shown_s', 3)
+    starter = _Starter()
+
+    _click(starter)
+    run = starter._composite_run
+    outcome = run.result(timeout=_END_WAIT_S)
+    # One callback thread runs a run's callbacks in the order they were
+    # added, so this one runs after the button's.
+    after = threading.Event()
+    run.add_done_callback(lambda _run: after.set())
+    assert after.wait(_END_WAIT_S), "the run's done callbacks never ran"
+
+    assert outcome.artifact_path is not None, outcome.merge_reason
+    merged, _bits, _white = image_utils.load_pixels(
+        outcome.artifact_path, collapse_legacy_false_color=False
+    )
+    ((image, bits, held_s, label),) = shown
+    assert image.shape == merged.shape and image.ndim == 3
+    assert (image == merged).all(), 'the image held is not the merged file'
+    assert (bits, held_s, label) == (8, 3, 'the composite')

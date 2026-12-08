@@ -12,32 +12,25 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
 from _lumascope.modules.run_events import RunEvents
-from ui.ui_helpers import (
+from ui.setting_controls import ZSTACK
+from _lumascope.modules.gui_request import (
     run_reported,
-    set_last_save_folder,
-    show_captured_frame,
-    show_video_progress,
+    start_pressed_off_a_refused_edit,
     submit_reported,
-    sync_layer_widgets_from_settings,
+)
+from ui.ui_helpers import (
+    SettingControls,
+    show_captured_frame,
+    sync_channel_widgets_from_settings,
     typed_number,
 )
-from _lumascope.modules.zstack_config import ZStackConfig, ZStackReference
 
 logger = logging.getLogger('LVP.ui.zstack')
 
-# The reference spinner's labels, in its order. A label is display: the store,
-# the API and a protocol hold the ZStackReference value, so a label is renamed
-# with no migration.
-ZSTACK_REFERENCE_LABELS = {
-    ZStackReference.TOP: 'Current Position at Top',
-    ZStackReference.CENTER: 'Current Position at Center',
-    ZStackReference.BOTTOM: 'Current Position at Bottom',
-}
 
-LABEL_TO_ZSTACK_REFERENCE = {label: ref for ref, label in ZSTACK_REFERENCE_LABELS.items()}
+class ZStack(FloatLayout, SettingControls):
+    setting_controls = ZSTACK
 
-
-class ZStack(FloatLayout):
     # The handle this button's last start returned: what its Stop names.
     # The engine answers whether it is still the live run.
     _zstack_run: 'Operation | None' = None
@@ -67,8 +60,8 @@ class ZStack(FloatLayout):
         # range is 0 is refused when it is built, and the Steps field reads 0
         # meanwhile.
         fields = (
-            ('zstack_stepsize_id', 'step_size', 'ZSTACK_STEP_SIZE'),
-            ('zstack_range_id', 'range', 'ZSTACK_RANGE'),
+            ('zstack_stepsize_id', 'step_size_um', 'ZSTACK_STEP_SIZE'),
+            ('zstack_range_id', 'range_um', 'ZSTACK_RANGE'),
         )
         for wid, key, name in fields:
             box = self.ids[wid]
@@ -79,9 +72,7 @@ class ZStack(FloatLayout):
             value = typed_number(box.text, float, put_back)
             if value is not None:
                 run_reported(
-                    lambda key=key, value=value: _app_ctx.ctx.update_settings(
-                        f'zstack.{key}', value
-                    ),
+                    lambda key=key, value=value: _app_ctx.ctx.set_setting(f'zstack.{key}', value),
                     None,
                     name,
                 )
@@ -94,14 +85,7 @@ class ZStack(FloatLayout):
             if self.ids[wid].text != typed[wid]:
                 gui_logger.text_input(f'{name}_APPLIED', self.ids[wid].text)
 
-        zstack_config = ZStackConfig(
-            range=settings['zstack']['range'],
-            step_size=settings['zstack']['step_size'],
-            current_z_reference=ZStackReference(settings['zstack']['position']),
-            current_z_value=None,
-        )
-
-        self.ids['zstack_steps_id'].text = str(zstack_config.number_of_steps())
+        self.ids['zstack_steps_id'].text = str(_app_ctx.ctx.session.zstack_slice_count)
 
     def log_step_field(self, name: str, widget_id: str) -> None:
         """Record a typed commit in one of the two z-stack extent fields.
@@ -117,29 +101,13 @@ class ZStack(FloatLayout):
         """
         gui_logger.text_input(name, self.ids[widget_id].text)
 
-    def set_position(self) -> None:
-        position = LABEL_TO_ZSTACK_REFERENCE.get(self.ids['zstack_spinner'].text)
-        # The placeholder before the first redraw names no reference, and the
-        # spinner set from the store fires this too; neither is a pick.
-        if position is None or position == _app_ctx.ctx.settings['zstack']['position']:
-            return
-        _app_ctx.ctx.update_settings('zstack.position', position)
-
     def show_settings(self) -> None:
         """Show the stored z-stack: its reference, step, range and the steps they make."""
         settings = _app_ctx.ctx.settings['zstack']
-        reference = ZStackReference(settings['position'])
-        self.ids['zstack_spinner'].values = list(ZSTACK_REFERENCE_LABELS.values())
-        self.ids['zstack_spinner'].text = ZSTACK_REFERENCE_LABELS[reference]
-        self.ids['zstack_stepsize_id'].text = str(settings['step_size'])
-        self.ids['zstack_range_id'].text = str(settings['range'])
-        zstack_config = ZStackConfig(
-            range=settings['range'],
-            step_size=settings['step_size'],
-            current_z_reference=reference,
-            current_z_value=None,
-        )
-        self.ids['zstack_steps_id'].text = str(zstack_config.number_of_steps())
+        self.show_controls()
+        self.ids['zstack_stepsize_id'].text = str(settings['step_size_um'])
+        self.ids['zstack_range_id'].text = str(settings['range_um'])
+        self.ids['zstack_steps_id'].text = str(_app_ctx.ctx.session.zstack_slice_count)
 
     def run_zstack_acquire_from_ui(self):
         """Start a z-stack, or stop the one this button started.
@@ -169,35 +137,33 @@ class ZStack(FloatLayout):
                 self._zstack_request_done,
                 'ZSTACK',
                 stop=True,
+                lane=_app_ctx.ctx.worker_pool,
             )
             return
+        if start_pressed_off_a_refused_edit('ZStack', self._zstack_request_done):
+            return
 
-        runner = ctx.session.protocol_runner()
-        layer = ctx.session.shown_channel.channel
+        runner = ctx.session.protocol_runner
+        channel = ctx.session.shown_channel.channel
         enable_image_saving = not ctx.motion_settings.ids['protocol_settings_id'].saving_disabled
         events = RunEvents(
             frame_captured=show_captured_frame,
             # Each slice redraws the button, which reads the step from the
             # engine: a redraw from any other edge draws the same thing.
-            step_started=lambda step_index: self.draw_zstack_button(),
-            video_progress=show_video_progress,
-            run_ended=lambda *ended: sync_layer_widgets_from_settings(),
+            step_started=lambda _started: self.draw_zstack_button(),
+            run_ended=lambda _ended: sync_channel_widgets_from_settings(),
             on_ui_thread=True,
         )
 
         def _start():
             started = runner.start_zstack(
-                channel=layer,
+                channel=channel,
                 events=events,
                 enable_image_saving=enable_image_saving,
             )
             self._zstack_run = started
-            # A refusal raises out of start_zstack before this line, so the
-            # save folder can only ever point at THIS run's directory,
-            # never a previous run's stale data.
-            set_last_save_folder(dir=started.progress().run_dir)
 
-        submit_reported(_start, self._zstack_request_done, 'ZSTACK')
+        submit_reported(_start, self._zstack_request_done, 'ZSTACK', lane=_app_ctx.ctx.worker_pool)
 
     def _zstack_request_done(self):
         self.zstack_pending = False

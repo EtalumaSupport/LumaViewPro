@@ -15,15 +15,24 @@ from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.popup import Popup
 
 from ui.progress_popup import show_popup
-from _lumascope.modules import gui_logger
-from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
-from _lumascope.modules.post_processing_api import BuildResult, CellCountSizeScale, ZProject
+from _lumascope.modules import common_utils, gui_logger
+from _lumascope.modules.cell_count_method import CellCountLimits, CellCountMethod, FilterBounds
+from _lumascope.modules.post_processing_api import (
+    BuildResult,
+    CellCountResult,
+    CellCountSizeScale,
+    ZProject,
+)
 from _lumascope.modules.stitch_mode import StitchMode
+from _lumascope.modules.graph_analysis import Trendline
+from _lumascope.modules.zproject_method import ZProjectMethod
 import _lumascope.modules.post_processing as post_processing
 import _lumascope.modules.image_utils as image_utils
 import ui.image_utils_kivy as image_utils_kivy
 import _lumascope.modules.app_context as _app_ctx
-from ui.ui_helpers import run_reported, run_unasked, submit_reported
+from ui.setting_controls import QUICK_ENHANCE
+from _lumascope.modules.gui_request import run_reported, run_unasked, submit_reported
+from ui.ui_helpers import BRIEF_HOLD_S, SettingControls
 
 logger = logging.getLogger('LVP.ui.post_processing')
 
@@ -61,16 +70,19 @@ def _run_build(build, popup, label: str, on_done=None) -> None:
         popup.show_outcome(result.message)
         # A result that names a fallback or files left out stays up long
         # enough to be read; the build says which, the panel only holds it.
-        noted = isinstance(result, BuildResult) and bool(
-            result.degraded_outputs or result.excluded_inputs
-        )
+        noted = (
+            isinstance(result, BuildResult)
+            and bool(result.degraded_outputs or result.excluded_inputs)
+        ) or (isinstance(result, CellCountResult) and bool(result.left_out))
         Clock.schedule_once(lambda dt: popup.dismiss(), 5 if noted else 2)
 
     submit_reported(_build, _show, label, lane=_app_ctx.ctx.session.post_processing.lane)
 
 
-class QuickEnhanceControls(BoxLayout):
+class QuickEnhanceControls(BoxLayout, SettingControls):
     """GUI shell for the non-destructive Quick Enhance derived-file path."""
+
+    setting_controls = QUICK_ENHANCE
 
     done = BooleanProperty(False)
     busy = BooleanProperty(False)
@@ -107,7 +119,9 @@ class QuickEnhanceControls(BoxLayout):
         display_image = image.copy()
         scope_display.post_held_frame(
             lambda: run_unasked(
-                lambda: scope_display.hold_derived_image(display_image, significant_bits),
+                lambda: scope_display.hold_derived_image(
+                    display_image, significant_bits, held_s=BRIEF_HOLD_S, label=None
+                ),
                 'ENHANCE_PREVIEW',
             )
         )
@@ -121,7 +135,7 @@ class QuickEnhanceControls(BoxLayout):
 class StitchControls(BoxLayout):
     done = BooleanProperty(False)
     stitching_mode = StringProperty('Quality')
-    # The words each button shows for a mode of the session's stitch_modes().
+    # The words each button shows for a mode of StitchMode.
     _MODE_VALUES: ClassVar[dict[str, StitchMode]] = {
         'Quality': StitchMode.QUALITY,
         'Fast Preview': StitchMode.FAST_PREVIEW,
@@ -130,11 +144,6 @@ class StitchControls(BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         _app_ctx.register_early('stitch_controls', self)
-
-    def set_button_enabled_state(self, state: bool):
-        disabled = not state
-        self.ids['quality_stitch_btn'].disabled = disabled
-        self.ids['fast_preview_stitch_btn'].disabled = disabled
 
     @show_popup
     def run_stitcher(self, popup, path):
@@ -169,13 +178,10 @@ class ZProjectionControls(BoxLayout):
         Clock.schedule_once(self._init_ui, 0)
 
     def _init_ui(self, dt=0):
-        # Kivy is handed each method's word as plain text: it builds the
-        # strings it renders from the type of the text it holds, which a
-        # member's set refuses. The pick goes back as that word.
-        methods = _app_ctx.ctx.session.post_processing.projection_methods()
-        self.ids['zprojection_method_spinner'].values = [str(method) for method in methods]
+        # Each method shown by its label; the pick goes back as its method.
+        self.ids['zprojection_method_spinner'].values = [method.label for method in ZProjectMethod]
         # Opens on the API's default projection, as a REST or script caller's does.
-        self.ids['zprojection_method_spinner'].text = str(ZProject.method)
+        self.ids['zprojection_method_spinner'].text = ZProject.method.label
 
     @show_popup
     def run_zprojection(self, popup, path):
@@ -187,7 +193,8 @@ class ZProjectionControls(BoxLayout):
 
         popup.text = 'Generating Z-Projection images...'
 
-        method = self.ids['zprojection_method_spinner'].text
+        label = self.ids['zprojection_method_spinner'].text
+        method = next(m for m in ZProjectMethod if m.label == label)
         _run_build(
             lambda progress: ctx.session.post_processing.zproject(
                 path, method=method, on_progress=progress
@@ -237,7 +244,7 @@ class VideoCreationControls(BoxLayout):
         popup.progress = 0
         popup.auto_dismiss = False
 
-        # Blank (or 'auto') = the recording's own measured rate; anything
+        # Blank (or 'auto') = a recording played as it was recorded; anything
         # else is the user's playback-rate override, which the build judges.
         fps_text = self.ids['video_gen_fps_id'].text.strip()
         fps = None if fps_text.lower() in ('', 'auto') else fps_text
@@ -331,7 +338,8 @@ class GraphingControls(BoxLayout):
         run_reported(self._take_axes, self._redraw_graph, 'GRAPHING_Y_AXIS')
 
     def update_trendline(self):
-        kind = self.ids.trendline_spinner.text
+        label = self.ids.trendline_spinner.text
+        kind = next((k for k in Trendline if k.label == label), _NO_TRENDLINE)
         if kind == self._trendline_kind:
             return
         self._trendline_kind = kind
@@ -360,7 +368,7 @@ class GraphingControls(BoxLayout):
         self._figure = self._drawn(kind)
         self._trendline_kind = kind
 
-    def _drawn(self, kind: str):
+    def _drawn(self, kind):
         """The session's figure of the form, with the *kind* of trendline."""
         return _app_ctx.ctx.session.post_processing.draw_graph(
             self._results,
@@ -378,12 +386,14 @@ class GraphingControls(BoxLayout):
         self.ids.graphing_y_axis_spinner.values = self._y_axes
         self.ids.graphing_x_axis_spinner.text = self.selected_x_axis or _NO_X_AXIS
         self.ids.graphing_y_axis_spinner.text = self.selected_y_axis or _NO_Y_AXIS
-        # As the projection spinner: each trendline's word as plain text.
+        # As the projection spinner: each trendline shown by its label.
         self.ids.trendline_spinner.values = (
             _NO_TRENDLINE,
-            *(str(kind) for kind in self._trendline_kinds),
+            *(kind.label for kind in self._trendline_kinds),
         )
-        self.ids.trendline_spinner.text = str(self._trendline_kind)
+        self.ids.trendline_spinner.text = (
+            _NO_TRENDLINE if self._trendline_kind == _NO_TRENDLINE else self._trendline_kind.label
+        )
         if self._figure is None:
             self._figure = self._drawn(self._trendline_kind)
         if self.graph_widget is None:
@@ -487,25 +497,46 @@ def _range_text(low, high, unit: str) -> str:
     return f'{text} {unit}'.strip()
 
 
+# The channel choice that counts every channel: no channel asked.
+ALL_CHANNELS = 'All channels'
+
+
 class CellCountControls(BoxLayout):
     ENABLE_PREVIEW_AUTO_REFRESH = False
 
     done = BooleanProperty(False)
 
-    def __init__(self, method: CellCountMethod, size_scale: CellCountSizeScale, **kwargs):
+    def __init__(
+        self,
+        method: CellCountMethod,
+        size_scale: CellCountSizeScale,
+        limits: CellCountLimits,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         logger.info('LVP Main: CellCountControls.__init__()')
-        self._preview_source_image = None
-        self._preview_source_significant_bits = 16
-        # The scale the preview file states (um per pixel), or None.
-        self._preview_pixel_size_um = None
+        # The image to preview, with its depth, channel and scale, or None.
+        self._preview_source = None
         self._preview_image = None
         # The method the panel shows and counts by, replaced whole on each change.
         self._method = method
         # What the size sliders stand for, the session's answer for the
         # preview image and the method; asked again when either's scale changes.
         self._size_scale = size_scale
+        # Each slider spans what a method takes.
+        for slider_id, span in (
+            ('slider_cell_count_threshold_id', limits.threshold_pct),
+            ('slider_cell_count_sphericity_id', limits.sphericity),
+            ('slider_cell_count_min_intensity_id', limits.min_intensity_pct),
+            ('slider_cell_count_mean_intensity_id', limits.mean_intensity_pct),
+            ('slider_cell_count_max_intensity_id', limits.max_intensity_pct),
+        ):
+            self.ids[slider_id].min = span.min
+            self.ids[slider_id].max = span.max
         self._set_ui_to_method(self._method)
+        # The count takes every channel, or one of the release's.
+        self.ids.cell_count_channel_spinner.values = [ALL_CHANNELS, *common_utils.get_channels()]
+        self.ids.cell_count_channel_spinner.text = ALL_CHANNELS
 
     def apply_method_to_preview_image(self) -> None:
         gui_logger.button('APPLY_METHOD_TO_PREVIEW')
@@ -522,9 +553,11 @@ class CellCountControls(BoxLayout):
         popup.auto_dismiss = False
 
         method = self._method
+        shown = self.ids.cell_count_channel_spinner.text
+        channel = None if shown == ALL_CHANNELS else shown
         _run_build(
             lambda progress: _app_ctx.ctx.session.post_processing.count_cells(
-                path, method=method, on_progress=progress
+                path, method=method, channel=channel, on_progress=progress
             ),
             popup,
             'APPLY_CELL_COUNT_TO_FOLDER',
@@ -532,9 +565,11 @@ class CellCountControls(BoxLayout):
 
     def _take_size_scale(self) -> None:
         """Ask what the size sliders stand for at the preview image and the method, and size them."""
-        shape = None if self._preview_source_image is None else self._preview_source_image.shape
+        source = self._preview_source
         self._size_scale = _app_ctx.ctx.session.post_processing.cell_count_size_scale(
-            self._method, shape=shape, pixel_size_um=self._preview_pixel_size_um
+            self._method,
+            shape=None if source is None else source.pixels.shape,
+            pixel_size_um=None if source is None else source.pixel_size_um,
         )
         for slider_id, stops in (
             ('slider_cell_count_area_id', self._size_scale.area),
@@ -551,9 +586,9 @@ class CellCountControls(BoxLayout):
         self._show_size_filters()
         for slider_id, bounds in (
             ('slider_cell_count_sphericity_id', filters.sphericity),
-            ('slider_cell_count_min_intensity_id', filters.intensity_min_pct),
-            ('slider_cell_count_mean_intensity_id', filters.intensity_mean_pct),
-            ('slider_cell_count_max_intensity_id', filters.intensity_max_pct),
+            ('slider_cell_count_min_intensity_id', filters.min_intensity_pct),
+            ('slider_cell_count_mean_intensity_id', filters.mean_intensity_pct),
+            ('slider_cell_count_max_intensity_id', filters.max_intensity_pct),
         ):
             self.ids[slider_id].value = (bounds.min, bounds.max)
         self._regenerate_image_preview()
@@ -597,25 +632,25 @@ class CellCountControls(BoxLayout):
             self.ids[label_id].text = _range_text(bounds.min, bounds.max, unit)
 
     def set_preview_source_file(self, file) -> None:
-        # One read returns pixels AND their payload depth, so the preview always
-        # scales by the source's true depth and cannot read the two out of sync.
+        # One read returns pixels, their payload depth, channel and scale, so
+        # the preview always scales by the source's true depth, shows its
+        # channel's color and measures at its scale, and cannot read them
+        # out of sync.
         def _load():
-            image, significant_bits = post_processing.read_cell_count_image(file)
-            self._preview_source_significant_bits = significant_bits
-            self._preview_pixel_size_um = image_utils.read_pixel_size_um(file)
-            self.set_preview_source(image=image)
+            image = _app_ctx.ctx.session.post_processing.read_cell_count_image(file)
+            self.set_preview_source(image)
 
         run_reported(_load, None, 'LOAD_CELL_COUNT_INPUT_IMAGE')
 
-    def set_preview_source(self, image) -> None:
-        self._preview_source_image = image
-        self._preview_image = image
+    def set_preview_source(self, image: post_processing.CellCountImage) -> None:
+        self._preview_source = image
+        self._preview_image = image.pixels
         img_widget = self.ids['cell_count_image_id']
         # The stored source stays full-depth for the cell-count math; the display
         # blit gets an 8-bit copy scaled by the source's payload depth, so a
         # right-aligned 12-bit frame renders correctly instead of being blitted
         # as raw 16-bit bytes.
-        display_image = image_utils.convert_to_8bit(image, self._preview_source_significant_bits)
+        display_image = image_utils.convert_to_8bit(image.pixels, image.significant_bits)
         img_widget.texture = image_utils_kivy.image_to_texture(
             image=display_image, existing=img_widget.texture
         )
@@ -646,14 +681,11 @@ class CellCountControls(BoxLayout):
         run_reported(_load, _show, 'LOAD_CELL_COUNT_METHOD')
 
     def _regenerate_image_preview(self):
-        if self._preview_source_image is None:
+        if self._preview_source is None:
             return
 
         image = _app_ctx.ctx.session.post_processing.preview_cell_count(
-            self._preview_source_image,
-            self._method,
-            significant_bits=self._preview_source_significant_bits,
-            pixel_size_um=self._preview_pixel_size_um,
+            self._preview_source, self._method
         ).image
 
         self._preview_image = image
@@ -719,7 +751,7 @@ class CellCountControls(BoxLayout):
         lo = self.ids['slider_cell_count_min_intensity_id'].value[0]
         hi = self.ids['slider_cell_count_min_intensity_id'].value[1]
         gui_logger.slider('CELL_COUNT_MIN_INTENSITY_RANGE', f'{lo}-{hi}')
-        self._take_filter('intensity_min_pct', lo, hi)
+        self._take_filter('min_intensity_pct', lo, hi)
 
         if self.ENABLE_PREVIEW_AUTO_REFRESH:
             self._regenerate_image_preview()
@@ -728,7 +760,7 @@ class CellCountControls(BoxLayout):
         lo = self.ids['slider_cell_count_mean_intensity_id'].value[0]
         hi = self.ids['slider_cell_count_mean_intensity_id'].value[1]
         gui_logger.slider('CELL_COUNT_MEAN_INTENSITY_RANGE', f'{lo}-{hi}')
-        self._take_filter('intensity_mean_pct', lo, hi)
+        self._take_filter('mean_intensity_pct', lo, hi)
 
         if self.ENABLE_PREVIEW_AUTO_REFRESH:
             self._regenerate_image_preview()
@@ -737,7 +769,7 @@ class CellCountControls(BoxLayout):
         lo = self.ids['slider_cell_count_max_intensity_id'].value[0]
         hi = self.ids['slider_cell_count_max_intensity_id'].value[1]
         gui_logger.slider('CELL_COUNT_MAX_INTENSITY_RANGE', f'{lo}-{hi}')
-        self._take_filter('intensity_max_pct', lo, hi)
+        self._take_filter('max_intensity_pct', lo, hi)
 
         if self.ENABLE_PREVIEW_AUTO_REFRESH:
             self._regenerate_image_preview()
@@ -809,18 +841,6 @@ class PostProcessingAccordion(BoxLayout):
         if accordion_item.collapse:
             return 'closed'
         return 'open'
-
-    def hide_stitch(self):
-        stitch_accordion = None
-
-        post_accordion = self.children[0]
-        for child in post_accordion.children:
-            if child.title == 'Stitch':
-                stitch_accordion = child
-                break
-
-        if stitch_accordion:
-            stitch_accordion.parent.remove_widget(stitch_accordion)
 
     def get_accordion_item_states(self):
         return {
@@ -898,10 +918,11 @@ def open_last_save_folder():
         return
 
     command = OS_FOLDER_MAP[sys.platform]
-    if ctx.last_save_folder is None:
+    folder = ctx.session.last_save_folder
+    if folder is None:
         subprocess.Popen([command, str(pathlib.Path(ctx.settings['live_folder']).resolve())])
     else:
-        subprocess.Popen([command, str(ctx.last_save_folder)])
+        subprocess.Popen([command, str(folder)])
 
 
 # ============================================================================

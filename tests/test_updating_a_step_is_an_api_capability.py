@@ -2,8 +2,7 @@
 """Updating a step is an API capability, refused for the same reasons as adding one.
 
 The GUI's Update Step handler used to own the whole decision: it read the
-live position and the objective, kept the step's channel when only a stim
-config was being edited, ran its own turret pre-check with its own popup,
+live position and the objective, ran its own turret pre-check with its own popup,
 and wrote the step through the protocol module directly. Nothing asked
 whether the position it read was one the scope still knew, so after a
 failed home Update Step saved the last real position -- a plausible
@@ -19,8 +18,9 @@ import logging
 import pytest
 
 import _lumascope.modules.config_helpers as config_helpers
+from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.exceptions import ObjectiveUnknownError, ProtocolRunRefusedError
-from _lumascope.modules.lumascope_api import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.protocol import StepNotFoundError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
@@ -39,25 +39,21 @@ ADDED_AT = PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0)
 UPDATED_TO = PlateLocation(x_mm=30.0, y_mm=40.0, z_um=6000.0)
 
 
-def _layer_configs(**stim_enabled_by_layer):
-    """The production layer configs, BF and LED 0 set to acquire; the named
-    layers' stim config enabled."""
+def _layer_configs():
+    """The production layer configs, BF and LED 0 set to acquire."""
     settings = complete_settings()
-    for layer in config_helpers.get_layer_configs(settings):
+    for layer in config_helpers.get_channel_configs(settings):
         settings[layer]['acquire'] = None
     settings['BF']['acquire'] = 'image'
     settings[LED0]['acquire'] = 'image'
-    for layer, enabled in stim_enabled_by_layer.items():
-        settings[layer]['stim_config'] = {**settings[layer]['stim_config'], 'enabled': enabled}
-    return config_helpers.get_layer_configs(settings)
+    return config_helpers.get_channel_configs(settings)
 
 
 def _protocol_with_one_bf_step(scope):
     protocol = _empty_protocol_for_add()
     scope.protocols.add_step(
         protocol,
-        layer_configs={'BF': _layer_configs()['BF']},
-        stim_configs={},
+        channel_configs={'BF': _layer_configs()['BF']},
         plate_position=ADDED_AT,
         before_step_index=0,
     )
@@ -70,15 +66,13 @@ def _update(
     *,
     layer=LED0,
     label=None,
-    layer_configs=None,
-    stim_configs=None,
+    channel_configs=None,
 ):
     return scope.protocols.update_step(
         protocol,
         0,
-        layer=layer,
-        layer_configs=layer_configs if layer_configs is not None else _layer_configs(),
-        stim_configs=stim_configs if stim_configs is not None else {},
+        channel=layer,
+        channel_configs=channel_configs if channel_configs is not None else _layer_configs(),
         plate_position=UPDATED_TO,
         label=label,
     )
@@ -106,8 +100,8 @@ class TestTheApiRefuses:
             _update(scope, protocol)
 
         assert (excinfo.value.reason, excinfo.value.title) == (
-            'step_position_unknown',
-            'Step Not Saved',
+            'position_unknown',
+            'Scope Not Homed',
         )
         assert excinfo.value.message == (
             'Cannot update the step. The X position is unknown. '
@@ -133,17 +127,17 @@ class TestTheApiRefuses:
 
     def test_an_empty_protocol_has_no_step_to_update_whatever_the_layer(self, scope):
         """Judged first: an empty protocol was refused for its layer
-        (``no_acquiring_layer``) when the layer acquired nothing, a reason
+        (``no_acquiring_channel``) when the layer acquired nothing, a reason
         that was not why nothing could be updated."""
         protocol = _empty_protocol_for_add()
         configs = _layer_configs()
         configs[LED1] = {**configs[LED1], 'acquire': None}
 
         with pytest.raises(StepNotFoundError) as excinfo:
-            _update(scope, protocol, layer=LED1, layer_configs=configs)
+            _update(scope, protocol, layer=LED1, channel_configs=configs)
 
         assert excinfo.value.title == 'No Such Step'
-        assert protocol.num_steps() == 0
+        assert protocol.num_steps == 0
 
 
 @pytest.mark.usefixtures('turret_in_a_known_slot')
@@ -156,7 +150,7 @@ class TestTheApiUpdates:
 
         step = _step(protocol)
         assert (step['X'], step['Y'], step['Z']) == (30.0, 40.0, 6000.0)
-        assert step['Color'] == LED0
+        assert step['channel'] == LED0
         assert step['Objective'] == '20x Oly'
         assert name == step['Name']
 
@@ -171,25 +165,6 @@ class TestTheApiUpdates:
         assert _step(protocol)['Label'] == 'mine'
         assert not _step(protocol)['Auto_Named']
 
-    def test_a_layer_with_its_stim_enabled_keeps_the_steps_own_channel(self, scope):
-        # Editing a stim config from another layer's drawer is a stim edit,
-        # not a channel change: the step keeps acquiring what it acquired.
-        protocol = _protocol_with_one_bf_step(scope)
-
-        _update(scope, protocol, layer=LED0, layer_configs=_layer_configs(**{LED0: True}))
-
-        assert _step(protocol)['Color'] == 'BF'
-
-    def test_an_enabled_stim_channel_with_no_frequency_is_saved_disabled(self, scope):
-        # The same rule an add applies: a stim channel that cannot pulse is
-        # not saved as one that will.
-        protocol = _protocol_with_one_bf_step(scope)
-        stim = {'enabled': True, 'frequency': 0, 'illumination_ma': 50.0, 'exposure': 10.0}
-
-        _update(scope, protocol, stim_configs={LED0: stim})
-
-        assert _step(protocol)['Stim_Config'][LED0]['enabled'] is False
-
 
 @pytest.fixture
 def session():
@@ -203,12 +178,10 @@ def session():
 
 
 def _session_protocol(session):
-    for layer in config_helpers.get_layer_configs(session.settings):
-        session.settings[layer]['acquire'] = None
-    session.settings['BF']['acquire'] = 'image'
-    protocol = session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    for layer in config_helpers.get_channel_configs(session.settings):
+        session.set_channel_settings(layer, acquire=None)
+    session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
+    protocol = session.create_empty_protocol()
     session.add_step(protocol, before_step_index=0)
     return protocol
 
@@ -222,7 +195,7 @@ class TestAScriptUpdatesAStepThroughTheSession:
         session.update_step(protocol, 0, channel='BF')
 
         step = _step(protocol)
-        position = session.get_current_plate_position()
+        position = session.plate_position
         assert (step['X'], step['Y'], step['Z']) == (position.x_mm, position.y_mm, position.z_um)
         assert step['Objective'] == session.scope.runtime_state.resolve_current_objective()[0]
 
@@ -248,8 +221,8 @@ class TestAScriptUpdatesAStepThroughTheSession:
             session.update_step(protocol, 0, channel='BF')
 
         assert (excinfo.value.reason, excinfo.value.title) == (
-            'step_position_unknown',
-            'Step Not Saved',
+            'position_unknown',
+            'Scope Not Homed',
         )
         assert list(captured) == []
         assert _step(protocol) == before

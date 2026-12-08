@@ -6,13 +6,13 @@ hold for itself: the installation's tiling grids. They are a property of
 the running INSTALLATION, not of any protocol, so the constructors hand
 every protocol the scope's one copy and callers never pass it by hand.
 
-The data folder is the scope's own, given at its construction; the
-tiling grids and the labware catalogue a loaded protocol is judged
+The installation folder is the scope's own, given at its construction; the
+tiling grids and the labware catalog a loaded protocol is judged
 against both come from it, so a protocol is never built against another
 installation's files.
 
 This surface BUILDS protocols; it does not run them. The runner is
-`ScopeSession.protocol_runner()`.
+`ScopeSession.protocol_runner`.
 
 It also owns the one rule that decides whether a protocol is admissible
 on this scope at all -- whether the scope can put the glass it names in
@@ -30,23 +30,26 @@ import math
 import pathlib
 import time
 import typing
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
 import _lumascope.modules.common_utils as common_utils
 from _lumascope.lvp_logger import logger
 import _lumascope.modules.path_utils as path_utils
-from _lumascope.modules.finite_number import refuse_unless_finite_number
+from _lumascope.modules.activity_claim import guarded_write
+from _lumascope.modules.finite_number import SUM_COUNT_RANGE, refuse_unless_finite_number
 from _lumascope.modules.coord_transformations import AxisLimits, PlateLocation, StageOffset
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
+    CameraReadFailedError,
+    MissingPart,
     PositionOutOfRangeError,
     ProtocolRunRefusedError,
     ProtocolStepsInvalidNotice,
     unknown_positions_sentence,
 )
-from _lumascope.modules.lumascope_api.camera import camera_range_words
-from _lumascope.modules.axes import StageAxis
+from _lumascope.modules.axes import Axis, AxisState, StageAxis
+from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.zstack_config import ZStackReference
 from _lumascope.modules.lumascope_api.runtime_state import slots_holding
 from _lumascope.modules.api_surface import api_fields
@@ -60,13 +63,17 @@ if TYPE_CHECKING:
 
 _api_log = logging.getLogger('LVP.api')
 
+# An edit of a protocol a caller holds, admitted and counted by the session's
+# claim (``guarded_write``); a scope no session composes has none.
+_guarded_write = guarded_write(lambda protocols: protocols._scope._activity_claim)
+
 
 @dataclasses.dataclass(frozen=True)
 class StepTargets:
     """Where a protocol step puts the scope, in the frames the motors take.
 
     ``turret_slot`` is None on a scope with no turret. ``x_um`` and ``y_um``
-    are stage micrometres on the protocol's own plate; ``z_um`` is the step's. An
+    are stage micrometers on the protocol's own plate; ``z_um`` is the step's. An
     axis the scope has no motor for is None (``stage_targets``).
     """
 
@@ -91,7 +98,7 @@ class TurretSlotQuestion:
 
     Attributes:
         objective_id: The objective the steps name.
-        step_indexes: The indexes of the steps the answer points, ascending.
+        step_indexes: The indexes of the steps the answer points at, ascending.
         reassigned_step_indexes: Those of ``step_indexes`` whose recorded slot now holds
             another objective; the others recorded no slot.
         choices: The slots that hold ``objective_id`` now, ascending.
@@ -103,12 +110,35 @@ class TurretSlotQuestion:
     choices: tuple[int, ...]
 
 
+def _plate_location_axes(position: PlateLocation, argument: str) -> dict[str, float | None]:
+    """A plate location's X, Y and Z by axis, refusing a NaN on any.
+
+    None is no position on that axis; NaN is no number at all, and a step
+    stores it as no position, so a caller's NaN is refused before it is
+    taken as one.
+
+    Raises:
+        ArgumentRefusedError: ``'not_a_number'``, naming the field under
+            ``argument``.
+    """
+    axes = {'X': position.x_mm, 'Y': position.y_mm, 'Z': position.z_um}
+    for field, value in zip(('x_mm', 'y_mm', 'z_um'), axes.values(), strict=True):
+        if value is not None:
+            refuse_unless_finite_number(value, f'{argument}.{field}')
+    return axes
+
+
 class ProtocolsAPI:
     """Protocol-construction sub-API on a Lumascope.
 
     Hosts the in-process protocol builders (`load_protocol`,
     `create_protocol`) the session's ``new_protocol`` and ``load_protocol``
     call, and the installation data root both resolve against.
+
+    Every editor of a protocol the caller hands in is a guarded write: while
+    a control session is held, an edit that is not its holder's is refused
+    before it changes the protocol (``ControlSessionRefusedError``,
+    ``'control_session_held'``), as the session's own editors are.
     """
 
     def __init__(self, scope: Lumascope) -> None:
@@ -124,14 +154,16 @@ class ProtocolsAPI:
         """
         return self._scope._tiling_grids
 
+    @property
     def tiling_config(self) -> TilingConfig:
         """The tiling grids this installation offers: the scope's copy, read at bring-up.
 
         What a caller needs to choose a grid: ``available`` lists the
         labels ``create_protocol`` and ``Protocol.apply_tiling`` accept,
-        and ``default`` is the one to preselect; ``Protocol.tiling()``
-        names the grid a protocol's steps already carry. Read once with the
-        installation's other catalogues, so a tiling.json edited while the
+        and ``default`` is the one to preselect; ``Protocol.tiling``
+        names the grid a protocol's steps already carry, or says they carry
+        more than one. Read once with the
+        installation's other catalogs, so a tiling.json edited while the
         program runs is seen at the next start; a file no reader can use
         refuses the bring-up (``InstallationFileError``, naming it). The
         record is frozen: a caller cannot change the grids a session offers.
@@ -156,23 +188,23 @@ class ProtocolsAPI:
             Protocol: The loaded Protocol instance.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``file_path``; ``'not_a_file'``, a folder is.
             ProtocolNotLoadedError: The file is there and cannot be read.
             ProtocolFormatError: On format issues (same surface as
                 Protocol.from_file), or when the file names a plate this
-                installation's labware catalogue does not have. Refused
+                installation's labware catalog does not have. Refused
                 here, by name, before any object exists: a protocol whose
                 plate the scope cannot be on must never be adopted.
             ProtocolRunRefusedError: The file names glass this scope
-                cannot put in the light path, or has a step on a layer this
+                cannot put in the light path, or has a step on a channel this
                 scope does not have, with the reason a run would give for
                 the same file. Refused for the same reason the plate is: a
                 caller must not be handed a protocol it can edit, navigate
                 and save but never perform. ``'channel_unknown'``, a step
-                names a channel no release has (``refuse_absent_layers``).
+                names a channel no release has (``refuse_absent_channels``).
                 ``'values_out_of_range'``, its Layer Settings block holds a
-                value no layer setting takes, each named: applying them
+                value no channel setting takes, each named: applying them
                 would be refused. A file with no block (v5) has its rows
                 inferred from its steps, whose values are told, not refused.
         """
@@ -190,11 +222,11 @@ class ProtocolsAPI:
         # answered as that rather than as a turret problem, and before the
         # return, so no caller ever holds an inadmissible protocol.
         self.refuse_unaddressable_objectives(protocol.steps()['Objective'].to_list())
-        self.refuse_absent_layers(protocol)
+        self.refuse_absent_channels(protocol)
         # The file's own block alone: rows inferred from its steps are the
         # steps' values, lenient here and told below.
-        if protocol.has_saved_layer_settings():
-            self.refuse_layer_settings_out_of_range(protocol)
+        if protocol.has_saved_channel_settings():
+            self.refuse_channel_settings_out_of_range(protocol)
         self._fill_turret_slots(protocol)
         # Unsolicited, as the loader's duplicate-filename notice is: a load
         # may be the startup adoption, which nobody asked for.
@@ -205,7 +237,7 @@ class ProtocolsAPI:
         checked = time.monotonic()
         logger.info(
             f'[Protocol] Loaded "{pathlib.Path(file_path).name}": '
-            f'{protocol.num_steps()} steps, read in {read - started:.2f} s, '
+            f'{protocol.num_steps} steps, read in {read - started:.2f} s, '
             f'checked in {checked - read:.2f} s'
         )
         return protocol
@@ -221,9 +253,7 @@ class ProtocolsAPI:
         """
         from _lumascope.modules.notification_center import notifications
 
-        errors = protocol.validate_steps(
-            self._scope.objectives, led_max_ma=self._scope.capabilities.led_max_ma
-        )
+        errors = protocol.validate_steps(self._scope.objectives)
         if errors:
             notifications.report_outcome(
                 ProtocolStepsInvalidNotice(errors=errors), solicited=solicited, category='Protocol'
@@ -241,15 +271,15 @@ class ProtocolsAPI:
         those.
 
         Two sources (pass exactly one):
-          - input_config={...}: positions, layer_configs, the z-stack, the
+          - input_config={...}: positions, channel_configs, the z-stack, the
             tiling, the schedule and the frame; built flat by
             Protocol.from_config, then tiled and stacked.
           - empty_config={...}: labware_id, period, duration,
-            frame_dimensions and binning_size for an empty-steps protocol, which needs no
+            frame_dimensions and binning for an empty-steps protocol, which needs no
             objective; routed through Protocol.create_empty.
         The protocol is built against the scope's tiling grids. The
         configuration is judged whole before anything is built: every key
-        the build reads, present and of its kind.
+        the build reads, present and of its kind, and no key it does not.
 
         Args:
             input_config: A protocol's configuration, or None.
@@ -262,11 +292,13 @@ class ProtocolsAPI:
             ArgumentRefusedError: ``'protocol_source_ambiguous'``, not
                 exactly one source was given; ``'missing_key'``,
                 ``'wrong_kind'``, ``'not_a_number'``,
-                ``'not_offered'`` (the z-stack's reference or a layer's acquire
-                mode) or ``'channel_unknown'``, a key of the configuration,
-                named by its path in ``argument``.
-            CatalogueNameRefusedError: the configuration names a plate or an
-                objective the installation's catalogues do not hold.
+                ``'not_offered'`` (the z-stack's reference or a channel's acquire
+                mode), ``'channel_unknown'`` or ``'not_read'`` (a key the
+                build does not read, ``takes`` the keys its level is read
+                for), a key of the configuration, named by its path in
+                ``argument``.
+            CatalogNameRefusedError: the configuration names a plate or an
+                objective the installation's catalogs do not hold.
             ProtocolRunRefusedError: the configuration cannot be built --
                 ``objective_not_given``, ``focus_not_given`` -- or the grid
                 it asks for cannot be, as ``apply_tiling`` refuses it
@@ -278,7 +310,7 @@ class ProtocolsAPI:
             ConfigError: no session has bound the scope, so it has no stage
                 offset to lay the grid out at.
 
-        A configuration is built flat, one step per acquiring layer per
+        A configuration is built flat, one step per acquiring channel per
         position, then tiled by ``Protocol.apply_tiling`` and stacked by
         ``Protocol.apply_zstacking``, the one grid build and the one z-stack
         build, so a New protocol's tiles and stacks are ordered, grouped,
@@ -312,42 +344,46 @@ class ProtocolsAPI:
             protocol.apply_tiling(
                 tiling=input_config['tiling'],
                 frame_dimensions=input_config['frame_dimensions'],
-                binning_size=input_config['binning_size'],
+                binning_size=input_config['binning'],
                 axis_limits=self._travel_limits(),
-                labware=self._scope.wellplate_loader.get_plate(labware_id=protocol.labware_id()),
-                stage_offset=self._scope.runtime_state.get_stage_offset(),
-                overlap_percent=input_config.get('tiling_overlap_percent', 0.0),
+                labware=self._scope.wellplate_loader.get_plate(labware_id=protocol.labware_id),
+                stage_offset=self._scope.runtime_state.stage_offset,
+                overlap_percent=input_config.get('tiling_overlap_pct', 0.0),
                 capabilities=self._scope.capabilities,
                 objective_helper=self._scope.objective_helper,
             )
             if input_config['use_zstacking']:
                 protocol.apply_zstacking(input_config['zstack_params'], self._travel_limits())
             self._stamp_turret_slots(protocol)
-            return protocol
-        return Protocol.create_empty(
-            config=empty_config,
-            tiling_grids=grids,
-            capabilities=self._scope.capabilities,
-            objective_helper=self._scope.objective_helper,
-            wellplate_loader=self._scope.wellplate_loader,
-        )
+        else:
+            protocol = Protocol.create_empty(
+                config=empty_config,
+                tiling_grids=grids,
+                capabilities=self._scope.capabilities,
+                objective_helper=self._scope.objective_helper,
+                wellplate_loader=self._scope.wellplate_loader,
+            )
+        # Built whole: what it is now is what its builder asked for, so it
+        # has no unsaved change until someone edits it.
+        protocol.record_saved(protocol.fingerprint(), None)
+        return protocol
 
+    @_guarded_write
     def add_step(
         self,
         protocol: Protocol,
         *,
-        layer_configs: dict,
-        stim_configs: dict,
+        channel_configs: dict,
         plate_position: PlateLocation,
         channel_order: list[str] | None = None,
         before_step_index: int | None = None,
         after_step_index: int | None = None,
         zstack_params: dict | None = None,
     ) -> list[str]:
-        """Add one step per acquiring layer to ``protocol`` at ``plate_position``.
+        """Add one step per acquiring channel to ``protocol`` at ``plate_position``.
 
-        The GUI's Add Step and a script's add are this one call. A layer
-        whose ``acquire`` is None contributes no step, and when no layer
+        The GUI's Add Step and a script's add are this one call. A channel
+        whose ``acquire`` is None contributes no step, and when no channel
         acquires the add is refused rather than silently doing nothing:
         the click used to return bare, so the user saw nothing happen and
         nothing said why. The step records the active objective, read
@@ -355,9 +391,9 @@ class ProtocolsAPI:
         the light path the add is refused, or the step would record glass
         the scope cannot say it has.
 
-        ``channel_order`` names the layers whose steps come first, in that
-        order; layers it does not name follow in the order given. Each
-        layer's step is placed after the previous layer's, so the protocol
+        ``channel_order`` names the channels whose steps come first, in that
+        order; channels it does not name follow in the order given. Each
+        channel's step is placed after the previous channel's, so the protocol
         reads in that order. The steps of one add share one channel group
         id, and that, not their order, is what makes them one composite:
         two adds at one position are two composites.
@@ -366,7 +402,7 @@ class ProtocolsAPI:
         they follow the last step, which is what a script building a
         protocol one add at a time means by "add".
 
-        ``zstack_params`` (``range``, ``step_size``, ``z_reference``) makes
+        ``zstack_params`` (``range_um``, ``step_size_um``, ``z_reference``) makes
         each added step a z-stack around the live Z, built as
         ``apply_zstacking`` builds one; the protocol's other steps are left as
         they are, where they are. The stack is judged before anything is
@@ -377,12 +413,18 @@ class ProtocolsAPI:
 
         Raises:
             ProtocolRunRefusedError: an axis does not know its position, or
-                no layer acquires. With ``zstack_params``, also what ``apply_zstacking`` refuses.
+                no channel acquires; ``'step_position_missing'``,
+                ``plate_position`` is None on an axis this scope moves;
+                ``'positions_outside_travel'``,
+                ``plate_position`` lies outside the stage's travel. With
+                ``zstack_params``, also what ``apply_zstacking`` refuses.
             ObjectiveUnknownError: the active objective is unknown, for the
                 reason ``runtime_state.resolve_current_objective`` gives (on a
                 turret scope, ``'slot_unassigned'`` for a slot with no
                 objective). Asked after the position.
-            ArgumentRefusedError: with ``zstack_params``, as
+            ArgumentRefusedError: ``'not_a_number'``, an axis of
+                ``plate_position`` is NaN (named under ``at``, the session's
+                argument it comes from); with ``zstack_params``, as
                 ``apply_zstacking``.
             ProtocolError: an impossible ``before_step_index`` / ``after_step_index``,
                 or both given (raised by the protocol).
@@ -390,32 +432,56 @@ class ProtocolsAPI:
         from _lumascope.modules.protocol import Protocol
 
         objective_id = self._recordable_objective(verb='add')
-        self.refuse_no_acquiring_layer(layer_configs)
+        self.refuse_no_acquiring_channel(channel_configs)
+        axes = _plate_location_axes(plate_position, 'at')
+        # A step with no position on an axis this scope moves would be taken
+        # wherever the last move left the stage; a run refuses it only once
+        # it starts, in words about a scope without that axis.
+        lacking = [axis for axis in self._driven_axes() if axes[axis] is None]
+        if lacking:
+            named = ', '.join(lacking)
+            self._refuse(
+                reason='step_position_missing',
+                message=(
+                    f'The new step has no {named} position, and this scope moves {named}.\n\n'
+                    f'Give it a {named} position, or add it at the live position.'
+                ),
+            )
+        # Judged before the z-stack, so a base Z outside travel is one refusal.
+        outside = self._outside_travel([('the new step', axes)], protocol.labware_id)
+        if outside:
+            self._refuse(
+                reason='positions_outside_travel',
+                message=(
+                    f"The new step falls outside the stage's travel on {outside[0][1]}.\n\n"
+                    "Add it at a position inside the stage's travel."
+                ),
+            )
 
-        ordered = [layer for layer in (channel_order or []) if layer in layer_configs]
-        ordered += [layer for layer in layer_configs if layer not in ordered]
-        stim_configs = self._stim_configs_with_invalid_channels_disabled(stim_configs)
+        ordered = [channel for channel in (channel_order or []) if channel in channel_configs]
+        ordered += [channel for channel in channel_configs if channel not in ordered]
         if before_step_index is None and after_step_index is None:
-            after_step_index = protocol.num_steps() - 1
-        acquiring = [layer for layer in ordered if Protocol.layer_acquires(layer_configs[layer])]
+            after_step_index = protocol.num_steps - 1
+        acquiring = [
+            channel for channel in ordered if Protocol.channel_acquires(channel_configs[channel])
+        ]
         if zstack_params is not None:
             Protocol.refuse_unbuildable_zstack(
                 zstack_params,
                 self._travel_limits(),
-                [(f'the new {layer} step', plate_position.z_um) for layer in acquiring],
+                [(f'the new {channel} step', plate_position.z_um) for channel in acquiring],
             )
         first_added = before_step_index if before_step_index is not None else after_step_index + 1
 
         names: list[str] = []
         channel_group_id = protocol.new_channel_group_id()
         turret_slot = self._live_turret_slot()
-        for layer in acquiring:
-            layer_config = layer_configs[layer]
+        for channel in acquiring:
+            channel_config = channel_configs[channel]
             name = protocol.insert_step(
                 step_name=None,
-                layer=layer,
-                layer_config=layer_config,
-                stim_configs=stim_configs,
+                channel=channel,
+                channel_config=channel_config,
                 plate_position=plate_position,
                 objective_id=objective_id,
                 channel_group_id=channel_group_id,
@@ -424,7 +490,7 @@ class ProtocolsAPI:
                 after_step_index=after_step_index,
             )
             names.append(name)
-            # The next layer goes after this one. Handing every layer the
+            # The next channel goes after this one. Handing every channel the
             # same index puts each new step AT that index, which reads the
             # channels back in reverse. The index is arithmetic, not a
             # name lookup: a loaded file may carry duplicate names.
@@ -433,13 +499,13 @@ class ProtocolsAPI:
             )
             before_step_index, after_step_index = None, inserted_at
         if zstack_params is not None:
-            steps_before = protocol.num_steps()
+            steps_before = protocol.num_steps
             protocol.apply_zstacking(
                 zstack_params,
                 self._travel_limits(),
                 only=range(first_added, first_added + len(names)),
             )
-            added = len(names) + protocol.num_steps() - steps_before
+            added = len(names) + protocol.num_steps - steps_before
             names = [
                 protocol.step_row(step_index=idx)['Name']
                 for idx in range(first_added, first_added + added)
@@ -448,7 +514,7 @@ class ProtocolsAPI:
         return names
 
     def _refuse_channel_already_in_add(
-        self, protocol: Protocol, step_index: int, layer: str
+        self, protocol: Protocol, step_index: int, channel: str
     ) -> None:
         """Refuse giving step ``step_index`` a channel another step of its add takes.
 
@@ -461,44 +527,40 @@ class ProtocolsAPI:
         are not one another's duplicates.
         """
         step = protocol.step_row(step_index=step_index)
-        if step['Channel Group ID'] == -1 or layer == step['Color']:
+        if step['Channel Group ID'] == -1 or channel == step['channel']:
             return
         group = step['Channel Group ID']
         steps = protocol.steps().reset_index(drop=True)
         same_add = steps[(steps['Channel Group ID'] == group) & (steps.index != step_index)]
-        if layer in set(same_add['Color']):
+        if channel in set(same_add['channel']):
             self._refuse(
                 reason='channel_already_in_add',
                 message=(
-                    f'Another step added with this one already takes {layer}, and steps '
+                    f'Another step added with this one already takes {channel}, and steps '
                     f'added together are one composite with one image per channel. '
-                    f'Open the drawer of the channel this step takes, or add {layer} '
-                    'as a new step.'
+                    f'Add {channel} as a new step.'
                 ),
             )
 
+    @_guarded_write
     def update_step(
         self,
         protocol: Protocol,
         step_index: int,
         *,
-        layer: str,
-        layer_configs: dict,
-        stim_configs: dict,
+        channel: str,
+        channel_configs: dict,
         plate_position: PlateLocation,
         label: str | None = None,
     ) -> str:
-        """Rewrite step ``step_index`` of ``protocol`` from ``layer`` at ``plate_position``.
+        """Rewrite step ``step_index`` of ``protocol`` from ``channel`` at ``plate_position``.
 
         The GUI's Update Step and a script's update are this one call, and
         it is refused for the same reasons an add is: a step is a saved
         position and the objective it was taken with, whichever button
         saved it.
 
-        ``layer`` is the channel the caller is editing. When that layer's
-        stim config is enabled the edit is a stim edit, not a channel
-        change, so the step keeps the channel it already acquires.
-        ``label`` renames the step; None keeps its label.
+        ``channel`` is the channel the step takes after the update. ``label`` renames the step; None keeps its label.
 
         On an axis this scope has no motor for, the step keeps the position
         it has: the scope measured nothing there, so a loaded step's X/Y
@@ -508,39 +570,37 @@ class ProtocolsAPI:
 
         Raises:
             ProtocolRunRefusedError: an axis does not know its position
-                (``'step_position_unknown'``), or the layer the step takes is
-                not set to acquire (``'no_acquiring_layer'``, as an add), or
-                another step of the same add already takes that channel
-                (``'channel_already_in_add'``). The step is unchanged.
+                (``'position_unknown'``), or the channel the step takes is
+                not set to acquire (``'no_acquiring_channel'``, as an add), or
+                ``channel`` is already taken by another step made by the same
+                ``add_step`` call, since steps added together are one composite,
+                one image per channel (``'channel_already_in_add'``). The step
+                is unchanged.
             StepEditRefusedError: ``'step_value_refused'``, the step is a
-                slice of a z-stack and ``layer`` is not its channel (raised
+                slice of a z-stack and ``channel`` is not its channel (raised
                 by the protocol). The step is unchanged.
             ObjectiveUnknownError: the active objective is unknown, as an
                 add refuses it; the step is unchanged.
             StepNotFoundError: ``'no_such_step'``, ``step_index`` is not a
                 step of ``protocol`` (raised by the protocol), judged before
                 anything else: an empty protocol has no step to update,
-                whatever the layer.
+                whatever the channel.
         """
         from _lumascope.modules.protocol import Protocol
 
         step = protocol.step_row(step_index=step_index)
         objective_id = self._recordable_objective(verb='update')
 
-        stim_config = layer_configs[layer].get('stim_config')
-        if stim_config is not None and stim_config['enabled']:
-            layer = step['Color']
-
-        if not Protocol.layer_acquires(layer_configs[layer]):
+        if not Protocol.channel_acquires(channel_configs[channel]):
             self._refuse(
-                reason='no_acquiring_layer',
+                reason='no_acquiring_channel',
                 message=(
-                    f'{layer} is not set to acquire, so there is no step to make. '
-                    f'Set {layer} to Image or Video first.'
+                    f'{channel} is not set to acquire, so there is no step to make. '
+                    f'Set {channel} to Image or Video first.'
                 ),
             )
 
-        self._refuse_channel_already_in_add(protocol, step_index, layer)
+        self._refuse_channel_already_in_add(protocol, step_index, channel)
 
         axes = self._scope.capabilities.axes
         has_xy = 'X' in axes and 'Y' in axes
@@ -553,9 +613,8 @@ class ProtocolsAPI:
         protocol.modify_step(
             step_index=step_index,
             label=label,
-            layer=layer,
-            layer_config=layer_configs[layer],
-            stim_configs=self._stim_configs_with_invalid_channels_disabled(stim_configs),
+            channel=channel,
+            channel_config=channel_configs[channel],
             plate_position=plate_position,
             objective_id=objective_id,
             turret_slot=self._live_turret_slot(),
@@ -564,7 +623,7 @@ class ProtocolsAPI:
         return protocol.step_row(step_index=step_index)['Name']
 
     def focus_z_um(self, *, then: str) -> float:
-        """The live Z, as a focus to save into a layer or a step.
+        """The live Z, as a focus to save into a channel or a step.
 
         Rounded to the precision every kept Z is stored at, so a focus and a
         bookmark saved at one Z store one number.
@@ -593,15 +652,15 @@ class ProtocolsAPI:
         return round(z, common_utils.max_decimal_precision('z'))
 
     def check_focus_z(self, z_um: float, *, then: str) -> float:
-        """A given Z, as a focus to save into a layer: one this scope's Z can reach.
+        """A given Z, as a focus to save into a channel: one this scope's Z can reach.
 
-        A layer's focus is where every new step of the layer is born, so a
+        A channel's focus is where every new step of the channel is born, so a
         number no move could reach would be refused at every step made from
         it. This says only that the number is such a Z; where it came from is
         the caller's.
 
         Args:
-            z_um: The Z, in micrometres.
+            z_um: The Z, in micrometers.
             then: What the user does once the scope has a Z, ending the
                 refusal (e.g. ``'save the focus'``).
 
@@ -618,7 +677,7 @@ class ProtocolsAPI:
         self._refuse_no_focus_axis(then)
         refuse_unless_finite_number(z_um, 'z_um')
         z = float(z_um)
-        limits = self._scope.motion.get_axis_limits('Z')
+        limits = self._scope.motion.axis_limits('Z')
         low, high = (-math.inf, math.inf) if limits is None else (limits.min_um, limits.max_um)
         if not low <= z <= high:
             raise PositionOutOfRangeError('Z', z, low, high)
@@ -632,20 +691,9 @@ class ProtocolsAPI:
                 message=f'This scope has no motor for Z, so it cannot {then}.',
             )
 
-    def set_step_z(self, protocol: Protocol, step_index: int, z: float) -> None:
-        """Write ``z`` as step ``step_index``'s Z.
-
-        Raises:
-            ProtocolRunRefusedError: ``'positions_unreachable'``, this scope
-                has no Z axis, so no Z is a place it can go. Nothing is written.
-            ProtocolError: ``step_index`` is not a step of ``protocol``, or
-                ``z`` is not a number (raised by the protocol).
-        """
-        self._refuse_no_focus_axis(then="set a step's Z")
-        protocol.modify_step_z_height(step_index=step_index, z=z)
-
-    def apply_focus_to_channel_steps(self, protocol: Protocol, layer: str, z: float) -> int:
-        """Write ``z`` as the Z of every step of ``layer``; returns how many.
+    @_guarded_write
+    def apply_focus_to_channel_steps(self, protocol: Protocol, channel: str, z: float) -> int:
+        """Write ``z`` as the Z of every step of ``channel``; returns how many.
 
         A slice of a z-stack takes ``z`` plus its offset from its channel's
         reference slice, so each stack is placed with its reference at ``z``
@@ -654,8 +702,9 @@ class ProtocolsAPI:
         Raises:
             ProtocolError: ``z`` is not a number (raised by the protocol).
         """
-        return protocol.apply_focus_all_layer_steps(layer=layer, z=z)
+        return protocol.apply_focus_all_channel_steps(channel=channel, z=z)
 
+    @_guarded_write
     def delete_step(self, protocol: Protocol, step_index: int) -> None:
         """Remove step ``step_index`` from ``protocol``; the steps after it move up one.
 
@@ -667,10 +716,11 @@ class ProtocolsAPI:
         protocol.delete_step(step_index=step_index)
         self._report_invalid_steps(protocol, solicited=True)
 
-    def rename_step(self, protocol: Protocol, step_index: int, name: str) -> str:
-        """Give step ``step_index`` the label ``name``, kept through later channel changes.
+    @_guarded_write
+    def rename_step(self, protocol: Protocol, step_index: int, label: str) -> str:
+        """Give step ``step_index`` the label ``label``, kept through later channel changes.
 
-        Characters a filename cannot carry are removed from ``name``.
+        Characters a filename cannot carry are removed from ``label``.
         Returns the step's name after the rename. A rename to the label the
         step already holds as its own changes nothing, so it gives no
         invalid-step notice: a name field sends the name it shows when Enter
@@ -679,16 +729,17 @@ class ProtocolsAPI:
         Raises:
             StepNotFoundError: ``'no_such_step'``, ``step_index`` is not a
                 step of ``protocol`` (raised by the protocol).
-            StepEditRefusedError: ``'step_value_refused'``, ``name`` has no
+            StepEditRefusedError: ``'step_value_refused'``, ``label`` has no
                 letter, digit, dash or underscore. The step keeps its name.
         """
         before = protocol.step_row(step_index=step_index)[['Label', 'Auto_Named']].tolist()
-        protocol.modify_name(step_index=step_index, step_name=name)
+        protocol.modify_name(step_index=step_index, step_name=label)
         after = protocol.step_row(step_index=step_index)
         if after[['Label', 'Auto_Named']].tolist() != before:
             self._report_invalid_steps(protocol, solicited=True)
         return after['Name']
 
+    @_guarded_write
     def set_labware(self, protocol: Protocol, labware_id: str) -> str:
         """Put ``protocol`` on the plate ``labware_id``; returns the key it took.
 
@@ -698,8 +749,8 @@ class ProtocolsAPI:
         asked for is logged as replaced.
 
         Raises:
-            CatalogueNameRefusedError: ``'labware_unknown'``, ``labware_id``
-                is not a plate the catalogue has. The protocol keeps its
+            CatalogNameRefusedError: ``'labware_unknown'``, ``labware_id``
+                is not a plate the catalog has. The protocol keeps its
                 plate.
         """
         from _lumascope.modules.labware_loader import CENTER_PLATE
@@ -714,6 +765,7 @@ class ProtocolsAPI:
         protocol.modify_labware(labware_id=key)
         return key
 
+    @_guarded_write
     def apply_tiling(
         self,
         protocol: Protocol,
@@ -723,20 +775,22 @@ class ProtocolsAPI:
         binning_size: int,
         overlap_percent: float,
     ) -> None:
-        """Expand every step of ``protocol`` into the tile grid ``tiling``.
+        """Expand each step of ``protocol`` not yet tiled into the tile grid ``tiling``.
 
-        The tiles are laid out on the protocol's own plate, at the scope's
-        stage offset, and ordered as a run visits them.
+        Steps already tiled keep their tiles. The tiles are laid out on the
+        protocol's own plate, at the scope's stage offset, and ordered as a
+        run visits them.
 
         Raises:
             ProtocolRunRefusedError: ``tiling`` is not a grid this
-                installation offers, the protocol is already tiled, a step's
-                objective is not in the catalogue, the scope has no X/Y
+                installation offers, every step of the protocol is already
+                tiled, a step's
+                objective is not in the catalog, the scope has no X/Y
                 motor, a step has no position on an axis this scope moves
                 (``'step_position_missing'``), or a tile falls outside the
                 stage's travel. Nothing changes.
-            CatalogueNameRefusedError: the protocol's plate is not in the
-                catalogue (``'labware_unknown'``). Nothing changes.
+            CatalogNameRefusedError: the protocol's plate is not in the
+                catalog (``'labware_unknown'``). Nothing changes.
             ConfigError: no session has bound the scope, so it has no stage
                 offset. Nothing changes.
         """
@@ -746,14 +800,15 @@ class ProtocolsAPI:
             frame_dimensions=frame_dimensions,
             binning_size=binning_size,
             axis_limits=self._travel_limits(),
-            labware=self._scope.wellplate_loader.get_plate(labware_id=protocol.labware_id()),
-            stage_offset=self._scope.runtime_state.get_stage_offset(),
+            labware=self._scope.wellplate_loader.get_plate(labware_id=protocol.labware_id),
+            stage_offset=self._scope.runtime_state.stage_offset,
             overlap_percent=overlap_percent,
             capabilities=self._scope.capabilities,
             objective_helper=self._scope.objective_helper,
         )
         self._report_invalid_steps(protocol, solicited=True)
 
+    @_guarded_write
     def apply_zstacking(
         self,
         protocol: Protocol,
@@ -781,8 +836,8 @@ class ProtocolsAPI:
         self.refuse_missing_positions(protocol.steps(), then='stack them')
         protocol.apply_zstacking(
             zstack_params={
-                'range': range_um,
-                'step_size': step_size_um,
+                'range_um': range_um,
+                'step_size_um': step_size_um,
                 'z_reference': z_reference,
             },
             axis_limits=self._travel_limits(),
@@ -811,18 +866,18 @@ class ProtocolsAPI:
         keeps the offset it started with).
 
         Returns:
-            ``(x, y, z)`` in stage micrometres, each None where nothing is
+            ``(x, y, z)`` in stage micrometers, each None where nothing is
             driven.
 
         Raises:
-            CatalogueNameRefusedError: the protocol's plate is not in the
-                catalogue (``'labware_unknown'``).
+            CatalogNameRefusedError: the protocol's plate is not in the
+                catalog (``'labware_unknown'``).
         """
         axes = self._scope.capabilities.axes
         x = y = None
         if 'X' in axes and 'Y' in axes and px is not None and py is not None:
             stage = self._scope.runtime_state.plate_to_stage(
-                px, py, labware_id=protocol.labware_id(), stage_offset=stage_offset
+                px, py, labware_id=protocol.labware_id, stage_offset=stage_offset
             )
             x, y = stage.x_um, stage.y_um
         return x, y, (z if 'Z' in axes else None)
@@ -848,10 +903,10 @@ class ProtocolsAPI:
                 ``'objective_not_mounted'``, without a turret, it is not the
                 mounted objective. Asked here, so a step whose slot was cleared
                 after its protocol loaded is refused, never moved to through
-                the wrong glass. ``'turret_slot_ambiguous'`` or
+                the wrong glass. ``'objective_in_several_slots'`` or
                 ``'turret_slot_reassigned'``, the step cannot say which slot
                 it means (``turret_slot_questions``).
-            CatalogueNameRefusedError: as ``stage_targets``.
+            CatalogNameRefusedError: as ``stage_targets``.
         """
         step = protocol.step_row(step_index=step_index)
         # This step's own fields, not the protocol's frame: a run asks it at every step.
@@ -864,7 +919,7 @@ class ProtocolsAPI:
             turret_slot = self._slot_meant(
                 step['Objective'],
                 step['Turret Slot'],
-                self._scope.runtime_state.get_turret_config(),
+                self._scope.runtime_state.turret_config(),
             )
             if turret_slot is None:
                 self.refuse_unchosen_turret_slots(protocol, step_indexes=[step_index])
@@ -882,14 +937,14 @@ class ProtocolsAPI:
 
         The one read the run gate and the tile and z-stack builds judge
         positions against. Only the axes in ``capabilities.axes``: an axis the
-        scope lacks has no travel, and ``get_axis_limits`` refuses it. An
+        scope lacks has no travel, and ``axis_limits`` refuses it. An
         axis without software-enforced bounds (the turret's T) answers None
         and is left out.
         """
         return {
             axis: limits
             for axis in self._scope.capabilities.axes
-            if (limits := self._scope.motion.get_axis_limits(axis)) is not None
+            if (limits := self._scope.motion.axis_limits(axis)) is not None
         }
 
     def _recordable_objective(self, *, verb: str) -> str:
@@ -900,7 +955,7 @@ class ProtocolsAPI:
         it is looking through, and either can be unknown.
 
         Raises:
-            ProtocolRunRefusedError: ``'step_position_unknown'``.
+            ProtocolRunRefusedError: ``'position_unknown'``.
             ObjectiveUnknownError: the active objective is unknown, as
                 ``runtime_state.resolve_current_objective`` says why.
         """
@@ -909,59 +964,26 @@ class ProtocolsAPI:
         # its reference keeps answering the last number it reported, so the
         # step would save a real-looking place the scope no longer vouches
         # for. Every axis, Z and T included, even when the step's Z comes
-        # from the layer's saved focus -- a step is where the scope will be
+        # from the channel's saved focus -- a step is where the scope will be
         # sent. And ahead of the objective, whose advice (set the slot's
         # objective) is wrong when the slot itself is what is unknown.
-        unknown_axes = self._scope.motion.axes_without_position()
+        unknown_axes = self._scope.motion.axes_without_position
         if unknown_axes:
             self._refuse(
-                reason='step_position_unknown',
+                reason='position_unknown',
                 message=(
                     f'Cannot {verb} the step. '
                     + unknown_positions_sentence(unknown_axes, then=f'{verb} the step')
                 ),
+                axes_without_position=unknown_axes,
             )
         objective_id, _ = self._scope.runtime_state.resolve_current_objective()
         return objective_id
 
-    @staticmethod
-    def _stim_configs_with_invalid_channels_disabled(stim_configs: dict) -> dict:
-        """Disable an enabled stim channel whose frequency or current is not positive.
+    def refuse_no_acquiring_channel(self, channel_configs: dict) -> None:
+        """Refuse a step add or a protocol build when no channel is set to acquire.
 
-        Warned and disabled rather than refused: the stim feature is not
-        in use yet (Eric, 2026-09-21), so its range has no owner and a
-        refusal would be a rule for nobody. When it is used, the range is
-        refused at this boundary, never disabled.
-        """
-        for stim_color, sc in stim_configs.items():
-            if not isinstance(sc, dict) or not sc.get('enabled', False):
-                continue
-            freq = sc.get('frequency', 0)
-            if not isinstance(freq, (int, float)) or freq <= 0:
-                _api_log.warning(
-                    f'[API] Stim channel {stim_color}: frequency {freq} Hz is invalid '
-                    f'(must be > 0). Disabling channel.'
-                )
-                sc['enabled'] = False
-            exp = sc.get('exposure', 0)
-            if isinstance(exp, (int, float)) and exp == 0 and sc.get('enabled', False):
-                _api_log.warning(
-                    f'[API] Stim channel {stim_color}: exposure is 0. '
-                    f'This may produce no visible pulses.'
-                )
-            illum = sc.get('illumination_ma', 0)
-            if isinstance(illum, (int, float)) and illum <= 0 and sc.get('enabled', False):
-                _api_log.warning(
-                    f'[API] Stim channel {stim_color}: illumination {illum} mA is invalid '
-                    f'(must be > 0). Disabling channel.'
-                )
-                sc['enabled'] = False
-        return stim_configs
-
-    def refuse_no_acquiring_layer(self, layer_configs: dict) -> None:
-        """Refuse a step add or a protocol build when no layer is set to acquire.
-
-        A layer whose ``acquire`` is neither image nor video contributes no
+        A channel whose ``acquire`` is neither image nor video contributes no
         step, so with none acquiring an add adds nothing and a build gives
         an empty protocol; each used to do so silently, the click looking
         dead. The GUI's Add and New and a script's call share this one
@@ -971,28 +993,29 @@ class ProtocolsAPI:
         this refusal through ``ScopeSession.new_protocol`` and ``add_step``.
 
         Raises:
-            ProtocolRunRefusedError: reason ``no_acquiring_layer``.
+            ProtocolRunRefusedError: reason ``no_acquiring_channel``.
         """
         from _lumascope.modules.protocol import Protocol
 
-        if not any(Protocol.layer_acquires(cfg) for cfg in layer_configs.values()):
+        if not any(Protocol.channel_acquires(cfg) for cfg in channel_configs.values()):
             self._refuse(
-                reason='no_acquiring_layer',
+                reason='no_acquiring_channel',
                 message=(
                     'No channel is set to acquire, so there is no step to make. '
                     'Set a channel to Image or Video first.'
                 ),
             )
 
-    def refuse_layer_settings_out_of_range(self, protocol: Protocol) -> None:
-        """Refuse a protocol whose Layer Settings hold a value no layer setting takes.
+    def refuse_channel_settings_out_of_range(self, protocol: Protocol) -> None:
+        """Refuse a protocol whose Layer Settings hold a value no channel setting takes.
 
-        Judged by the settings' layer ranges, for the rows a session applies:
-        those of the layers this scope has, the others being dropped when
+        Judged by the settings' channel ranges, for the rows a session applies:
+        those of the channels this scope has, the others being dropped when
         applied. Asked where a protocol's Layer Settings arrive: a loaded
         file's own block, and ``ScopeSession.apply_channel_settings`` before
         it stores anything, for a protocol built in memory or one whose rows
-        are inferred from its steps.
+        are inferred from its steps. A value past the hardware's limit is not
+        refused: the channel write clamps it.
 
         A consult seam, not part of the L2 API surface: an L2 caller meets
         this refusal through ``ScopeSession.load_protocol`` and
@@ -1000,7 +1023,7 @@ class ProtocolsAPI:
 
         Raises:
             ProtocolRunRefusedError: ``'values_out_of_range'``, naming each
-                value by layer, column and bound.
+                value by channel, column and bound.
         """
         from _lumascope.modules.protocol import (
             channel_settings_values_refused,
@@ -1008,101 +1031,66 @@ class ProtocolsAPI:
         )
 
         present = {record.key_name for record in self._scope.channel_identity.channels}
-        rows = {name: row for name, row in protocol.channel_settings().items() if name in present}
+        rows = {name: row for name, row in protocol.channel_settings.items() if name in present}
         refuse_values_out_of_range(
-            channel_settings_values_refused(rows), "The protocol's Layer Settings"
+            channel_settings_values_refused(rows),
+            "The protocol's Layer Settings",
         )
 
-    def refuse_absent_layers(self, protocol: Protocol) -> None:
-        """Refuse a protocol with a step on a layer this scope does not have.
+    def refuse_absent_channels(self, protocol: Protocol) -> None:
+        """Refuse a protocol with a step on a channel this scope does not have.
 
         Asked where steps arrive that this scope's settings did not build: a
         loaded file, and a run about to start. A step this session builds
-        (New, Add, Update, a composite) comes from layers set to acquire,
-        and a layer this scope lacks is never set to acquire. A scope whose
-        layers could not be resolved has none, and the words say so rather
-        than naming a layer it lacks.
+        (New, Add, Update, a composite) comes from channels set to acquire,
+        and a channel this scope lacks is never set to acquire. A scope whose
+        channels could not be resolved has none, and the words say so rather
+        than naming a channel it lacks.
 
         A consult seam, not part of the L2 API surface: an L2 caller meets
         this refusal through ``ScopeSession.load_protocol`` and a run's start.
 
         A step naming a channel no release has is refused as that first: it
-        is a typo or a hand edit, and no scope has its layer.
+        is a typo or a hand edit, and no scope has its channel.
 
         Raises:
             ProtocolRunRefusedError: reason ``channel_unknown``, naming the
-                channels and the steps; else ``layer_not_on_scope``, naming
-                the layers and the steps.
+                channels and the steps; else ``not_on_this_scope``, naming
+                the absent channels and the steps, ``missing`` the first's
+                part, as the identity's rule refuses a command for one
+                (``ChannelIdentity.refuse_unless_on_scope``).
+            ConfigurationDefectError: ``'channels_unresolved'``, this
+                scope's channels could not be resolved, so no step can run.
         """
         identity = self._scope.channel_identity
         present = {record.key_name for record in identity.channels}
         steps = protocol.steps()
-        unknown = steps.loc[~steps['Color'].isin(common_utils.get_layers())]
+        unknown = steps.loc[~steps['channel'].isin(common_utils.get_channels())]
         if not unknown.empty:
             self._refuse(
                 reason='channel_unknown',
                 message=(
                     f'{len(unknown)} step(s) name a channel LumaViewPro does not know '
-                    f'({", ".join(sorted(set(unknown["Color"])))}), so they cannot be run: '
+                    f'({", ".join(sorted(set(unknown["channel"])))}), so they cannot be run: '
                     f'{common_utils.first_few(list(unknown["Name"]), separator=", ")}. '
                     f'Delete those steps, or correct the file.'
                 ),
             )
-        absent = steps.loc[~steps['Color'].isin(present)]
+        absent = steps.loc[~steps['channel'].isin(present)]
         if absent.empty:
             return
-        missing = sorted(set(absent['Color']))
-        layers = ', '.join(missing) + (' layers' if len(missing) > 1 else ' layer')
         names = common_utils.first_few(list(absent['Name']), separator=', ')
-        if identity.channels:
-            scope = f'This scope ({identity.model}) has no {layers}'
-        else:
-            scope = f"This scope's layers could not be resolved (model {identity.model})"
+        identity.refuse_unless_resolved(f'{len(absent)} step(s) cannot be run: {names}')
+        missing = sorted(set(absent['channel']))
+        channels = ', '.join(missing) + (' channels' if len(missing) > 1 else ' channel')
         self._refuse(
-            reason='layer_not_on_scope',
+            reason='not_on_this_scope',
             message=(
-                f'{scope}, so {len(absent)} step(s) cannot be run: {names}. '
-                f'Delete those steps, or open the protocol on a scope that has the layer.'
+                f'This scope ({identity.model}) has no {channels}, so {len(absent)} step(s) '
+                f'cannot be run: {names}. Delete those steps, or open the protocol on a scope '
+                'that has the channel.'
             ),
-        )
-
-    def refuse_absent_stimulation(self, protocol: Protocol) -> None:
-        """Refuse a protocol with a step stimulating a channel this scope does not have.
-
-        Asked where a run is about to start. Only an enabled stimulation is
-        judged: every step this session builds carries a disabled entry for
-        every channel of the release, and one loaded from a file keeps those
-        it was saved with.
-
-        A consult seam, not part of the L2 API surface: an L2 caller meets
-        this refusal through a run's start.
-
-        Raises:
-            ProtocolRunRefusedError: reason ``layer_not_on_scope``, naming
-                the channels and the steps.
-            ProtocolFormatError: a step's stimulation entry is not a config
-                (``Protocol.step_records``).
-        """
-        identity = self._scope.channel_identity
-        present = {record.key_name for record in identity.channels}
-        absent = {}
-        for step in protocol.step_records():
-            for channel, stimulation in (step.stim_config or {}).items():
-                if channel not in present and stimulation.enabled:
-                    absent.setdefault(channel, []).append(step.name)
-        if not absent:
-            return
-        names = sorted({name for steps in absent.values() for name in steps})
-        channels = ', '.join(sorted(absent))
-        self._refuse(
-            reason='layer_not_on_scope',
-            message=(
-                f'This scope ({identity.model}) has no {channels} to stimulate, so '
-                f'{len(names)} step(s) cannot be run: '
-                f'{common_utils.first_few(names, separator=", ")}. '
-                f'Turn that stimulation off in those steps, or run the protocol on a scope '
-                f'that has the layer.'
-            ),
+            missing=MissingPart(Part.CHANNEL, channel=missing[0]),
         )
 
     def refuse_unaddressable_objectives(self, objective_ids: Iterable[str]) -> None:
@@ -1283,6 +1271,40 @@ class ProtocolsAPI:
             ),
         )
 
+    def _outside_travel(
+        self, positions: list[tuple[str, Mapping[str, float | None]]], labware_key: str
+    ) -> list[tuple[str, str]]:
+        """Each labeled position outside this scope's stage travel, with its axes in words, in order.
+
+        The one loop the run gate, a scan's return position and an add judge
+        positions with: on the axes the scope has, at the scope's stage
+        offset -- the one the run converts plate positions with -- on the
+        protocol's own plate. An axis with no position (None) is not judged.
+
+        Raises:
+            ConfigError: No session has bound the scope, so it has no
+                stage offset to judge X/Y with.
+        """
+        from _lumascope.modules.protocol import axes_outside_travel
+
+        axis_limits = self._travel_limits()
+        plate = {}
+        if {'X', 'Y'} & set(axis_limits):
+            plate = {
+                'labware': self._scope.wellplate_loader.get_plate(labware_id=labware_key),
+                'stage_offset': self._scope.runtime_state.stage_offset,
+            }
+        outside = []
+        for label, position in positions:
+            axes = axes_outside_travel(
+                {axis: value for axis, value in position.items() if value is not None},
+                axis_limits,
+                **plate,
+            )
+            if axes:
+                outside.append((label, ', '.join(axes)))
+        return outside
+
     def refuse_positions_outside_travel(self, steps: pd.DataFrame, labware_key: str) -> None:
         """Refuse a protocol whose steps lie outside this scope's stage travel.
 
@@ -1300,29 +1322,25 @@ class ProtocolsAPI:
             steps: The protocol's steps table (``Protocol.steps()``), its
                 positions already validated as numbers.
             labware_key: The plate the protocol's X/Y are measured on
-                (``Protocol.labware_id()``), already validated as known.
+                (``Protocol.labware_id``), already validated as known.
 
         Raises:
             ProtocolRunRefusedError: ``positions_outside_travel``.
             ConfigError: No session has bound the scope, so it has no
                 stage offset to judge X/Y with.
         """
-        from _lumascope.modules.protocol import axes_outside_travel
+        from _lumascope.modules.protocol import rows_by_column
 
-        axis_limits = self._travel_limits()
-        plate = {}
-        if {'X', 'Y'} & set(axis_limits):
-            plate = {
-                'labware': self._scope.wellplate_loader.get_plate(labware_id=labware_key),
-                'stage_offset': self._scope.runtime_state.get_stage_offset(),
-            }
-        outside = []
-        for idx, step in steps.iterrows():
-            axes = axes_outside_travel(
-                {axis: step[axis] for axis in StageAxis}, axis_limits, **plate
+        outside = [
+            f'{label}: {axes}'
+            for label, axes in self._outside_travel(
+                [
+                    (f'step {idx + 1} ({step["Name"]})', {axis: step[axis] for axis in StageAxis})
+                    for idx, step in zip(steps.index, rows_by_column(steps), strict=True)
+                ],
+                labware_key,
             )
-            if axes:
-                outside.append(f'step {idx + 1} ({step["Name"]}): {", ".join(axes)}')
+        ]
         if outside:
             self._refuse(
                 reason='positions_outside_travel',
@@ -1333,68 +1351,83 @@ class ProtocolsAPI:
                 ),
             )
 
-    def refuse_camera_values_out_of_range(self, steps: pd.DataFrame) -> None:
-        """Refuse a protocol whose steps ask the camera for a value it cannot take.
+    def refuse_return_outside_travel(self, position: PlateLocation, labware_key: str) -> None:
+        """Refuse a scan whose return position lies outside this scope's stage travel.
 
-        A step stores a gain and an exposure, and the run hands them to the
-        camera at every capture. A stored value outside this camera's range --
-        one saved on a camera that could reach it, or the old 48 dB Lumi
-        default a ``current.json`` still carries -- is refused by the camera
-        setter at every step, and the run would abandon scan after scan. So
-        the run is refused before it starts, naming each step, and the stored
-        values are left alone: the same value may be right on the next,
-        larger camera.
-
-        A limit the camera does not declare is not checked (the API caches it
-        as None): a missing floor is not a floor of zero.
-
-        A consult seam, not part of the L2 API surface: an L2 caller meets
-        this rule by starting a run, which asks it here.
-
-        Args:
-            steps: The protocol's steps table (``Protocol.steps()``).
+        Judged with the steps, before the run starts: the return is the
+        run's cleanup's move, so one outside travel was found only after
+        the scan, as a cleanup error on a run that otherwise finished. A
+        consult seam, as ``refuse_positions_outside_travel`` is.
 
         Raises:
-            ProtocolRunRefusedError: A step's gain or exposure is outside the
-                camera's range.
+            ArgumentRefusedError: ``'not_a_number'``, an axis of ``position``
+                is NaN.
+            ProtocolRunRefusedError: ``positions_outside_travel``.
+            ConfigError: No session has bound the scope, so it has no
+                stage offset to judge X/Y with.
         """
-        limits = self._scope.capabilities.camera_limits
-        checks = (
-            (
-                'Gain',
-                'gain',
-                'dB',
-                limits.gain_min_db if limits else None,
-                limits.gain_max_db if limits else None,
-            ),
-            (
-                'Exposure',
-                'exposure',
-                'ms',
-                limits.exposure_min_ms if limits else None,
-                limits.exposure_max_ms if limits else None,
-            ),
-        )
-        problems = []
-        for _, step in steps.iterrows():
-            for column, word, unit, low, high in checks:
-                value = float(step[column])
-                # A blank cell reads as NaN; it asks the camera for nothing.
-                if math.isnan(value):
-                    continue
-                if (low is not None and value < low) or (high is not None and value > high):
-                    problems.append(
-                        f'Step "{step["Name"]}" ({step["Color"]}): {word} {value:g} {unit} is '
-                        f"outside this camera's range, {camera_range_words(low, high, unit)}."
-                    )
-        if problems:
+        axes = _plate_location_axes(position, 'return_to_position')
+        outside = self._outside_travel([('the return position', axes)], labware_key)
+        if outside:
             self._refuse(
-                reason='camera_setting_out_of_range',
+                reason='positions_outside_travel',
                 message=(
-                    common_utils.first_few(problems, separator='\n')
-                    + '\n\nEdit these steps to values this camera can take, then run again.'
+                    f"The scan's return position falls outside the stage's travel on "
+                    f"{outside[0][1]}.\n\nReturn to a position inside the stage's travel."
                 ),
             )
+
+    def hold_run_copy_to_hardware(self, protocol: Protocol) -> list[tuple[str, str, float, float]]:
+        """Set each step of a run's copy past this scope's limits at the limit; say which.
+
+        A step stores a gain, an exposure, a current and a sum, and the run
+        hands them to the hardware at every capture. One past a limit -- saved
+        on a camera or LED board that could reach it, or above the 100 frames
+        a capture may sum -- runs at the limit, as a value written to a
+        channel does. ``protocol`` is the run's own copy
+        (``Protocol.copy_for_execution``): the run, its images' records and
+        its folder's protocol file hold the values used, and the person's
+        protocol keeps what it says, since the same value may be right on the
+        next, larger camera.
+
+        The camera's range is the one it holds now (``camera.setting_limits``),
+        the LED board's maximum is ``capabilities.max_led_ma``; an end the
+        hardware does not declare narrows nothing.
+
+        A consult seam, not part of the L2 API surface: an L2 caller meets
+        this rule by starting a run, which asks it here and reports the list
+        once the run has started.
+
+        Returns:
+            ``(where, setting, asked, applied)`` for each value set at a
+            limit, as the ``'value_clamped'`` notice lists them.
+
+        Raises:
+            ProtocolRunRefusedError: ``'camera_range_unread'``, the camera's
+                range could not be read after its last readout change, so no
+                step's value can be held to it.
+        """
+        try:
+            limits = self._scope.camera.setting_limits
+        except CameraReadFailedError as failed:
+            self._refuse(
+                reason='camera_range_unread',
+                message=f'{failed} The run was not started.',
+            )
+        return protocol.hold_steps_to(
+            {
+                'gain_db': (
+                    limits.min_gain_db if limits else None,
+                    limits.max_gain_db if limits else None,
+                ),
+                'exposure_ms': (
+                    limits.min_exposure_ms if limits else None,
+                    limits.max_exposure_ms if limits else None,
+                ),
+                'illumination_ma': (None, self._scope.capabilities.max_led_ma),
+                'frames_summed': (None, SUM_COUNT_RANGE[1]),
+            }
+        )
 
     def _live_turret_slot(self) -> int:
         """The slot in the light path, which a step made now records; -1 without a turret.
@@ -1404,7 +1437,7 @@ class ProtocolsAPI:
         """
         if not self._scope.capabilities.has_turret:
             return -1
-        return self._scope.motion.turret_status().slot
+        return self._scope.motion.turret_status.slot
 
     @classmethod
     def _slot_meant(cls, objective_id: object, slot: int, turret_config: dict) -> int | None:
@@ -1430,7 +1463,7 @@ class ProtocolsAPI:
         """
         if not self._scope.capabilities.has_turret:
             return
-        turret_config = self._scope.runtime_state.get_turret_config()
+        turret_config = self._scope.runtime_state.turret_config()
         steps = protocol.steps()
         by_slot: dict[int, list[int]] = {}
         for idx, (objective_id, slot) in enumerate(
@@ -1458,8 +1491,8 @@ class ProtocolsAPI:
         """
         if not self._scope.capabilities.has_turret:
             return
-        live = self._scope.motion.turret_status().slot
-        turret_config = self._scope.runtime_state.get_turret_config()
+        live = self._scope.motion.turret_status.slot
+        turret_config = self._scope.runtime_state.turret_config()
         by_slot: dict[int, list[int]] = {}
         for idx, objective_id in enumerate(protocol.steps()['Objective']):
             if live is not None and turret_config.get(live) == objective_id:
@@ -1488,7 +1521,7 @@ class ProtocolsAPI:
         """
         if not self._scope.capabilities.has_turret:
             return []
-        turret_config = self._scope.runtime_state.get_turret_config()
+        turret_config = self._scope.runtime_state.turret_config()
         steps = protocol.steps()
         asked: dict[object, tuple[list[int], list[int]]] = {}
         for idx, (objective_id, slot) in enumerate(
@@ -1512,6 +1545,7 @@ class ProtocolsAPI:
             for objective_id, (unchosen, reassigned) in asked.items()
         ]
 
+    @_guarded_write
     def point_steps_at_turret_slot(
         self, protocol: Protocol, objective_id: str, slot: int
     ) -> tuple[int, ...]:
@@ -1526,7 +1560,7 @@ class ProtocolsAPI:
                 does not hold ``objective_id`` now (``offered``: the slots
                 that do). Nothing is changed.
         """
-        holding = slots_holding(objective_id, self._scope.runtime_state.get_turret_config())
+        holding = slots_holding(objective_id, self._scope.runtime_state.turret_config())
         if slot not in holding:
             raise ArgumentRefusedError(
                 'slot_not_holding_objective', argument='slot', value=slot, offered=holding
@@ -1550,7 +1584,7 @@ class ProtocolsAPI:
         Raises:
             ProtocolRunRefusedError: ``'turret_slot_reassigned'``, a step's
                 recorded slot now holds another objective;
-                ``'turret_slot_ambiguous'``, a step recorded no slot and its
+                ``'objective_in_several_slots'``, a step recorded no slot and its
                 objective is in two or more. Raised, not reported: the
                 caller's boundary reports it.
         """
@@ -1570,15 +1604,14 @@ class ProtocolsAPI:
                     message=(
                         f'{steps} {question.objective_id}, and the turret slot recorded for {"them" if several else "it"} '
                         f'now holds another objective. {question.objective_id} is in slot '
-                        f'{slots}. Choose the slot; LumaViewPro asks when the protocol is opened.'
+                        f'{slots}. Choose the slot.'
                     ),
                 )
             self._refuse(
-                reason='turret_slot_ambiguous',
+                reason='objective_in_several_slots',
                 message=(
                     f'{steps} {question.objective_id}, which is in slots {slots}, and which of '
-                    'them is meant is not recorded. Choose the slot; LumaViewPro asks when the '
-                    'protocol is opened.'
+                    'them is meant is not recorded. Choose the slot.'
                 ),
             )
 
@@ -1586,7 +1619,7 @@ class ProtocolsAPI:
         """The objectives a turret slot is assigned, read from the turret configuration."""
         return {
             objective
-            for objective in self._scope.runtime_state.get_turret_config().values()
+            for objective in self._scope.runtime_state.turret_config().values()
             if objective is not None
         }
 
@@ -1614,7 +1647,14 @@ class ProtocolsAPI:
         """
         return ', '.join(sorted(map(str, objective_ids)))
 
-    def _refuse(self, reason: str, message: str) -> typing.NoReturn:
+    def _refuse(
+        self,
+        reason: str,
+        message: str,
+        *,
+        axes_without_position: dict[Axis, AxisState] | None = None,
+        missing: MissingPart | None = None,
+    ) -> typing.NoReturn:
         """Raise the typed refusal.
 
         The single funnel this surface's refusals route through, so one
@@ -1626,4 +1666,9 @@ class ProtocolsAPI:
         in its place makes the refusal invisible to the census, which is how
         a reason ships with no coverage.
         """
-        raise ProtocolRunRefusedError(reason=reason, message=message)
+        raise ProtocolRunRefusedError(
+            reason=reason,
+            message=message,
+            axes_without_position=axes_without_position,
+            missing=missing,
+        )

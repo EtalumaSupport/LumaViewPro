@@ -20,7 +20,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
+from _lumascope.drivers.exceptions import CameraWriteFailedError
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.lumascope_api.imaging import ImagingAPI
 from _lumascope.modules.notification_center import Severity
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
@@ -74,12 +76,12 @@ class TestSetGainAlwaysInvalidatesDespiteStaleCache:
     def test_desynced_cache_still_records_the_change(self, sim_camera):
         camera, cam = sim_camera
         camera.set_gain_db(0.0)
-        before = camera.frame_validity.invalidation_counts
+        before = camera._frame_validity.invalidation_counts
         # Fault injection, as above: hardware drifted behind the cache.
         with cam._lock:
             cam._gain = 10.8
         camera.set_gain_db(0.0)
-        assert _recorded_once(camera.frame_validity, before, 'gain'), (
+        assert _recorded_once(camera._frame_validity, before, 'gain'), (
             'set_gain_db must record its change with frame validity even '
             'when the cache already reads the requested value'
         )
@@ -103,12 +105,12 @@ class TestSetExposureAlwaysInvalidatesDespiteStaleCache:
     def test_desynced_cache_still_records_the_change(self, sim_camera):
         camera, cam = sim_camera
         camera.set_exposure_ms(0.1)
-        before = camera.frame_validity.invalidation_counts
+        before = camera._frame_validity.invalidation_counts
         # Fault injection, as above.
         with cam._lock:
             cam._exposure_us = 14.0
         camera.set_exposure_ms(0.1)
-        assert _recorded_once(camera.frame_validity, before, 'exposure'), (
+        assert _recorded_once(camera._frame_validity, before, 'exposure'), (
             'set_exposure_ms must record its change with frame validity even '
             'when the cache already reads the requested value'
         )
@@ -122,16 +124,13 @@ class TestAutoGainOnceInvalidates:
 
     def test_auto_gain_once_records_its_changes(self, sim_camera):
         camera, _cam = sim_camera
-        fv = camera.frame_validity
+        fv = camera._frame_validity
         camera.set_gain_db(5.0)
         camera.set_exposure_ms(10.0)
         assert fv.target('gain') is not None and fv.target('exposure') is not None
         before = fv.invalidation_counts
         camera.auto_gain_once(
-            state=True,
-            target_brightness=0.5,
-            min_gain_db=0.0,
-            max_gain_db=24.0,
+            AutoGainSettings(target_brightness=0.5, min_gain_db=0.0, max_gain_db=24.0)
         )
         after = fv.invalidation_counts
         assert (
@@ -165,7 +164,7 @@ class TestMotionValiditySources:
 
     @staticmethod
     def _middle_of_travel(motion, axis):
-        limits = motion.get_axis_limits(axis)
+        limits = motion.axis_limits(axis)
         return (limits.min_um + limits.max_um) / 2
 
     @pytest.mark.parametrize(
@@ -176,7 +175,7 @@ class TestMotionValiditySources:
         self, sim_turreted_session, axis, source
     ):
         motion = sim_turreted_session.scope.motion
-        fv = sim_turreted_session.scope.imaging.frame_validity
+        fv = sim_turreted_session.scope.imaging._frame_validity
         target = self._middle_of_travel(motion, axis)
         axis_move(motion, axis, target - 500.0)
         before = fv.invalidation_counts
@@ -200,7 +199,7 @@ class TestMotionValiditySources:
         self, sim_turreted_session, axis, source
     ):
         motion = sim_turreted_session.scope.motion
-        fv = sim_turreted_session.scope.imaging.frame_validity
+        fv = sim_turreted_session.scope.imaging._frame_validity
         axis_move(motion, axis, self._middle_of_travel(motion, axis))
         before = fv.invalidation_counts
 
@@ -219,14 +218,14 @@ class TestMotionValiditySources:
         """The turret's move records 'turret', never 'xy_move'. Its Z park
         and restore are Z moves of their own and record 'z_move'."""
         motion = sim_turreted_session.scope.motion
-        fv = sim_turreted_session.scope.imaging.frame_validity
-        slot = 2 if motion.turret_status().slot != 2 else 1
+        fv = sim_turreted_session.scope.imaging._frame_validity
+        slot = 2 if motion.turret_status.slot != 2 else 1
         before = fv.invalidation_counts
 
         motion.move_turret(slot)
 
         growth = self._growth(fv, before)
-        assert motion.turret_status().slot == slot
+        assert motion.turret_status.slot == slot
         assert growth['turret'] > 0, f"move_turret must invalidate 'turret': {growth}"
         assert growth['xy_move'] == 0, f"move_turret invalidated 'xy_move': {growth}"
 
@@ -238,25 +237,25 @@ class TestGeometryFormatInvalidates:
 
     def test_set_frame_size_records_its_change(self, sim_camera):
         camera, _cam = sim_camera
-        before = camera.frame_validity.invalidation_counts
+        before = camera._frame_validity.invalidation_counts
         camera.set_frame_size(640, 480)
-        assert _recorded_once(camera.frame_validity, before, 'frame_size')
+        assert _recorded_once(camera._frame_validity, before, 'frame_size')
 
     def test_set_pixel_format_records_its_change(self, sim_camera):
         camera, _cam = sim_camera
-        before = camera.frame_validity.invalidation_counts
+        before = camera._frame_validity.invalidation_counts
         # A pixel format is set only through the image mode; 12-bit
         # scientific selects Mono12 on the simulated camera.
         camera.set_image_mode('12bit_scientific')
         assert camera.pixel_format == 'Mono12'
-        assert _recorded_once(camera.frame_validity, before, 'pixel_format')
+        assert _recorded_once(camera._frame_validity, before, 'pixel_format')
 
     def test_set_binning_records_its_change(self, sim_camera):
         camera, _cam = sim_camera
-        before = camera.frame_validity.invalidation_counts
+        before = camera._frame_validity.invalidation_counts
         camera.set_binning(2)
         assert camera.read_binning() == 2
-        assert _recorded_once(camera.frame_validity, before, 'binning')
+        assert _recorded_once(camera._frame_validity, before, 'binning')
 
 
 class TestSaturationGuard:
@@ -300,10 +299,14 @@ class TestSaturationGuard:
         assert dark.value.reason == 'out_of_range'
 
 
+def _refused(*_args, **_kwargs):
+    """A driver's refusal of the write: it raises, as every driver's does."""
+    raise CameraWriteFailedError('the camera refused the write')
+
+
 class TestRejectedSettingRaisesAndKeepsCache:
-    """A driver that CONFIRMS a settings-write rejection (returns False;
-    drivers with no confirmation signal return None) must reach the caller
-    as a raise -- which carries the words its reporter shows, so the API
+    """A driver's settings-write rejection (it raises, as every driver's
+    refusal does) must reach the caller as a raise -- which carries the words its reporter shows, so the API
     posts nothing itself -- and the requested value must NOT be recorded in
     the camera cache as if it took. IDS has no chunk data, so without this
     the camera streams at the old setting while the cache claims the
@@ -312,12 +315,12 @@ class TestRejectedSettingRaisesAndKeepsCache:
     def test_rejected_gain_raises_and_keeps_cache(self, sim_camera, monkeypatch, centre_posts):
         camera, cam = sim_camera
         camera.set_gain_db(2.0)  # establish a known cache value
-        monkeypatch.setattr(cam, 'gain', lambda v: False)
+        monkeypatch.setattr(cam, 'gain', _refused)
 
         # The public setter raises the rejection to its caller; what this test
         # pins is what happens on the way out -- the API posts nothing, and the
         # cache keeps the value the camera actually holds.
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(7.0)
 
         captured = [n for n in centre_posts if n.severity == Severity.ERROR]
@@ -327,11 +330,11 @@ class TestRejectedSettingRaisesAndKeepsCache:
     def test_rejected_exposure_raises_and_keeps_cache(self, sim_camera, monkeypatch, centre_posts):
         camera, cam = sim_camera
         camera.set_exposure_ms(20.0)  # establish a known cache value
-        monkeypatch.setattr(cam, 'exposure_t', lambda v: False)
+        monkeypatch.setattr(cam, 'exposure_t', _refused)
 
         # See the gain case above: the raise is the public setter's contract,
         # the silent API and the held cache are what this test pins.
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_exposure_ms(50.0)
 
         captured = [n for n in centre_posts if n.severity == Severity.ERROR]
@@ -348,7 +351,7 @@ class TestEveryLedWriteRecordsItsChange:
 
     def test_each_led_mutator_records_an_led_change(self, sim_scope):
         illum = sim_scope.illumination
-        validity = sim_scope.imaging.frame_validity
+        validity = sim_scope.imaging._frame_validity
         mutator_calls = {
             'led_on': lambda: illum.led_on(channel=LED0, illumination_ma=10),
             'led_off': lambda: illum.led_off(channel=LED0),

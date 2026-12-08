@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """CameraAPI -- sub-API for the camera's settings and their stores.
 
-CameraAPI owns the camera's state: the camera cache, the held-layer record
+CameraAPI owns the camera's state: the camera cache, the held-channel record
 and the auto-gain arm (under _state_lock), the camera lock, the camera
 change listeners and the dispatch of camera commands onto the camera lane.
 It writes the camera and saves the stored camera settings through the
@@ -12,14 +12,15 @@ resume and dispatch members.
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import enum
 import functools
 import logging as _logging
 import threading
 import time
-from collections.abc import Callable, Iterator
+import types
+import typing
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 import _lumascope.modules.binning as binning
@@ -27,10 +28,14 @@ import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.image_mode import ImageMode
 from _lumascope.modules.closed_sets import refuse_unless_offered
-from _lumascope.modules.finite_number import refuse_unless_finite_number
-from _lumascope.modules.request_fields import key_path, refuse_unless_kind, required
+from _lumascope.lib.real_numbers import is_finite_number
+from _lumascope.modules.finite_number import (
+    cap_stored_value,
+    refuse_unless_finite_number,
+)
+from _lumascope.modules.request_fields import key_path, refuse_unless_kind
 from _lumascope.drivers import host_clock
-from _lumascope.drivers.camera import Frame
+from _lumascope.drivers.camera import AutoGainProfile, Frame
 from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraReadFailedError, HardwareError
 from _lumascope.lib.lumascope_error import Fault
 from _lumascope.lvp_logger import logger
@@ -38,19 +43,21 @@ from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     AutoGainNotSettledError,
-    CameraSettingOutOfRangeError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CameraSettingUnsupportedError,
     ControlSessionRefusedError,
     ExposureAtMaximumNotice,
     ExposureAtMinimumNotice,
     HardwareCommandRefusedError,
     MissingPart,
+    SettingRefusedError,
+    ValueClampedNotice,
 )
+from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.activity_claim import ActivityHolder, current_taking, guarded_write
 from _lumascope.modules.live_work import WorkKind
 from _lumascope.modules.frame_validity import FrameValidity, FrameValiditySource
-from _lumascope.modules.scope_capabilities import FrameSize
+from _lumascope.modules.scope_capabilities import FrameSize, ScopeCapabilities
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.sequential_io_executor import IOTask
 from _lumascope.modules.api_surface import Admission, api, api_fields
@@ -93,7 +100,7 @@ def _camera_not_connected(member: str) -> HardwareCommandRefusedError:
     Built from the asker's own answer, never a second poll: a camera that
     answered connected on a re-ask would leave the refusal unraised.
     """
-    part = MissingPart.CAMERA
+    part = MissingPart(Part.CAMERA)
     return HardwareCommandRefusedError(part.reason, member, missing=part)
 
 
@@ -110,21 +117,61 @@ _guarded_write = guarded_write(lambda camera: camera._scope._activity_claim)
 class AutoGainConvergence(enum.StrEnum):
     """Where a continuous auto-gain arm landed when the capture locked it.
 
-    CONVERGED: exposure inside the layer class's usable range.
-    MAXED: exposure pinned at the class ceiling -- the scene is too dark
-        for the range, so target brightness was not reached.
-    AT_MINIMUM: exposure at or below the class usable floor -- the scene
-        is too bright for the range.
+    The camera's loop moves two axes, exposure and gain, so a limit state
+    is the pair at one end of both; an exposure at its ceiling with gain
+    still under its limit is a converged lock, the loop having raised gain
+    instead.
+
+    CONVERGED: target brightness reached inside the arm's range.
+    AT_MAXIMUM: exposure at the arm's ceiling and gain at its maximum -- the
+        scene is too dark for the range, so target brightness was not
+        reached.
+    AT_MINIMUM: exposure at or below the class usable floor and gain at its
+        minimum -- the scene is too bright for the range.
     FAILED: the camera reported no usable achieved value, so the capture
         ran without an exposure/gain evidence gate.
     The limit states are outcomes, not failures: the frame is saved with
     the achieved values and a run continues.
     """
 
-    CONVERGED = 'CONVERGED'
-    MAXED = 'MAXED'
-    AT_MINIMUM = 'AT_MINIMUM'
-    FAILED = 'FAILED'
+    CONVERGED = 'converged'
+    AT_MAXIMUM = 'at_maximum'
+    AT_MINIMUM = 'at_minimum'
+    FAILED = 'failed'
+
+
+# How near an axis's limit the achieved value is still at it: an exposure is
+# read back quantised to the sensor's line time, a gain to the node's step.
+_EXPOSURE_AT_LIMIT = 0.01
+_GAIN_AT_LIMIT_DB = 0.05
+
+
+def _lock_state(
+    exposure_ms: float,
+    gain_db: float,
+    settings: AutoGainSettings,
+    ceiling_ms: float | None,
+) -> AutoGainConvergence:
+    """Where an arm landed, judged on both of the loop's axes.
+
+    ``ceiling_ms`` is the exposure ceiling the arm wrote, resolved against
+    the camera's range; the gain limits are the arm's own, which the camera
+    took or refused the arm.
+    """
+    floor = settings.min_exposure_ms or None
+    if (
+        ceiling_ms is not None
+        and exposure_ms >= ceiling_ms * (1 - _EXPOSURE_AT_LIMIT)
+        and gain_db >= settings.max_gain_db - _GAIN_AT_LIMIT_DB
+    ):
+        return AutoGainConvergence.AT_MAXIMUM
+    if (
+        floor is not None
+        and exposure_ms <= floor * (1 + _EXPOSURE_AT_LIMIT)
+        and gain_db <= settings.min_gain_db + _GAIN_AT_LIMIT_DB
+    ):
+        return AutoGainConvergence.AT_MINIMUM
+    return AutoGainConvergence.CONVERGED
 
 
 class CameraAutoMode(enum.StrEnum):
@@ -134,9 +181,91 @@ class CameraAutoMode(enum.StrEnum):
         done, so it is the one mode that changes without a write.
     """
 
-    OFF = 'Off'
-    ONCE = 'Once'
-    CONTINUOUS = 'Continuous'
+    OFF = 'off'
+    ONCE = 'once'
+    CONTINUOUS = 'continuous'
+
+
+# The auto modes a caller sets: a one-shot is ``auto_gain_once``'s, which runs
+# both loops.
+type SettableAutoMode = typing.Literal[CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS]
+
+# A driver reads a mode as GenICam's ``GainAuto`` and ``ExposureAuto`` name it.
+_AUTO_MODE_OF_GENICAM = {
+    'Off': CameraAutoMode.OFF,
+    'Once': CameraAutoMode.ONCE,
+    'Continuous': CameraAutoMode.CONTINUOUS,
+}
+
+
+@api_fields(
+    'max_exposure_ms',
+    'max_gain_db',
+    'min_exposure_ms',
+    'min_gain_db',
+    'profile',
+    'target_brightness',
+)
+@dataclasses.dataclass(frozen=True)
+class AutoGainSettings:
+    """What the camera's auto-gain aims for, and the bounds it settles in.
+
+    Building one judges nothing; the member that takes it
+    (``set_auto_gain``) refuses a field outside its range,
+    ``'out_of_range'``, and a minimum gain above the maximum,
+    ``'gain_range_inverted'``.
+
+    Attributes:
+        target_brightness: The brightness the loop drives the frame to, a
+            fraction of full scale: above 0, at most 1.
+        min_gain_db: The lowest gain the loop may set, in dB, 0 or more.
+        max_gain_db: The highest gain the loop may set, in dB, at least
+            ``min_gain_db``.
+        max_exposure_ms: The longest exposure the loop may set, in ms, above
+            0; None for the camera's own longest.
+        min_exposure_ms: The exposure at or below which a lock with gain at
+            its minimum is ``AT_MINIMUM``, in ms, above 0; None for no floor.
+            Under ``MINIMIZE_EXPOSURE`` it is also the loop's lower exposure
+            bound; under ``MINIMIZE_GAIN`` the loop may go below it, to the
+            camera's shortest.
+        profile: Which axis the loop moves first. ``MINIMIZE_GAIN``, the
+            default, is the profile every arm ran under before a channel's
+            arm chose one; a channel's own arm takes its class's.
+    """
+
+    target_brightness: float
+    min_gain_db: float
+    max_gain_db: float
+    max_exposure_ms: float | None = None
+    min_exposure_ms: float | None = None
+    profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN
+
+    @classmethod
+    def of_stored(cls, block: Mapping[str, object]) -> AutoGainSettings:
+        """The settings a stored ``auto_gain`` block holds, with no exposure bound."""
+        return cls(
+            target_brightness=block['target_brightness'],
+            min_gain_db=block['min_gain_db'],
+            max_gain_db=block['max_gain_db'],
+        )
+
+    def for_channel(self, channel: str, ceilings: Mapping[str, float]) -> AutoGainSettings:
+        """These settings with ``channel``'s exposure ceiling, floor and profile.
+
+        The one composition of a channel's arm: the ceiling its channel class
+        takes from ``ceilings``, the stored ``auto_gain.max_exposure_ms`` map,
+        its class's floor, so an arm's lock can say whether the exposure
+        bottomed out of the usable range, and its class's profile, the axis
+        the loop moves first.
+        """
+        import _lumascope.modules.config_helpers as config_helpers
+
+        return dataclasses.replace(
+            self,
+            max_exposure_ms=config_helpers.get_ag_ae_max_exposure_ms(channel, dict(ceilings)),
+            min_exposure_ms=config_helpers.get_ag_ae_min_exposure_ms(channel),
+            profile=config_helpers.get_ag_ae_profile(channel),
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -146,92 +275,100 @@ class _AutoGainArm:
     resume_after_capture: a live-view arm is re-armed after the capture
     so the view keeps adjusting; a protocol step's arm stays locked Off
     until the next step arms again.
+
+    max_exposure_ms: the exposure ceiling the camera was armed with -- the
+    stored ``max_exposure_ms`` resolved against the camera's range
+    (``CameraAPI._applied_ae_bounds_ms``), None when the arm had none. Every
+    reader of the arm's ceiling reads this, never the stored value.
     """
 
-    settings: dict
+    settings: AutoGainSettings
     resume_after_capture: bool
+    max_exposure_ms: float | None
 
 
-@api_fields('auto_gain', 'auto_gain_settings', 'exposure_ms', 'gain_db')
 @dataclasses.dataclass(frozen=True)
-class LayerCameraRequest:
-    """A layer's stored camera settings, read from its store, for the camera to take.
+class ChannelCameraRequest:
+    """A channel's stored camera settings, read from its store, for the camera to take.
+
+    Built only by ``CameraAPI._channel_request``, from the channel's store,
+    or from the store as a channel write is about to leave it
+    (``hold_channel_writing``), so no caller hands the camera settings the
+    channel does not have, or is not about to have, stored.
 
     Attributes:
-        gain_db: The layer's stored gain, in dB.
-        exposure_ms: The layer's stored exposure, in ms.
-        auto_gain: Whether the layer's gain is set by auto-gain.
-        auto_gain_settings: The auto-gain bounds the layer's channel class
-            and the installation's override give it, with its exposure
-            ceiling and floor.
+        gain_db: The channel's stored gain, in dB.
+        exposure_ms: The channel's stored exposure, in ms.
+        auto_gain: Whether the channel's gain is set by auto-gain.
+        auto_gain_settings: The stored auto-gain settings with the
+            channel's exposure ceiling and floor
+            (``AutoGainSettings.for_channel``).
     """
 
     gain_db: float
     exposure_ms: float
     auto_gain: bool
-    auto_gain_settings: dict
+    auto_gain_settings: AutoGainSettings
 
 
-@api_fields('channel', 'request')
 @dataclasses.dataclass(frozen=True)
-class LayerHold:
-    """A layer and its stored camera settings, for a capture to hold: the pair
-    ``CameraAPI.hold_layer`` takes, in one value so neither travels without
-    the other. The Session reads ``request`` from the layer's store.
+class _HeldChannel:
+    """The channel whose stored settings the camera holds.
 
-    Attributes:
-        channel: The layer's channel key.
-        request: The layer's stored camera settings.
+    ``request`` is what the channel's store asked for: the comparison that
+    decides whether a channel must be put on the camera again. It is None
+    when the camera refused part of it, so the next ask writes again.
+    ``taken`` is what the camera took, which differs from the request when
+    a value outside the camera's range was clamped.
     """
 
     channel: str
-    request: LayerCameraRequest
-
-
-@dataclasses.dataclass(frozen=True)
-class _HeldLayer:
-    """The layer whose stored settings the camera holds.
-
-    ``request`` is what the layer's store asked for: the comparison that
-    decides whether a layer must be put on the camera again. It is None
-    when the camera refused part of it, so the next ask writes again.
-    ``taken`` is what the camera took, which differs from the request when
-    a value above the camera's range was capped.
-    """
-
-    layer: str
-    request: LayerCameraRequest | None
-    taken: dict | None
+    request: ChannelCameraRequest | None
+    taken: CameraSettingsInEffect
 
 
 @api_fields(
-    'ceiling_ms',
     'exposure_ms',
-    'floor_ms',
     'gain_db',
-    'resume_after_capture',
+    'max_exposure_ms',
     'settings',
     'state',
     'stored_exposure_ms',
 )
 @dataclasses.dataclass(frozen=True)
 class AutoGainLock:
-    """The result of locking an auto-gain arm; ``state`` is None when no
-    arm was recorded (nothing was locked, no driver traffic happened)."""
+    """The result of locking an auto-gain arm.
+
+    Attributes:
+        state: Where the arm landed; None when no arm was recorded, so
+            nothing was locked and nothing was written to the camera.
+        exposure_ms: The exposure the auto loop reached, in ms, written back
+            as the manual exposure; None when ``state`` is None or
+            ``FAILED``.
+        gain_db: The gain the auto loop reached, in dB, written back as the
+            manual gain; None exactly when ``exposure_ms`` is.
+        max_exposure_ms: The exposure ceiling the camera was armed with, in
+            ms: ``settings.max_exposure_ms`` held to the camera's range, so
+            it differs from the stored value when the camera cannot reach
+            it; None when the arm had none.
+        resume_after_capture: Whether the arm is re-armed after the capture
+            (a live-view arm), rather than left at the locked values (a
+            protocol step's).
+        settings: The auto-gain settings the arm was armed with, used to
+            re-arm it; None when no arm was recorded.
+        stored_exposure_ms: The exposure a caller stores as the channel's
+            manual setting after the lock: ``exposure_ms`` raised to the
+            arm's ``min_exposure_ms``, so a stored setting never makes
+            near-black captures of ordinary scenes; ``exposure_ms`` keeps
+            what the camera reached. None when ``exposure_ms`` is.
+    """
 
     state: AutoGainConvergence | None
     exposure_ms: float | None = None
     gain_db: float | None = None
-    floor_ms: float | None = None
-    ceiling_ms: float | None = None
+    max_exposure_ms: float | None = None
     resume_after_capture: bool = False
-    settings: dict | None = None
-    # The exposure a caller STORES as the layer's manual setting after the
-    # lock: the achieved value floored to the class's usable floor. The
-    # auto loop can drive the camera below that floor on a bright scene;
-    # a setting stored that low makes near-black captures on ordinary
-    # scenes, so the store keeps the floor while exposure_ms keeps the
-    # truth. Decided here so a GUI and a REST caller store the same value.
+    settings: AutoGainSettings | None = None
     stored_exposure_ms: float | None = None
 
     def __post_init__(self) -> None:
@@ -249,7 +386,7 @@ class AutoGainLock:
         if reached != (self.exposure_ms is not None):
             raise ValueError(
                 f'AutoGainLock in state {self.state!r} carries the achieved values '
-                'exactly when it reached them (CONVERGED, MAXED, AT_MINIMUM); '
+                'exactly when it reached them (CONVERGED, AT_MAXIMUM, AT_MINIMUM); '
                 f'got exposure_ms={self.exposure_ms!r} gain_db={self.gain_db!r}'
             )
 
@@ -259,18 +396,18 @@ def stored_exposure_after_lock(exposure_ms: float, floor_ms: float | None) -> fl
     return max(exposure_ms, floor_ms) if floor_ms is not None else exposure_ms
 
 
-def _refuse_a_contradicted_cap(
-    record: object, stored: object, applied: object, capped: bool
+def _refuse_a_contradicted_clamp(
+    record: object, stored: object, applied: object, clamped: bool
 ) -> None:
-    """Raise unless ``capped`` says whether ``applied`` differs from ``stored``.
+    """Raise unless ``clamped`` says whether ``applied`` differs from ``stored``.
 
-    capped is not a caller's opinion: it is whether the write differs from
+    clamped is not a caller's opinion: it is whether the write differs from
     the intent. A consumer that renders one while testing the other would
     report a limit that is not being applied.
     """
-    if capped != (applied != stored):
+    if clamped != (applied != stored):
         raise ValueError(
-            f'{type(record).__name__}: capped={capped!r} contradicts '
+            f'{type(record).__name__}: clamped={clamped!r} contradicts '
             f'stored={stored!r} applied={applied!r}'
         )
 
@@ -279,153 +416,465 @@ def _refuse_a_contradicted_cap(
 # record per setting, each in its setting's unit. A stored gain or exposure
 # is the user's committed intent and outlives whichever camera happens to be
 # attached. A smaller body cannot reach it, so the value written to hardware
-# is the cap while the stored value is left alone -- put a capable camera
+# is the camera's limit while the stored value is left alone -- put a capable camera
 # back and the intent applies again.
 #
 # The three facts travel together because both consumers need all three: the
 # apply path writes the applied value, and a display has to show the stored
 # one while saying the camera is holding it down. Handing out a bare number
-# would make each consumer recompute ``capped`` for itself, which is the
+# would make each consumer recompute ``clamped`` for itself, which is the
 # second answerer these records exist to prevent.
 
 
-@api_fields('applied_db', 'capped', 'stored_db')
+@api_fields('applied_db', 'clamped', 'stored_db')
 @dataclasses.dataclass(frozen=True)
 class AppliedGain:
-    """What a stored gain becomes on the attached camera, in dB (``applied_gain_db_for``)."""
+    """What a stored gain becomes on the attached camera, in dB (``applied_gain_db_for``).
+
+    Attributes:
+        stored_db: The gain the channel stores, in dB, unchanged.
+        applied_db: The gain the camera is given, in dB: ``stored_db`` held
+            to the camera's gain range, or ``stored_db`` itself when no
+            camera publishes one.
+        clamped: Whether ``applied_db`` differs from ``stored_db``.
+    """
 
     stored_db: float
     applied_db: float
-    capped: bool
+    clamped: bool
 
     def __post_init__(self) -> None:
-        _refuse_a_contradicted_cap(self, self.stored_db, self.applied_db, self.capped)
+        _refuse_a_contradicted_clamp(self, self.stored_db, self.applied_db, self.clamped)
 
 
-@api_fields('applied_ms', 'capped', 'stored_ms')
+@api_fields('applied_ms', 'clamped', 'stored_ms')
 @dataclasses.dataclass(frozen=True)
 class AppliedExposure:
-    """What a stored exposure becomes on the attached camera, in ms (``applied_exposure_ms_for``)."""
+    """What a stored exposure becomes on the attached camera, in ms (``applied_exposure_ms_for``).
+
+    Attributes:
+        stored_ms: The exposure the channel stores, in ms, unchanged.
+        applied_ms: The exposure the camera is given, in ms: ``stored_ms``
+            held to the camera's exposure range, or ``stored_ms`` itself when
+            no camera publishes one.
+        clamped: Whether ``applied_ms`` differs from ``stored_ms``.
+    """
 
     stored_ms: float
     applied_ms: float
-    capped: bool
+    clamped: bool
 
     def __post_init__(self) -> None:
-        _refuse_a_contradicted_cap(self, self.stored_ms, self.applied_ms, self.capped)
+        _refuse_a_contradicted_clamp(self, self.stored_ms, self.applied_ms, self.clamped)
 
 
-@api_fields('applied', 'capped', 'stored')
 @dataclasses.dataclass(frozen=True)
-class AppliedAutoGain:
-    """What a stored auto-gain preference becomes on the attached camera (``applied_auto_gain_for``)."""
+class AppliedWrite:
+    """What a write's gain and exposure become on the attached camera (``applied_write_for``).
 
-    stored: bool
-    applied: bool
-    capped: bool
-
-    def __post_init__(self) -> None:
-        _refuse_a_contradicted_cap(self, self.stored, self.applied, self.capped)
-
-
-def cap_stored_value(stored: float, cap: float | None) -> tuple[float, float]:
-    """Resolve a stored setting against a published maximum: (stored, applied).
-
-    An unknown cap (no camera, or a driver that publishes none) narrows
-    nothing: a missing bound is not a bound of zero, and inventing one here
-    would apply a limit no hardware asked for. ``stored`` is a finite
-    number: its callers refuse any other, since ``nan <= cap`` is False and
-    NaN would be applied as the camera's maximum.
+    Attributes:
+        gain: The gain the write asked for, as the camera is given it; None
+            when it asked for none.
+        exposure: The exposure the write asked for, as the camera is given
+            it; None when it asked for none.
     """
-    value = float(stored)
-    if cap is None or value <= cap:
-        return value, value
-    return value, float(cap)
+
+    gain: AppliedGain | None
+    exposure: AppliedExposure | None
 
 
-def _rejected_gain_words(gain_db: float) -> str:
-    """The sentence for a gain the camera refused.
+@dataclasses.dataclass(frozen=True)
+class CameraSettingsInEffect:
+    """The gain and the exposure on the camera after a write (``apply``).
 
-    One home for every raise of a gain refusal: the public setter, the
-    layer apply and the reports of refusals whose flight ends in the API.
-    It says what the camera holds, not what happens next: a live view goes
-    on at that gain, while a protocol step does not capture at all.
+    Each differs from the request when it was past the camera's range or
+    the camera snapped it.
+
+    Attributes:
+        gain_db: The gain now in effect, in dB; None when it is not known
+            (``set_gain_db`` says when) or the write asked for none.
+        exposure_ms: The exposure now in effect, in ms; None when it is not
+            known (``set_exposure_ms`` says when) or the write asked for
+            none.
     """
-    return (
-        f'The camera rejected the gain change to {float(gain_db):.1f} dB. '
-        'It is still at its previous gain.'
+
+    gain_db: float | None
+    exposure_ms: float | None
+
+
+def _applied_gain(stored_gain_db: float, limits: CameraSettingLimits | None) -> AppliedGain:
+    """``stored_gain_db`` held to ``limits``' gain range; as it is with no range."""
+    stored, applied = cap_stored_value(
+        float(stored_gain_db),
+        limits.min_gain_db if limits else None,
+        limits.max_gain_db if limits else None,
+    )
+    return AppliedGain(stored_db=stored, applied_db=applied, clamped=applied != stored)
+
+
+def _applied_exposure(
+    stored_exposure_ms: float, limits: CameraSettingLimits | None
+) -> AppliedExposure:
+    """``stored_exposure_ms`` held to ``limits``' exposure range; as it is with no range."""
+    stored, applied = cap_stored_value(
+        float(stored_exposure_ms),
+        limits.min_exposure_ms if limits else None,
+        limits.max_exposure_ms if limits else None,
+    )
+    return AppliedExposure(stored_ms=stored, applied_ms=applied, clamped=applied != stored)
+
+
+@api_fields(
+    'min_gain_db', 'max_gain_db', 'max_analog_gain_db', 'min_exposure_ms', 'max_exposure_ms'
+)
+@dataclasses.dataclass(frozen=True)
+class CameraSettingLimits:
+    """The gain and exposure the attached camera takes now (``CameraAPI.setting_limits``).
+
+    Read from the camera when it connects and again after each change of its
+    readout, since these move with it: the exposure floor rises from Mono8
+    to Mono12 on the Baslers and falls at binning 2 on the IDS. A limit the
+    camera does not declare is None, and that end is not checked.
+
+    Attributes:
+        min_gain_db: The least gain the camera takes, in dB.
+        max_gain_db: The most gain the camera applies, digital stage
+            included, in dB.
+        max_analog_gain_db: The most gain before a digital stage, in dB,
+            past which the camera multiplies digitized values and the noise
+            with the signal: the analog maximum the camera's profile
+            documents, or, for a camera whose profile states no digital
+            stage, its gain maximum (all its gain is analog); None for a
+            camera with a digital stage and no documented split.
+        min_exposure_ms: The shortest exposure the camera takes, in ms.
+        max_exposure_ms: The longest exposure the camera takes, in ms.
+    """
+
+    min_gain_db: float | None
+    max_gain_db: float | None
+    max_analog_gain_db: float | None
+    min_exposure_ms: float | None
+    max_exposure_ms: float | None
+
+
+@api_fields('min', 'max')
+@dataclasses.dataclass(frozen=True)
+class BlackLevelLimits:
+    """The black level the attached camera takes now (``CameraAPI.read_black_level_range``).
+
+    The camera's own range for its current pixel format, in the units of
+    ``read_black_level``; it changes with the format.
+
+    Attributes:
+        min: The lowest black level the camera takes.
+        max: The highest black level the camera takes.
+    """
+
+    min: float
+    max: float
+
+
+def _a_number(value: object) -> float | None:
+    if not is_finite_number(value):
+        return None
+    return float(value)
+
+
+def _setting_limits_of(driver: Camera, capabilities: ScopeCapabilities) -> CameraSettingLimits:
+    """The gain and exposure range ``driver``'s camera reports now.
+
+    The analog maximum is the one the camera's profile documents
+    (``capabilities``), or, for a camera with no digital stage, the gain
+    maximum read now.
+
+    Raises:
+        HardwareError: A read of the range failed.
+    """
+    gain_max = _a_number(driver.get_max_gain())
+    gain_max = gain_max if gain_max is not None and gain_max > 0 else None
+    exposure_min = driver.get_min_exposure()
+    exposure_max = driver.get_max_exposure()
+    analog_max = capabilities.camera_analog_gain_max_db
+    if analog_max is None and not capabilities.camera_gain_has_digital:
+        analog_max = gain_max
+    return CameraSettingLimits(
+        min_gain_db=_a_number(driver.min_gain),
+        max_gain_db=gain_max,
+        max_analog_gain_db=analog_max,
+        min_exposure_ms=(
+            float(exposure_min) if common_utils.is_valid_exposure_ms(exposure_min) else None
+        ),
+        max_exposure_ms=(
+            float(exposure_max) if common_utils.is_valid_exposure_ms(exposure_max) else None
+        ),
     )
 
 
-def _rejected_mode_words(what: str) -> str:
-    """The sentence for a mode change the camera refused."""
-    return f'The camera did not take the {what} change. It is still as it was.'
-
-
-def _rejected_black_level_words(black_level: float) -> str:
-    """The sentence for a black level the camera refused; see
-    ``_rejected_gain_words``. A camera holding its black level automatically
-    refuses a manual one, which the sentence names."""
-    return (
-        f'The camera did not accept the black level {float(black_level):g}. '
-        'It is still at its previous black level. A camera that sets its '
-        'black level automatically takes no manual value.'
-    )
-
-
-def _value_rejection(setting: str, requested: float) -> CameraSettingRejected:
-    """The typed refusal of a camera value setting, in its one set of words."""
-    return CameraSettingRejected(
-        setting, requested, message=_REJECTED_VALUE_WORDS[setting](requested)
-    )
-
-
-# The keys an auto-gain settings dictionary takes. The arm stores the
-# dictionary and the lock answers it, so a key the write does not read would
-# be echoed to every reader of the arm, in whatever form its caller gave it.
-_AUTO_GAIN_SETTINGS_KEYS = (
-    'target_brightness',
-    'min_gain_db',
-    'max_gain_db',
-    'max_exposure_ms',
-    'min_exposure_ms',
+# The frame-validity sources of the writes that change the sensor's readout,
+# after each of which the gain and exposure range is read again: a pixel
+# format moves the exposure floor on the Baslers, a binning on the IDS. Every
+# camera write declares its source, so a readout write cannot leave the
+# range unread. Exposure, gain and black level are not here: no record shows
+# them moving the range, and they are the per-step writes.
+_READOUT_SOURCES = frozenset(
+    {
+        FrameValiditySource.BINNING,
+        FrameValiditySource.FRAME_SIZE,
+        FrameValiditySource.PIXEL_FORMAT,
+        FrameValiditySource.HIGH_CONVERSION_GAIN,
+        FrameValiditySource.LINE_NOISE_REDUCTION,
+    }
 )
 
 
-def _refuse_unless_auto_gain_settings(settings: object, argument: str) -> None:
-    """Refuse an auto-gain settings dictionary the write cannot read.
+@api_fields('applied', 'clamped', 'stored')
+@dataclasses.dataclass(frozen=True)
+class AppliedAutoGain:
+    """What a stored auto-gain preference becomes on the attached camera (``applied_auto_gain_for``).
 
-    Read on the caller's thread, before the dispatch: the write reads the
-    keys on the camera lane, where a missing one failed as the camera's
-    rejection of a change it was never sent.
+    Attributes:
+        stored: Whether the channel stores auto-gain on, unchanged.
+        applied: Whether the camera runs auto-gain: ``stored``, and off on a
+            camera without hardware auto-gain.
+        clamped: Whether ``applied`` differs from ``stored``.
+    """
+
+    stored: bool
+    applied: bool
+    clamped: bool
+
+    def __post_init__(self) -> None:
+        _refuse_a_contradicted_clamp(self, self.stored, self.applied, self.clamped)
+
+
+# The sign each camera setting a caller hands in must have: (bound, whether
+# the bound itself is taken, the words). Judged before the value is held to
+# the camera's range, since the camera's floor would otherwise turn a value
+# that means nothing -- an exposure of no time, a negative gain -- into one
+# the caller never asked for.
+_SIGN_TAKEN: dict[str, tuple[float, bool, str]] = {
+    'gain_db': (0.0, True, 'at least 0'),
+    'exposure_ms': (0.0, False, 'above 0'),
+    'black_level': (0.0, True, 'at least 0'),
+    'width': (0.0, False, 'above 0'),
+    'height': (0.0, False, 'above 0'),
+}
+
+
+def _held_to_range(
+    setting: str, requested: float, minimum: float | None, maximum: float | None
+) -> float:
+    """The value a write of ``setting`` sends: ``requested`` held to the camera's range.
+
+    Asked by every member that hands the camera a gain, an exposure, a
+    black level or a frame side of its caller's, before anything is sent,
+    so every camera answers alike: a body that would refuse a value past
+    its limit and one
+    that would silently clamp it are both sent the limit. An undeclared end
+    narrows nothing. The member tells the clamp (``_tell_clamped``) once its
+    write has landed.
 
     Raises:
-        ArgumentRefusedError: ``'wrong_kind'``, ``'missing_key'`` or
-            ``'not_a_number'``, naming the key's path under ``argument``;
-            ``'key_unknown'``, a key the write does not take;
-            ``'gain_range_inverted'``, a minimum gain above the maximum.
+        ArgumentRefusedError: ``'not_a_number'``, the request is not a
+            finite number; ``'out_of_range'``, it has a sign the setting
+            cannot take (``_SIGN_TAKEN``). Nothing was sent.
     """
-    refuse_unless_kind(settings, 'dict', argument)
-    for key in settings:
-        if key not in _AUTO_GAIN_SETTINGS_KEYS:
-            raise ArgumentRefusedError(
-                'key_unknown', argument=argument, value=key, offered=_AUTO_GAIN_SETTINGS_KEYS
-            )
+    refuse_unless_finite_number(requested, setting)
+    bound, bound_taken, takes = _SIGN_TAKEN[setting]
+    if not (requested >= bound if bound_taken else requested > bound):
+        raise ArgumentRefusedError('out_of_range', argument=setting, value=requested, takes=takes)
+    return cap_stored_value(float(requested), minimum, maximum)[1]
+
+
+def _refuse_unless_restorable(snapshot: dict) -> None:
+    """Refuse a snapshot value its setter would refuse, before a restore writes anything.
+
+    The kind-and-sign half of ``_held_to_range`` over each gain, exposure,
+    black level and frame side the snapshot carries; the range half is met
+    at each write, against the range in force once the geometry is back.
+
+    Raises:
+        ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, naming
+            the setting, a frame side by its axis.
+    """
+    for setting in ('gain_db', 'exposure_ms', 'black_level'):
+        if snapshot.get(setting) is not None:
+            _held_to_range(setting, snapshot[setting], None, None)
+    frame = snapshot.get('frame_size')
+    if frame is not None:
+        for axis in ('width', 'height'):
+            _held_to_range(axis, frame[axis], None, None)
+
+
+def _tell_clamped(*writes: tuple[str, float, float], solicited: bool) -> None:
+    """Report, as one notice, each value of a landed camera write that was held to the range.
+
+    ``writes`` holds ``(setting, requested, sent)`` for each value the
+    caller handed in; one sent as asked is not named, and with none held
+    nothing is reported. ``solicited`` is whether a person asked for the
+    write: a setter answers the call that asked; a restore puts back what a
+    run, an autofocus or a characterization saved, and its clamp is muted
+    with an unattended run as its refusals are.
+    """
+    clamped = [
+        ('camera', setting, float(requested), sent)
+        for setting, requested, sent in writes
+        if sent != float(requested)
+    ]
+    if clamped:
+        notifications.report_outcome(
+            ValueClampedNotice(clamped), solicited=solicited, category='Camera'
+        )
+
+
+# What a refusal says the camera holds, by setting, once it was read after the
+# refusal. A setting no driver reads back (the conversion gain mode, line
+# noise reduction) is never read, so it has no row: its value is not known.
+_HELD_WORDS = {
+    'gain_db': lambda v: f'It is at {v:.1f} dB.',
+    'exposure_ms': lambda v: f'It is at {v:g} ms.',
+    'black_level': lambda v: f'It is at {v:g}.',
+    'frame_size': lambda v: f'It is at {v["width"]}x{v["height"]}.',
+    'binning': lambda v: f'It is at {v}x{v} binning.',
+    'pixel_format': lambda v: f'It is at {v}.',
+    'auto_gain': lambda v: f'Its auto-gain is {v}.',
+    'auto_exposure': lambda v: f'Its auto-exposure is {v}.',
+}
+
+# Each refused setting's first sentence, said of the value asked for; the
+# value settings', and the black level's following sentence: a camera holding
+# its black level automatically refuses a manual one.
+_REJECTED_VALUE_WORDS = {
+    'gain_db': (lambda v: f'The camera rejected the gain change to {float(v):.1f} dB.', ''),
+    'exposure_ms': (lambda v: f'The camera rejected the exposure change to {float(v):g} ms.', ''),
+    'black_level': (
+        lambda v: f'The camera did not accept the black level {float(v):g}.',
+        'A camera that sets its black level automatically takes no manual value.',
+    ),
+}
+
+# The advice after a refused geometry write, which a loose cable also refuses.
+_TRY_AGAIN = 'Try again, or check the USB connection if this repeats.'
+
+
+def _rejection(
+    setting: str, requested: object, said: str, held: Mapping[str, object], then: str = ''
+) -> CameraSettingFailedError:
+    """The typed refusal of a write the camera refused, in its one shape.
+
+    ``said`` names what was asked; then what the camera holds now, read from
+    it after the refusal (``held``, by setting; absent, not known); then
+    ``then``. It says what the camera holds, not what happens next: a live
+    view goes on at that value, while a protocol step does not capture at
+    all. One home for every such raise: the setters, the channel apply and
+    the reports of refusals whose flight ends in the API.
+    """
+    in_effect = held.get(setting)
+    now = (
+        'What it holds now is not known.' if in_effect is None else _HELD_WORDS[setting](in_effect)
+    )
+    words = ' '.join(part for part in (said, now, then) if part)
+    return CameraSettingFailedError(setting, requested, message=words, in_effect=in_effect)
+
+
+def _value_rejection(
+    setting: str, requested: float, held: Mapping[str, object]
+) -> CameraSettingFailedError:
+    """The typed refusal of a camera value setting, in its one set of words."""
+    said, then = _REJECTED_VALUE_WORDS[setting]
+    return _rejection(setting, requested, said(requested), held, then)
+
+
+# What a hold's request reads over the store when no write is about to land.
+_NOTHING_WRITTEN: Mapping[str, object] = types.MappingProxyType({})
+
+
+def _read_as_written(scope: Any, path: str, writing: Mapping[str, object]) -> Any:
+    """The setting at ``path`` as it reads once ``writing`` is stored.
+
+    ``writing`` maps dotted settings paths to the values a write is about to
+    store; one at ``path`` replaces the setting, and one under it replaces
+    that key inside the copy read.
+    """
+    value = scope.read_setting(path)
+    for written, new in writing.items():
+        if written == path:
+            value = new
+        elif written.startswith(f'{path}.'):
+            *keys, leaf = written[len(path) + 1 :].split('.')
+            block = value
+            for key in keys:
+                block = block[key]
+            block[leaf] = new
+    return value
+
+
+def _refuse_unless_auto_gain_settings(settings: AutoGainSettings, argument: str) -> None:
+    """Refuse auto-gain settings the arm cannot use.
+
+    Read on the caller's thread, before the dispatch: the write reads the
+    settings on the camera lane, where a bad one failed as the camera's
+    rejection of a change it was never sent. The door has held the type;
+    this holds each field to its rule.
+
+    The three gain fields are judged by the rule the stored
+    ``auto_gain`` setting of the same name holds, so the record and
+    the stored block take the same values. An exposure bound is a time,
+    above 0; None is no bound.
+
+    Raises:
+        ArgumentRefusedError: ``'not_a_number'``, naming the field's path
+            under ``argument``; ``'out_of_range'`` for a number outside its
+            field's range, its words that range; ``'gain_range_inverted'``,
+            a minimum gain above the maximum; ``'not_offered'``, a
+            ``profile`` that is not an ``AutoGainProfile``.
+    """
+    # By module, at the call: settings_paths imports what imports this module.
+    from _lumascope.modules import settings_paths
+
     for key in ('target_brightness', 'min_gain_db', 'max_gain_db'):
-        refuse_unless_kind(required(settings, key, argument), 'number', key_path(argument, key))
+        value = getattr(settings, key)
+        refuse_unless_kind(value, 'number', key_path(argument, key))
+        try:
+            settings_paths.refuse_outside_range(f'auto_gain.{key}', value)
+        except SettingRefusedError as e:
+            raise ArgumentRefusedError(
+                'out_of_range',
+                argument=key_path(argument, key),
+                value=value,
+                takes=e.takes,
+                limits=e.limits,
+            ) from e
     for key in ('max_exposure_ms', 'min_exposure_ms'):
-        refuse_unless_kind(settings.get(key), 'number', key_path(argument, key), nullable=True)
-    refuse_inverted_gain_range(settings, argument)
+        value = getattr(settings, key)
+        refuse_unless_kind(value, 'number', key_path(argument, key), nullable=True)
+        if value is not None and not value > 0:
+            raise ArgumentRefusedError(
+                'out_of_range', argument=key_path(argument, key), value=value, takes='above 0'
+            )
+    refuse_unless_offered(AutoGainProfile, settings.profile, key_path(argument, 'profile'))
+    refuse_inverted_gain_range(dataclasses.asdict(settings), argument)
 
 
-def _no_answer_rejection(rejected: CameraSettingRejected) -> CameraSettingRejected:
+# A combined refusal's reason: the first of these any part carries. A value
+# now not known (no answer) outranks a write not sent (a read it needed
+# failed), which outranks a write the camera refused.
+_COMBINED_REASONS = ('camera_no_answer', 'camera_read_failed', 'camera_rejected')
+
+
+def _setting_noun(setting: str) -> str:
+    """A camera setting's name as its refusal's words say it."""
+    return setting.removesuffix('_db').removesuffix('_ms').replace('_', ' ')
+
+
+def _no_answer_rejection(rejected: CameraSettingFailedError) -> CameraSettingFailedError:
     """The same setting's rejection when the camera answered neither try.
 
     Its own words, not the refusal's: a refusal leaves the camera at its
     previous value, but a write nobody answered may have been taken.
     """
-    noun = rejected.setting.removesuffix('_db').removesuffix('_ms').replace('_', ' ')
-    return CameraSettingRejected(
+    noun = _setting_noun(rejected.setting)
+    return CameraSettingFailedError(
         rejected.setting,
         rejected.requested,
         message=(
@@ -436,9 +885,74 @@ def _no_answer_rejection(rejected: CameraSettingRejected) -> CameraSettingReject
     )
 
 
-def _mode_rejection(setting: str, requested: object, what: str) -> CameraSettingRejected:
+def _read_failed_rejection(setting: str, requested: object) -> CameraSettingFailedError:
+    """The refusal of a write not made because a read it needs failed.
+
+    Its own words, not the camera's refusal: the setting itself was not
+    written, though a selector or an auto-function limit written before the
+    read may have been (IDS gain's GainSelector, an auto-gain arm's target),
+    and the change may simply be asked again.
+    """
+    noun = _setting_noun(setting)
+    return CameraSettingFailedError(
+        setting,
+        requested,
+        message=(
+            f'The {noun} change was not made: a read of the camera it needs failed. '
+            'Check the USB connection if this repeats.'
+        ),
+        reason='camera_read_failed',
+    )
+
+
+# What brings an unread gain and exposure range back: the camera API reads it
+# after each readout change, and nothing reconnects a camera during a session.
+_RANGE_READ_AGAIN = (
+    'It is read again at the next change of binning, frame size or pixel format, '
+    'else when LumaViewPro restarts.'
+)
+_RANGE_UNREAD = f"The camera's gain and exposure range could not be read. {_RANGE_READ_AGAIN}"
+
+
+def _range_unread_rejection(asked: Mapping[str, object]) -> CameraSettingFailedError:
+    """The refusal of a write of ``asked`` not sent because the camera's range is unread.
+
+    ``asked`` maps each setting the write asked for to its requested value;
+    every one is named, since none was sent. One setting is refused as a
+    single write is; more than one in the combined shape ``apply`` gives.
+    """
+    settings = tuple(asked)
+    nouns = [_setting_noun(setting) for setting in settings]
+    named = nouns[0] if len(nouns) == 1 else f'{", ".join(nouns[:-1])} and {nouns[-1]}'
+    sent = 'change was' if len(nouns) == 1 else 'changes were'
+    return CameraSettingFailedError(
+        ','.join(settings),
+        asked[settings[0]] if len(settings) == 1 else tuple(asked.values()),
+        message=(
+            f"The camera's gain and exposure range could not be read, so the {named} "
+            f'{sent} not sent. {_RANGE_READ_AGAIN}'
+        ),
+        reason='camera_read_failed',
+    )
+
+
+def _asked_of_apply(
+    gain_db: float | None, exposure_ms: float | None, auto_gain: bool | None
+) -> dict[str, object]:
+    """Each part an apply asks for, mapped to its requested value; None asks for none.
+
+    An auto-gain on or off is asked as the mode it puts the camera in.
+    """
+    mode = None if auto_gain is None else _mode_of(auto_gain)
+    asked = {'gain_db': gain_db, 'exposure_ms': exposure_ms, 'auto_gain': mode}
+    return {setting: value for setting, value in asked.items() if value is not None}
+
+
+def _mode_rejection(
+    setting: str, requested: object, what: str, held: Mapping[str, object]
+) -> CameraSettingFailedError:
     """The typed refusal of a mode change, in its one set of words."""
-    return CameraSettingRejected(setting, requested, message=_rejected_mode_words(what))
+    return _rejection(setting, requested, f'The camera did not take the {what} change.', held)
 
 
 def _absent_mode_refusal(
@@ -458,12 +972,25 @@ def _absent_mode_refusal(
     )
 
 
+def _has_settable_feature(published: bool | None, probe: Callable[[], bool]) -> bool:
+    """Whether the camera has a settable feature, as a setter asks it.
+
+    ``published`` is the capability bring-up recorded: True or False is the
+    answer; None (its probe failed then) asks the camera now. The published
+    field keeps None after: it is bring-up's record, and this probe answers
+    its own call.
+
+    Raises:
+        What ``probe`` raises: each setter's probe refuses a failed read as
+        a write not sent (``CameraAPI._read_a_write_needs``).
+    """
+    if published is None:
+        return bool(probe())
+    return published
+
+
 # What stays as it is when an auto mode the camera lacks is refused.
 _AUTO_MODE_STAYS = 'The gain and exposure stay as they are set.'
-
-# The auto modes a caller sets: a one-shot is ``auto_gain_once``'s, which runs
-# both loops.
-_SETTABLE_AUTO_MODES = (CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS)
 
 
 def _mode_of(state: bool) -> CameraAutoMode:
@@ -471,63 +998,34 @@ def _mode_of(state: bool) -> CameraAutoMode:
     return CameraAutoMode.CONTINUOUS if state else CameraAutoMode.OFF
 
 
-def _refuse_unless_settable_auto_mode(mode: CameraAutoMode, argument: str) -> None:
-    """Refuse ``mode`` unless it is one of ``_SETTABLE_AUTO_MODES``; the
-    door has already refused a value that is not a ``CameraAutoMode``.
+def _arm_of(
+    mode: CameraAutoMode, settings: AutoGainSettings | None, argument: str
+) -> AutoGainSettings | None:
+    """The arm a settable auto-gain ``mode`` and its ``settings`` ask for; None for Off.
+
+    The settings go with Continuous alone: an Off given them would leave a
+    caller believing they were kept.
 
     Raises:
-        ArgumentRefusedError: ``'not_offered'``, naming ``argument`` and
-            offering the settable modes.
+        ArgumentRefusedError: ``'missing_key'``, Continuous without
+            ``settings``; ``'not_read'``, Off with them; or what
+            ``_refuse_unless_auto_gain_settings`` raises. Each names
+            ``argument``.
     """
-    refuse_unless_offered(CameraAutoMode, mode, argument, within=_SETTABLE_AUTO_MODES)
+    if mode == CameraAutoMode.OFF:
+        if settings is not None:
+            raise ArgumentRefusedError(
+                'not_read',
+                argument=argument,
+                value=settings,
+                takes=f'with {CameraAutoMode.CONTINUOUS.value!r}',
+            )
+        return None
+    if settings is None:
+        raise ArgumentRefusedError('missing_key', argument=argument, value=None)
+    _refuse_unless_auto_gain_settings(settings, argument)
+    return settings
 
-
-def camera_range_words(low: float | None, high: float | None, unit: str) -> str:
-    """A camera's range for a person, naming only the ends it declares.
-
-    The one wording of a range, shared by the setters' refusal and the run's.
-    """
-    if low is None:
-        return f'at most {high:g} {unit}'
-    if high is None:
-        return f'at least {low:g} {unit}'
-    return f'{low:g} to {high:g} {unit}'
-
-
-def _value_in_effect(result: object, requested: float, scale: float = 1.0) -> float:
-    """The value a camera write left in effect, in the API's unit.
-
-    A driver that can say what it applied answers with a number, and that
-    number is the truth: a body that clamps, snaps or quantizes applies
-    something other than the request. Any other applied answer -- a driver
-    that cannot report a value -- leaves the request as the best knowledge.
-    ``bool`` is an ``int`` subclass, so a bare ``True`` is excluded
-    explicitly rather than read as 1.0.
-
-    Args:
-        result: The driver's answer to the write (not ``False``).
-        requested: The value asked for, in the API's unit.
-        scale: Multiplier from the driver's unit to the API's.
-    """
-    if isinstance(result, (int, float)) and not isinstance(result, bool):
-        return float(result) * scale
-    return requested
-
-
-def _rejected_exposure_words(exposure_ms: float) -> str:
-    """The sentence for an exposure the camera refused; see
-    ``_rejected_gain_words``."""
-    return (
-        f'The camera rejected the exposure change to {float(exposure_ms):g} ms. '
-        'It is still at its previous exposure.'
-    )
-
-
-_REJECTED_VALUE_WORDS = {
-    'gain_db': _rejected_gain_words,
-    'exposure_ms': _rejected_exposure_words,
-    'black_level': _rejected_black_level_words,
-}
 
 # The camera settings a restore puts back beyond gain and exposure, in the
 # order it writes them: a binning write resets the frame, and the black
@@ -560,9 +1058,9 @@ _STORED_GEOMETRY = (
 )
 
 # Each fresh-read setting's noun, driver read, validity check and coercion,
-# keyed by its camera-cache key. The check rejects each driver's failed-read
-# value (-1, None, {}), so a read the camera did not answer is never taken
-# for one it did.
+# keyed by its camera-cache key. A read the camera did not answer raises in
+# the driver; the check rejects a value the camera itself answered out of
+# range (a negative gain, a zero frame), a failure too, never held.
 _LIVE_SETTING_READS = {
     'gain_db': (
         'gain',
@@ -597,14 +1095,21 @@ _LIVE_SETTING_READS = {
     'auto_gain': (
         'auto gain mode',
         lambda driver: driver.get_auto_gain_mode(),
-        lambda mode: mode in tuple(CameraAutoMode),
-        CameraAutoMode,
+        lambda mode: isinstance(mode, str) and mode in _AUTO_MODE_OF_GENICAM,
+        _AUTO_MODE_OF_GENICAM.__getitem__,
     ),
     'auto_exposure': (
         'auto exposure mode',
         lambda driver: driver.get_auto_exposure_mode(),
-        lambda mode: mode in tuple(CameraAutoMode),
-        CameraAutoMode,
+        lambda mode: isinstance(mode, str) and mode in _AUTO_MODE_OF_GENICAM,
+        _AUTO_MODE_OF_GENICAM.__getitem__,
+    ),
+    # None is a camera that reports no black level, held as such.
+    'black_level': (
+        'black level',
+        lambda driver: driver.get_black_level(),
+        lambda level: level is None or is_finite_number(level),
+        lambda level: None if level is None else float(level),
     ),
 }
 
@@ -614,35 +1119,48 @@ def _describe_geometry(snapshot: dict) -> str:
     return ' '.join(f'{key}={snapshot[key]}' for key in _GEOMETRY_ORDER if key in snapshot)
 
 
-@api_fields('gain_db')
 @dataclasses.dataclass(frozen=True)
 class GainChanged:
-    """A gain event: the gain now in effect, in dB."""
+    """A gain event.
+
+    Attributes:
+        gain_db: The gain now in effect, in dB.
+    """
 
     gain_db: float
 
 
-@api_fields('exposure_ms')
 @dataclasses.dataclass(frozen=True)
 class ExposureChanged:
-    """An exposure event: the exposure now in effect, in ms."""
+    """An exposure event.
+
+    Attributes:
+        exposure_ms: The exposure now in effect, in ms.
+    """
 
     exposure_ms: float
 
 
 class CameraAPI:
-    """Camera sub-API. Owns the camera's setters, reads, holds and applies,
-    the camera's state (cache, held layer, auto-gain arm, listeners) and the
-    saving of the stored camera settings.
+    """The camera's settings: each one's setter, its property and its read.
+
+    A property (``gain_db``, ``exposure_ms``, ...) answers what the camera
+    last reported or took, with no camera read, and None when that is
+    unknown. A ``read_*`` asks the camera now, on the camera's lane,
+    admitted whatever holds the scope. A setter is one command on that lane,
+    waited for; a write the camera does not take raises
+    ``CameraSettingFailedError``. The gain, exposure and auto-mode setters
+    write the camera alone: a capture of a channel uses that channel's
+    stored settings (``ScopeSession.set_channel_settings``).
     """
 
     def __init__(self, scope: Lumascope, frame_validity: FrameValidity) -> None:
         self._scope = scope
         # The one frame validity, built by the scope and shared with the
         # capture: every camera write invalidates it, the capture drains it.
-        self.frame_validity = frame_validity
+        self._frame_validity = frame_validity
 
-        # _state_lock guards _auto_gain_arm and _held_layer. The camera
+        # _state_lock guards _auto_gain_arm and _held_channel. The camera
         # driver itself is serialized by the camera lane: every read and
         # write of the camera runs there.
         self._state_lock = threading.Lock()
@@ -662,17 +1180,10 @@ class CameraAPI:
         # by the capture that locks it (under _state_lock).
         self._auto_gain_arm: _AutoGainArm | None = None
 
-        # The layer whose stored settings the camera holds, or None when it
-        # holds no layer's: only ``_hold_layer_impl`` sets a layer, and every
-        # raw camera door clears it (``_no_layers_write``). Under _state_lock.
-        self._held_layer: _HeldLayer | None = None
-
-        # When True, programmatic value-range warnings (sub-0.1ms exposure,
-        # future similar setters) are silenced. Internal callers that sweep
-        # full ranges (camera characterization, dynamic-range tests) enter
-        # this via suppress_value_warnings(); the warnings exist for L1
-        # researchers who type microsecond values thinking ms.
-        self._suppress_value_warnings = False
+        # The channel whose stored settings the camera holds, or None when it
+        # holds no channel's: only ``_hold_channel_impl`` sets a channel, and every
+        # raw camera door clears it (``_no_channels_write``). Under _state_lock.
+        self._held_channel: _HeldChannel | None = None
 
         # Camera state cache -- the single store every held read answers
         # from. Updated when the camera connects, after every write the
@@ -687,6 +1198,11 @@ class CameraAPI:
         # when none is pending. Guarded by _camera_cache_lock and written
         # with the cache's exposure (_commit_camera_writes).
         self._outgoing_exposure: tuple[float, float] | None = None
+        # The camera's gain and exposure range as last read, or the failure
+        # of that read, which every reader raises until a read succeeds; None
+        # with no camera. Written by _read_setting_limits, under
+        # _camera_cache_lock.
+        self._setting_limits: CameraSettingLimits | HardwareError | None = None
         self._populate_camera_cache()
 
     @property
@@ -704,18 +1220,16 @@ class CameraAPI:
 
         Every key refreshes through the one fresh read (``_refresh_held``),
         so a failed read never overwrites a value held, and one key the
-        camera did not answer cannot stop the rest of the round. The
-        camera's limits are not here: they are ``capabilities.camera_limits``,
-        read once at connect.
+        camera did not answer cannot stop the rest of the round, the failure
+        reported (``_report_unread``). The gain and exposure range is read
+        with them (``_read_setting_limits``); the frame limits are
+        ``capabilities.camera_limits``, read once at connect.
         """
         if not self._scope.camera_connected:
             return
+        self._read_setting_limits()
         for key in _LIVE_SETTING_READS:
             self._refresh_held(key)
-        try:
-            self._read_black_level_impl()
-        except CameraReadFailedError as failed:
-            logger.warning(f'[SCOPE API ] {failed}; the black level held stays unknown')
         logger.info('[SCOPE API ] Camera cache populated')
 
     def _refresh_cache_from_hardware_after_auto(self) -> None:
@@ -731,16 +1245,19 @@ class CameraAPI:
         run capturing at an unintended exposure inherited from a
         pre-scan live-mode AG cycle.
 
-        A read that fails leaves its value unknown (None): the camera holds
-        values the auto cycle chose, and the pre-auto ones are known-stale.
+        A read that fails leaves its value unknown (None), the failure
+        reported (``_report_unread``) and the other read still made: the
+        camera holds values the auto cycle chose, and the pre-auto ones are
+        known-stale. The auto write before it took, so its caller is not
+        told it failed.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             return
-        gain = self._driver.get_gain()
-        exp = self._driver.get_exposure_t()
-        # A non-physical reading (the drivers' negative failed-read
-        # sentinel) is unknown -- NOT keep-prior: the pre-auto cached value
-        # is known-stale here (hardware moved during the auto cycle).
+        gain = self._read_after_auto(self._driver.get_gain)
+        exp = self._read_after_auto(self._driver.get_exposure_t)
+        # A reading the camera answered out of range is unknown too -- NOT
+        # keep-prior: the pre-auto cached value is known-stale here (hardware
+        # moved during the auto cycle).
         self._commit_camera_writes(
             {
                 'gain_db': float(gain) if common_utils.is_valid_gain_db(gain) else None,
@@ -752,9 +1269,30 @@ class CameraAPI:
         # the floor on a dim scene means the settle window ended before AG
         # ramped (under-converged -> dark capture); a gain at the ceiling
         # means the scene needs more light, not more settle frames.
+        gain_said = 'unread' if gain is None else f'{gain} dB'
+        exp_said = 'unread' if exp is None else f'{exp} ms'
         logger.debug(
-            f'[AG CONVERGE] auto cycle ended; camera converged to gain={gain} dB exposure={exp} ms'
+            f'[AG CONVERGE] auto cycle ended; camera converged to gain={gain_said} '
+            f'exposure={exp_said}'
         )
+
+    def _read_after_auto(self, read: Callable[[], float]) -> float | None:
+        """``read()``'s answer, or None, reported, when the read fails."""
+        try:
+            return read()
+        except HardwareError as failed:
+            self._report_unread(failed)
+            return None
+
+    def _report_unread(self, failed: HardwareError) -> None:
+        """Report a camera read the API made for itself, with no caller to raise to.
+
+        Bring-up's populate, the frame a binning write leaves and the refresh
+        after an auto cycle are no person's ask: the failure is logged once,
+        by the one reporter, and shown to no one. What the API holds instead
+        is each caller's contract.
+        """
+        notifications.report_outcome(failed, solicited=False, category='Camera', log_only=True)
 
     def _invalidate_camera_cache(self) -> None:
         """Return the camera cache to the no-camera state, on disconnect.
@@ -768,23 +1306,23 @@ class CameraAPI:
         camera is gone.
         """
         self._commit_camera_writes(_no_camera_cache())
-        self._forget_held_layer()
+        self._forget_held_channel()
 
-    def _forget_held_layer(self) -> None:
-        """Record that the camera holds no layer's stored settings."""
+    def _forget_held_channel(self) -> None:
+        """Record that the camera holds no channel's stored settings."""
         with self._state_lock:
-            self._held_layer = None
+            self._held_channel = None
 
-    def _no_layers_write(self, impl):
-        """``impl``, run once the camera is recorded as holding no layer.
+    def _no_channels_write(self, impl):
+        """``impl``, run once the camera is recorded as holding no channel.
 
-        A raw door writes numbers that are no layer's, so after it the camera
+        A raw door writes numbers that are no channel's, so after it the camera
         holds none, whatever the write did; cleared before the write, since a
         write that raises may have changed the camera all the same.
         """
 
         def write(*args, **kwargs):
-            self._forget_held_layer()
+            self._forget_held_channel()
             return impl(*args, **kwargs)
 
         return write
@@ -819,7 +1357,7 @@ class CameraAPI:
         driver = self._driver
         if driver is None:
             return None
-        armed = self.frame_validity.changes().get(FrameValiditySource.AUTO_GAIN)
+        armed = self._frame_validity.changes().get(FrameValiditySource.AUTO_GAIN)
         frame = driver.grab()
         deadline = time.monotonic() + self._grab_wait_s()
         while armed is not None and (frame is None or frame.seq <= armed.at_seq):
@@ -834,7 +1372,7 @@ class CameraAPI:
         write_fn: Callable[[], object],
         *,
         member: str,
-        refusal: Callable[[], CameraSettingRejected] | None,
+        refusal: Callable[[Mapping[str, object]], CameraSettingFailedError] | None,
         invalidates: tuple[FrameValiditySource, ...] = (),
         force_invalidate: tuple[FrameValiditySource, ...] = (),
         targets: tuple[tuple[FrameValiditySource, float | None], ...] = (),
@@ -855,9 +1393,8 @@ class CameraAPI:
         leaving a stale frame acceptable), then the applied-only block runs.
 
         A write either applied or raises, so no setter answers a refusal with
-        a value a caller could forget to check. An explicit ``False`` is the
-        driver's refusal and raises ``refusal()``; a ``None`` return (drivers
-        without a confirmation signal) and any truthy result count as applied.
+        a value a caller could forget to check: a driver's write returns once
+        it applied (a value it reports, or nothing) and raises otherwise.
         A write the camera did not answer (``CameraNoAnswerError``) is sent
         once more, at once: every setting write is value-idempotent, and a
         refusal is not resent, since the camera would refuse it again. Not
@@ -865,12 +1402,25 @@ class CameraAPI:
         chunk target of each source it would have recorded is cleared (the
         next captures settle by frame count), each value it would have held
         is held as None, its applied-only invalidations fire, and the
-        refusal is raised as ``'camera_no_answer'``. A write
+        refusal is raised as ``'camera_no_answer'``. A first try whose
+        driver could not read what the write needs (``CameraReadFailedError``)
+        sent nothing: it is refused as ``'camera_read_failed'``, not resent,
+        and nothing held changes; the same failure on the resend follows a
+        try that may have been taken, so it is the unanswered case. A write
         whose driver raises any other hardware fault (``HardwareError``) is
-        refused as ``refusal()``; each raise carries the driver's exception
+        refused as ``refusal(held)``: a write of several nodes may have
+        landed some, so each value it holds (``cache_update`` and ``holds``)
+        is read from the camera and held, None where that read fails or no
+        driver reads it back (``_HELD_TOGGLES``), and its frame validity is
+        treated as the unanswered case's, so a capture waits for a frame
+        taken after the refusal. Each raise carries the driver's exception
         as its cause, so no setter lets a driver's own fault out of the API.
         Anything else is our own defect and leaves as itself, never named
         the camera's refusal.
+
+        A write declaring a readout source (``_READOUT_SOURCES``) is followed,
+        whether it returned or raised, by a read of the camera's gain and
+        exposure range (``_read_setting_limits``), which never raises.
 
         A camera declared removed by the time a sent write returns is refused
         as an absent one, whatever the driver answered: a camera that is gone
@@ -887,10 +1437,12 @@ class CameraAPI:
                 any lock it needs) and returning the driver's result.
             member: The public command the write belongs to, named by the
                 refusal when the camera is found gone.
-            refusal: Builds the ``CameraSettingRejected`` this write raises
+            refusal: Builds the ``CameraSettingFailedError`` this write raises
                 when the driver refuses it, in the words of the setting's
-                refusal. Required, so a new setter states it; ``None`` only
-                for a write that sends nothing to the camera.
+                refusal, from what the camera holds after it (by held key;
+                empty when nothing was read). Required, so a new setter
+                states it; ``None`` only for a write that sends nothing to
+                the camera.
             invalidates: Sources to invalidate only when the write was applied.
             force_invalidate: Sources to invalidate unconditionally, regardless
                 of the result.
@@ -913,30 +1465,46 @@ class CameraAPI:
                 and every subsequent frame is rejected. Declaring the target
                 here -- rather than computing it at the call site -- is what
                 keeps a transforming setter from silently reintroducing that
-                mismatch. A driver returning a non-numeric result (applied, but
-                unable to report a value) falls back to the ``targets`` entry
-                for that source.
+                mismatch. A driver returning nothing (applied, but unable to
+                report a value) falls back to the ``targets`` entry for that
+                source.
             holds: Held keys the caller records itself from the write's
                 result, which ``cache_update`` cannot name in advance. With
                 the ``cache_update`` keys, these are held as None when the
-                camera answers neither try.
+                camera answers neither try, and read from the camera when it
+                refuses the write.
 
         Returns:
-            The driver write's result, never ``False``, so the caller can
-            read the value the driver applied and fire its listeners.
+            The driver write's result, so the caller can read the value the
+            driver applied and fire its listeners.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera: it was declared removed by the time the write
-                returned. Chained to the driver's exception when it raised.
-            CameraSettingRejected: The camera still present, the driver
+                returned, or found not connected by the read after a
+                refusal. Chained to the driver's exception when it raised.
+            CameraSettingFailedError: The camera still present, the driver
                 refused the write (``'camera_rejected'``), raised a hardware
-                fault from it (``'camera_rejected'``, chained), or answered
-                neither try (``'camera_no_answer'``, chained).
+                fault from it (``'camera_rejected'``, chained), answered
+                neither try (``'camera_no_answer'``, chained), or could not
+                read what the write needs, so nothing was sent
+                (``'camera_read_failed'``, chained).
         """
         # The register may change anywhere from the first try's start: a
         # try the camera did not answer may still have taken it.
         began_ns = host_clock.steady_ns()
+        sent_again = False
+
+        def mark_changed_unknown() -> None:
+            # A write that may have changed the camera, to what is not known:
+            # each target cleared, so the next captures settle by frame count,
+            # and each applied-only source invalidated from the write's start,
+            # so a capture waits for a frame taken after it.
+            for source, _value in targets:
+                self._frame_validity.set_target(source, None)
+            for source in invalidates:
+                self._frame_validity.invalidate(source, began_ns=began_ns)
+
         try:
             try:
                 result = write_fn()
@@ -944,52 +1512,158 @@ class CameraAPI:
                 if refusal is None:
                     raise
                 _api_log.info(f'{member}: the camera did not answer ({unanswered}); sent again')
+                sent_again = True
                 result = write_fn()
-        except CameraNoAnswerError as ex:
+        except (CameraNoAnswerError, CameraReadFailedError) as ex:
             if refusal is None:
                 raise
-            for source, _value in targets:
-                self.frame_validity.set_target(source, None)
-            for source in invalidates:
-                self.frame_validity.invalidate(source, began_ns=began_ns)
+            if isinstance(ex, CameraReadFailedError) and not sent_again:
+                # Every driver reads what a write needs before its first
+                # write, so a first try's failed read sent nothing.
+                refused = refusal({})
+                raise self._read_failed(member, refused.setting, refused.requested) from ex
+            mark_changed_unknown()
             unknown = (*(cache_update or ()), *holds)
             if unknown:
                 self._commit_camera_writes(dict.fromkeys(unknown))
             if self.camera_removed:
                 raise _camera_not_connected(member) from ex
-            raise _no_answer_rejection(refusal()) from ex
+            raise _no_answer_rejection(refusal({})) from ex
         except HardwareError as ex:
             if refusal is None:
                 raise
             if self.camera_removed:
                 raise _camera_not_connected(member) from ex
-            raise refusal() from ex
+            mark_changed_unknown()
+            held = self._read_after_refusal(member, (*(cache_update or ()), *holds), ex)
+            raise refusal(held) from ex
         finally:
             for source in force_invalidate:
-                self.frame_validity.invalidate(source, began_ns=began_ns)
+                self._frame_validity.invalidate(source, began_ns=began_ns)
             for source in force_clear:
-                self.frame_validity.set_target(source, None)
+                self._frame_validity.set_target(source, None)
+            # A readout write that raised may still have changed the camera.
+            if _READOUT_SOURCES.intersection((*invalidates, *force_invalidate)):
+                self._read_setting_limits()
         if refusal is not None and self.camera_removed:
             raise _camera_not_connected(member)
-        if result is False:
-            raise refusal()
         for source in invalidates:
-            self.frame_validity.invalidate(source, began_ns=began_ns)
+            self._frame_validity.invalidate(source, began_ns=began_ns)
         for source, value in targets:
-            if (
-                source in target_from_result
-                and isinstance(result, (int, float))
-                and not isinstance(result, bool)
-            ):
-                # bool is an int subclass, so a driver reporting a bare
-                # True would otherwise stamp a 1.0 target and reject
-                # every frame -- the failure this parameter exists to
-                # prevent, reintroduced by the check meant to prevent it.
+            if source in target_from_result and is_finite_number(result):
                 value = float(result)
-            self.frame_validity.set_target(source, value)
+            self._frame_validity.set_target(source, value)
         if cache_update:
             self._commit_camera_writes(cache_update)
         return result
+
+    def _landed_value(self, result: object, key: str, scale: float = 1.0) -> float | None:
+        """The value a write the camera took left in effect, in the API's unit.
+
+        A driver that can say what it applied answers with a number, and that
+        number is the truth: a body that clamps, snaps or quantizes applies
+        something other than the request. A driver whose read-back failed
+        answers nothing, so the camera is read again (``_read_fresh``); if
+        that read fails too the value is not known, None, the failure
+        reported (``_report_unread``) and nothing raised: the write took.
+
+        Args:
+            result: The driver's answer to the write.
+            key: The held key the write sets (``_LIVE_SETTING_READS``).
+            scale: Multiplier from the driver's unit to the API's.
+        """
+        if is_finite_number(result):
+            return float(result) * scale
+        try:
+            return self._read_fresh(key)
+        except CameraReadFailedError as failed:
+            self._report_unread(failed)
+            return None
+
+    def _read_after_refusal(
+        self, member: str, keys: tuple[str, ...], refused: HardwareError
+    ) -> dict[str, object]:
+        """Read each of ``keys`` from the camera after it refused a write, and hold it.
+
+        A write of several nodes may have landed some before the one refused,
+        so what the camera holds is read, not assumed. A read that fails is
+        held None, as is a key no driver reads back (``_HELD_TOGGLES``).
+
+        Returns:
+            The value held for each key.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, naming
+                ``member``, chained to ``refused``: the read found no camera.
+        """
+        held: dict[str, object] = {}
+        for key in keys:
+            if key in _HELD_TOGGLES:
+                held[key] = None
+                continue
+            try:
+                held[key] = self._read_fresh(key)
+            except CameraReadFailedError:
+                held[key] = None
+            except HardwareCommandRefusedError:
+                raise _camera_not_connected(member) from refused
+        unread = {key: value for key, value in held.items() if value is None}
+        if unread:
+            self._commit_camera_writes(unread)
+        return held
+
+    def _read_a_write_needs(
+        self, member: str, setting: str, requested: object, read: Callable[[], object]
+    ) -> object:
+        """``read()``'s answer, for a write of ``setting`` that needs it first.
+
+        A read that fails sends nothing, so the write is refused as one not
+        sent, in the one shape ``_camera_write`` gives the same fact.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, the camera was
+                declared removed by the time the read failed.
+            CameraSettingFailedError: ``'camera_read_failed'``, chained to the
+                read.
+        """
+        try:
+            return read()
+        except CameraReadFailedError as failed:
+            raise self._read_failed(member, setting, requested) from failed
+
+    def _range_a_write_needs(
+        self, member: str, asked: Mapping[str, object]
+    ) -> CameraSettingLimits | None:
+        """The camera's range, for a write of ``asked`` that is checked against it.
+
+        ``asked`` maps each setting the write asks for to its requested
+        value. A range whose last read failed sends nothing, so the write is
+        refused as one not sent for a failed read, naming every setting in
+        ``asked``.
+
+        Returns:
+            CameraSettingLimits | None: The range; None with no camera.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, the camera was
+                declared removed by the time the read failed.
+            CameraSettingFailedError: ``'camera_read_failed'``, chained to the
+                range's failed read.
+        """
+        try:
+            return self.setting_limits
+        except CameraReadFailedError as failed:
+            if self.camera_removed:
+                raise _camera_not_connected(member) from failed
+            raise _range_unread_rejection(asked) from failed
+
+    def _read_failed(
+        self, member: str, setting: str, requested: object
+    ) -> HardwareCommandRefusedError | CameraSettingFailedError:
+        """What a write of ``setting`` not sent for a failed read raises."""
+        if self.camera_removed:
+            return _camera_not_connected(member)
+        return _read_failed_rejection(setting, requested)
 
     def _commit_camera_writes(self, updates: dict) -> None:
         """Cache write-through for authoritative values.
@@ -1018,9 +1692,8 @@ class CameraAPI:
 
         The driver's removal latch, set once by whatever saw the camera go
         (an SDK removal callback, a bus probe, the grab loop) and cleared
-        only by the driver's next connect. Narrower than ``Lumascope.camera_connected``, which also
-        reads False when a connection query merely failed. False when the
-        scope has no camera at all -- nothing was removed.
+        only by the driver's next connect. False when the scope has no
+        camera at all -- nothing was removed.
 
         Returns:
             bool: True once the camera has been declared removed.
@@ -1031,11 +1704,11 @@ class CameraAPI:
         return self._driver is not None and self._driver.is_device_removed()
 
     # --- Setters ---
-    def _set_gain_db_impl(self, gain_db: float) -> float | None:
+    def _set_gain_db_impl(self, gain_db: float, *, asked: float | None = None) -> float | None:
         """Set the camera gain, and answer with the gain now in effect.
 
         The composition primitive the auto-gain lock, the exposure ceiling,
-        the camera restore and the layer apply build on; a write that did
+        the camera restore and the channel apply build on; a write that did
         not apply raises (``_camera_write``), and each of them catches it,
         carries on at the gain the camera holds, and answers for it in its
         own outcome. Nothing is logged or shown here: a refusal is reported
@@ -1043,24 +1716,31 @@ class CameraAPI:
 
         Args:
             gain_db: Gain value in dB.
+            asked: The caller's gain that ``set_gain_db`` held to the range
+                as ``gain_db``: a clamp is told once the write has landed,
+                whether or not the gain could be read back. None for the
+                composition callers, which tell their own.
 
         Returns:
             float | None: The gain in dB now in effect -- the driver's own
                 answer when it gives one, since a body that clamps or
-                quantizes applies something other than the request, else the
-                request. ``None`` when no camera is active.
+                quantizes applies something other than the request, else
+                the camera's gain read after the write (``_landed_value``).
+                ``None`` when that read failed too: the write took, and the
+                gain is not known.
 
         Raises:
-            CameraSettingRejected: The write did not apply
+            CameraSettingFailedError: The write did not apply
                 (``_camera_write``); the gain is not recorded, since frames
                 keep streaming at the old one and IDS has no chunk backstop
                 to catch the mismatch downstream.
+                Its ``reason`` says how.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera, when it was removed during the write
+                camera, with none active or one removed during the write
                 (``_camera_write``).
         """
-        if not self._driver or not self._driver.active:
-            return
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_gain_db')
         # The validity invalidate must never be gated by the software cache:
         # a cache desynced from hardware once short-circuited it, so a frame at
         # a stale gain was captured as valid. force_invalidate marks 'gain' RED
@@ -1078,20 +1758,24 @@ class CameraAPI:
         ok = self._camera_write(
             _write_gain,
             member='set_gain_db',
-            refusal=lambda: _value_rejection('gain_db', gain_db),
+            refusal=lambda held: _value_rejection('gain_db', gain_db, held),
             force_invalidate=(FrameValiditySource.GAIN,),
             targets=((FrameValiditySource.GAIN, float(gain_db)),),
             target_from_result=(FrameValiditySource.GAIN,),
             holds=('gain_db',),
         )
-        applied = _value_in_effect(ok, float(gain_db))
+        applied = self._landed_value(ok, 'gain_db')
         self._commit_camera_writes({'gain_db': applied})
-        if prior is None or abs(applied - prior) >= 0.001:
+        if asked is not None:
+            _tell_clamped(('gain_db', asked, gain_db), solicited=True)
+        if applied is not None and (prior is None or abs(applied - prior) >= 0.001):
             _api_log.log(VERBOSE, f'set_gain_db {applied}dB')
             self._fire_gain_listeners(applied)
         return applied
 
-    def _set_exposure_ms_impl(self, exposure_ms: float) -> float | None:
+    def _set_exposure_ms_impl(
+        self, exposure_ms: float, *, asked: float | None = None
+    ) -> float | None:
         """Set the camera exposure time, and answer with the exposure now in
         effect.
 
@@ -1100,45 +1784,34 @@ class CameraAPI:
 
         Args:
             exposure_ms: Exposure time in milliseconds.
+            asked: The caller's exposure that ``set_exposure_ms`` held to
+                the range as ``exposure_ms``, told as ``_set_gain_db_impl``
+                tells its gain.
 
         Returns:
             float | None: The exposure in milliseconds now in effect --
                 converted from the driver's microseconds when it reports
-                them, since a body that clamps to its floor or quantizes onto
-                a row grid applies something other than the request, else the
-                request. ``None`` when no camera is active.
+                them, since a body that quantizes onto an increment or a row
+                grid applies something other than the request, else the
+                camera's exposure read after the write (``_landed_value``).
+                ``None`` when that read failed too: the write took, and the
+                exposure is not known.
 
         Raises:
-            CameraSettingRejected: The write did not apply
+            CameraSettingFailedError: The write did not apply
                 (``_camera_write``); the exposure is not recorded.
+                Its ``reason`` says how.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera, when it was removed during the write
+                camera, with none active or one removed during the write
                 (``_camera_write``).
         """
-        if not self._driver or not self._driver.active:
-            return
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_exposure_ms')
         # The validity invalidate must never be gated by the software cache:
         # a cache desynced from hardware once short-circuited it, capturing a
         # frame at a stale exposure as valid. Always invalidate + drive the
         # setter; the cache-equality check gates only the UI listener + log.
         prior = self.exposure_ms
-        # Sanity-check threshold: 5 microseconds. Pylon physical
-        # ExposureTime minimum across Basler USB3 sensors is 10-35 us;
-        # below 5 us is impossible on any sensor we ship with and
-        # indicates a unit-confusion bug (e.g. seconds-treated-as-ms).
-        # Bright-field captures legitimately use 0.03 ms (30 us) on
-        # bright samples, so the threshold sits below that range.
-        if exposure_ms < 0.005 and not self._suppress_value_warnings:
-            import traceback
-
-            _caller = ''.join(traceback.format_stack(limit=6)[-4:-1]).strip()
-            logger.warning(
-                f'[SCOPE API ] set_exposure_ms({exposure_ms}ms) is below '
-                f'any Basler sensor physical minimum -- camera '
-                f'will clamp the request. Confirm the value is '
-                f'in milliseconds, not seconds or microseconds.\n'
-                f'Call stack:\n{_caller}'
-            )
 
         # Record the applied exposure for chunk-match. ChunkExposureTime is
         # microseconds; the API takes milliseconds. Convert at the seam so the
@@ -1151,15 +1824,17 @@ class CameraAPI:
         ok = self._camera_write(
             _write_exposure,
             member='set_exposure_ms',
-            refusal=lambda: _value_rejection('exposure_ms', exposure_ms),
+            refusal=lambda held: _value_rejection('exposure_ms', exposure_ms, held),
             force_invalidate=(FrameValiditySource.EXPOSURE,),
             targets=((FrameValiditySource.EXPOSURE, float(exposure_ms) * 1000.0),),
             target_from_result=(FrameValiditySource.EXPOSURE,),
             holds=('exposure_ms',),
         )
-        applied = _value_in_effect(ok, float(exposure_ms), scale=0.001)
+        applied = self._landed_value(ok, 'exposure_ms', scale=0.001)
         self._commit_camera_writes({'exposure_ms': applied})
-        if prior is None or abs(applied - prior) >= 0.001:
+        if asked is not None:
+            _tell_clamped(('exposure_ms', asked, exposure_ms), solicited=True)
+        if applied is not None and (prior is None or abs(applied - prior) >= 0.001):
             _api_log.log(VERBOSE, f'set_exposure {applied}ms')
             self._fire_exposure_listeners(applied)
         return applied
@@ -1245,7 +1920,7 @@ class CameraAPI:
             kwargs=kwargs,
             falsifies_recording=falsifies_recording,
         )
-        return self._scope._camera_executor.call(task, name, timeout_s)
+        return self._scope._lane_for(Board.CAMERA).call(task, name, timeout_s)
 
     def _read_on_lane(self, impl, name, args=(), *, satisfied_when_absent=_REFUSED_WHEN_ABSENT):
         """Run one camera read on the camera lane, admitted whatever holds the scope.
@@ -1259,10 +1934,10 @@ class CameraAPI:
         likeliest to be reading; a long summed capture or an engineering
         diagnostic ahead of it can outlast that.
 
-        The camera is asked for before dispatch, so after ``disconnect()``,
+        The camera is asked for before dispatch, so after the scope's shutdown,
         when the lane would refuse, the read still answers as it does with
         no camera: refused naming the camera (``scope_disconnected`` after
-        ``disconnect()``), or ``satisfied_when_absent``. A camera that leaves
+        the scope's shutdown), or ``satisfied_when_absent``. A camera that leaves
         while the read is queued is answered the same way at the lane.
         """
         if not self._scope.camera_connected:
@@ -1272,7 +1947,7 @@ class CameraAPI:
         task = IOTask(
             action=self._asking_for_the_camera(impl, name, satisfied_when_absent), args=args
         )
-        return self._scope._camera_executor.call_overriding(
+        return self._scope._lane_for(Board.CAMERA).call_overriding(
             task, name, self._CAMERA_RESTORE_TIMEOUT_S, self._scope._camera_override_key
         )
 
@@ -1297,7 +1972,7 @@ class CameraAPI:
         task = IOTask(
             action=self._asking_for_the_camera(impl, name, _REFUSED_WHEN_ABSENT), args=args
         )
-        executor = self._scope._camera_executor
+        executor = self._scope._lane_for(Board.CAMERA)
         executor.submit(task, name, waiter=waiter)
         return executor.bounded(waiter, name, bound_s)
 
@@ -1333,7 +2008,7 @@ class CameraAPI:
             try:
                 return impl(*args, **kwargs)
             except HardwareCommandRefusedError as refusal:
-                if refused_when_absent or refusal.missing is not MissingPart.CAMERA:
+                if refused_when_absent or refusal.missing != MissingPart(Part.CAMERA):
                     raise
                 return satisfied_when_absent
             except Fault as fault:
@@ -1351,7 +2026,7 @@ class CameraAPI:
         Asked by every outside camera command on the camera lane before it
         writes. Offered alone to a caller that must refuse before work of its
         own starts: Go To Step asks it before moving, and a frame listener
-        before it is registered. Off the lane after ``disconnect()`` it
+        before it is registered. Off the lane after the scope's shutdown it
         answers as a command on the lane would, ``scope_disconnected``.
 
         A consult seam, not part of the L2 API surface: an L2 caller's camera
@@ -1359,51 +2034,25 @@ class CameraAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'scope_disconnected'`` after
-                ``disconnect()``; ``'not_connected'``, naming the camera.
+                the scope's shutdown; ``'not_connected'``, naming the camera.
                 Nothing was sent.
         """
-        if self._scope._camera_executor.pending_shutdown:
-            raise HardwareCommandRefusedError('scope_disconnected', member)
-        if not self._scope.camera_connected:
-            raise _camera_not_connected(member)
+        refused = self.camera_not_connected_refusal(member)
+        if refused is not None:
+            raise refused
 
-    def _refuse_out_of_range(
-        self,
-        setting: str,
-        requested: float,
-        minimum: float | None,
-        maximum: float | None,
-        *,
-        noun: str,
-        unit: str,
-    ) -> None:
-        """Refuse a request outside the camera's declared range.
+    def camera_not_connected_refusal(self, member: str) -> HardwareCommandRefusedError | None:
+        """The refusal ``refuse_camera_not_connected`` raises, or None when it raises none.
 
-        Checked on the public setters, from the cached limits, so every
-        camera answers alike: a body that would refuse the value and one that
-        would silently clamp it both never see it. The impls check no range;
-        their callers (the layer apply, the auto-gain lock, the restore)
-        write values that are already the camera's own or capped to it. An
-        undeclared end is not checked.
-
-        Raises:
-            ArgumentRefusedError: ``'not_a_number'``, the request is not a
-                finite number, which no range admits.
-            CameraSettingOutOfRangeError: The request is outside the range.
+        For a read that answers a refusal as a value rather than raising it
+        (``RuntimeState.optics_status``). A consult seam, not part of the L2
+        API surface.
         """
-        refuse_unless_finite_number(requested, setting)
-        value = float(requested)
-        if (minimum is not None and value < minimum) or (maximum is not None and value > maximum):
-            raise CameraSettingOutOfRangeError(
-                setting,
-                value,
-                minimum,
-                maximum,
-                message=(
-                    f"{noun.capitalize()} {value:g} {unit} is outside this camera's range, "
-                    f'{camera_range_words(minimum, maximum, unit)}. The {noun} was not changed.'
-                ),
-            )
+        if self._scope._lane_for(Board.CAMERA).pending_shutdown:
+            return HardwareCommandRefusedError('scope_disconnected', member)
+        if not self._scope.camera_connected:
+            return _camera_not_connected(member)
+        return None
 
     @api(sets='gain_db', admitted_by=(Admission.LANE_CALL,))
     def set_gain_db(self, gain_db: float) -> float | None:
@@ -1418,44 +2067,51 @@ class CameraAPI:
         meanwhile, one naming a channel included, keeps the raw values and
         records ``held_channel`` None. A channel's own gain, which a capture
         of that channel uses, is its stored setting
-        (``ScopeSession.update_settings('<channel>.gain_db', ...)``).
+        (``ScopeSession.set_channel_settings(channel, gain_db=...)``).
+
+        A gain past the camera's range now (``setting_limits``) is set at
+        the range's end, and the clamp is told once the camera has taken it
+        (``'value_clamped'``), so the answer is the gain the camera runs.
 
         Args:
-            gain_db: The gain in dB, within the camera's declared range
-                (``ScopeCapabilities.camera_limits``).
+            gain_db: The gain in dB, at least 0.
 
         Returns:
             float | None: The gain in dB now in effect, which differs from the
-                request when the camera snapped it. ``None`` when the camera's
-                teardown landed after the lane asked for it.
+                request when it was past the range or the camera snapped it.
+                ``None`` when the camera took the write and its gain could
+                not be read back.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the gain is not a
-                finite number; nothing was sent to the camera.
-            CameraSettingOutOfRangeError: The gain is outside the range the
-                camera declares; nothing was sent to it.
-            CameraSettingRejected: A live driver refused the gain or raised
-                from the write (chained). It carries the words its reporter
-                shows; nothing is shown here.
+                finite number; ``'out_of_range'``, it is below 0. Nothing was
+                sent to the camera.
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
+                the gain or its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the gain is not known; ``'camera_read_failed'``,
+                a read the write needs failed, the camera's range among them
+                when its last read failed (``setting_limits``), so nothing was
+                sent. It carries the words its reporter shows; nothing is
+                shown here.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one removed during the write.
         """
         # The range is the connected camera's: with none, or the scope
         # disconnected, that is the answer, not a range it no longer has.
         self.refuse_camera_not_connected('set_gain_db')
-        limits = self._scope.capabilities.camera_limits
-        self._refuse_out_of_range(
+        limits = self._range_a_write_needs('set_gain_db', {'gain_db': gain_db})
+        sent = _held_to_range(
             'gain_db',
             gain_db,
-            limits.gain_min_db if limits else None,
-            limits.gain_max_db if limits else None,
-            noun='gain',
-            unit='dB',
+            limits.min_gain_db if limits else None,
+            limits.max_gain_db if limits else None,
         )
         return self._dispatch_camera(
-            self._no_layers_write(self._set_gain_db_impl),
+            self._no_channels_write(self._set_gain_db_impl),
             'set_gain_db',
-            args=(gain_db,),
+            args=(sent,),
+            kwargs={'asked': gain_db},
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
         )
 
@@ -1468,137 +2124,145 @@ class CameraAPI:
         is; a write the camera does not apply raises. The write is a raw
         one: afterwards the camera holds no channel's stored settings. A
         channel's own exposure, which a capture of that channel uses, is its
-        stored setting (``ScopeSession.update_settings('<channel>.exposure_ms', ...)``).
+        stored setting (``ScopeSession.set_channel_settings(channel, exposure_ms=...)``).
+
+        An exposure past the camera's range now (``setting_limits``) is set
+        at the range's end and told, as ``set_gain_db``'s gain is.
 
         Args:
-            exposure_ms: The exposure time in milliseconds, within the
-                camera's declared range (``ScopeCapabilities.camera_limits``).
+            exposure_ms: The exposure time in milliseconds, above 0.
 
         Returns:
             float | None: The exposure in milliseconds now in effect, which
-                differs from the request when the camera clamped it to its
-                floor or quantized it. ``None`` when the camera's teardown
-                landed after the lane asked for it.
+                differs from the request when it was past the range or the
+                camera quantized it. ``None`` when the camera took the
+                write and its exposure could not be read back.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the exposure is not a
-                finite number; nothing was sent to the camera.
-            CameraSettingOutOfRangeError: The exposure is outside the range
-                the camera declares; nothing was sent to it.
-            CameraSettingRejected: A live driver refused the exposure or
-                raised from the write (chained). It carries the words its
-                reporter shows; nothing is shown here.
+                finite number; ``'out_of_range'``, it is 0 or below. Nothing
+                was sent to the camera.
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
+                the exposure or its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the exposure is not known;
+                ``'camera_read_failed'``, a read the write needs failed, the
+                camera's range among them when its last read failed
+                (``setting_limits``), so nothing was sent. It carries the
+                words its reporter shows; nothing is shown here.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one removed during the write.
         """
         # The range is the connected camera's: with none, or the scope
         # disconnected, that is the answer, not a range it no longer has.
         self.refuse_camera_not_connected('set_exposure_ms')
-        limits = self._scope.capabilities.camera_limits
-        self._refuse_out_of_range(
+        limits = self._range_a_write_needs('set_exposure_ms', {'exposure_ms': exposure_ms})
+        sent = _held_to_range(
             'exposure_ms',
             exposure_ms,
-            limits.exposure_min_ms if limits else None,
-            limits.exposure_max_ms if limits else None,
-            noun='exposure',
-            unit='ms',
+            limits.min_exposure_ms if limits else None,
+            limits.max_exposure_ms if limits else None,
         )
         return self._dispatch_camera(
-            self._no_layers_write(self._set_exposure_ms_impl),
+            self._no_channels_write(self._set_exposure_ms_impl),
             'set_exposure_ms',
-            args=(exposure_ms,),
+            args=(sent,),
+            kwargs={'asked': exposure_ms},
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
         )
 
     @api(admitted_by=(Admission.LANE_CALL,))
     def set_auto_gain(
-        self, state: bool, settings: dict, *, resume_after_capture: bool = True
-    ) -> bool | None:
-        """Enable or disable automatic gain adjustment, and wait for it.
+        self,
+        mode: SettableAutoMode,
+        settings: AutoGainSettings | None = None,
+    ) -> None:
+        """Put the camera's auto-gain in ``mode``, and wait for it.
 
         One command on the camera's lane, waited for. A write the camera
         does not apply raises and records no arm. With no camera connected,
-        turning auto-gain off is satisfied: True, as a camera already in
-        manual answers. The write is a raw one, which the next channel the
+        turning auto-gain off is satisfied, as a camera already in manual is;
+        so is turning off a mode a camera without hardware auto-gain never
+        had, with nothing written. The write is a raw one, which the next channel the
         camera holds replaces; a channel's own auto-gain, which a capture of
-        that channel uses, is ``ScopeSession.set_channel_auto_gain``.
+        that channel uses, is ``ScopeSession.set_channel_settings``' ``auto_gain``.
 
         Args:
-            state: True to turn auto-gain on, False to turn it off.
-            settings: The arm's settings: ``target_brightness``,
-                ``min_gain_db``, ``max_gain_db``, and optionally
-                ``max_exposure_ms`` and ``min_exposure_ms``, the bounds the
-                exposure may settle in. Read only to arm; turning auto-gain
-                off reads none.
-            resume_after_capture: With ``state`` True, whether a capture
-                that locks this arm re-arms it afterwards (live view) or
-                leaves the camera at the locked values (a protocol step).
-
-        Returns:
-            bool | None: The camera's answer, True or None; True, with
-                nothing written, for turning off a mode a camera without
-                hardware auto-gain never had.
+            mode: ``CameraAutoMode.CONTINUOUS`` to arm auto-gain, or ``OFF``
+                (``'continuous'`` or ``'off'`` on the wire). Continuous
+                auto-gain runs the camera's exposure loop with it.
+            settings: What the arm aims for and settles in; given with
+                ``CONTINUOUS``, and only with it. A capture that locks the
+                arm re-arms it afterwards, as live view does.
 
         Raises:
-            CameraSettingRejected: The camera refused the change. Nothing
-                was recorded, and nothing is shown here.
-            CameraSettingUnsupportedError: Turning auto-gain on for a camera
-                without it.
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
+                the change or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the change is not known;
+                ``'camera_read_failed'``, the camera's range, which an arm's
+                exposure ceiling is held to, could not be read, so nothing
+                was sent. Nothing was recorded, and nothing is shown here.
+            CameraSettingUnsupportedError: ``'auto_gain_unsupported'``,
+                turning auto-gain on for a camera without it.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, for turning auto-gain on with no camera connected or
                 one removed during the write; turning it off is satisfied
                 either way.
-            ArgumentRefusedError: ``'missing_key'``, ``settings`` lacks a
-                key the write reads; ``'wrong_kind'`` or ``'not_a_number'``,
-                it or one of its values is not of the kind read;
-                ``'key_unknown'``, it holds a key the write does not take;
-                ``'gain_range_inverted'``, its minimum gain is above its
-                maximum.
+            ArgumentRefusedError: ``'not_offered'``, a ``mode`` other than
+                those two: a one-shot is not set here. ``'missing_key'``,
+                ``CONTINUOUS`` without ``settings``; ``'not_read'``, ``OFF``
+                with them. ``'not_a_number'``, one of the settings is not a
+                number; ``'out_of_range'``, one is outside its range;
+                ``'gain_range_inverted'``, their minimum gain is above their
+                maximum; ``'not_offered'``, their ``profile`` is not an
+                ``AutoGainProfile``. Nothing is sent.
         """
-        _refuse_unless_auto_gain_settings(settings, 'settings')
+        arm = _arm_of(mode, settings, 'settings')
         return self._dispatch_camera(
-            self._no_layers_write(self._set_auto_gain_impl),
+            self._no_channels_write(self._set_auto_gain_impl),
             'set_auto_gain',
-            args=(state, settings),
-            kwargs={'resume_after_capture': resume_after_capture},
+            args=(arm,),
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
-            satisfied_when_absent=_REFUSED_WHEN_ABSENT if state else True,
+            satisfied_when_absent=_REFUSED_WHEN_ABSENT if arm is not None else None,
         )
 
     def _set_auto_gain_impl(
-        self, state: bool, settings: dict | None, *, resume_after_capture: bool = True
-    ) -> bool | None:
+        self, arm: AutoGainSettings | None, *, resume_after_capture: bool = True
+    ) -> None:
         """Enable or disable automatic gain adjustment.
 
         A write that did not apply raises, as the value impls do, unreported
         and recording no arm: the lock would otherwise write back values
-        from a loop that never ran.
+        from a loop that never ran. An arm the camera refused also turns
+        both auto modes Off and clears any arm standing
+        (``_auto_off_after_refused_arm``); a refused Off is not resent, the
+        modes held as read and the arm kept while the loop runs.
 
         Args:
-            state: True to enable auto gain, False to disable.
-            settings: Dict with 'target_brightness', 'min_gain_db', 'max_gain_db',
-                and optionally 'max_exposure_ms' / 'min_exposure_ms' (the
-                per-channel-class bounds of the exposure AG/AE may settle
-                in; the caller supplies them since it knows the layer).
-                Read only to arm: turning auto-gain off reads none.
-            resume_after_capture: with ``state=True``, whether a capture
+            arm: The settings continuous auto-gain is armed with; None turns
+                it off.
+            resume_after_capture: with an ``arm``, whether a capture
                 that locks this arm re-arms it afterwards (live view) or
                 leaves the camera at the locked values (a protocol step).
-
-        Returns:
-            bool | None: The driver's answer (``None`` or ``True``; see
-                ``Camera.gain``); ``None`` when no camera is active. ``True``,
-                with nothing written, for turning off a mode a camera
-                without hardware auto-gain never had.
+                Nothing is written for turning off a mode a camera without
+                hardware auto-gain never had.
 
         Raises:
-            CameraSettingUnsupportedError: Turning auto-gain on for a camera
-                without it. Nothing reaches the camera.
-            CameraSettingRejected: The write did not apply (``_camera_write``).
+            CameraSettingUnsupportedError: ``'auto_gain_unsupported'``,
+                turning auto-gain on for a camera without it. Nothing
+                reaches the camera.
+            CameraSettingFailedError: The write did not apply (``_camera_write``).
+                Its ``reason`` says how.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active, on or off: a dispatch satisfied
+                with no camera answers an off for it (``_asking_for_the_camera``).
         """
 
-        if not self._driver or not self._driver.active:
-            return None
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_auto_gain')
+        state = arm is not None
+        mode = _mode_of(state)
         if not self._camera_has_auto_gain():
             # Such a camera is already manual, so off is its state rather
             # than a write: no validity invalidation, no target clear, no
@@ -1607,23 +2271,31 @@ class CameraAPI:
             if state:
                 raise _absent_mode_refusal(
                     'auto_gain',
-                    state,
+                    mode,
                     'automatic gain',
-                    offered=(False,),
+                    offered=(CameraAutoMode.OFF,),
                     consequence=_AUTO_MODE_STAYS,
                 )
             self._commit_camera_writes({'auto_gain': CameraAutoMode.OFF})
-            return True
+            return
+        floor_ms, ceiling_ms = (
+            self._applied_ae_bounds_ms(arm, member='set_auto_gain', mode=mode)
+            if state
+            else (None, None)
+        )
 
         def _write_auto_gain():
             if not state:
-                return self._driver.auto_gain(False)
-            return self._driver.auto_gain(
+                self._driver.auto_gain(False)
+                return
+            self._driver.auto_gain(
                 state,
-                target_brightness=settings['target_brightness'],
-                min_gain_db=settings['min_gain_db'],
-                max_gain_db=settings['max_gain_db'],
-                ae_max_exposure_ms=settings.get('max_exposure_ms'),
+                target_brightness=arm.target_brightness,
+                min_gain_db=arm.min_gain_db,
+                max_gain_db=arm.max_gain_db,
+                ae_max_exposure_ms=ceiling_ms,
+                ae_min_exposure_ms=floor_ms,
+                profile=AutoGainProfile(arm.profile),
             )
 
         # Auto-gain dynamically adjusts the value, so clear the manual gain
@@ -1634,26 +2306,80 @@ class CameraAPI:
         # unchanged, so these are forced, not gated on a value delta.
         arm_settle = state
         if arm_settle:
-            self._clamp_exposure_to_ceiling_before_arm(settings.get('max_exposure_ms'))
-        result = self._camera_write(
-            _write_auto_gain,
-            member='set_auto_gain',
-            refusal=lambda: _mode_rejection('auto_gain', state, 'auto-gain'),
-            force_invalidate=(FrameValiditySource.GAIN, FrameValiditySource.AUTO_GAIN)
-            if arm_settle
-            else (FrameValiditySource.GAIN,),
-            force_clear=(FrameValiditySource.GAIN,),
-            # Continuous auto-gain runs the camera's exposure loop with it.
-            cache_update={'auto_gain': _mode_of(state), 'auto_exposure': _mode_of(state)},
-        )
+            self._clamp_exposure_into_bounds_before_arm(floor_ms, ceiling_ms)
+
+        def refused(held: Mapping[str, object]) -> CameraSettingFailedError:
+            return _mode_rejection('auto_gain', mode, 'auto-gain', held)
+
+        try:
+            self._camera_write(
+                _write_auto_gain,
+                member='set_auto_gain',
+                refusal=refused,
+                force_invalidate=(FrameValiditySource.GAIN, FrameValiditySource.AUTO_GAIN)
+                if arm_settle
+                else (FrameValiditySource.GAIN,),
+                force_clear=(FrameValiditySource.GAIN,),
+                # Continuous auto-gain runs the camera's exposure loop with it.
+                cache_update={'auto_gain': mode, 'auto_exposure': mode},
+            )
+        except CameraSettingFailedError as rejected:
+            if state and rejected.reason == 'camera_rejected':
+                raise self._auto_off_after_refused_arm('set_auto_gain', refused) from (
+                    rejected.__cause__
+                )
+            raise
+        if not state:
+            # The loop is off, so its arm's settle has nothing left to wait
+            # for; the off's own GAIN change is what a frame waits on now.
+            self._frame_validity.end(FrameValiditySource.AUTO_GAIN)
         with self._state_lock:
             self._auto_gain_arm = (
-                _AutoGainArm(dict(settings), resume_after_capture) if arm_settle else None
+                _AutoGainArm(arm, resume_after_capture, ceiling_ms) if arm_settle else None
             )
         # Hardware-truth wins over cache after the auto cycle ends.
         if not state:
             self._refresh_cache_from_hardware_after_auto()
-        return result
+
+    def _auto_off_after_refused_arm(
+        self, member: str, refused: Callable[[Mapping[str, object]], CameraSettingFailedError]
+    ) -> CameraSettingFailedError:
+        """Turn both auto modes Off after the camera refused to turn auto-gain on.
+
+        The arm writes two nodes, so the camera may run a loop it took while
+        no arm is recorded: the capture's lock, its frame-wait bound and the
+        restore would each meet a loop no arm stands behind. So both modes
+        are written Off, by the driver's one off call, never by re-entering
+        ``_set_auto_gain_impl``; the arm, standing or not, is cleared; and
+        the gain and exposure the loop may have moved are read again, both
+        invalidated, so a capture waits for a frame taken after it. An Off
+        the camera refuses too is reported, the modes then held as read.
+
+        Returns:
+            The arm's refusal, saying the auto-gain mode the camera holds.
+        """
+        try:
+            self._camera_write(
+                lambda: self._driver.auto_gain(False),
+                member=member,
+                refusal=lambda held: _mode_rejection(
+                    'auto_gain', CameraAutoMode.OFF, 'auto-gain', held
+                ),
+                force_invalidate=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
+                force_clear=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
+                cache_update={'auto_gain': CameraAutoMode.OFF, 'auto_exposure': CameraAutoMode.OFF},
+            )
+            mode = CameraAutoMode.OFF
+            # The refused arm still recorded its settle; with the loop off
+            # there is none to wait for.
+            self._frame_validity.end(FrameValiditySource.AUTO_GAIN)
+        except CameraSettingFailedError as not_off:
+            self._report_refused_write(not_off)
+            mode = not_off.in_effect
+        with self._state_lock:
+            self._auto_gain_arm = None
+        self._refresh_cache_from_hardware_after_auto()
+        return refused({'auto_gain': mode})
 
     @api(admitted_by=(Admission.LANE_CALL,))
     def lock_auto_gain(self) -> AutoGainLock:
@@ -1676,7 +2402,7 @@ class CameraAPI:
         # The lock waits for a frame taken under the arm before it writes.
         wait_s = self._grab_wait_s() + self._CAMERA_WRITE_TIMEOUT_S
         return self._dispatch_camera(
-            self._no_layers_write(self._lock_auto_gain_impl),
+            self._no_channels_write(self._lock_auto_gain_impl),
             'lock_auto_gain',
             timeout_s=wait_s,
             satisfied_when_absent=AutoGainLock(state=None),
@@ -1703,14 +2429,14 @@ class CameraAPI:
         if arm is None:
             return AutoGainLock(state=None)
         settings = arm.settings
-        floor = settings.get('min_exposure_ms') or None
-        ceiling = settings.get('max_exposure_ms') or None
+        floor = settings.min_exposure_ms or None
+        ceiling = arm.max_exposure_ms
         # Read under the arm, before the disarm: a frame from before the arm
         # carries the values the loop started from.
         frame = self._frame_under_the_arm()
         try:
-            self._set_auto_gain_impl(False, settings)
-        except CameraSettingRejected as rejected:
+            self._set_auto_gain_impl(None)
+        except CameraSettingFailedError as rejected:
             self._report_refused_write(rejected)
         chunks = (frame.chunks if frame is not None else None) or {}
         exp_us = chunks.get('ExposureTime')
@@ -1719,7 +2445,7 @@ class CameraAPI:
             # No frame came under the arm: what the loop reached is not known.
             exp_ms: object = None
             gain = None
-        elif isinstance(exp_us, (int, float)) and isinstance(gain, (int, float)):
+        elif is_finite_number(exp_us) and is_finite_number(gain):
             exp_ms = exp_us / 1000.0
         else:
             exp_ms = self.exposure_ms
@@ -1741,12 +2467,9 @@ class CameraAPI:
             )
             lock = AutoGainLock(
                 AutoGainConvergence.FAILED,
-                None,
-                None,
-                floor,
-                ceiling,
-                arm.resume_after_capture,
-                settings,
+                max_exposure_ms=ceiling,
+                resume_after_capture=arm.resume_after_capture,
+                settings=settings,
             )
             self._notify_auto_gain_outcome(lock)
             return lock
@@ -1761,14 +2484,9 @@ class CameraAPI:
         ):
             try:
                 write_back(value)
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 self._report_refused_write(rejected)
-        if ceiling is not None and exp_ms >= ceiling * 0.99:
-            state = AutoGainConvergence.MAXED
-        elif floor is not None and exp_ms <= floor:
-            state = AutoGainConvergence.AT_MINIMUM
-        else:
-            state = AutoGainConvergence.CONVERGED
+        state = _lock_state(exp_ms, gain, settings, ceiling)
         line = (
             f'[AG CONVERGE] locked: state={state.value} exposure={exp_ms:.3f} ms '
             f'gain={gain:.2f} dB (class floor={floor} ms ceiling={ceiling} ms)'
@@ -1778,12 +2496,11 @@ class CameraAPI:
         logger.info(line)
         lock = AutoGainLock(
             state,
-            exp_ms,
-            gain,
-            floor,
-            ceiling,
-            arm.resume_after_capture,
-            settings,
+            exposure_ms=exp_ms,
+            gain_db=gain,
+            max_exposure_ms=ceiling,
+            resume_after_capture=arm.resume_after_capture,
+            settings=settings,
             stored_exposure_ms=stored_exposure_after_lock(exp_ms, floor),
         )
         self._notify_auto_gain_outcome(lock)
@@ -1804,48 +2521,57 @@ class CameraAPI:
         """
         if not lock.resume_after_capture:
             return
-        if lock.state == AutoGainConvergence.MAXED:
-            outcome = ExposureAtMaximumNotice(lock.ceiling_ms)
+        if lock.state == AutoGainConvergence.AT_MAXIMUM:
+            outcome = ExposureAtMaximumNotice(lock.max_exposure_ms, lock.settings.max_gain_db)
         elif lock.state == AutoGainConvergence.AT_MINIMUM:
-            outcome = ExposureAtMinimumNotice(lock.exposure_ms, lock.floor_ms)
+            outcome = ExposureAtMinimumNotice(lock.exposure_ms, lock.settings.min_exposure_ms)
         elif lock.state == AutoGainConvergence.FAILED:
             outcome = AutoGainNotSettledError()
         else:
             return
         notifications.report_outcome(outcome, solicited=False, category='Auto-gain')
 
-    def _clamp_exposure_to_ceiling_before_arm(self, ceiling_ms: object) -> None:
+    def _clamp_exposure_into_bounds_before_arm(
+        self, floor_ms: float | None, ceiling_ms: float | None
+    ) -> None:
         """Bring the exposure inside the auto loop's range before enabling it.
 
-        The loop's upper bound is the class ceiling, but writing the bound
-        does not move an exposure already above it: the camera then leaves
-        the exposure where it is and adjusts gain only, the lock reads the
-        pinned value, and the stored setting clips it to the slider -- the
-        live view halves in brightness at toggle-off. Clamping through the
-        ordinary setter re-targets the gate to the ceiling as well, so the
-        next frame proves it. The cache is a setter's write or a hardware
-        resync at every arm (both arming callers write the exposure just
-        before; every disarm resyncs), so an unknown exposure is the only
-        skip.
+        Writing a bound does not move an exposure already outside it: the
+        camera then leaves the exposure where it is and adjusts gain only.
+        Above the ceiling, the lock reads the pinned value and the stored
+        setting clips it to the slider -- the live view halves in brightness
+        at toggle-off. Under a gain-first arm's floor, gain is found for an
+        exposure the stored setting then raises to the floor, over target.
+        Clamping through the ordinary setter re-targets the gate as well, so
+        the next frame proves it. The cache is a setter's write or a
+        hardware resync at every arm (both arming callers write the
+        exposure just before; every disarm resyncs), so an unknown exposure
+        is the only skip.
         """
-        if not isinstance(ceiling_ms, (int, float)) or ceiling_ms <= 0:
-            return
         current_ms = self.exposure_ms
-        if current_ms is None or current_ms <= ceiling_ms:
+        if current_ms is None:
+            return
+        if ceiling_ms is not None and current_ms > ceiling_ms:
+            bound_ms, which = ceiling_ms, 'above the class ceiling'
+        elif floor_ms is not None and current_ms < floor_ms:
+            bound_ms, which = floor_ms, 'below the class floor'
+        else:
             return
         logger.info(
-            f'[AG ARM] exposure {current_ms:.3f} ms above the class ceiling '
-            f'{ceiling_ms:g} ms; clamped to the ceiling before arming'
+            f'[AG ARM] exposure {current_ms:.3f} ms {which} {bound_ms:g} ms; '
+            'clamped to it before arming'
         )
         try:
-            self._set_exposure_ms_impl(float(ceiling_ms))
-        except CameraSettingRejected as rejected:
+            self._set_exposure_ms_impl(float(bound_ms))
+        except CameraSettingFailedError as rejected:
             # The arm goes ahead at the exposure the camera holds.
             self._report_refused_write(rejected)
 
     def _report_refused_write(
         self,
-        rejection: CameraSettingRejected | HardwareCommandRefusedError | ControlSessionRefusedError,
+        rejection: CameraSettingFailedError
+        | HardwareCommandRefusedError
+        | ControlSessionRefusedError,
     ) -> None:
         """Report a camera refusal whose flight ends in this class.
 
@@ -1867,70 +2593,74 @@ class CameraAPI:
         # by the camera's status and by the next command that meets it.
         rearm = self._asking_for_the_camera(self._set_auto_gain_impl, 'set_auto_gain', None)
         try:
-            rearm(True, lock.settings, resume_after_capture=True)
+            rearm(lock.settings, resume_after_capture=True)
         except (
-            CameraSettingRejected,
+            CameraSettingFailedError,
             HardwareCommandRefusedError,
             ControlSessionRefusedError,
         ) as not_rearmed:
             self._report_refused_write(not_rearmed)
 
     @api(sets='auto_exposure', admitted_by=(Admission.LANE_CALL,))
-    def set_auto_exposure(self, mode: CameraAutoMode) -> bool | None:
+    def set_auto_exposure(self, mode: SettableAutoMode) -> None:
         """Put the camera's auto-exposure in ``mode``, and wait for it.
 
         One command on the camera's lane, waited for; a write the camera
         does not apply raises. With no camera connected, turning
-        auto-exposure off is satisfied: True, as a camera already in manual
-        answers; so is turning off a mode a camera without hardware
-        auto-exposure never had, with nothing written.
+        auto-exposure off is satisfied, as a camera already in manual is;
+        so is turning off a mode a camera without hardware auto-exposure
+        never had, with nothing written.
 
         Args:
-            mode: ``CameraAutoMode.OFF`` or ``CONTINUOUS`` (``'Off'`` or
-                ``'Continuous'`` on the wire).
+            mode: ``CameraAutoMode.OFF`` or ``CONTINUOUS`` (``'off'`` or
+                ``'continuous'`` on the wire).
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, for any other
-                ``mode``: a one-shot is ``auto_gain_once``'s. Nothing is sent.
-            CameraSettingRejected: The camera refused the change; nothing is
-                shown here.
-            CameraSettingUnsupportedError: Turning auto-exposure on for a
-                camera without it.
+                ``mode``: a one-shot is not set here. Nothing is sent.
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
+                the change or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the change is not known. Nothing is shown
+                here.
+            CameraSettingUnsupportedError: ``'auto_exposure_unsupported'``,
+                turning auto-exposure on for a camera without it.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, for turning auto-exposure on with no camera connected
                 or one removed during the write; turning it off is satisfied
                 either way.
         """
-        _refuse_unless_settable_auto_mode(mode, 'mode')
         return self._dispatch_camera(
-            self._no_layers_write(self._set_auto_exposure_impl),
+            self._no_channels_write(self._set_auto_exposure_impl),
             'set_auto_exposure',
             args=(mode,),
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
-            satisfied_when_absent=(True if mode == CameraAutoMode.OFF else _REFUSED_WHEN_ABSENT),
+            satisfied_when_absent=(None if mode == CameraAutoMode.OFF else _REFUSED_WHEN_ABSENT),
         )
 
-    def _set_auto_exposure_impl(self, mode: CameraAutoMode) -> bool | None:
+    def _set_auto_exposure_impl(self, mode: CameraAutoMode) -> None:
         """Put automatic exposure adjustment in ``mode``.
+
+        Nothing is written for turning off a mode a camera without hardware
+        auto-exposure never had.
 
         Args:
             mode: ``CameraAutoMode.OFF`` or ``CONTINUOUS``, as the door
                 refused any other.
 
-        Returns:
-            bool | None: The driver's answer. ``None`` when no camera is
-                active. ``True``, with nothing written, for turning off a mode
-                a camera without hardware auto-exposure never had.
-
         Raises:
-            CameraSettingUnsupportedError: Turning auto-exposure on for a
-                camera without it. Nothing reaches the camera.
-            CameraSettingRejected: The write did not apply
+            CameraSettingUnsupportedError: ``'auto_exposure_unsupported'``,
+                turning auto-exposure on for a camera without it. Nothing
+                reaches the camera.
+            CameraSettingFailedError: The write did not apply
                 (``_camera_write``); the cache is not resynced.
+                Its ``reason`` says how.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active, on or off, as ``_set_auto_gain_impl``.
         """
 
-        if not self._driver or not self._driver.active:
-            return None
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_auto_exposure')
         state = mode == CameraAutoMode.CONTINUOUS
         if not self._camera_has_auto_exposure():
             # See _set_auto_gain_impl: off is such a camera's state, not a write.
@@ -1943,15 +2673,15 @@ class CameraAPI:
                     consequence=_AUTO_MODE_STAYS,
                 )
             self._commit_camera_writes({'auto_exposure': CameraAutoMode.OFF})
-            return True
+            return
         # Auto-exposure dynamically adjusts the value, so clear the manual
         # exposure target (chunk-match falls back to skip-frames calibration).
         # The mode flip leaves the exposure value node unchanged, so the
         # invalidate + target-clear are forced, not gated on a value delta.
-        result = self._camera_write(
+        self._camera_write(
             lambda: self._driver.auto_exposure_t(state),
             member='set_auto_exposure',
-            refusal=lambda: _mode_rejection('auto_exposure', mode, 'auto-exposure'),
+            refusal=lambda held: _mode_rejection('auto_exposure', mode, 'auto-exposure', held),
             force_invalidate=(FrameValiditySource.EXPOSURE,),
             force_clear=(FrameValiditySource.EXPOSURE,),
             cache_update={'auto_exposure': mode},
@@ -1959,38 +2689,24 @@ class CameraAPI:
         # Hardware-truth wins over cache after the auto cycle ends.
         if not state:
             self._refresh_cache_from_hardware_after_auto()
-        return result
-
-    def _camera_setting_rejection(
-        self, setting: str, requested, body: str
-    ) -> CameraSettingRejected:
-        """Build the typed rejection for a camera-setting apply.
-
-        Callers ``raise self._camera_setting_rejection(...)`` so the raise
-        is explicit at every rejection site. Nothing is logged or shown
-        here: the rejection is reported once, by whoever ends its flight,
-        in the words it carries.
-        """
-        return CameraSettingRejected(setting, requested, message=body)
 
     # ------------------------------------------------------------------
     # The camera's stored settings: applied, then saved
     # ------------------------------------------------------------------
 
-    def _saved_after(self, impl, member: str, updates: dict[str, object]):
+    def _saved_after(self, impl, updates: dict[str, object]):
         """A camera-lane body: ``impl``, then the save of ``updates``.
 
         Each stored setting's write and its save are one lane task, so no
         other camera command lands between them: saved on the caller's
         thread after the task, two callers' binnings left one saved beside a
-        camera at the other. A body answering falsy found no camera, and
-        nothing is saved.
+        camera at the other. A body that raises, its refusal for a camera
+        not there among them, saves nothing.
         """
 
         def write_then_save(*args):
-            if not impl(*args):
-                raise _camera_not_connected(member)
-            self._scope.store_settings(updates)
+            impl(*args)
+            self._scope._store_settings(updates)
 
         return write_then_save
 
@@ -2012,20 +2728,23 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one removed during the write.
                 Nothing is saved.
-            CameraSettingUnsupportedError: ``'conversion_gain_mode_unsupported'``,
+            CameraSettingUnsupportedError: ``'high_conversion_gain_unsupported'``,
                 on, for a camera without the mode. Nothing reaches the camera or
                 is saved.
-            CameraSettingRejected: The camera refused it or raised from it
-                (chained). Nothing is saved.
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
+                it or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; ``'camera_read_failed'``,
+                the camera did not answer whether it has the mode, so nothing
+                was sent. Nothing is saved.
         """
         self._dispatch_camera(
             self._saved_after(
-                self._set_conversion_gain_mode_impl,
-                'set_high_conversion_gain',
+                self._set_high_conversion_gain_impl,
                 {'camera.high_conversion_gain': enabled},
             ),
             'set_high_conversion_gain',
-            args=('High' if enabled else 'Low',),
+            args=(enabled,),
             timeout_s=self._CAMERA_GEOMETRY_TIMEOUT_S,
         )
 
@@ -2047,13 +2766,16 @@ class CameraAPI:
             CameraSettingUnsupportedError: ``'line_noise_reduction_unsupported'``,
                 on, for a camera without the filter. Nothing reaches the camera
                 or is saved.
-            CameraSettingRejected: The camera refused it or raised from it
-                (chained). Nothing is saved.
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
+                it or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; ``'camera_read_failed'``,
+                the camera did not answer whether it has the filter, so
+                nothing was sent. Nothing is saved.
         """
         self._dispatch_camera(
             self._saved_after(
                 self._set_line_noise_reduction_impl,
-                'set_line_noise_reduction',
                 {'camera.line_noise_reduction': enabled},
             ),
             'set_line_noise_reduction',
@@ -2079,23 +2801,29 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, ``mode`` is not an image
                 mode. Nothing is applied or saved.
-            HardwareCommandRefusedError: A recording holds the scope: its
-                frames are written at the depth it started with.
+            HardwareCommandRefusedError: ``'scope_held'``, a
+                run, a diagnostic, a home or a recording holds the scope (a
+                recording's frames are written at the depth it started with).
                 ``'not_connected'``, naming the camera, when it went away
                 between the format query and the apply. Nothing is saved.
-            CameraSettingRejected: The camera refused the format. Nothing is
-                saved, so captures are never tagged with a depth the camera
-                is not delivering.
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
+                the format or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the format is not known;
+                ``'camera_read_failed'``, the camera did not answer which
+                formats it offers, so nothing was sent. Nothing is saved, so
+                captures are never tagged with a depth the camera is not
+                delivering.
         """
         capture_depth = image_mode.resolve_image_mode(mode)['capture_depth']
         target = image_mode.select_capture_pixel_format(
             capture_depth, self._scope.capabilities.camera_pixel_formats
         )
         if target is None:
-            self._scope.store_settings({'image_mode': mode})
+            self._scope._store_settings({'image_mode': mode})
             return
         self._dispatch_camera(
-            self._saved_after(self._set_pixel_format_impl, 'set_image_mode', {'image_mode': mode}),
+            self._saved_after(self._set_pixel_format_impl, {'image_mode': mode}),
             'set_image_mode',
             args=(target,),
             timeout_s=self._CAMERA_GEOMETRY_TIMEOUT_S,
@@ -2104,8 +2832,8 @@ class CameraAPI:
 
     @api(sets='binning', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_binning(self, size: int) -> FrameSize | None:
-        """Bin the camera by ``size``, keep the framed region, and save both.
+    def set_binning(self, binning: int) -> FrameSize:
+        """Bin the camera by ``binning``, keep the framed region, and save both.
 
         The one writer of the binning for every host. The framed region is
         saved unbinned (``frame.native_width`` / ``frame.native_height``), so
@@ -2117,39 +2845,44 @@ class CameraAPI:
         out against a binning the camera has not reached.
 
         Args:
-            size: The binning factor, one the camera offers
+            binning: The binning factor, one the camera offers
                 (``ScopeCapabilities.camera_binning_sizes``).
 
         Returns:
             The frame the camera delivers.
 
         Raises:
-            HardwareCommandRefusedError: A recording holds the scope: its
-                frames and their pixel size follow the binning it started
-                with. ``'not_connected'``, naming the camera, with none
+            HardwareCommandRefusedError: ``'scope_held'``, a
+                run, a diagnostic, a home or a recording holds the scope (a
+                recording's frames and their pixel size follow the binning it
+                started with). ``'not_connected'``, naming the camera, with none
                 connected or one removed during the write. Nothing is saved.
             CameraSettingUnsupportedError: ``'binning_unsupported'``, this
-                camera does not offer ``size``. Nothing reaches the camera.
-            CameraSettingRejected: The camera refused the binning (nothing is
-                saved) or the frame after it (the binning is saved, with the
-                frame the camera reports holding at it, and no frame when it
-                has never reported one).
+                camera does not offer ``binning``. Nothing reaches the camera.
+            CameraSettingFailedError: The camera did not take the binning
+                (nothing is saved) or the frame after it (the binning is
+                saved, with the frame the camera reports holding at it, and no
+                frame when it has never reported one): ``'camera_rejected'``,
+                it refused the write or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the write is not known;
+                ``'camera_read_failed'``, a read the write needs failed, so
+                that write was not sent.
         """
-        self._refuse_unusable_binning(size, 'set_binning')
+        self._refuse_unusable_binning(binning, 'set_binning')
         # One lane task restarts the grab twice: the binning, then the frame.
         return self._dispatch_camera(
             self._bin_and_save_impl,
             'set_binning',
-            args=(size,),
+            args=(binning,),
             timeout_s=2 * self._CAMERA_GEOMETRY_TIMEOUT_S,
             falsifies_recording=True,
         )
 
-    def _bin_and_save_impl(self, size: int) -> FrameSize | None:
+    def _bin_and_save_impl(self, size: int) -> FrameSize:
         """On the camera lane: bin by ``size`` and save it, then frame the saved region at it."""
         native = self._native_frame()
-        if not self._set_binning_impl(size):
-            raise _camera_not_connected('set_binning')
+        self._set_binning_impl(size)
         # The frame the camera holds at the new binning, saved beside it; one
         # whose read-back failed is unknown, and the frame apply below saves
         # the frame it writes.
@@ -2157,12 +2890,12 @@ class CameraAPI:
         saved = {'binning.size': binning.binning_size_int_to_str(size)}
         if held is not None:
             saved.update({'frame.width': int(held['width']), 'frame.height': int(held['height'])})
-        self._scope.store_settings(saved)
+        self._scope._store_settings(saved)
         return self._apply_frame_impl(native, self._target_frame(native, size))
 
     @api(sets='frame_size', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_frame_size(self, width: int, height: int) -> FrameSize | None:
+    def set_frame_size(self, width: int, height: int) -> FrameSize:
         """Frame the camera at ``width`` x ``height`` at the binning it holds, and save it.
 
         The one writer of the frame for every host. The size is what the
@@ -2170,47 +2903,103 @@ class CameraAPI:
         implies is saved beside it. A size the camera already delivers is
         not written again.
 
+        A side below the camera's minimum frame or above the scope's maximum
+        at the binning held (the sensor, or the model's smaller maximum,
+        ``capabilities.camera_limits``) is set at that limit, and the call,
+        once the frame is saved, reports one ``'value_clamped'`` notice; an
+        undeclared end narrows nothing. A side floored only to the camera's
+        pixel grid is not told.
+
         Args:
             width: The frame's width in pixels, after binning.
             height: The frame's height in pixels, after binning.
 
         Returns:
-            The frame the camera delivers: the request floored to even
-            sides.
+            The frame the camera delivers: the request, clamped to the
+            limits, floored to even sides.
 
         Raises:
-            HardwareCommandRefusedError: A recording holds the scope: its
-                frames are fitted to the geometry it started with.
+            ArgumentRefusedError: ``'out_of_range'``, a side is 0 or below.
+                Nothing reaches the camera or is saved.
+            HardwareCommandRefusedError: ``'scope_held'``, a
+                run, a diagnostic, a home or a recording holds the scope (a
+                recording's frames are fitted to the geometry it started with).
                 ``'not_connected'``, naming the camera, with none connected
                 or one removed during the write. Nothing is saved.
-            CameraSettingOutOfRangeError: ``'frame_width_out_of_range'`` or
-                ``'frame_height_out_of_range'``, the size, floored to even
-                sides, is below the camera's minimum frame or above the
-                scope's maximum at the binning held: the sensor, or the
-                model's smaller maximum (``capabilities.camera_limits``).
-                Nothing reaches the camera or is saved; an undeclared end is
-                not checked.
-            CameraSettingRejected: The camera refused the frame. Nothing is
-                saved.
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
+                the frame or its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the frame is not known;
+                ``'camera_read_failed'``, the camera did not answer its frame
+                grid, so nothing was sent. Nothing is saved.
         """
-        return self._dispatch_camera(
+        delivered, held = self._dispatch_camera(
             self._frame_and_save_impl,
             'set_frame_size',
             args=(width, height),
             timeout_s=self._CAMERA_GEOMETRY_TIMEOUT_S,
             falsifies_recording=True,
         )
+        _tell_clamped(
+            ('frame_width', width, held['width']),
+            ('frame_height', height, held['height']),
+            solicited=True,
+        )
+        return delivered
 
-    def _frame_and_save_impl(self, width: int, height: int) -> FrameSize | None:
-        """On the camera lane: frame at ``width`` x ``height`` at the binning held, and save it."""
-        factor = self._held_or_read('binning')
-        native = {'width': width * factor, 'height': height * factor}
-        target = binning.native_to_displayed(native, factor, self.get_pixel_alignment())
-        return self._apply_frame_impl(native, target)
+    def _frame_and_save_impl(self, width: int, height: int) -> tuple[FrameSize, dict[str, float]]:
+        """On the camera lane: frame at ``width`` x ``height`` at the binning held, and save it.
+
+        Returns the frame delivered and each side as held to the camera's
+        limits at that binning (``_held_to_range``), which the caller tells.
+        """
+        # The range is the connected camera's: with none, or the scope
+        # disconnected, that is the answer, not a range it no longer has.
+        self.refuse_camera_not_connected('set_frame_size')
+        factor, held = self._frame_held_to_limits('set_frame_size', width, height)
+        # The region saved is the held request, unbinned, so a binning change
+        # worked out from it never asks for a frame the sensor does not have.
+        native = {axis: int(side) * factor for axis, side in held.items()}
+        return self._apply_frame_impl(native, self._target_frame(native, factor)), held
+
+    def _frame_held_to_limits(
+        self, member: str, width: float, height: float
+    ) -> tuple[int, dict[str, float]]:
+        """The binning held, and ``width`` x ``height`` each held to the camera's limits at it.
+
+        On the camera lane. The one rule a frame side a caller hands in
+        meets (``_held_to_range``), for ``set_frame_size`` and for a
+        restore's saved frame alike.
+
+        Raises:
+            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, a
+                side that is no size (``_held_to_range``).
+            CameraSettingFailedError: ``'camera_read_failed'``, the binning
+                could not be read.
+        """
+        factor = self._read_a_write_needs(
+            member,
+            'frame_size',
+            {'width': width, 'height': height},
+            lambda: self._held_or_read('binning'),
+        )
+        limits = self._scope.capabilities.camera_limits
+        minimum = limits.min_frame if limits else None
+        maximum = limits.max_frame if limits else None
+        held = {
+            axis: _held_to_range(
+                axis,
+                requested,
+                getattr(minimum, axis) if minimum else None,
+                getattr(maximum, axis) // factor if maximum else None,
+            )
+            for axis, requested in (('width', width), ('height', height))
+        }
+        return factor, held
 
     @api(reads=True)
-    def frame_at_binning(self, size: int) -> dict:
-        """The frame ``set_binning(size)`` will ask the camera for; nothing is applied.
+    def frame_at_binning(self, binning: int) -> FrameSize:
+        """The frame ``set_binning(binning)`` will ask the camera for; nothing is applied.
 
         The same arithmetic the apply uses, answered from the saved region
         and the camera's limits, so a display can show the new frame beside
@@ -2219,17 +3008,21 @@ class CameraAPI:
         saved frame after the apply is the truth.
 
         Args:
-            size: The binning factor, one the camera offers.
+            binning: The binning factor, one the camera offers.
+
+        Returns:
+            FrameSize: The displayed frame, in pixels, at ``binning``.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected.
             CameraSettingUnsupportedError: ``'binning_unsupported'``, this
-                camera does not offer ``size``, as ``set_binning`` refuses
+                camera does not offer ``binning``, as ``set_binning`` refuses
                 it.
         """
-        self._refuse_unusable_binning(size, 'frame_at_binning')
-        return self._target_frame(self._native_frame(), size)
+        self._refuse_unusable_binning(binning, 'frame_at_binning')
+        frame = self._target_frame(self._native_frame(), binning)
+        return FrameSize(width=frame['width'], height=frame['height'])
 
     def _refuse_unusable_binning(self, size: int, member: str) -> None:
         """Refuse a binning with no camera to take it, or one this camera does not offer.
@@ -2269,52 +3062,20 @@ class CameraAPI:
     def _target_frame(self, native: dict, factor: int) -> dict:
         """The displayed frame a saved ``native`` region gives at a new ``factor``.
 
-        The region divided by the binning and floored to even sides, so it
-        follows from the region alone. It is raised to the camera's
-        minimum: a Pylon camera floors only to its maximum and refuses a
-        smaller request outright, and no one asked for this frame -- a
-        binning change derives it, so there is no request to refuse. A frame
-        a person asks for is refused out of range instead (``set_frame_size``).
+        The region divided by the binning and floored to the camera's
+        alignment, never below it, so it follows from the region alone and is
+        never under the smallest frame the camera delivers
+        (``camera_limits.min_frame``, the same alignment). No one asked for
+        this frame -- a binning change derives it -- so there is no request
+        to tell. A frame a person asks for is held to the limits first
+        (``set_frame_size``).
         """
-        target = binning.native_to_displayed(native, factor, self.get_pixel_alignment())
-        limits = self._scope.capabilities.camera_limits
-        minimum = limits.frame_min if limits else None
-        if minimum is not None:
-            target = {
-                'width': max(target['width'], minimum.width),
-                'height': max(target['height'], minimum.height),
-            }
-        return target
+        alignment = self.pixel_alignment
+        return binning.native_to_displayed(
+            native, factor, {'width': alignment.width, 'height': alignment.height}
+        )
 
-    def _refuse_frame_out_of_range(self, target: dict) -> None:
-        """Refuse a displayed frame outside the camera's range at the binning it holds.
-
-        Raises:
-            HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
-            CameraSettingOutOfRangeError: A width or height below the
-                camera's minimum frame, or above the scope's maximum at the
-                current binning.
-        """
-        # The range is the connected camera's: with none, or the scope
-        # disconnected, that is the answer, not a range it no longer has.
-        self.refuse_camera_not_connected('set_frame_size')
-        limits = self._scope.capabilities.camera_limits
-        minimum = limits.frame_min if limits else None
-        maximum = limits.frame_max if limits else None
-        factor = self._held_or_read('binning')
-        for axis in ('width', 'height'):
-            self._refuse_out_of_range(
-                f'frame_{axis}',
-                target[axis],
-                getattr(minimum, axis) if minimum else None,
-                getattr(maximum, axis) // factor if maximum else None,
-                noun=f'frame {axis}',
-                unit='px',
-            )
-
-    def _apply_frame_impl(self, native: dict, target: dict) -> FrameSize | None:
+    def _apply_frame_impl(self, native: dict, target: dict) -> FrameSize:
         """On the camera lane: apply the displayed ``target``, then save it and the
         ``native`` region it came from.
 
@@ -2325,11 +3086,8 @@ class CameraAPI:
         if target == self._held('frame_size'):
             delivered = target
         else:
-            self._refuse_frame_out_of_range(target)
             delivered = self._set_frame_size_impl(target['width'], target['height'])
-            if delivered is None:
-                return None
-        self._scope.store_settings(
+        self._scope._store_settings(
             {
                 'frame.native_width': int(native['width']),
                 'frame.native_height': int(native['height']),
@@ -2342,8 +3100,10 @@ class CameraAPI:
     def _held_or_read(self, key: str) -> object:
         """The value held for ``key``, read fresh from the camera when it is unknown.
 
-        For a write that needs the camera's geometry: an unknown one is asked
-        for rather than assumed.
+        For a write or a frame's record that needs the camera's geometry: an
+        unknown one is asked for rather than assumed. A write that needs it
+        reads it through ``_read_a_write_needs``, so a failed read is that
+        write not sent.
 
         Raises:
             CameraReadFailedError: It is unknown and the camera does not answer.
@@ -2394,8 +3154,9 @@ class CameraAPI:
 
         Bring-up applies the saved binning and frame to the camera directly.
         A binning the camera does not offer is replaced by the one it
-        reports, and a saved frame above the scope's maximum is refitted to
-        it, so what the camera delivers can differ from what was saved;
+        reports, and a saved frame the camera cannot run is refitted as a
+        binning change derives one (``_target_frame``), so what the camera
+        delivers can differ from what was saved;
         saving the delivered pair keeps the settings and every reader of them
         on the geometry the camera actually holds. With no camera connected
         nothing was delivered, so nothing is saved.
@@ -2414,19 +3175,19 @@ class CameraAPI:
         }
         if changed:
             logger.info(f'[SCOPE API ] the camera holds {changed}; saved')
-            self._scope.store_settings(changed)
+            self._scope._store_settings(changed)
 
     def _max_frame_unbinned(self) -> dict | None:
         """The largest frame the scope delivers, unbinned
-        (``capabilities.camera_limits.frame_max``), or None when it is unknown.
+        (``capabilities.camera_limits.max_frame``), or None when it is unknown.
         """
         limits = self._scope.capabilities.camera_limits
-        size = limits.frame_max if limits else None
+        size = limits.max_frame if limits else None
         if size is None:
             return None
         return {'width': size.width, 'height': size.height}
 
-    def _set_frame_size_impl(self, w: int, h: int) -> dict | None:
+    def _set_frame_size_impl(self, w: int, h: int) -> dict:
         """Set the camera frame size in pixels.
 
         Success is observed by receiving the DELIVERED geometry; rejection
@@ -2442,26 +3203,28 @@ class CameraAPI:
             h: Frame height in pixels.
 
         Returns:
-            dict | None: The DELIVERED ``{'width', 'height'}`` -- the
+            dict: The DELIVERED ``{'width', 'height'}`` -- the
                 clamped/snapped geometry actually in effect, which may
-                differ from the request. None when no camera is active (an
-                outside caller is refused before this runs).
+                differ from the request.
 
         Raises:
-            CameraSettingRejected: A live driver rejected the apply. It
+            CameraSettingFailedError: A live driver rejected the apply. It
                 carries the words its reporter shows; nothing is shown here.
+                Its ``reason`` says how.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
         """
 
-        if not self._driver or not self._driver.active:
-            return None
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_frame_size')
 
-        def _refused() -> CameraSettingRejected:
-            return self._camera_setting_rejection(
+        def _refused(held: Mapping[str, object]) -> CameraSettingFailedError:
+            return _rejection(
                 'frame_size',
                 {'width': w, 'height': h},
-                f'The camera did not accept the frame size {w}x{h}. '
-                f'It remains at the previous size -- try again, or check '
-                f'the USB connection if this repeats.',
+                f'The camera did not accept the frame size {w}x{h}.',
+                held,
+                _TRY_AGAIN,
             )
 
         # A frame-size change reallocates buffers; the pipeline must flush, so
@@ -2472,50 +3235,45 @@ class CameraAPI:
         # delivers. The delivered geometry comes from the write's own return
         # value -- a separate get_frame_size() read-back is deliberately
         # avoided because a transient read error there can spuriously drop the
-        # camera. A falsy result means the WRITE failed, so the prior cache
-        # entry (still describing the hardware) is left in place.
+        # camera.
         delivered = self._camera_write(
             lambda: self._driver.set_frame_size(w, h),
             member='set_frame_size',
             refusal=_refused,
             force_invalidate=(FrameValiditySource.FRAME_SIZE,),
-            holds=('frame_size',),
+            holds=('frame_size', *self._reset_by_a_readout_write()),
         )
-        if not delivered:
-            raise _refused()
         delivered_size = {'width': int(delivered['width']), 'height': int(delivered['height'])}
         self._commit_camera_writes({'frame_size': dict(delivered_size)})
         return delivered_size
 
-    def _set_binning_impl(self, size: int) -> bool:
+    def _set_binning_impl(self, size: int) -> None:
         """Set camera pixel binning size.
 
         Args:
             size: Binning factor (1 = no binning, 2 = 2x2, etc.).
 
-        Returns:
-            bool: True when the driver applied the binning. False only
-                when the camera is absent (an outside caller is refused
-                before this runs).
-
         Raises:
-            CameraSettingRejected: A live driver rejected the apply or
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
+            CameraSettingFailedError: A live driver rejected the apply or
                 raised from it (chained). A raise rather than a status,
                 so a rejected binning cannot be
                 recorded as current by a caller that drops the return --
                 a rejected binning silently poisons every native-ROI /
                 FOV / stitch derivation built on the recorded factor.
+                Its ``reason`` says how.
         """
-        if not self._driver or not self._driver.active:
-            return False
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_binning')
 
-        def _refused() -> CameraSettingRejected:
-            return self._camera_setting_rejection(
+        def _refused(held: Mapping[str, object]) -> CameraSettingFailedError:
+            return _rejection(
                 'binning',
                 size,
-                f'The camera did not accept {size}x{size} binning. It remains '
-                f'at the previous binning -- try again, or check the USB '
-                f'connection if this repeats.',
+                f'The camera did not accept {size}x{size} binning.',
+                held,
+                _TRY_AGAIN,
             )
 
         # Binning realloc only takes effect when the driver applied it,
@@ -2530,6 +3288,9 @@ class CameraAPI:
             refusal=_refused,
             invalidates=(FrameValiditySource.BINNING,),
             cache_update={'binning': int(size)},
+            # The frame follows the binning, so a binning not known leaves it
+            # not known, and a refused one has it read.
+            holds=('frame_size', *self._reset_by_a_readout_write()),
         )
         # The delivered frame size is binning-dependent: it halves at 2x, so
         # the size held before the write no longer describes the camera and
@@ -2540,104 +3301,116 @@ class CameraAPI:
         self._commit_camera_writes({'frame_size': None})
         self._refresh_held('frame_size')
         _api_log.info(f'set_binning {size}x{size} -> True')
-        return True
 
-    def _set_pixel_format_impl(self, pixel_format: str) -> bool:
-        """Set the camera pixel format.
+    def _set_pixel_format_impl(self, pixel_format: str) -> None:
+        """Set the camera pixel format, for ``set_image_mode``, which it names.
 
         Args:
             pixel_format: Format string (e.g. 'Mono8', 'Mono12').
 
-        Returns:
-            bool: True when the driver applied the format. False only
-                when the camera is absent / inactive (an outside caller is
-                refused before this runs).
-
         Raises:
-            CameraSettingRejected: A live driver rejected the format
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
+            CameraSettingFailedError: A live driver rejected the format
                 (unsupported) or raised from the apply (chained). A raise
                 rather than a status, so a caller that drops the
                 return cannot record a rejected format as current --
                 capture depth, saved-file tagging, and data-rate math all
                 key off the recorded format.
+                Its ``reason`` says how.
         """
-        if not self._driver or not self._driver.active:
-            return False
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_image_mode')
 
-        def _refused() -> CameraSettingRejected:
-            return self._camera_setting_rejection(
+        def _refused(held: Mapping[str, object]) -> CameraSettingFailedError:
+            return _rejection(
                 'pixel_format',
                 pixel_format,
-                f'The camera did not accept the pixel format {pixel_format}. '
-                f'It remains at the previous format -- try again, or check '
-                f'the USB connection if this repeats.',
+                f'The camera did not accept the pixel format {pixel_format}.',
+                held,
+                _TRY_AGAIN,
             )
 
         # Format change reallocates geometry only when the driver applied
         # it, so invalidate + snapshot are gated on the driver result.
         self._camera_write(
             lambda: self._driver.set_pixel_format(pixel_format),
-            member='set_pixel_format',
+            member='set_image_mode',
             refusal=_refused,
             invalidates=(FrameValiditySource.PIXEL_FORMAT,),
             cache_update={'pixel_format': pixel_format},
+            holds=self._reset_by_a_readout_write(),
         )
-        return True
 
-    def _set_conversion_gain_mode_impl(self, mode: str) -> bool:
-        """Set the camera sensor conversion gain mode.
+    def _reset_by_a_readout_write(self) -> tuple[str, ...]:
+        """The held toggles a refused image-mode, binning or frame write leaves not known.
+
+        A camera may reset its conversion gain when its readout is written
+        (the IDS U3-34L does), and its driver puts the mode back once the
+        write lands; a write refused midway may have reset it and not put it
+        back, so the API holds it None rather than say the camera holds it.
+        A camera without the mode has nothing to reset and keeps its False;
+        one whose probe failed at bring-up (None) may have it.
+        """
+        if self._scope.capabilities.camera_supports_high_conversion_gain is False:
+            return ()
+        return ('high_conversion_gain',)
+
+    def _set_high_conversion_gain_impl(self, enabled: bool) -> None:
+        """Set the camera sensor's high conversion gain on or off.
 
         High conversion gain lowers the sensor read-noise floor (better
         low-light signal-to-noise) at the cost of dynamic range; Low is
         the standard wide-range mode. A camera without the mode
-        (``capabilities.camera_supports_conversion_gain_mode``) is already
-        at Low, so Low is its state rather than a write.
+        (``capabilities.camera_supports_high_conversion_gain``) is already
+        at Low, so off is its state rather than a write.
 
         Args:
-            mode: 'High' (low noise) or 'Low' (wide dynamic range).
-
-        Returns:
-            bool: True when the camera is in ``mode``. False only when the
-                camera is absent (an outside caller is refused before this
-                runs).
+            enabled: True for High (low noise), False for Low (wide dynamic
+                range).
 
         Raises:
-            CameraSettingUnsupportedError: ``'High'`` on a camera without
-                the mode, or a mode that is neither ``'High'`` nor ``'Low'``.
-                Nothing reaches the camera.
-            CameraSettingRejected: The driver refused the change or raised
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
+            CameraSettingUnsupportedError: on, for a camera without the
+                mode. Nothing reaches the camera.
+            CameraSettingFailedError: The driver refused the change or raised
                 from it (chained).
+                Its ``reason`` says how.
         """
-        if not self._driver or not self._driver.active:
-            return False
-        if not self._scope.capabilities.camera_supports_conversion_gain_mode:
-            if mode == 'Low':
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_high_conversion_gain')
+        driver = self._driver
+        if not _has_settable_feature(
+            self._scope.capabilities.camera_supports_high_conversion_gain,
+            lambda: self._read_a_write_needs(
+                'set_high_conversion_gain',
+                'high_conversion_gain',
+                enabled,
+                driver.supports_conversion_gain_mode,
+            ),
+        ):
+            if not enabled:
                 self._commit_camera_writes({'high_conversion_gain': False})
-                return True
+                return
             raise _absent_mode_refusal(
-                'conversion_gain_mode',
-                mode,
+                'high_conversion_gain',
+                enabled,
                 'high conversion gain',
-                offered=('Low',),
+                offered=(False,),
                 consequence='It stays at its standard conversion gain.',
             )
-        if mode not in ('High', 'Low'):
-            raise CameraSettingUnsupportedError(
-                'conversion_gain_mode',
-                mode,
-                offered=('High', 'Low'),
-                message=f'There is no conversion gain mode {mode!r}: the modes are High and Low.',
-            )
         self._camera_write(
-            lambda: self._driver.set_conversion_gain_mode(mode),
-            member='set_conversion_gain_mode',
-            refusal=lambda: _mode_rejection('conversion_gain_mode', mode, 'conversion gain mode'),
-            invalidates=(FrameValiditySource.CONVERSION_GAIN_MODE,),
-            cache_update={'high_conversion_gain': mode == 'High'},
+            lambda: self._driver.set_conversion_gain_mode('High' if enabled else 'Low'),
+            member='set_high_conversion_gain',
+            refusal=lambda held: _mode_rejection(
+                'high_conversion_gain', enabled, 'high conversion gain', held
+            ),
+            invalidates=(FrameValiditySource.HIGH_CONVERSION_GAIN,),
+            cache_update={'high_conversion_gain': enabled},
         )
-        return True
 
-    def _set_line_noise_reduction_impl(self, enabled: bool) -> bool:
+    def _set_line_noise_reduction_impl(self, enabled: bool) -> None:
         """Enable or disable the camera line-noise reduction filter.
 
         A camera-side filter that smooths horizontal stripe artifacts in
@@ -2648,23 +3421,30 @@ class CameraAPI:
         Args:
             enabled: True turns the filter on; False off.
 
-        Returns:
-            bool: True when the filter is as asked. False only when the
-                camera is absent (an outside caller is refused before this
-                runs).
-
         Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
             CameraSettingUnsupportedError: Turning the filter on for a camera
                 without it. Nothing reaches the camera.
-            CameraSettingRejected: The driver refused the change or raised
+            CameraSettingFailedError: The driver refused the change or raised
                 from it (chained).
+                Its ``reason`` says how.
         """
-        if not self._driver or not self._driver.active:
-            return False
-        if not self._scope.capabilities.camera_supports_line_noise_reduction:
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_line_noise_reduction')
+        driver = self._driver
+        if not _has_settable_feature(
+            self._scope.capabilities.camera_supports_line_noise_reduction,
+            lambda: self._read_a_write_needs(
+                'set_line_noise_reduction',
+                'line_noise_reduction',
+                enabled,
+                driver.supports_line_noise_reduction,
+            ),
+        ):
             if not enabled:
                 self._commit_camera_writes({'line_noise_reduction': False})
-                return True
+                return
             raise _absent_mode_refusal(
                 'line_noise_reduction',
                 enabled,
@@ -2675,21 +3455,18 @@ class CameraAPI:
         self._camera_write(
             lambda: self._driver.set_line_noise_reduction(enabled=enabled),
             member='set_line_noise_reduction',
-            refusal=lambda: _mode_rejection(
-                'line_noise_reduction', enabled, 'line noise reduction'
+            refusal=lambda held: _mode_rejection(
+                'line_noise_reduction', enabled, 'line noise reduction', held
             ),
             invalidates=(FrameValiditySource.LINE_NOISE_REDUCTION,),
             cache_update={'line_noise_reduction': bool(enabled)},
         )
-        return True
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_black_level(self) -> float | None:
         """Read the camera's black level from the camera.
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         The value is the camera's own black level parameter, in the camera's
         own units, as the vendors' EMVA 1288 sheets state it: on a Basler
@@ -2704,28 +3481,21 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The camera did not answer the read.
         """
         return self._read_on_lane(self._read_black_level_impl, 'read_black_level')
 
     def _read_black_level_impl(self) -> float | None:
-        """``read_black_level``'s body, on the lane; bring-up's populate calls it too."""
-        return self._hold_read(
-            'black_level',
-            lambda: self._read_unheld(
-                'read_black_level', 'black level', lambda driver: driver.get_black_level()
-            ),
-        )
+        """``read_black_level``'s body, on the lane."""
+        return self._read_fresh('black_level')
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
-    def get_black_level_range(self) -> tuple[float, float] | None:
+    def read_black_level_range(self) -> BlackLevelLimits | None:
         """Read the range ``set_black_level`` accepts, live, in the units of
         ``read_black_level``.
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         The camera's own minimum and maximum for its current pixel format;
         the range changes with the format. ``set_black_level`` refuses a value
@@ -2734,7 +3504,7 @@ class CameraAPI:
         Read live, never held: the range follows the pixel format.
 
         Returns:
-            tuple[float, float] | None: ``(minimum, maximum)``; None when the
+            The camera's lowest and highest black level; None when the
                 camera has no black level setting. A camera holding its black
                 level automatically still answers its range;
                 ``set_black_level`` is then refused by the camera.
@@ -2742,29 +3512,31 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: ``'camera_read_failed'``, the camera has a
                 black level setting and the read failed.
         """
-        return self._read_on_lane(self._get_black_level_range_impl, 'get_black_level_range')
+        return self._read_on_lane(self._read_black_level_range_impl, 'read_black_level_range')
 
-    def _get_black_level_range_impl(self) -> tuple[float, float] | None:
-        self.refuse_camera_not_connected('get_black_level_range')
-        return self._driver.get_black_level_range()
+    def _read_black_level_range_impl(self) -> BlackLevelLimits | None:
+        limits = self._read_unheld(
+            'read_black_level_range',
+            'black level range',
+            lambda driver: driver.read_black_level_range(),
+        )
+        return None if limits is None else BlackLevelLimits(*limits)
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_frame_rate_fps(self) -> float | None:
         """Read from the camera the frame rate its current settings allow, in
         frames per second.
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         The camera's own figure: Basler's resulting acquisition frame rate,
         IDS's AcquisitionFrameRate maximum, the simulator's pacing rate. The
         FX2 reports none. It is what the camera says it can do, not what
-        reaches the host; what reaches the host is ``get_delivered_rate``.
+        reaches the host; what reaches the host is ``delivered_rate``.
 
         Returns:
             float | None: Frames per second; None when the camera reports
@@ -2773,7 +3545,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The camera did not answer the read.
         """
         return self._read_on_lane(
@@ -2793,48 +3565,64 @@ class CameraAPI:
         See ``read_black_level`` for what the value means. The value holds
         until the next connect, when the camera reloads its default user set.
 
+        A level past the range the camera reports for its current pixel
+        format is set at the range's end and told, as ``set_gain_db``'s gain
+        is.
+
         Args:
             level: The black level, in the camera's own units for its current pixel
-                format.
+                format, at least 0.
 
         Returns:
             float | None: The black level now in effect, which differs from
-                the request when the camera snapped it.
+                the request when it was past the range or the camera snapped
+                it. ``None`` when the camera took the write and its black
+                level could not be read back, or when it reports none.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one removed during the write.
-            CameraSettingUnsupportedError: This camera has no black level
-                setting (``capabilities.camera_supports_black_level`` is
-                False). Nothing reached the camera.
+            CameraSettingUnsupportedError: ``'black_level_unsupported'``,
+                this camera has no black level setting
+                (``capabilities.camera_supports_black_level`` is False).
+                Nothing reached the camera.
             ArgumentRefusedError: ``'not_a_number'``, ``level`` is not a
-                finite number; nothing was sent to the camera.
-            CameraSettingOutOfRangeError: ``level`` is outside the range the
-                camera reports for its current pixel format; nothing was sent.
-            CameraSettingRejected: The camera refused it, as a camera holding
-                its black level automatically does, or raised from the write
-                (chained).
-            CameraReadFailedError: ``'camera_read_failed'``, the camera's
-                probe of its black level setting or the read of its range
-                failed. Nothing was sent.
+                finite number; ``'out_of_range'``, it is below 0. Nothing was
+                sent to the camera.
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
+                it, as a camera holding its black level automatically does, or
+                its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the level is not known; ``'camera_read_failed'``,
+                the camera did not answer whether it has a black level or its
+                range, so nothing was sent.
         """
         return self._dispatch_camera(
             self._set_black_level_impl,
             'set_black_level',
             args=(level,),
+            kwargs={'solicited': True},
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
         )
 
-    def _set_black_level_impl(self, value: float) -> float | None:
+    def _set_black_level_impl(self, value: float, *, solicited: bool) -> float | None:
         """Set the black level; the refusals of ``set_black_level`` are raised
-        here, on the camera lane, because the support probe and the range are
-        live camera reads. A write that did not apply raises
-        ``CameraSettingRejected`` (``_camera_write``).
+        here, and a level past the range is held to it and told here, on the
+        camera lane, because the range is a live camera read, as the support
+        probe is when bring-up's failed. A write that did not apply raises
+        ``CameraSettingFailedError`` (``_camera_write``); with no camera
+        active, it is refused ``'not_connected'``. ``solicited`` is
+        whether a person asked for it, as ``_tell_clamped`` says.
         """
         driver = self._driver
-        if not driver or not driver.active:
-            return None
-        if not driver.supports_black_level():
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('set_black_level')
+        if not _has_settable_feature(
+            self._scope.capabilities.camera_supports_black_level,
+            lambda: self._read_a_write_needs(
+                'set_black_level', 'black_level', value, driver.supports_black_level
+            ),
+        ):
             raise _absent_mode_refusal(
                 'black_level',
                 value,
@@ -2842,21 +3630,25 @@ class CameraAPI:
                 offered=(),
                 consequence='The black level stays as it is.',
             )
-        low, high = driver.get_black_level_range()
-        self._refuse_out_of_range('black_level', value, low, high, noun='black level', unit='units')
+        low, high = self._read_a_write_needs(
+            'set_black_level', 'black_level', value, driver.read_black_level_range
+        )
+        sent = _held_to_range('black_level', value, low, high)
 
         def _write_black_level():
-            return self._driver.set_black_level(float(value))
+            return self._driver.set_black_level(sent)
 
         result = self._camera_write(
             _write_black_level,
             member='set_black_level',
-            refusal=lambda: _value_rejection('black_level', value),
+            refusal=lambda held: _value_rejection('black_level', sent, held),
             invalidates=(FrameValiditySource.BLACK_LEVEL,),
             holds=('black_level',),
         )
-        self._commit_camera_writes({'black_level': _value_in_effect(result, float(value))})
-        return result
+        held = self._landed_value(result, 'black_level')
+        self._commit_camera_writes({'black_level': held})
+        _tell_clamped(('black_level', value, sent), solicited=solicited)
+        return held
 
     def _read_fresh(self, key: str) -> object:
         """Read ``key`` from the camera now, and hold what it answered.
@@ -2870,10 +3662,10 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The driver raised a hardware fault, or
-                answered its failed-read value; the value held is left as it
-                was.
+                answered a value out of the setting's range; the value held
+                is left as it was.
         """
         self.refuse_camera_not_connected(f'read_{key}')
         driver = self._driver
@@ -2910,16 +3702,16 @@ class CameraAPI:
         return value
 
     def _refresh_held(self, key: str) -> None:
-        """Read ``key`` fresh into the value held; a read the camera did not answer is logged.
+        """Read ``key`` fresh into the value held; a read the camera did not answer is reported.
 
         For the API's own refreshes, which have no caller to raise to:
-        bring-up's populate, and the frame a binning write leaves. The value
-        held stays as it was.
+        bring-up's populate, and the frame a binning write leaves. A failed
+        read leaves the value held as it was (``_report_unread``).
         """
         try:
             self._read_fresh(key)
         except CameraReadFailedError as failed:
-            logger.warning(f'[SCOPE API ] {failed}; the value held is left as it was')
+            self._report_unread(failed)
 
     def _read_unheld(
         self, member: str, noun: str, reader: Callable[[Camera], object]
@@ -2932,7 +3724,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected (``member`` refused);
-                ``'scope_disconnected'`` after ``disconnect()``.
+                ``'scope_disconnected'`` after the scope's shutdown.
             CameraReadFailedError: The driver raised a hardware fault.
         """
         self.refuse_camera_not_connected(member)
@@ -2963,9 +3755,7 @@ class CameraAPI:
     def read_gain_db(self) -> float:
         """Read the camera's gain from the camera, in dB.
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Returns:
             float: The gain.
@@ -2973,7 +3763,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The camera did not answer the read.
         """
         return self._read_on_lane(self._read_fresh, 'read_gain_db', args=('gain_db',))
@@ -2982,9 +3772,7 @@ class CameraAPI:
     def read_exposure_ms(self) -> float:
         """Read the camera's exposure time from the camera, in milliseconds.
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Returns:
             float: The exposure.
@@ -2992,18 +3780,15 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The camera did not answer the read.
         """
         return self._read_on_lane(self._read_fresh, 'read_exposure_ms', args=('exposure_ms',))
 
-    @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_auto_gain(self) -> CameraAutoMode:
         """Read the camera's auto-gain mode from the camera.
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         A camera without hardware auto-gain answers ``OFF`` unasked.
 
@@ -3013,18 +3798,15 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The camera did not answer the read.
         """
         return self._read_on_lane(self._read_fresh, 'read_auto_gain', args=('auto_gain',))
 
-    @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_auto_exposure(self) -> CameraAutoMode:
         """Read the camera's auto-exposure mode from the camera.
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         A camera without hardware auto-exposure answers ``OFF`` unasked.
 
@@ -3034,50 +3816,16 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The camera did not answer the read.
         """
         return self._read_on_lane(self._read_fresh, 'read_auto_exposure', args=('auto_exposure',))
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
-    def read_exposure_min_ms(self) -> float | None:
-        """Read from the camera the shortest exposure it takes now, in milliseconds.
-
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
-
-        On IDS bodies the floor rises above the value read at connect
-        (``capabilities.camera_limits.exposure_min_ms``) as the pixel clock,
-        frame rate and frame size change, and this reads the camera's live
-        floor; every other driver answers the floor it read at connect.
-
-        Returns:
-            float | None: The floor; None when the camera declares
-                none.
-
-        Raises:
-            HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
-            CameraReadFailedError: The camera did not answer the read.
-        """
-        return self._read_on_lane(
-            lambda: self._read_unheld(
-                'read_exposure_min_ms',
-                'minimum exposure',
-                lambda driver: driver.get_min_exposure(),
-            ),
-            'read_exposure_min_ms',
-        )
-
-    @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_binning(self) -> int:
         """Read the camera's binning factor from the camera.
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Returns:
             int: The factor, 1 or more.
@@ -3085,7 +3833,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The camera did not answer the read.
         """
         return self._read_on_lane(self._read_fresh, 'read_binning', args=('binning',))
@@ -3094,9 +3842,7 @@ class CameraAPI:
     def read_frame_size(self) -> FrameSize:
         """Read the size of the frames the camera delivers, from the camera.
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Returns:
             FrameSize: The delivered size, in pixels after binning.
@@ -3104,7 +3850,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The camera did not answer the read.
         """
         size = self._read_on_lane(self._read_fresh, 'read_frame_size', args=('frame_size',))
@@ -3114,9 +3860,7 @@ class CameraAPI:
     def read_pixel_format(self) -> str:
         """Read the camera's pixel format from the camera (e.g. ``'Mono12'``).
 
-        Runs on the camera lane, admitted whatever holds the scope, behind what
-        is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         The format follows ``set_image_mode``, which chooses it.
 
@@ -3126,28 +3870,31 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
-                ``disconnect()``.
+                the scope's shutdown.
             CameraReadFailedError: The camera did not answer the read.
         """
         return self._read_on_lane(self._read_fresh, 'read_pixel_format', args=('pixel_format',))
 
-    @api(reads=True)
-    def get_pixel_alignment(self) -> dict:
+    @api
+    @property
+    def pixel_alignment(self) -> FrameSize:
         """Return the camera's deliverable frame-size granularity.
 
         Every camera delivers the size asked for exactly, by acquiring the next
         window up on its grid and cropping back, so the only constraint is even
-        dimensions (H.264): ``{2, 2}``, the camera profile's step.
+        sides, which a recording's encoding needs: 2 by 2.
 
         Returns:
-            dict: ``{'width': int, 'height': int}``.
+            FrameSize: The step each side of a delivered frame is a multiple
+            of, in pixels.
 
         Raises:
             Nothing.
         """
-        if not self._driver or not self._driver.active:
-            return {'width': 2, 'height': 2}
-        return dict(self._driver.profile.alignment)
+        if not self._scope.camera_connected:
+            return FrameSize(width=2, height=2)
+        step = self._driver.profile.alignment
+        return FrameSize(width=int(step['width']), height=int(step['height']))
 
     # --- Held reads ---
     # Each answers what the camera last reported (a fresh read, the populate
@@ -3167,6 +3914,75 @@ class CameraAPI:
         with self._camera_cache_lock:
             return self._camera_cache[key]
 
+    def _read_setting_limits(self) -> None:
+        """Read the camera's gain and exposure range into the store.
+
+        On the camera lane, or in bring-up, after the connect and each
+        readout write. A read that fails is held, not raised: the command
+        that preceded it landed and returns as it did, and every reader of
+        ``setting_limits`` raises the failure until a read succeeds.
+        """
+        held: CameraSettingLimits | HardwareError | None = None
+        if self._scope.camera_connected:
+            try:
+                held = _setting_limits_of(self._driver, self._scope.capabilities)
+            except HardwareError as failed:
+                logger.warning(
+                    f"[SCOPE API ] The camera's gain and exposure range read failed: {failed}"
+                )
+                held = failed
+        with self._camera_cache_lock:
+            self._setting_limits = held
+
+    @api
+    @property
+    def setting_limits(self) -> CameraSettingLimits | None:
+        """The gain and exposure the camera takes now; no camera read.
+
+        Read from the camera at connect and after each change of its
+        readout (pixel format, binning, frame size, conversion gain,
+        line-noise reduction, and the restore that writes them), so it is
+        the range in force. Each setter clamps a value to it.
+
+        Returns:
+            CameraSettingLimits | None: The range; None with no camera.
+
+        Raises:
+            CameraReadFailedError: ``'camera_read_failed'``, the last read of
+                the range failed; raised until a read succeeds.
+        """
+        if not self._scope.camera_connected:
+            return None
+        with self._camera_cache_lock:
+            held = self._setting_limits
+        if isinstance(held, HardwareError):
+            raise CameraReadFailedError(_RANGE_UNREAD) from held
+        return held
+
+    @property
+    def known_setting_limits(self) -> CameraSettingLimits | None:
+        """The camera's gain and exposure range when it is known; no camera read.
+
+        ``setting_limits`` for a display or a wait's bound: a slider's stop,
+        whether a stored value is clamped, how long a frame may take. A range
+        whose last read failed is not known, and this answers None for it
+        where ``setting_limits`` raises. Never a write's bound: a write
+        checked against the range reads ``setting_limits``, and is refused
+        while the range is unread.
+
+        Returns:
+            CameraSettingLimits | None: The range; None with no camera, or
+                while the last read of the range failed.
+
+        Raises:
+            Nothing.
+        """
+        if not self._scope.camera_connected:
+            return None
+        with self._camera_cache_lock:
+            held = self._setting_limits
+        return held if isinstance(held, CameraSettingLimits) else None
+
     @property
     def active(self) -> bool:
         """Whether the camera is connected and active; no camera read.
@@ -3184,6 +4000,10 @@ class CameraAPI:
     def gain_db(self) -> float | None:
         """The gain in dB the camera last reported or took; None when unknown.
 
+        Under a continuous auto-gain arm the camera chooses its own gain,
+        and this is the one from before the arm until ``read_gain_db``
+        reads the camera's.
+
         Raises:
             Nothing.
         """
@@ -3195,8 +4015,8 @@ class CameraAPI:
         """The exposure in ms the camera last reported or took; None when unknown.
 
         Under a continuous auto-gain arm the camera chooses its own exposure,
-        and this is the one from before the arm; ``longest_exposure_ms``
-        bounds what it may be using.
+        and this is the one from before the arm until ``read_exposure_ms``
+        reads the camera's.
 
         Raises:
             Nothing.
@@ -3252,8 +4072,8 @@ class CameraAPI:
     def auto_gain(self) -> CameraAutoMode | None:
         """The camera's auto-gain mode, as the camera last reported or took it;
         None when unknown. Its writers: an arm, the lock that ends it, a
-        one-shot (``ONCE`` until a read finds it ended), and
-        ``read_auto_gain``.
+        one-shot (``ONCE`` until a read finds it ended), and a fresh read
+        of the camera's mode.
 
         Raises:
             Nothing.
@@ -3265,8 +4085,8 @@ class CameraAPI:
     def auto_exposure(self) -> CameraAutoMode | None:
         """The camera's auto-exposure mode, as the camera last reported or took
         it; None when unknown. Its writers: ``set_auto_exposure``; auto-gain,
-        whose arm, lock and one-shot switch exposure with the gain; and
-        ``read_auto_exposure``.
+        whose arm, lock and one-shot switch exposure with the gain; and a
+        fresh read of the camera's mode.
 
         Raises:
             Nothing.
@@ -3310,7 +4130,6 @@ class CameraAPI:
         """
         return ImageMode(self._scope.read_setting('image_mode'))
 
-    @api
     @property
     def longest_exposure_ms(self) -> float | None:
         """The longest exposure the camera may be using now, in ms.
@@ -3328,7 +4147,8 @@ class CameraAPI:
 
         Returns:
             float | None: The bound in ms; None when it is unknown and no
-                camera reports a maximum.
+                maximum is known: none reported, or the last read of the
+                camera's range failed (``setting_limits`` raises it).
 
         Raises:
             Nothing.
@@ -3343,12 +4163,13 @@ class CameraAPI:
         if arm is None:
             bound = self.exposure_ms
         else:
-            ceiling = arm.settings.get('max_exposure_ms')
-            if ceiling:
-                bound = float(ceiling)
+            bound = arm.max_exposure_ms
         if bound is None:
-            limits = self._scope.capabilities.camera_limits
-            bound = limits.exposure_max_ms if limits else None
+            # A bound for a wait, which has a floor of its own: a range whose
+            # read failed is no maximum known, the failure raised by
+            # setting_limits to every caller that checks a value against it.
+            limits = self.known_setting_limits
+            bound = None if limits is None else limits.max_exposure_ms
         if bound is not None and outgoing is not None:
             return max(bound, outgoing[0])
         return bound
@@ -3357,10 +4178,9 @@ class CameraAPI:
     def applied_gain_db_for(self, stored_gain_db: float) -> AppliedGain:
         """What a stored gain becomes on the attached camera.
 
-        The one place the gain cap is applied. A caller that narrows a
-        stored value itself -- against this cap or against a widget's
-        range -- is a second answerer, and the store it writes back is
-        how a user's setting gets destroyed by connecting a smaller body.
+        The stored gain clamped to the attached camera's range, the gain a
+        channel's settings put on it. The stored value is left as it is,
+        so a camera with a wider range takes it again.
 
         Args:
             stored_gain_db: The gain a channel stores, in dB.
@@ -3368,11 +4188,12 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the gain is not a
                 finite number.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera's
+                range could not be read after its last readout change
+                (``setting_limits``).
         """
         refuse_unless_finite_number(stored_gain_db, 'stored_gain_db')
-        limits = self._scope.capabilities.camera_limits
-        stored, applied = cap_stored_value(stored_gain_db, limits.gain_max_db if limits else None)
-        return AppliedGain(stored_db=stored, applied_db=applied, capped=applied != stored)
+        return _applied_gain(stored_gain_db, self.setting_limits)
 
     @api(reads=True)
     def applied_exposure_ms_for(self, stored_exposure_ms: float) -> AppliedExposure:
@@ -3387,20 +4208,123 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the exposure is not a
                 finite number.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera's
+                range could not be read after its last readout change
+                (``setting_limits``).
         """
         refuse_unless_finite_number(stored_exposure_ms, 'stored_exposure_ms')
-        limits = self._scope.capabilities.camera_limits
-        stored, applied = cap_stored_value(
-            stored_exposure_ms, limits.exposure_max_ms if limits else None
+        return _applied_exposure(stored_exposure_ms, self.setting_limits)
+
+    def applied_write_for(
+        self, gain_db: float | None = None, exposure_ms: float | None = None
+    ) -> AppliedWrite:
+        """What a write of this gain and exposure becomes on the attached camera, asked as the write asks.
+
+        ``applied_gain_db_for`` and ``applied_exposure_ms_for`` answer for a
+        display; this answers for a write about to be sent, so a range whose
+        last read failed refuses it as the camera's own writes are refused,
+        naming each setting asked for, and nothing is sent. Changes nothing.
+
+        Args:
+            gain_db: The gain the write carries, in dB; None for none.
+            exposure_ms: The exposure the write carries, in milliseconds;
+                None for none.
+
+        Raises:
+            ArgumentRefusedError: ``'not_a_number'``, a value given is not a
+                finite number.
+            CameraSettingFailedError: ``'camera_read_failed'``, the camera's
+                range could not be read after its last readout change, naming
+                every setting asked for.
+            HardwareCommandRefusedError: ``'not_connected'``, the camera was
+                declared removed by the time the range's read failed.
+        """
+        for value, argument in ((gain_db, 'gain_db'), (exposure_ms, 'exposure_ms')):
+            if value is not None:
+                refuse_unless_finite_number(value, argument)
+        return self._applied_write('applied_write_for', gain_db, exposure_ms, None)
+
+    def _applied_write(
+        self,
+        member: str,
+        gain_db: float | None,
+        exposure_ms: float | None,
+        auto_gain: bool | None,
+    ) -> AppliedWrite:
+        """What a write of ``member`` sends for this gain and exposure, held to the range it asked.
+
+        The range is asked once, as a write asks it (``_range_a_write_needs``),
+        and both values are held to that answer, so a re-read failing between
+        an ask and a second read cannot reach the caller as a bare read. A
+        gain, an exposure and an arm's ceiling are each checked against the
+        range; turning auto-gain off alone needs none.
+
+        Raises:
+            What ``_range_a_write_needs`` raises.
+        """
+        limits = None
+        if gain_db is not None or exposure_ms is not None or auto_gain:
+            limits = self._range_a_write_needs(
+                member, _asked_of_apply(gain_db, exposure_ms, auto_gain)
+            )
+        return AppliedWrite(
+            gain=None if gain_db is None else _applied_gain(gain_db, limits),
+            exposure=None if exposure_ms is None else _applied_exposure(exposure_ms, limits),
         )
-        return AppliedExposure(stored_ms=stored, applied_ms=applied, capped=applied != stored)
+
+    def _applied_ae_bounds_ms(
+        self, settings: AutoGainSettings, *, member: str, mode: CameraAutoMode
+    ) -> tuple[float | None, float | None]:
+        """The exposure bounds an auto loop runs between on the attached camera.
+
+        The one resolution of the stored bounds for every reader: the arm's
+        bound writes, the exposure brought inside them before the arm, the
+        lock's AT_MAXIMUM test, the frame-time bound and the one-shot. The
+        upper is ``max_exposure_ms``; the lower is ``min_exposure_ms`` under
+        ``MINIMIZE_EXPOSURE``, whose loop would otherwise spend gain before
+        exposure down to the camera's shortest, and None, the camera's
+        shortest, under ``MINIMIZE_GAIN``. A bound outside the camera's range
+        applies at the camera's limit and the stored one is kept, the rule a
+        stored channel value follows (``applied_exposure_ms_for``), logged
+        where it is resolved. None stays None. ``member`` and ``mode`` are
+        the auto-gain write's, which a range whose last read failed refuses.
+
+        Returns:
+            (lower, upper), in ms.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, the camera was
+                declared removed by the time the range's read failed.
+            CameraSettingFailedError: ``'camera_read_failed'``, naming
+                ``auto_gain``: the camera's range is unread, so the
+                auto-gain write is not sent.
+        """
+        lower = (
+            settings.min_exposure_ms
+            if settings.profile == AutoGainProfile.MINIMIZE_EXPOSURE
+            else None
+        )
+        bounds = []
+        for name, stored_ms in (('floor', lower), ('ceiling', settings.max_exposure_ms)):
+            if stored_ms is None:
+                bounds.append(None)
+                continue
+            self._range_a_write_needs(member, {'auto_gain': mode})
+            applied = self.applied_exposure_ms_for(stored_ms)
+            if applied.clamped:
+                logger.info(
+                    f'[AG ARM] exposure {name} {applied.stored_ms:g} ms is outside the '
+                    f"camera's range; the loop runs under {applied.applied_ms:g} ms"
+                )
+            bounds.append(applied.applied_ms)
+        return bounds[0], bounds[1]
 
     @api(reads=True)
     def applied_auto_gain_for(self, stored_auto_gain: bool) -> AppliedAutoGain:
         """What a stored auto-gain preference becomes on the attached camera.
 
         See ``applied_gain_db_for``; the same contract for the mode. A camera
-        without hardware auto-gain runs manual whatever the layer stored, and
+        without hardware auto-gain runs manual whatever the channel stored, and
         the stored preference is left alone so a camera that has the mode
         takes it again.
 
@@ -3412,7 +4336,7 @@ class CameraAPI:
         """
         stored = bool(stored_auto_gain)
         applied = stored and self._camera_has_auto_gain()
-        return AppliedAutoGain(stored=stored, applied=applied, capped=applied != stored)
+        return AppliedAutoGain(stored=stored, applied=applied, clamped=applied != stored)
 
     def _camera_has_auto_gain(self) -> bool:
         """Whether the attached camera has hardware auto-gain
@@ -3442,7 +4366,7 @@ class CameraAPI:
         reported or took, with no read of the camera now), None for one that
         is unknown, which the restore leaves as it is. ``auto_gain_arm`` is always present: the standing
         continuous arm, or None when none stood -- a run that ends with
-        its step-end disarm otherwise leaves the loop off while the layer
+        its step-end disarm otherwise leaves the loop off while the channel
         toggle shows on, until a slider write happens to re-arm it.
 
         With a camera active the snapshot also holds its frame size and
@@ -3522,7 +4446,7 @@ class CameraAPI:
             }
         with self._state_lock:
             snapshot['auto_gain_arm'] = self._auto_gain_arm
-            snapshot['held_layer'] = self._held_layer
+            snapshot['held_layer'] = self._held_channel
         _api_log.log(
             VERBOSE,
             f'save_camera_state tag={tag}: '
@@ -3537,7 +4461,8 @@ class CameraAPI:
         """The camera's restorable settings beyond gain and exposure, read live.
 
         Empty when no camera is active. Binning appears only where the camera
-        offers more than one size, the black level only where it can be set.
+        offers more than one size, the black level only where it can be set,
+        or where the camera reports one when its probe failed at bring-up.
         The conversion-gain mode and line-noise reduction are the values held,
         None when unknown: no driver reads them back.
 
@@ -3545,8 +4470,7 @@ class CameraAPI:
             CameraReadFailedError: ``'camera_read_failed'``, a setting the
                 camera offers could not be read.
         """
-        driver = self._driver
-        if not driver or not driver.active:
+        if not self._scope.camera_connected:
             return {}
         caps = self._scope.capabilities
         now = {key: self._read_fresh(key) for key in ('frame_size', 'pixel_format')}
@@ -3557,6 +4481,13 @@ class CameraAPI:
             if black_level is None:
                 raise CameraReadFailedError("The camera's black level could not be read")
             now['black_level'] = black_level
+        elif caps.camera_supports_black_level is None:
+            # Its probe failed at bring-up: the camera's answer now decides.
+            # One that reports none has none to restore; a restore meets the
+            # setter's own live probe.
+            black_level = self._read_black_level_impl()
+            if black_level is not None:
+                now['black_level'] = black_level
         for key in _HELD_TOGGLES:
             now[key] = self._held(key)
         return now
@@ -3571,7 +4502,11 @@ class CameraAPI:
         it differs from the camera's value now, since a write of an unchanged
         one restarts grabbing for nothing; then the
         gain, the exposure and the auto-gain arm. A setting absent from the
-        snapshot, or recorded as None, is skipped and named in the log. The
+        snapshot, or recorded as None, is skipped and named in the log. A
+        gain, exposure, black level or frame size the snapshot carries meets
+        its setter's rule: one the setter refuses is refused before anything
+        is written, and one past the camera's range is put back at the
+        range's end and told (``'value_clamped'``, as unasked-for). The
         auto-gain loop goes back to the snapshot's state: re-armed when an
         arm was recorded, turned off first when none was and one stands now,
         untouched when the snapshot does not say. The restore is one command
@@ -3587,11 +4522,18 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera: none is connected and the snapshot holds a setting
                 to restore, or the restore found it removed.
-            CameraReadFailedError: a setting could not be read to compare;
-                what the camera holds is saved first.
-            CameraSettingRejected: the camera refused binning, frame size or
-                format; the restore stops there, with what the camera holds
-                saved.
+            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, a
+                gain, exposure, black level or frame side in the snapshot
+                that its setter refuses, naming it (a frame side by its
+                axis). Nothing was written.
+            CameraSettingFailedError: the camera did not take the binning, the
+                frame size or the format: ``'camera_rejected'``, it refused
+                the write or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the write is not known;
+                ``'camera_read_failed'``, the compare read or a read the
+                write needs failed, so that write was not sent. The restore
+                stops there, with what the camera holds saved.
         """
         return self._dispatch_camera(
             self._restore_camera_state_impl,
@@ -3614,7 +4556,9 @@ class CameraAPI:
         and named in the log: either the caller deliberately trimmed them
         (autofocus keeps the values its run explicitly targeted) or they were
         unknown at save time -- save_camera_state already WARNed about the
-        latter.
+        latter. A present one meets its setter's rule: refused before any
+        write by its kind and sign (``_refuse_unless_restorable``), and held
+        to the range at its write.
         The auto-gain loop goes back to the snapshot's state: re-armed after
         the setters when an arm was recorded; disarmed before them when none
         was and one stands now (a run aborted between a step's arm and its
@@ -3645,24 +4589,13 @@ class CameraAPI:
             ) or (snapshot.get('auto_gain_arm') is not None):
                 raise _camera_not_connected('restore_camera_state')
             return
-        # An ABSENT field is a legitimate trim (skip quietly); a PRESENT
-        # field that fails validation is a caller bug -- the sanctioned
-        # producer only ever emits valid fields -- so that case warns.
+        # An absent field is a legitimate trim, skipped; a present one its
+        # setter would refuse is refused here, before anything is written.
+        _refuse_unless_restorable(snapshot)
         gain_db = snapshot.get('gain_db')
-        gain_known = common_utils.is_valid_gain_db(gain_db)
-        if not gain_known and snapshot.get('gain_db') is not None:
-            logger.warning(
-                f'[SCOPE API ] restore_camera_state tag={tag}: snapshot '
-                f'carries a non-physical gain ({gain_db!r}); gain left as-is'
-            )
+        gain_known = gain_db is not None
         exposure_ms = snapshot.get('exposure_ms')
-        exposure_known = common_utils.is_valid_exposure_ms(exposure_ms)
-        if not exposure_known and snapshot.get('exposure_ms') is not None:
-            logger.warning(
-                f'[SCOPE API ] restore_camera_state tag={tag}: snapshot '
-                f'carries a non-physical exposure ({exposure_ms!r}); '
-                f'exposure left as-is'
-            )
+        exposure_known = exposure_ms is not None
         # The log of record goes BEFORE the hardware writes: a setter may
         # raise a typed exception mid-restore, and the post-mortem then
         # needs the line stating what this restore was about to do (a
@@ -3686,22 +4619,39 @@ class CameraAPI:
             f'arm={arm_action} '
             f'{_describe_geometry(snapshot)}',
         )
-        # The camera holds the snapshot's layer only once every one of its
+        # The camera holds the snapshot's channel only once every one of its
         # settings is back; until then, and after a trimmed or refused restore,
         # it holds none.
-        self._forget_held_layer()
+        self._forget_held_channel()
         self._restore_camera_geometry_and_save(snapshot)
+
+        def _within_range(setting: str, value: float) -> None:
+            # Held by the rule a setter's value meets (_applied_write), the
+            # range read now the geometry is back; a clamp is told once the
+            # write has landed, as unasked-for.
+            if setting == 'gain_db':
+                sent = self._applied_write(
+                    'restore_camera_state', value, None, None
+                ).gain.applied_db
+                self._set_gain_db_impl(sent)
+            else:
+                sent = self._applied_write(
+                    'restore_camera_state', None, value, None
+                ).exposure.applied_ms
+                self._set_exposure_ms_impl(sent)
+            _tell_clamped((setting, value, sent), solicited=False)
+
         writes = []
         if arm_action == 'disarmed':
-            writes.append(lambda: self._set_auto_gain_impl(False, dict(standing.settings)))
+            writes.append(lambda: self._set_auto_gain_impl(None))
         if gain_known:
-            writes.append(lambda: self._set_gain_db_impl(gain_db))
+            writes.append(lambda: _within_range('gain_db', gain_db))
         if exposure_known:
-            writes.append(lambda: self._set_exposure_ms_impl(exposure_ms))
+            writes.append(lambda: _within_range('exposure_ms', exposure_ms))
         if arm_action == 're-armed':
             writes.append(
                 lambda: self._set_auto_gain_impl(
-                    True, dict(arm.settings), resume_after_capture=arm.resume_after_capture
+                    arm.settings, resume_after_capture=arm.resume_after_capture
                 )
             )
         # Each refusal is reported and the restore goes on to its next write,
@@ -3710,12 +4660,12 @@ class CameraAPI:
         for write in writes:
             try:
                 write()
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 refused = True
                 self._report_refused_write(rejected)
         if gain_known and exposure_known and arm_recorded and not refused:
             with self._state_lock:
-                self._held_layer = snapshot.get('held_layer')
+                self._held_channel = snapshot.get('held_layer')
 
     def _restore_camera_geometry_and_save(self, snapshot: dict) -> None:
         """Write back the snapshot's settings beyond gain and exposure, then save them.
@@ -3730,11 +4680,10 @@ class CameraAPI:
         changed nothing saves nothing.
 
         Raises:
-            CameraReadFailedError: A setting could not be read to compare;
-                what the camera holds is saved first.
-            CameraSettingRejected: The camera refused binning, frame size or
-                format; the restore stops there, as a setter's raise does,
-                with what the camera holds saved.
+            CameraSettingFailedError: The camera refused binning, frame size or
+                format, or its compare read failed (``'camera_read_failed'``);
+                the restore stops there, as a setter's raise does, with what
+                the camera holds saved.
         """
         stored = snapshot.get('stored')
         try:
@@ -3759,173 +4708,300 @@ class CameraAPI:
         """Write back each of the snapshot's settings beyond gain and exposure
         that differs from the camera's value now, in ``_GEOMETRY_ORDER``.
 
+        A compare read that fails sends nothing for its key, and is that
+        key's refusal (``'camera_read_failed'``): binning, frame size and
+        format stop the restore as their refused write would; the black
+        level is reported and the rest go on, as its refused write is.
+
         Raises:
-            CameraReadFailedError: A setting could not be read to compare.
-            CameraSettingRejected: The camera refused binning, frame size or
-                format; the restore stops there, as a setter's raise does.
+            CameraSettingFailedError: The camera refused binning, frame size or
+                format, or its compare read failed (``'camera_read_failed'``);
+                the restore stops there, as a setter's raise does.
         """
         for key in _GEOMETRY_ORDER:
             wanted = snapshot.get(key)
             if wanted is None:
                 continue
-            if key == 'black_level':
-                now = self._read_black_level_impl()
-            elif key in _HELD_TOGGLES:
-                now = self._held(key)
-            else:
-                now = self._read_fresh(key)
-            if now == wanted:
+            if key in ('binning', 'frame_size', 'pixel_format'):
+                if key == 'frame_size':
+                    # Held at the binning just restored, as set_frame_size holds it.
+                    asked = wanted
+                    _, held = self._frame_held_to_limits(
+                        'restore_camera_state', asked['width'], asked['height']
+                    )
+                    wanted = {axis: int(side) for axis, side in held.items()}
+                now = self._read_a_write_needs(
+                    'restore_camera_state', key, wanted, lambda key=key: self._read_fresh(key)
+                )
+                if now == wanted:
+                    continue
+                if key == 'binning':
+                    self._set_binning_impl(wanted)
+                elif key == 'frame_size':
+                    self._set_frame_size_impl(wanted['width'], wanted['height'])
+                    _tell_clamped(
+                        ('frame_width', asked['width'], wanted['width']),
+                        ('frame_height', asked['height'], wanted['height']),
+                        solicited=False,
+                    )
+                else:
+                    self._set_pixel_format_impl(wanted)
                 continue
-            if key == 'binning':
-                self._set_binning_impl(wanted)
-            elif key == 'frame_size':
-                self._set_frame_size_impl(wanted['width'], wanted['height'])
-            elif key == 'pixel_format':
-                self._set_pixel_format_impl(wanted)
-            else:
-                # A value the camera refuses is reported and the rest go on,
-                # as one setting's refusal leaves no other unrestored.
-                try:
-                    if key == 'high_conversion_gain':
-                        self._set_conversion_gain_mode_impl('High' if wanted else 'Low')
-                    elif key == 'line_noise_reduction':
-                        self._set_line_noise_reduction_impl(wanted)
-                    else:
-                        self._set_black_level_impl(wanted)
-                except CameraSettingRejected as rejected:
-                    self._report_refused_write(rejected)
+            # A value the camera refuses, or one it cannot be read to compare,
+            # is reported and the rest go on, as one setting's refusal leaves
+            # no other unrestored.
+            try:
+                if key == 'black_level':
+                    now = self._read_a_write_needs(
+                        'restore_camera_state', key, wanted, self._read_black_level_impl
+                    )
+                else:
+                    now = self._held(key)
+                if now == wanted:
+                    continue
+                if key == 'high_conversion_gain':
+                    self._set_high_conversion_gain_impl(wanted)
+                elif key == 'line_noise_reduction':
+                    self._set_line_noise_reduction_impl(wanted)
+                else:
+                    self._set_black_level_impl(wanted, solicited=False)
+            except CameraSettingFailedError as rejected:
+                self._report_refused_write(rejected)
 
     # --- Camera config orchestration ---
-    def hold_layer(self, layer: str, request: LayerCameraRequest) -> dict | None:
-        """Put ``layer``'s stored settings on the camera unless it holds them, and wait.
+    def hold_channel(self, channel: str) -> CameraSettingsInEffect:
+        """Put ``channel``'s stored settings on the camera unless it holds them, and wait.
 
-        See ``_hold_layer_impl``; this adds the dispatch described on
-        ``_dispatch_camera``. In-process only: the Session reads the layer's
-        store and hands it in.
+        See ``_hold_channel_impl``; this adds the dispatch described on
+        ``_dispatch_camera``. The settings are the channel's stored ones,
+        read here (``_channel_request``), never a caller's.
+
+        Raises:
+            As ``_channel_request`` says, before anything is written; then
+            as ``_hold_channel_impl`` says.
         """
-        # Judged only for a layer that arms auto-gain, as ``apply`` judges it:
-        # a layer with auto-gain off never hands the camera these settings.
-        if request.auto_gain:
-            _refuse_unless_auto_gain_settings(request.auto_gain_settings, 'auto_gain_settings')
+        request = self._channel_request(channel, 'hold_channel')
         return self._dispatch_camera(
-            self._hold_layer_impl,
-            'hold_layer',
-            args=(layer, request),
+            self._hold_channel_impl,
+            'hold_channel',
+            args=(channel, request),
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
         )
 
-    def get_held_layer(self) -> str | None:
-        """The layer whose stored settings the camera holds, read from the record.
+    def hold_channel_writing(
+        self, channel: str, writing: Mapping[str, object]
+    ) -> CameraSettingsInEffect:
+        """Put ``channel``'s settings on the camera as a write is about to store them, and wait.
+
+        ``hold_channel`` for the settings a channel write is about to store:
+        ``writing`` maps dotted settings paths (``'BF.gain_db'``,
+        ``'auto_gain.min_gain_db'``) to the values the write stores,
+        read over the store (``_channel_request``). The camera is asked
+        before the store, so a value it refuses is never stored. The caller
+        stores ``writing`` itself once this returns, so the camera holds
+        ``channel`` at what the store then holds.
+
+        Not API: only the Session's channel writes call it
+        (``tests/guards/test_only_a_channel_write_asks_ahead_of_its_store.py``).
+
+        Raises:
+            As ``hold_channel`` says.
+        """
+        request = self._channel_request(channel, 'hold_channel_writing', writing)
+        return self._dispatch_camera(
+            self._hold_channel_impl,
+            'hold_channel_writing',
+            args=(channel, request),
+            timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
+        )
+
+    def _channel_request(
+        self, channel: str, member: str, writing: Mapping[str, object] = _NOTHING_WRITTEN
+    ) -> ChannelCameraRequest:
+        """``channel``'s stored gain, exposure and auto-gain, with the auto-gain
+        bounds its channel class and the installation's override give it.
+
+        The one builder of a hold's request, on the calling thread. The
+        channel's block is read in one call, so its gain, exposure and
+        auto-gain come from one moment; the bounds are judged only for a
+        channel that arms auto-gain, as ``apply`` judges them: a channel with
+        auto-gain off never hands the camera these settings. Each setting is
+        read as ``writing`` leaves it (``_read_as_written``), so a value
+        derived from a written one, the class's exposure ceiling among them,
+        derives from what is about to be stored.
+
+        Raises:
+            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is no
+                channel; or the stored bounds, read under
+                ``auto_gain``, are ones the arm cannot read
+                (``_refuse_unless_auto_gain_settings``).
+            HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope
+                has no ``channel``, naming ``member``.
+            ConfigurationDefectError: ``'channels_unresolved'``, this scope's
+                channels could not be resolved.
+        """
+        scope = self._scope
+        scope.channel_identity.refuse_unless_on_scope(channel, member, then='be held')
+        stored = _read_as_written(scope, channel, writing)
+        auto_gain_settings = AutoGainSettings.of_stored(
+            _read_as_written(scope, 'auto_gain', writing)
+        ).for_channel(channel, _read_as_written(scope, 'auto_gain.max_exposure_ms', writing))
+        request = ChannelCameraRequest(
+            gain_db=stored['gain_db'],
+            exposure_ms=stored['exposure_ms'],
+            auto_gain=stored['auto_gain'],
+            auto_gain_settings=auto_gain_settings,
+        )
+        if request.auto_gain:
+            _refuse_unless_auto_gain_settings(request.auto_gain_settings, 'auto_gain')
+        return request
+
+    def get_held_channel(self) -> str | None:
+        """The channel whose stored settings the camera holds, read from the record.
 
         Returns:
-            str | None: The layer the Session last put on the camera whole;
-                None when the camera holds no layer's settings: a raw camera
+            str | None: The channel the Session last put on the camera whole;
+                None when the camera holds no channel's settings: a raw camera
                 write came after it (``set_gain_db``, ``set_exposure_ms``,
                 ``apply`` and the other raw doors), a restore was trimmed
                 or refused, the camera refused part of the
-                layer, or no camera is connected.
+                channel, or no camera is connected.
         """
         with self._state_lock:
-            held = self._held_layer
+            held = self._held_channel
         if held is None or held.request is None:
             return None
-        return held.layer
+        return held.channel
 
-    def _holding(self, layer: str, request: LayerCameraRequest) -> _HeldLayer | None:
-        """The record, when the camera holds ``layer`` at ``request``; else None."""
+    def _holding(self, channel: str, request: ChannelCameraRequest) -> _HeldChannel | None:
+        """The record, when the camera holds ``channel`` at ``request``; else None."""
         with self._state_lock:
-            held = self._held_layer
-        if held is not None and held.layer == layer and held.request == request:
+            held = self._held_channel
+        if held is not None and held.channel == channel and held.request == request:
             return held
         return None
 
-    def _hold_layer_for_capture(self, layer: str, request: LayerCameraRequest, member: str) -> None:
-        """``_hold_layer_impl`` from inside a capture's own camera-lane task.
+    def _hold_channel_for_capture(
+        self, channel: str, request: ChannelCameraRequest, member: str
+    ) -> None:
+        """``_hold_channel_impl`` from inside a capture's own camera-lane task.
 
         The capture is already the task its taking admitted, so this is not
         admitted again against whatever holds the scope now: a run that took
         the scope after the capture was put on the lane would otherwise
         refuse the capture it waits for. A write falsifies a recording, so
-        one needed while a recording runs is refused; a layer the camera
+        one needed while a recording runs is refused; a channel the camera
         already holds needs none and is never refused. With the camera
-        holding no layer's settings (a raw camera write came last) nothing
+        holding no channel's settings (a raw camera write came last) nothing
         is written: the raw values stand, and the frame's record says so.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 naming the recording, when a write is needed while one runs;
                 nothing was written.
-            CameraSettingRejected: as ``_hold_layer_impl`` says.
+            CameraSettingFailedError: as ``_hold_channel_impl`` says.
         """
         with self._state_lock:
-            held = self._held_layer
-        if held is None or self._holding(layer, request) is not None:
+            held = self._held_channel
+        if held is None or self._holding(channel, request) is not None:
             return
         claim = self._scope._activity_claim
         refusing = claim.enter_falsifying_change(current_taking()) if claim is not None else None
         if isinstance(refusing, ActivityHolder) and refusing.kind == WorkKind.RECORDING:
-            raise HardwareCommandRefusedError('exclusive_activity_running', member, refusing.kind)
+            raise HardwareCommandRefusedError('scope_held', member, refusing.kind)
         # Any other holder took the scope after this capture was admitted.
         # An activity holding it lets no recording start, so the write is not
         # counted; a control session taken since lets its holder start one,
         # and that recording is not refused for this write -- the capture's
         # one write, already under way when the session was taken.
         try:
-            self._hold_layer_impl(layer, request)
+            self._hold_channel_impl(channel, request)
         finally:
             if claim is not None and refusing is None:
                 claim.leave_falsifying_change()
 
-    def _hold_layer_impl(self, layer: str, request: LayerCameraRequest) -> dict | None:
-        """Put ``layer``'s stored settings on the camera unless it holds them.
+    def _hold_channel_impl(
+        self, channel: str, request: ChannelCameraRequest
+    ) -> CameraSettingsInEffect:
+        """Put ``channel``'s stored settings on the camera unless it holds them.
 
-        The one writer of the camera's held layer. Nothing is written when
-        the camera already holds ``layer`` at this request: every camera
+        The one writer of the camera's held channel. Nothing is written when
+        the camera already holds ``channel`` at this request: every camera
         write invalidates the frames, so a needless one costs the next
-        capture a drain.
+        capture a drain. For the same reason, when it holds ``channel`` with
+        auto-gain off and the request keeps it off, only a gain or an
+        exposure the request changes is written; any other change puts the
+        whole channel on the camera.
 
         Returns:
             The gain and exposure in effect, as
-            ``_apply_settings_impl`` returns them; None when no
-            camera is active.
+            ``_apply_settings_impl`` returns them.
 
         Raises:
-            CameraSettingRejected: as ``_apply_settings_impl``
-                says. The camera is recorded as holding ``layer`` at what it
+            CameraSettingFailedError: as ``_apply_settings_impl``
+                says. The camera is recorded as holding ``channel`` at what it
                 took, with no request, so the next ask writes again.
         """
-        held = self._holding(layer, request)
+        held = self._holding(channel, request)
         if held is not None:
             return held.taken
-        self._forget_held_layer()
+        with self._state_lock:
+            standing = self._held_channel
+        self._forget_held_channel()
+        # Held manual and asked manual, the camera's loop is off and each
+        # setting the request leaves as it was is on the camera. An auto-gain
+        # loop on either side owns the gain and the exposure, and turning it
+        # off or on is the whole apply's.
+        manual = (
+            standing is not None
+            and standing.channel == channel
+            and standing.request is not None
+            and not standing.request.auto_gain
+            and not request.auto_gain
+        )
         try:
-            taken = self._apply_settings_impl(
-                request.gain_db,
-                request.exposure_ms,
-                layer=layer,
-                auto_gain=request.auto_gain,
-                auto_gain_settings=request.auto_gain_settings,
-            )
-        except CameraSettingRejected:
-            now = {'gain_db': self.gain_db, 'exposure_ms': self.exposure_ms}
+            if manual:
+                taken = self._apply_settings_impl(
+                    None if request.gain_db == standing.request.gain_db else request.gain_db,
+                    None
+                    if request.exposure_ms == standing.request.exposure_ms
+                    else request.exposure_ms,
+                    channel=channel,
+                )
+                taken = CameraSettingsInEffect(
+                    gain_db=standing.taken.gain_db if taken.gain_db is None else taken.gain_db,
+                    exposure_ms=(
+                        standing.taken.exposure_ms
+                        if taken.exposure_ms is None
+                        else taken.exposure_ms
+                    ),
+                )
+            else:
+                taken = self._apply_settings_impl(
+                    request.gain_db,
+                    request.exposure_ms,
+                    channel=channel,
+                    auto_gain=request.auto_gain,
+                    auto_gain_settings=request.auto_gain_settings,
+                )
+        except CameraSettingFailedError:
+            now = CameraSettingsInEffect(gain_db=self.gain_db, exposure_ms=self.exposure_ms)
             with self._state_lock:
-                self._held_layer = _HeldLayer(layer, None, now)
+                self._held_channel = _HeldChannel(channel, None, now)
             raise
-        if taken is not None:
-            with self._state_lock:
-                self._held_layer = _HeldLayer(layer, request, taken)
+        with self._state_lock:
+            self._held_channel = _HeldChannel(channel, request, taken)
         return taken
 
-    @api(admitted_by=(Admission.LANE_CALL,))
     def apply(
         self,
         gain_db: float,
         exposure_ms: float,
-        auto_gain: bool | None = None,
-        auto_gain_settings: dict | None = None,
+        auto_gain: SettableAutoMode | None = None,
+        auto_gain_settings: AutoGainSettings | None = None,
         resume_after_capture: bool = True,
-        channel: str = '(unspecified)',
-    ) -> dict | None:
+        channel: str | None = None,
+    ) -> CameraSettingsInEffect:
         """Apply a gain, an exposure and an auto-gain mode in one batched call, and wait.
 
         The batch is one command on the camera's lane, so no other camera
@@ -3935,269 +5011,305 @@ class CameraAPI:
         ceiling, ``auto_gain_settings``' ``max_exposure_ms``. Every write is
         attempted even when an earlier one is refused, so one refused setting
         does not leave the others at a previous channel's values; the refusal
-        is raised once all have run. The range refusals are ``set_gain_db``'s and
-        ``set_exposure_ms``'s.
+        is raised once all have run. A gain or an exposure past the camera's
+        range is set at its end and told, in one notice for both, as
+        ``set_gain_db`` and ``set_exposure_ms`` tell theirs.
 
         Args:
-            gain_db: The gain in dB.
-            exposure_ms: The exposure time in milliseconds.
-            auto_gain: The mode the camera is left in. True arms auto-gain
-                from ``auto_gain_settings``; False turns it off; None, the
+            gain_db: The gain in dB, at least 0.
+            exposure_ms: The exposure time in milliseconds, above 0.
+            auto_gain: The auto-gain mode the camera is left in:
+                ``CameraAutoMode.CONTINUOUS`` arms it from
+                ``auto_gain_settings``; ``OFF`` turns it off; None, the
                 default, leaves the mode as it is and writes none.
-            auto_gain_settings: The arm's settings, read only when
-                ``auto_gain`` is True, which needs them.
-            resume_after_capture: With ``auto_gain`` True, whether a
+            auto_gain_settings: The arm's settings; given with
+                ``CONTINUOUS``, and only with it.
+            resume_after_capture: With ``auto_gain`` ``CONTINUOUS``, whether a
                 capture that locks the arm re-arms it afterwards (live view)
                 or leaves the camera at the locked values (a protocol step).
             channel: The channel these settings belong to, named in the log
-                line; left out, the line says ``(unspecified)``.
+                line; None, the default, names none.
 
         Returns:
-            dict | None: ``{'gain_db': ..., 'exposure_ms': ...}``, each the
-                value now in effect, which differs from the request when the
-                camera snapped it. ``None`` when no camera is active.
+            CameraSettingsInEffect: The gain and the exposure now in effect.
 
         Raises:
-            ArgumentRefusedError: ``'missing_key'``, ``auto_gain`` is True
-                and ``auto_gain_settings`` is None or lacks a key the
-                auto-gain write reads; ``'not_a_number'``, one of its values,
-                the gain or the exposure is not a finite number;
-                ``'key_unknown'``, it holds a key the write does not take;
-                ``'gain_range_inverted'``, its minimum gain is above its
-                maximum. Nothing was written.
-            CameraSettingOutOfRangeError: ``'gain_db_out_of_range'`` or
-                ``'exposure_ms_out_of_range'``, the gain or the exposure is
-                outside the range the camera declares; nothing was written.
+            ArgumentRefusedError: ``'not_offered'``, an ``auto_gain`` other
+                than ``CONTINUOUS`` or ``OFF``; ``'missing_key'``,
+                ``CONTINUOUS`` without ``auto_gain_settings``; ``'not_read'``,
+                ``auto_gain_settings`` with any other ``auto_gain``;
+                ``'not_a_number'``, one of the settings, the gain or the
+                exposure is not a finite number; ``'out_of_range'``, the gain
+                is below 0, the exposure 0 or below, or one of the settings
+                outside its range; ``'gain_range_inverted'``, the settings'
+                minimum gain is above their maximum; ``'not_offered'``, the
+                settings' ``profile`` is not an ``AutoGainProfile``. Nothing
+                was written.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; nothing was written.
-            CameraSettingRejected: The camera did not take the gain, the
+            CameraSettingFailedError: The camera did not take the gain, the
                 exposure or the auto-gain change. When more than one,
                 ``setting`` names each, comma-separated, ``requested`` holds
                 their values in that order, the message carries each
-                sentence, and the reason is ``'camera_no_answer'`` when any
-                of them got no answer.
+                sentence, and the reason is the first any of them carries of
+                ``'camera_no_answer'``, ``'camera_read_failed'`` and
+                ``'camera_rejected'``. With the camera's range unread
+                (``setting_limits``), ``'camera_read_failed'`` naming the
+                gain, the exposure and the auto-gain mode asked for, none
+                of which was written.
         """
-        if auto_gain:
-            if auto_gain_settings is None:
-                raise ArgumentRefusedError('missing_key', argument='auto_gain_settings', value=None)
-            _refuse_unless_auto_gain_settings(auto_gain_settings, 'auto_gain_settings')
+        arm = None
+        if auto_gain is not None:
+            # No door judges this member's arguments, so it judges its own.
+            refuse_unless_offered(
+                CameraAutoMode,
+                auto_gain,
+                'auto_gain',
+                within=typing.get_args(SettableAutoMode.__value__),
+            )
+            arm = _arm_of(auto_gain, auto_gain_settings, 'auto_gain_settings')
+        elif auto_gain_settings is not None:
+            raise ArgumentRefusedError(
+                'not_read',
+                argument='auto_gain_settings',
+                value=auto_gain_settings,
+                takes=f'with auto_gain {CameraAutoMode.CONTINUOUS.value!r}',
+            )
+        armed = None if auto_gain is None else arm is not None
         # The range is the connected camera's, as for the single setters.
         self.refuse_camera_not_connected('apply')
-        limits = self._scope.capabilities.camera_limits
-        self._refuse_out_of_range(
+        limits = self._range_a_write_needs('apply', _asked_of_apply(gain_db, exposure_ms, armed))
+        gain_sent = _held_to_range(
             'gain_db',
             gain_db,
-            limits.gain_min_db if limits else None,
-            limits.gain_max_db if limits else None,
-            noun='gain',
-            unit='dB',
+            limits.min_gain_db if limits else None,
+            limits.max_gain_db if limits else None,
         )
-        self._refuse_out_of_range(
+        exposure_sent = _held_to_range(
             'exposure_ms',
             exposure_ms,
-            limits.exposure_min_ms if limits else None,
-            limits.exposure_max_ms if limits else None,
-            noun='exposure',
-            unit='ms',
+            limits.min_exposure_ms if limits else None,
+            limits.max_exposure_ms if limits else None,
         )
-        return self._dispatch_camera(
-            self._no_layers_write(self._apply_settings_impl),
+        in_effect = self._dispatch_camera(
+            self._no_channels_write(self._apply_settings_impl),
             'apply',
-            args=(gain_db, exposure_ms),
+            args=(gain_sent, exposure_sent),
             kwargs={
-                'layer': channel,
-                'auto_gain': auto_gain,
-                'auto_gain_settings': auto_gain_settings,
+                'channel': channel,
+                'auto_gain': armed,
+                'auto_gain_settings': arm,
                 'resume_after_capture': resume_after_capture,
             },
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
         )
+        _tell_clamped(
+            ('gain_db', gain_db, gain_sent),
+            ('exposure_ms', exposure_ms, exposure_sent),
+            solicited=True,
+        )
+        return in_effect
 
     def _apply_settings_impl(
         self,
-        gain_db: float,
-        exposure_ms: float,
+        gain_db: float | None,
+        exposure_ms: float | None,
         *,
-        layer: str,
+        channel: str | None,
         auto_gain: bool | None = None,
-        auto_gain_settings: dict | None = None,
+        auto_gain_settings: AutoGainSettings | None = None,
         resume_after_capture: bool = True,
-    ) -> dict | None:
-        """Apply per-layer camera settings in a single batched call.
+    ) -> CameraSettingsInEffect:
+        """Apply per-channel camera settings in a single batched call.
 
         Sets gain, exposure, and auto-gain state. Replaces 3 separate
         IOTask queues with a single call for atomicity. Turning auto-gain
         off goes first and arming it goes last, so gain and exposure are
         written with the camera's loop off. Arming may clamp
-        the exposure just handed in down to the layer class's auto-exposure
+        the exposure just handed in down to the channel class's auto-exposure
         ceiling (the loop cannot bring an exposure above its bound back
         inside it); the log line below reports the request, the arm's own
         line records the clamp.
 
         Every write is attempted even when an earlier one is refused, so one
-        refused setting does not leave the others at a previous layer's
+        refused setting does not leave the others at a previous channel's
         values; the refusal is raised once all of them have run.
 
         Args:
-            gain_db: Camera gain in dB.
-            exposure_ms: Exposure time in milliseconds.
-            layer: The layer these settings belong to. Required, and
-                keyword-only: two layers sharing a gain and an exposure
+            gain_db: Camera gain in dB; None leaves the gain as it is and
+                writes none.
+            exposure_ms: Exposure time in milliseconds; None leaves the
+                exposure as it is and writes none.
+            channel: The channel these settings belong to. Required, and
+                keyword-only: two channels sharing a gain and an exposure
                 otherwise write identical log lines, and one apply becomes
-                indistinguishable from two. Every caller already holds it.
+                indistinguishable from two. None when the caller names none
+                (``apply`` given no channel).
             auto_gain: The auto-gain mode to leave the camera in: True arms
                 it, False turns it off, None leaves the mode as it is and
                 writes none. A camera without hardware auto-gain applies
                 True as manual (``applied_auto_gain_for``); the store keeps it.
-            auto_gain_settings: Dict with target_brightness, min_gain_db, max_gain_db;
-                               read only when auto_gain is True, which needs it.
+            auto_gain_settings: The arm's settings; read only when
+                ``auto_gain`` is True, which needs them.
 
         Returns:
-            dict | None: ``{'gain_db': ..., 'exposure_ms': ...}``, each the
-                value now in effect (see ``_set_gain_db_impl``). ``None``
-                when no camera is active.
+            CameraSettingsInEffect: Each value now in effect (see
+                ``_set_gain_db_impl``), or None for one not written.
 
         Raises:
-            CameraSettingRejected: The camera did not take the gain, the
+            CameraSettingFailedError: The camera did not take the gain, the
                 exposure or the auto-gain change. When more than one, ``setting``
-                names each, comma-separated, ``requested`` holds their values in
-                that order, the message carries each sentence, and the reason is
-                ``'camera_no_answer'`` when any of them got no answer.
+                names each, comma-separated, ``requested`` and ``in_effect``
+                hold their values in that order, the message carries each
+                sentence, and the reason is
+                the first any of them carries of ``'camera_no_answer'``,
+                ``'camera_read_failed'`` and ``'camera_rejected'``. With
+                the camera's range unread (``setting_limits``),
+                ``'camera_read_failed'`` naming every part asked for, none
+                of which was written.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active, or one declared removed by the time
+                the range's read failed.
         """
-        if not self._driver or not self._driver.active:
-            return None
-        # These arrive as the layer's STORED values, which a smaller camera
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('apply')
+        # These arrive as the channel's STORED values, which a smaller camera
         # need not be able to reach. Capping here is what lets the store keep
         # the user's intent: the write below carries a value this body takes,
         # so the chunk target and the cache record what the sensor is actually
-        # at, and no driver is asked for a value it would refuse (pylon) or
-        # silently self-clamp while reporting success (IDS, FX2) -- that
+        # at, and no driver is asked for a value it would refuse (pylon, IDS)
+        # or silently self-clamp while reporting success (FX2) -- that
         # divergence is why the cap cannot be left to the driver.
-        gain = self.applied_gain_db_for(gain_db)
-        exposure = self.applied_exposure_ms_for(exposure_ms)
+        if gain_db is not None:
+            refuse_unless_finite_number(gain_db, 'stored_gain_db')
+        if exposure_ms is not None:
+            refuse_unless_finite_number(exposure_ms, 'stored_exposure_ms')
+        applied = self._applied_write('apply', gain_db, exposure_ms, auto_gain)
+        gain, exposure = applied.gain, applied.exposure
         auto = None if auto_gain is None else self.applied_auto_gain_for(auto_gain)
 
         def _write_mode():
             return self._set_auto_gain_impl(
-                auto.applied, settings=auto_gain_settings, resume_after_capture=resume_after_capture
+                auto_gain_settings if auto.applied else None,
+                resume_after_capture=resume_after_capture,
             )
 
         # The camera's loop owns gain and exposure while it runs: a value
         # written under it is answered as applied and then taken back by the
         # loop's next update, and turning the loop off afterwards freezes the
-        # loop's value. So a manual layer's values are written once the loop
-        # is off, and an auto layer's seed values before it is armed (the
+        # loop's value. So a manual channel's values are written once the loop
+        # is off, and an auto channel's seed values before it is armed (the
         # arm's ceiling clamp reads the exposure just written).
-        refused: list[CameraSettingRejected] = []
+        refused: list[CameraSettingFailedError] = []
 
         def _attempt(write):
             try:
                 return write()
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 refused.append(rejected)
                 return None
 
         if auto is not None and not auto.applied:
             _attempt(_write_mode)
-        gain_result = _attempt(lambda: self._set_gain_db_impl(gain.applied_db))
-        exposure_result = _attempt(lambda: self._set_exposure_ms_impl(exposure.applied_ms))
+        gain_result = (
+            None if gain is None else _attempt(lambda: self._set_gain_db_impl(gain.applied_db))
+        )
+        exposure_result = (
+            None
+            if exposure is None
+            else _attempt(lambda: self._set_exposure_ms_impl(exposure.applied_ms))
+        )
         if auto is not None and auto.applied:
             _attempt(_write_mode)
-        # Both numbers when the camera held one down, so a bundle shows the
-        # intent that was stored next to the value the sensor took; one
-        # number would read as the user having chosen the lower one.
-        capped_note = ''
-        if gain.capped or exposure.capped:
-            capped_note = f' capped(stored gain={gain.stored_db}dB exp={exposure.stored_ms}ms)'
-        if auto is not None and auto.capped:
-            capped_note += ' capped(stored auto_gain=True: no hardware auto-gain)'
+        # Every number written when the camera held one down, so a bundle
+        # shows the intent that was stored next to the value the sensor took;
+        # the clamped one alone would read as the user having chosen it.
+        stored = []
+        if (gain is not None and gain.clamped) or (exposure is not None and exposure.clamped):
+            if gain is not None:
+                stored.append(f'gain={gain.stored_db}dB')
+            if exposure is not None:
+                stored.append(f'exp={exposure.stored_ms}ms')
+        clamped_note = f' clamped(stored {" ".join(stored)})' if stored else ''
+        if auto is not None and auto.clamped:
+            clamped_note += ' clamped(stored auto_gain=True: no hardware auto-gain)'
         mode = 'unchanged' if auto is None else auto.applied
+        gain_said = 'unchanged' if gain is None else f'{gain.applied_db}dB'
+        exposure_said = 'unchanged' if exposure is None else f'{exposure.applied_ms}ms'
         _api_log.log(
             VERBOSE,
-            f'camera.apply layer={layer} gain={gain.applied_db}dB '
-            f'exp={exposure.applied_ms}ms auto_gain={mode}{capped_note}',
+            f'camera.apply channel={channel} gain={gain_said} '
+            f'exp={exposure_said} auto_gain={mode}{clamped_note}',
         )
         if len(refused) == 1:
             raise refused[0]
         if refused:
-            # Not answered when any part got no answer: what the camera holds
-            # is then not known, whatever the other parts said.
-            raise CameraSettingRejected(
+            # The first reason any part carries, in _COMBINED_REASONS' order:
+            # a value now not known outranks a write not sent, which outranks
+            # a write the camera refused.
+            reasons = {r.reason for r in refused}
+            raise CameraSettingFailedError(
                 ','.join(r.setting for r in refused),
                 tuple(r.requested for r in refused),
                 message=' '.join(str(r) for r in refused),
-                reason=(
-                    'camera_no_answer'
-                    if any(r.reason == 'camera_no_answer' for r in refused)
-                    else 'camera_rejected'
-                ),
+                reason=next(reason for reason in _COMBINED_REASONS if reason in reasons),
+                in_effect=tuple(r.in_effect for r in refused),
             ) from refused[0]
-        return {'gain_db': gain_result, 'exposure_ms': exposure_result}
+        return CameraSettingsInEffect(gain_db=gain_result, exposure_ms=exposure_result)
 
-    def auto_gain_once(
-        self,
-        state: bool,
-        target_brightness: float,
-        min_gain_db: float,
-        max_gain_db: float,
-        ae_max_exposure_ms: float | None = None,
-    ) -> None:
+    def auto_gain_once(self, settings: AutoGainSettings) -> None:
         """Run one-shot auto-gain, and wait for it.
 
         See ``_auto_gain_once_impl`` for the settle contract; this adds
         the dispatch described on ``_dispatch_camera`` and the raise below.
+        The one-shot aims for ``settings``' target within its gain bounds and
+        exposure bounds, under its profile; it records no arm.
 
         Raises:
-            CameraSettingRejected: The camera refused the one-shot; nothing
+            CameraSettingFailedError: The camera refused the one-shot; nothing
                 is shown here.
+                Its ``reason`` says how.
             CameraSettingUnsupportedError: The camera has no hardware
                 auto-gain.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one removed during the write.
+            ArgumentRefusedError: as ``set_auto_gain`` refuses its
+                ``settings``; nothing is sent.
         """
+        _refuse_unless_auto_gain_settings(settings, 'settings')
         self._dispatch_camera(
-            self._no_layers_write(self._auto_gain_once_impl),
+            self._no_channels_write(self._auto_gain_once_impl),
             'auto_gain_once',
-            args=(state, target_brightness, min_gain_db, max_gain_db),
-            kwargs={'ae_max_exposure_ms': ae_max_exposure_ms},
+            args=(settings,),
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
         )
 
-    def _auto_gain_once_impl(
-        self,
-        state: bool,
-        target_brightness: float,
-        min_gain_db: float,
-        max_gain_db: float,
-        ae_max_exposure_ms: float | None = None,
-    ) -> None:
+    def _auto_gain_once_impl(self, settings: AutoGainSettings) -> None:
         """Run auto-gain for a single frame on the camera.
 
         Args:
-            state: True to enable one-shot auto-gain.
-            target_brightness: Target brightness (0.0 to 1.0).
-            min_gain_db: Minimum gain in dB.
-            max_gain_db: Maximum gain in dB.
-            ae_max_exposure_ms: Optional per-channel-class upper bound (ms)
-                on the exposure auto-exposure may drive to.
+            settings: The target, the gain bounds and the exposure ceiling
+                (``max_exposure_ms``) the one-shot settles within.
 
         Raises:
-            CameraSettingRejected: The write did not apply
-                (``_camera_write``); the arm and the cache are left as they
-                were.
+            CameraSettingFailedError: The write did not apply
+                (``_camera_write``). A one-shot the camera refused also turns
+                both auto modes Off and clears any arm standing
+                (``_auto_off_after_refused_arm``).
+                Its ``reason`` says how.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active.
         """
-        if not self._driver or not self._driver.active:
-            return
+        if not self._scope.camera_connected:
+            raise _camera_not_connected('auto_gain_once')
         if not self._camera_has_auto_gain():
-            if state:
-                raise _absent_mode_refusal(
-                    'auto_gain',
-                    state,
-                    'automatic gain',
-                    offered=(False,),
-                    consequence=_AUTO_MODE_STAYS,
-                )
-            return
+            raise _absent_mode_refusal(
+                'auto_gain',
+                CameraAutoMode.ONCE,
+                'automatic gain',
+                offered=(CameraAutoMode.OFF,),
+                consequence=_AUTO_MODE_STAYS,
+            )
         # One-shot AG changes both gain and exposure on the camera from a single
         # driver call; the pipeline still needs frames to flush the converged
         # values, so both validity markers must go RED until they settle. The
@@ -4205,27 +5317,42 @@ class CameraAPI:
         # target and fall back to skip-frames settling. Both invalidations and
         # target-clears are forced -- one call, two sources, no value write the
         # authority could observe.
-        self._camera_write(
-            lambda: self._driver.auto_gain_once(
-                state=state,
-                target_brightness=target_brightness,
-                min_gain_db=min_gain_db,
-                max_gain_db=max_gain_db,
-                ae_max_exposure_ms=ae_max_exposure_ms,
-            ),
-            member='auto_gain_once',
-            refusal=lambda: _mode_rejection('auto_gain', state, 'one-shot auto-gain'),
-            force_invalidate=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
-            force_clear=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
-            # The one-shot runs both loops once, and the camera turns them off
-            # when it is done: until a read finds Off, it is still running. A
-            # one-shot not run changes neither.
-            cache_update=(
-                {'auto_gain': CameraAutoMode.ONCE, 'auto_exposure': CameraAutoMode.ONCE}
-                if state
-                else None
-            ),
+        floor_ms, ceiling_ms = self._applied_ae_bounds_ms(
+            settings, member='auto_gain_once', mode=CameraAutoMode.ONCE
         )
+
+        def refused(held: Mapping[str, object]) -> CameraSettingFailedError:
+            return _mode_rejection('auto_gain', CameraAutoMode.ONCE, 'one-shot auto-gain', held)
+
+        try:
+            self._camera_write(
+                lambda: self._driver.auto_gain_once(
+                    state=True,
+                    target_brightness=settings.target_brightness,
+                    min_gain_db=settings.min_gain_db,
+                    max_gain_db=settings.max_gain_db,
+                    ae_max_exposure_ms=ceiling_ms,
+                    ae_min_exposure_ms=floor_ms,
+                    profile=AutoGainProfile(settings.profile),
+                ),
+                member='auto_gain_once',
+                refusal=refused,
+                force_invalidate=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
+                force_clear=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
+                # The one-shot runs both loops once, and the camera turns them
+                # off when it is done: until a read finds Off, it is still
+                # running.
+                cache_update={
+                    'auto_gain': CameraAutoMode.ONCE,
+                    'auto_exposure': CameraAutoMode.ONCE,
+                },
+            )
+        except CameraSettingFailedError as rejected:
+            if rejected.reason == 'camera_rejected':
+                raise self._auto_off_after_refused_arm('auto_gain_once', refused) from (
+                    rejected.__cause__
+                )
+            raise
         with self._state_lock:
             self._auto_gain_arm = None
         # One-shot AG always ends with the auto cycle complete and the
@@ -4233,35 +5360,7 @@ class CameraAPI:
         # converged value while LVP's cache is still pre-auto.
         self._refresh_cache_from_hardware_after_auto()
 
-    @api(in_process=True, engineering=True)
-    @contextlib.contextmanager
-    def suppress_value_warnings(self) -> Iterator[None]:
-        """Suppress programmatic value-range warnings (sub-0.1ms exposure
-        and similar) for the duration of the `with` block.
-
-        Used by sweep-style internal callers (camera characterization
-        dynamic_range / linearity stages) that walk the full setting
-        range deliberately. The warnings exist for L1 researchers who
-        type microsecond values thinking ms; they're noise when the
-        char tool is exercising the API as designed.
-
-        Restores the prior flag value (not unconditionally False) so
-        nested `with` blocks behave correctly. Restoration runs on
-        exception too -- exiting an exception-aborted char run leaves
-        the API in a clean state for the next user action.
-
-        Raises:
-            Nothing.
-        """
-        prior = self._suppress_value_warnings
-        self._suppress_value_warnings = True
-        try:
-            yield
-        finally:
-            self._suppress_value_warnings = prior
-
     # --- Frame-flow listeners ---
-    @api(in_process=True, event=GainChanged)
     def add_gain_listener(self, listener: Callable[[float], None]) -> None:
         """Register a callback for each change of the camera's gain.
 
@@ -4281,7 +5380,6 @@ class CameraAPI:
         with self._camera_listeners_lock:
             self._gain_listeners.append(listener)
 
-    @api(in_process=True)
     def remove_gain_listener(self, listener: Callable[[float], None]) -> None:
         """Unregister a gain listener.
 
@@ -4299,7 +5397,6 @@ class CameraAPI:
             except ValueError:
                 pass
 
-    @api(in_process=True, event=ExposureChanged)
     def add_exposure_listener(self, listener: Callable[[float], None]) -> None:
         """Register a callback for each change of the camera's exposure.
 
@@ -4319,7 +5416,6 @@ class CameraAPI:
         with self._camera_listeners_lock:
             self._exposure_listeners.append(listener)
 
-    @api(in_process=True)
     def remove_exposure_listener(self, listener: Callable[[float], None]) -> None:
         """Unregister an exposure listener.
 

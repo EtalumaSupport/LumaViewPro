@@ -20,7 +20,6 @@ real module loads. Hardware tests are gated by markers (`ids_hardware`,
 import faulthandler
 import functools
 import gc
-import importlib
 import json
 import logging
 import os
@@ -33,18 +32,18 @@ import threading
 import time
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import psutil
 import pytest
 
 from _lumascope.drivers import host_clock
+from _lumascope.modules.app_environment import set_kivy_environment
 
-# Keep Kivy from writing anything to ~/.kivy/logs/ during tests. App code
-# sets these in lumaviewpro.py + src/_lumascope/lvp_logger.py, but pytest may import Kivy
-# before either runs, so set them here as well.
-os.environ.setdefault('KIVY_NO_CONSOLELOG', '1')
-os.environ.setdefault('KIVY_NO_FILELOG', '1')
+# The suite's Kivy starts in the GUI's environment: no ~/.kivy/logs, no
+# command line read, its WARNING level. A test may import Kivy before
+# anything of the app's runs, so it is set here, first.
+set_kivy_environment()
 
 # ---------------------------------------------------------------------------
 # Path setup -- the checkout's root for `tests.` and `ui.`. Its src/ is first
@@ -60,10 +59,13 @@ os.environ['PYTHONPATH'] = os.pathsep.join(
 
 # Typed pypylon stand-in (real handler bases + exception types). Needs the
 # repo-root path insert above.
+from tests import ids_peak_stub as _ids_peak_stub
 from tests import pypylon_stub as _pypylon_stub
+from tests import host_power_stub as _host_power_stub
 from tests import usb_stub as _usb_stub
+from tests.stand_in import StandIn
 from tests.bench_results import bench_results_dir
-from tests.scope_fakes import build_scope
+from tests.scope_fakes import build_scope, construct_scope
 from _lumascope.drivers.sim_wire.backend import runtime_platform
 
 
@@ -127,8 +129,8 @@ if BENCH_RUN:
 
 def install_mock_deps():
     """Install MagicMock stand-ins for the layers a test never has: the GUI
-    (kivy), the camera SDKs, the USB bus, the network client (requests), the
-    user directories (platformdirs) and the logger.
+    (kivy), the camera SDKs, the USB bus, the network client (requests) and
+    the user directories (platformdirs).
 
     Never a library the test runner itself reads: pytest-xdist takes its
     auto worker count from psutil.cpu_count(), and a mock there builds zero
@@ -137,48 +139,19 @@ def install_mock_deps():
     Idempotent. Skips SDK mocks when the corresponding --run-*-hardware
     flag is set, so the real SDK can load.
     """
-    mock_lvp_logger = MagicMock()
-    # The module stays a stand-in, since importing it opens a rotating file
-    # in the source tree's log folder; its loggers are the real ones under
-    # their production names, so what production writes reaches the test's
-    # captured log and a red says why. Unlike production, the camera,
-    # protocol and metrics loggers propagate, or the run's strike line
-    # would not reach caplog; a line production writes to both the main
-    # and the camera log is therefore captured twice, and a test counting
-    # lines filters by record.name.
-    mock_lvp_logger.logger = logging.getLogger('lvp_logger')
-    mock_lvp_logger.camera_logger = logging.getLogger('LVP.camera')
-    mock_lvp_logger.protocol_logger = logging.getLogger('LVP.protocol')
-    mock_lvp_logger.metrics_logger = logging.getLogger('LVP.metrics')
-    mock_lvp_logger.version = 'test'
-    # The build identity as the real module answers it for a source tree with
-    # no commit to name: a record that writes it into JSON gets a string or
-    # None, never a MagicMock that cannot be serialized.
-    mock_lvp_logger.build_timestamp = ''
-    mock_lvp_logger.git_revision = MagicMock(return_value=None)
-    # Real writable path: production code (e.g. diagnostics probes) now reads
-    # log_dir to place output under the log folder. Without this it would be an
-    # auto-MagicMock, and Path(mock) -> Path('MagicMock/mock.log_dir/<id>'),
-    # which mkdir() leaks into the repo root.
-    mock_lvp_logger.log_dir = tempfile.gettempdir()
-    mock_lvp_logger.is_thread_paused = MagicMock(return_value=False)
-    mock_lvp_logger.unpause_thread = MagicMock()
-    mock_lvp_logger.pause_thread = MagicMock()
-
     deps = {
         # General heavy deps
-        'platformdirs': MagicMock(),
-        '_lumascope.lvp_logger': mock_lvp_logger,
-        'requests': MagicMock(),
-        'requests.structures': MagicMock(),
-        'kivy': MagicMock(),
-        'kivy.clock': MagicMock(),
+        'platformdirs': StandIn(),
+        'requests': StandIn(),
+        'requests.structures': StandIn(),
+        'kivy': StandIn(),
+        'kivy.clock': StandIn(),
         # EventLoop.status must read as a RUNNING loop: the pre-mainloop
         # popup detector fires on 'idle', and a bare MagicMock attribute
         # would compare unequal to every real value and false-negative --
         # or, gated the other way, mark every headless popup pre-mainloop.
-        'kivy.base': MagicMock(EventLoop=MagicMock(status='started')),
-        'kivy.app': MagicMock(),
+        'kivy.base': StandIn(EventLoop=StandIn(status='started')),
+        'kivy.app': StandIn(),
         # FX2 / libusb -- skipped when --run-fx2-hardware is set. A typed
         # stub: the driver tells a timeout from a removal by these
         # libraries' exception classes.
@@ -194,23 +167,33 @@ def install_mock_deps():
         'pypylon': _pypylon_stub.pypylon,
         'pypylon.pylon': _pypylon_stub.pylon,
         'pypylon.genicam': _pypylon_stub.genicam,
-        'ids_peak': MagicMock(),
-        'ids_peak.ids_peak': MagicMock(),
-        'ids_peak.ids_peak_ipl_extension': MagicMock(),
-        'ids_peak_ipl': MagicMock(),
+        # IDS peak gets typed node and exception classes, which the driver
+        # tells a node and a failure by; the rest stays a MagicMock.
+        'ids_peak': _ids_peak_stub.package,
+        'ids_peak.ids_peak': _ids_peak_stub.ids_peak,
+        'ids_peak.ids_peak_ipl_extension': StandIn(),
+        'ids_peak_ipl': StandIn(),
     }
     for name, mock_mod in deps.items():
         if name in _skip_mocks:
             continue
         sys.modules.setdefault(name, mock_mod)
-        # A stand-in inside the API's package is bound on the package too, as
-        # the import system binds a module it loads, so `_lumascope.lvp_logger.x`
-        # reads the stand-in.
-        package, _, child = name.rpartition('.')
-        if package == '_lumascope':
-            setattr(importlib.import_module(package), child, sys.modules[name])
 
     _install_kivy_uix_stubs()
+    # The host's sleep request: a test never holds the computer awake, and
+    # every host answers alike.
+    _host_power_stub.install()
+
+    # The simulator suite runs the real logger with its files declined, so no
+    # session opens the log folder, and what production saves beside the logs
+    # (a diagnostics run's results) goes to the temporary folder: a simulated
+    # result is never the instrument's. A bench run keeps its files and its
+    # folder.
+    if not BENCH_RUN:
+        import _lumascope.lvp_logger
+
+        _lumascope.lvp_logger.log_dir = tempfile.gettempdir()
+        _lumascope.lvp_logger.configure_logging(log_files=False)
 
 
 class StubWidget:
@@ -254,9 +237,9 @@ def _install_kivy_uix_stubs():
         'kivy.properties',
         'kivy.uix',
     ):
-        sys.modules.setdefault(name, MagicMock())
+        sys.modules.setdefault(name, StandIn())
 
-    # One name per `from kivy.uix.<mod> import <Base>` in ui/ (ui/sim_walk.py
+    # One name per `from kivy.uix.<mod> import <Base>` in ui/ (ui/walk.py
     # included), src/_lumascope/modules/, plugins/, lumaviewpro.py -- keep in sync with that
     # import set.
     bases = {
@@ -270,6 +253,7 @@ def _install_kivy_uix_stubs():
         'label': ('Label',),
         'modalview': ('ModalView',),
         'popup': ('Popup',),
+        'progressbar': ('ProgressBar',),
         'scatter': ('Scatter',),
         'scrollview': ('ScrollView',),
         'slider': ('Slider',),
@@ -285,7 +269,7 @@ def _install_kivy_uix_stubs():
             setattr(mod, class_name, StubWidget)
         sys.modules.setdefault(full_name, mod)
 
-    # ui/sim_walk.py drives the window with Kivy's test touch; the class is a
+    # ui/walk.py drives the window with Kivy's test touch; the class is a
     # stand-in here like every other Kivy name, so the real driver module
     # imports and a test patches the one member it asks.
     tests_pkg = ModuleType('kivy.tests')
@@ -298,30 +282,41 @@ def _install_kivy_uix_stubs():
 # Run at conftest import time -- before any test file is collected.
 install_mock_deps()
 
+# A bench run owns its process's logging, as LumaViewPro does: importing the
+# real logger configures nothing, so the run starts it, before any test.
+if BENCH_RUN:
+    from _lumascope.lvp_logger import start_program_logging
+
+    start_program_logging()
+
 
 def _install_host_absent_production_modules():
     """A production module this host cannot import gets an importable shell.
 
-    ``src/_lumascope/drivers/winusb_iso.py`` imports ``ctypes.WinDLL`` at module scope, so on
+    ``src/_lumascope/drivers/windows_usb.py`` imports ``ctypes.WinDLL`` at module scope, so on
     macOS and Linux the import raises; ``src/_lumascope/drivers/fx2driver.py`` reaches it
-    only on Windows. A test of the WinUSB transport patches what the
-    transport asks for, ``WinUsbIsoReader`` and ``device_bindings``, on the
-    module, the same call on every host; here the module exists to be
-    patched. The guard
+    only on Windows. A test of the Windows transport patches what the
+    transport asks for, ``device_bindings``, on the module, the same call on
+    every host; here the module exists to be
+    patched, and to name what the USB census imports from it on Windows
+    (``usb_devices``, ``hub_port``, ``present_devices``) for the guards
+    that resolve those imports. The guard
     ``tests/guards/test_no_test_installs_a_module_stand_in.py`` keeps this
     the one place.
     """
     try:
-        import _lumascope.drivers.winusb_iso
+        import _lumascope.drivers.windows_usb
     except ImportError:
         import _lumascope.drivers
 
-        shell = ModuleType('_lumascope.drivers.winusb_iso')
-        shell.WinUsbIsoReader = None
+        shell = ModuleType('_lumascope.drivers.windows_usb')
         shell.device_bindings = None
-        sys.modules.setdefault('_lumascope.drivers.winusb_iso', shell)
+        shell.usb_devices = None
+        shell.hub_port = None
+        shell.present_devices = None
+        sys.modules.setdefault('_lumascope.drivers.windows_usb', shell)
         # The dotted form of monkeypatch.setattr walks the package's attributes.
-        _lumascope.drivers.winusb_iso = sys.modules['_lumascope.drivers.winusb_iso']
+        _lumascope.drivers.windows_usb = sys.modules['_lumascope.drivers.windows_usb']
 
 
 _install_host_absent_production_modules()
@@ -330,46 +325,16 @@ _install_host_absent_production_modules()
 # ---------------------------------------------------------------------------
 # A real serial port is unreachable from a test
 # ---------------------------------------------------------------------------
-# Both boards connect inside their constructors: SerialBoard enumerates with
-# list_ports.comports and opens the match with serial.Serial. A test that
-# reaches a real board therefore opens the bench's port when a scope is
-# attached (two concurrent full-suite runs held both boards' ports and
-# interrupted the motor firmware) and passes quietly through the no-port
-# path when none is, so the suite behaved differently by what was plugged
-# in. Unless --run-hardware is set, enumeration finds nothing and the open
-# raises, and the TOUCH fails the test at its end: the driver registry's
-# auto mode swallows a failed constructor into a null driver, so an
-# exception alone would let the test go green on a null board, which is
-# the quiet pass again.
-SERIAL_REFUSAL_BANNER = 'REAL SERIAL PORT REACHED'
-_serial_touches: list[tuple[str, str]] = []
-
-
-def _install_serial_refusers():
-    import serial
-    import serial.tools.list_ports as list_ports
-
-    real_serial = serial.Serial
-
-    def refused_comports(*args, **kwargs):
-        _serial_touches.append(('enumerate', 'serial.tools.list_ports.comports'))
-        return []
-
-    class RefusedSerial(real_serial):
-        # A subclass, so a Mock(spec=serial.Serial) keeps the real methods;
-        # only the open is intercepted. Refused in __new__, before an instance
-        # exists, since pyserial's __del__ closes a half-built one and raises.
-        def __new__(cls, *args, **kwargs):
-            port = kwargs.get('port') or (args[0] if args else '?')
-            _serial_touches.append(('open', str(port)))
-            raise serial.SerialException(f'{SERIAL_REFUSAL_BANNER}: {port} (no --run-hardware)')
-
-    list_ports.comports = refused_comports
-    serial.Serial = RefusedSerial
-
+# Unless --run-hardware is set, enumeration finds nothing and the open
+# raises, and the TOUCH fails the test at its end (why the touch, not the
+# raise, and how a child process refuses for itself: tests/serial_refusal.py).
+from tests.serial_refusal import SERIAL_REFUSAL_BANNER
+from tests.serial_refusal import touches as _serial_touches
 
 if not _flag_in_argv('--run-hardware'):
-    _install_serial_refusers()
+    from tests import serial_refusal
+
+    serial_refusal.install()
 
 
 # A real scope takes its installation's instance lock, on the port that
@@ -396,11 +361,11 @@ def _install_shipped_lock_recorder():
     real_take = lumascope_module.take_scope_lock
 
     @functools.wraps(real_take)
-    def recorded_take(source_path):
-        port = get_lvp_lock_port(source_path)
+    def recorded_take(installation_path):
+        port = get_lvp_lock_port(installation_path)
         if port in held_here:
             _shipped_lock_takes.append(port)
-        return real_take(source_path)
+        return real_take(installation_path)
 
     lumascope_module.take_scope_lock = recorded_take
 
@@ -606,10 +571,17 @@ def pytest_configure_node(node):
 
 
 def _head_commit(root: Path) -> str:
-    """The checkout's HEAD, or what kept it unread: the files name the run they came from."""
-    answer = subprocess.run(
-        ['git', 'rev-parse', '--short', 'HEAD'], cwd=root, capture_output=True, text=True
-    )
+    """The checkout's HEAD, or what kept it unread: the files name the run they came from.
+
+    A bench host can run a copy of the tree with no git installed; that host's
+    failure files say so, and its run goes on.
+    """
+    try:
+        answer = subprocess.run(
+            ['git', 'rev-parse', '--short', 'HEAD'], cwd=root, capture_output=True, text=True
+        )
+    except FileNotFoundError:
+        return 'unread (no git on this host)'
     return answer.stdout.strip() if answer.returncode == 0 else f'unread ({answer.stderr.strip()})'
 
 
@@ -680,6 +652,20 @@ def post_processing():
 
 
 @pytest.fixture
+def a_host_in_this_process(monkeypatch):
+    """A host's ``main()`` run inside the test process takes none of the process's logging or crash hooks.
+
+    A stand-in by design: a host owns its process, so its ``main()`` starts
+    the program's logging, the crash hooks with it; the test process is the
+    suite's, whose logging is declined once at its start, so the real start
+    is refused there and the real hooks would outlive the test.
+    """
+    import _lumascope.lvp_logger
+
+    monkeypatch.setattr(_lumascope.lvp_logger, 'start_program_logging', lambda: None)
+
+
+@pytest.fixture
 def unattended_run():
     """The real centre judges the test's posts as an unattended run's, closed at teardown."""
     from _lumascope.modules.notification_center import notifications
@@ -699,10 +685,39 @@ def _no_refused_edit_outlives_its_test():
     input" for every later test on the worker. Not imported here when no
     test has.
     """
-    helpers = sys.modules.get('ui.ui_helpers')
+    helpers = sys.modules.get('_lumascope.modules.gui_request')
     if helpers is not None:
         helpers._unanswered_frame = None
     yield
+
+
+@pytest.fixture(autouse=True)
+def _the_hosts_memory_is_no_tests_input():
+    """Each test reads the PC's memory as ample unless it states its own reading.
+
+    A recording skips frames while its backlog waits and the PC's memory is
+    under the margin, so a test that builds a backlog would otherwise pass or
+    fail by how much memory the other workers on the host hold. A stand-in by
+    design: the host's memory is not the simulator's. A test of the skip
+    replaces it with its own reading, through ``monkeypatch``, which undoes it
+    before this restores the reader.
+
+    Set and restored here, not through ``monkeypatch``: an autouse fixture
+    that takes it sets ``monkeypatch`` up before every test's own fixtures, so
+    it is torn down after them, and a session fixture's shutdown would then
+    run with the test's patches still in place.
+    """
+    from _lumascope.modules import video_recording
+
+    ample = video_recording.MemoryHeadroom(
+        physical_available_bytes=64 << 30, commit_headroom_bytes=64 << 30
+    )
+    reader = video_recording.read_memory_headroom
+    video_recording.read_memory_headroom = lambda: ample
+    try:
+        yield
+    finally:
+        video_recording.read_memory_headroom = reader
 
 
 @pytest.fixture(autouse=True)
@@ -719,28 +734,129 @@ def _no_settings_replacement_outlives_its_test():
     yield
 
 
+@pytest.fixture(autouse=True, scope='session')
+def _no_test_reads_the_host_it_runs_on():
+    """Every session's startup reading reads a PC with room to spare, never the one the test runs on.
+
+    The development Mac's save drive is under the notice's free-space line,
+    so a real read would tell the notice at every test's startup motion.
+    Session-scoped, so a scope a module- or session-scoped fixture brings up
+    reads it too: a function-scoped one was set up after those fixtures,
+    whose sessions read the real PC. A test of the reading replaces
+    ``read_host`` itself, through its own ``monkeypatch``, which puts this
+    stand-in back; the real reader returns when the test session ends.
+    Not through ``monkeypatch`` here: an autouse fixture that takes it sets
+    it up before every other fixture of the test, so its undo would come
+    after their teardown, and a test's own patches would outlive the
+    teardown of the scope they stand in for.
+    """
+    from _lumascope.modules import host_resources
+
+    real = host_resources.read_host
+    host_resources.read_host = a_roomy_host
+    yield
+    host_resources.read_host = real
+
+
+@pytest.fixture(autouse=True, scope='session')
+def _no_test_reads_windows_update_on_the_host_it_runs_on():
+    """Every session reads Windows Update as a PC with nothing that can stop a run, never the one the test runs on.
+
+    On a Windows host a real read would tell the notice at every test's
+    startup motion and full protocol run. Swapped and restored by hand for
+    the reason ``_no_test_reads_the_host_it_runs_on`` gives; a test of the
+    read replaces ``read_windows_update`` through its own ``monkeypatch``.
+    """
+    from _lumascope.modules import windows_update
+
+    real = windows_update.read_windows_update
+    windows_update.read_windows_update = a_pc_windows_update_cannot_reach
+    yield
+    windows_update.read_windows_update = real
+
+
+def a_pc_windows_update_cannot_reach(**_ignored):
+    """A Windows PC offline, with no restart waiting and no policy set."""
+    from _lumascope.modules.windows_update import WindowsUpdateFacts
+
+    return WindowsUpdateFacts(
+        restart_waiting=False,
+        internet=False,
+        network=False,
+        update_server=None,
+        drivers_excluded=False,
+    )
+
+
+def a_roomy_host(save_folder, *, read_gpus):
+    """A PC inside every line of the startup reading: 16 GB available, 500 GB free, nothing else running, one GPU."""
+    from collections import namedtuple
+
+    from _lumascope.modules import host_resources
+
+    cpu_times = namedtuple('cpu_times', 'user system idle')(0.0, 0.0, 0.0)
+    return host_resources.HostSnapshot(
+        at_s=0.0,
+        cpu_times=cpu_times,
+        processes={},
+        unread_processes=0,
+        cores=8,
+        ram_available_bytes=16 * 2**30,
+        disk_free_bytes=None if save_folder is None else 500 * 2**30,
+        gpus=(
+            host_resources.GpuAdapter(
+                'Intel(R) UHD Graphics 630', 0x8086, host_resources.GpuHybridType.NEITHER
+            ),
+        )
+        if read_gpus
+        else None,
+        read_s=0.0,
+    )
+
+
+@pytest.fixture(scope='module', autouse=True)
+def _no_log_setting_outlives_its_module():
+    """Each module ends with the log settings as it found them.
+
+    A module-scoped session is built before its first test's own snapshot
+    (below) is taken, so that snapshot holds the session's level and puts
+    it back after every test: the level outlived the module and reached
+    whatever the worker ran next. Set up before the module's own fixtures
+    and torn down after them, and after ``_stop_what_a_module_built``
+    below, this one's snapshot is the module's start.
+    """
+    yield from _log_settings_put_back()
+
+
 @pytest.fixture(autouse=True)
 def _no_log_setting_outlives_its_test():
-    """Each test ends with the log levels and the autofocus score log as it found them.
+    """Each test ends with the log settings as it found them."""
+    yield from _log_settings_put_back()
 
-    A session puts its settings' level on the 'LVP' and 'lvp_logger'
-    loggers and turns the score log on or off, process-wide; left in place,
-    what a red's captured log holds would depend on what ran before it on
-    the worker. The session's level, whether bring-up is running and the
+
+def _log_settings_put_back():
+    """Read the log settings, yield, then put them back as read.
+
+    A session puts its settings' level on the 'LVP' logger and turns the
+    score log on or off, process-wide; left in place, what a red's captured log holds would depend on what ran before it on
+    the worker. The session's level, the log windows and the
     trace logs it sets (``_lumascope.lib.log_helpers``) are put back the same way.
     """
     from _lumascope.lib import log_helpers
 
-    loggers = [logging.getLogger(name) for name in ('LVP', 'lvp_logger')]
+    loggers = [logging.getLogger('LVP')]
     levels = [lg.level for lg in loggers]
     trace_files = dict(log_helpers._trace_files)
-    session_level, bring_up_running = log_helpers._session_level, log_helpers._bring_up_running
+    windows = dict(log_helpers._windows)
+    session_level = log_helpers._session_level
     autofocus = sys.modules.get('_lumascope.modules.autofocus_functions')
     score_log = autofocus._enable_af_score_logging if autofocus is not None else False
     yield
     log_helpers._trace_files.clear()
     log_helpers._trace_files.update(trace_files)
-    log_helpers._session_level, log_helpers._bring_up_running = session_level, bring_up_running
+    log_helpers._windows.clear()
+    log_helpers._windows.update(windows)
+    log_helpers._session_level = session_level
     for lg, level in zip(loggers, levels, strict=True):
         lg.setLevel(level)
     autofocus = sys.modules.get('_lumascope.modules.autofocus_functions')
@@ -869,27 +985,16 @@ def _no_test_leaves_the_popups_muted():
 @pytest.fixture
 def no_hardware(monkeypatch):
     """The registries answer as a machine with no scope does: null boards, no camera."""
-    from _lumascope.drivers.null_ledboard import NullLEDBoard
-    from _lumascope.drivers.null_motorboard import NullMotionBoard
-    from _lumascope.drivers.registry import DriverFallback, NoLiveDriverError
+    from _lumascope.drivers.registry import DriverFallback, _NoLiveDriverError
     from _lumascope.modules.lumascope_api import _lumascope
+    from tests.scope_fakes import stand_in_null_boards
 
-    absent = DriverFallback('not_detected', ())
-    monkeypatch.setattr(
-        _lumascope.led_registry,
-        'create_with_fallback',
-        lambda name='auto', **kw: (NullLEDBoard(), absent),
-    )
-    monkeypatch.setattr(
-        _lumascope.motor_registry,
-        'create_with_fallback',
-        lambda name='auto', **kw: (NullMotionBoard(), absent),
-    )
+    stand_in_null_boards(monkeypatch.setattr)
 
     def no_camera(name='auto', **kw):
         if kw.get('simulate'):
             return real_create(name, **kw)
-        raise NoLiveDriverError('camera', absent)
+        raise _NoLiveDriverError('camera', DriverFallback('not_detected', ()))
 
     real_create = _lumascope.camera_registry.create
     monkeypatch.setattr(_lumascope.camera_registry, 'create', no_camera)
@@ -901,10 +1006,9 @@ def no_hardware_scope(no_hardware):
 
     On an installation of its own, since a real scope takes its installation's lock.
     """
-    from _lumascope.modules.lumascope_api import Lumascope
     from tests.settings_fixtures import installation_of_its_own
 
-    instance = Lumascope(source_path=installation_of_its_own(), warn_pre_release=False)
+    instance = construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
     try:
         yield instance
     finally:
@@ -1038,7 +1142,7 @@ def pytest_addoption(parser):
         help='Resident-memory cap per pytest process (controller and each xdist '
         'worker); over it the process writes the running test and every '
         f"thread's stack to build/memcap_<pid>.txt and exits {MEMORY_CAP_EXIT_STATUS}. "
-        'Lowered only by the guard test that proves the cap fires.',
+        'Lower it by hand to see the cap fire.',
     )
     _safe(
         '--driver-log',
@@ -1082,7 +1186,7 @@ def pytest_configure(config):
     config.addinivalue_line(
         'markers',
         'needs_display: opens a real Kivy window (skipped on a Linux host '
-        'with no display, such as the GitHub runner)',
+        'with no display; CI runs it under a virtual display)',
     )
     config.addinivalue_line(
         'markers',
@@ -1107,8 +1211,23 @@ def pytest_configure(config):
     ).start()
 
 
-# The loggers the drivers write to (src/_lumascope/lib/log_helpers) and the protocol lane's.
-_DRIVER_LOG_NAMES = ('lvp_logger', 'LVP.camera', 'LVP.protocol')
+# The lanes the driver log keeps besides LumaViewPro's main logger, 'LVP': the
+# camera's (src/_lumascope/lib/log_helpers) and the protocol's.
+_DRIVER_LOG_LANES = ('LVP.camera', 'LVP.protocol')
+
+
+def _driver_loggers():
+    """'LVP', and each driver log lane whose records do not reach it.
+
+    A lane propagates to 'LVP' in the simulator suite (its log files
+    declined) and not in a bench run (the files started, each lane kept out
+    of the main log): a handler on 'LVP' and on a lane that propagates to it
+    would write each of the lane's lines twice, and one on 'LVP' alone would
+    miss a lane that does not. Both starts run at this conftest's import,
+    before ``pytest_configure`` reads this.
+    """
+    lanes = [logging.getLogger(name) for name in _DRIVER_LOG_LANES]
+    return [logging.getLogger('LVP')] + [lane for lane in lanes if not lane.propagate]
 
 
 def _enable_driver_logging(config):
@@ -1117,10 +1236,9 @@ def _enable_driver_logging(config):
     The suite's loggers go to each test's captured log, at the level the
     test's session set; a --run-ids-hardware bench test needs the driver's
     whole narrative at DEBUG, in a file kept with the run. A logger is found
-    by its name, so the handlers go on the named loggers the drivers write to
-    (src/_lumascope/lib/log_helpers: 'lvp_logger', 'LVP.camera') and the protocol lane's
-    ('LVP.protocol'), whoever imported them first. The bench tests that read
-    this build a driver, not a session, so no session's level lowers them.
+    by its name, so the handlers go on 'LVP' and the lanes that do not reach
+    it (``_driver_loggers``), whoever imported them first. The bench tests
+    that read this build a driver, not a session, so no session's level lowers them.
     Off by default (flag-gated).
     """
     import time
@@ -1134,7 +1252,7 @@ def _enable_driver_logging(config):
     file_handler.setFormatter(make_formatter('%(levelname)s %(message)s'))
     stream_handler = logging.StreamHandler(sys.stdout)
     stream_handler.setFormatter(logging.Formatter('[driver] %(message)s'))
-    loggers = [logging.getLogger(name) for name in _DRIVER_LOG_NAMES]
+    loggers = _driver_loggers()
     for driver_logger in loggers:
         driver_logger.setLevel(logging.DEBUG)
         driver_logger.addHandler(file_handler)
@@ -1308,6 +1426,21 @@ def pytest_collection_modifyitems(config, items):
 # ---------------------------------------------------------------------------
 
 
+def _fast_sim_scope(*, bound: bool):
+    """A simulated LS850 in fast timing mode, streaming; ``bound`` to the
+    template's settings first, as a session binds the scope it brings up."""
+    from tests.scope_fakes import bind_settings_like_a_session
+
+    s = build_scope(simulate=True, sim_model='LS850')
+    if bound:
+        bind_settings_like_a_session(s)
+    s._led_driver.set_timing_mode('fast')
+    s._motion_driver.set_timing_mode('fast')
+    s._camera_driver.set_timing_mode('fast')
+    s.imaging.enable_streaming()
+    return s
+
+
 @pytest.fixture
 def sim_scope():
     """Lumascope with simulated hardware in fast timing mode.
@@ -1318,15 +1451,17 @@ def sim_scope():
     settings, as a session binds the scope it brings up; a test names its
     own plate or objective with ``bind_settings_like_a_session``.
     """
+    s = _fast_sim_scope(bound=True)
+    yield s
+    s.imaging.disable_streaming()
+    s.disconnect()
 
-    from tests.scope_fakes import bind_settings_like_a_session
 
-    s = build_scope(simulate=True, sim_model='LS850')
-    bind_settings_like_a_session(s)
-    s._led_driver.set_timing_mode('fast')
-    s._motion_driver.set_timing_mode('fast')
-    s._camera_driver.set_timing_mode('fast')
-    s.imaging.enable_streaming()
+@pytest.fixture
+def sim_scope_a_session_composes():
+    """``sim_scope`` with no settings bound: for a test that composes a
+    ``ScopeSession`` around it, which binds its scope once itself."""
+    s = _fast_sim_scope(bound=False)
     yield s
     s.imaging.disable_streaming()
     s.disconnect()
@@ -1376,6 +1511,28 @@ def sim_session(request, tmp_path):
     overrides = getattr(request, 'param', {})
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), **overrides), simulate=True
+    )
+    yield session
+    session.shutdown()
+
+
+@pytest.fixture
+def sim_session_on_its_own_installation(tmp_path):
+    """A session on the simulator on an installation of its own, ``tmp_path / 'installation'``.
+
+    For what reads the session's installation folders (its ``data/``, its
+    logs): the repo's own ``data/`` and ``logs/`` are not in them. Its live
+    folder is ``tmp_path / 'live'``.
+    """
+    from _lumascope.modules.scope_session import ScopeSession
+    from tests.installation_fixtures import write_installation
+    from tests.settings_fixtures import complete_settings
+
+    root = write_installation(tmp_path / 'installation')
+    live = tmp_path / 'live'
+    live.mkdir()
+    session = ScopeSession.create(
+        complete_settings(live_folder=str(live)), simulate=True, installation_path=str(root)
     )
     yield session
     session.shutdown()
@@ -1443,5 +1600,5 @@ def scale_capabilities():
     from types import SimpleNamespace
 
     return SimpleNamespace(
-        pixel_size_um=2.0, lens_focal_length_mm=47.8, led_max_ma=1000, axes=('X', 'Y', 'Z')
+        sensor_pitch_um=2.0, lens_focal_length_mm=47.8, max_led_ma=1000, axes=('X', 'Y', 'Z')
     )

@@ -28,7 +28,8 @@ import numpy as np
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 import _lumascope.modules.image_utils as image_utils
-import _lumascope.modules.layer_record as layer_record
+import _lumascope.modules.channel_record as channel_record
+import _lumascope.modules.path_utils as path_utils
 from _lumascope.lib.handle_trace import tick as _h_tick
 from _lumascope.lvp_logger import logger
 from _lumascope.modules.exceptions import (
@@ -45,6 +46,14 @@ if TYPE_CHECKING:
 
 
 _NUM_SEQ_DIGITS = 6
+
+# The writer threads a recording saved as frames writes on. On Windows one
+# thread leaves most of the disk's rate unused, each file paying a fixed wait
+# beside its size's share: on 2400x2400 12-bit bench frames the fast HP wrote
+# 38 fps on one thread and 69 on four; eight were within about 4% of four
+# there and slower on the slow PC for every compressed codec. A recording to
+# MP4 writes on one, as its encoder takes frames in order.
+RECORDED_FRAME_WRITERS = 4
 
 
 def write_recorded_frame(
@@ -64,7 +73,7 @@ def write_recorded_frame(
     well_label: str | None,
     fallback_focus: str | None,
     false_color_on: bool,
-    channel_colors: layer_record.ChannelColors,
+    channel_colors: channel_record.ChannelColors,
     save_encoding: str,
 ) -> None:
     """Save one recorded frame with the still's builder and writer, in the container its name states.
@@ -75,7 +84,7 @@ def write_recorded_frame(
     arrived. It is written as a still is (``image_utils.write_tiff``): as
     OME-TIFF when its name is one (``image_utils.is_ome_tiff``), else as
     plain TIFF, a 12-bit frame in the ImageJ container; an 8-bit
-    fluorescence frame carries its colour as a palette, never baked into
+    fluorescence frame carries its color as a palette, never baked into
     its pixels.
 
     Args:
@@ -100,7 +109,7 @@ def write_recorded_frame(
             fallback focus.
         false_color_on: Whether the channel's false-color toggle was on --
             how the frame is shown, never what it is.
-        channel_colors: Every layer's colour as the recording began.
+        channel_colors: Every channel's color as the recording began.
         save_encoding: The resolved image-mode save encoding.
 
     Raises:
@@ -131,7 +140,7 @@ def write_recorded_frame(
         ome=image_utils.is_ome_tiff(file_loc),
         # Rendering only: grey whenever false colour is off. The channel above
         # is what the frame is.
-        color=layer_record.shown_color(channel, false_color_on, channel_colors),
+        color=channel_record.shown_color(channel, false_color_on, channel_colors),
         # The frame's own depth: 8 for a frame rendered to 8 bits, else the
         # depth it was delivered at.
         significant_bits=8 if frame.dtype == np.uint8 else frame_record.frame_significant_bits,
@@ -156,12 +165,9 @@ def get_next_save_path(path: pathlib.Path | str) -> pathlib.Path:
         as ``generate_image_save_path`` promises its callers after a
         collision as well as before one.
     """
-    # Handle both .tiff and .ome.tiff by detecting multiple extensions
-    # if present -- pathlib doesn't handle multi-extension stems
-    # natively.
     path2 = pathlib.Path(path)
-    extension = ''.join(path2.suffixes)
-    stem = path2.name[: len(path2.name) - len(extension)]
+    stem = image_utils.name_without_format(path2)
+    extension = path2.name[len(stem) :]
     seq_separator_idx = stem.rfind('_')
     stem_base = stem[:seq_separator_idx]
     seq_num_str = stem[seq_separator_idx + 1 :]
@@ -200,6 +206,9 @@ def generate_image_save_path(
 
     Raises:
         ConfigError: If ``tail_id_mode`` is not implemented.
+        FileExistsError: ``"if_collision"``, and the name and its first
+            ``path_utils.MAX_COLLISION_SUFFIX`` numbered variants are all
+            taken (``path_utils.free_stem``).
     """
     if isinstance(save_folder, str):
         save_folder = pathlib.Path(save_folder)
@@ -228,22 +237,13 @@ def generate_image_save_path(
         # plain filename when no file exists; only add a numeric
         # suffix on actual collision. Keeps happy-path filenames
         # unchanged for well-formed protocols.
-        base_path = save_folder / f'{file_root}{append}{file_extension}'
-        if not os.path.exists(base_path):
-            path = base_path
-        else:
-            n = 1
-            while True:
-                path = save_folder / f'{file_root}{append}_{n:06d}{file_extension}'
-                if not os.path.exists(path):
-                    break
-                n += 1
+        stem = f'{file_root}{append}'
+        free = path_utils.free_stem(save_folder, stem, (file_extension,))
+        path = save_folder / f'{free}{file_extension}'
+        if free != stem:
             logger.warning(
-                f'Protocol filename collision: {base_path.name} already '
-                f'exists; saving as {path.name} instead. This usually means '
-                f'the output folder already holds files from a previous run '
-                f'-- capture into a fresh folder, or rename the protocol '
-                f'steps so each produces a unique filename.'
+                f'Image filename collision: {stem}{file_extension} already '
+                f'exists; saving as {path.name} instead.'
             )
 
     elif tail_id_mode is None:
@@ -281,7 +281,7 @@ def position_metadata_fields(
         stage_z_um: Stage Z in um, or None when unknown.
 
     Returns:
-        dict: ``plate_pos_mm`` when X and Y are both known, ``z_pos_um``
+        dict: ``plate_pos_mm`` when X and Y are both known, ``z_um``
             when Z is; empty otherwise.
     """
     fields: dict = {}
@@ -290,7 +290,7 @@ def position_metadata_fields(
         py = round(plate_y_mm, common_utils.max_decimal_precision('y'))
         fields['plate_pos_mm'] = {'x': px, 'y': py}
     if stage_z_um is not None:
-        fields['z_pos_um'] = round(stage_z_um, common_utils.max_decimal_precision('z'))
+        fields['z_um'] = round(stage_z_um, common_utils.max_decimal_precision('z'))
     return fields
 
 
@@ -309,21 +309,21 @@ def generate_image_metadata(
 ) -> dict:
     """Build TIFF metadata dict for the current capture settings and position.
 
-    The XY position arrives in the frame the file records -- plate millimetres
+    The XY position arrives in the frame the file records -- plate millimeters
     -- and is written through unconverted. The parameters carry their frame in
     their names because the alternative was tried: they were `x` and `y`,
-    documented as stage micrometres, and the protocol writer filled them with
-    plate millimetres. This function converted a second time, so steps nine
-    millimetres apart were recorded nine microns apart and inverted, in numbers
+    documented as stage micrometers, and the protocol writer filled them with
+    plate millimeters. This function converted a second time, so steps nine
+    millimeters apart were recorded nine microns apart and inverted, in numbers
     that still looked like plate coordinates. A position whose frame is stated
     only in prose is a position that will arrive in the wrong one.
 
-    Z is unconverted in either direction: the file declares it in micrometres
+    Z is unconverted in either direction: the file declares it in micrometers
     and every producer already holds it that way.
 
     Args:
         scope: Read only for what does not change while a frame waits to be
-            written: the objective catalogue, the scope's identity and its
+            written: the objective catalog, the scope's identity and its
             pixel-size capabilities, and the motor board's serial and
             firmware.
         channel (str): Channel the frame was acquired on (e.g. "Ex405", "BF").
@@ -355,20 +355,20 @@ def generate_image_metadata(
         dict: Metadata including channel, positions, exposure, gain, pixel size.
 
     Raises:
-        CatalogueNameRefusedError: ``objective_id`` is not a catalogue key
-            (``'objective_not_in_catalogue'``).
-        ObjectiveUnknownError: ``objective_id`` is None (``'none_selected'``).
+        CatalogNameRefusedError: ``objective_id`` is not a catalog key
+            (``'objective_not_in_catalog'``).
+        ObjectiveUnknownError: ``objective_id`` is None (``'objective_not_confirmed'``).
         ConfigError: ``labware`` is None.
-        ValueError: If channel is not a known layer or 'Composite'.
+        ValueError: If channel is not a known channel or 'Composite'.
     """
     # This is the last point that can tell a real channel from a placeholder,
     # an index, or a rendering value: past here it is written verbatim and read
     # back forever as a claim about what was imaged. The caller set stops being
     # enumerable the moment this ships, so the vocabulary is checked, not assumed.
-    if channel not in common_utils.get_layers() and channel != 'Composite':
+    if channel not in common_utils.get_channels() and channel != 'Composite':
         raise ValueError(
             f'unknown channel {channel!r} for image metadata; expected one of '
-            f"{common_utils.get_layers()} or 'Composite'"
+            f"{common_utils.get_channels()} or 'Composite'"
         )
 
     objective = scope.objective_helper.get_objective_info(objective_id=objective_id)
@@ -380,7 +380,7 @@ def generate_image_metadata(
 
     pixel_size_um = common_utils.get_pixel_size(
         focal_length=objective.focal_length_mm,
-        binning_size=frame_record.binning_size,
+        binning_size=frame_record.binning,
         capabilities=scope.capabilities,
     )
     # A scope with no known pixel size writes no scale rather than an invented
@@ -394,21 +394,21 @@ def generate_image_metadata(
         )
 
     captured_at = frame_record.captured_at.at
-    # The model this scope runs as, from its identity -- the one the layers
+    # The model this scope runs as, from its identity -- the one the channels
     # and capabilities carry. The board's own report is None on a scope
     # with no motor board (every FX2 model), so it cannot name the scope.
     microscope_model = scope.channel_identity.model
 
     # Instrument + Plate metadata for OME-XML compatibility (#491). The
     # board's identity is what it reported at connect: no serial traffic.
-    motor_info = scope.diagnostics.get_motor_info()
+    motor_info = scope.diagnostics.motor_info
     # The frame's own exposure and gain, from its record: the capture took
     # them from the frame's chunks, or beside the grab on a camera without
     # chunks, and left out a value it could not read -- so an absent key
     # here is an unknown setting, never a stand-in.
     _frame_settings = {}
     if frame_record.exposure_ms is not None:
-        _frame_settings['exposure_time_ms'] = round(
+        _frame_settings['exposure_ms'] = round(
             frame_record.exposure_ms, common_utils.max_decimal_precision('exposure')
         )
     if frame_record.gain_db is not None:
@@ -418,9 +418,9 @@ def generate_image_metadata(
     if frame_record.black_level is not None:
         _frame_settings['black_level'] = frame_record.black_level
 
-    # Spectral identity from the resolved layer record. Written whatever
+    # Spectral identity from the resolved channel record. Written whatever
     # rung identity resolved from, and a null value is ABSENT: broadband
-    # layers have no excitation, 'Composite' has no record, an unresolved
+    # channels have no excitation, 'Composite' has no record, an unresolved
     # identity has no filterset -- a null or stand-in written here would
     # read downstream as a measured property of the capture. The board
     # address (led_addresses) deliberately stays out of metadata: it changes
@@ -428,19 +428,19 @@ def generate_image_metadata(
     # it would version the files to the wiring.
     identity = scope.channel_identity
     record = identity.find(channel)
-    # Every LED lit for the grab, by the layer it lights, in address order,
-    # so a frame two LEDs lit says both. A lit address no layer names is
+    # Every LED lit for the grab, by the channel it lights, in address order,
+    # so a frame two LEDs lit says both. A lit address no channel names is
     # left out, as every board address is.
     illumination_by_channel_ma = {
         key: round(ma, common_utils.max_decimal_precision('illumination'))
-        for address, ma in sorted(frame_record.illumination_ma.items())
+        for address, ma in sorted(frame_record.illumination_by_address_ma.items())
         if (key := identity.key_at(address)) is not None
     }
 
     metadata = {
         'channel': channel,
         # What the channel is called wherever it is shown: a fluorescence
-        # layer's excitation, any other layer's name on this unit.
+        # channel's excitation, any other channel's name on this unit.
         **({'channel_display': record.label} if record is not None else {}),
         **(
             {'excitation_nm': record.excitation_nm}
@@ -465,7 +465,8 @@ def generate_image_metadata(
             {'illumination_ma': round(_ma, common_utils.max_decimal_precision('illumination'))}
             if record is not None
             and record.led_addresses
-            and (_ma := frame_record.illumination_ma.get(record.led_addresses[0])) is not None
+            and (_ma := frame_record.illumination_by_address_ma.get(record.led_addresses[0]))
+            is not None
             else {}
         ),
         **(
@@ -477,7 +478,7 @@ def generate_image_metadata(
         # recorded frame arrived, after its exposure.
         'illumination_timing': frame_record.illumination_timing.value,
         'frames_summed': frame_record.frames_summed,
-        'binning_size': frame_record.binning_size,
+        'binning': frame_record.binning,
         'pixel_size_um': pixel_size_um,
         'timestamp_iso': captured_at.isoformat(timespec='microseconds'),
         'timestamp_source': frame_record.captured_at.source.value,
@@ -489,13 +490,14 @@ def generate_image_metadata(
             serial_number=motor_info.serial_number,
             camera_model=frame_record.camera_model,
         ),
-        # Labware with no wells (Blank) is no plate. A well is a place on
-        # the plate, so it is stated inside it, and only when there is one:
-        # an empty or fabricated label is measured off the file forever.
+        # Labware with no wells (Blank, the catalogue's no-labware entry)
+        # states none. A well is a place on the labware, so it is stated
+        # inside it, and only when there is one: an empty or fabricated
+        # label is measured off the file forever.
         **(
             {
-                'plate': image_utils.stated_fields(
-                    name=labware.name,
+                'labware': image_utils.stated_fields(
+                    id=labware.id,
                     rows=labware.rows,
                     columns=labware.columns,
                     standard=labware.standard,
@@ -510,44 +512,32 @@ def generate_image_metadata(
     # Camera-side timestamp and frame id, where the camera stamps them
     # (Pylon ace 2 / dart; IDS carries no chunk timestamp).
     if frame_record.camera_timestamp_ticks is not None:
-        metadata['timestamp_camera_ticks'] = frame_record.camera_timestamp_ticks
-    if frame_record.camera_tick_hz is not None:
-        metadata['timestamp_camera_tick_hz'] = frame_record.camera_tick_hz
+        metadata['camera_timestamp_ticks'] = frame_record.camera_timestamp_ticks
+    if frame_record.camera_timestamp_tick_hz is not None:
+        metadata['camera_timestamp_tick_hz'] = frame_record.camera_timestamp_tick_hz
     if frame_record.frame_id is not None:
         metadata['frame_id'] = frame_record.frame_id
     # Whether the frame counts for each change, and how long after it came.
     if frame_record.judgments:
-        metadata['frame_validity'] = [j.fields() for j in frame_record.judgments]
+        metadata['judgments'] = [j.fields() for j in frame_record.judgments]
     # What the capture found the frame to be, where it judged: a dark file
     # otherwise reads as any other black image, a blown one as a bright field.
     if frame_record.saturated_fraction is not None:
         metadata['saturated_fraction'] = frame_record.saturated_fraction
     if frame_record.dark is not None:
         metadata['dark'] = frame_record.dark
-    # Whether the camera held a layer's stored settings for the frame, and
+    # Whether the camera held a channel's stored settings for the frame, and
     # which: a frame taken after a script's raw gain or exposure write says
     # it held none, rather than leaving the reader to guess.
-    metadata['camera_held_a_channel'] = frame_record.held_channel is not None
+    metadata['held_a_channel'] = frame_record.held_channel is not None
     # A frame taken where a failed autofocus left the stage says so: the
     # run's outcome names the step, but the file travels without it.
     if fallback_focus is not None:
         metadata['fallback_focus'] = fallback_focus
     if frame_record.held_channel is not None:
-        metadata['camera_held_channel'] = frame_record.held_channel
+        metadata['held_channel'] = frame_record.held_channel
 
     return metadata
-
-
-def _apply_save_orientation(array):
-    """Flip the camera array to the canonical save orientation.
-
-    Single source of the save-time orientation convention, applied
-    identically to every output format (TIFF, OME-TIFF, JPG) so they
-    can never diverge. The camera delivers rows top-to-bottom; the
-    saved image -- and the stitching / tiling pipeline that reads it
-    back -- expects the vertically-flipped view.
-    """
-    return np.flip(array, 0)
 
 
 def prepare_image_for_saving(
@@ -634,8 +624,6 @@ def prepare_image_for_saving(
 
     metadata['significant_bits'] = significant_bits
 
-    array = _apply_save_orientation(array)
-
     path = generate_image_save_path(
         save_folder=save_folder,
         file_root=file_root,
@@ -662,7 +650,7 @@ def save_image(
     *,
     channel: str,
     false_color_on: bool,
-    channel_colors: layer_record.ChannelColors,
+    channel_colors: channel_record.ChannelColors,
     save_encoding: str,
     output_format: image_mode.OutputFormat = image_mode.OutputFormat.TIFF,
     plate_x_mm: float | None = None,
@@ -692,17 +680,17 @@ def save_image(
         false_color_on: Whether the channel's false-color toggle was on --
             how the image is DISPLAYED. Required and keyword-only; drives the
             colormap and the JPG bake, and reaches no identity field.
-        channel_colors: Every layer's colour, from the Session's one read
+        channel_colors: Every channel's color, from the Session's one read
             of it; the channel's is the one it is shown in.
         output_format: "TIFF", "OME-TIFF", or "JPG".
         plate_x_mm: Plate X position in mm -- the frame the file records, and
             the frame the caller must supply. Named for its frame because the
             defect this replaces was a plate value passed into a parameter
-            documented as stage micrometres.
+            documented as stage micrometers.
         plate_y_mm: Plate Y position in mm.
         stage_z_um: Stage Z position in um.
         save_encoding: The derived on-disk encoding from the image_mode
-            config layer (rgb / msb_aligned / right_aligned / 8bit). Required
+            config channel (rgb / msb_aligned / right_aligned / 8bit). Required
             and keyword-only: it is the single value that drives the save
             shape, so no call site can omit the image mode and silently store
             a scaled payload right-aligned (dark).
@@ -753,7 +741,7 @@ def save_image(
     # The one place the two facts meet, and they meet on the rendering side
     # only. A channel with false color off is drawn grey; it is still that
     # channel, and the metadata below says so.
-    render_color = layer_record.shown_color(channel, false_color_on, channel_colors)
+    render_color = channel_record.shown_color(channel, false_color_on, channel_colors)
 
     if output_format == image_mode.OutputFormat.JPG:
         # JPG is a convenience / sharing export: the pixels come from the
@@ -800,23 +788,20 @@ def save_image(
     try:
         if output_format == image_mode.OutputFormat.JPG:
             # Convenience / sharing export: bake the displayed channel
-            # color into 8-bit pixels and write a JPEG. Shares the
-            # orientation convention with the TIFF path via
-            # _apply_save_orientation (the only step both formats have in
-            # common); without it the JPG saved upside-down relative to the
-            # TIFFs and the tiling pipeline that reads them. Bit depth,
+            # color into 8-bit pixels and write a JPEG. Bit depth,
             # color baking, and metadata are format-specific: JPG is an
             # 8-bit rendered display image, TIFF / OME-TIFF carry the
             # 16-bit data + metadata.
             # Rendered as it is shown: a sum against one frame's white.
             jpg_bytes = image_utils.encode_display_jpg(
-                _apply_save_orientation(array),
+                array,
                 render_color,
                 significant_bits=significant_bits,
                 white_bits=white_bits,
                 jpeg_quality=jpeg_quality,
             )
-            pathlib.Path(file_loc).write_bytes(jpg_bytes)
+            with path_utils.written_whole(file_loc) as temporary:
+                temporary.write_bytes(jpg_bytes)
         else:
             image_utils.write_tiff(
                 data=image,

@@ -61,7 +61,7 @@ def test_every_part_of_the_session_reads_the_scopes_catalogues(tmp_path):
     root = _data_folder(tmp_path)
     _add_extra_entries(root)
     session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path)), source_path=root, simulate=True
+        complete_settings(live_folder=str(tmp_path)), installation_path=root, simulate=True
     )
     try:
         scope = session.scope
@@ -70,9 +70,9 @@ def test_every_part_of_the_session_reads_the_scopes_catalogues(tmp_path):
         assert EXTRA_PLATE in scope.wellplate_loader.get_plate_list()
         # One object each, the scope's, wherever the session reaches one.
         assert session.autofocus_runner._scope is scope
-        assert session.sequenced_capture_runner._scope is scope
+        assert session._sequenced_capture_runner._scope is scope
         assert session.select_labware(EXTRA_PLATE) is not None
-        assert session.source_path == root
+        assert session.installation_path == root
     finally:
         _shut(session)
 
@@ -83,33 +83,28 @@ def test_a_protocol_is_built_and_validated_against_the_scopes_catalogues(tmp_pat
     root = _data_folder(tmp_path)
     _add_extra_entries(root)
     session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path)), source_path=root, simulate=True
+        complete_settings(live_folder=str(tmp_path)), installation_path=root, simulate=True
     )
     try:
         # The plate position is read only once the scope knows it.
         home_sim_scope(session.scope)
         config = config_helpers.get_sequenced_capture_config_from_settings(
-            session.settings,
+            session.settings_snapshot,
             objective_helper=session.scope.objective_helper,
             wellplate_loader=session.scope.wellplate_loader,
-            current_z=session.get_current_plate_position().z_um,
+            current_z=session.plate_position.z_um,
             tiling='1x1',
             use_zstacking=False,
         )
-        config['layer_configs'] = {'BF': config['layer_configs']['BF']}
-        config['layer_configs']['BF']['acquire'] = 'image'
+        config['channel_configs'] = {'BF': config['channel_configs']['BF']}
+        config['channel_configs']['BF']['acquire'] = 'image'
         config['objective_id'] = EXTRA_OBJECTIVE
         config['labware_id'] = EXTRA_PLATE
 
         protocol = session.scope.protocols.create_protocol(input_config=config)
 
         assert set(protocol.steps()['Objective']) == {EXTRA_OBJECTIVE}
-        assert (
-            protocol.validate_steps(
-                session.scope.objectives, led_max_ma=session.scope.capabilities.led_max_ma
-            )
-            == []
-        )
+        assert protocol.validate_steps(session.scope.objectives) == []
     finally:
         _shut(session)
 
@@ -160,7 +155,7 @@ def test_an_unusable_catalogue_stops_the_bring_up_before_anything_starts(
         with caplog.at_level(logging.DEBUG), pytest.raises(InstallationFileError) as failure:
             ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path)),
-                source_path=root,
+                installation_path=root,
                 simulate=simulate,
                 warn_pre_release=False,
             )
@@ -179,6 +174,6 @@ class TestTheSessionsFolderIsTheScopes:
             complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
         )
         try:
-            assert session.source_path == get_source_root(None)
+            assert session.installation_path == get_source_root(None)
         finally:
             _shut(session)

@@ -19,16 +19,16 @@ import numpy as np
 import pytest
 
 from _lumascope.modules import image_utils
-from _lumascope.modules.layer_record import release_color
+from _lumascope.modules.channel_record import release_color
 
 _METADATA = {
     'pixel_size_um': 0.5,
     'channel': 'BF',
     'objective': {'id': '10x'},
-    'exposure_time_ms': 50.0,
+    'exposure_ms': 50.0,
     'gain_db': 0.0,
     'illumination_ma': 100.0,
-    'z_pos_um': 1000.0,
+    'z_um': 1000.0,
     'plate_pos_mm': {'x': 10.0, 'y': 20.0},
     'datetime': datetime.datetime(2026, 6, 18, 12, 0, 0),
 }

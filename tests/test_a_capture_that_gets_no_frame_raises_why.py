@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """A capture returns a frame or raises why it got none.
 
-The capture and ``get_image`` once answered every failure with
+The capture and ``capture_image`` once answered every failure with
 None and kept the reason in a side record, whose ladder ended in "camera
 inactive or not grabbing" -- the wrong cause for the commonest fault, a
 stalled stream on a grabbing camera. Now a capture that got no frame raises
@@ -23,6 +23,7 @@ from _lumascope.modules.exceptions import CaptureFailedError, HardwareCommandRef
 from _lumascope.modules.lumascope_api import imaging
 from _lumascope.modules.notification_center import Severity, notifications
 from tests.log_capture import records_of
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
 # The facts a give-up line appends: the wait, the feed's two counts across
 # it, and the last stored frame's age at the give-up.
@@ -42,13 +43,13 @@ def _give_up_lines(caplog) -> list[str]:
     ]
 
 
-AUTO_GAIN = {
-    'target_brightness': 0.5,
-    'min_gain_db': 0.0,
-    'max_gain_db': 20.0,
-    'max_exposure_ms': 100.0,
-    'min_exposure_ms': 0.1,
-}
+AUTO_GAIN = AutoGainSettings(
+    target_brightness=0.5,
+    min_gain_db=0.0,
+    max_gain_db=20.0,
+    max_exposure_ms=100.0,
+    min_exposure_ms=0.1,
+)
 
 
 @pytest.fixture
@@ -72,7 +73,7 @@ class TestAStalledStream:
         # One fault, one reason: the drain leg and the grab leg once named
         # the same stall under different causes.
         if pending:
-            sim_scope.imaging.frame_validity.invalidate('exposure', began_ns=None)
+            sim_scope.imaging._frame_validity.invalidate('exposure', began_ns=None)
         sim_scope.simulation.stall_stream(0.0, 30.0)
 
         with pytest.raises(CaptureFailedError) as failed:
@@ -85,9 +86,7 @@ class TestAStalledStream:
         sim_scope.simulation.stall_stream(0.0, 30.0)
 
         with pytest.raises(CaptureFailedError) as failed:
-            sim_scope.imaging.get_image(
-                force_new_capture=True, timeout_s=0.5, new_capture_timeout_s=0.5
-            )
+            sim_scope.imaging.capture_image(timeout_s=0.5, new_capture_timeout_s=0.5)
 
         assert failed.value.reason == 'no_frame'
 
@@ -104,7 +103,7 @@ class TestAGiveUpStatesItsWait:
     ):
         sim_scope.imaging.capture_still(timeout_s=1.0)  # a frame stored before the hold
         if pending:
-            sim_scope.imaging.frame_validity.invalidate('exposure', began_ns=None)
+            sim_scope.imaging._frame_validity.invalidate('exposure', began_ns=None)
         sim_scope.simulation.stall_stream(0.0, 30.0)
         caplog.clear()
 
@@ -150,8 +149,8 @@ class TestARemovedCamera:
         # presence question, inside the grab.
         with pytest.raises(HardwareCommandRefusedError) as refused:
             sim_scope.imaging.capture_still(
-                sum_count=2,
-                sum_iteration_callback=sim_scope.simulation.remove_camera,
+                frames_summed=2,
+                sum_iteration_callback=lambda _progress: sim_scope.simulation.remove_camera(),
                 timeout_s=0.5,
             )
 
@@ -161,13 +160,13 @@ class TestARemovedCamera:
     def test_under_a_live_view_auto_gain_arm_it_is_not_reported_again_by_the_re_arm(
         self, sim_scope, posted
     ):
-        sim_scope.camera.set_auto_gain(True, AUTO_GAIN)
+        sim_scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
         posted.clear()
 
         with pytest.raises(HardwareCommandRefusedError) as refused:
             sim_scope.imaging.capture_still(
-                sum_count=2,
-                sum_iteration_callback=sim_scope.simulation.remove_camera,
+                frames_summed=2,
+                sum_iteration_callback=lambda _progress: sim_scope.simulation.remove_camera(),
                 timeout_s=0.5,
             )
 
@@ -181,7 +180,7 @@ class TestARemovedCamera:
         assert sim_scope._camera_driver.active
 
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            sim_scope.imaging.get_image(force_new_capture=True)
+            sim_scope.imaging.capture_image()
 
         assert refused.value.reason == 'not_connected'
         assert posted == []
@@ -220,13 +219,15 @@ def test_a_camera_that_is_not_streaming_is_refused_as_that(sim_scope):
 def test_a_no_frame_capture_under_a_live_arm_leaves_the_arm_re_armed(sim_scope):
     # The camera is still there, so the live view keeps adjusting after a
     # capture that got nothing; only a removal skips the re-arm.
-    sim_scope.camera.set_auto_gain(True, AUTO_GAIN)
+    sim_scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
 
-    def stall():
+    def stall(_progress):
         sim_scope.simulation.stall_stream(0.0, 30.0)
 
     with pytest.raises(CaptureFailedError):
-        sim_scope.imaging.capture_still(sum_count=2, sum_iteration_callback=stall, timeout_s=0.5)
+        sim_scope.imaging.capture_still(
+            frames_summed=2, sum_iteration_callback=stall, timeout_s=0.5
+        )
 
     # A lock takes the arm that stands; with none it locks nothing.
     assert sim_scope.camera.lock_auto_gain().state is not None, 'the arm was not re-armed'

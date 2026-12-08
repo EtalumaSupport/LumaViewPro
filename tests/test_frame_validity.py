@@ -352,9 +352,10 @@ class TestAutoGainSettle:
     """Hardware continuous-AG settling as a deterministic skip-frame source.
 
     auto_gain is a measure of the instrumentation (frames for hardware AG to
-    settle against the lit scene), not of the sample. It clears by frame count
-    only -- never early from frame content -- which is what keeps it in the
-    settle-tracker layer and reusable by a future software-AG loop.
+    settle against the lit scene), not of the sample. It clears by frame count,
+    or by its end when the loop is turned off -- never early from frame
+    content -- which is what keeps it in the settle-tracker layer and
+    reusable by a future software-AG loop.
     """
 
     @pytest.fixture(autouse=True)
@@ -373,6 +374,34 @@ class TestAutoGainSettle:
             assert fv.owed().frames > 0
             fv.count_frame(_f(), by=Counter.GRAB)
         assert fv.owed().frames == 0
+
+    def test_its_end_leaves_nothing_owed(self):
+        """Ended with its count unmet (the loop turned off), the change is
+        owed no more frames."""
+        fv = FrameValidity(_frames)
+        fv.invalidate('auto_gain', began_ns=None)
+        fv.count_frame(_f(), by=Counter.GRAB)
+        fv.end('auto_gain')
+        assert fv.owed().frames == 0
+
+    def test_a_change_met_by_its_count_does_not_end(self):
+        """An end after the count was met leaves it met by its count, so a
+        frame's record never says it ended."""
+        fv = FrameValidity(_frames)
+        fv.invalidate('auto_gain', began_ns=None)
+        for _ in range(FrameValidity.SKIP_FRAMES['auto_gain']):
+            fv.count_frame(_f(), by=Counter.GRAB)
+        fv.end('auto_gain')
+        assert fv.changes()['auto_gain'].ended_seq is None
+
+    def test_a_change_recorded_after_an_end_waits_its_whole_count(self):
+        """A new arm after an off records a change of its own, owed its
+        whole count."""
+        fv = FrameValidity(_frames)
+        fv.invalidate('auto_gain', began_ns=None)
+        fv.end('auto_gain')
+        fv.invalidate('auto_gain', began_ns=None)
+        assert fv.owed().frames == FrameValidity.SKIP_FRAMES['auto_gain']
 
     def test_not_a_motion_source(self):
         """auto_gain settles on count alone; no settle-callback gating."""
@@ -400,14 +429,13 @@ class TestCaptureTimeChunkVerification:
         sim_scope.simulation.delay_delivery(3)
         # The first frame stored after the delay says the backlog stands: from
         # here, three frames made before the write are on their way.
-        sim_scope.imaging.get_image(force_new_capture=True)
+        sim_scope.imaging.capture_image()
         new_ms = sim_scope.camera.exposure_ms / 2
         sim_scope.camera.set_exposure_ms(new_ms)
 
-        # The private grab, for the frame it returns: the public get_image
+        # The private grab, for the frame it returns: the public capture_image
         # hands back the pixels alone.
         grabbed = sim_scope.imaging._get_image_impl(
-            force_new_capture=True,
             verify_chunk_targets=True,
             timeout_s=5.0,
         )
@@ -417,23 +445,19 @@ class TestCaptureTimeChunkVerification:
         # Every frame names the exposure the camera runs at; a target it
         # never reaches makes each one stale.
         assert sim_scope.camera.exposure_ms != 3.73, 'precondition'
-        sim_scope.imaging.frame_validity.set_target('exposure', 3730.0)
+        sim_scope.imaging._frame_validity.set_target('exposure', 3730.0)
 
         with pytest.raises(CaptureFailedError) as refused:
-            sim_scope.imaging.get_image(
-                force_new_capture=True, verify_chunk_targets=True, timeout_s=0.5
-            )
+            sim_scope.imaging.capture_image(verify_chunk_targets=True, timeout_s=0.5)
         assert (refused.value.reason, refused.value.source) == ('chunk_rejected', 'exposure')
 
     def test_no_targets_means_no_verification(self, sim_scope):
         """Hardware auto-gain clears targets; chunk mismatch must not block."""
-        fv = sim_scope.imaging.frame_validity
+        fv = sim_scope.imaging._frame_validity
         fv.set_target('gain', None)
         fv.set_target('exposure', None)
 
-        image = sim_scope.imaging.get_image(
-            force_new_capture=True, verify_chunk_targets=True, timeout_s=0.5
-        )
+        image = sim_scope.imaging.capture_image(verify_chunk_targets=True, timeout_s=0.5)
         assert isinstance(image, np.ndarray)
 
     def test_chunkless_camera_skips_verification(self):
@@ -446,11 +470,9 @@ class TestCaptureTimeChunkVerification:
             complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
         )
         try:
-            session.scope.imaging.frame_validity.set_target('exposure', 3730.0)
+            session.scope.imaging._frame_validity.set_target('exposure', 3730.0)
 
-            image = session.scope.imaging.get_image(
-                force_new_capture=True, verify_chunk_targets=True, timeout_s=0.5
-            )
+            image = session.scope.imaging.capture_image(verify_chunk_targets=True, timeout_s=0.5)
         finally:
             session.shutdown()
         assert isinstance(image, np.ndarray)
@@ -458,9 +480,9 @@ class TestCaptureTimeChunkVerification:
     def test_default_get_image_unverified(self, sim_scope):
         """Without the flag the primitive stays ungated (live preview path)."""
         assert sim_scope.camera.exposure_ms != 3.73, 'precondition'
-        sim_scope.imaging.frame_validity.set_target('exposure', 3730.0)
+        sim_scope.imaging._frame_validity.set_target('exposure', 3730.0)
 
-        image = sim_scope.imaging.get_image(force_new_capture=True, timeout_s=0.5)
+        image = sim_scope.imaging.capture_image(timeout_s=0.5)
         assert isinstance(image, np.ndarray)
 
 
@@ -635,7 +657,7 @@ class TestFramesOlderThanTheWriteDoNotCount:
         first, second = _f(), _f()
         fv.count_frame(first, by=Counter.DRAIN)
         fv.count_frame(second, by=Counter.DRAIN)
-        fv.count_frame(first, by=Counter.PREVIEW)
+        fv.count_frame(first, by=Counter.DELIVERY)
         assert fv.owed().frames == 1
 
     def test_an_ordinal_is_required(self):
@@ -662,22 +684,20 @@ class TestFramesOlderThanTheWriteDoNotCount:
             FrameValidity()
 
 
-class TestFrameValidityIsL2Stable:
-    """``scope.imaging.frame_validity`` is L2 API: plugin authors,
-    diagnostic tooling and custom capture loops may rely on the surface
-    below. ``owed`` is its one answer to what a capture still waits on,
-    and ``invalidation_counts`` its record of which sources were changed."""
-
-    L2_STABLE_FRAME_VALIDITY_SURFACE = (
-        'owed',
-        'invalidation_counts',
-        'invalidate',
-        'count_frame',
-    )
-
-    def test_frame_validity_exposes_l2_surface(self, sim_scope):
-        """Every L2 member is present on the scope's FrameValidity: this
-        catches an accidental retirement."""
-        fv = sim_scope.imaging.frame_validity
-        missing = [n for n in self.L2_STABLE_FRAME_VALIDITY_SURFACE if not hasattr(fv, n)]
-        assert not missing, f'L2 callers depend on FrameValidity.{missing}'
+def test_no_public_attribute_of_the_scope_hands_out_the_store(sim_scope):
+    """The store goes to no caller: only the changers inside the API record
+    a change or count a frame, so no caller can count a frame of its own
+    and make a stale frame count. A caller asks the imaging API's reads
+    (``changes_in_force``, ``changes_in_force_limit_s``, ``judge_frame``,
+    ``recorded_changes``). Walks the scope's public attributes and each
+    one's own, naming every one that is the store."""
+    offenders = []
+    for name, value in vars(sim_scope).items():
+        if name.startswith('_'):
+            continue
+        if isinstance(value, FrameValidity):
+            offenders.append(f'scope.{name}')
+        for inner_name, inner in getattr(value, '__dict__', {}).items():
+            if not inner_name.startswith('_') and isinstance(inner, FrameValidity):
+                offenders.append(f'scope.{name}.{inner_name}')
+    assert offenders == [], f'the frame-validity store is handed out at {offenders}'

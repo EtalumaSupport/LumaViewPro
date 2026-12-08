@@ -6,8 +6,9 @@ import types
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.modules.exceptions import (
-    CatalogueNameRefusedError,
+    CatalogNameRefusedError,
     InstallationFileError,
     ObjectiveUnknownError,
 )
@@ -21,6 +22,14 @@ logger = logging.getLogger('LVP.modules.objectives_loader')
 # proposal only -- the person answering confirms or changes it.
 DEFAULT_PROPOSED_OBJECTIVE_ID = '20x w/collar'
 
+# The ``objective_confirmed`` a person's answer stores on a turret scope:
+# each slot's assignment names its own glass, so the confirmation says only
+# that it was given for a turret's light path. On a scope with no turret the
+# confirmation is the objective id the person confirmed, and the objective
+# is known while that equals the stored ``objective_id``. No catalogue key
+# may be this word (``ObjectiveLoader`` refuses one), so the two never meet.
+OBJECTIVE_CONFIRMED_ON_A_TURRET = 'turret'
+
 
 @api_fields(
     'id',
@@ -32,31 +41,50 @@ DEFAULT_PROPOSED_OBJECTIVE_ID = '20x w/collar'
     'numerical_aperture',
     'depth_of_field_um',
     'working_distance_mm',
-    'autofocus_step_min_um',
-    'autofocus_step_max_um',
+    'min_autofocus_step_um',
+    'max_autofocus_step_um',
     'autofocus_half_range_um',
     'jog_z_fine_um',
     'jog_z_coarse_um',
     'jog_xy_fine_um',
     'jog_xy_coarse_um',
-    'z_settle_tolerance_um',
-    'z_settle_timeout_ms',
     'focus_peak_fwhm_dense_um',
 )
 @dataclass(frozen=True)
 class Objective:
-    """One objective of the installation's catalogue, read once at bring-up.
+    """One objective of the installation's catalog, read once at bring-up.
 
-    ``id`` is the catalogue key, the objective's one identity everywhere in
-    the program; ``short_name`` the token step and file names carry, derived
-    from the id alone (``objective_short_name``). Autofocus starts at
-    ``autofocus_step_max_um`` and refines down to ``autofocus_step_min_um``
-    across ``autofocus_half_range_um`` either side of where it starts. A
-    jog moves the ``jog_*`` distance on its axis. ``focus_peak_fwhm_dense_um``
-    is the objective's measured focus-peak width (full width at half
-    maximum), None until it has been measured. ``manufacturer`` names
-    who makes the glass; the catalogue lists each maker's objectives
-    together (``ObjectiveLoader.objectives``).
+    Attributes:
+        id: The catalog key, the objective's one identity everywhere in
+            the program.
+        description: The objective's full name, for a person to read
+            (``'1.25x Plan Apochromat Olympus'``).
+        manufacturer: Who makes the glass; the catalog lists each maker's
+            objectives together (``Lumascope.all_objectives``).
+        short_name: The token step and file names carry, derived from the
+            id alone (``'10xOly'`` for ``'10x Oly'``).
+        magnification: The objective's nominal magnification (``10`` for a
+            10x objective).
+        focal_length_mm: The objective's focal length, in mm; with the tube
+            lens's, it sets the size of an image's pixel.
+        numerical_aperture: The objective's numerical aperture, written into
+            a saved file's metadata; the simulated camera's focus falls off
+            by it.
+        depth_of_field_um: The objective's depth of field, in um, as the
+            catalog states it.
+        working_distance_mm: The objective's working distance, in mm,
+            written into a saved file's metadata.
+        min_autofocus_step_um: The Z step, in um, autofocus refines down to.
+        max_autofocus_step_um: The Z step, in um, autofocus starts at.
+        autofocus_half_range_um: How far, in um, autofocus searches either
+            side of where it starts.
+        jog_z_fine_um: The distance, in um, a fine Z jog moves.
+        jog_z_coarse_um: The distance, in um, a coarse Z jog moves.
+        jog_xy_fine_um: The distance, in um, a fine X or Y jog moves.
+        jog_xy_coarse_um: The distance, in um, a coarse X or Y jog moves.
+        focus_peak_fwhm_dense_um: The objective's measured focus-peak width
+            (full width at half maximum), in um; None until it has been
+            measured.
     """
 
     id: str
@@ -68,15 +96,13 @@ class Objective:
     numerical_aperture: float
     depth_of_field_um: float
     working_distance_mm: float
-    autofocus_step_min_um: float
-    autofocus_step_max_um: float
+    min_autofocus_step_um: float
+    max_autofocus_step_um: float
     autofocus_half_range_um: float
     jog_z_fine_um: float
     jog_z_coarse_um: float
     jog_xy_fine_um: float
     jog_xy_coarse_um: float
-    z_settle_tolerance_um: float
-    z_settle_timeout_ms: float
     focus_peak_fwhm_dense_um: float | None = None
 
 
@@ -90,25 +116,29 @@ _FILE_KEYS = {
     'numerical_aperture': 'aperture',
     'depth_of_field_um': 'DOF',
     'working_distance_mm': 'working_distance',
-    'autofocus_step_min_um': 'AF_min',
-    'autofocus_step_max_um': 'AF_max',
+    'min_autofocus_step_um': 'AF_min',
+    'max_autofocus_step_um': 'AF_max',
     'autofocus_half_range_um': 'AF_range',
     'jog_z_fine_um': 'z_fine',
     'jog_z_coarse_um': 'z_coarse',
     'jog_xy_fine_um': 'xy_fine',
     'jog_xy_coarse_um': 'xy_coarse',
-    'z_settle_tolerance_um': 'z_settle_tolerance_um',
-    'z_settle_timeout_ms': 'z_settle_timeout_ms',
     'focus_peak_fwhm_dense_um': 'focus_peak_fwhm_dense_um',
 }
 _OPTIONAL_FILE_KEYS = frozenset({'focus_peak_fwhm_dense_um'})
+# Keys an older catalogue carries that nothing reads: skipped, not refused,
+# so a data folder copied from an earlier build still loads.
+_RETIRED_FILE_KEYS = frozenset({'z_settle_tolerance_um', 'z_settle_timeout_ms'})
+# Fields no real objective holds at 0 or below, and a reader computes from:
+# an objective's safe maximum Z is the stage floor plus its working distance.
+_POSITIVE_FIELDS = frozenset({'working_distance_mm'})
 
 
 def under_field_names(stated: Mapping) -> dict:
-    """An objective as an image states it, each catalogue file key under its field's name.
+    """An objective as an image states it, each catalog file key under its field's name.
 
     An image written before its objective was saved under the field names
-    states it under the catalogue file's keys (``working_distance``,
+    states it under the catalog file's keys (``working_distance``,
     ``aperture``, ``DOF``, ...); one written since states the field names,
     which pass through, as does any key that is neither.
     """
@@ -117,7 +147,7 @@ def under_field_names(stated: Mapping) -> dict:
 
 
 def _read_objective(objective_id: object, entry: object, filepath: pathlib.Path) -> Objective:
-    """The record for one catalogue entry, or a refusal naming the file, the objective and the key.
+    """The record for one catalog entry, or a refusal naming the file, the objective and the key.
 
     Every declared key is required but the plugin's measured one, and a key
     no field declares is refused too: a misspelt key would otherwise leave
@@ -127,7 +157,7 @@ def _read_objective(objective_id: object, entry: object, filepath: pathlib.Path)
         raise InstallationFileError(
             filepath, f'has an entry {objective_id!r} that is not an objective'
         )
-    undeclared = sorted(set(entry) - set(_FILE_KEYS.values()))
+    undeclared = sorted(set(entry) - set(_FILE_KEYS.values()) - _RETIRED_FILE_KEYS)
     if undeclared:
         raise InstallationFileError(
             filepath, f'gives objective {objective_id!r} the undeclared key {undeclared[0]!r}'
@@ -144,9 +174,13 @@ def _read_objective(objective_id: object, entry: object, filepath: pathlib.Path)
                 raise InstallationFileError(
                     filepath, f'gives objective {objective_id!r} a {key!r} that is not text'
                 )
-        elif isinstance(value, bool) or not isinstance(value, (int, float)):
+        elif not is_finite_number(value):
             raise InstallationFileError(
                 filepath, f'gives objective {objective_id!r} a {key!r} that is not a number'
+            )
+        elif field in _POSITIVE_FIELDS and value <= 0:
+            raise InstallationFileError(
+                filepath, f'gives objective {objective_id!r} a {key!r} of {value!r}, not above 0'
             )
         values[field] = value
     return Objective(id=objective_id, short_name=objective_short_name(objective_id), **values)
@@ -155,10 +189,10 @@ def _read_objective(objective_id: object, entry: object, filepath: pathlib.Path)
 def objective_short_name(objective_id: str) -> str:
     """The objective's token in step names and file names, derived from its id alone.
 
-    One function for every writer of a name -- the catalogue at capture and
+    One function for every writer of a name -- the catalog at capture and
     post-processing afterwards -- so one objective is never named two ways,
     and a run's files can be named from the id they recorded without any
-    catalogue, on any installation.
+    catalog, on any installation.
 
     Raises:
         TypeError: ``objective_id`` is not a string; a missing id is the
@@ -193,8 +227,8 @@ def objective_short_name(objective_id: str) -> str:
 
 
 class ObjectiveLoader:
-    def __init__(self, *arg, source_path: str | pathlib.Path | None = None):
-        filepath = resolve_data_file('objectives.json', source_path=source_path)
+    def __init__(self, *arg, installation_path: str | pathlib.Path | None = None):
+        filepath = resolve_data_file('objectives.json', installation_path=installation_path)
         entries = read_installation_file(filepath)
         if not isinstance(entries, dict):
             raise InstallationFileError(filepath, 'is not a table of objectives')
@@ -202,6 +236,15 @@ class ObjectiveLoader:
             objective_id: _read_objective(objective_id, entry, filepath)
             for objective_id, entry in entries.items()
         }
+        # On a scope with no turret the confirmation is the objective id a
+        # person confirmed; on a turret scope it is this word, so an
+        # objective keyed with it would read as confirmed on either.
+        if OBJECTIVE_CONFIRMED_ON_A_TURRET in objectives:
+            raise InstallationFileError(
+                filepath,
+                f'keys an objective {OBJECTIVE_CONFIRMED_ON_A_TURRET!r}, the word a turret '
+                "scope's objective confirmation is stored as",
+            )
         if DEFAULT_PROPOSED_OBJECTIVE_ID not in objectives:
             raise InstallationFileError(
                 filepath,
@@ -228,7 +271,7 @@ class ObjectiveLoader:
 
     @property
     def objectives(self) -> Mapping[str, Objective]:
-        """The catalogue, by id, in the order it is offered; read-only, as each record is.
+        """The catalog, by id, in the order it is offered; read-only, as each record is.
 
         Each maker's objectives are listed together, the makers in the order
         each first appears in the file; within a maker they rise by
@@ -237,18 +280,18 @@ class ObjectiveLoader:
         return self._objectives
 
     def get_objective_info(self, objective_id: str | None) -> Objective:
-        """The catalogue entry for one objective, or a refusal naming why not.
+        """The catalog entry for one objective, or a refusal naming why not.
 
-        The catalogue key is the objective's one identity everywhere inside
+        The catalog key is the objective's one identity everywhere inside
         the program: the settings store, the turret slots, a protocol step
         and the spinner all carry it. The short name is a filename token
         derived from it and the magnification a button label; neither names
         an objective here.
 
         Raises:
-            ObjectiveUnknownError: ``'none_selected'``, a null identifier.
-            CatalogueNameRefusedError: ``'objective_not_in_catalogue'``, a
-                non-string or a key the catalogue does not hold; ``offered``
+            ObjectiveUnknownError: ``'objective_not_confirmed'``, a null identifier.
+            CatalogNameRefusedError: ``'objective_not_in_catalog'``, a
+                non-string or a key the catalog does not hold; ``offered``
                 carries the keys it has.
 
         Both are ``ConfigError``s: the launch path recovers from exactly
@@ -259,7 +302,7 @@ class ObjectiveLoader:
             # A stored `objective_id` of null is a legal value on disk: the
             # settings shape gate passes null through deliberately, so this
             # has to be the settings failure it actually is.
-            raise ObjectiveUnknownError('none_selected')
+            raise ObjectiveUnknownError('objective_not_confirmed')
 
         # Exact key only. A prefix match used to stand in for a near miss, and
         # with '10x Oly' and '10x Phase' both in the catalogue an id of '10x'
@@ -267,8 +310,8 @@ class ObjectiveLoader:
         # objective with a real focal length answering for a name that fits
         # two. A near miss is refused by name so the file naming it gets fixed.
         if not isinstance(objective_id, str) or objective_id not in self._objectives:
-            raise CatalogueNameRefusedError(
-                'objective_not_in_catalogue',
+            raise CatalogNameRefusedError(
+                'objective_not_in_catalog',
                 argument='objective_id',
                 value=objective_id,
                 offered=tuple(self._objectives),

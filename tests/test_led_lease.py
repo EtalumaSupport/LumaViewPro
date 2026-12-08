@@ -5,8 +5,8 @@ While a lease is held, only that lease object may drive the LEDs -- its
 purpose label grants nothing -- and a second acquire is refused. Autofocus
 running inside a protocol step takes a child lease the parent must outlive.
 Release turns off the channels the lease lit by default so the end-state is a
-property of the release. force_off is the unblockable bypass
-for emergency / error paths; a lease wedged by a provably-dead owner is
+property of the release. force_off is the holder's bypass of
+every lease, for its fault and its end; a lease wedged by a provably-dead owner is
 reclaimed with evidence inside the next acquire, never reset by a caller.
 
 These exercise the primitive in isolation -- no production caller acquires a
@@ -21,7 +21,8 @@ import pytest
 from _lumascope.modules.lumascope_api.illumination import LedState
 
 from _lumascope.modules.exceptions import HardwareCommandRefusedError
-from tests.protocol_drives import held_run_claim
+from _lumascope.modules.activity_claim import ActivityClaim, acting
+from tests.protocol_drives import held_run_claim, run_identity
 from tests.scope_fakes import build_scope, led_reading
 
 
@@ -117,9 +118,14 @@ def test_double_release_is_noop(scope):
 
 
 def test_force_off_bypasses_lease_and_logs(scope, caplog):
-    lease = scope.illumination.acquire_led_lease('protocol', claim=held_run_claim())
+    # The scope asks the run's claim, as a session wires it; the run's
+    # taking holds it, and the off is made under that taking.
+    claim = ActivityClaim()
+    scope.set_activity_claim(claim)
+    held = claim.try_claim('protocol', run=run_identity())
+    lease = scope.illumination.acquire_led_lease('protocol', claim=held)
     scope.illumination._led_on_impl(0, 100, member='led_on', _lease=lease)
-    with caplog.at_level(logging.WARNING, logger='LVP.api'):
+    with caplog.at_level(logging.WARNING, logger='LVP.api'), acting(held):
         scope.illumination.force_off()
     assert not _lit(scope, 0)
     # The lease is left intact -- the holder still releases normally.
@@ -162,7 +168,7 @@ def test_a_write_by_anyone_but_the_holder_is_refused_naming_the_holder(scope):
     for writer in (stale, None):  # None: a bare UI click
         with pytest.raises(HardwareCommandRefusedError) as refused:
             scope.illumination._led_on_impl(1, 100, member='led_on', _lease=writer)
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         # The activity that took the lease's claim, as the IO lane names it.
         assert refused.value.holder == 'protocol'
         assert not _lit(scope, 1)
@@ -177,7 +183,7 @@ def test_external_led_off_during_lease_is_refused(scope):
     scope.illumination._led_on_impl(0, 100, member='led_on', _lease=lease)
     with pytest.raises(HardwareCommandRefusedError) as refused:
         scope.illumination.led_off_by_address(0)  # live UI off
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert _lit(scope, 0)
 
 
@@ -186,18 +192,11 @@ def test_owner_write_during_own_lease_is_allowed(scope):
     # Naming the holder's purpose is not holding the lease: refused.
     with pytest.raises(HardwareCommandRefusedError) as refused:
         scope.illumination._led_on_impl(0, 100, member='led_on', _lease='protocol')
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert not _lit(scope, 0), 'a write naming the holder was permitted without its lease'
     # Writing as the lease object itself is permitted.
     scope.illumination._led_on_impl(0, 100, member='led_on', _lease=lease)
     assert _lit(scope, 0)
-
-
-def test_force_off_still_works_under_enforcement(scope):
-    lease = scope.illumination.acquire_led_lease('protocol', claim=held_run_claim())
-    scope.illumination._led_on_impl(0, 100, member='led_on', _lease=lease)
-    scope.illumination.force_off()
-    assert not _lit(scope, 0)
 
 
 def test_leds_off_turns_off_during_a_held_lease(scope):

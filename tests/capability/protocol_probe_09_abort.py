@@ -11,20 +11,19 @@ from harness import make_session, banner
 session, live = make_session('abort', home=True)
 try:
     import _lumascope.modules.config_helpers as config_helpers
-    from _lumascope.modules.protocol_runner import ProtocolRunner
 
-    settings = session.settings
-    runner = ProtocolRunner(session)
+    settings = session.settings_snapshot
+    runner = session.protocol_runner
     cfg = config_helpers.get_sequenced_capture_config_from_settings(
         settings,
         objective_helper=session.scope.objective_helper,
         wellplate_loader=session.scope.wellplate_loader,
-        current_z=session.get_current_plate_position().z_um,
+        current_z=session.plate_position.z_um,
         tiling='1x1',
         use_zstacking=False,
     )
-    cfg['layer_configs'] = {'BF': cfg['layer_configs']['BF']}
-    cfg['layer_configs']['BF']['acquire'] = 'image'
+    cfg['channel_configs'] = {'BF': cfg['channel_configs']['BF']}
+    cfg['channel_configs']['BF']['acquire'] = 'image'
     cfg['labware_id'] = 'Center Plate'
     p = session.scope.protocols.create_protocol(input_config=cfg)
     p.modify_time_params(
@@ -34,18 +33,16 @@ try:
     banner('an earlier scan, run to its end: its handle is the stale one below')
     earlier = runner.start_single_scan(
         p,
-        sequence_name='earlier',
     )
     print('earlier:', earlier.result(timeout=120).status)
-    deadline = time.time() + 90
+    deadline = time.monotonic() + 90
     # A new run is refused while the earlier run's files still write.
-    while time.time() < deadline and session.controls_lock.run_lockout:
+    while time.monotonic() < deadline and session.controls_lock.run_lockout:
         time.sleep(0.5)
 
     banner('start a long protocol, then stop it')
     out = runner.start_protocol(
         p,
-        sequence_name='abortme',
     )
     time.sleep(3)
     print(
@@ -63,7 +60,7 @@ try:
     out.stop()
     s = out.result(timeout=120)
     print('status:', s.status, s.reason)
-    print('ASSERT stopped:', 'PASS' if session.activity_claim.run_holder is None else 'FAIL')
+    print('ASSERT stopped:', 'PASS' if session._activity_claim.run_holder is None else 'FAIL')
 finally:
     session.shutdown()
 print('\nPROBE 09 DONE')

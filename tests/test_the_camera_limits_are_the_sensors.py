@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The camera's limits are read once at connect, and the largest frame is the sensor's.
+"""The camera's frame limits are read once at connect, and the largest frame is the sensor's.
 
 A camera reports its largest frame at the binning it holds. ``capabilities``
 is built once at connect, so a camera still at 2x then -- a Basler whose
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pytest
 
+from _lumascope.drivers.exceptions import CameraReadFailedError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.scope_capabilities import FrameSize
 from tests.scope_fakes import give_camera_capabilities
@@ -41,38 +42,27 @@ def test_a_camera_binned_at_connect_records_the_sensors_frame(camera):
 
     at_2x = _capabilities(camera)
 
-    assert at_2x.camera_limits.frame_max == at_1x.camera_limits.frame_max
-    assert at_2x.camera_limits.frame_max == at_1x.camera_limits.frame_max
-    assert at_1x.camera_limits.frame_max == FrameSize(*SimulatedCamera._SENSOR.values())
+    assert at_2x.camera_limits.max_frame == at_1x.camera_limits.max_frame
+    assert at_2x.camera_limits.max_frame == at_1x.camera_limits.max_frame
+    assert at_1x.camera_limits.max_frame == FrameSize(*SimulatedCamera._SENSOR.values())
 
 
 def test_a_failed_binning_read_does_not_shrink_the_frame(camera, monkeypatch):
     at_1x = _capabilities(camera)
     camera.set_binning_size(2)
-    # The drivers' failed-read answer (Camera.get_binning_size: -1).
-    monkeypatch.setattr(camera, 'get_binning_size', lambda: -1)
+
+    def unreadable():
+        raise CameraReadFailedError('simulated binning read failed')
+
+    # The drivers' failed read (Camera.get_binning_size raises).
+    monkeypatch.setattr(camera, 'get_binning_size', unreadable)
 
     limits = _capabilities(camera).camera_limits
 
-    assert limits.frame_max == at_1x.camera_limits.frame_max
+    assert limits.max_frame == at_1x.camera_limits.max_frame
 
 
 def test_no_camera_connected_has_no_limits(camera):
     camera.active = None
 
     assert _capabilities(camera).camera_limits is None
-
-
-def test_a_maximum_the_camera_reads_as_zero_is_no_maximum(camera, monkeypatch):
-    # Zero is the drivers' answer for an inactive camera, never a real cap.
-    monkeypatch.setattr(camera, 'get_max_exposure', lambda: 0.0)
-
-    assert _capabilities(camera).camera_limits.exposure_max_ms is None
-
-
-def test_a_whole_number_maximum_is_a_float(camera, monkeypatch):
-    monkeypatch.setattr(camera, 'get_max_exposure', lambda: 500)
-
-    maximum = _capabilities(camera).camera_limits.exposure_max_ms
-
-    assert maximum == 500.0 and isinstance(maximum, float)

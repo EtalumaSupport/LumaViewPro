@@ -83,7 +83,7 @@ def _turret(scope, monkeypatch, *, has_turret=True, carries=(ON_TURRET,), select
     )
     monkeypatch.setattr(
         scope.runtime_state,
-        'get_turret_config',
+        'turret_config',
         lambda: dict(enumerate(carries, start=1)),
     )
     monkeypatch.setattr(scope.runtime_state, 'get_current_objective_id', lambda: selected)
@@ -93,7 +93,6 @@ def _prepare(executor, protocol, tmp_path):
     return executor.prepare(
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='turret_objectives',
         image_capture_config=_make_image_capture_config(),
         autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
@@ -285,7 +284,7 @@ class TestAnObjectiveThatDoesNotExistIsNotATurretProblem:
             _prepare(executor, _protocol('zzz-no-such-objective'), tmp_path)
 
         assert refusal.value.reason == 'validation_failed', (
-            'an objective outside the catalogue is a validation defect, not an '
+            'an objective outside the catalog is a validation defect, not an '
             f'addressability one: {refusal.value.message!r}'
         )
 

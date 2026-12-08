@@ -38,10 +38,10 @@ LAYER_CONFIG = {
     'gain_db': 1.0,
     'auto_gain': False,
     'exposure_ms': 10.0,
-    'sum': 1,
+    'frames_summed': 1,
     'acquire': 'image',
-    'video_config': {'duration': 5},
-    'focus': None,
+    'video_duration_s': 5,
+    'focus_z_um': None,
 }
 PLATE_POSITION = PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0)
 
@@ -62,11 +62,10 @@ WRITERS = {
     'modify_step': lambda p, i: p.modify_step(
         turret_slot=-1,
         step_index=i,
-        layer='BF',
-        layer_config=LAYER_CONFIG,
+        channel='BF',
+        channel_config=LAYER_CONFIG,
         plate_position=PLATE_POSITION,
         objective_id='10x Oly',
-        stim_configs={},
     ),
     'delete_step': lambda p, i: p.delete_step(step_index=i),
 }
@@ -77,11 +76,10 @@ def _insert(protocol, **place):
         channel_group_id=protocol.new_channel_group_id(),
         turret_slot=-1,
         step_name='added',
-        layer='BF',
-        layer_config=LAYER_CONFIG,
+        channel='BF',
+        channel_config=LAYER_CONFIG,
         plate_position=PLATE_POSITION,
         objective_id='10x Oly',
-        stim_configs={},
         **place,
     )
 
@@ -94,7 +92,7 @@ def _assert_refused_and_unchanged(protocol, write, refusal=StepNotFoundError):
         write(protocol)
 
     pd.testing.assert_frame_equal(protocol.steps(), before)
-    assert protocol.num_steps() == len(before)
+    assert protocol.num_steps == len(before)
     assert protocol.step_list_revision == revision
 
 
@@ -131,14 +129,14 @@ def test_a_frame_with_its_own_index_is_written_by_position():
             'period': datetime.timedelta(minutes=1),
             'duration': datetime.timedelta(hours=1),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )
 
     protocol.modify_autofocus(step_index=1, enabled=True)
 
-    assert protocol.num_steps() == NUM_STEPS
+    assert protocol.num_steps == NUM_STEPS
     assert [protocol.step_row(step_index=i)['Auto_Focus'] for i in range(NUM_STEPS)] == [
         False,
         True,
@@ -219,7 +217,7 @@ def test_an_insert_naming_no_place_or_two_is_refused(place):
 def test_an_insert_at_either_end_lands_there(place, lands_at):
     protocol = _protocol()
     name = _insert(protocol, **place)
-    assert protocol.num_steps() == NUM_STEPS + 1
+    assert protocol.num_steps == NUM_STEPS + 1
     assert protocol.step_row(step_index=lands_at)['Name'] == name
 
 
@@ -227,7 +225,7 @@ def test_an_insert_at_either_end_lands_there(place, lands_at):
 def session(tmp_path):
     # A manual scope: no axis to home before a step can record its place.
     settings = complete_settings(live_folder=str(tmp_path), microscope='LS620')
-    for layer in config_helpers.get_layer_configs(settings):
+    for layer in config_helpers.get_channel_configs(settings):
         settings[layer]['acquire'] = None
     settings['BF']['acquire'] = 'image'
     session = ScopeSession.create(settings, simulate=True)
@@ -237,9 +235,7 @@ def session(tmp_path):
 
 
 def _empty_protocol(session):
-    return session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    return session.create_empty_protocol()
 
 
 @pytest.mark.parametrize(
@@ -250,5 +246,5 @@ def _empty_protocol(session):
 def test_the_first_step_of_an_empty_protocol_is_added(session, place):
     protocol = _empty_protocol(session)
     names = session.add_step(protocol, **place)
-    assert protocol.num_steps() == 1
+    assert protocol.num_steps == 1
     assert list(protocol.steps()['Name']) == names

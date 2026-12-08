@@ -1,4 +1,4 @@
-# Focus, the objective and the stage {#sec-focus}
+# Focusing and moving the stage {#sec-focus}
 
 The [Objective Control]{.guilabel} drawer in the left panel holds the focus,
 autofocus, the objective in use, the turret and Z-stacks
@@ -7,7 +7,8 @@ autofocus, the objective in use, the turret and Z-stacks
 of these your microscope has is shown in @tbl-models.
 
 The controls in these drawers are disabled while a protocol or another
-acquisition runs, while the microscope homes, and while a video records.
+acquisition is running, while the microscope is homing, and while a video
+is recording.
 
 ::: {#fig-objective-control layout-ncol=2}
 ![On an LS850: the objective is named on [Assign Objective]{.guilabel}](images/focus-objective-control-ls850.png){#fig-objective-control-ls850 width=62%}
@@ -17,196 +18,194 @@ acquisition runs, while the microscope homes, and while a video records.
 The Objective Control drawer
 :::
 
-## The objective {#sec-objective}
+## Telling LumaViewPro which objective is in {#sec-objective}
 
 LumaViewPro needs to know which objective is in the light path. The
 objective sets the image scale recorded with every capture and shown by
 the scale bar, the size of each focus and stage step, and the range an
 autofocus searches.
 
-LumaViewPro asks which objective is installed when it first starts with a
-microscope, and, on a Lumascope with a turret, whenever the turret position in
+LumaViewPro asks which objective is installed the first time it starts
+with a microscope, and, on a Lumascope with a turret, whenever the turret position in
 the light path has no objective assigned (@fig-objective-question). It asks
-again after the model is changed between one with a turret and one
-without. Select the objective in the list, where the objectives are grouped
-under their maker's name, and click [Confirm]{.guilabel}.
+again if you change the model between one with a turret and one without.
+Select the objective from the list, where objectives are grouped by maker,
+and click [Confirm]{.guilabel}.
 
 ::: {#fig-objective-question layout-ncol=2}
-![The question](images/focus-objective-question.png){#fig-objective-question-popup}
+![LumaViewPro asks which objective is in](images/focus-objective-question.png){#fig-objective-question-popup}
 
-![The list, grouped by maker](images/focus-objective-list.png){#fig-objective-question-list width=70%}
+![Choosing the objective from the list, grouped by maker](images/focus-objective-list.png){#fig-objective-question-list width=70%}
 
 The objective question
 :::
 
-[Cancel]{.guilabel} leaves the objective unknown. Until it is known,
-captures are refused, and so are the focus and stage arrows, autofocus and
+[Cancel]{.guilabel} leaves the objective unknown. Until it's set, you
+can't capture, use the focus and stage arrows, autofocus, or take
 Z-stacks.
 
 On a Lumascope without a turret, the button below [Autofocus]{.guilabel} shows
-the objective's name, or [Assign Objective]{.guilabel} while none is
-known. Click it to change the objective. On a Lumascope with a turret, each
-turret position has its own objective (@sec-turret). The objective cannot
-be changed while a protocol runs or a video records.
+the objective's name, or [Assign Objective]{.guilabel} if none is set. Click it to change the objective. On a Lumascope with a turret, each
+turret position has its own objective (@sec-turret). You can't change the
+objective while a protocol is running or a video is recording.
 
-## Adjusting the focus {#sec-focus-adjust}
+## Focusing by hand {#sec-focus-adjust}
 
-Requires: a focus motor.
+*Motorized focus only.*
 
 [Adjust Focus]{.guilabel} moves the objective up, toward the sample, and
 down, away from it:
 
 - The arrow buttons: the double arrows move a coarse step, the single
-  arrows a fine step. The step is the objective's; for a 20x objective, a
-  coarse step is 29 µm and a fine step 2.9 µm.
-- The slider: drag the objective icon, and the focus moves when you release
-  it; or click the slider's track, and the focus moves to that height.
-- [Z-Position (um)]{.guilabel}: shows the focus position, in micrometers,
-  or `--` while it is not known. Type a position and press Enter to move
-  there.
+  arrows a fine step. The step size depends on the objective.
+- The slider: drag the objective icon, or click the slider above or below
+  it, to move the focus.
+- [Z-Position (um)]{.guilabel}: shows the focus position, in micrometers.
+  Type a position and press Enter to move there.
 - Over the live image, hold Ctrl and scroll the mouse wheel to move a fine
-  step at a time, or hold Ctrl and Shift for coarse steps. Scrolling quickly
-  takes steps up to twice as large.
+  step at a time, or hold Ctrl and Shift for coarse steps.
 
-A move beyond the focus motor's travel is refused, and the focus is not
-moved.
-
-[Home]{.guilabel} lowers the focus completely, to position 0.
+[Home]{.guilabel} lowers the focus all the way, to position 0. With
+[Restore Focus and Objective After Home]{.guilabel} on in Advanced Settings
+(@sec-advanced-general), the focus then returns to where it was.
 
 [Set Z]{.guilabel} stores the current focus position, and
 [Go to Set Z]{.guilabel} returns to it. There is one stored position,
 shared by every channel. [Set All Z]{.guilabel} stores the current position
-in the same way, and also saves it as the focus of every channel
-(@sec-channel-focus).
+in the same way, and also saves it as every channel's saved focus, as
+[Save Focus]{.guilabel} does for one channel (@sec-channel-focus).
 
 ## Autofocus {#sec-autofocus}
 
-Requires: a focus motor.
+*Motorized focus only.*
 
-[Autofocus]{.guilabel} finds the focus of the channel shown, at the current
-stage position, by image contrast. It searches a range centered on the
-current focus: first the whole range in coarse steps, then a narrower
-range around the sharpest position in steps a third as large, and so on
-down to the objective's finest step. For a 20x objective, the range is
-40 µm above and below the current focus, searched in steps from 18 µm down
-to 2 µm. Bring the image near focus before you start, so that the true
-focus is within the range.
+[Autofocus]{.guilabel} finds the focus of the shown channel at the current
+stage position, using image contrast. It searches a range centered on the
+current focus, the size of the range set by the objective. Get the image close to focus before you start, so the true
+focus is within the range, or use [Find Focus]{.guilabel}.
 
-While it runs, the button reads [Focusing...]{.guilabel}; click it again
-to stop the autofocus, which leaves the focus where it stopped. When the
-autofocus ends, the focus stays at the sharpest position, which is saved
-as the shown channel's focus (@sec-channel-focus). If no focus is found,
-the focus returns to where it was.
+While it's running, the button reads [Focusing...]{.guilabel}; click it
+again to stop, and the focus stays where it is. When autofocus finishes,
+the focus stays at the sharpest position, which is saved as the shown
+channel's focus (@sec-channel-focus). If no focus is found, the focus goes
+back to where it was.
 
-An autofocus whose range would reach beyond the focus motor's travel is
-refused before anything moves. Move the focus away from the end of its
-travel and try again.
+[Find Focus]{.guilabel}, beside [Autofocus]{.guilabel}, is for when you
+don't know where the focus is, or it's far from where you are. Wherever
+the focus is when you click it, it searches the whole height the objective
+can safely reach, from where the objective focuses on the stage floor up
+to the highest position that's safe for it. It then autofocuses at the
+sharpest position it found. It takes longer than [Autofocus]{.guilabel};
+otherwise it works the same way: it reads [Focusing...]{.guilabel} while
+it runs and stops when you click it again, it saves the focus it finds,
+and if it finds none, the focus goes back to where it was.
 
 To autofocus before each step of a protocol, see @sec-channel-protocol-settings.
 
-## The turret {#sec-turret}
+## Changing objectives on a turret {#sec-turret}
 
-Requires: a turret.
+*Turret only.*
 
 [Turret Selection]{.guilabel} has one button for each of the four turret
-positions (@fig-objective-control-ls850t). Each button is named for the
-objective assigned to its position, or shows the position's number, as in
-`< 2 >`, when none is assigned. The highlighted button is the position in
+positions (@fig-objective-control-ls850t). Each button shows the
+objective assigned to its position, or the position's number, as in
+`< 2 >`, if none is assigned. The highlighted button is the position in
 the light path.
 
 Click a position's button to turn the turret to it. The focus is lowered
-completely, the turret turns, and the focus is returned to the position it
-had. A different objective may need refocusing. If the new position has no
+all the way, the turret turns, and the focus goes back to where it was. A different objective may need refocusing. If the new position has no
 objective assigned, LumaViewPro asks which objective is installed there
-(@sec-objective). The turret cannot be turned while a video records.
+(@sec-objective). You can't turn the turret while a video is recording.
 
 [Reset Turret Objective]{.guilabel} removes the objective assigned to the
-position in the light path. To name that position's objective again, click
-its button.
+position in the light path. To assign that position's objective again,
+click its button.
 
-When LumaViewPro starts, and when [Home Stage]{.guilabel} is clicked, the
-turret turns to position 1. Installing objectives on the turret is
-described in @sec-turret-objectives.
+When LumaViewPro starts, and when you click [Home Stage]{.guilabel}, the
+turret turns to position 1. With
+[Restore Focus and Objective After Home]{.guilabel} on, homing then turns
+the turret back to the objective it was on; at startup it stays at
+position 1. For installing objectives on the turret, see
+@sec-turret-objectives.
 
-## Z-stacks {#sec-zstack}
+## Imaging through the depth of a sample {#sec-zstack}
 
-Requires: a focus motor.
+*Motorized focus only.*
 
 A Z-stack is a series of images of the shown channel at evenly spaced focus
 positions. Set it up under [Acquire Z Stack]{.guilabel}:
 
 - [Step size (um)]{.guilabel}: the distance between slices, in micrometers.
-- [Range]{.guilabel}: the depth of the stack, in micrometers.
-- [# of Steps]{.guilabel}: the number of slices, worked out from the two:
-  the range divided by the step size, rounded down, plus one, so that
-  there is a slice at each end. A step size of 2 µm and a range of 10 µm
-  give 6 slices. When the range is not a whole number of steps, the
-  slices cover slightly less than the range. The step size and the range
-  must both be greater than 0.
-- Where the stack sits against the current focus:
+- [Range (um)]{.guilabel}: the depth of the stack, in micrometers.
+- [# of Steps]{.guilabel}: the number of slices, calculated from the two,
+  with a slice at each end: a step size of 2 µm and a range of 10 µm
+  give 6 slices.
+- Where the stack sits relative to the current focus:
   [Current Position at Top]{.guilabel},
   [Current Position at Center]{.guilabel} or
   [Current Position at Bottom]{.guilabel}. At the top or the bottom, the
   top or bottom slice is at the current focus. At the center, the slices
-  are centered on it; with an even number of slices, none is exactly at
-  the current focus.
+  are centered on it.
 
 [Acquire]{.guilabel} takes the stack in the shown channel, with that
-channel's settings, from the lowest slice up. Autofocus is not used. While
-it runs the button shows the slice being taken, as `Z 3/6`; click it again
-to stop the stack. When the stack ends, the focus returns to the position
-it was at.
+channel's settings, from the lowest slice up, without autofocus. While
+it's running, the button shows the slice being taken, as `Z 3/6`; click it
+again to stop the stack. When the stack ends, the focus goes back to where
+it was.
 
 The slices are saved in the [Sequenced Image Format]{.guilabel}
 (@sec-sequenced-format), in a new folder for each stack:
 `Manual/Z-Stacks/<date>_<time>/` in the destination folder, one file per
-slice, named for the channel and the slice number, for example
+slice, with the channel and slice number in its name, for example
 `ZStack_BF_Z0_0000.tiff`.
 
-The same settings make the Z-stacks of protocol steps.
+Protocol steps use the same settings for their Z-stacks.
 
-## The XY stage {#sec-xy-stage}
+## Moving the stage {#sec-xy-stage}
 
-Requires: a motorized XY stage.
+*Motorized XY stage only.*
 
 The [XY Stage Control]{.guilabel} drawer moves the stage
 (@fig-xy-stage). Positions are on the labware selected in the
 [Protocol]{.guilabel} drawer, in millimeters.
 
-- [X: (mm)]{.guilabel} and [Y: (mm)]{.guilabel} show the stage's position,
-  or `--` while it is not known. Type a position and press Enter to move
+- [X: (mm)]{.guilabel} and [Y: (mm)]{.guilabel} show the stage's position.
+  Type a position and press Enter to move
   there.
 - The arrow buttons below them: the double arrows move a coarse step, the
-  single arrows a fine step. The step is the objective's; for a 20x
-  objective, a coarse step is 200 µm and a fine step 20 µm.
+  single arrows a fine step. The step size depends on the objective.
 - [Set X]{.guilabel} and [Set Y]{.guilabel} store the current position
   on that axis; [Go to X]{.guilabel} and [Go to Y]{.guilabel} return to it.
 
-A move beyond the stage's travel is refused, and the stage is not moved.
 How quickly the stage accelerates is set by
 [Acceleration Max (%)]{.guilabel} in Advanced Settings
 (@sec-advanced-general).
 
 [Home Stage]{.guilabel} homes every axis of the microscope: the focus is
-lowered completely, the turret, if there is one, turns to position 1, and
-the stage is driven to its home position. The stage then moves to the
-middle of its travel, and the focus rises to a little above its lowest
-point. Bring the sample back into focus afterwards.
+lowered all the way, the turret, if there is one, turns to position 1, and
+the stage moves to its home position. The stage then moves to the middle of
+its travel, and the focus rises to just above its lowest point. Refocus on
+the sample afterwards, or turn on
+[Restore Focus and Objective After Home]{.guilabel} in Advanced Settings
+(@sec-advanced-general): the turret then turns back to the objective it
+was on and the focus returns to where it was. The stage stays at the
+middle of its travel either way.
 
 ![The XY Stage Control drawer on an LS850](images/focus-xy-stage-ls850.png){#fig-xy-stage width=30%}
 
-### The plate map {#sec-plate-map}
+### Moving to a well on the plate map {#sec-plate-map}
 
-Below the controls, the plate map draws the selected labware and its
+Below the controls, the plate map shows the selected labware and its
 wells. Once the stage is homed, a red cross marks the stage's position and
-a green ring the well it is in.
+a green ring marks the well it's in.
 
 - Click a point on the map to move the stage there.
 - Right-click to go to the protocol step nearest that point.
 - [Show step locations]{.guilabel} in Advanced Settings marks each protocol
   step on the map (@sec-advanced-protocol).
 
-### Centering on a point of the live image {#sec-click-to-center}
+### Centering on a point you click {#sec-click-to-center}
 
-Right-click a point of the live image to move the stage so that the point
-is at the center of the image. The objective must be known.
+Right-click a point in the live image to move the stage so that point is
+at the center of the image. The objective must be set and the stage
+must be still.

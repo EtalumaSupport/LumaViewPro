@@ -33,7 +33,7 @@ def test_the_zstack_builders_refusal_is_shown_once_however_often_it_is_reported(
 ):
     with pytest.raises(ProtocolRunRefusedError) as refusal:
         sim_scope.protocols.create_protocol(
-            input_config=_standalone_config({'range': 0.0, 'step_size': 5.0})
+            input_config=_standalone_config({'range_um': 0.0, 'step_size_um': 5.0})
         )
     assert list(centre_posts) == [], 'the funnel raises; the boundary reports'
     _report(refusal.value)
@@ -63,10 +63,10 @@ def test_the_sessions_listeners_hear_a_run_return_to_idle(tmp_path):
     )
     try:
         heard = []
-        session.add_run_state_listener(lambda: heard.append(True))
+        session.add_status_listener(lambda: heard.append(True))
         heard.clear()  # the level republish on registering
 
-        session.sequenced_capture_runner._on_run_idle()
+        session._sequenced_capture_runner._on_run_idle()
 
         assert heard == [True], 'the idle edge must reach the run-state listeners'
     finally:

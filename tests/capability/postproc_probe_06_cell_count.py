@@ -19,6 +19,7 @@ from harness import headless_session, probe_dir
 from runfolder import run_protocol_folder
 
 from _lumascope.modules.cell_count_method import CellCountMethod
+from _lumascope.modules.post_processing import CellCountImage
 from tests.stock_channels import LED0
 
 # The panel's default method (6c). Its area and perimeter filters are open, so
@@ -34,12 +35,11 @@ def main() -> int:
         session.scope.motion.move_xy(y_um=30000.0)
         session.scope.motion.move_z(1000.0)
         session.scope.motion.wait_until_finished_moving(timeout_s=60)
-        here = session.get_current_plate_position()
+        here = session.plate_position
         outcome, folder = run_protocol_folder(
             live,
             session,
             runner,
-            sequence_name='probe_cellcount',
             positions=[{'x': here.x_mm, 'y': here.y_mm, 'z': here.z_um, 'name': 'A1'}],
         )
         print('run outcome:', outcome)
@@ -61,19 +61,11 @@ def main() -> int:
 
         import numpy as np
 
-        import _lumascope.modules.image_utils as image_utils
-
         post = session.post_processing
         source = sorted(folder.glob('*.tiff'))[0]
-        image, bits, _ = image_utils.load_pixels(source)
 
-        # 6a -- one image, through the session's member
-        preview = post.preview_cell_count(
-            image,
-            METHOD,
-            significant_bits=bits,
-            pixel_size_um=image_utils.read_pixel_size_um(source),
-        )
+        # 6a -- one image, through the session's members
+        preview = post.preview_cell_count(post.read_cell_count_image(source), METHOD)
         print('6a preview shape:', preview.image.shape)
         print('6a counts:', preview.counts)
 
@@ -82,9 +74,7 @@ def main() -> int:
         blobs = np.zeros((200, 200), dtype=np.uint16)
         for cy, cx in ((50, 50), (50, 150), (150, 50), (150, 150)):
             blobs[cy - 8 : cy + 8, cx - 8 : cx + 8] = 60000
-        blob_counts = post.preview_cell_count(
-            blobs, METHOD, significant_bits=16, pixel_size_um=None
-        ).counts
+        blob_counts = post.preview_cell_count(CellCountImage(blobs, 16, None, None), METHOD).counts
         print("6a' synthetic-blob counts:", blob_counts)
 
     # 6c -- is there a DEFAULT method below ui/?

@@ -144,11 +144,11 @@ def test_the_format_is_the_one_every_input_shares(tmp_path):
 def test_a_composite_of_an_ome_run_is_ome_whatever_the_settings_say_when_built(session, tmp_path):
     """The files-and-readers walk's case: the setting moved to Hyperstack after an OME run."""
     folder = write_run_folder(tmp_path, LED0, ome=True)
-    session.update_settings('image_output_format.sequenced', OutputFormat.HYPERSTACK)
+    session.set_setting('image_output_format.run', OutputFormat.HYPERSTACK)
 
     built = session.post_processing.composite(folder)
 
-    assert built.new_count > 0
+    assert len(built.artifact_paths) > 0
     assert all(_is_ome(path) and path.name.endswith('.ome.tiff') for path in built.artifact_paths)
 
 
@@ -157,7 +157,7 @@ def test_a_composite_runs_merge_is_written_in_the_format_its_frames_were(tmp_pat
 
     settings = headless_settings(tmp_path, sequenced_format=OutputFormat.OME_TIFF)
     with open_composite_session(settings) as (_session, runner):
-        artifact = runner.run_composite(sequence_name='ome', parent_dir=str(tmp_path)).artifact_path
+        artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
 
     assert artifact.name.endswith('.ome.tiff'), artifact
     assert _is_ome(artifact)
@@ -174,7 +174,7 @@ def test_an_ome_folder_built_plain_before_builds_its_ome_chain_beside_it(
     # derived file plain whatever its inputs were.
     with monkeypatch.context() as before:
         before.setattr(image_utils, 'derived_file_format', lambda paths: OutputFormat.TIFF)
-        session.post_processing.zproject(folder, method='Max')
+        session.post_processing.zproject(folder, method='max')
     old = {name for name, _ in _record(folder)}
 
     built = session.post_processing.build(folder, zproject=ZProject(), stitch=Stitch())
@@ -187,16 +187,16 @@ def test_an_ome_folder_built_plain_before_builds_its_ome_chain_beside_it(
     assert {name.replace('.tiff', '.ome.tiff') for name in old} <= made
     assert 'Stitched-ZProject/custom0000_BF_0000_zproj_max_stitched.ome.tiff' in made
     again = session.post_processing.build(folder, zproject=ZProject(), stitch=Stitch())
-    assert [step.result.new_count for step in again.built] == [0, 0]
+    assert [len(step.result.artifact_paths) for step in again.built] == [0, 0]
 
 
 def test_a_deleted_projection_is_built_again_and_the_stitch_takes_it(session, tmp_path):
     folder = write_run_folder(tmp_path, LED0)
-    session.post_processing.zproject(folder, method='Max')
+    session.post_processing.zproject(folder, method='max')
     deleted = folder / 'ZProject' / 'custom0000_BF_TA1_0000_zproj_max.tiff'
     deleted.unlink()
 
-    rebuilt = session.post_processing.zproject(folder, method='Max')
+    rebuilt = session.post_processing.zproject(folder, method='max')
     stitched = session.post_processing.stitch(folder)
 
     assert [path.name for path in rebuilt.artifact_paths] == [deleted.name]
@@ -213,10 +213,10 @@ def _write_frame(path, *, ome: bool):
             'pixel_size_um': 0.5,
             'channel': 'BF',
             'objective': {'id': '20x Oly'},
-            'exposure_time_ms': 2.0,
+            'exposure_ms': 2.0,
             'gain_db': 1.0,
             'illumination_ma': 5.0,
-            'z_pos_um': 5000.0,
+            'z_um': 5000.0,
             'plate_pos_mm': {'x': 10.0, 'y': 10.0},
             'datetime': datetime.datetime(2026, 10, 29, 12, 0, 0),
             'significant_bits': 8,
@@ -247,12 +247,12 @@ def test_an_enhance_is_written_in_its_sources_format_beside_its_own_recipe(sessi
         'a_enhanced.recipe.json',
     )
     assert _is_ome(first.output_path)
-    assert second.output_path.name == 'a_enhanced_2.ome.tiff'
+    assert second.output_path.name == 'a_enhanced_001.ome.tiff'
     # a.tiff's base is a's too: it takes the next name free in both
     # formats, never a.ome.tiff's recipe.
     assert (plain.output_path.name, plain.recipe_path.name) == (
-        'a_enhanced_3.tiff',
-        'a_enhanced_3.recipe.json',
+        'a_enhanced_002.tiff',
+        'a_enhanced_002.recipe.json',
     )
     assert not _is_ome(plain.output_path)
 

@@ -22,6 +22,7 @@ import ui.protocol_settings as ps
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.caller import Caller, calling
 from tests.ast_seams import find_def
+from tests.gesture_fakes import worker_submit_reported
 from tests.scope_fakes import home_sim_scope
 
 
@@ -64,6 +65,8 @@ def ctx(gui_ctx, monkeypatch):
     gui_ctx.set_protocol_filepath(REMEMBERED)
     monkeypatch.setattr(ps.gui_logger, 'protocol_action', lambda *a, **kw: None)
     monkeypatch.setattr(ps.gui_logger, 'button', lambda *a, **kw: None)
+    # The Load waits on the camera lane, so it runs off the inline boundary.
+    monkeypatch.setattr(ps, 'submit_reported', worker_submit_reported)
     return gui_ctx
 
 
@@ -71,7 +74,7 @@ def ctx(gui_ctx, monkeypatch):
 def homed(ctx):
     """``ctx`` homed, with Brightfield acquiring: a scope the Session lets build and edit."""
     home_sim_scope(ctx.scope)
-    ctx.session.set_channel_acquire('BF', AcquireMode.IMAGE)
+    ctx.session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
     return ctx
 
 
@@ -92,26 +95,26 @@ def _titles(centre_posts):
 class TestAddStep:
     def test_an_accepted_step_is_gone_to_last(self, homed):
         protocol = homed.session.new_protocol()
-        before = protocol.num_steps()
+        before = protocol.num_steps
         panel = _Panel(protocol)
 
         panel.insert_step(after_current_step=True)
 
-        assert protocol.num_steps() == before + 1
+        assert protocol.num_steps == before + 1
         assert panel.curr_step == 1
         assert panel.moves == [1]
         homed.stage.set_protocol_steps.assert_called_once_with(protocol)
 
     def test_a_refused_step_is_shown_once_and_not_navigated_to(self, ctx, centre_posts):
         # Unhomed, the scope does not know where its axes stand, so the
-        # Session refuses the step (step_position_unknown).
+        # Session refuses the step (position_unknown).
         protocol = ctx.session.create_empty_protocol()
         panel = _Panel(protocol)
 
         panel.insert_step(after_current_step=True)
 
-        assert _titles(centre_posts) == ['Step Not Saved']
-        assert protocol.num_steps() == 0
+        assert _titles(centre_posts) == ['Scope Not Homed']
+        assert protocol.num_steps == 0
         assert panel.moves == [], 'a refused step has nowhere to go'
         assert panel.curr_step == 0
         assert panel.redraws == 1, 'the panel still shows its protocol as the API has it'
@@ -126,7 +129,7 @@ class TestModifyStep:
         panel.modify_step()
 
         row = protocol.step_row(step_index=0)
-        assert row['Color'] == homed.session.shown_channel.channel
+        assert row['channel'] == homed.session.shown_channel.channel
         assert 'my_step' in row['Name']
 
     def test_a_refused_modify_is_shown_once(self, homed, centre_posts):
@@ -152,7 +155,7 @@ class TestNewProtocol:
         panel.new_protocol()
 
         assert panel._protocol is not previous
-        assert panel._protocol.num_steps() > 0
+        assert panel._protocol.num_steps > 0
         assert homed.settings['protocol']['filepath'] == ''
         assert (panel.ids['protocol_filename'].text, panel.ids['capture_root'].text) == ('', '')
         assert panel.moves == [0]
@@ -183,7 +186,7 @@ class TestSave:
         panel = _Panel(ctx.session.create_empty_protocol())
         target = tmp_path / 'other.tsv'
 
-        panel.save_protocol(filepath=str(target))
+        panel.save_protocol_as(panel._protocol, str(target))
 
         assert target.read_text().startswith('LumaViewPro Protocol')
         assert ctx.settings['protocol']['filepath'] == str(target)
@@ -198,7 +201,7 @@ class TestSave:
         locked.mkdir()
         locked.chmod(0o500)
         try:
-            panel.save_protocol(filepath=str(locked / 'other.tsv'))
+            panel.save_protocol_as(panel._protocol, str(locked / 'other.tsv'))
         finally:
             locked.chmod(0o700)
 
@@ -224,9 +227,8 @@ class TestLoad:
         previous = ctx.session.create_empty_protocol()
         panel = _Panel(previous)
 
-        loaded = panel.load_protocol(filepath=str(path), navigate=True)
+        panel.load_protocol(filepath=str(path), navigate=True)
 
-        assert loaded is False
         assert panel._protocol is previous
         assert ctx.settings['protocol']['filepath'] == REMEMBERED
         assert panel.ids['protocol_filename'].text == 'plate.tsv'
@@ -235,16 +237,14 @@ class TestLoad:
     def test_a_plate_refused_under_a_recording_is_shown_once_and_adopts_nothing(
         self, homed, centre_posts, own_popups, tsv
     ):
-        recording = homed.session.activity_claim.try_claim('recording')
+        recording = homed.session._activity_claim.try_claim('recording')
         try:
             self._refused_load(homed, tsv)
         finally:
             recording.release()
 
         assert own_popups == [], 'the outcome is shown by the one reporter'
-        assert [(n.title, n.reason) for n in centre_posts] == [
-            ('Microscope Busy', 'exclusive_activity_running')
-        ]
+        assert [(n.title, n.reason) for n in centre_posts] == [('Microscope Busy', 'scope_held')]
 
     def test_a_file_that_cannot_be_read_says_so(self, homed, centre_posts, own_popups, tsv):
         tsv.chmod(0o000)
@@ -282,11 +282,10 @@ class TestLoad:
         panel = _Panel(previous)
         panel.ids['labware_spinner'] = SimpleNamespace(text='')
 
-        loaded = panel.load_protocol(filepath=str(tsv), navigate=True)
+        panel.load_protocol(filepath=str(tsv), navigate=True)
 
-        assert loaded is False
         assert panel._protocol is not previous
-        assert panel._protocol.labware_id() == '6 well microplate'
+        assert panel._protocol.labware_id == '6 well microplate'
         assert homed.settings['protocol']['filepath'] == str(tsv), 'the Session remembered it'
         [outcome] = centre_posts
         assert (outcome.category, outcome.kind.value) == ('UI:LOAD_PROTOCOL', 'fault')
@@ -300,12 +299,11 @@ class TestLoad:
         is the app's write, and records no pick: a person's pick is recorded
         by the spinner itself, from the pick."""
         monkeypatch.setattr(ps, 'reset_acquire_ui', lambda: None)
-        monkeypatch.setattr(ps, 'reset_stim_ui', lambda: None)
         panel = _Panel(homed.session.create_empty_protocol())
         panel.ids['labware_spinner'] = SimpleNamespace(text=shown_plate)
 
         with caplog.at_level(logging.INFO, logger='LVP.gui_interactions'):
-            assert panel.load_protocol(filepath=str(tsv), navigate=True) is True
+            panel.load_protocol(filepath=str(tsv), navigate=True)
 
         assert panel.ids['labware_spinner'].text == '6 well microplate'
         homed.stage.full_redraw.assert_called_once_with()
@@ -319,7 +317,7 @@ class TestLoad:
         fn = find_def('ui/protocol_settings.py', '_adopt_protocol', class_name='ProtocolSettings')
         src = ast.unparse(fn)
 
-        for write in ('session.', 'set_protocol_filepath', 'select_labware(', 'update_settings'):
+        for write in ('session.', 'set_protocol_filepath', 'select_labware(', 'set_setting'):
             assert write not in src, f'the adoption calls {write!r}'
 
 
@@ -332,7 +330,7 @@ class TestTheStartupLoad:
         learns why it did not load. The Session keeps a refused file's path
         (open_remembered_protocol's own tests); the panel writes none."""
         homed.set_protocol_filepath(str(tsv))
-        recording = homed.session.activity_claim.try_claim('recording')
+        recording = homed.session._activity_claim.try_claim('recording')
         monkeypatch.setattr(ps.ProtocolSettings, 'update_step_ui', lambda self: None)
         panel = _Panel(homed.session.create_empty_protocol())
         centre_posts.clear()
@@ -344,7 +342,7 @@ class TestTheStartupLoad:
             recording.release()
 
         assert [(n.category, n.reason) for n in centre_posts] == [
-            ('UI:LOAD_PROTOCOL', 'exclusive_activity_running')
+            ('UI:LOAD_PROTOCOL', 'scope_held')
         ]
         assert len([r for r in caplog.records if r.levelno >= logging.WARNING]) == 1
         assert panel.ids['protocol_filename'].text == tsv.name
@@ -352,7 +350,7 @@ class TestTheStartupLoad:
 
 
 class TestCaptureRoot:
-    """The capture root's field is an edit the API may refuse, shown once like any other."""
+    """The file name prefix's field is an edit the API may refuse, shown once like any other."""
 
     @pytest.fixture
     def held(self, tmp_path, monkeypatch):
@@ -374,12 +372,12 @@ class TestCaptureRoot:
         self, held, centre_posts
     ):
         protocol = held.create_empty_protocol()
-        kept = protocol.capture_root()
+        kept = protocol.file_name_prefix
         panel = _Panel(protocol)
         panel.ids['capture_root'].text = 'typed'
 
         panel.update_capture_root('typed')
 
         assert [n.title for n in centre_posts] == ['Under Remote Control']
-        assert protocol.capture_root() == kept
+        assert protocol.file_name_prefix == kept
         assert panel.ids['capture_root'].text == kept, 'the field shows the root the protocol kept'

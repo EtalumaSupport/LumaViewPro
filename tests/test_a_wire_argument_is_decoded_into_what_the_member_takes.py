@@ -83,13 +83,13 @@ def test_a_duration_parameter_has_no_inbound_form(classes, aliases):
 
 
 def test_a_record_is_built_from_its_published_fields(classes, aliases):
-    sent = {'member': 'recover_file_writer', 'confirm_text': 'Go', 'cancel_text': 'Stay'}
+    sent = {'name': 'recover_file_writer', 'confirm_text': 'Go', 'cancel_text': 'Stay'}
 
     assert _decode(sent, '_lumascope.modules.exceptions.Remedy', classes, aliases) == Remedy(**sent)
 
 
 def test_a_record_inside_an_array_or_object_is_built_as_a_record_alone_is(classes, aliases):
-    sent = {'member': 'recover_file_writer', 'confirm_text': 'Go', 'cancel_text': 'Stay'}
+    sent = {'name': 'recover_file_writer', 'confirm_text': 'Go', 'cancel_text': 'Stay'}
 
     assert _decode(
         [sent], 'tuple[_lumascope.modules.exceptions.Remedy, ...]', classes, aliases
@@ -151,8 +151,8 @@ def test_every_session_parameter_has_an_inbound_form(classes, aliases):
             if member.segment is not None:
                 queue.append(member.segment)
 
-    # Twelve live objects, the Session's sub-objects among them (scope.camera
-    # and scope.simulation are two; scope.protocols is not, since a protocol
-    # is read and edited through the Session).
-    assert len(seen) == 12
+    # Thirteen live objects, the Session's sub-objects among them (scope.camera,
+    # scope.simulation and protocol_runner are three; scope.protocols is not,
+    # since a protocol is read and edited through the Session).
+    assert len(seen) == 13
     assert parameters > 100

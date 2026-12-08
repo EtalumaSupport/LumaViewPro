@@ -111,7 +111,7 @@ class TestTheLockRecord:
             len(re.findall(r'app\.lock\.(run_lockout|controls_locked)\b', text))
             for text in kv_sources.values()
         )
-        assert bound == 95, f'{bound} lock bindings; each greyed surface binds the record'
+        assert bound == 98, f'{bound} lock bindings; each greyed surface binds the record'
 
 
 class TestKvBindingTopology:
@@ -138,8 +138,11 @@ class TestKvBindingTopology:
     def test_lock_moved_to_region_roots(self):
         # The non-exempt motion regions re-acquire the lock at their rule
         # or content roots so the locked surface matches the old accordion
-        # bind minus exactly the stop toggles.
-        for marker in ('<MicroscopeSettings>:', '<PostProcessingAccordion>:'):
+        # bind minus exactly the stop toggles. Microscope Settings locks a
+        # box around its rows and Advanced Settings instead, so Zip Logs and
+        # the support report stay live (test_issue_166_kv_lock_bindings.py,
+        # the KEEP roster and the lock representatives).
+        for marker in ('<PostProcessingAccordion>:',):
             idx = KV_SRC.find(marker)
             assert idx > 0, marker
             assert 'disabled: app.lock.controls_locked' in KV_SRC[idx : idx + 200], (
@@ -276,10 +279,11 @@ class TestStandaloneAfLockout:
 
         import tests.ast_seams as ast_seams
 
+        # Autofocus and Find Focus share one press.
         node = ast_seams.find_def(
-            'ui/vertical_control.py', 'run_autofocus_from_ui', class_name='VerticalControl'
+            'ui/vertical_control.py', '_press_focus_button', class_name='VerticalControl'
         )
-        assert node is not None, 'run_autofocus_from_ui not found'
+        assert node is not None, '_press_focus_button not found'
         return ast, node
 
     def test_standalone_af_runs_through_the_member(self):
@@ -289,7 +293,8 @@ class TestStandaloneAfLockout:
             for sub in ast.walk(node)
             if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute)
         }
-        assert {'protocol_runner', 'start_autofocus'} <= called, (
+        read = {sub.attr for sub in ast.walk(node) if isinstance(sub, ast.Attribute)}
+        assert 'start_autofocus' in called and 'protocol_runner' in read, (
             'the standalone button must run ProtocolRunner.start_autofocus, the '
             'one autofocus a script and REST also run; a second assembly in '
             'the widget drifts from it'
@@ -337,36 +342,36 @@ class TestGestureMotionFunnel:
     before any widget's disabled state is consulted, so the shared
     ui_helpers movers obey the App's lock record themselves."""
 
-    def _locked_app(self, recording):
+    def _locked_app(self, monkeypatch, recording):
         from _lumascope.modules.scope_session import ControlsLock
 
-        app_cls = sys.modules['kivy.app'].App
         # a stand-in by design: the App exists only when lumaviewpro.py runs
         # as the program; the funnel reads one attribute of it, the record.
         stub = mock.Mock()
         stub.lock = ControlsLock(run_named=None, control_named=None, recording=recording)
-        app_cls.get_running_app = mock.Mock(return_value=stub)
-        return app_cls
+        monkeypatch.setattr(
+            sys.modules['kivy.app'].App, 'get_running_app', mock.Mock(return_value=stub)
+        )
 
-    def test_locked_app_blocks_relative_move(self):
+    def test_locked_app_blocks_relative_move(self, monkeypatch):
         from ui import ui_helpers
 
-        self._locked_app(True)
+        self._locked_app(monkeypatch, True)
         assert ui_helpers._user_motion_locked('X') is True
         # No ctx is wired in this test process: reaching past the guard
         # would raise on ctx access, so returning cleanly IS the proof.
         ui_helpers.jog('X', 1, coarse=False)
 
-    def test_unlocked_app_reaches_for_the_scope(self):
+    def test_unlocked_app_reaches_for_the_scope(self, monkeypatch):
         from ui import ui_helpers
 
-        self._locked_app(False)
+        self._locked_app(monkeypatch, False)
         assert ui_helpers._user_motion_locked('X') is False
 
-    def test_a_headless_host_is_never_locked(self):
+    def test_a_headless_host_is_never_locked(self, monkeypatch):
         from ui import ui_helpers
 
-        sys.modules['kivy.app'].App.get_running_app = mock.Mock(return_value=None)
+        monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
         assert ui_helpers._user_motion_locked('X') is False
 
     def test_every_mover_guards(self):

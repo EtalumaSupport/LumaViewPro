@@ -17,23 +17,35 @@ from __future__ import annotations
 
 import pytest
 
+from _lumascope.drivers.exceptions import CameraWriteFailedError
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CameraSettingUnsupportedError,
     HardwareCommandRefusedError,
     MissingPart,
     Refusal,
 )
+from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.image_mode import ImageMode
+from _lumascope.modules.scope_capabilities import FrameSize
+
+
+def _refused(*_args, **_kwargs):
+    """A driver's refusal of the write: it raises, as every driver's does."""
+    raise CameraWriteFailedError('the camera refused the write')
 
 
 @pytest.fixture
-def session(tmp_path):
+def session(request, tmp_path):
     from _lumascope.modules.scope_session import ScopeSession
     from tests.settings_fixtures import complete_settings
 
-    s = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
+    # A test names other stored settings by parametrizing this indirectly.
+    overrides = getattr(request, 'param', {})
+    s = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path), **overrides), simulate=True
+    )
     try:
         yield s
     finally:
@@ -44,7 +56,7 @@ def _gone_before_the_body(member):
     """A camera write body whose camera went away after the lane asked for it."""
 
     def refused(*_args):
-        part = MissingPart.CAMERA
+        part = MissingPart(Part.CAMERA)
         raise HardwareCommandRefusedError(part.reason, member, missing=part)
 
     return refused
@@ -86,17 +98,23 @@ class TestTheFrame:
 
     def test_a_refused_frame_raises_and_stores_nothing(self, session, monkeypatch):
         before = _stored_frame(session)
-        monkeypatch.setattr(session.scope._camera_driver, 'set_frame_size', lambda w, h: False)
+        monkeypatch.setattr(session.scope._camera_driver, 'set_frame_size', _refused)
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_frame_size(1000, 800)
         assert _stored_frame(session) == before
 
     def test_no_camera_stores_nothing(self, session, monkeypatch):
         before = _stored_frame(session)
-        monkeypatch.setattr(session.scope.camera, '_set_frame_size_impl', lambda w, h: None)
+        monkeypatch.setattr(
+            session.scope.camera,
+            '_set_frame_size_impl',
+            _gone_before_the_body('set_frame_size'),
+        )
 
-        assert session.scope.camera.set_frame_size(1000, 800) is None
+        with pytest.raises(HardwareCommandRefusedError) as caught:
+            session.scope.camera.set_frame_size(1000, 800)
+        assert caught.value.reason == 'not_connected'
         assert _stored_frame(session) == before
 
     def test_the_size_is_read_at_the_binning_the_camera_holds(self, session):
@@ -106,6 +124,33 @@ class TestTheFrame:
         frame = _stored_frame(session)
         assert (frame['native_width'], frame['native_height']) == (960, 800)
         assert {'width': frame['width'], 'height': frame['height']} == delivered.to_dict()
+
+    def test_the_region_saved_is_never_larger_than_the_scope_delivers(self, session):
+        # One pixel past the maximum is floored to it by the camera's
+        # alignment, so the request is taken, not refused; the region it
+        # implies is not one the sensor has.
+        maximum = session.scope.capabilities.camera_limits.max_frame
+
+        session.scope.camera.set_frame_size(maximum.width + 1, maximum.height + 1)
+
+        frame = _stored_frame(session)
+        assert (frame['native_width'], frame['native_height']) == (maximum.width, maximum.height)
+
+    def test_a_frame_at_the_top_of_the_range_comes_back_whole_at_binning_1(self, session):
+        maximum = session.scope.capabilities.camera_limits.max_frame
+        session.scope.camera.set_binning(2)
+        session.scope.camera.set_frame_size(maximum.width // 2 + 1, maximum.height // 2 + 1)
+
+        assert session.scope.camera.set_binning(1) == FrameSize(maximum.width, maximum.height)
+
+    def test_an_odd_request_keeps_the_region_it_implies(self, session):
+        # The region is the request's intent, not the delivered frame times
+        # the binning, so a binning change gives back what was asked for.
+        session.scope.camera.set_binning(2)
+        assert session.scope.camera.set_frame_size(1001, 801) == FrameSize(1000, 800)
+
+        frame = _stored_frame(session)
+        assert (frame['native_width'], frame['native_height']) == (2002, 1602)
 
     def test_a_refused_frame_does_not_block_a_retry_of_the_same_size(self, session, monkeypatch):
         # The camera still holds its prior size after a refusal, so the retry
@@ -117,10 +162,10 @@ class TestTheFrame:
 
         def _driver(w, h):
             requests.append((w, h))
-            return False if refusing[0] else real(w, h)
+            return _refused() if refusing[0] else real(w, h)
 
         monkeypatch.setattr(driver, 'set_frame_size', _driver)
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_frame_size(1200, 800)
         refusing[0] = False
 
@@ -144,7 +189,7 @@ class TestTheFrame:
 
         with pytest.raises(HardwareCommandRefusedError) as exc:
             session.scope.camera.set_frame_size(1200, 800)
-        assert exc.value.missing == MissingPart.CAMERA
+        assert exc.value.missing == MissingPart(Part.CAMERA)
         assert requests == [], 'the driver must never be reached without a camera'
         assert _stored_frame(session) == before
 
@@ -218,9 +263,9 @@ class TestTheBinning:
 
     def test_a_refused_binning_stores_nothing(self, session, monkeypatch):
         before = (session.settings['binning']['size'], _stored_frame(session))
-        monkeypatch.setattr(session.scope._camera_driver, 'set_binning_size', lambda size: False)
+        monkeypatch.setattr(session.scope._camera_driver, 'set_binning_size', _refused)
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_binning(2)
         assert (session.settings['binning']['size'], _stored_frame(session)) == before
 
@@ -283,7 +328,7 @@ class TestTheBinning:
 
         assert writes == [], 'a preview must not reach the camera'
         assert (session.settings['binning']['size'], _stored_frame(session)) == before
-        assert session.scope.camera.set_binning(2).to_dict() == preview
+        assert session.scope.camera.set_binning(2) == preview
 
 
 class TestTheImageMode:
@@ -296,9 +341,9 @@ class TestTheImageMode:
 
     def test_a_refused_format_stores_nothing(self, session, monkeypatch):
         before = session.settings['image_mode']
-        monkeypatch.setattr(session.scope._camera_driver, 'set_pixel_format', lambda fmt: False)
+        monkeypatch.setattr(session.scope._camera_driver, 'set_pixel_format', _refused)
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_image_mode('12bit_scientific')
         assert session.settings['image_mode'] == before
 
@@ -335,31 +380,25 @@ class TestTheImageMode:
 
 
 class TestTheCameraToggles:
-    """The simulated camera has neither toggle: on is refused, off is its state."""
+    """The simulated camera has neither toggle: on is refused and stores nothing."""
 
     @pytest.mark.parametrize(
-        ('member', 'path'),
+        ('member', 'path', 'session'),
         [
-            ('set_high_conversion_gain', 'high_conversion_gain'),
-            ('set_line_noise_reduction', 'line_noise_reduction'),
+            (
+                'set_high_conversion_gain',
+                'high_conversion_gain',
+                {'camera': {'high_conversion_gain': False}},
+            ),
+            (
+                'set_line_noise_reduction',
+                'line_noise_reduction',
+                {'camera': {'line_noise_reduction': False}},
+            ),
         ],
+        indirect=['session'],
     )
     def test_on_without_the_mode_is_refused_and_stores_nothing(self, session, member, path):
-        session.settings['camera'][path] = False
-
         with pytest.raises(CameraSettingUnsupportedError):
             getattr(session.scope.camera, member)(True)
-        assert session.settings['camera'][path] is False
-
-    @pytest.mark.parametrize(
-        ('member', 'path'),
-        [
-            ('set_high_conversion_gain', 'high_conversion_gain'),
-            ('set_line_noise_reduction', 'line_noise_reduction'),
-        ],
-    )
-    def test_off_without_the_mode_is_stored(self, session, member, path):
-        session.settings['camera'][path] = True
-
-        getattr(session.scope.camera, member)(False)
         assert session.settings['camera'][path] is False

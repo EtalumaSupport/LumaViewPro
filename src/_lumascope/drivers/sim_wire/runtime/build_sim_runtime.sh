@@ -2,7 +2,12 @@
 # Build the MicroPython runtimes the simulated boards run in, from pinned
 # upstream source (MIT licensed; no Etaluma firmware is involved).
 #
-#   src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh   build for this machine
+#   src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh            every pinned runtime, for this machine
+#   src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh v1.29.0    that runtime alone
+#
+# A build's bytes are its own: the runtime states its build date and its
+# compiler. So a change to one runtime builds that one by its tag, and the
+# other committed binaries stay as they are.
 #
 # One runtime per MicroPython version in src/_lumascope/drivers/sim_wire/runtime/MICROPYTHON_PIN
 # (the one place the versions live): each firmware dialect runs on the
@@ -23,12 +28,24 @@
 # - Ctrl-C is scheduled, not raised from inside the signal handler. Raised
 #   there, it lands wherever the VM is (mid-GC, mid-print), and about one
 #   Ctrl-C in fifteen killed the runtime with 'FATAL: uncaught NLR'. 1.28
-#   gets this from turning the GIL on; 1.19 from its patch.
+#   and 1.29 get this from turning the GIL on; 1.19 from its patch.
 # - patches/<tag>_*.patch: a Ctrl-C that lands just before the
 #   firmware blocks reading stdin waits for the next input byte instead of
 #   firing; the patch makes it fire, as on the board.
+# - 1.29 ignores SIGINT while the firmware has Ctrl-C turned off
+#   (micropython.kbd_intr(-1)), where the unix port restores the signal's
+#   default and the interrupt ends the process. On a board the 0x03 is then
+#   an ordinary input byte and the firmware runs on; the simulated port
+#   delivers a 0x03 as SIGINT, so here the byte is dropped. The firmware
+#   this runtime is for turns Ctrl-C off across the clean-up that ends a home.
+# - 1.19's nlr_jump asm lacks a "memory" clobber, so a GCC 14 or newer build
+#   reads a stale return value after a raise and segfaults on every
+#   MemoryError; its patch is upstream's fix (35f3f0a87d, carried by 1.28).
 # - 1.19 predates the compilers on current machines, so its warnings are not
 #   errors.
+# - 1.19's unix port has no sys.stdin.buffer or sys.stdout.buffer, which the
+#   board's 1.19 has and a firmware that reads and writes bytes uses; its
+#   patch adds them in the shape the later unix port has.
 # - Floats are single precision, as on the board: the RP2040 port builds
 #   MicroPython that way and the unix port defaults to double, so the same
 #   firmware arithmetic gives different results (47.92 prints as
@@ -38,6 +55,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+# The repository root, where build/ is: the firmware build tool reads the
+# compilers from there.
+REPO="$(cd "$ROOT/../.." && pwd)"
 PIN_FILE="$ROOT/drivers/sim_wire/runtime/MICROPYTHON_PIN"
 
 case "$(uname -s)-$(uname -m)" in
@@ -49,15 +69,15 @@ case "$(uname -s)-$(uname -m)" in
         ;;
 esac
 OUT="$ROOT/drivers/sim_wire/runtime/$PLATFORM"
-TOOLS="$ROOT/build/sim_runtime"
+TOOLS="$REPO/build/sim_runtime"
 # The MicroPython clones live outside the repository: they are third-party
 # source, including Python that the interpreter running this repo's tools
 # and tests cannot parse.
 SRC_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/lvp-sim-runtime"
 mkdir -p "$OUT" "$TOOLS" "$SRC_CACHE"
 
-# Copy out the unix port binary just built: 1.28 writes it inside the build
-# directory, 1.19 beside the Makefile (so it is copied before the next arch
+# Copy out the unix port binary just built: 1.28 and 1.29 write it inside the
+# build directory, 1.19 beside the Makefile (so it is copied before the next arch
 # overwrites it).
 unix_binary() {
     local src="$1" build="$2" dest="$3"
@@ -75,7 +95,7 @@ build_one() {
     local flags=(MICROPY_PY_FFI=0)
     local cflags=""
     case "$version" in
-        1.28.*) flags+=(MICROPY_PY_THREAD_GIL=1) ;;
+        1.28.*|1.29.*) flags+=(MICROPY_PY_THREAD_GIL=1) ;;
         1.19.*) cflags="-Wno-error" ;;
         *)
             echo "no build recipe for MicroPython $tag" >&2
@@ -127,8 +147,14 @@ build_one() {
     echo "$OUT/micropython-$tag"
 }
 
+ONLY="${1:-}"
+if [ -n "$ONLY" ] && ! grep -v '^#' "$PIN_FILE" | awk -v tag="$ONLY" '$2 == tag { found = 1 } END { exit !found }'; then
+    echo "$ONLY is not a tag in $PIN_FILE" >&2
+    exit 1
+fi
+
 grep -v '^#' "$PIN_FILE" | while read -r _dialect tag commit; do
-    if [ -n "$tag" ]; then
+    if [ -n "$tag" ] && { [ -z "$ONLY" ] || [ "$tag" = "$ONLY" ]; }; then
         build_one "$tag" "$commit"
     fi
 done

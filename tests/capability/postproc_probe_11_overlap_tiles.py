@@ -10,8 +10,8 @@ keeps each run folder whole. Each set is then stitched in every
 correctness is the instrument's to judge, not this probe's, so a stitch
 outcome is a figure and never a check.
 
-The overlap is written through ``update_settings`` and the other layers set
-to acquire nothing through ``set_channel_acquire``, both in memory only;
+The overlap is written through ``set_setting`` and the other layers set
+to acquire nothing through ``set_channel_settings``, both in memory only;
 both are put back before the session closes and the installation's
 ``current.json`` is checked unchanged by the harness.
 
@@ -24,6 +24,7 @@ import pathlib
 import sys
 
 import harness
+from _lumascope.modules.scope_parts import Board
 from harness import HARDWARE, check, figure, hardware_session, headless_session, probe_dir, report
 from runfolder import run_protocol_folder
 
@@ -46,7 +47,7 @@ def _arguments():
         help="the sets are taken at the installation's X, Y and Z bookmark",
     )
     parser.add_argument(
-        '--objective', default=None, help='a catalogue key; selected before the sets are taken'
+        '--objective', default=None, help='a catalog key; selected before the sets are taken'
     )
     parser.add_argument(
         '--out',
@@ -65,7 +66,7 @@ def _one_set(session, runner, live, args, overlap, here):
     from _lumascope.modules.exceptions import CaptureError
 
     name = f'{args.specimen}_{args.tiling}_{overlap:g}pct'
-    session.update_settings('tiling_overlap_percent', overlap)
+    session.set_setting('tiling_overlap_pct', overlap)
     # Each set under its own parent: the run folder is found as the first
     # protocol record beneath it.
     parent = live / name
@@ -75,7 +76,6 @@ def _one_set(session, runner, live, args, overlap, here):
         session,
         runner,
         tiling=args.tiling,
-        sequence_name=name,
         positions=[{'x': here.x_mm, 'y': here.y_mm, 'z': here.z_um, 'name': 'A1'}],
     )
     check(
@@ -116,7 +116,7 @@ def main():
     live.mkdir(parents=True, exist_ok=True)
     # Simulated, a second layer acquires so the probe sets it off and back.
     session_cm = (
-        hardware_session(objective=args.objective)
+        hardware_session(objective=args.objective, needs=(Board.CAMERA,))
         if HARDWARE
         else headless_session(live, acquiring=(args.layer, harness.LED0))
     )
@@ -137,14 +137,14 @@ def main():
         if args.z is not None or (not HARDWARE and not args.at_bookmark):
             motion.move_z(args.z if args.z is not None else 1000.0)
         motion.wait_until_finished_moving(timeout_s=60)
-        before = session.get_settings_snapshot()
-        overlap_before = before['tiling_overlap_percent']
+        before = session.settings_snapshot
+        overlap_before = before['tiling_overlap_pct']
         acquiring_before = {
             layer: stored['acquire']
             for layer, stored in before.items()
             if isinstance(stored, dict) and stored.get('acquire') and layer != args.layer
         }
-        here = session.get_current_plate_position()
+        here = session.plate_position
         figure('specimen', args.specimen)
         figure('objective', session.scope.runtime_state.get_current_objective_id())
         figure('layer', args.layer)
@@ -152,17 +152,17 @@ def main():
         figure('other_layers_set_off', sorted(acquiring_before))
         try:
             for layer in acquiring_before:
-                session.set_channel_acquire(layer, None)
+                session.set_channel_settings(layer, acquire=None)
             for overlap in args.overlaps:
                 _one_set(session, runner, live, args, overlap, here)
         finally:
-            session.update_settings('tiling_overlap_percent', overlap_before)
+            session.set_setting('tiling_overlap_pct', overlap_before)
             for layer, mode in acquiring_before.items():
-                session.set_channel_acquire(layer, AcquireMode(mode))
-        after = session.get_settings_snapshot()
+                session.set_channel_settings(layer, acquire=AcquireMode(mode))
+        after = session.settings_snapshot
         check(
             'the overlap and every layer acquiring are put back',
-            after['tiling_overlap_percent'] == overlap_before
+            after['tiling_overlap_pct'] == overlap_before
             and all(after[layer]['acquire'] == mode for layer, mode in acquiring_before.items()),
         )
     harness.assert_no_ui()

@@ -6,9 +6,7 @@ and holds one shared block per modality in ``channel_defaults``;
 ``settings_init.load_template``, the template's one read, gives every other
 catalogue key a copy of its modality's block and consumes the defaults. A
 key added to the catalogue therefore has settings with no edit to the
-template, and nothing a caller reads holds ``channel_defaults``. The order
-a new protocol's steps take is each record's ``step_order``, said once, in
-the catalogue.
+template, and nothing a caller reads holds ``channel_defaults``.
 """
 
 import dataclasses
@@ -20,7 +18,7 @@ import shutil
 import pytest
 
 import _lumascope.modules.settings_init as settings_init
-from _lumascope.modules import layer_record
+from _lumascope.modules import channel_record
 from _lumascope.modules.exceptions import InstallationFileError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.installation_fixtures import SHIPPED_DATA, copy_installation_files
@@ -54,7 +52,7 @@ def test_every_preparation_path_gives_every_key_a_block_and_holds_no_defaults(tm
     # rejection each come up on the template, and each holds a block for
     # every catalogue key and no channel_defaults.
     data = _installation(tmp_path)
-    keys = layer_record.release_catalogue()
+    keys = channel_record.release_catalog()
     fluorescence = _shipped_fluorescence_block()
 
     fresh, _ = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
@@ -66,12 +64,9 @@ def test_every_preparation_path_gives_every_key_a_block_and_holds_no_defaults(tm
     assert rejected is not None
 
     shutil.copy(SHIPPED_TEMPLATE, data / 'current.json')
-    settings_init.load_lvp_settings(logger, str(tmp_path))
     try:
-        settings_init.fall_back_to_template(logger, str(tmp_path), 'a late rejection')
-        late = settings_init.settings
+        late = settings_init.fall_back_to_template(logger, str(tmp_path), 'a late rejection')
     finally:
-        settings_init.settings = None
         settings_init.rejected_current_json = None
 
     for name, prepared in (('fresh', fresh), ('corrupt', corrupt), ('late', late)):
@@ -90,7 +85,7 @@ def test_a_session_on_each_model_holds_every_block_and_publishes_no_defaults(tmp
         warn_pre_release=False,
     )
     try:
-        keys = layer_record.release_catalogue()
+        keys = channel_record.release_catalog()
         assert [k for k in keys if k not in session.settings] == []
         assert 'channel_defaults' not in session.settings
         assert 'channel_defaults' not in session.scope.settings_template
@@ -101,10 +96,10 @@ def test_a_session_on_each_model_holds_every_block_and_publishes_no_defaults(tmp
 
 
 def test_a_key_added_to_the_catalogue_gets_its_modalitys_block(tmp_path, monkeypatch):
-    shipped = layer_record.release_layers()
+    shipped = channel_record.release_channels()
     blue = next(layer for layer in shipped if layer.key == LED0)
-    nir = dataclasses.replace(blue, key='NIR', display_color='#ff00ff', step_order=99)
-    monkeypatch.setattr(layer_record, '_CATALOGUE_CACHE', (*shipped, nir))
+    nir = dataclasses.replace(blue, key='NIR', display_color='#ff00ff')
+    monkeypatch.setattr(channel_record, '_CATALOG_CACHE', (*shipped, nir))
 
     template = settings_init.load_template(logger, str(SHIPPED_TEMPLATE))
 
@@ -132,65 +127,6 @@ def test_a_key_with_no_block_and_no_default_for_its_modality_is_refused_naming_i
 
     assert refused.value.file_path == data / 'settings.json'
     assert f'{LED0} (fluorescence)' in str(refused.value)
-
-
-def test_a_fresh_install_adds_a_multi_channel_step_led1_before_led0(tmp_path):
-    # The shipped step order is the catalogue's step_order, which puts LED1
-    # before LED0 for the composite's focus, not the display order.
-    settings = complete_settings(live_folder=str(tmp_path), microscope='LS620')
-    for key in layer_record.release_catalogue():
-        settings[key]['acquire'] = None
-    session = ScopeSession.create(settings, simulate=True, warn_pre_release=False)
-    try:
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
-        for key in (LED0, 'BF', LED1):
-            session.set_channel_acquire(key, 'image')
-
-        session.add_step(protocol)
-
-        assert [protocol.step_row(step_index=i)['Color'] for i in range(3)] == [
-            'BF',
-            LED1,
-            LED0,
-        ]
-    finally:
-        session.shutdown()
-        session.scope.disconnect()
-
-
-def test_a_key_added_to_the_catalogue_takes_its_step_order(monkeypatch):
-    shipped = layer_record.release_layers()
-    blue = next(layer for layer in shipped if layer.key == LED0)
-    nir = dataclasses.replace(blue, key='NIR', display_color='#ff00ff', step_order=-1)
-    monkeypatch.setattr(layer_record, '_CATALOGUE_CACHE', (*shipped, nir))
-
-    template = settings_init.load_template(logger, str(SHIPPED_TEMPLATE))
-
-    assert template['step_channel_order'] == [
-        'NIR',
-        'BF',
-        'PC',
-        'DF',
-        LED1,
-        LED0,
-        LED2,
-        'Lumi',
-        'Ex550',
-        'Ex640',
-    ]
-
-
-def test_a_template_that_states_a_step_order_is_refused_naming_it(tmp_path):
-    data = _installation(tmp_path)
-    _write_template(data, lambda t: t.update(step_channel_order=['BF', LED0]))
-
-    with pytest.raises(InstallationFileError) as refused:
-        settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=True)
-
-    assert refused.value.file_path == data / 'settings.json'
-    assert 'step_channel_order' in str(refused.value)
 
 
 def test_a_stored_led2_illumination_is_kept(tmp_path):

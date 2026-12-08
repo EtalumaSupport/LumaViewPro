@@ -17,7 +17,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.serialboard import SerialBoard
-from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.drivers.registry import led_registry
 
 # The firmware's CH_MAX: the absolute per-channel current limit the
@@ -49,55 +49,27 @@ _serial_log = logging.getLogger('LVP.serial')
 
 @led_registry.register('rp2040', priority=100)
 class LEDBoard(SerialBoard):
+    _board_word = 'an LED board'
+
     # ----------------------------------------------------------
     # Initialize connection through microcontroller
     # ----------------------------------------------------------
-    def __init__(self, backend: SerialBackend = PYSERIAL, **kwargs):
+    def __init__(self, backend: SerialBackend = PYSERIAL):
         # The slowest shipped LED firmware (2024-06-05) answers a 1000 mA
         # write in about 150 ms; the motor board's 0.1 s would give up first.
-        super().__init__(vid=0x0424, pid=0x704C, label='[LED Class ]', timeout=0.3, backend=backend)
-
-        # Set by _safety_leds_off() at connect time. None when the board
-        # confirmed LEDS_OFF; "ExceptionType: message" when it did not
-        # answer or the exchange raised. API layer reads this on
-        # construction to fire a notification.
-        self.last_safety_off_error: str | None = None
+        vid, pid = EL0940_LED_USB_ID
+        super().__init__(vid=vid, pid=pid, label='[LED Class ]', timeout=0.3, backend=backend)
 
         # A board the port search did not find, or whose connect failed, is
         # sent nothing: the registry judges it and bring-up reports it once.
+        # One that connected is sent nothing here either: the LED safety off
+        # is the scope's, taken as soon as the board is up
+        # (``Lumascope.__init__``), so the API records its failure whichever
+        # way the write fails. A caller building this driver with no scope
+        # sends its own ``leds_off()`` first.
         if not self.found:
             return
         self.connect()
-        if not self.is_connected():
-            return
-
-        # Safety: immediately turn off all LEDs after connecting.
-        # Old crashed LED firmware (pre-v3.0.4) can leave all LEDs stuck on
-        # at full current (~500mA x 6 channels = 3A), causing thermal damage
-        # to the board (measured 62degC). New v3.0.4+ firmware initializes LEDs
-        # off on boot, but this guard protects against old firmware and
-        # interrupted previous sessions.
-        self._safety_leds_off()
-
-    def _safety_leds_off(self):
-        """Turn off all LEDs immediately after connect.
-
-        Guards against pre-v3.0.4 LED firmware that could leave channels
-        stuck on at full current after a crash / interrupted session,
-        risking thermal damage (62 degC measured at 3 A continuous) and
-        sample photobleaching. The reply is read like any other command's:
-        a reply left unread is taken by the next command as its own. If
-        the board doesn't answer, the failure is recorded in
-        self.last_safety_off_error so the API layer can fire a
-        user-visible notification.
-        """
-        try:
-            self.leds_off()
-            logger.info('[LED Class ] Safety LEDS_OFF confirmed on connect')
-            self.last_safety_off_error = None
-        except Exception as e:
-            logger.error(f'[LED Class ] Safety LEDS_OFF failed: {e}')
-            self.last_safety_off_error = f'{type(e).__name__}: {e}'
 
     def available_channels(self) -> tuple[int, ...]:
         """The LED addresses this board drives, 0 to ``_MAX_CHANNEL``.
@@ -271,27 +243,24 @@ class LEDBoard(SerialBoard):
     # The driver holds no LED state: which address is lit is
     # IlluminationAPI's store.
 
-    # Safety limits -- defense-in-depth validation at driver level.
-    # The API layer (lumascope_api.py) also validates, but the driver
-    # must enforce independently in case of direct calls.
+    # The board's addresses and current cap, published through
+    # available_channels() and max_ma(); IlluminationAPI refuses a light
+    # outside them before anything reaches this driver.
     _MAX_CHANNEL = 7
     _MAX_MA = FIRMWARE_LED_CH_MAX_MA
 
     def max_ma(self) -> int:
         return self._MAX_MA
 
+    def max_total_ma(self) -> int | None:
+        # The field firmware limits each channel and nothing across them.
+        return None
+
     def commanded_ma(self, mA: float) -> float:
         return firmware_commanded_ma(mA)
 
-    def _validate_and_build_led_cmd(self, channel, mA) -> str:
-        """Validate channel/mA and return the command string.
-
-        Shared by led_on() and led_on_fast() to eliminate duplicate validation.
-        """
-        if not (0 <= int(channel) <= self._MAX_CHANNEL):
-            raise ValueError(f'LED channel {channel} out of range [0-{self._MAX_CHANNEL}]')
-        if not (0 <= int(mA) <= self._MAX_MA):
-            raise ValueError(f'LED current {mA} mA out of safe range [0-{self._MAX_MA}]')
+    def _build_led_cmd(self, channel, mA) -> str:
+        """The firmware command that lights ``channel`` at ``mA``."""
         return 'LED' + str(int(channel)) + '_' + str(int(mA))
 
     def led_on(self, channel: int, mA: int, block: bool = False, timeout_s: float = 5.0) -> None:
@@ -305,14 +274,13 @@ class LEDBoard(SerialBoard):
             timeout_s: Block timeout in seconds.
 
         Raises:
-            ValueError: ``channel`` or ``mA`` is outside the safe range.
             HardwareError: the board did not answer, or its port failed;
                 with ``block``, its last ask before the poll gave up.
             BoardReplyUnreadableError: with ``block``, the board answered
                 until the poll gave up but never confirmed the command, so
                 the LED is not known to be lit.
         """
-        command = self._validate_and_build_led_cmd(channel, mA)
+        command = self._build_led_cmd(channel, mA)
         if mA == 0:
             # The field firmware drives ``LEDn_0`` at its DAC offset, not off;
             # only the board's off command darkens the channel.
@@ -367,33 +335,6 @@ class LEDBoard(SerialBoard):
         command = 'LED' + str(int(channel)) + '_OFF'
         self.exchange_command(command)
 
-    def led_on_fast(self, channel: int, mA: int) -> None:
-        """Fast write-only version of led_on for time-critical toggling.
-
-        Dispatches the command without waiting for a response.
-
-        Args:
-            channel: LED address (0-7).
-            mA: Drive current in milliamps (0-1000).
-
-        Raises:
-            ValueError: ``channel`` or ``mA`` is outside the safe range.
-            HardwareError: the write timed out, or the port failed.
-        """
-        self._write_command_fast(self._validate_and_build_led_cmd(channel, mA))
-
-    def led_off_fast(self, channel: int) -> None:
-        """Fast write-only version of led_off for time-critical toggling.
-
-        Args:
-            channel: LED address (0-7).
-
-        Raises:
-            HardwareError: the write timed out, or the port failed.
-        """
-        command = 'LED' + str(int(channel)) + '_OFF'
-        self._write_command_fast(command)
-
     def leds_off(self) -> None:
         """Turn off every LED channel.
 
@@ -401,17 +342,6 @@ class LEDBoard(SerialBoard):
             HardwareError: the board did not answer, or its port failed.
         """
         self.exchange_command('LEDS_OFF')
-
-    def leds_off_fast(self) -> None:
-        """Fast write-only version of leds_off.
-
-        Dispatches LEDS_OFF without waiting for a response.
-
-        Raises:
-            HardwareError: the write timed out, or the port failed.
-        """
-        command = 'LEDS_OFF'
-        self._write_command_fast(command)
 
     # ------------------------------------------------------------------
     # Engineering mode and diagnostics

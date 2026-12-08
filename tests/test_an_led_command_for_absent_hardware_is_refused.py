@@ -29,6 +29,7 @@ from _lumascope.modules.exceptions import (
     MissingPart,
     ProtocolRunRefusedError,
 )
+from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.lumascope_api.illumination import (
     LedReading,
     LedState,
@@ -78,7 +79,7 @@ def _led_lines(caplog) -> list[str]:
 
 
 def _preview(lit: bool) -> LedTransitionCtx:
-    return LedTransitionCtx(channel=3, illumination_ma=10.0, preview_on=lit)
+    return LedTransitionCtx(led_address=3, illumination_ma=10.0, preview_on=lit)
 
 
 # --- Board present: nothing changes but an LED the model lacks --------------------
@@ -91,19 +92,25 @@ def test_with_its_board_an_led_lights_and_goes_dark_as_before(make_session, capl
 
     commanded = illumination.led_on('BF', 10.0)
     lit = channel_reading(illumination, 'BF')
-    assert (lit.name, lit.state, lit.illumination_ma) == ('BF', LedState.LIT, commanded)
+    assert (lit.channel, lit.state, lit.illumination_ma) == ('BF', LedState.LIT, commanded)
     illumination.led_off('BF')
     assert channel_reading(illumination, 'BF').state is LedState.DARK
     illumination.led_on('BF', 10.0)
     illumination.leds_off()
 
-    assert {r.name: r for r in illumination.get_led_states()}['BF'].state is LedState.DARK
+    assert {r.channel: r for r in illumination.led_states}['BF'].state is LedState.DARK
     assert _led_lines(caplog) == []
 
 
 _LIGHTS = {
-    f'the name {LED2}': (lambda il: il.led_on(LED2, 10.0), MissingPart.led(LED2)),
-    'the address 2': (lambda il: il.led_on_by_address(2, 10.0), MissingPart.led_address(2)),
+    f'the name {LED2}': (
+        lambda il: il.led_on(LED2, 10.0),
+        MissingPart(Part.CHANNEL_LED, channel=LED2),
+    ),
+    'the address 2': (
+        lambda il: il.led_on_by_address(2, 10.0),
+        MissingPart(Part.LED_ADDRESS, address=2),
+    ),
 }
 
 
@@ -135,7 +142,7 @@ def test_a_restore_of_an_address_the_model_lacks_is_refused_naming_the_restore(
     assert (refusal.reason, refusal.member, refusal.missing) == (
         'not_on_this_scope',
         'restore_led_state',
-        MissingPart.led_address(2),
+        MissingPart(Part.LED_ADDRESS, address=2),
     )
     assert sent == []
 
@@ -190,8 +197,8 @@ def test_without_its_board_a_light_is_refused_and_an_off_is_satisfied(
         lambda: illumination.apply_transition(LedTransition.MANUAL_STEP, _preview(True)),
     ):
         refusal = _refused(light)
-        assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart.LED_CONTROLLER)
-        assert str(refusal) == MissingPart.LED_CONTROLLER.sentence
+        assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart(Part.LED))
+        assert str(refusal) == MissingPart(Part.LED).sentence
     illumination.led_off('BF')
     illumination.leds_off()
     illumination.apply_transition(LedTransition.MANUAL_STEP, _preview(False))
@@ -203,13 +210,13 @@ def test_the_reads_answer_none_and_nothing_is_believed_lit_after_disconnect(make
     session = make_session('LS850')
     illumination = session.scope.illumination
     heard = []
-    illumination.add_led_listener(lambda address, name, state, ma: heard.append((name, state)))
+    illumination.add_led_listener(lambda reading: heard.append((reading.channel, reading.state)))
     illumination.led_on('BF', 10.0)
 
     session.shutdown()
 
     assert channel_reading(illumination, 'BF') is None
-    assert illumination.get_led_states() is None
+    assert illumination.led_states is None
     assert ('BF', LedState.DARK) in heard
     assert lit_other_than(illumination, LED1) == []
 
@@ -226,8 +233,11 @@ def test_after_disconnect_a_light_says_the_scope_is_disconnected(make_session, m
 
 @pytest.mark.parametrize('model', ('LS820', 'LS620'))
 def test_go_to_step_after_disconnect_says_the_scope_is_disconnected(make_session, model):
+    """The scope disconnected under an open session: a go-to-step is refused
+    naming the scope. Once the session has closed it is refused as the
+    session's close, as every write is."""
     session = make_session(model)
-    session.shutdown()
+    session.scope.disconnect()
 
     refusal = _refused(lambda: session.start_go_to_step(_protocol(), 0))
 
@@ -258,8 +268,8 @@ def test_a_scope_that_came_up_without_its_board_has_no_led_cap_or_channels(make_
         timing_record=None,
     )
 
-    assert (caps.led_max_ma, caps.led_addresses) == (None, None)
-    assert caps.led_colors == ('BF', LED0, LED1, LED2)
+    assert (caps.max_led_ma, caps.led_addresses) == (None, None)
+    assert caps.led_channels == ('BF', LED0, LED1, LED2)
 
 
 def test_a_run_without_the_led_board_is_refused_for_the_led_controller(
@@ -271,14 +281,13 @@ def test_a_run_without_the_led_board_is_refused_for_the_led_controller(
     monkeypatch.setattr(
         scope,
         'capabilities',
-        dataclasses.replace(scope.capabilities, led_max_ma=None, led_addresses=None),
+        dataclasses.replace(scope.capabilities, max_led_ma=None, led_addresses=None),
     )
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
 
     with pytest.raises(ProtocolRunRefusedError) as exc:
         runner.start_single_scan(
             protocol=_protocol(),
-            sequence_name='s',
             parent_dir=str(tmp_path),
         )
 
@@ -300,7 +309,7 @@ def test_go_to_step_without_the_board_moves_only_when_its_preview_is_dark(
         assert scope.motion.get_current_position('Z') == pytest.approx(3000.0, abs=1.0)
     else:
         refusal = _refused(lambda: session.start_go_to_step(_protocol(), 0))
-        assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart.LED_CONTROLLER)
+        assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart(Part.LED))
         assert scope.motion.get_current_position('Z') == before
 
 
@@ -325,12 +334,11 @@ def test_a_board_pulled_mid_run_ends_the_run_at_its_next_led_write(
 
     monkeypatch.setattr(driver, 'led_on', pulled_after_this)
     first = {**_make_single_step_protocol().step_row(step_index=0), 'Z': 3000.0}
-    second = {**first, 'Name': 'A1_second', 'Label': 'A1_second', 'Color': LED0, 'X': 12.0}
-    runner = session.protocol_runner()
+    second = {**first, 'Name': 'A1_second', 'Label': 'A1_second', 'channel': LED0, 'X': 12.0}
+    runner = session.protocol_runner
 
     run = runner.start_single_scan(
         protocol=_build_real_protocol([first, second]),
-        sequence_name='pulled',
         parent_dir=str(tmp_path),
     )
 

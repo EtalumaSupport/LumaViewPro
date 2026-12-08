@@ -15,13 +15,13 @@ from harness import headless_session, probe_dir
 
 def main() -> int:
     live = probe_dir('zproject')
-    zstack = {'step_size': 5.0, 'range': 15.0, 'position': 'center'}
+    zstack = {'step_size_um': 5.0, 'range_um': 15.0, 'position': 'center'}
     with headless_session(live, acquiring=('BF',), zstack=zstack) as (session, runner):
         # The stack sweeps +/- range/2 around the current Z, so park Z
         # clear of the lower travel limit first.
         session.scope.motion.move_z(1000.0)
         session.scope.motion.wait_until_finished_moving(timeout_s=60)
-        pending = runner.start_zstack(channel='BF', sequence_name='probe_zstack')
+        pending = runner.start_zstack(channel='BF')
         outcome = pending.result(timeout=180)
         print('zstack outcome:', outcome)
         run_dir = pending.progress().run_dir
@@ -42,7 +42,7 @@ def main() -> int:
         from _lumascope.modules.exceptions import CaptureError
 
         try:
-            result = session.post_processing.zproject(folder, method='Max')
+            result = session.post_processing.zproject(folder, method='max')
         except CaptureError as e:
             print('zproject outcome:', type(e).__name__, e)
             print('PROBE RESULT: FAIL')

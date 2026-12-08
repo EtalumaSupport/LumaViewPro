@@ -13,11 +13,16 @@ skip (the scope's labware lookup): reaching that step is "drawn", returning
 before it is "skipped".
 """
 
+import logging
 from types import SimpleNamespace
 
 import pytest
 
 import ui.stage as stage_module
+from _lumascope.modules import gui_logger
+from _lumascope.modules.exceptions import HomingFailedError
+from _lumascope.modules.lumascope_api import AxisPosition
+from _lumascope.modules.axes import AxisState
 from tests.scope_fakes import home_sim_scope
 from ui.stage import Stage
 
@@ -43,7 +48,7 @@ def _refuse_to_draw():
 def stage(gui_ctx, monkeypatch):
     """The stage map over an unhomed simulated session; the crosshair was last
     drawn where a home lands, the board's position after home."""
-    monkeypatch.setattr(gui_ctx.scope.runtime_state, 'get_labware', _refuse_to_draw)
+    monkeypatch.setattr(gui_ctx.scope, 'labware', lambda labware_id: _refuse_to_draw())
     built = Stage.__new__(Stage)
     built._protocol_step_redraw = False
     home = _where_a_home_lands(gui_ctx.scope)
@@ -55,7 +60,7 @@ def stage(gui_ctx, monkeypatch):
 def _home(scope):
     home_sim_scope(scope)
     motion = scope.motion
-    landed = [motion.get_target_positions()[a] for a in 'XY']
+    landed = [motion.target_positions[a] for a in 'XY']
     landed += [motion.get_current_position(a) for a in 'XY']
     home = _where_a_home_lands(scope)
     assert landed == [*home, *home], 'the home lands where the crosshair was last drawn'
@@ -68,7 +73,7 @@ def test_an_unchanged_known_position_is_not_redrawn(stage, gui_ctx):
 
 
 def test_after_the_position_was_unknown_the_same_position_is_drawn(stage, gui_ctx):
-    assert gui_ctx.scope.motion.axes_without_position(), 'the scope comes up unhomed'
+    assert gui_ctx.scope.motion.axes_without_position, 'the scope comes up unhomed'
     with pytest.raises(_DrawnError):  # no position: the redraw hides the crosshair
         stage.draw_labware_io_calculations()
     _home(gui_ctx.scope)
@@ -76,8 +81,41 @@ def test_after_the_position_was_unknown_the_same_position_is_drawn(stage, gui_ct
         stage.draw_labware_io_calculations()
 
 
+@pytest.fixture
+def shown(caplog):
+    """The stage map's STAGE_POSITION_SHOWN records, True or False, in order."""
+    gui_logger._shown.clear()
+    caplog.set_level(logging.DEBUG, logger='LVP.gui_interactions')
+
+    def records():
+        return [
+            r.getMessage().split()[-1]
+            for r in caplog.records
+            if r.name == 'LVP.gui_interactions' and 'STAGE_POSITION_SHOWN' in r.getMessage()
+        ]
+
+    yield records
+    gui_logger._shown.clear()
+
+
+def test_a_z_without_a_position_does_not_hide_the_xy_crosshair(stage, gui_ctx, shown):
+    """The crosshair shows where the stage is in X and Y: a Z whose home failed
+    leaves X and Y known, and the crosshair stays where it was drawn."""
+    scope = gui_ctx.scope
+    _home(scope)
+    scope.simulation.drop_replies('motor', count=None, command='ZHOME')
+    with pytest.raises(HomingFailedError):
+        scope.motion.home('Z')
+    assert scope.motion.axis_positions['Z'].state == AxisState.UNKNOWN
+    assert scope.motion.axis_positions['X'].state == AxisState.IDLE
+
+    # Known and unchanged since it was last drawn: the redraw skips.
+    assert stage.draw_labware_io_calculations() is None
+    assert shown() == ['True']
+
+
 class _Plate:
-    name = 'plate'
+    id = 'plate'
 
     def __init__(self):
         self.spacing_x_mm = 9
@@ -90,17 +128,21 @@ class _Plate:
 def test_a_homed_stage_whose_position_the_api_no_longer_answers_draws_none(
     stage, gui_ctx, monkeypatch
 ):
-    """The close swaps in the null board between the redraw's axes_without_position() and
-    its position reads: the reads answer None, and the whole redraw runs,
+    """The close swaps in the null board during the redraw's position reads:
+    they answer None, and the whole redraw runs,
     hiding the crosshair, rather than raising on the Kivy clock."""
     scope = gui_ctx.scope
     _home(scope)
     # A stand-in by design: the simulator has no fault that lands the close's
     # board swap between two reads of one redraw, so the reads answer as the
     # null board does.
-    monkeypatch.setattr(scope.motion, 'get_target_positions', lambda: {})
-    monkeypatch.setattr(scope.motion, 'get_current_position', lambda axis: None)
-    monkeypatch.setattr(scope.runtime_state, 'get_labware', lambda: _Plate())
+    monkeypatch.setattr(type(scope.motion), 'target_positions', property(lambda self: {}))
+    monkeypatch.setattr(
+        type(scope.motion),
+        'axis_positions',
+        property(lambda self: {a: AxisPosition(AxisState.UNKNOWN, None) for a in 'XYZ'}),
+    )
+    monkeypatch.setattr(scope, 'labware', lambda labware_id: _Plate())
     monkeypatch.setattr(stage_module, 'Clock', SimpleNamespace(schedule_once=lambda *a, **k: None))
     stage._cached_labware_name = 'plate'
     stage.width = stage.height = 100

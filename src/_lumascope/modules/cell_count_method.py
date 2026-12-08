@@ -23,7 +23,7 @@ from typing import NoReturn
 
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.exceptions import PostProcessingOperation, PostProcessingRefusedError
-from _lumascope.modules.finite_number import is_finite_number
+from _lumascope.lib.real_numbers import is_finite_number
 
 CELL_COUNT_OPERATION = PostProcessingOperation.CELL_COUNT
 
@@ -35,9 +35,21 @@ _FILTER_PATHS = {
     'area_um2': ('area',),
     'perimeter_um': ('perimeter',),
     'sphericity': ('sphericity',),
-    'intensity_min_pct': ('intensity', 'min'),
-    'intensity_mean_pct': ('intensity', 'mean'),
-    'intensity_max_pct': ('intensity', 'max'),
+    'min_intensity_pct': ('intensity', 'min'),
+    'mean_intensity_pct': ('intensity', 'mean'),
+    'max_intensity_pct': ('intensity', 'max'),
+}
+
+# A percentage of full scale, as the threshold and the intensity filters state it.
+_PERCENT = (0, 100)
+
+# The range each bounded filter's value lies in, by its field; a bound
+# outside it keeps no region or keeps them all, never what was meant.
+_BOUND_RANGES = {
+    'sphericity': (0.0, 1.0),
+    'min_intensity_pct': _PERCENT,
+    'mean_intensity_pct': _PERCENT,
+    'max_intensity_pct': _PERCENT,
 }
 
 
@@ -60,6 +72,13 @@ def _check_filters(filters: Mapping[str, object], source: str) -> None:
                 _refuse_method(
                     source, f'filters.{name}.{bound} must be a number or null, not {value!r}'
                 )
+            if value is not None and name in _BOUND_RANGES:
+                low, high = _BOUND_RANGES[name]
+                if not low <= value <= high:
+                    _refuse_method(
+                        source,
+                        f'filters.{name}.{bound} must be from {low} to {high}, not {value!r}',
+                    )
         if bounds.min is not None and bounds.max is not None and bounds.min > bounds.max:
             _refuse_method(
                 source, f'filters.{name}.min ({bounds.min}) is above its max ({bounds.max})'
@@ -84,6 +103,11 @@ def _check_method(
         _refuse_method(source, f'fluorescent_mode must be true or false, not {fluorescent_mode!r}')
     if not is_finite_number(threshold_pct):
         _refuse_method(source, f'threshold_pct must be a number, not {threshold_pct!r}')
+    low, high = _PERCENT
+    if not low <= threshold_pct <= high:
+        _refuse_method(
+            source, f'threshold_pct must be from {low} to {high} percent, not {threshold_pct!r}'
+        )
 
 
 @api_fields('min', 'max')
@@ -104,34 +128,39 @@ class FilterBounds:
     'area_um2',
     'perimeter_um',
     'sphericity',
-    'intensity_min_pct',
-    'intensity_mean_pct',
-    'intensity_max_pct',
+    'min_intensity_pct',
+    'mean_intensity_pct',
+    'max_intensity_pct',
 )
 @dataclasses.dataclass(frozen=True)
 class CellCountFilters:
     """Which regions a count keeps, each bound checked as the filters are built.
 
     Attributes:
-        area_um2: A region's area, in square microns.
-        perimeter_um: A region's perimeter, in microns.
-        sphericity: From 0 to 1.
-        intensity_min_pct: A region's darkest pixel, in percent of full scale.
-        intensity_mean_pct: A region's mean pixel, in percent of full scale.
-        intensity_max_pct: A region's brightest pixel, in percent of full scale.
+        area_um2: A region's area, in square um.
+        perimeter_um: A region's perimeter, in um.
+        sphericity: How round a region is, 4 pi times its area over its
+            perimeter squared: 1 for a circle, toward 0 for a long or ragged
+            one, -1 for a region with no perimeter.
+        min_intensity_pct: A region's darkest pixel, in percent of full scale.
+        mean_intensity_pct: A region's mean pixel, in percent of full scale.
+        max_intensity_pct: A region's brightest pixel, in percent of full scale.
 
     Raises:
-        PostProcessingRefusedError: reason ``method_invalid``, a filter
+        PostProcessingRefusedError: ``'method_invalid'``, a filter
             that is not a ``FilterBounds``, a bound that is not a number or
-            None, or a min above its max; the message names the filter.
+            None, a sphericity bound outside 0 to 1 or an intensity bound
+            outside 0 to 100, or a min above its max; the message names the
+            filter.
     """
 
+    # A bounded filter's default keeps every region: its whole range.
     area_um2: FilterBounds = FilterBounds()
     perimeter_um: FilterBounds = FilterBounds()
-    sphericity: FilterBounds = FilterBounds(0.0, 1.0)
-    intensity_min_pct: FilterBounds = FilterBounds(0, 100)
-    intensity_mean_pct: FilterBounds = FilterBounds(0, 100)
-    intensity_max_pct: FilterBounds = FilterBounds(0, 100)
+    sphericity: FilterBounds = FilterBounds(*_BOUND_RANGES['sphericity'])
+    min_intensity_pct: FilterBounds = FilterBounds(*_BOUND_RANGES['min_intensity_pct'])
+    mean_intensity_pct: FilterBounds = FilterBounds(*_BOUND_RANGES['mean_intensity_pct'])
+    max_intensity_pct: FilterBounds = FilterBounds(*_BOUND_RANGES['max_intensity_pct'])
 
     def __post_init__(self):
         _check_filters(
@@ -139,18 +168,56 @@ class CellCountFilters:
         )
 
 
+@api_fields(
+    'threshold_pct',
+    'sphericity',
+    'min_intensity_pct',
+    'mean_intensity_pct',
+    'max_intensity_pct',
+)
+@dataclasses.dataclass(frozen=True)
+class CellCountLimits:
+    """The values a cell-count method's threshold and bounded filters may take.
+
+    The answer of ``PostProcessingAPI.cell_count_limits``. A method holding
+    a value outside them is refused as it is built. The area and perimeter filters
+    take any number: their reach depends on the image's scale
+    (``PostProcessingAPI.cell_count_size_scale``).
+
+    Attributes:
+        threshold_pct: The threshold's range, in percent of full scale.
+        sphericity: The range of a sphericity bound.
+        min_intensity_pct: The range of a darkest-pixel bound, in percent.
+        mean_intensity_pct: The range of a mean-pixel bound, in percent.
+        max_intensity_pct: The range of a brightest-pixel bound, in percent.
+    """
+
+    threshold_pct: FilterBounds
+    sphericity: FilterBounds
+    min_intensity_pct: FilterBounds
+    mean_intensity_pct: FilterBounds
+    max_intensity_pct: FilterBounds
+
+
+CELL_COUNT_LIMITS = CellCountLimits(
+    threshold_pct=FilterBounds(*_PERCENT),
+    **{name: FilterBounds(*bounds) for name, bounds in _BOUND_RANGES.items()},
+)
+
+
 @api_fields('pixels_per_um', 'fluorescent_mode', 'threshold_pct', 'filters')
 @dataclasses.dataclass(frozen=True)
 class CellCountMethod:
     """How a count finds and keeps cells, checked as it is built.
 
-    ``CellCountMethod()`` is the method LumaViewPro's panel starts from. It
+    ``CellCountMethod()`` is the default method
+    (``PostProcessingAPI.default_cell_count_method``). It
     sets no scale, so each image is counted at the scale it states, and no
     size filter, so an image that states none is counted in pixels.
 
     Attributes:
         pixels_per_um: The scale every image is counted at, in camera
-            pixels per micron; None counts each image at its own scale.
+            pixels per um; None counts each image at its own scale.
         fluorescent_mode: Bright cells on a dark field; False inverts the
             image first.
         threshold_pct: The brightness that separates a cell from the field,
@@ -158,11 +225,11 @@ class CellCountMethod:
         filters: Which regions are kept.
 
     Raises:
-        PostProcessingRefusedError: reason ``method_invalid``, a
-            *pixels_per_um* that is not a positive number or None (0 or
+        PostProcessingRefusedError: ``'method_invalid'``, a
+            ``pixels_per_um`` that is not a positive number or None (0 or
             below counts nothing, NaN writes NaN areas), a
-            *fluorescent_mode* that is not True or False, a *threshold_pct* that
-            is not a number, or *filters* that is not a
+            ``fluorescent_mode`` that is not True or False, a ``threshold_pct`` that
+            is not a number from 0 to 100, or ``filters`` that is not a
             ``CellCountFilters``; the message names the field.
     """
 
@@ -221,7 +288,7 @@ def from_saved_form(saved: object, *, source: str) -> CellCountMethod:
         source: What a refusal calls the form, e.g. naming its file.
 
     Raises:
-        PostProcessingRefusedError: reason ``method_invalid``, a field is
+        PostProcessingRefusedError: ``'method_invalid'``, a field is
             missing (named by its path in the form) or holds what the
             method refuses.
     """

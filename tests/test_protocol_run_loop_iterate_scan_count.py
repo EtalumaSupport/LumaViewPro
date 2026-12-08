@@ -41,7 +41,7 @@ def _make_two_scan_parent():
     p._take_camera = lambda: None
     p._scope = mock.MagicMock()
     p._protocol = mock.MagicMock()
-    p._protocol.period_s.return_value = 0.0
+    p._protocol.period_s = 0.0
     p._parent_dir = None  # skip the disk-space branch
     # _start_t is a monotonic timestamp (seconds); set it an hour in the past so
     # the period-0 pacing check fires immediately.
@@ -51,19 +51,25 @@ def _make_two_scan_parent():
     p._scan_first_capture_t = None
 
     # The run loop drives per-scan state + the scan-count increment through the
-    # runner's own methods now (single-owner counters); the stub implements them
-    # to match. advance_scan_count increments and returns the new count.
+    # runner's own methods now (single-owner counters); the stub resets the
+    # per-scan state to match.
     def _reset_scan_state():
         p._curr_step = 0
         p._af_future = None
         p._scan_first_capture_t = None
 
-    def _advance_scan_count():
-        p._scan_count += 1
-        return p._scan_count
-
     p._reset_scan_state = _reset_scan_state
-    p.advance_scan_count = _advance_scan_count
+    p._is_scanning = False
+    # The scan count, the schedule and the period the events report are the
+    # runner's own members over the stub's state.
+    for member in (
+        'advance_scan_count',
+        '_begin_scan',
+        '_end_failed_scan',
+        '_scan_schedule',
+        '_protocol_period_s',
+    ):
+        setattr(p, member, MethodType(getattr(SequencedCaptureRunner, member), p))
     p._step_executor = mock.MagicMock()
     p._scan_in_progress = mock.MagicMock()
     p._set_state = mock.MagicMock()
@@ -101,7 +107,7 @@ def test_iterate_callback_reports_per_scan_remaining_count():
     for cb in deferred:
         cb(0)
 
-    reported = [call.args[1] for call in p._events.scan_started.call_args_list]
+    reported = [call.args[0].scans_remaining for call in p._events.scan_started.call_args_list]
     assert reported == [2, 1]
 
 
@@ -111,8 +117,8 @@ def test_each_scan_event_names_its_scan_by_its_index_from_0():
 
     ProtocolRunLoop(p)._run_loop_inner(PendingRunOutcome())
 
-    started = [call.args[0] for call in p._events.scan_started.call_args_list]
-    ended = [call.args[0] for call in p._events.scan_ended.call_args_list]
+    started = [call.args[0].scan_index for call in p._events.scan_started.call_args_list]
+    ended = [call.args[0].scan_index for call in p._events.scan_ended.call_args_list]
     assert (started, ended) == ([0, 1], [0, 1])
 
 
@@ -124,26 +130,22 @@ def test_scan_pacing_waits_on_monotonic_period():
     able to rush or stall the schedule.
     """
     p = _make_two_scan_parent()
-    p._protocol.period_s.return_value = 100.0
+    p._protocol.period_s = 100.0
     p._start_t = time.monotonic()  # just started: ~0 s elapsed
 
     loop = ProtocolRunLoop(p)
 
-    # The pacing branch sleeps then continues while it waits; abort on the first
-    # sleep so the loop exits instead of spinning on the unmet period.
-    def _abort_on_sleep(_seconds):
-        p._aborted.set()
+    # The pacing branch waits on the Stop event for the unmet period; a Stop
+    # at the first wait ends the loop instead of waiting the period out.
+    class _StopAtTheWait(threading.Event):
+        def wait(self, timeout=None):
+            self.set()
+            return True
+
+    p._aborted = _StopAtTheWait()
 
     deferred = []
-    with (
-        mock.patch('_lumascope.modules.run_events.schedule_ui', lambda cb: deferred.append(cb)),
-        # The loop's own name for time, not the time module, which every
-        # thread in the process shares.
-        mock.patch(
-            '_lumascope.modules.protocol_run_loop.time',
-            SimpleNamespace(monotonic=time.monotonic, sleep=_abort_on_sleep),
-        ),
-    ):
+    with mock.patch('_lumascope.modules.run_events.schedule_ui', lambda cb: deferred.append(cb)):
         loop._run_loop_inner(PendingRunOutcome())
 
     for cb in deferred:

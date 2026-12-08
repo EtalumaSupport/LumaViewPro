@@ -26,11 +26,11 @@ class TestThePlateHasOneWriter:
     def test_the_settings_writer_refuses_the_plate_naming_its_member(self, session):
         stored = dict(session.settings['protocol'])
         with pytest.raises(SettingRefusedError, match='select_labware'):
-            session.update_settings('protocol.labware', 'nonexistent')
+            session.set_setting('protocol.labware', 'nonexistent')
         assert session.settings['protocol'] == stored
 
     def test_the_protocol_block_is_not_written_whole(self, session):
-        stored = session.settings['protocol']
+        stored = dict(session.settings['protocol'])
         with pytest.raises(SettingRefusedError, match='block'):
-            session.update_settings('protocol', {**stored, 'labware': 'nonexistent'})
-        assert session.settings['protocol'] is stored
+            session.set_setting('protocol', {**stored, 'labware': 'nonexistent'})
+        assert session.settings['protocol'] == stored

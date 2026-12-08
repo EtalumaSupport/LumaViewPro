@@ -20,6 +20,7 @@ from _lumascope.modules.exceptions import MotorStopFailedError
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunner
+from tests.protocol_drives import fault_the_live_run
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES, home_sim_scope
 from tests.settings_fixtures import complete_settings
 from tests.test_a_run_needs_every_axis_position import COMPLETION_TIMEOUT, _settings
@@ -47,15 +48,15 @@ def _steps(*xs):
 
 
 def _told_stopped(centre_posts):
-    return [n for n in centre_posts if n.shown and n.title == 'Protocol Stopped']
+    return [n for n in centre_posts if n.shown and (n.category, n.title) == ('Protocol', 'Stopped')]
 
 
 def test_stop_pressed_mid_move_ends_the_run_and_tells_it_once(session, tmp_path, centre_posts):
-    held = session.scope.simulation.hold_axis('X')
-    run = session.protocol_runner().start_single_scan(
+    held = session.scope.simulation.start_hold_axis('X')
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
     )
-    assert held.wait(_HOLD_WAIT_S), "the run's move never got part of the way"
+    held.result(_HOLD_WAIT_S)
 
     session.scope.motion.stop_motion()
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
@@ -76,7 +77,7 @@ def test_stop_pressed_with_nothing_moving_ends_the_run_before_its_next_step(
             pressed.append(True)
             session.scope.motion.stop_motion()
 
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(40.0, 60.0, 80.0)),
         parent_dir=str(tmp_path),
         events=RunEvents(frame_captured=on_frame),
@@ -96,7 +97,7 @@ def test_stop_pressed_between_scans_ends_the_protocol(session, tmp_path, centre_
     protocol.modify_time_params(
         period=datetime.timedelta(seconds=60), duration=datetime.timedelta(seconds=180)
     )
-    run = session.protocol_runner().start_protocol(
+    run = session.protocol_runner.start_protocol(
         protocol,
         parent_dir=str(tmp_path),
         events=RunEvents(scan_ended=lambda *_args: first_scan_ended.set()),
@@ -145,11 +146,11 @@ class _HoldAfterFrame:
     def __call__(self, *_args):
         self.at_frames.append(self._session.scope.motion.get_current_position(axis=self._axis))
         if len(self.at_frames) == self._nth:
-            self._held = self._session.scope.simulation.hold_axis(self._axis)
+            self._held = self._session.scope.simulation.start_hold_axis(self._axis)
             self._armed.set()
 
     def wait(self):
-        return self._armed.wait(COMPLETION_TIMEOUT) and self._held.wait(_HOLD_WAIT_S)
+        return self._armed.wait(COMPLETION_TIMEOUT) and self._held.exception(_HOLD_WAIT_S) is None
 
 
 def _every_minute_for_three(protocol):
@@ -167,12 +168,12 @@ def test_stop_pressed_during_a_steps_turret_change_ends_the_run_with_z_parked(
     session = turret_session
     position = session.scope.motion.get_current_position
     before_xy = (position(axis='X'), position(axis='Y'))
-    held = session.scope.simulation.hold_axis('T')
-    run = session.protocol_runner().start_single_scan(
+    held = session.scope.simulation.start_hold_axis('T')
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol([{**_steps(60.0)[0], 'Objective': '4x Oly'}]),
         parent_dir=str(tmp_path),
     )
-    assert held.wait(_HOLD_WAIT_S), "the run's turret move never got part of the way"
+    held.result(_HOLD_WAIT_S)
 
     session.scope.motion.stop_motion()
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
@@ -182,7 +183,7 @@ def test_stop_pressed_during_a_steps_turret_change_ends_the_run_with_z_parked(
     assert len(_told_stopped(centre_posts)) == 1
     assert position(axis='Z') == 0.0, 'Z was driven back up after the STOP'
     assert (position(axis='X'), position(axis='Y')) == before_xy, 'the step was driven to'
-    assert session.scope.motion.turret_status().slot is None
+    assert session.scope.motion.turret_status.slot is None
 
 
 def test_stop_pressed_during_grease_redistribution_ends_the_protocol(
@@ -201,7 +202,7 @@ def test_stop_pressed_during_grease_redistribution_ends_the_protocol(
     monkeypatch.setattr(SequencedCaptureRunner, '_reset_vars', _reset_one_short)
     # After the frame, the first Z move is the grease's move to 0.
     grease = _HoldAfterFrame(session, 'Z', nth=1)
-    run = session.protocol_runner().start_protocol(
+    run = session.protocol_runner.start_protocol(
         _every_minute_for_three(_build_real_protocol([{**_steps(60.0)[0], 'Auto_Focus': True}])),
         parent_dir=str(tmp_path),
         events=RunEvents(frame_captured=grease),
@@ -225,7 +226,7 @@ def test_stop_pressed_during_the_return_between_scans_ends_the_protocol(
     that return leaves X where it stopped."""
     # After the last step's frame, the first X move is the return.
     back = _HoldAfterFrame(session, 'X', nth=2)
-    run = session.protocol_runner().start_protocol(
+    run = session.protocol_runner.start_protocol(
         _every_minute_for_three(_build_real_protocol(_steps(40.0, 80.0))),
         parent_dir=str(tmp_path),
         events=RunEvents(frame_captured=back),
@@ -244,13 +245,13 @@ def test_stop_pressed_during_the_return_between_scans_ends_the_protocol(
 
 
 def test_a_fault_that_ended_the_run_first_keeps_its_ending(session, tmp_path):
-    held = session.scope.simulation.hold_axis('X')
-    runner = session.protocol_runner()
+    held = session.scope.simulation.start_hold_axis('X')
+    runner = session.protocol_runner
     run = runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
     )
-    assert held.wait(_HOLD_WAIT_S), "the run's move never got part of the way"
-    session.sequenced_capture_runner.abort_run_fatal('camera_failure', 'The camera failed.')
+    held.result(_HOLD_WAIT_S)
+    fault_the_live_run(session, 'camera_failure', 'The camera failed.')
 
     session.scope.motion.stop_motion()
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
@@ -263,11 +264,11 @@ def test_a_stop_the_board_fails_still_ends_the_run(session, tmp_path, monkeypatc
     that say only that STOP was pressed, which is true either way."""
     from tests.test_a_failed_motor_stop_is_raised import _stop_fails
 
-    held = session.scope.simulation.hold_axis('X')
-    run = session.protocol_runner().start_single_scan(
+    held = session.scope.simulation.start_hold_axis('X')
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
     )
-    assert held.wait(_HOLD_WAIT_S), "the run's move never got part of the way"
+    held.result(_HOLD_WAIT_S)
     # a stand-in by design: a board that does not answer the STOP, as the
     # failed-stop tests make it; the simulator cannot fail its STOP yet.
     _stop_fails(session.scope, monkeypatch)
@@ -281,7 +282,7 @@ def test_a_stop_the_board_fails_still_ends_the_run(session, tmp_path, monkeypatc
 
 def test_a_run_started_after_stop_runs(session, tmp_path):
     session.scope.motion.stop_motion()
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
     )
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
@@ -298,12 +299,12 @@ def start_an_autofocus_held_mid_sweep(session):
     """
     # Mid-travel, so the sweep's window lies inside Z's travel.
     session.scope.motion.move_z(5000.0)
-    to_the_step = session.scope.simulation.hold_axis('Z')
-    run = session.protocol_runner().start_autofocus('BF')
-    assert to_the_step.wait(_HOLD_WAIT_S), "the autofocus run's go-to-step never started"
+    to_the_step = session.scope.simulation.start_hold_axis('Z')
+    run = session.protocol_runner.start_autofocus('BF')
+    to_the_step.result(_HOLD_WAIT_S)
     session.scope.simulation.clear()
-    in_the_sweep = session.scope.simulation.hold_axis('Z')
-    assert in_the_sweep.wait(_HOLD_WAIT_S), 'no move of the sweep got part of the way'
+    in_the_sweep = session.scope.simulation.start_hold_axis('Z')
+    in_the_sweep.result(_HOLD_WAIT_S)
     return run
 
 

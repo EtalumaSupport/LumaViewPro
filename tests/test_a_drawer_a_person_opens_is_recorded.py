@@ -36,7 +36,7 @@ def kivy_expand(monkeypatch):
 
 def _item(*, collapse=True, disabled=False, inside=True):
     item = LoggedAccordionItem()
-    item.log_group = 'IMAGE_LAYER'
+    item.log_group = 'CHANNEL'
     item.log_item = 'PC'
     item.collapse = collapse
     item.disabled = disabled
@@ -54,7 +54,7 @@ def test_opening_a_collapsed_drawer_is_recorded_once_and_asks_once(kivy_expand):
     item.person_opened = lambda: asked.append('PC')
     with patch('ui.ui_helpers.gui_logger.select') as select:
         item.on_touch_down(_touch())
-    select.assert_called_once_with('IMAGE_LAYER', 'PC')
+    select.assert_called_once_with('CHANNEL', 'PC')
     assert asked == ['PC']
     assert len(kivy_expand) == 1
 
@@ -84,7 +84,7 @@ def test_the_apps_own_draw_is_not_recorded_as_a_pick_and_asks_nothing(monkeypatc
     import _lumascope.modules.common_utils as common_utils
     from ui.image_settings import ImageSettings
 
-    layers = common_utils.get_layers()
+    layers = common_utils.get_channels()
     drawers = {}
     for layer in layers:
         drawers[layer] = _item()
@@ -96,8 +96,10 @@ def test_the_apps_own_draw_is_not_recorded_as_a_pick_and_asks_nothing(monkeypatc
         drawers[layer].person_opened = lambda layer=layer: asked.append(layer)
     # a stand-in by design: Kivy is stubbed in the test process; the subject is the handler's record
     panel = SimpleNamespace(
-        accordion_item_lookup=lambda layer: drawers[layer],
-        layer_lookup=lambda layer: SimpleNamespace(walk=lambda: [], show_as_shown=lambda: None),
+        accordion_item_lookup=lambda channel: drawers[channel],
+        channel_control_lookup=lambda channel: SimpleNamespace(
+            walk=lambda: [], show_as_shown=lambda: None
+        ),
     )
     monkeypatch.setattr(
         _app_ctx,
@@ -112,7 +114,7 @@ def test_the_apps_own_draw_is_not_recorded_as_a_pick_and_asks_nothing(monkeypatc
         'the expand did not run, so it recorded nothing for the wrong reason'
     )
     recorded = [r.getMessage() for r in caplog.records if r.name == 'LVP.gui_interactions']
-    picks = [message for message in recorded if 'OPEN_LAYER' not in message]
+    picks = [message for message in recorded if 'OPEN_CHANNEL' not in message]
     assert picks == [], f'the app drawing a drawer was recorded as a pick: {picks}'
     assert asked == []
 
@@ -123,16 +125,15 @@ def test_a_persons_open_asks_the_session_and_redraws_from_its_answer(monkeypatch
     lanes; whatever the answer, the drawers are redrawn from the store, so a
     refused show puts the drawer back."""
     import _lumascope.modules.app_context as _app_ctx
-    import ui.ui_helpers as ui_helpers
     from ui.image_settings import ImageSettings
 
     asked = []
     submits = []
     session = SimpleNamespace(show_channel=asked.append)
-    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session))
+    pool = object()
+    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session, worker_pool=pool))
     monkeypatch.setattr(
-        ui_helpers,
-        'submit_reported',
+        '_lumascope.modules.gui_request.submit_reported',
         lambda call, redraw, label, **kwargs: submits.append((redraw, label, kwargs)) or call(),
     )
     # a stand-in by design: Kivy is stubbed in the test process; the subject is the ask
@@ -141,4 +142,4 @@ def test_a_persons_open_asks_the_session_and_redraws_from_its_answer(monkeypatch
     ImageSettings._show_channel_for_person(panel, LED0)
 
     assert asked == [LED0]
-    assert submits == [(panel.draw_shown_channel, f'SHOW_CHANNEL_{LED0}', {})]
+    assert submits == [(panel.draw_shown_channel, f'SHOW_CHANNEL_{LED0}', {'lane': pool})]

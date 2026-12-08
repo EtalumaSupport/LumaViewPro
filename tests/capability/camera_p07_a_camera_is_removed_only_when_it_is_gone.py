@@ -22,6 +22,17 @@ between; on the simulator a run with no phase runs all three:
 On hardware the probe prints `UNPLUG NOW` and watches for up to WINDOW_S;
 the camera's own USB cable is pulled at any moment in that window. On the
 simulator `simulation.remove_camera()` stands in for the hand.
+
+On an IDS camera the run also records how the removal reached the driver,
+which decides whether the driver's presence probe is needed: the probe
+(`_probe_device_presence`, run on a stalled grab) calls
+`DeviceManager.Update()`, and on 2026-11-30 DeviceLost arrived 8.6 s after
+the unplug, which fits the SDK delivering the callback only inside that
+`Update()`. Each call into the driver's removal handler is recorded with its
+thread, its time after the prompt, whether it came through the DeviceLost
+callback, and whether a presence probe was on the stack; each presence probe
+call with its time and answer. A DeviceLost callback with no presence probe
+under it shows the SDK delivers removal on its own.
 """
 
 import contextlib
@@ -32,6 +43,7 @@ import time
 import traceback
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
+from _lumascope.modules.scope_parts import Board
 
 WINDOW_S = 300.0
 # How long after the unplug the camera may take to be declared removed. The
@@ -85,6 +97,63 @@ def _next_command(camera_api):
         return f'{type(e).__name__}:{getattr(e, "reason", e)}'
 
 
+def _watch_the_removal_path(driver, since):
+    """Record each removal-handler call and each presence probe on an IDS driver.
+
+    The driver reaches both through attribute lookup at call time, so an
+    instance attribute in front of each sees every call. Answers the record
+    lists, or None for a driver without a presence probe.
+    """
+    if not hasattr(driver, '_probe_device_presence'):
+        return None
+    handled, probes = [], []
+    handle, probe = driver._handle_device_lost, driver._probe_device_presence
+
+    def _handle():
+        names = [frame.name for frame in traceback.extract_stack()]
+        handled.append(
+            {
+                's_after_prompt': round(time.monotonic() - since, 2),
+                'thread': threading.current_thread().name,
+                'via_device_lost_callback': '_on_device_lost' in names,
+                'inside_a_presence_probe': '_probe_device_presence' in names,
+            }
+        )
+        return handle()
+
+    def _probe():
+        started = time.monotonic()
+        answer = probe()
+        probes.append(
+            {
+                's_after_prompt': round(started - since, 2),
+                'took_s': round(time.monotonic() - started, 2),
+                'answer': answer,
+                'thread': threading.current_thread().name,
+            }
+        )
+        return answer
+
+    driver._handle_device_lost = _handle
+    driver._probe_device_presence = _probe
+    return handled, probes
+
+
+def _report_the_removal_path(watched):
+    handled, probes = watched
+    figure('removal handler calls', handled)
+    figure('presence probe calls', probes)
+    by_callback = [h for h in handled if h['via_device_lost_callback']]
+    figure(
+        'DeviceLost delivered',
+        'never'
+        if not by_callback
+        else 'only inside a presence probe'
+        if all(h['inside_a_presence_probe'] for h in by_callback)
+        else 'on its own',
+    )
+
+
 def _phase(session, phase):
     imaging = session.scope.imaging
     camera_api = session.scope.camera
@@ -92,12 +161,18 @@ def _phase(session, phase):
         imaging.disable_streaming()
     else:
         imaging.enable_streaming()
-    figure('streaming when the hand comes', imaging.is_streaming())
+    figure('streaming when the hand comes', imaging.read_streaming())
     check('the camera starts connected', not camera_api.camera_removed)
     if phase == 'writes':
         camera_api.set_gain_db(0.0)
+    watched = _watch_the_removal_path(session.scope._camera_driver, time.monotonic())
     unplugged = _the_hand(session)
     seen, answers = _until_removed(camera_api, writes=phase == 'writes' or None)
+    if watched is not None:
+        # The teardown the handler schedules runs off its thread; let it land
+        # so every call is in the record.
+        time.sleep(2.0)
+        _report_the_removal_path(watched)
     figure('declared removed', seen is not None)
     if seen is not None and HARDWARE:
         # On hardware the window opens at the prompt, not at the pull; the
@@ -117,7 +192,7 @@ def _phase(session, phase):
         check(
             'each write that did not apply was rejected or refused not_connected',
             all(
-                a.endswith(':not_connected') or a.startswith('CameraSettingRejected:')
+                a.endswith(':not_connected') or a.startswith('CameraSettingFailedError:')
                 for a in failed
             ),
             failed,
@@ -138,7 +213,7 @@ def main():
     for phase in asked or PHASES:
         figure('phase', phase)
         if HARDWARE:
-            session_cm = hardware_session()
+            session_cm = hardware_session(needs=(Board.CAMERA,))
         else:
 
             @contextlib.contextmanager

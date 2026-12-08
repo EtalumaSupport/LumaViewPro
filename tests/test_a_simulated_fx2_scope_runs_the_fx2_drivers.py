@@ -95,10 +95,11 @@ def test_a_frame_is_black_with_nothing_lit_and_shows_the_field_with_bf_lit(sessi
     assert lit.mean() > 20
 
 
-def test_a_delivered_frame_carries_the_specimen_the_way_up_it_was_rendered(session, monkeypatch):
+def test_a_delivered_frame_carries_the_specimen_row_0_at_the_top(session, monkeypatch):
     # Through the production driver and parser: each specimen row carries its
-    # index, so the delivered frame's rows count up as the specimen's do. A
-    # frame the sensor read upside down counts down.
+    # index. The specimen is drawn with row 0 at the bottom of the picture
+    # (simulated_specimen's view), so a frame delivered with row 0 at the top
+    # counts down. A frame the sensor read the other way counts up.
     scope = session.scope
     device = _device(session)
 
@@ -113,21 +114,21 @@ def test_a_delivered_frame_carries_the_specimen_the_way_up_it_was_rendered(sessi
     assert scope.imaging.capture_still(accept_dark=True, timeout_s=2.0).image.max() == 0
     monkeypatch.setattr(device, '_pixels', numbered_rows)
     for _ in range(10):
-        frame = scope.imaging.get_image(force_new_capture=True)
+        frame = scope.imaging.capture_image()
         if frame.max() > 0:
             break
     assert frame.max() > 0, 'no frame rendered after the swap arrived in 10 frames'
     steps = np.diff(frame[:, 0].astype(np.int16)) % 251
-    assert (steps == 1).all(), steps[:8]
+    assert (steps == 250).all(), steps[:8]
 
 
 def test_a_stored_frame_counts_the_bytes_it_took_on_the_link(session):
     # The link carries the whole layout -- the rows the parser skips included --
     # and the delimiter before it; the stored array is only the window.
     camera = session.scope._camera_driver
-    session.scope.imaging.get_image(force_new_capture=True)
+    session.scope.imaging.capture_image()
     frames_0, bytes_0 = camera.delivered_counts
-    session.scope.imaging.get_image(force_new_capture=True)
+    session.scope.imaging.capture_image()
     frames_1, bytes_1 = camera.delivered_counts
     assert frames_1 > frames_0
     wire = (
@@ -294,7 +295,7 @@ def test_an_image_that_is_not_the_shipped_firmware_is_refused():
 
 def test_the_fx2_led_controller_reports_no_firmware_version(session):
     # It has no firmware of its own; the scope's model names it an FX2 scope.
-    info = session.scope.diagnostics.get_led_info()
+    info = session.scope.diagnostics.led_info
     assert info.firmware_version is None
     assert info.firmware_date is None
 
@@ -302,6 +303,6 @@ def test_the_fx2_led_controller_reports_no_firmware_version(session):
 def test_the_support_report_says_the_led_diagnostics_are_not_supported(session):
     from _lumascope.modules.tech_support_report import FirmwareDiagnostics
 
-    assert session.scope.diagnostics.get_led_info().command_set is None
+    assert session.scope.diagnostics.led_info.command_set is None
     answer = FirmwareDiagnostics(scope=session.scope).get_led_info()
     assert answer.startswith('Not supported on this LED board'), answer

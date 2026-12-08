@@ -58,7 +58,7 @@ RUNNABLE = [
 
 
 def _schedule_s(protocol: Protocol) -> tuple:
-    return protocol.period_s(), protocol.duration_s()
+    return protocol.period_s, protocol.duration_s
 
 
 def _protocol(period=PERIOD, duration=DURATION) -> Protocol:
@@ -69,7 +69,7 @@ def _protocol(period=PERIOD, duration=DURATION) -> Protocol:
             'custom_step_count': 0,
             'period': period,
             'duration': duration,
-            'capture_root': '',
+            'file_name_prefix': '',
             'labware_id': 'Center Plate',
         },
     )
@@ -201,7 +201,7 @@ class TestAReaderThatNeverRunsTheProtocol:
             self._run_folder(tmp_path) / 'unsaved_protocol.tsv', unit=StoredNames.KEPT
         )
 
-        assert protocol.period_s() == 0.005 * 60
+        assert protocol.period_s == 0.005 * 60
 
 
 class TestAValueInItsUnits:
@@ -228,14 +228,14 @@ class TestAValueInItsUnits:
     def test_the_settings_reader_raises_no_period_to_a_second(self):
         with pytest.raises(ProtocolScheduleRefusedError):
             config_helpers.get_protocol_time_params_from_settings(
-                {'protocol': {'period': 0.001, 'duration': 1}}
+                {'protocol': {'period_minutes': 0.001, 'duration_hours': 1}}
             )
 
 
 def _acquire_only_bf(session):
-    for layer in config_helpers.get_layer_configs(session.settings):
-        session.settings[layer]['acquire'] = None
-    session.settings['BF']['acquire'] = 'image'
+    for layer in config_helpers.get_channel_configs(session.settings):
+        session.set_channel_settings(layer, acquire=None)
+    session.set_channel_settings('BF', acquire='image')
 
 
 class TestTheSession:
@@ -248,8 +248,8 @@ class TestTheSession:
 
     def test_new_with_no_schedule_takes_the_stored_default(self, session):
         _acquire_only_bf(session)
-        session.settings['protocol']['period'] = 4
-        session.settings['protocol']['duration'] = 6
+        session.set_setting('protocol.period_minutes', 4)
+        session.set_setting('protocol.duration_hours', 6)
 
         protocol = session.new_protocol()
 
@@ -281,20 +281,20 @@ class TestTheSession:
 
         # The writer's one refusal, carrying the protocol's own words.
         with pytest.raises(SettingRefusedError) as refused:
-            session.update_settings('protocol.period', 0.005)
+            session.set_setting('protocol.period_minutes', 0.005)
 
         assert refused.value.reason == 'out_of_range'
         assert isinstance(refused.value.__cause__, ProtocolScheduleRefusedError)
         assert session.settings['protocol'] == before
 
     def test_a_runnable_stored_default_is_written(self, session):
-        session.update_settings('protocol.period', 3)
+        session.set_setting('protocol.period_minutes', 3)
 
-        assert session.settings['protocol']['period'] == 3
+        assert session.settings['protocol']['period_minutes'] == 3
 
     def test_the_protocol_block_is_not_written_whole(self, session):
         with pytest.raises(ConfigError):
-            session.update_settings('protocol', 5)
+            session.set_setting('protocol', 5)
 
 
 def _appdata_with_stored_protocol(tmp_path, **stored) -> str:
@@ -319,9 +319,9 @@ class TestAStoredDefaultOutOfRange:
 
         built = ScopeSession.create(settings, simulate=True, outcome_listener=heard.append)
         try:
-            told = [n for n in heard if n.title == 'Saved settings replaced']
+            told = [n for n in heard if n.title == 'Saved Settings Replaced']
             assert len(told) == 1 and told[0].shown
-            assert '0.001' in told[0].message and 'period' in told[0].message
+            assert '0.001' in told[0].detail and 'period' in told[0].detail
         finally:
             built.shutdown()
 
@@ -331,7 +331,7 @@ class TestAStoredDefaultOutOfRange:
             outcome_listener=heard.append,
         )
         try:
-            assert len([n for n in heard if n.title == 'Saved settings replaced']) == 1
+            assert len([n for n in heard if n.title == 'Saved Settings Replaced']) == 1
         finally:
             again.shutdown()
 
@@ -342,7 +342,10 @@ class TestAStoredDefaultOutOfRange:
             logging.getLogger(__name__), root, fall_back_to_template=False
         )
 
-        assert (settings['protocol']['period'], settings['protocol']['duration']) == (0, 0)
+        assert (settings['protocol']['period_minutes'], settings['protocol']['duration_hours']) == (
+            0,
+            0,
+        )
         assert settings_init.take_stored_replacements() == []
 
 

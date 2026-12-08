@@ -32,7 +32,8 @@ from tests.scope_fakes import spec_scope
 
 
 from _lumascope.modules.run_outcome import EndingLatch
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
+from tests.protocol_drives import a_frame_sizing
 
 
 def _writer(file_io_executor=None):
@@ -42,7 +43,7 @@ def _writer(file_io_executor=None):
         aborted=threading.Event(),
         write_batch=RunWriteBatch(file_io_executor or MagicMock()),
         abort_fn=MagicMock(),
-        end_run_fatally=lambda reason, message: None,
+        end_run_fatally=lambda ending: None,
         fatal_abort_event=threading.Event(),
         ending=EndingLatch(),
         execution_record=MagicMock(),
@@ -52,6 +53,7 @@ def _writer(file_io_executor=None):
         timestamp_overlay=False,
         video_max_fps=0,
         video_sizing_fps=None,
+        frame_sizing=a_frame_sizing(),
         engineering_mode=False,
         run_claim=lent_run_claim(),
         labware=plate(),
@@ -66,7 +68,7 @@ def _submit(writer, **overrides):
     kwargs = {
         # One of the run's images: a write with a frame to save.
         'kwargs': {'captured_image': object()},
-        'step': {'Color': 'BF'},
+        'step': {'channel': 'BF'},
         'step_index': 0,
         'scan_count': 0,
         'capture_time': None,
@@ -164,6 +166,7 @@ class TestStillPendingWrites:
             monkeypatch.setattr(piw, 'WRITE_BACKLOG_BOUND', 0)
             monkeypatch.setattr(piw, 'WRITE_STALL_FATAL_S', 0.0)
             executor.in_flight_task_stalled.return_value = True
+            executor.running_work.return_value = ('A1_BF', 1.0)
             _submit(writer)
         else:
             _close(writer)

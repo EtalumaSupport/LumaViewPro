@@ -30,8 +30,8 @@ import datetime
 import numpy as np
 import pytest
 import tifffile as tf
-from _lumascope.modules.layer_record import release_color
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED0, LED1, LED2
 
 
@@ -48,9 +48,9 @@ def _metadata(path, channel=LED0):
         'file_loc': str(path),
         'datetime': datetime.datetime(2026, 5, 27, 0, 0, 0),
         'plate_pos_mm': {'x': 0.0, 'y': 0.0},
-        'z_pos_um': 0.0,
+        'z_um': 0.0,
         'objective': {'id': 'test'},
-        'exposure_time_ms': 1.0,
+        'exposure_ms': 1.0,
         'gain_db': 0.0,
         'illumination_ma': 0.0,
         'pixel_size_um': 1.0,
@@ -106,53 +106,46 @@ def test_pure_blue_16bit_falsecolor_tiff_roundtrip(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_pure_blue_mp4_roundtrip(tmp_path):
-    """Synth a 1-frame mono TIFF input; run VideoBuilder; decode the
-    first MP4 frame via PyAV; assert the Blue channel carries the data.
+def test_pure_blue_mp4_roundtrip(sim_scope, tmp_path):
+    """Build a 1-frame mono recording of a blue channel through the Video
+    build; decode the first MP4 frame via PyAV; assert the Blue channel
+    carries the data.
 
-    VideoBuilder reads the mono input (no cv2 detour -- the failure
-    surface that produced #657's wrong-channel decode), applies
-    false-color via the boundary helper, then encodes RGB to MP4. The
-    test is structural: the decoded frame's Blue channel must carry the
-    source mono value at its correct linear scaling, and the other
-    channels must stay dark, regardless of internal pipeline shape.
+    The build reads the mono input (no cv2 detour -- the failure surface
+    that produced #657's wrong-channel decode), the writer applies the
+    false colour, then encodes RGB to MP4. The test is structural: the
+    decoded frame's Blue channel must carry the source mono value at its
+    correct linear scaling, and the other channels must stay dark,
+    regardless of internal pipeline shape.
     """
-    pytest.importorskip('av')
+    import json
+
     import av
 
     from _lumascope.modules.video_builder import VideoBuilder
+    from tests.installation_fixtures import shipped_grids
+    from tests.test_issue_656_manual_video import _write_manual_frame
 
-    # One mono input TIFF (post-1d input shape).
-    input_dir = tmp_path / 'tiff_in'
-    input_dir.mkdir()
-    src = np.full((8, 8), 42000, dtype=np.uint16)
-    tf.imwrite(str(input_dir / f'frame_0000_{LED0}.tiff'), src)
-
-    out_path = tmp_path / 'out.mp4'
-
-    # Direct invocation through VideoBuilder's frame-processing surface.
-    # Post-1d API: VideoBuilder reads mono inputs + applies false-color
-    # via boundary helper before encode.
-    builder = VideoBuilder(has_turret=False)
-    builder.build_video(
-        source_dir=input_dir,
-        output_file=out_path,
-        false_color=True,
-        color=LED0,
-        channel_colors=release_colors(),
+    folder = tmp_path / 'MyRecording'
+    folder.mkdir()
+    _write_manual_frame(sim_scope, folder, 0, value=42000)
+    (folder / 'session_manifest.json').write_text(
+        json.dumps({'manifest_version': 1, 'recording': {'channel_color': LED0}})
     )
 
-    # Decode first frame via PyAV
-    container = av.open(str(out_path))
+    VideoBuilder(has_turret=False).build_from_folder(
+        folder, shipped_grids(), None, frame_rate_fps=5, channel_colors=release_colors()
+    )
+
+    container = av.open(str(folder / 'MyRecording.mp4'))
     frame = next(container.decode(video=0))
     arr = frame.to_ndarray(format='rgb24')
     container.close()
 
-    # The synthetic TIFF carries no significant-bits tag, so the loader
-    # correctly treats it as full 16-bit: 42000/65535 scales to 163 in
-    # uint8, and yuv420 encode rounding costs ~1 count either way. A
-    # value outside this window means the pipeline mis-scaled (e.g.
-    # treated the payload as 12-bit, the reads-near-black defect class).
+    # The frame states 16 significant bits, so 42000/65535 scales to 163 in
+    # uint8, and yuv420 encode rounding costs ~1 count either way. A value
+    # outside this window means the pipeline mis-scaled (e.g. treated the
+    # payload as 12-bit, the reads-near-black defect class).
     assert 155 <= arr[0, 0, 2] <= 170, (
         f'Decoded Blue channel must carry the source value at its 16-bit '
         f'linear scaling (42000/65535 -> ~163); got arr[0,0]={arr[0, 0]}.'
@@ -225,10 +218,10 @@ def _write_rgb_run_folder(tmp_path, *, ome: bool):
                 'pixel_size_um': 0.5,
                 'channel': color,
                 'objective': {'id': '20x Oly'},
-                'exposure_time_ms': 2.0,
+                'exposure_ms': 2.0,
                 'gain_db': 1.0,
                 'illumination_ma': 5.0,
-                'z_pos_um': 5000.0,
+                'z_um': 5000.0,
                 'plate_pos_mm': {'x': 10.0, 'y': 10.0},
                 'datetime': datetime.datetime(2026, 10, 13, 12, 0, 0),
                 'significant_bits': 8,
@@ -260,7 +253,7 @@ def test_a_composite_from_a_folder_keeps_each_channel_on_its_own_plane(session, 
     """
     built = session.post_processing.composite(rgb_run_folder)
 
-    assert built.new_count == 1
+    assert len(built.artifact_paths) == 1
     result = tf.imread(str(built.artifact_paths[0]))
     assert result.dtype == np.uint8
     assert result.shape == (16, 16, 3)
@@ -316,7 +309,7 @@ def test_a_composite_from_a_folder_in_ome_tiff_has_yxs_axes(session, tmp_path):
     """
     built = session.post_processing.composite(_write_rgb_run_folder(tmp_path, ome=True))
 
-    assert built.new_count == 1
+    assert len(built.artifact_paths) == 1
     with tf.TiffFile(str(built.artifact_paths[0])) as t:
         assert t.ome_metadata is not None, 'composite OME-TIFF missing OME metadata block'
         assert t.series[0].axes == 'YXS'
@@ -334,9 +327,9 @@ def test_composite_sequenced_path_writes_the_format_its_name_states(tmp_path):
         tf.imwrite(str(tmp_path / f'{ch}.tiff'), np.full((8, 8), 20000, dtype=np.uint16))
     df = pd.DataFrame(
         [
-            {'Color': LED2, 'Filepath': f'{LED2}.tiff'},
-            {'Color': LED1, 'Filepath': f'{LED1}.tiff'},
-            {'Color': LED0, 'Filepath': f'{LED0}.tiff'},
+            {'channel': LED2, 'Filepath': f'{LED2}.tiff'},
+            {'channel': LED1, 'Filepath': f'{LED1}.tiff'},
+            {'channel': LED0, 'Filepath': f'{LED0}.tiff'},
         ]
     )
 

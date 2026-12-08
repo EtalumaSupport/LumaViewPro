@@ -16,6 +16,7 @@ import unittest
 from unittest.mock import MagicMock
 
 from _lumascope.drivers.pyloncamera import PylonCamera
+from tests.camera_fakes import nodemaps_answer_attributes
 
 
 def _mock_camera():
@@ -34,7 +35,7 @@ def _mock_camera():
     cam.update_camera_config = MagicMock()
     cam._frame_window = None
     cam.cam_image_handler = None
-    return cam
+    return nodemaps_answer_attributes(cam)
 
 
 def _sensor(cam, maximum=3536, step=4):
@@ -50,9 +51,8 @@ class TestPixelFormatShortCircuit(unittest.TestCase):
         cam.active.PixelFormat.GetValue.return_value = 'Mono8'
         cam.active.PixelFormat.GetSymbolics.return_value = ('Mono8', 'Mono12')
 
-        result = cam.set_pixel_format('Mono8')
+        cam.set_pixel_format('Mono8')
 
-        self.assertTrue(result)
         cam.active.PixelFormat.SetValue.assert_not_called()
         cam.update_camera_config.assert_not_called()
 
@@ -61,9 +61,8 @@ class TestPixelFormatShortCircuit(unittest.TestCase):
         cam.active.PixelFormat.GetValue.return_value = 'Mono8'
         cam.active.PixelFormat.GetSymbolics.return_value = ('Mono8', 'Mono12')
 
-        result = cam.set_pixel_format('Mono12')
+        cam.set_pixel_format('Mono12')
 
-        self.assertTrue(result)
         cam.active.PixelFormat.SetValue.assert_called_once_with('Mono12')
         cam.update_camera_config.assert_called_once()
 
@@ -127,6 +126,16 @@ class TestExposureShortCircuit(unittest.TestCase):
         cam.exposure_t(20)  # 20000 us, not equal to current 15000
 
         cam.active.ExposureTime.SetValue.assert_called_once_with(20000.0)
+
+    def test_a_request_below_the_floor_reaches_the_camera_as_asked(self):
+        """The driver encodes; the API judges. A value under ExposureTime.Min
+        is not raised to it here: the camera refuses it."""
+        cam = self._cam()
+        cam.active.ExposureTime.GetValue.return_value = 15000.0
+
+        assert cam.exposure_t(0.005) == 5.0
+
+        cam.active.ExposureTime.SetValue.assert_called_once_with(5.0)
 
 
 class TestFrameSizeShortCircuit(unittest.TestCase):

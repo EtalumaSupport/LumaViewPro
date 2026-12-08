@@ -31,7 +31,7 @@ import pytest
 from tests.protocol_drives import lent_run_claim
 from tests.frame_records import frame_record, plate, unpositioned
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
-from _lumascope.modules.activity_claim import ActivityClaim
+from tests.protocol_drives import a_claim_its_scope_asks
 from _lumascope.modules.exceptions import ConfigError
 from _lumascope.modules.image_mode import (
     ImageCaptureConfig,
@@ -65,8 +65,10 @@ FILES_WAIT_S = 60
 
 
 from _lumascope.modules.run_outcome import EndingLatch
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
+from tests.protocol_drives import a_frame_sizing
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 def _make_step(color='BF'):
@@ -76,7 +78,7 @@ def _make_step(color='BF'):
         'Y': 20.0,
         'Z': 5000.0,
         'Auto_Focus': False,
-        'Color': color,
+        'channel': color,
         'False_Color': False,
         'Illumination': 50.0,
         'Gain': 1.0,
@@ -92,7 +94,6 @@ def _make_step(color='BF'):
         'Z-Stack Group ID': 0,
         'Acquire': 'image',
         'Video Config': {'duration': 1.0},
-        'Stim_Config': {},
         'Step Index': 0,
         'Auto_Named': True,
         'Label': '',
@@ -114,7 +115,7 @@ def _build_protocol():
             'period': datetime.timedelta(minutes=1.0),
             'duration': datetime.timedelta(hours=1.0),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )
@@ -124,7 +125,7 @@ def _build_protocol():
 def scope():
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = build_scope(simulate=True, source_path='.')
+    s = build_scope(simulate=True, installation_path='.')
     # A bare scope skipped bring-up, which fills the turret from the
     # persisted slots; an empty turret addresses no glass at all.
     configure_turret_like_bringup(s)
@@ -173,11 +174,13 @@ def executor(scope, executors):
 
     swap_lanes(scope, io=executors['io'], camera=executors['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=executors['protocol'],
         file_io_executor=executors['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         autofocus_runner=mock_af,
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
@@ -200,15 +203,16 @@ def _spy_save_image(monkeypatch, tmp_path):
 def _run_one_still(executor, tmp_path, config):
     done = threading.Event()
 
-    def on_ended(outcome, run_dir, protocol):
+    def on_ended(_ended):
         done.set()
 
     plan = executor.prepare(
         protocol=_build_protocol(),
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='encoding_ssot',
         image_capture_config=config,
-        autogain_settings={'target_brightness': 0.3},
+        autogain_settings=AutoGainSettings(
+            target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+        ),
         parent_dir=tmp_path / 'output',
         max_scans=1,
         events=RunEvents(run_ended=on_ended),
@@ -280,7 +284,7 @@ class TestOneRunOneEncoding:
             aborted=threading.Event(),
             write_batch=RunWriteBatch(MagicMock()),
             abort_fn=lambda: None,
-            end_run_fatally=lambda reason, message: None,
+            end_run_fatally=lambda ending: None,
             fatal_abort_event=threading.Event(),
             ending=EndingLatch(),
             execution_record=None,
@@ -290,6 +294,7 @@ class TestOneRunOneEncoding:
             timestamp_overlay=True,
             video_max_fps=0,
             video_sizing_fps=None,
+            frame_sizing=a_frame_sizing(),
             engineering_mode=False,
             run_claim=lent_run_claim(),
             labware=plate(),
@@ -313,7 +318,16 @@ class TestOneRunOneEncoding:
 
         from _lumascope.modules.protocol_image_writer import CapturedFrame
 
-        step = {'Name': 'A1_BF', 'Color': 'BF', 'False_Color': False, 'X': 0.0, 'Y': 0.0, 'Z': 0.0}
+        step = {
+            'Name': 'A1_BF',
+            'Acquire': 'image',
+            'channel': 'BF',
+            'False_Color': False,
+            'Sum': 1,
+            'X': 0.0,
+            'Y': 0.0,
+            'Z': 0.0,
+        }
         writer.write_capture(
             step_index=0,
             scan_count=0,
@@ -350,10 +364,10 @@ class TestOneRunOneEncoding:
 
         monkeypatch.setattr(piw, 'ProtocolVideoStep', _FakeRecorder)
         protocol = MagicMock()
-        protocol.capture_root.return_value = ''
+        protocol.file_name_prefix = ''
         video_step = {
             'Name': 'A1_BF_vid',
-            'Color': 'BF',
+            'channel': 'BF',
             'False_Color': False,
             'Acquire': 'video',
             'Auto_Gain': False,
@@ -401,7 +415,7 @@ class TestSettingsDoNotOverrideRunConfig:
             settings_lock=threading.Lock(),
             # Real repo root so components that resolve data files from the
             # app context (e.g. the protocol's objective loader) keep working.
-            source_path=str(REPO_ROOT),
+            installation_path=str(REPO_ROOT),
         )
         monkeypatch.setattr('_lumascope.modules.app_context.ctx', ctx)
         recorded = _spy_save_image(monkeypatch, tmp_path)
@@ -440,8 +454,8 @@ class TestIllegalConfigStatesUnrepresentable:
         # An unrecognised format reaches the writer as a plain .tiff with
         # ome=False, so a run configured for a hyperstack silently produces
         # per-step files and no stack. Refuse it where the config is built.
-        with pytest.raises(ConfigError, match='output_format_sequenced'):
-            ImageCaptureConfig.from_image_mode('8bit', output_format_sequenced='ImageJ Hyperstack')
+        with pytest.raises(ConfigError, match='output_format_run'):
+            ImageCaptureConfig.from_image_mode('8bit', output_format_run='ImageJ Hyperstack')
 
     def test_unknown_live_output_format_is_refused(self):
         with pytest.raises(ConfigError, match='output_format_live'):
@@ -466,9 +480,7 @@ class TestIllegalConfigStatesUnrepresentable:
             )
         for fmt in ('TIFF', 'OME-TIFF', 'OME-TIFF Hyperstack', 'JPG'):
             assert (
-                ImageCaptureConfig.from_image_mode(
-                    '8bit', output_format_sequenced=fmt
-                ).output_format_sequenced
+                ImageCaptureConfig.from_image_mode('8bit', output_format_run=fmt).output_format_run
                 == fmt
             )
 

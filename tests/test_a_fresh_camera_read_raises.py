@@ -28,6 +28,7 @@ from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     MissingPart,
 )
+from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
@@ -40,8 +41,8 @@ _READS = (
     ('read_frame_size', 'frame_size'),
     ('read_pixel_format', 'pixel_format'),
     ('read_black_level', 'black_level'),
+    ('read_black_level_range', 'black_level_range'),
     ('read_frame_rate_fps', 'frame_rate'),
-    ('read_exposure_min_ms', 'minimum_exposure'),
     ('read_auto_gain', 'auto_gain'),
     ('read_auto_exposure', 'auto_exposure'),
 )
@@ -86,7 +87,7 @@ def test_a_defect_in_any_fresh_read_leaves_as_itself(sim_scope, monkeypatch):
     camera = sim_scope.camera
     relabelled = {}
     for read, node in _READS:
-        getter, _failure = SimulatedCamera.FAILED_READS[node]
+        getter = SimulatedCamera.FAILED_READS[node]
 
         def defect(*_a, **_kw):
             # a stand-in by design: our own defect inside a driver's read,
@@ -112,7 +113,7 @@ def test_with_no_camera_every_fresh_read_is_refused_naming_it(no_hardware_scope)
         try:
             answered[read] = getattr(no_hardware_scope.camera, read)()
         except HardwareCommandRefusedError as refusal:
-            if (refusal.reason, refusal.missing) != ('not_connected', MissingPart.CAMERA):
+            if (refusal.reason, refusal.missing) != ('not_connected', MissingPart(Part.CAMERA)):
                 answered[read] = refusal
     assert answered == {}
 
@@ -139,7 +140,7 @@ def test_a_chunkless_still_whose_exposure_read_fails_saves_nothing(session, monk
     session.scope.simulation.refuse_camera_read('exposure', 'failed', count=10)
 
     with pytest.raises(CaptureFailedError) as failed:
-        session.manual_capture.capture(false_color_on=False).result(timeout=30)
+        session.manual_capture.start_save_still().result(timeout=30)
 
     assert failed.value.reason == 'record_read_failed'
     assert isinstance(failed.value.__cause__, CameraReadFailedError)

@@ -69,7 +69,7 @@ def _notification(title, *, operation_key='', monotonic_s=1.0, severity=Severity
         severity=severity,
         category='Post-processing',
         title=title,
-        message='body',
+        detail='body',
         monotonic_s=monotonic_s,
         operation_key=operation_key,
     )
@@ -166,8 +166,8 @@ class TestBothEndsNameTheSameOperation:
             for node in ast.walk(tree)
             if isinstance(node, ast.FunctionDef) and node.name == 'build_hyperstacks_for_run'
         ]
-        # The key is read once, from the one derivation the builder's own
-        # property also returns (``protocol_post_processor.operation_key``).
+        # The key is read once, from the one derivation
+        # (``protocol_post_processor.operation_key``).
         key_names = {
             target.id
             for node in ast.walk(boundary)
@@ -178,7 +178,7 @@ class TestBothEndsNameTheSameOperation:
             for target in node.targets
             if isinstance(target, ast.Name)
         }
-        from_the_property = 0
+        from_the_derivation = 0
         hand_spelled = []
         for node in ast.walk(boundary):
             if not isinstance(node, ast.Call):
@@ -188,7 +188,7 @@ class TestBothEndsNameTheSameOperation:
                     continue
                 value = keyword.value
                 if isinstance(value, ast.Name) and value.id in key_names:
-                    from_the_property += 1
+                    from_the_derivation += 1
                 else:
                     hand_spelled.append(node.lineno)
 
@@ -197,9 +197,9 @@ class TestBothEndsNameTheSameOperation:
             'must take it from the one derivation, or the outcome notice stops '
             'matching the start notice and opens a second popup instead.'
         )
-        assert from_the_property == 3, (
+        assert from_the_derivation == 3, (
             f'expected the start, completion and failure notices to carry the '
-            f'key; found {from_the_property}. The failure path is the one that '
+            f'key; found {from_the_derivation}. The failure path is the one that '
             'gets forgotten, and no sim run reaches it.'
         )
 
@@ -233,7 +233,7 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
             severity=Severity.WARNING,
             category='Protocol',
             title=title,
-            message='body',
+            detail='body',
             monotonic_s=monotonic_s,
             operation_key=REFUSAL_OPERATION_KEY,
             solicited=True,
@@ -241,22 +241,32 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
         )
 
     def test_the_offer_s_confirm_applies_the_remedy_through_the_session(
-        self, offers, gui_ctx, monkeypatch
+        self, offers, sim_session, monkeypatch
     ):
-        """The confirm hands the remedy to the session, which decides: with no
-        write stuck, its recover refuses (``FileWriterNotStuckError``)."""
-        import ui.ui_helpers as ui_helpers
+        """The confirm hands the remedy to the session bring-up made, which
+        decides: with no write stuck, its recover refuses
+        (``FileWriterNotStuckError``). The session is taken from bring-up, not
+        the window's context, so an offer made during bring-up can be taken."""
+        from kivy.app import App
+
         from _lumascope.modules.exceptions import FileWriterNotStuckError, Remedy
 
+        # a stand-in by design: no test builds the App; its with_the_session
+        # hands over the session bring-up made, here the simulated one.
+        monkeypatch.setattr(
+            App,
+            'get_running_app',
+            lambda: SimpleNamespace(with_the_session=lambda use: use(sim_session)),
+        )
+
         remedy = Remedy(
-            member='recover_file_writer',
+            name='recover_file_writer',
             confirm_text='Discard 3 unsaved and unlock',
             cancel_text='Keep waiting',
         )
         submitted = []
         monkeypatch.setattr(
-            ui_helpers,
-            'submit_reported',
+            '_lumascope.modules.gui_request.submit_reported',
             lambda call, redraw, label, **kw: submitted.append((call, label)),
         )
 
@@ -277,7 +287,7 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
     def test_the_next_refusal_replaces_the_offer(self, offers, popup_surface):
         from _lumascope.modules.exceptions import Remedy
 
-        remedy = Remedy(member='recover_file_writer', confirm_text='Go', cancel_text='Wait')
+        remedy = Remedy(name='recover_file_writer', confirm_text='Go', cancel_text='Wait')
         notification_popup.notification_popup_bridge(
             self._refusal('File Writer Stalled', monotonic_s=1.0, remedy=remedy)
         )

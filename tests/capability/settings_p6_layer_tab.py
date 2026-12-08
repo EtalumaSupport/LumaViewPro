@@ -19,7 +19,7 @@ from tests.stock_channels import LED1
 s, live = _common.make_session()
 try:
     ill, im = s.scope.illumination, s.scope.camera
-    cfgs = s.get_layer_configs()
+    cfgs = s.get_channel_configs()
     print('layers known to the session:', sorted(cfgs))
     target = LED1 if LED1 in cfgs else sorted(cfgs)[0]
     cfg = cfgs[target]
@@ -28,7 +28,7 @@ try:
     # The drawer's ask, through the API: the shown channel lit, then moved
     s.light_shown_channel(True)
     s.show_channel(target)
-    lit = [r.name for r in ill.get_led_states() if r.state is LedState.LIT]
+    lit = [r.channel for r in ill.led_states if r.state is LedState.LIT]
     _common.ok('exactly the target layer is lit', lit == [target], f'lit={lit}')
     _common.ok(
         'camera took the layer gain',
@@ -48,20 +48,22 @@ try:
     ]
     print('session/API members mentioning "layer":', sorted(set(names)))
 
-    # Range refusal on the per-layer values the drawer renders
-    limits = s.scope.capabilities.camera_limits
-    print('max gain / max exposure:', limits.gain_max_db, limits.exposure_max_ms)
-    # The camera's range refuses each of them (CameraSettingOutOfRangeError).
-    for fn, bad, label in (
-        (im.set_gain_db, 999.0, 'gain 999 dB'),
-        (im.set_exposure_ms, 1e7, 'exposure 10,000,000 ms'),
-        (im.set_gain_db, -50.0, 'gain -50 dB'),
+    # The per-layer values the drawer renders, past the camera's range
+    limits = s.scope.camera.setting_limits
+    print('max gain / max exposure:', limits.max_gain_db, limits.max_exposure_ms)
+    # A value past the range is set at its end (ValueClampedNotice); a
+    # negative gain is refused (ArgumentRefusedError 'wrong_kind').
+    for fn, past, end, label in (
+        (im.set_gain_db, 999.0, limits.max_gain_db, 'gain 999 dB'),
+        (im.set_exposure_ms, 1e7, limits.max_exposure_ms, 'exposure 10,000,000 ms'),
     ):
-        try:
-            r = fn(bad)
-            _common.ok(f'{label} refused', False, f'returned {r}')
-        except Exception as e:
-            _common.ok(f'{label} refused', True, f'{type(e).__name__}: {e}')
+        r = fn(past)
+        _common.ok(f'{label} set at {end}', abs(r - end) < 0.01, f'returned {r}')
+    try:
+        r = im.set_gain_db(-50.0)
+        _common.ok('gain -50 dB refused', False, f'returned {r}')
+    except Exception as e:
+        _common.ok('gain -50 dB refused', True, f'{type(e).__name__}: {e}')
     print('gain/exposure after the bad writes:', im.read_gain_db(), im.read_exposure_ms())
 except Exception:
     import traceback

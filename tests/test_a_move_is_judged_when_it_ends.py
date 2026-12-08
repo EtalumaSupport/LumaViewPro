@@ -11,12 +11,14 @@ import threading
 import pytest
 
 from _lumascope.modules.exceptions import (
+    DisconnectStep,
     MoveFaultError,
     MoveNotCompletedError,
     MoveStoppedError,
-    ScopeDisconnectError,
+    ScopeDisconnectFailedError,
 )
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -59,9 +61,9 @@ def _held_move(session, axis='X', target=60000.0):
     """A move held part of the way, in flight when the caller acts."""
     motion = session.scope.motion
     motion._driver.set_timing_mode('realistic')
-    held = session.scope.simulation.hold_axis(axis)
+    held = session.scope.simulation.start_hold_axis(axis)
     handle = start_axis_move(motion, axis, target)
-    assert held.wait(_WAIT_S), 'the move never got part of the way'
+    held.result(_WAIT_S)
     return handle
 
 
@@ -100,10 +102,12 @@ def test_a_move_the_closes_failed_stop_was_meant_to_end_ends_stopped(session):
     handle = _held_move(session)
     session.scope.simulation.drop_replies('motor', count=None, command='STOP')
 
-    with pytest.raises(ScopeDisconnectError) as raised:
+    with pytest.raises(ScopeDisconnectFailedError) as raised:
         session.scope.disconnect()
 
-    assert raised.value.parts == ('motor stop',)
+    assert [(f.board, f.step) for f in raised.value.failures] == [
+        (Board.MOTOR, DisconnectStep.MOTOR_STOP)
+    ]
     assert _ending(handle) == (MoveStoppedError, 'stopped')
 
 
@@ -146,9 +150,9 @@ def test_a_move_that_ended_is_answered_while_a_later_one_travels(session):
     first = motion.start_move_xy(x_um=1000.0)
     motion.wait_until_finished_moving()
     driver.set_timing_mode('realistic')
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     motion.start_move_xy(x_um=60000.0)
-    assert held.wait(_WAIT_S), 'the later move never got part of the way'
+    held.result(_WAIT_S)
 
     reasons = []
     waiter = threading.Thread(target=lambda: reasons.append(_reason(first)), daemon=True)

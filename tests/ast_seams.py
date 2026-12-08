@@ -177,24 +177,30 @@ def innermost_subscript_key(node, keys):
 def writers_of_settings_keys(keys) -> set[tuple[str, str]]:
     """``(rel_path, qualname)`` for every production function that writes one of ``keys``.
 
-    A write is a subscript store whose innermost literal key is in
-    ``keys``, or an ``update_settings(path, ...)`` / ``_store_setting(path,
-    ...)`` call whose dotted path ends in one -- the path's last segment is
-    the key a subscript store would name innermost. The census a
-    single-writer guard pins against: the guard names the one home of each
-    fact and this returns everywhere that fact is written.
+    A write is a subscript store into the live settings store
+    (``settings_store_root``) whose innermost literal key is in ``keys``, or
+    an ``set_setting(path, ...)`` / ``_store_setting(path, ...)`` call
+    whose dotted path ends in one -- the path's last segment is the key a
+    subscript store would name innermost. A store keyed the same into any
+    other dict (a file's record, a snapshot, a recording's claim) is not a
+    write of the setting. The census a single-writer guard pins against:
+    the guard names the one home of each fact and this returns everywhere
+    that fact is written.
     """
     found = set()
     for rel_path, tree in production_modules():
         for qualname, fn in walk_defs(tree.body):
+            aliases = settings_store_aliases(fn)
             for node in ast.walk(fn):
                 if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
-                    if innermost_subscript_key(node, keys) is not None:
+                    if innermost_subscript_key(node, keys) is not None and settings_store_root(
+                        node.value, aliases
+                    ):
                         found.add((rel_path, qualname))
                 elif (
                     isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Attribute)
-                    and node.func.attr in ('update_settings', '_store_setting')
+                    and node.func.attr in ('set_setting', '_store_setting')
                     and node.args
                     and _settings_path_leaf(node.args[0]) in keys
                 ):
@@ -202,19 +208,26 @@ def writers_of_settings_keys(keys) -> set[tuple[str, str]]:
     return found
 
 
+# The live settings store's names: ``settings`` everywhere, and
+# ``settings_dict`` in settings_init's preparation of a loaded file, where
+# the dict being repaired is the store every host then runs on.
+_SETTINGS_STORE_NAMES = frozenset({'settings', 'settings_dict'})
+
+
 def settings_store_root(node: ast.AST, aliases: set[str]) -> bool:
     """Whether ``node`` reaches the live settings store.
 
-    The store is ``settings`` by name, an attribute chain ending ``.settings``,
-    a subscript, ``.get`` or other call chain rooted there, or a local in
-    ``aliases`` (``settings_store_aliases``). The one resolver for the guards
-    that count the store's writers and its readers' second values.
+    The store is a name in ``_SETTINGS_STORE_NAMES``, an attribute chain
+    ending ``.settings``, a subscript, ``.get`` or other call chain rooted
+    there, or a local in ``aliases`` (``settings_store_aliases``). The one
+    resolver for the guards that count the store's writers and its readers'
+    second values.
     """
     while isinstance(node, (ast.Subscript, ast.Attribute, ast.Call)):
         if isinstance(node, ast.Attribute) and node.attr == 'settings':
             return True
         node = node.func if isinstance(node, ast.Call) else node.value
-    return isinstance(node, ast.Name) and (node.id == 'settings' or node.id in aliases)
+    return isinstance(node, ast.Name) and (node.id in _SETTINGS_STORE_NAMES or node.id in aliases)
 
 
 def settings_store_aliases(fn: ast.AST) -> set[str]:
@@ -403,3 +416,69 @@ def defined_names(rel_path: str) -> set[str]:
         ):
             names.add(node.attr)
     return names
+
+
+_LOG_METHODS = Words({'debug', 'info', 'warning', 'warn', 'error', 'exception', 'critical', 'log'})
+
+
+def _is_logger_call(node: ast.AST) -> bool:
+    if not (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in _LOG_METHODS
+    ):
+        return False
+    receiver = node.func.value
+    name = receiver.attr if isinstance(receiver, ast.Attribute) else getattr(receiver, 'id', '')
+    name = name.lower()
+    return name.endswith('logger') or name in ('log', '_log')
+
+
+def _docstring(node: ast.AST) -> ast.AST | None:
+    body = getattr(node, 'body', None)
+    if (
+        isinstance(node, (ast.Module, ast.ClassDef, *_DEF_TYPES))
+        and body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        return body[0].value
+    return None
+
+
+def sentences_a_person_reads(tree: ast.Module) -> list[tuple[int, str, str]]:
+    """``(line, enclosing class, text)`` for each string in ``tree`` a person may read.
+
+    Every string that is neither a docstring nor a logger call's argument,
+    an f-string's literal parts joined, its whitespace collapsed. A string
+    with no whitespace is a name or a path, never a sentence, and is left out.
+    """
+    unread = set()
+    for node in ast.walk(tree):
+        doc = _docstring(node)
+        if doc is not None:
+            unread.add(id(doc))
+        if _is_logger_call(node):
+            for arg in [*node.args, *(k.value for k in node.keywords)]:
+                unread.update(id(n) for n in ast.walk(arg))
+
+    found = []
+
+    def visit(node: ast.AST, cls: str) -> None:
+        if isinstance(node, ast.ClassDef):
+            cls = node.name
+        if id(node) not in unread:
+            text = None
+            if isinstance(node, ast.JoinedStr):
+                text = ''.join(v.value for v in node.values if isinstance(v, ast.Constant))
+                unread.update(id(v) for v in node.values)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                text = node.value
+            if text is not None and any(c.isspace() for c in text.strip()):
+                found.append((node.lineno, cls, ' '.join(text.split())))
+        for child in ast.iter_child_nodes(node):
+            visit(child, cls)
+
+    visit(tree, '')
+    return found

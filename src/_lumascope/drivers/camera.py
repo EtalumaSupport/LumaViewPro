@@ -3,21 +3,29 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping
 import contextlib
 from dataclasses import dataclass
+import enum
 import re
 import threading
 import time
 from types import MappingProxyType
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 
 from _lumascope.lib import profile_trace
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import logger
+from _lumascope.lib.log_helpers import VERBOSE
 
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.aoi_geometry import AoiPlan, center_crop, plan_aoi
 from _lumascope.drivers.camera_profiles import CameraProfile, lookup_profile
+from _lumascope.drivers.exceptions import (
+    CameraNoAnswerError,
+    CameraReadFailedError,
+    CameraStreamStartFailedError,
+    CameraWriteFailedError,
+)
 
 default_max_exposure = 1_000  # in ms
 
@@ -28,8 +36,8 @@ class FrameGrid:
 
     ``plan_aoi`` reads it: the legal sizes are ``size_min + k * step`` up to
     ``max_size``, and the legal offsets ``offset_min + k * offset_step``. A
-    camera that centres its own window (``offset_step`` 1) is handed offsets
-    it does not write; the crop centres on the window either way.
+    camera that centers its own window (``offset_step`` 1) is handed offsets
+    it does not write; the crop centers on the window either way.
     """
 
     step: tuple[int, int]
@@ -45,7 +53,7 @@ class FrameWindow:
     """The window a camera acquires and the part of it the camera delivers.
 
     The acquired size travels with the crop, so a frame of any other size, made
-    under a window no longer set, is recognised and not stored rather than
+    under a window no longer set, is recognized and not stored rather than
     cropped wrong. ``crop`` is ``(x0, y0, width, height)``, or None when the
     acquired window is the delivered one.
     """
@@ -86,9 +94,9 @@ class HandOver:
     Attributes:
         seq: The handler's hand-over ordinal: unique, only rising, and may
             skip a number for a frame handed over but never stored.
-        arrived_ns: The scope's steady clock (``host_clock.steady_ns``) at
+        arrived_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) at
             the hand-over.
-        wall_ns: The host's wall clock (``host_clock.wall_ns``) at the
+        wall_ns: The host's wall clock (``time.time_ns()``) at the
             hand-over: the arrival a saved file states, taken at the same
             moment as ``arrived_ns`` so the two name one arrival on every
             camera.
@@ -113,13 +121,17 @@ class Frame:
     Attributes:
         image: The pixels, cropped to the camera's window, read-only.
         seq: Hand-over ordinal: how many frames this camera's handler had
-            been handed when the driver first had this one (``HandOver``).
+            been handed when the driver first had this one.
             Only goes up, whatever the clocks do, and may skip a number for a
             frame handed over and never stored.
-        arrived_ns: The scope's steady clock (``host_clock.steady_ns``) at
+        stored: How many frames this camera's handler had stored, this one
+            included. The
+            frames stored between two records are the difference less one;
+            the hand-over numbers overstate it by every frame never stored.
+        arrived_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) at
             the hand-over, where the driver first had the frame: a steady time
             to set against when a change was made.
-        wall_ns: The host's wall clock (``host_clock.wall_ns``) at the
+        wall_ns: The host's wall clock (``time.time_ns()``) at the
             hand-over, the arrival a saved file states. It can step
             backwards; order by ``seq``.
         significant_bits: Payload depth of these pixels (12 for Mono12 in a
@@ -131,10 +143,209 @@ class Frame:
 
     image: np.ndarray
     seq: int
+    stored: int
     arrived_ns: int
     wall_ns: int
     significant_bits: int
     chunks: Mapping[str, int | float] | None
+
+
+@dataclass(frozen=True, slots=True)
+class CameraNodeValue:
+    """One of the camera's named settings, as the camera answered a read of it.
+
+    Attributes:
+        value: The node's value. An enumeration's is its symbolic name
+            (``'Mono8'``), not its number.
+        unit: The unit the node states (``'dB'``, ``'us'``), or ``''`` for a
+            node that states none.
+    """
+
+    value: int | float | bool | str
+    unit: str
+
+
+class AutoGainProfile(enum.StrEnum):
+    """Which axis a camera's auto loop moves first toward its target.
+
+    Attributes:
+        MINIMIZE_GAIN: Exposure first; gain rises from its lower bound only
+            once exposure is at its upper bound. Read noise stays lowest,
+            at the cost of exposure time: transmitted light, which is bright.
+        MINIMIZE_EXPOSURE: Gain first; exposure grows from its lower bound
+            only once gain is at its upper bound. The light is on for the
+            shortest time: emitted light, which bleaches.
+    """
+
+    MINIMIZE_GAIN = 'minimize_gain'
+    MINIMIZE_EXPOSURE = 'minimize_exposure'
+
+
+class CameraNodeHasNoValue(enum.StrEnum):
+    """A named node the camera has that holds no value to read, by why.
+
+    Decided by the node's type before its access is asked, so a category
+    (which the SDK calls readable) and a command (which it does not) are
+    named for what they are.
+
+    Attributes:
+        COMMAND: A command: it is executed, never read.
+        CATEGORY: A category: it groups other nodes.
+        REGISTER: A raw register block, read as bytes, not as a value.
+        PORT: The port the nodes are read through.
+        ENUM_ENTRY: One entry of an enumeration; the enumeration holds the
+            value.
+        NOT_READABLE_NOW: A value node the camera does not offer for reading
+            in its present state, as when another setting disables it.
+    """
+
+    COMMAND = 'command'
+    CATEGORY = 'category'
+    REGISTER = 'register'
+    PORT = 'port'
+    ENUM_ENTRY = 'enum_entry'
+    NOT_READABLE_NOW = 'not_readable_now'
+
+
+def node_snapshot_value(
+    read: Callable[[str], CameraNodeValue | CameraNodeHasNoValue | None], *names: str
+) -> int | float | bool | str:
+    """A diagnostic snapshot's entry for one setting: its value, or a string saying why there is none.
+
+    ``read`` is the driver's reader of one name. The names are tried in
+    order and the first value answered is the entry, so a setting a newer
+    camera names one way and an older one another (``BslResultingAcquisitionFrameRate``,
+    ``ResultingFrameRate``) is one entry. With no value, the entry names the
+    last reason met: ``'<missing>'`` when no name is on the map,
+    ``'<no value: <kind>>'`` for a node that holds none
+    (``CameraNodeHasNoValue``), ``'<read err: <type>>'`` for a read that
+    raised, the type the SDK's own. A snapshot lists every entry it can, so
+    no read stops it; the reader itself raises.
+    """
+    entry = '<missing>'
+    for name in names:
+        try:
+            answer = read(name)
+        except Exception as e:
+            sdk_error = e.__cause__ if isinstance(e, CameraReadFailedError) and e.__cause__ else e
+            entry = f'<read err: {type(sdk_error).__name__}>'
+            continue
+        if answer is None:
+            continue
+        if isinstance(answer, CameraNodeHasNoValue):
+            entry = f'<no value: {answer}>'
+            continue
+        return answer.value
+    return entry
+
+
+# The words naming the connect-time step that sets the frame's orientation.
+ORIENTATION_STEP = 'the image orientation'
+
+
+@dataclass(frozen=True)
+class OwedReverse:
+    """The reverses a camera's sensor did not take, which its copy of each frame applies.
+
+    Every frame a driver delivers has row 0 at the top of the picture and
+    column 0 at its left, as an image viewer, a TIFF and a JPEG draw it. A
+    sensor that can reverse its rows (``ReverseY``) and its columns
+    (``ReverseX``) delivers that order itself; an axis it cannot reverse is
+    owed, and turned in the copy the driver already makes
+    (``copy_oriented``).
+
+    Attributes:
+        rows: The frame's rows are turned in the copy.
+        columns: The frame's columns are turned in the copy.
+    """
+
+    rows: bool = False
+    columns: bool = False
+
+
+NOTHING_OWED = OwedReverse()
+
+# Each sensor reverse, by the node that sets it and the axis it turns.
+_REVERSE_NODES = (('ReverseY', 'rows'), ('ReverseX', 'columns'))
+
+
+def copy_oriented(array: np.ndarray, owed: OwedReverse) -> np.ndarray:
+    """A C-contiguous copy of a delivered frame, with the reverses its sensor owes applied.
+
+    The one place a frame's rows or columns are turned: nothing above the
+    drivers turns a frame.
+    """
+    if owed.rows:
+        array = array[::-1]
+    if owed.columns:
+        array = array[:, ::-1]
+    return np.array(array, order='C', copy=True)
+
+
+def orientation_owed(
+    read: Callable[[str], CameraNodeValue | CameraNodeHasNoValue | None],
+    writable: Callable[[str], bool],
+    write: Callable[[str, bool], None],
+) -> OwedReverse:
+    """Set the sensor's reverses at connect; the axes it could not take, owed to the copy.
+
+    For ``ReverseY`` and then ``ReverseX``, read through the driver's
+    reader that raises on a failed read:
+
+    - absent: owed;
+    - present and writable: written True and read back; True is taken;
+    - present and read-only: its value decides; True is taken (the sensor
+      already reverses, so the copy must not turn it again), False owed.
+
+    Anything else leaves the orientation unknown, and a camera whose frame
+    could arrive either way up does not come up.
+
+    Args:
+        read: The driver's reader of one remote-device node
+            (``read_node``'s answer: a value, why there is none, or None
+            for a node the camera does not have).
+        writable: Whether the camera takes a write of the named node.
+        write: Writes the named node.
+
+    Raises:
+        CameraReadFailedError: A read of a node failed, or a node present
+            holds no value to read; its words name the step and the node.
+        CameraWriteFailedError: A write failed, or its read-back is not
+            True; its words name the step and the node.
+        CameraNoAnswerError: The camera did not answer a write; its words
+            name the step and the node.
+    """
+    owed = {}
+    for node, axis in _REVERSE_NODES:
+        step = f'{ORIENTATION_STEP} ({node})'
+        try:
+            value = read(node)
+            if value is None:
+                owed[axis] = True
+                continue
+            if not isinstance(value, CameraNodeValue):
+                raise CameraReadFailedError(
+                    f'{node} is present and holds no value to read ({value})'
+                )
+            if not writable(node):
+                owed[axis] = value.value is not True
+                continue
+            write(node, True)
+            back = read(node)
+        except (CameraReadFailedError, CameraWriteFailedError, CameraNoAnswerError) as e:
+            raise type(e)(f'{step}: {e}') from e
+        if not (isinstance(back, CameraNodeValue) and back.value is True):
+            raise CameraWriteFailedError(f'{step}: written True, read back {back}')
+        owed[axis] = False
+    result = OwedReverse(**owed)
+    _cam_log.info(
+        f'[CAM Class ] {ORIENTATION_STEP}: '
+        + ', '.join(
+            f'{node} {"owed to the copy" if getattr(result, axis) else "taken"}'
+            for node, axis in _REVERSE_NODES
+        )
+    )
+    return result
 
 
 class ImageHandlerBase:
@@ -148,6 +359,9 @@ class ImageHandlerBase:
 
     def __init__(self):
         self._frame_lock = threading.Lock()
+        # Signalled under the frame lock each time a frame is stored, so a
+        # wait for the next stored frame sleeps until the store, not a poll.
+        self._stored = threading.Condition(self._frame_lock)
         # The last stored frame, whole: its pixels, depth, chunks and number
         # travel together, so no reader can pair one frame's pixels with
         # another's facts. None until a frame is stored, and after a failed
@@ -232,16 +446,6 @@ class ImageHandlerBase:
         with self._frame_lock:
             return self._frames_stored, self._bytes_delivered
 
-    def _detached(self) -> bool:
-        """True when the buffered frame's device is no longer attached.
-
-        Every reader of the buffer consults this before it answers, so a frame
-        stored from a device that has since been removed is reported as absent
-        rather than as current. A driver whose handler can outlive its device
-        overrides this; the base handler is never detached.
-        """
-        return False
-
     def get_last_image(self) -> Frame | None:
         """The last stored frame, or None when there is none. Thread-safe.
 
@@ -252,14 +456,30 @@ class ImageHandlerBase:
         On a stalled stream this keeps returning the last stored frame, so a
         live preview can freeze without an error surfacing here. Capture and
         autofocus paths must not rely on this method for freshness: they go
-        through grab_new_capture(), which resets the handler and waits for a
-        genuinely new frame, and a summed capture additionally requires each
+        through grab_new_capture(), which waits for a frame stored after the
+        call (``wait_for_frame_after``), and a summed capture additionally requires each
         frame's arrival ordinal to exceed the one before it.
         """
-        if self._detached():
-            return None
         with self._frame_lock:
             return self._last_frame
+
+    def wait_for_frame_after(self, since: int, timeout_s: float) -> bool:
+        """True once more than ``since`` frames are stored; False on timeout.
+
+        ``since`` is a stored count (``delivered_counts[0]``), never the
+        hand-over ordinal: a frame handed over before the call but still on
+        its way to the store would satisfy an ordinal, and the capture would
+        take the frame stored before it asked. A frame handed over and not
+        stored (made under another window) does not end the wait.
+        """
+        deadline = time.monotonic() + timeout_s
+        with self._stored:
+            while self._frames_stored <= since:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._stored.wait(remaining)
+            return True
 
     def reset(self) -> None:
         """Clear frame buffer and failure counter.
@@ -376,6 +596,7 @@ class ImageHandlerBase:
             frame = Frame(
                 image=image,
                 seq=handed_over.seq,
+                stored=self._frames_stored,
                 arrived_ns=handed_over.arrived_ns,
                 wall_ns=handed_over.wall_ns,
                 significant_bits=significant_bits,
@@ -383,6 +604,7 @@ class ImageHandlerBase:
             )
             self._last_frame = frame
             cbs = list(self._frame_callbacks)
+            self._stored.notify_all()
         self._failed_grabs = 0
         # Snapshot under lock + invoke outside: a callback that takes >0
         # microseconds never extends the SDK thread's lock hold past the
@@ -456,7 +678,7 @@ def link_info(
     transport: str | None = None,
     link_speed: tuple[float, str] | None = None,
     packet_size_bytes: int | None = None,
-    inter_packet_delay: int | None = None,
+    inter_packet_delay_ticks: int | None = None,
 ) -> dict:
     """The one shape of a camera's link report; None where the camera does
     not report a field. ``transport`` is mapped to 'USB3' / 'GigE' / 'USB2'
@@ -474,7 +696,7 @@ def link_info(
         'link_speed': speed,
         'link_speed_unit': unit,
         'packet_size_bytes': packet_size_bytes,
-        'inter_packet_delay': inter_packet_delay,
+        'inter_packet_delay_ticks': inter_packet_delay_ticks,
     }
 
 
@@ -506,6 +728,10 @@ class Camera(ABC):
     # the camera did not take, by name; bring-up reports them. Empty for a
     # driver with no such configuration, and before it runs.
     config_not_applied: tuple[str, ...] = ()
+    # The reverses this camera's sensor did not take at connect, which its
+    # copy of each frame applies (``orientation_owed``, ``copy_oriented``).
+    # Read by the copy alone.
+    owed_reverse: OwedReverse = NOTHING_OWED
 
     def __init__(self):
         self._state_lock = threading.Lock()
@@ -572,6 +798,13 @@ class Camera(ABC):
         # stop_grabbing, so a camera that is wanted and not grabbing stopped
         # when nobody asked (see grab_wanted).
         self._grab_wanted = False
+        # The start that did not take when the grab restarted after a
+        # configuration write; held only while the grab is wanted, and written
+        # with it by _want_grab and _hold_failed_restart alone (see failed_restart).
+        self._failed_restart: CameraStreamStartFailedError | None = None
+        # The session's longest stop that returned, in seconds, written only by
+        # _record_stop (see longest_stop_s); None until a stop is recorded.
+        self._longest_stop_s: float | None = None
 
         self.connect()
         # `found` is a derived property (below) that reads `active`, so it
@@ -634,8 +867,7 @@ class Camera(ABC):
         """
         with self._lifecycle_lock:
             self._grab_gate_open = False
-        with self._state_lock:
-            self._grab_wanted = False
+        self._want_grab(False)
         handler = self.cam_image_handler
         if handler is not None:
             handler.reset()
@@ -736,21 +968,17 @@ class Camera(ABC):
     ) -> tuple[str, ...]:
         """Run each connect-time configuration step; the names of those not applied.
 
-        A step not applied -- it raised, or answered False -- is logged and
-        named, and the next step still runs: one failed write must not leave
-        every later setting at the camera's own default, and is not evidence
-        the camera is gone (only a definite removal signal marks it so).
+        A step not applied -- it raised -- is logged and named, and the next
+        step still runs: one failed write must not leave every later setting
+        at the camera's own default, and is not evidence the camera is gone
+        (only a definite removal signal marks it so).
         """
         failed = []
         for name, step in steps:
             try:
-                applied = step()
+                step()
             except Exception as e:
                 _cam_log.error(f'[CAM Class ] init_camera_config: {name} not applied: {e}')
-                failed.append(name)
-                continue
-            if applied is False:
-                _cam_log.error(f'[CAM Class ] init_camera_config: {name} not applied')
                 failed.append(name)
         return tuple(failed)
 
@@ -762,16 +990,20 @@ class Camera(ABC):
         ``self._active`` left False or None: the registry reads ``self.found``
         and tries the next driver. A camera that is found and cannot be
         opened or set up is not an absence: the subclass releases what it
-        opened and raises a typed driver fault (``CameraUsbOpenFailedError``
-        or its own), which the registry ranks above every driver that found
-        nothing and the bring-up tells as that camera's failure.
+        opened and raises a typed driver fault, which the registry ranks
+        above every driver that found nothing and the bring-up tells as that
+        camera's failure: ``CameraUsbOpenFailedError`` (or its own) up to the
+        open, ``CameraSetupFailedError`` for anything that fails after it,
+        so the person is never sent to the cable for a camera that answered.
 
         Returns:
             bool: True on success; False when no camera is reachable.
 
         Raises:
             CameraUsbOpenFailedError: A camera was found and could not be
-                opened or set up (or the driver's own typed fault).
+                opened (or the driver's own typed fault).
+            CameraSetupFailedError: A camera was found and opened, and
+                setting it up failed.
         """
         pass
 
@@ -803,18 +1035,20 @@ class Camera(ABC):
         """
         pass
 
-    @abstractmethod
     def is_connected(self) -> bool:
-        """Return whether the camera is currently connected.
+        """Return whether the camera is found and not removed.
 
         Read from the driver's own flags with no SDK call: the API's
         connection reads ask it per displayed frame, and a grab stop can
-        hold the SDK for seconds.
+        hold the SDK for seconds. Asking changes nothing: a removal is
+        marked only where its evidence is (``_mark_disconnected``), never
+        by a question.
 
         Returns:
-            bool: True if the SDK reports a live, attached camera.
+            bool: True when the driver holds an open camera (``found``)
+                not marked removed (``is_device_removed``).
         """
-        pass
+        return self.found and not self.is_device_removed()
 
     @contextlib.contextmanager
     def update_camera_config(self) -> Iterator[None]:
@@ -834,6 +1068,14 @@ class Camera(ABC):
           - ``camera.log`` :enter / :exit lines emit on every level so
             nested patterns (init_camera_config wrapping
             set_pixel_format) stay visible in diagnostic logs.
+
+        The entry's grab-state read comes before the body, so a read that
+        fails there raises before anything is written. The exit's restart
+        runs after the body's writes, so a write that took is never told it
+        failed by the restart after it: a restart that raises
+        ``CameraStreamStartFailedError`` leaves the grab wanted and is kept as
+        ``failed_restart``, which the imaging API's stream check reports, and
+        a body that raised keeps its own exception.
         """
         with self._lifecycle_lock:
             self._update_config_depth += 1
@@ -850,7 +1092,11 @@ class Camera(ABC):
                 self._update_config_depth -= 1
                 end_depth = self._update_config_depth
                 if end_depth == 0 and was_grabbing:
-                    self.start_grabbing()
+                    try:
+                        self.start_grabbing()
+                    except CameraStreamStartFailedError as fault:
+                        _cam_log.warning(f'update_camera_config: the restart did not take: {fault}')
+                        self._hold_failed_restart(fault)
                 _cam_log.info(
                     f'update_camera_config:exit depth={depth} '
                     f'restarted={was_grabbing and end_depth == 0}'
@@ -873,9 +1119,8 @@ class Camera(ABC):
         The gate is opened BEFORE the start, so even if the start fails the
         camera is RELEASED -- a later restart can recover it instead of the
         gate stranding CLOSED (a permanently blank live view). The start
-        itself is not wrapped here: the FX2's start raises its fault when it
-        fails, and the caller reports it; Pylon's and IDS's log theirs and
-        return.
+        itself is not wrapped here: a start that does not take raises its
+        fault, and the caller reports it.
 
         Returns:
             bool: True when this call released the gate and fired the
@@ -911,13 +1156,11 @@ class Camera(ABC):
         fault goes to the caller, who reports it, so the stream check does
         not report the same failure again as a stall.
         """
-        with self._state_lock:
-            self._grab_wanted = True
+        self._want_grab(True)
         try:
             self._start_grabbing()
         except BaseException:
-            with self._state_lock:
-                self._grab_wanted = False
+            self._want_grab(False)
             raise
 
     def stop_grabbing(self) -> None:
@@ -927,8 +1170,7 @@ class Camera(ABC):
         stop -- a caller's, or a frame-size or binning change's for its whole
         length -- never reads as one the camera made itself.
         """
-        with self._state_lock:
-            self._grab_wanted = False
+        self._want_grab(False)
         self._stop_grabbing()
 
     @property
@@ -942,6 +1184,64 @@ class Camera(ABC):
         with self._state_lock:
             return self._grab_wanted
 
+    @property
+    def failed_restart(self) -> CameraStreamStartFailedError | None:
+        """The start that did not take when the grab restarted after a configuration write.
+
+        Kept while the grab is still wanted, so the stream check reports it in
+        its own words rather than as a stall; None after any start or stop
+        since. Reading it changes nothing.
+        """
+        with self._state_lock:
+            return self._failed_restart
+
+    @property
+    def longest_stop_s(self) -> float | None:
+        """The longest the camera took to stop its grab this session, in seconds.
+
+        Measured by the driver around its SDK's own stop, for every stop that
+        returned, whoever asked for it; a stop that raised is an unplug's or a
+        fault's and is not counted. Never cleared, so a stalled stop followed
+        by fast ones still reads. None while no stop is recorded, and always
+        on a driver that times none. Reading it changes nothing.
+        """
+        with self._state_lock:
+            return self._longest_stop_s
+
+    @property
+    def resets_at_connect(self) -> bool:
+        """Whether this camera was reset when it connected, so restarting LumaViewPro resets it again."""
+        return False
+
+    @property
+    def clock_ticks_before_reset(self) -> int | CameraReadFailedError | None:
+        """The camera's clock read just before its reset at this connect, or that read's failure.
+
+        A reset restarts the camera's clock, so the time the camera had been
+        running when LumaViewPro connected is read before it, in the camera's
+        ticks. Kept only when the reset ran; None for a camera not reset at
+        connect, or one with no clock latch. Reading it changes nothing.
+        """
+        return None
+
+    def _record_stop(self, elapsed_s: float) -> None:
+        """Count a stop that returned after ``elapsed_s`` seconds toward ``longest_stop_s``."""
+        with self._state_lock:
+            if self._longest_stop_s is None or elapsed_s > self._longest_stop_s:
+                self._longest_stop_s = elapsed_s
+
+    def _want_grab(self, wanted: bool) -> None:
+        """Record whether the grab is wanted; every start or stop clears a failed restart."""
+        with self._state_lock:
+            self._grab_wanted = wanted
+            self._failed_restart = None
+
+    def _hold_failed_restart(self, fault: CameraStreamStartFailedError) -> None:
+        """Keep the grab wanted, holding the restart that did not take."""
+        with self._state_lock:
+            self._grab_wanted = True
+            self._failed_restart = fault
+
     @abstractmethod
     def _start_grabbing(self) -> None:
         """The driver's own start, run by start_grabbing()."""
@@ -952,20 +1252,45 @@ class Camera(ABC):
         """The driver's own stop, run by stop_grabbing()."""
         pass
 
-    @abstractmethod
     def is_grabbing(self) -> bool:
         """Return whether the camera is currently acquiring.
 
+        The removal latch is read here, before the driver is asked, so a
+        camera gone in the window before its teardown answers False on
+        every driver, its handle still held, and is never asked a read it
+        cannot answer.
+
         Returns:
-            bool: True when the SDK reports an active grab loop.
+            bool: True when the driver reports an active grab loop; False
+                when the camera is not connected or was declared removed.
+
+        Raises:
+            CameraReadFailedError: The driver did not answer the grab state.
+                The camera is kept.
+        """
+        if self.is_device_removed():
+            return False
+        return self._is_grabbing()
+
+    @abstractmethod
+    def _is_grabbing(self) -> bool:
+        """The driver's own grab-state read, run by is_grabbing() for a camera not declared removed.
+
+        Returns:
+            bool: True when the SDK reports an active grab loop; False when
+                the camera is not connected.
+
+        Raises:
+            CameraReadFailedError: The SDK did not answer the grab state.
+                The camera is kept.
         """
         pass
 
-    def set_frame_size(self, w: int, h: int) -> dict | bool:
+    def set_frame_size(self, w: int, h: int) -> dict:
         """Deliver frames of exactly ``w`` x ``h``: acquire the next window up and crop back.
 
         A camera sets its window on a grid, so a size off it cannot be
-        acquired. The window planned is the next legal one up, centred, and
+        acquired. The window planned is the next legal one up, centered, and
         every stored frame is cropped back to the request (``_store_frame``).
         The window is recorded before the hardware is written, so a frame
         made under the old window after the write is not stored at the old
@@ -977,20 +1302,22 @@ class Camera(ABC):
             h: Frame height in pixels.
 
         Returns:
-            The delivered size ``{'width': int, 'height': int}`` on success, so
-            a caller records it without a read-back; ``False`` when the camera
-            is inactive or the hardware refuses the window, in which case
-            frames are stored as they arrive until a window is set.
+            The delivered size ``{'width': int, 'height': int}``, so a caller
+            records it without a read-back.
 
         Raises:
-            What the driver's window write raises (a camera that did not
-            answer it raises ``CameraNoAnswerError``); frames are then stored
-            as they arrive until a window is set.
+            CameraReadFailedError: A read the write needs failed (the grid,
+                or the grab state the driver's config guard reads), before
+                anything was written; the window held before is kept.
+            CameraWriteFailedError: No camera is open, so nothing was
+                written; or what the driver's window write raises
+                otherwise (a camera that did not answer it raises
+                ``CameraNoAnswerError``), after which frames are stored as
+                they arrive until a window is set.
         """
         grid = self._frame_grid()
         if grid is None:
-            _cam_log.warning(f'[CAM Class ] Cannot set frame size {w}x{h}: camera inactive')
-            return False
+            raise CameraWriteFailedError(f'Frame size {w}x{h} was not written: no camera is open')
         target = (int(w), int(h))
         plan = plan_aoi(
             target=target,
@@ -1002,17 +1329,20 @@ class Camera(ABC):
             bias=grid.bias,
         )
         window = FrameWindow.from_plan(plan)
+        held = self._frame_window
         self._set_frame_window(window)
         try:
-            applied = self._set_hardware_window(plan)
+            self._set_hardware_window(plan)
+        except CameraReadFailedError:
+            # Every driver reads before its first write, so nothing was sent
+            # and the camera still acquires the window held before.
+            self._set_frame_window(held)
+            raise
         except Exception:
             # A write that raised may have set some of the window or none of
             # it, so the window recorded is not known to be the camera's.
             self._set_frame_window(None)
             raise
-        if not applied:
-            self._set_frame_window(None)
-            return False
         if (plan.crop_width, plan.crop_height) != target:
             _cam_log.warning(
                 f'[CAM Class ] set_frame_size delivers {plan.crop_width}x{plan.crop_height}, '
@@ -1034,32 +1364,35 @@ class Camera(ABC):
 
     @abstractmethod
     def _frame_grid(self) -> FrameGrid | None:
-        """The windows this camera can acquire now; None when it is inactive."""
+        """The windows this camera can acquire now; None when it is not connected.
 
-    @abstractmethod
-    def _set_hardware_window(self, plan: AoiPlan) -> bool:
-        """Acquire ``plan.acq_width`` x ``plan.acq_height``, centred.
-
-        Returns:
-            True once the camera acquires the window; False when it refused
-            or the write failed.
+        Raises:
+            CameraReadFailedError: The camera did not answer the read.
         """
 
     @abstractmethod
-    def get_min_frame_size(self) -> dict:
-        """Return the minimum supported frame size.
+    def _set_hardware_window(self, plan: AoiPlan) -> None:
+        """Acquire ``plan.acq_width`` x ``plan.acq_height``, centered.
 
-        Returns:
-            dict: ``{'width': int, 'height': int}``.
+        Raises:
+            CameraReadFailedError: A read the write needs failed; nothing was
+                written.
+            CameraWriteFailedError: The camera did not take a write, or no
+                camera is open.
+            CameraNoAnswerError: The camera did not answer a write.
         """
-        pass
 
     @abstractmethod
     def get_max_frame_size(self) -> dict:
         """Return the maximum supported frame size.
 
         Returns:
-            dict: ``{'width': int, 'height': int}``.
+            dict: ``{'width': int, 'height': int}``; ``{}`` when the camera
+                is not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
         pass
 
@@ -1068,8 +1401,12 @@ class Camera(ABC):
 
         Returns:
             dict: ``{'width': int, 'height': int}``: the window's delivered
-                size, or the camera's own window while none is set. What the
-                driver's own read returns when the camera cannot answer.
+                size, or the camera's own window while none is set; ``None``
+                when the camera is not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
         acquired = self._hardware_frame_size()
         window = self._frame_window
@@ -1079,18 +1416,30 @@ class Camera(ABC):
 
     @abstractmethod
     def _hardware_frame_size(self) -> dict | None:
-        """The window the camera acquires, ``{'width', 'height'}``."""
+        """The window the camera acquires, ``{'width', 'height'}``; None when not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read.
+        """
 
     @abstractmethod
-    def set_pixel_format(self, pixel_format: str) -> bool:
+    def set_pixel_format(self, pixel_format: str) -> None:
         """Set the camera pixel format.
+
+        Every setter of a named setting answers a failure one way, as this
+        one: it raises; a setter that returns has done what it was asked.
 
         Args:
             pixel_format: Format identifier (e.g. ``'Mono8'``,
                 ``'Mono12'``).
 
-        Returns:
-            bool: True on success.
+        Raises:
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
         """
         pass
 
@@ -1100,10 +1449,11 @@ class Camera(ABC):
 
         Returns:
             The format identifier (e.g. ``'Mono8'``), or ``None`` when the
-            camera is inactive or the read failed. ``None`` is the shared
-            failed-read sentinel -- distinct from every real format name,
-            so a consumer that forgets to handle it fails loudly instead
-            of silently treating the failure as a legal format.
+            camera is not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
         pass
 
@@ -1112,7 +1462,12 @@ class Camera(ABC):
         """Return all pixel formats this camera can be set to.
 
         Returns:
-            tuple: Format identifier strings supported by the SDK.
+            tuple: Format identifier strings supported by the SDK; ``()``
+                when the camera is not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
         pass
 
@@ -1137,7 +1492,7 @@ class Camera(ABC):
 
         The override hook for the depth rule: the base implementation
         derives from the format name; drivers whose delivered depth does
-        not follow the format string (FX2 delivers Mono8 regardless; a
+        not follow the format string (IDS's packed wire names; a
         converting driver could deliver a fixed depth) override this so
         every depth consumer -- including the API layer, which calls this
         with its held format so a transient format read cannot change the
@@ -1146,12 +1501,13 @@ class Camera(ABC):
         return self.format_significant_bits(pixel_format, self.native_bit_depth)
 
     @abstractmethod
-    def exposure_t(self, exposure_ms: float) -> float | bool | None:
+    def exposure_t(self, exposure_ms: float) -> float | None:
         """Set exposure time and report the value actually in effect.
 
         A driver may not be able to honor the request exactly: the node
-        has a minimum it clamps up to, an increment it snaps to, or a
-        row-time grid it quantizes onto. The caller records a chunk-match
+        has an increment it snaps to, or a row-time grid it quantizes onto.
+        The range is the API's to judge; a driver never moves a request
+        into it. The caller records a chunk-match
         target from the return, so a driver that reports the request
         instead of what it applied makes every subsequent frame fail the
         match and be rejected forever.
@@ -1164,12 +1520,17 @@ class Camera(ABC):
                 stamp into frame chunk data. Returned on the no-write
                 path too (a short-circuited write still leaves that
                 value in effect).
-            False: The write was refused and the hardware did NOT move.
-                The caller must not record a target for a value the
-                camera never took.
             None: Applied, but the effective value is unknown -- drivers
                 that cannot report one. The caller falls back to the
                 request.
+
+        Raises:
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
         """
         pass
 
@@ -1178,20 +1539,29 @@ class Camera(ABC):
         """Return the current exposure time.
 
         Returns:
-            float: Exposure time in milliseconds.
+            float: Exposure time in milliseconds; ``-1`` when the camera is
+                not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
         pass
 
     @abstractmethod
-    def auto_exposure_t(self, state: bool = True) -> bool | None:
+    def auto_exposure_t(self, state: bool = True) -> None:
         """Enable or disable hardware auto-exposure.
 
         Args:
             state: True to enable, False to disable.
 
-        Returns:
-            bool | None: Applied, refused or not attempted, as
-                ``Camera.gain`` defines them.
+        Raises:
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
         """
         pass
 
@@ -1204,15 +1574,6 @@ class Camera(ABC):
     def device_firmware(self) -> str | None:
         """The firmware version the camera reported at connect, or None."""
         return self._device_firmware
-
-    def get_model_name(self) -> str | None:
-        """Return the cached camera model name.
-
-        Returns:
-            str | None: Cached model identifier, or None if not yet
-                discovered.
-        """
-        return self.model_name
 
     @abstractmethod
     def get_all_temperatures(self) -> dict:
@@ -1268,6 +1629,240 @@ class Camera(ABC):
         """
         raise NotImplementedError(f'{type(self).__name__} has no clock latch')
 
+    def node_maps(self) -> tuple[str, ...]:
+        """The maps of named settings ``read_node`` reads, by this driver's names for them.
+
+        A camera's settings are read by the camera's own names (GenICam
+        nodes: ``Gain``, ``DeviceTemperature``), and the SDK holds them on
+        several maps -- the camera's own, the stream's, the SDK's view of
+        the camera -- which differ by vendor, so each driver names its own.
+        Empty for a camera with no named settings, whose ``read_node`` is
+        never called.
+        """
+        return ()
+
+    def read_node(self, name: str, node_map: str) -> CameraNodeValue | CameraNodeHasNoValue | None:
+        """Read one named setting from one of ``node_maps()``, live.
+
+        Called only with a camera active, ``node_map`` one of
+        ``node_maps()``, and ``name`` an identifier. A node that a selector
+        indexes (``DeviceTemperature`` under ``DeviceTemperatureSelector``)
+        reads at the selector's present entry.
+
+        Returns:
+            ``CameraNodeValue`` for a node holding a value;
+            ``CameraNodeHasNoValue`` for a node the map has that holds none;
+            None when the map has no node of that name.
+
+        Raises:
+            CameraReadFailedError: The camera or its SDK did not answer the
+                read.
+        """
+        raise NotImplementedError(f'{type(self).__name__} has no named settings')
+
+    def _node(self, name: str, node_map: str = 'device'):
+        """The SDK's node of this name on one of ``node_maps()``, or None when the map has none.
+
+        The driver's one lookup: whether the camera offers a node is decided
+        here and nowhere else, so every reader and writer of a named setting
+        finds it the same way. An SDK failure propagates as the SDK's own
+        exception, for the reader or the writer to classify. Called only with
+        a camera active.
+        """
+        raise NotImplementedError(f'{type(self).__name__} has no named settings')
+
+    # The value ``write_node`` is given to run a command node (``UserSetLoad``,
+    # ``BslCenterX``) rather than set a value on one.
+    RUN: ClassVar[object] = enum.Enum('_Command', 'RUN').RUN
+
+    # The SDK's own exception base: every failure of an SDK call. A driver
+    # with named settings names its SDK's; anything else a write raises is
+    # ours and leaves as itself.
+    _SDK_ERRORS: ClassVar[tuple[type[BaseException], ...]] = ()
+
+    def write_node(
+        self, name: str, value: object, node_map: str = 'device', *, if_present: bool = False
+    ) -> bool | None:
+        """Write one named setting on one of ``node_maps()``: the driver's one write.
+
+        Every setter is a sequence of these and the reads it needs, so a
+        write lands or fails the same way whichever setter makes it, and a
+        new brand's driver fills in ``_node``, ``_put`` and ``_is_timeout``.
+        ``value`` is ``Camera.RUN`` for a command node.
+
+        With ``if_present``, a node the camera does not offer is a fact of
+        the body, not a failure: nothing is written and False is answered.
+
+        Returns:
+            None once written; with ``if_present``, True once written and
+            False when the camera does not offer the node.
+
+        Raises:
+            CameraWriteFailedError: No camera is open (a teardown racing the
+                write), the node map or the node's lookup failed, the camera
+                does not offer the node, or it refused or failed the write;
+                the words name the node and carry the SDK's own.
+            CameraNoAnswerError: The camera did not answer the write in
+                time, so whether it was applied is not known; or did not
+                answer the node's lookup in time.
+        """
+        if not self.active:
+            raise CameraWriteFailedError(f'{name} was not written: no camera is open')
+        try:
+            node = self._node(name, node_map)
+        except (CameraReadFailedError, *self._SDK_ERRORS) as e:
+            # A write's failure, never a read's: a setter's earlier writes may
+            # have landed, and a read failure tells its caller nothing was sent.
+            words = f'{name} was not written: its lookup failed: {type(e).__name__}: {e}'
+            if not isinstance(e, CameraReadFailedError) and self._is_timeout(e):
+                raise CameraNoAnswerError(words) from e
+            raise CameraWriteFailedError(words) from e
+        if node is None:
+            if if_present:
+                _cam_log.info(f'[CAM Class ] {name} not offered by this camera; not written')
+                return False
+            raise CameraWriteFailedError(f'{name} was not written: the camera does not offer it')
+        try:
+            _cam_log.log(VERBOSE, f'{type(self).__name__} {name} <- {value!r}')
+            self._put(node, value)
+        except self._SDK_ERRORS as e:
+            if self._is_timeout(e):
+                raise CameraNoAnswerError(
+                    f'The camera did not answer the write of {name} = {value!r}: '
+                    f'{type(e).__name__}: {e}'
+                ) from e
+            raise CameraWriteFailedError(
+                f'The camera did not take {name} = {value!r}: {type(e).__name__}: {e}'
+            ) from e
+        return True if if_present else None
+
+    def _put(self, node, value: object) -> None:
+        """Give ``node`` its value through the SDK, or run it for ``Camera.RUN``.
+
+        The driver's part of ``write_node``. An SDK failure propagates.
+        """
+        raise NotImplementedError(f'{type(self).__name__} has no named settings')
+
+    def _is_timeout(self, error: BaseException) -> bool:
+        """Whether an SDK failure is the camera not answering in time."""
+        raise NotImplementedError(f'{type(self).__name__} has no named settings')
+
+    def _bounds(self, name: str, node_map: str = 'device') -> tuple[float, float]:
+        """The ``(minimum, maximum)`` the node of this name takes now, read from the camera.
+
+        For a setter that clamps to a bound or opens a limit to one.
+
+        Raises:
+            CameraReadFailedError: The read failed, no camera is open, or the
+                camera does not offer the node.
+            CameraNoAnswerError: The camera did not answer the read in time.
+        """
+        return self._read_part(name, node_map, self._limits_of, 'range')
+
+    def _entries(self, name: str, node_map: str = 'device') -> tuple[str, ...]:
+        """The entries the enumeration node of this name offers now, by name.
+
+        Raises:
+            CameraReadFailedError: The read failed, no camera is open, or the
+                camera does not offer the node.
+            CameraNoAnswerError: The camera did not answer the read in time.
+        """
+        return self._read_part(name, node_map, self._entries_of, 'entries')
+
+    def _offers(self, name: str, node_map: str = 'device') -> bool:
+        """Whether the camera offers the node of this name, for a setter whose writes depend on it.
+
+        Raises:
+            CameraReadFailedError: The lookup failed, or no camera is open.
+            CameraNoAnswerError: The camera did not answer it in time.
+        """
+        return self._read_part(name, node_map, lambda _node: True, 'node', absent=False)
+
+    def _read_part(
+        self, name: str, node_map: str, part: Callable, what: str, *, absent: object = RUN
+    ):
+        """``part(node)`` for the node of this name, failing as ``_bounds`` says.
+
+        ``absent`` is the answer for a node the camera does not offer; left
+        out, that raises.
+        """
+        if not self.active:
+            raise CameraReadFailedError(f"{name}'s {what} were not read: no camera is open")
+        try:
+            node = self._node(name, node_map)
+            if node is None:
+                if absent is not self.RUN:
+                    return absent
+                raise CameraReadFailedError(
+                    f"{name}'s {what} were not read: the camera does not offer it"
+                )
+            return part(node)
+        except self._SDK_ERRORS as e:
+            if self._is_timeout(e):
+                raise CameraNoAnswerError(
+                    f"The camera did not answer a read of {name}'s {what}: {type(e).__name__}: {e}"
+                ) from e
+            raise CameraReadFailedError(
+                f"The camera did not answer a read of {name}'s {what}: {type(e).__name__}: {e}"
+            ) from e
+
+    def _limits_of(self, node) -> tuple[float, float]:
+        """A node's ``(minimum, maximum)`` through the SDK (``_bounds``'s driver part)."""
+        raise NotImplementedError(f'{type(self).__name__} has no named settings')
+
+    def _entries_of(self, node) -> tuple[str, ...]:
+        """An enumeration node's offered entries through the SDK (``_entries``'s driver part)."""
+        raise NotImplementedError(f'{type(self).__name__} has no named settings')
+
+    def _read_back(self, name: str, value: object) -> float | None:
+        """What the node of this name holds after a write of ``value`` it took.
+
+        A setter that reports the value in effect reads it back, since a node
+        may snap the value to its increment. A read that fails follows a
+        write the camera took, so it is not a refusal: it answers None, with
+        a WARNING, and the value in effect is unconfirmed.
+        """
+        try:
+            answer = self.read_node(name, 'device')
+        except CameraReadFailedError as e:
+            _cam_log.warning(
+                f'[CAM Class ] {name} {value} written but the read-back failed; '
+                f'the value in effect is unconfirmed: {e}'
+            )
+            return None
+        if not isinstance(answer, CameraNodeValue):
+            _cam_log.warning(
+                f'[CAM Class ] {name} {value} written but it reads back no value ({answer}); '
+                f'the value in effect is unconfirmed'
+            )
+            return None
+        return float(answer.value)
+
+    def _already(
+        self, name: str, value: object, *, within: float = 0.0, node_map: str = 'device'
+    ) -> bool:
+        """Whether the camera holds ``value`` in the node of this name now.
+
+        A setter asks it to skip a write that would change nothing (a write
+        some bodies take only with the grab stopped, or one sent per frame).
+        A number is held when it is within ``within`` of the value (equal,
+        at 0). A read that fails, or a node holding no value, answers False:
+        not known, so the write goes and its own answer decides.
+        """
+        if not self.active:
+            return False
+        try:
+            answer = self.read_node(name, node_map)
+        except CameraReadFailedError as e:
+            logger.debug(f'[CAM Class ] {name} not read before its write; writing: {e}')
+            return False
+        if not isinstance(answer, CameraNodeValue):
+            return False
+        held = answer.value
+        if isinstance(value, str) or isinstance(held, str) or not within:
+            return held == value
+        return abs(float(held) - float(value)) < within
+
     def get_sdk_info(self) -> dict:
         """Return the camera SDK provenance label for diagnostic snapshots.
 
@@ -1285,11 +1880,11 @@ class Camera(ABC):
         """Load the camera profile based on model_name.
 
         Called by subclass connect() after model_name is known. Subclasses
-        should then call _query_dynamic_capabilities() to populate
-        SDK-queried fields (gain min/max, exposure min/max).
-        `profile.exposure_max_us` is the single source of truth for the
-        max-exposure cap -- `Camera.max_exposure` is a derived property
-        that reads from it.
+        may then call _query_dynamic_capabilities() to fill the fields their
+        SDK reports (pixel formats, pixel pitch). The gain and exposure
+        ranges are not filled: a driver whose camera reports them answers
+        them from the camera when asked (``min_exposure``, ``max_exposure``,
+        ``min_gain``, ``max_gain``).
         """
         self.profile = lookup_profile(self.model_name)
         logger.info(
@@ -1300,8 +1895,9 @@ class Camera(ABC):
     def _query_dynamic_capabilities(self):  # noqa: B027 -- optional no-op hook; subclasses override only if needed, abstractmethod would force needless overrides
         """Query SDK for dynamic values and merge into profile.
 
-        Subclasses should override to query gain min/max, exposure min/max,
-        etc. from the camera SDK. The base implementation is a no-op.
+        Subclasses override it to read from the SDK what the profile cannot
+        document for every body (pixel formats, pixel pitch). The base
+        implementation is a no-op.
         """
         pass
 
@@ -1309,11 +1905,9 @@ class Camera(ABC):
     def max_exposure(self) -> float:
         """Maximum exposure cap in milliseconds.
 
-        Derived from `profile.exposure_max_us` -- the single source of
-        truth. The profile's value is the sensor-datasheet ceiling by
-        default and may be overwritten by `_query_dynamic_capabilities()`
-        at connect time with an SDK-queried or driver-narrowed cap
-        (e.g. FX2's 1000 ms ceiling).
+        The profile's documented ceiling (``profile.exposure_max_us``). A
+        driver whose camera reports its range overrides this to read the
+        camera, since the range moves with the readout.
         """
         if self.profile and self.profile.exposure_max_us:
             return self.profile.exposure_max_us / 1000.0
@@ -1331,12 +1925,11 @@ class Camera(ABC):
     def min_exposure(self) -> float | None:
         """Minimum exposure floor in milliseconds, or None if undeclared.
 
-        Mirror of `max_exposure`, derived from `profile.exposure_min_us` --
-        an optional profile field, so returns None when the profile carries
-        no floor and the caller should fall back. Drivers whose SDK exposes a
-        LIVE node minimum override `get_min_exposure` to report it: the node
-        floor can drift above the connect-time value once other settings
-        change, so a cached value goes stale.
+        The profile's documented floor (``profile.exposure_min_us``), an
+        optional field, so None when the profile carries none. A driver
+        whose camera reports its range overrides this to read the camera:
+        the floor moves with the pixel format, the binning and the camera's
+        firmware.
         """
         if self.profile and self.profile.exposure_min_us:
             return self.profile.exposure_min_us / 1000.0
@@ -1355,11 +1948,9 @@ class Camera(ABC):
     def max_gain(self) -> float:
         """Maximum gain cap in dB.
 
-        Derived from `profile.gain.total_max_db` -- the single source of
-        truth. The profile's value is the sensor-datasheet ceiling by
-        default and may be overwritten by `_query_dynamic_capabilities()`
-        at connect time (Pylon / IDS live-query their SDK; FX2 hardcodes
-        the MT9P031 value).
+        The profile's documented ceiling (``profile.gain.total_max_db``). A
+        driver whose camera reports its range overrides this to read it
+        (Pylon, IDS), or answers its own (FX2).
         """
         if self.profile and self.profile.gain and self.profile.gain.total_max_db is not None:
             return float(self.profile.gain.total_max_db)
@@ -1369,9 +1960,9 @@ class Camera(ABC):
     def min_gain(self) -> float | None:
         """Minimum gain in dB, or None if the profile declares none.
 
-        Derived from `profile.gain.total_min_db`, which the drivers fill at
-        connect from the SDK's own range (pylon, IDS) or the sensor datasheet
-        (FX2). Unlike `max_gain` there is no fallback: a missing floor is
+        The profile's documented floor (``profile.gain.total_min_db``),
+        overridden as ``max_gain`` is. Unlike `max_gain` there is no
+        fallback: a missing floor is
         not a floor of zero, and a caller checking a request against one
         must be able to tell that it has no floor to check.
         """
@@ -1406,7 +1997,7 @@ class Camera(ABC):
 
     def get_link_info(self) -> dict | None:
         """Read the camera's link, live: ``{transport, link_speed,
-        link_speed_unit, packet_size_bytes, inter_packet_delay}``
+        link_speed_unit, packet_size_bytes, inter_packet_delay_ticks}``
         (``link_info``), None where
         the camera does not report a field. The default describes a camera
         that reports none.
@@ -1421,17 +2012,7 @@ class Camera(ABC):
             return None
         return link_info()
 
-    @abstractmethod
-    def set_max_acquisition_frame_rate(self, enabled: bool, fps: float = 1.0) -> None:
-        """Enable or disable the SDK's frame-rate cap.
-
-        Args:
-            enabled: True to enforce ``fps`` as the upper bound.
-            fps: Cap value in frames per second.
-        """
-        pass
-
-    def set_binning_size(self, size: int) -> bool:
+    def set_binning_size(self, size: int) -> None:
         """Set hardware binning factor.
 
         A change of binning resizes the frames the camera makes, so the
@@ -1441,40 +2022,49 @@ class Camera(ABC):
         Args:
             size: Binning factor (1, 2, 4, ...).
 
-        Returns:
-            bool: True on success.
-
         Raises:
-            What the driver's binning write raises (a camera that did not
-            answer it raises ``CameraNoAnswerError``); frames are then stored
-            as they arrive until a frame size is set.
+            CameraReadFailedError: A read the write needs failed (the binning
+                now, or the grab state the driver's config guard reads),
+                before anything was written; the window is kept.
+            What the driver's binning write raises otherwise (a camera that
+            did not answer it raises ``CameraNoAnswerError``); frames are
+            then stored as they arrive until a frame size is set.
         """
         before = self.get_binning_size()
         try:
-            applied = self._set_hardware_binning(size)
+            self._set_hardware_binning(size)
+        except CameraReadFailedError:
+            # Every driver reads before its first write, so nothing was sent.
+            raise
         except Exception:
             # The camera may hold the new binning, the old, or one axis of
             # each, so the window set before is not known to fit its frames.
             self._set_frame_window(None)
             raise
-        if applied and size != before:
+        if size != before:
             self._set_frame_window(None)
-        return applied
 
     @abstractmethod
-    def _set_hardware_binning(self, size: int) -> bool:
-        """Write the binning factor to the camera; True on success."""
+    def _set_hardware_binning(self, size: int) -> None:
+        """Write the binning factor to the camera.
+
+        Raises:
+            CameraWriteFailedError: The camera does not offer the factor or
+                did not take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write.
+        """
 
     @abstractmethod
     def get_binning_size(self) -> int:
         """Return the current hardware binning factor.
 
         Returns:
-            int: Binning factor (1 = no binning); 1 when the camera is
-                inactive (no camera means no binning); -1 on a read
-                failure. -1 (not 1) is the failure sentinel because 1 is
-                a legal factor -- an in-band failure value would let a
-                value-validating caller silently de-bin a 2x camera.
+            int: Binning factor (1 = no binning); 1 when the camera is not
+                connected (no camera means no binning).
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
         pass
 
@@ -1565,7 +2155,6 @@ class Camera(ABC):
             for cb in self._registered_frame_callbacks:
                 handler.register_frame_callback(cb)
 
-    @abstractmethod
     def grab_new_capture(self, timeout_s: float) -> Frame | None:
         """Grab a fresh capture-quality frame, waiting if necessary.
 
@@ -1576,6 +2165,10 @@ class Camera(ABC):
         that must reflect a change is taken after frame validity has
         drained them (``ImagingAPI.capture_still``).
 
+        It waits on the handler's store and never drives the camera's stream:
+        the driver's own thread stays the stream's one consumer, and the store
+        keeps its last frame through the wait for every other reader.
+
         Args:
             timeout_s: Maximum wait in seconds.
 
@@ -1583,57 +2176,33 @@ class Camera(ABC):
             The stored ``Frame`` that arrived after the call, or None when
             none arrived within ``timeout_s`` or the camera is gone.
         """
-        pass
-
-    @abstractmethod
-    def update_auto_gain_target_brightness(self, auto_target_brightness: float) -> bool | None:
-        """Update the target brightness for the auto-gain loop.
-
-        Args:
-            auto_target_brightness: Normalized target brightness (0.0
-                to 1.0).
-
-        Returns:
-            bool | None: Applied, refused or not attempted, as
-                ``Camera.gain`` defines them.
-        """
-        pass
-
-    @abstractmethod
-    def update_auto_gain_min_max(
-        self, min_gain_db: float | None, max_gain_db: float | None
-    ) -> bool | None:
-        """Update the auto-gain bounds.
-
-        Args:
-            min_gain_db: Minimum gain in dB, or None to leave unchanged.
-            max_gain_db: Maximum gain in dB, or None to leave unchanged.
-
-        Returns:
-            True when the bounds are in effect, False when the camera did not
-            take them; None when the camera is inactive.
-
-        Raises:
-            CameraNoAnswerError: The camera did not answer a bound's write.
-        """
-        pass
+        handler = self.cam_image_handler
+        if handler is None:
+            return None
+        if not handler.wait_for_frame_after(handler.delivered_counts[0], timeout_s):
+            return None
+        return self.grab()
 
     @abstractmethod
     def get_gain(self) -> float:
         """Return the current camera gain.
 
         Returns:
-            float: Gain in dB.
+            float: Gain in dB; ``-1`` when the camera is not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
         """
         pass
 
     @abstractmethod
-    def gain(self, value: float) -> float | bool | None:
+    def gain(self, value: float) -> float | None:
         """Set the camera gain, and report the gain now in effect.
 
         The caller records the answer in its camera cache, as the
         frame-validity chunk target and as the value its listeners hear. A
-        driver may not be able to honour the request exactly -- a node that
+        driver may not be able to honor the request exactly -- a node that
         clamps to its range, a register that quantizes -- so a driver that
         answered only "applied" would leave all three naming a gain the
         sensor is not at, and on a camera that reports gain in chunk data
@@ -1641,28 +2210,70 @@ class Camera(ABC):
         can tell a refusal from a success says which, and when it applied
         the value it says what it applied.
 
-        This is also the canonical statement of the three-case return the
-        bool-reporting setters share (the auto-mode setters point here):
-        ``True`` applied, ``False`` refused, ``None`` not attempted. ``gain``
-        and ``exposure_t`` answer with the value in effect in place of
-        ``True``.
-
         Args:
             value: Gain in dB.
 
         Returns:
-            float: Applied -- the gain in dB the hardware now holds,
-                including when the write was skipped because it already
-                held it.
-            True: Applied, but the value in effect could not be read back
-                (the write succeeded and the confirming read failed). The
-                caller keeps the request as its best knowledge.
-            False: Refused -- the hardware did NOT move. The caller must
-                not record the request as truth.
-            None: Not attempted, because no camera is active. Not a
-                refusal: nothing was asked of any hardware.
+            float: The gain in dB the hardware now holds, including when
+                the write was skipped because it already held it.
+            None: Applied, but the value in effect could not be read back
+                (the write took and the confirming read failed).
+
+        Raises:
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
         """
         pass
+
+    def supports_conversion_gain_mode(self) -> bool:
+        """Whether the camera has a switchable sensor conversion gain.
+
+        Raises:
+            HardwareError: The probe failed.
+        """
+        return False
+
+    def supports_line_noise_reduction(self) -> bool:
+        """Whether the camera has the line-noise-reduction filter.
+
+        Raises:
+            HardwareError: The probe failed.
+        """
+        return False
+
+    def set_conversion_gain_mode(self, mode: str) -> None:
+        """Set the sensor conversion gain mode, ``'High'`` or ``'Low'``.
+
+        Called only when ``supports_conversion_gain_mode`` is True.
+
+        Raises:
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
+        """
+        raise NotImplementedError(f'{type(self).__name__} offers no conversion gain mode')
+
+    def set_line_noise_reduction(self, enabled: bool, strength: float = 0.5) -> None:
+        """Turn the line-noise-reduction filter on at ``strength`` (0.0-1.0), or off.
+
+        Called only when ``supports_line_noise_reduction`` is True.
+
+        Raises:
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
+        """
+        raise NotImplementedError(f'{type(self).__name__} offers no line noise reduction')
 
     # Black level is the camera's own offset parameter, in the camera's own
     # units (Basler's step in DN differs by model and sensor bit depth; IDS
@@ -1690,7 +2301,7 @@ class Camera(ABC):
         """
         return None
 
-    def get_black_level_range(self) -> tuple[float, float] | None:
+    def read_black_level_range(self) -> tuple[float, float] | None:
         """Read the settable black level range, live: it can change with the
         pixel format.
 
@@ -1703,15 +2314,19 @@ class Camera(ABC):
         """
         return None
 
-    def set_black_level(self, value: float) -> float | bool | None:
+    def set_black_level(self, value: float) -> float | None:
         """Set the black level, and report the value now in effect.
 
         Called only when ``supports_black_level`` is True and ``value`` is
-        inside ``get_black_level_range``. Returns as ``gain`` does: ``False``
-        is the camera's refusal, or the camera lost.
+        inside ``read_black_level_range``. Returns as ``gain`` does.
 
         Raises:
-            HardwareError: The write or its read-back failed.
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
         """
         raise NotImplementedError(f'{type(self).__name__} offers no black level setting')
 
@@ -1723,7 +2338,9 @@ class Camera(ABC):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
-    ) -> bool | None:
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
+    ) -> None:
         """Enable or disable continuous auto-gain, with auto-exposure.
 
         The camera's gain and exposure loops switch together (Pylon's
@@ -1737,10 +2354,17 @@ class Camera(ABC):
             ae_max_exposure_ms: Optional per-channel-class upper bound (ms)
                 on the exposure auto-exposure may drive to. Honored where
                 the driver supports auto-exposure bounds; ignored otherwise.
+            ae_min_exposure_ms: Optional lower bound (ms) on that exposure;
+                None for the camera's own shortest. Honored as the upper.
+            profile: Which axis the loop moves first.
 
-        Returns:
-            bool | None: Applied, refused or not attempted, as
-                ``Camera.gain`` defines them.
+        Raises:
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
         """
         pass
 
@@ -1774,7 +2398,9 @@ class Camera(ABC):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
-    ) -> bool | None:
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
+    ) -> None:
         """Run a single auto-gain iteration.
 
         Args:
@@ -1784,19 +2410,40 @@ class Camera(ABC):
             max_gain_db: Optional upper bound in dB.
             ae_max_exposure_ms: Optional per-channel-class exposure upper
                 bound (ms); honored where the driver supports it.
+            ae_min_exposure_ms: Optional exposure lower bound (ms), as
+                ``auto_gain``'s.
+            profile: Which axis the loop moves first.
 
-        Returns:
-            bool | None: Applied, refused or not attempted, as
-                ``Camera.gain`` defines them.
+        Raises:
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
         """
         pass
 
-    @abstractmethod
     def set_test_pattern(self, enabled: bool = False, pattern: str = 'Black') -> None:
         """Enable or disable the SDK's test pattern generator.
+
+        Writes the ``TestPattern`` node: the named entry when enabled,
+        ``'Off'`` when not; the frames delivered after it carry it. The IDS
+        U3-34L0XCP-M offers Off / Black / White / ColorBar /
+        ColorBarVertical / Gray / LightGrey, the Basler daA3840-45um Off /
+        Black / White / Testimage1 / Testimage2 / Testimage3 (both
+        bench-read); an entry the body does not offer is refused by the SDK.
 
         Args:
             enabled: True to enable the pattern, False to disable.
             pattern: Pattern name (SDK-specific; e.g. ``'Black'``).
+
+        Raises:
+            CameraWriteFailedError: The camera does not offer it or did not
+                take it, or no camera is open.
+            CameraNoAnswerError: The camera did not answer a write, or a
+                read it needs.
+            CameraReadFailedError: A read the write needs failed; nothing
+                was written.
         """
-        pass
+        self.write_node('TestPattern', pattern if enabled else 'Off')

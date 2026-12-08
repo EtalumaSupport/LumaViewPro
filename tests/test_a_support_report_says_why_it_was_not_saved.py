@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pathlib
 import threading
+import zipfile
 
 import pytest
 
@@ -50,7 +51,20 @@ def test_a_logs_zip_that_cannot_be_written_says_why(session, monkeypatch, tmp_pa
     with pytest.raises(SupportReportNotSavedError) as raised:
         session.make_logs_zip(output_dir=tmp_path / 'out')
     assert isinstance(raised.value.__cause__, OSError)
-    assert 'the disk is full' in str(raised.value)
+    assert str(raised.value).startswith('The logs zip was not saved: the disk is full')
+
+
+def test_a_zip_that_fails_partway_leaves_no_file_under_its_name(session, monkeypatch, tmp_path):
+    # a stand-in by design: a disk that fills while the zip is written, after
+    # its first entry, which the simulator cannot produce. A truncated zip
+    # under the report's name is taken for the report by whoever finds it.
+    def _fills(self, *args, **kwargs):
+        raise OSError('the disk is full')
+
+    monkeypatch.setattr(zipfile.ZipFile, 'write', _fills)
+    with pytest.raises(SupportReportNotSavedError, match='the disk is full'):
+        session.make_logs_zip(output_dir=tmp_path / 'out')
+    assert list((tmp_path / 'out').iterdir()) == []
 
 
 def test_a_support_report_that_fails_says_why(session, monkeypatch, tmp_path):
@@ -60,29 +74,79 @@ def test_a_support_report_that_fails_says_why(session, monkeypatch, tmp_path):
     monkeypatch.setattr(TechSupportReport, '_generate', _fails)
     with pytest.raises(SupportReportNotSavedError, match='the disk is full') as raised:
         session.make_support_report(output_dir=tmp_path / 'out')
-    assert raised.value.report == SupportReportKind.SUPPORT_REPORT
-    assert type(raised.value.report) is SupportReportKind
+    assert raised.value.kind == SupportReportKind.SUPPORT_REPORT
+    assert type(raised.value.kind) is SupportReportKind
 
 
 def test_the_person_is_shown_the_reports_own_words(centre_posts):
-    error = SupportReportNotSavedError('logs zip', OSError('the disk is full'))
+    error = SupportReportNotSavedError(SupportReportKind.LOGS_ZIP, OSError('the disk is full'))
     notifications.report_outcome(error, solicited=True, category='ZIP_LOGS')
     shown = [post for post in centre_posts if post.title == 'Support Report Not Saved']
     assert len(shown) == 1
-    assert 'the disk is full' in shown[0].message
+    assert 'the disk is full' in shown[0].detail
 
 
 def test_a_saved_logs_zip_says_where_it_is(session, tmp_path):
     saved = session.make_logs_zip(output_dir=tmp_path / 'out')
     assert saved.path.is_file()
-    assert saved.report == SupportReportKind.LOGS_ZIP
-    assert type(saved.report) is SupportReportKind
+    assert saved.kind == SupportReportKind.LOGS_ZIP
+    assert type(saved.kind) is SupportReportKind
     assert saved.title == 'Logs Zip Saved'
     assert str(tmp_path / 'out') in saved.message
 
 
+def test_a_saved_zip_is_named_by_the_kind_of_work_it_ran_as(session, monkeypatch, tmp_path):
+    # A REST client reads one report's kind twice, in the live work while
+    # it runs and in the result once it is saved; the two spell it once.
+    seen = []
+    generate = TechSupportReport.generate_logs_only
+
+    def _read_the_live_work(self, **kwargs):
+        seen.extend(item.kind for item in session.live_work.work)
+        return generate(self, **kwargs)
+
+    monkeypatch.setattr(TechSupportReport, 'generate_logs_only', _read_the_live_work)
+    saved = session.make_logs_zip(output_dir=tmp_path / 'out')
+
+    assert seen == [saved.kind]
+
+
+def test_a_started_logs_zip_ends_with_where_it_is(session, tmp_path):
+    saved = session.start_make_logs_zip(output_dir=tmp_path / 'out').result(timeout=30)
+
+    assert saved.path.is_file()
+    assert saved.path.parent == tmp_path / 'out'
+    assert saved.kind == SupportReportKind.LOGS_ZIP
+
+
+def test_a_started_report_returns_before_it_ends_and_its_operation_raises_why(
+    session, monkeypatch, tmp_path
+):
+    # a stand-in by design: a report held, then failing the disk, which the
+    # simulator cannot produce (as test_a_support_report_that_fails_says_why).
+    started, release = threading.Event(), threading.Event()
+
+    def _held_then_fails(self, *args):
+        started.set()
+        assert release.wait(timeout=15)
+        raise OSError('the disk is full')
+
+    monkeypatch.setattr(TechSupportReport, '_generate', _held_then_fails)
+    report = session.start_make_support_report(output_dir=tmp_path / 'out')
+    assert started.wait(timeout=5)
+    running = report.done()
+    release.set()
+
+    with pytest.raises(SupportReportNotSavedError, match='the disk is full') as raised:
+        report.result(timeout=15)
+    assert running is False
+    assert raised.value.kind == SupportReportKind.SUPPORT_REPORT
+
+
 def test_a_saved_report_names_the_folder_it_is_in_not_the_desktop():
-    saved = SupportReportSaved(pathlib.Path('/home/someone/SN1-TSR.zip'), 'support report')
+    saved = SupportReportSaved(
+        pathlib.Path('/home/someone/SN1-TSR.zip'), SupportReportKind.SUPPORT_REPORT
+    )
     assert saved.message.startswith('Saved to /home/someone:')
     assert 'Desktop' not in saved.message
 

@@ -15,7 +15,8 @@ Three objects live in this file, over one seam:
    writes, and the stream (``start_stream`` / ``stop_stream``, the bytes
    arriving in its ``stream``). Every USB library call it makes goes
    through its transport, chosen once per host by ``_platform_transport``:
-   ``_LibusbTransport`` (macOS / Linux) or ``_WinUsbTransport`` (Windows).
+   ``_LibusbTransport`` (macOS / Linux) or ``_WinUsbTransport`` (Windows),
+   which is the same transport with Windows' driver bindings.
    Constructed lazily the first time any driver calls
    ``_FX2Connection.get()``. Raises ``_FX2AbsentError`` when no FX2 is on
    the bus, which each driver reports as found=False like every other
@@ -45,21 +46,29 @@ Dependencies
 ------------
 
 - ``pyusb``  (firmware upload + control transfers)
-- ``libusb1`` (isochronous streaming on macOS/Linux -- python-libusb1 binding)
-- ``_lumascope.drivers.winusb_iso`` (isochronous streaming on Windows -- ctypes wrapper)
-- ``libusb-package`` (the native ``libusb-1.0`` library itself, one
-  versioned copy on every platform; never a host copy)
+- ``libusb1`` (isochronous streaming, and control while it runs -- python-libusb1 binding)
+- ``_lumascope.drivers.windows_usb`` (Windows only: which driver Windows bound, through SetupAPI)
+- the native ``libusb-1.0`` library itself, one versioned copy per host and
+  never a host copy: on Windows x64 ``_lumascope.drivers.libusb_windows``'s
+  DLL (libusb 1.0.30 with libusb PR #1967, which the wheel lacks), elsewhere
+  ``libusb-package``'s
 
-Import-time safety
-------------------
+The native library, loaded at the first reach
+---------------------------------------------
 
-All USB / libusb1 imports are wrapped in try/except. When a prerequisite is
-missing the module still imports, logs which one, and registers neither
-driver, so auto-detect never offers an FX2 that cannot run and non-FX2
-scopes on dev machines without pyusb are unaffected.
+pyusb and python-libusb1 are pinned on every host and imported here
+unconditionally; a run without them is refused before this module loads.
+Importing them loads no native library. The bundled one is loaded at the
+first library call a process makes (``_gate``), never at import: on a
+Windows PC whose Smart App Control refuses an unsigned DLL, the refusal
+stops the process on Windows' own modal box, so a process that never
+reaches a Classic must never load it. On Windows a connect asks Windows'
+own device list first and says no FX2 is here without the library. When
+the bundled copy cannot be used, the drivers decline at the try
+(``DriverDeclinedError``) with why, so auto-detect never runs an FX2
+that cannot run and non-FX2 scopes are unaffected.
 
-The driver reads no application settings: the one runtime toggle, the LED
-wire trace, arrives as the ``debug_wire`` constructor argument.
+The driver reads no application settings.
 
 References
 ----------
@@ -78,25 +87,30 @@ import ctypes
 import logging
 import math
 import os
+import platform
 import sys
 import threading
 import time
 import weakref
 from typing import Any, ClassVar, NamedTuple, NoReturn
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Iterable, Iterator
 
 import numpy as np
+import usb.core
+import usb.util
+import usb1
 
 from _lumascope.lib.build_files import build_root
-from _lumascope.lib.lumascope_error import Fault, RefusalCause
+from _lumascope.lib.lumascope_error import INTERNAL_FAULT_SENTENCE, Fault, RefusalCause
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.log_helpers import VERBOSE
 
+from _lumascope.drivers import libusb_windows
 from _lumascope.drivers.camera import (
+    AutoGainProfile,
     Camera,
-    Frame,
     FrameGrid,
     HandOver,
     ImageHandlerBase,
@@ -109,20 +123,30 @@ from _lumascope.drivers.exceptions import (
     CameraFirmwareMissingError,
     CameraNoAnswerError,
     CameraReadFailedError,
+    CameraRunningLumaViewFirmwareError,
+    CameraSetupFailedError,
     CameraStreamStartFailedError,
     CameraUsbNotFoundError,
     CameraUsbOpenFailedError,
     CameraWriteFailedError,
     HardwareError,
 )
+from _lumascope.drivers.usb_census import CensusDevice, UsbCensus
 from _lumascope.drivers.usb_driver_binding import (
+    CENSUS_VENDORS,
     DEVICE_NAMES,
     FX2_BOOTLOADER,
     FX2_FIRMWARE,
+    FX2_LUMAVIEW,
     DeviceBinding,
     refuse_unusable,
 )
-from _lumascope.drivers.registry import camera_registry, led_registry
+from _lumascope.drivers.registry import (
+    DeclinedDriver,
+    DriverDeclinedError,
+    camera_registry,
+    led_registry,
+)
 
 # Wire-level logging for the FX2 (LumaviewClassic LS560/620/720) USB
 # control-transfer + I2C path. Without this, every i2c_write to set LED
@@ -214,29 +238,73 @@ def _vr_name(req: int) -> str:
     return _VR_NAMES.get(req, f'VR_0x{req:02X}')
 
 
-try:
-    import usb.core
-    import usb.util
+# Why the FX2 drivers did not load, as a person reads it: each refusal of
+# the bundled libusb is one of these three.
+_CLASSIC_MODELS = 'Lumascope Classic (LS460, LS560, LS620, LS720)'
+_NO_CLASSIC_HERE = f'This computer cannot run a {_CLASSIC_MODELS}.'
+_LIBRARY_NOT_LOADED = (
+    "This installation's USB library is missing or did not load: reinstall LumaViewPro "
+    f'if this is a {_CLASSIC_MODELS}.'
+)
+_ANOTHER_LIBRARY_FIRST = (
+    f"Another USB library was loaded before LumaViewPro's own. {INTERNAL_FAULT_SENTENCE}"
+)
 
-    _HAS_USB = True
-except ImportError:
-    _HAS_USB = False
 
-try:
-    import usb1
+def _no_wheel_for(system: str, machine: str) -> bool:
+    """Whether libusb-package ships no library for a computer outside Windows: 32-bit ARM Linux.
 
-    _HAS_USB1 = True
-except ImportError:
-    _HAS_USB1 = False
+    *system* is ``sys.platform``, *machine* ``platform.machine()``.
+    """
+    machine = machine.lower()
+    return (
+        system.startswith('linux') and machine.startswith('arm') and not machine.startswith('arm64')
+    )
+
+
+def _library_for(system: str, machine: str):
+    """The bundled libusb file this computer runs the Classic on.
+
+    *system* is ``sys.platform``, *machine* ``platform.machine()``. Windows
+    x64 runs on ``libusb_windows``'s DLL, any other Windows on none, every
+    other host on libusb-package's library.
+
+    Returns ``(path, None, None)``, or ``(None, reason, person_words)`` when
+    there is no file to load: the reason for the log, the words for the person.
+    """
+    if system == 'win32':
+        if machine.lower() != 'amd64':
+            return None, f'no libusb is built for Windows on {machine}', _NO_CLASSIC_HERE
+        path = libusb_windows.library_path()
+        if not path.is_file():
+            return None, f'the Windows libusb is not in this install: {path}', _LIBRARY_NOT_LOADED
+        return str(path), None, None
+    try:
+        import libusb_package
+    except ImportError:
+        return (
+            None,
+            (
+                'libusb-package is not installed (pip install -r requirements.txt; '
+                'it has no wheel for 32-bit ARM Linux)'
+            ),
+            _NO_CLASSIC_HERE if _no_wheel_for(system, machine) else _LIBRARY_NOT_LOADED,
+        )
+    lib_path = libusb_package.get_library_path()
+    if lib_path is None:
+        return None, 'libusb-package holds no library file in this install', _LIBRARY_NOT_LOADED
+    return str(lib_path), None, None
 
 
 def _load_bundled_libusb(usb1_module):
-    """Bind pyusb and python-libusb1 to libusb-package's library.
+    """Bind pyusb and python-libusb1 to the bundled libusb (``_library_for``).
 
-    ``usb1_module`` is python-libusb1, or None where it is not installed.
+    ``usb1_module`` is python-libusb1.
 
-    Returns ``(path, None)`` when both bindings run on the bundled file, or
-    ``(None, reason)`` when they cannot. Which libusb a host happens to have
+    Returns ``(path, backend, None, None)`` when both bindings run on the
+    bundled file, ``backend`` the pyusb backend bound to it, or
+    ``(None, None, reason, person_words)`` when they cannot: the reason
+    for the log, the words for the person. Which libusb a host happens to have
     (Homebrew's, a distro's, a stray DLL) must never decide what the driver
     runs on, so there is no fallback: ``libusb_package.get_libusb1_backend``
     would fall back to the system search when its own file is missing, so
@@ -246,189 +314,224 @@ def _load_bundled_libusb(usb1_module):
     first ``get_backend`` call, and python-libusb1 loads its library once
     (``loadLibrary`` returns False, it does not raise, when another is
     already loaded). This must run before anything else in the process
-    touches either binding; the checks below catch it if something did.
+    touches either binding (``_gate`` is asked before every library call);
+    the checks below catch it if something did.
     """
-    try:
-        import libusb_package
-    except ImportError:
-        return None, (
-            'libusb-package is not installed (pip install -r requirements.txt; '
-            'it has no wheel for 32-bit ARM Linux or Windows on ARM)'
-        )
-    lib_path = libusb_package.get_library_path()
-    if lib_path is None:
-        return None, 'libusb-package holds no library file in this install'
-    path = str(lib_path)
+    path, reason, words = _library_for(sys.platform, platform.machine())
+    if path is None:
+        return None, None, reason, words
     try:
         import usb.backend.libusb1
 
         backend = usb.backend.libusb1.get_backend(find_library=lambda _name: path)
     except Exception as ex:
-        return None, f'the bundled libusb at {path} did not load: {ex}'
+        return None, None, f'the bundled libusb at {path} did not load: {ex}', _LIBRARY_NOT_LOADED
     if backend is None:
-        return None, f'the bundled libusb at {path} did not load'
+        return None, None, f'the bundled libusb at {path} did not load', _LIBRARY_NOT_LOADED
     if backend.lib._name != path:
-        return None, f'another libusb was loaded before the bundled one: {backend.lib._name}'
+        return (
+            None,
+            None,
+            f'another libusb was loaded before the bundled one: {backend.lib._name}',
+            _ANOTHER_LIBRARY_FIRST,
+        )
     # Its own handle to the same file: each binding declares argument types
     # on the functions of the handle it holds, so one shared handle leaves
     # pyusb calling with python-libusb1's declarations and every descriptor
     # read fails. The OS loader still maps the file once.
-    if usb1_module is not None:
-        try:
-            usb1_handle = ctypes.CDLL(path)
-        except OSError as ex:
-            return None, f'the bundled libusb at {path} did not load for python-libusb1: {ex}'
-        if not usb1_module.loadLibrary(usb1_handle):
-            return None, 'python-libusb1 had already loaded another libusb'
-    return path, None
+    try:
+        usb1_handle = ctypes.CDLL(path)
+    except OSError as ex:
+        return (
+            None,
+            None,
+            f'the bundled libusb at {path} did not load for python-libusb1: {ex}',
+            _LIBRARY_NOT_LOADED,
+        )
+    if not usb1_module.loadLibrary(usb1_handle):
+        return (
+            None,
+            None,
+            'python-libusb1 had already loaded another libusb',
+            _ANOTHER_LIBRARY_FIRST,
+        )
+    return path, backend, None, None
 
 
 class _Fx2Gate(NamedTuple):
     """Whether this install can reach FX2 hardware, and why not.
 
-    FX2 (LumaviewClassic) drivers require pyusb plus a loadable libusb-1.0
-    native backend on every platform, plus libusb1 on macOS / Linux for ISO
-    streaming. On systems missing those, FX2 hardware fundamentally cannot
-    be reached -- registering the drivers anyway causes the registry to
-    attempt instantiation on every auto-detect run, raise NoBackendError /
-    ImportError, and dump a confusing traceback on systems that simply
-    don't have LVC hardware. Skip-with-INFO-log is the right
-    classification: this driver class isn't applicable to this install.
+    FX2 (LumaviewClassic) drivers run pyusb and python-libusb1 on the
+    bundled libusb-1.0 native library, on every platform. On a system where
+    that library is not in use, FX2 hardware fundamentally cannot be reached,
+    so the drivers decline at the try (``DriverDeclinedError``) rather than
+    raise NoBackendError mid-connect with a traceback on systems that simply
+    don't have LVC hardware: this driver class isn't applicable to this install.
 
     Attributes:
-        has_usb: pyusb imports.
-        has_usb1: python-libusb1 imports.
         library_path: The bundled libusb both bindings run on; None when it
             is not in use.
         library_refusal: Why the bundled libusb is not in use; None when it is.
-        library_version: The bundled libusb's version as python-libusb1
-            reads it; None where it is not in use or there is no libusb1.
-        available: The FX2 drivers register.
-        unavailable_reason: Why not, in a few words, for the registry to
-            carry beside the drivers it declines: an LS460 / LS560 / LS620 / LS720
-            whose camera is not found then says which driver did not load.
+        refusal_words: The same, as a person reads it; None when it is in use.
+        library_version: The bundled libusb's version as libusb names itself
+            (``1.0.30.12037-etaluma.1``); None where it is not in use.
+        backend: The pyusb backend bound to the bundled libusb, which every
+            pyusb search is handed; None where it is not in use.
     """
 
-    has_usb: bool
-    has_usb1: bool
     library_path: str | None
     library_refusal: str | None
+    refusal_words: str | None
     library_version: str | None
-    available: bool
-    unavailable_reason: str | None
+    backend: Any = None
+
+    @property
+    def available(self) -> bool:
+        """The FX2 drivers can run: the bundled libusb is in use."""
+        return self.library_path is not None
+
+    @property
+    def unavailable_reason(self) -> str | None:
+        """Why not, in a few words, for the registry to carry beside the
+        drivers that declined: an LS460 / LS560 / LS620 / LS720 whose camera is
+        not found then says which driver did not load."""
+        return None if self.available else f'bundled libusb not in use: {self.library_refusal}'
 
 
-def _fx2_gate(has_usb: bool, usb1_module, platform: str) -> _Fx2Gate:
-    """Decide the gate from what imported: pyusb (``has_usb``), python-libusb1
-    (``usb1_module``, None when absent) and the host ``platform``.
+def _fx2_gate(usb1_module) -> _Fx2Gate:
+    """Decide the gate: whether both bindings run on the bundled libusb.
 
-    Binds the bundled libusb when pyusb is present (``_load_bundled_libusb``,
-    with its ordering invariant), so it runs once, at import.
+    Binds the bundled libusb (``_load_bundled_libusb``, with its ordering
+    invariant), so it runs once a process, from ``_gate``. ``usb1_module``
+    is python-libusb1.
     """
-    has_usb1 = usb1_module is not None
-    library_path, library_refusal = None, 'pyusb is not installed'
-    if has_usb:
-        library_path, library_refusal = _load_bundled_libusb(usb1_module)
-    has_backend = library_path is not None
-    available = has_usb and has_backend and (platform == 'win32' or has_usb1)
-    if available:
-        reason = None
-    elif not has_usb:
-        reason = 'pyusb is not installed'
-    elif not has_backend:
-        reason = f'bundled libusb not in use: {library_refusal}'
-    else:
-        reason = 'libusb1 is not installed'
+    library_path, backend, library_refusal, refusal_words = _load_bundled_libusb(usb1_module)
     return _Fx2Gate(
-        has_usb=has_usb,
-        has_usb1=has_usb1,
         library_path=library_path,
         library_refusal=library_refusal,
-        library_version=usb1_module.getVersion() if has_backend and has_usb1 else None,
-        available=available,
-        unavailable_reason=reason,
+        refusal_words=refusal_words,
+        library_version=None if library_path is None else _version_text(usb1_module.getVersion()),
+        backend=backend,
     )
 
 
-def _log_fx2_gate(gate: _Fx2Gate) -> None:
-    """Say at INFO which prerequisite kept the FX2 drivers out, and which libusb is loaded."""
+def _version_text(version) -> str:
+    """python-libusb1's ``getVersion()`` as libusb names itself: ``1.0.30.12037-etaluma.1``.
+
+    Its ``rc`` is bytes, so a Windows build's tag reads in the gate line as
+    the tag and not as a bytes literal.
+    """
+    return f'{version.major}.{version.minor}.{version.micro}.{version.nano}{version.rc.decode()}'
+
+
+def _gate_lines(gate: _Fx2Gate) -> list[tuple[int, str]]:
+    """Why the FX2 drivers decline, or which libusb is loaded.
+
+    Returns:
+        ``(level, line)`` pairs, each at INFO: logged once when the gate is
+        decided, and stated by the environment banner when it was decided
+        before the banner.
+    """
     if not gate.available:
-        if not gate.has_usb:
-            logger.info(
-                '[FX2 Driver] pyusb not installed -- FX2 (LumaviewClassic) '
-                'drivers will not be registered. Install pyusb to enable '
-                'LVC hardware support: pip install pyusb'
-            )
-        elif gate.library_path is None:
-            logger.info(
-                f'[FX2 Driver] bundled libusb not in use: {gate.library_refusal} -- '
-                'FX2 (LumaviewClassic) drivers will not be registered.'
-            )
-        elif not gate.has_usb1:
-            logger.info(
-                '[FX2 Driver] libusb1 not installed -- FX2 (LumaviewClassic) '
-                'drivers will not be registered on macOS/Linux. Install '
-                'libusb1 (pip install -r requirements.txt) to enable LVC '
-                'hardware support.'
-            )
-    if gate.library_path is not None:
-        logger.info(
+        line = (
+            f'[FX2 Driver] bundled libusb not in use: {gate.library_refusal} -- '
+            'FX2 (LumaviewClassic) drivers decline.'
+        )
+    else:
+        line = (
             f'[FX2 Driver] libusb {gate.library_version or "(version unread)"} '
             f'loaded from {gate.library_path}'
         )
+    return [(logging.INFO, line)]
 
 
-# Resolved at import so a host without a usable libusb is classified as
-# "FX2 not applicable to this install" here, instead of the first
-# usb.core.find() raising NoBackendError mid-connect on every startup.
-_FX2_GATE = _fx2_gate(_HAS_USB, usb1 if _HAS_USB1 else None, sys.platform)
-_log_fx2_gate(_FX2_GATE)
+# The gate, decided by ``_gate`` at this process's first library call; None
+# until then. Never decided at import: importing the package must load no
+# native library (see the module docstring).
+_FX2_GATE: _Fx2Gate | None = None
+_FX2_GATE_LOCK = threading.Lock()
 
 
-def fx2_readiness() -> dict[str, bool | None]:
-    """Each term of the availability gate, as this process found it at import.
+def _gate() -> _Fx2Gate:
+    """This process's gate, deciding it on the first call: the one load of the bundled libusb.
 
-    Keys name what an installer installs: ``pyusb``, ``libusb-package``
-    (the native library both bindings run on) and ``libusb1`` (the binding that streams
-    frames off Windows). ``libusb1`` is ``None`` on Windows, where the gate
-    does not need it. ``scripts/install_mac.sh`` reports these rather than
-    probing on its own, so what it prints is what the driver will do.
+    Asked before every pyusb or python-libusb1 call, so the bundled library
+    binds before anything else touches either binding, and once: two
+    threads reaching at once load it once. The decision is logged once.
     """
-    return {
-        'pyusb': _FX2_GATE.has_usb,
-        'libusb-package': _FX2_GATE.library_path is not None,
-        'libusb1': None if sys.platform == 'win32' else _FX2_GATE.has_usb1,
-    }
+    global _FX2_GATE
+    gate = _FX2_GATE
+    if gate is not None:
+        return gate
+    with _FX2_GATE_LOCK:
+        if _FX2_GATE is None:
+            decided = _fx2_gate(usb1)
+            for level, line in _gate_lines(decided):
+                logger.log(level, line)
+            _FX2_GATE = decided
+        return _FX2_GATE
+
+
+def _library() -> _Fx2Gate:
+    """The decided gate, for a library call; a gate that refused declines the FX2 drivers.
+
+    Raises:
+        DriverDeclinedError: The bundled libusb is not in use, naming why.
+    """
+    gate = _gate()
+    if not gate.available:
+        raise DriverDeclinedError(
+            DeclinedDriver(REGISTRY_NAME, gate.unavailable_reason, gate.refusal_words)
+        )
+    return gate
+
+
+def fx2_gate_lines() -> list[tuple[int, str]]:
+    """This process's FX2 gate, as ``(level, line)`` pairs for the environment banner.
+
+    The decided gate's line, or, before any library call, that the library
+    is loaded at the first reach for a Classic.
+    """
+    gate = _FX2_GATE
+    if gate is None:
+        return [
+            (
+                logging.INFO,
+                '[FX2 Driver] bundled libusb not loaded yet: it is loaded at the first '
+                'reach for a Lumascope Classic',
+            )
+        ]
+    return _gate_lines(gate)
+
+
+def fx2_readiness() -> dict[str, bool]:
+    """Each term of the availability gate, deciding it if no library call has yet.
+
+    Keys name what an installer installs: ``libusb-package``, the native
+    library both bindings run on (the bindings themselves are pinned, so a
+    run without them never reaches here). ``scripts/install_mac.sh`` reports
+    these rather than probing on its own, so what it prints is what the
+    driver will do.
+    """
+    return {'libusb-package': _gate().available}
 
 
 def fx2_readiness_line() -> str:
     """One line for an installer: ready or not, and each gate term's state."""
+    gate = _gate()
     terms = ', '.join(
-        f'{name} {"not needed" if present is None else "present" if present else "missing"}'
-        for name, present in fx2_readiness().items()
+        f'{name} {"present" if present else "missing"}' for name, present in fx2_readiness().items()
     )
-    verdict = 'ready' if _FX2_GATE.available else 'NOT ready'
+    verdict = 'ready' if gate.available else 'NOT ready'
     line = f'FX2 (LS460/LS560/LS620/LS720) support: {verdict} -- {terms}'
-    if _FX2_GATE.has_usb and _FX2_GATE.library_path is None:
-        line += f' ({_FX2_GATE.library_refusal})'
+    if not gate.available:
+        line += f' ({gate.library_refusal})'
     return line
 
 
 # The FX2's name in the camera and LED registries: one board carrying both, so
 # a decline under this name is the same board's in each.
 REGISTRY_NAME = 'fx2'
-
-
-def _register_if_fx2_available(registry, name, **kwargs):
-    """Register the decorated class only if FX2 prerequisites are met.
-
-    Declined, with the reason, when pyusb/libusb1 is unavailable: the
-    registry never tries the FX2 on such an install, and a part it does not
-    find is told beside the driver that did not load.
-    """
-    if _FX2_GATE.available:
-        return registry.register(name, **kwargs)
-    return registry.decline(name, _FX2_GATE.unavailable_reason)
 
 
 # ---------------------------------------------------------------------------
@@ -438,6 +541,7 @@ def _register_if_fx2_available(registry, name, **kwargs):
 VID = 0x04B4
 PID_BOOT = 0x8613  # FX2 bootloader (before firmware upload)
 PID_APP = 0xEA17  # Running firmware
+PID_LUMAVIEW = 0x1004  # Running LumaView's firmware: told, never driven
 
 # Vendor request codes -- FX2 firmware vendor command handler
 VR_ANCHOR_DLD = 0xA0  # Cypress standard: firmware upload
@@ -522,10 +626,11 @@ class FrameLayout(NamedTuple):
     ``w`` stored are the first of them, from byte ``column``: with
     Mirror_Column clear, as the driver leaves it, the columns are read out in
     numerical order from Column_Start (RR R0x020), so the extra ones come
-    last. With Mirror_Row set, as the driver sets it, the rows are read out
-    from Row_Start + Row_Size down to Row_Start, so the row skipped first and
-    the row not stored last trade ends and the ``h`` stored are the same
-    sensor rows, reversed. After ``FRAME_DELIM``
+    last. With Mirror_Row clear, as the driver leaves it, the rows are read
+    out in numerical order from Row_Start to Row_Start + Row_Size; set, they
+    are read out the other way, the row skipped first and the row not stored
+    last trade ends, and the ``h`` stored are the same sensor rows, reversed.
+    After ``FRAME_DELIM``
     comes the first output row, which the parser skips (``skip`` bytes, one
     more than a row), then the ``h`` stored rows, then the last output row,
     which it does not store. Both unstored rows carry sensor data. The row's
@@ -587,15 +692,15 @@ REG_ROW_BLACK = 0x49
 MIRROR_ROW = 0x8000
 MIRROR_COLUMN = 0x4000
 
-# Read Mode 2 as connect writes it: Mirror_Row set, Mirror_Column clear, Row_BLC
-# on. LumaViewPro shows and saves a frame's first row at the bottom, and every
-# camera delivers to that; Basler and IDS reverse their columns at the sensor to
-# do it. The FX2 scopes' optics put the image on this sensor so that it reads
-# correctly with its rows in numerical order shown top-down, as LumaView Classic
-# showed it, so here the sensor reverses its rows. A USAF target facing the
-# objective then reads as it does on an LS850, where with Mirror_Column alone
-# it read rotated 180 degrees and with neither flipped top-to-bottom.
-READ_MODE2 = MIRROR_ROW | 0x0040
+# Read Mode 2 as connect writes it: Mirror_Row and Mirror_Column clear, Row_BLC
+# on, the value the soft reset before it leaves. Every camera delivers a frame
+# with row 0 at the top of the picture; Basler and IDS reverse their rows and
+# columns at the sensor to do it. The FX2 scopes' optics put the image on this
+# sensor so that it reads correctly with its rows in numerical order shown
+# top-down, as LumaView Classic showed it, so here the sensor reverses neither.
+# A USAF target facing the objective then reads as it does on an LS850. The
+# driver cannot read the register back; the reset and this write both set it.
+READ_MODE2 = 0x0040
 
 # The Row Black Target written at connect, and the black level the camera
 # reports: one value, so the report cannot drift from the write.
@@ -743,6 +848,11 @@ ISO_MAX_PACKET_SIZE = 3072  # 3 x 1024 bytes per microframe
 # alone, as a 4-byte packet.
 ISO_TRANSACTION_SIZE = 1024
 
+# Each stream whose stop left a transfer in flight, as (context, handle,
+# transfers), kept until the process exits: the operating system may still
+# write into those transfers' buffers (``_LibusbTransport._abandon``).
+_ABANDONED_STREAMS: list[tuple[Any, Any, list]] = []
+
 
 # ---------------------------------------------------------------------------
 # Intel HEX parser
@@ -861,7 +971,7 @@ class StreamStats:
             self._shifted_sizes: deque = deque(maxlen=32)
             self._good_count = 0
             self._total_bytes = 0
-            self._usb_errors = 0
+            self._usb_failures: Counter[str] = Counter()
             self._delimiters_missing = 0
             self._delimiters_wrong = 0
             self._start_time = time.monotonic()
@@ -914,7 +1024,7 @@ class StreamStats:
         """Add what the stream counted since it was last asked. Thread-safe."""
         with self._lock:
             self._total_bytes += counts.arrived
-            self._usb_errors += counts.usb_errors
+            self._usb_failures.update(counts.usb_failures)
             self._delimiters_missing += counts.delimiters_missing
             self._delimiters_wrong += counts.delimiters_wrong
 
@@ -940,13 +1050,15 @@ class StreamStats:
             dict: Keys include ``elapsed_s``, ``good_frames``,
                 ``partial_frames``, ``shifted_frames``, ``total_MB``,
                 ``throughput_MBps``, ``fps_current``, ``fps_average``,
-                ``usb_errors``, ``delimiters_missing``, ``delimiters_wrong``.
+                ``usb_errors``, ``usb_failures`` (each cause and its count),
+                ``delimiters_missing``, ``delimiters_wrong``.
         """
         with self._lock:
             now = time.monotonic()
             elapsed = now - self._start_time
             recent_partials = list(self._partial_sizes)
             recent_shifted = list(self._shifted_sizes)
+            failures = dict(self._usb_failures)
         cur_fps, avg_fps = self.get_fps()
         return {
             'elapsed_s': round(elapsed, 1),
@@ -962,7 +1074,8 @@ class StreamStats:
             else 0,
             'fps_current': round(cur_fps, 1),
             'fps_average': round(avg_fps, 2),
-            'usb_errors': self._usb_errors,
+            'usb_errors': sum(failures.values()),
+            'usb_failures': failures,
             'delimiters_missing': self._delimiters_missing,
             'delimiters_wrong': self._delimiters_wrong,
         }
@@ -977,9 +1090,14 @@ class StreamCounts(NamedTuple):
     """What a stream counted between two asks."""
 
     arrived: int
-    usb_errors: int
+    usb_failures: Counter[str]
     delimiters_missing: int
     delimiters_wrong: int
+
+    @property
+    def usb_errors(self) -> int:
+        """Every failed packet, transfer and read, whatever its cause."""
+        return sum(self.usb_failures.values())
 
 
 class _ByteStream:
@@ -1020,6 +1138,9 @@ class _ByteStream:
         # Whether the last packet ended a frame, so the next one is due to
         # be the delimiter.
         self._delimiter_due = False
+        # The causes already logged this stream: each is logged the first
+        # time it comes, and only counted after that.
+        self._causes_logged: set[str] = set()
         self._zero_counts()
         # When bytes last arrived: an unplug stops them without any error,
         # so the silence is how the driver hears it.
@@ -1027,7 +1148,7 @@ class _ByteStream:
 
     def _zero_counts(self) -> None:
         self._arrived = 0
-        self._usb_errors = 0
+        self._usb_failures: Counter[str] = Counter()
         self._delimiters_missing = 0
         self._delimiters_wrong = 0
 
@@ -1053,11 +1174,20 @@ class _ByteStream:
             elif len(self._frame) > self._longest:
                 self._end_frame()
 
-    def fail(self) -> None:
-        """A packet, transfer or read that failed: its bytes are missing from the frame."""
+    def fail(self, cause: str) -> None:
+        """A packet, transfer or read that failed: its bytes are missing from the frame.
+
+        ``cause`` is what the host's USB stack said, its status or error
+        code, so a stream that loses data says why; the first failure of
+        each cause in a stream is logged, the rest counted.
+        """
         with self._lock:
-            self._usb_errors += 1
+            self._usb_failures[cause] += 1
             self._damaged = True
+            first = cause not in self._causes_logged
+            self._causes_logged.add(cause)
+        if first:
+            logger.warning('[FX2 Conn  ] a USB transfer lost data: %s', cause)
 
     def _end_frame(self) -> None:
         self._ended.append((self._frame, self._damaged, self._hand_over()))
@@ -1075,7 +1205,7 @@ class _ByteStream:
         with self._lock:
             counts = StreamCounts(
                 self._arrived,
-                self._usb_errors,
+                self._usb_failures,
                 self._delimiters_missing,
                 self._delimiters_wrong,
             )
@@ -1111,6 +1241,7 @@ class _ByteStream:
             self._hand_over = hand_over
             self._clear()
             self._zero_counts()
+            self._causes_logged.clear()
             self._last_arrival = time.monotonic()
 
 
@@ -1122,36 +1253,25 @@ class _ByteStream:
 def _is_usb_timeout(error: BaseException) -> bool:
     """Whether ``error`` is a control transfer the device did not answer in time.
 
-    A transfer runs through one of three libraries, each with its own
-    timeout: pyusb's ``USBTimeoutError``, python-libusb1's
-    ``USBErrorTimeout``, and WinUSB's ERROR_SEM_TIMEOUT, which
-    ``src/_lumascope/drivers/winusb_iso.py`` raises as the builtin ``TimeoutError``. A
-    device gone from the bus is none of them: pyusb reports it as a plain
-    ``USBError``, python-libusb1 as ``USBErrorNoDevice`` or
-    ``USBErrorNotFound``, siblings of its timeout. The library classes are
+    A transfer runs through one of two libraries, each with its own
+    timeout: pyusb's ``USBTimeoutError`` and python-libusb1's
+    ``USBErrorTimeout``. A device gone from the bus is neither: pyusb
+    reports it as a plain ``USBError``, python-libusb1 as
+    ``USBErrorNoDevice`` or ``USBErrorNotFound``, siblings of its timeout. The library classes are
     read here, at the failure, rather than captured at import.
     """
-    timeouts: list[type[BaseException]] = [TimeoutError]
-    if _HAS_USB:
-        timeouts.append(usb.core.USBTimeoutError)
-    if _HAS_USB1:
-        timeouts.append(usb1.USBErrorTimeout)
-    return isinstance(error, tuple(timeouts))
+    return isinstance(error, (usb.core.USBTimeoutError, usb1.USBErrorTimeout))
 
 
 def _usb_errors() -> tuple[type[BaseException], ...]:
     """What the USB libraries raise for a call the device or the host did not complete.
 
-    pyusb's ``USBError`` is an ``OSError``, as is what ``src/_lumascope/drivers/winusb_iso.py``
-    raises for a failed WinUSB call, its timeout included; python-libusb1's
-    ``USBError`` is its own. Anything else a call raises is the driver's own
-    defect, and a handler around a USB call catches only these. Read at the
-    failure, as ``_is_usb_timeout`` reads its classes.
+    pyusb's ``USBError`` is an ``OSError``; python-libusb1's ``USBError`` is
+    its own. Anything else a call raises is the driver's own defect, and a
+    handler around a USB call catches only these. Read at the failure, as
+    ``_is_usb_timeout`` reads its classes.
     """
-    errors: list[type[BaseException]] = [OSError]
-    if _HAS_USB1:
-        errors.append(usb1.USBError)
-    return tuple(errors)
+    return (OSError, usb1.USBError)
 
 
 def _camera_write_failed(request: int, error: BaseException) -> Exception:
@@ -1216,7 +1336,7 @@ def _usb_call_failed(what: str) -> Iterator[None]:
 class _PyusbTransport:
     """Discovery, the firmware upload and idle control, through pyusb.
 
-    The base of both platform transports; each adds the stream. While a
+    The base of the stream's transport, which adds the stream. While a
     stream runs, the pyusb handle is released -- only one handle on the
     device at a time -- and control goes through the stream's handle, then
     comes back to a reopened pyusb handle when the stream stops.
@@ -1235,12 +1355,32 @@ class _PyusbTransport:
         return None
 
     def find(self, pid: int) -> Any:
-        """The FX2 enumerated under ``pid``, or None."""
-        return usb.core.find(idVendor=VID, idProduct=pid)
+        """The FX2 enumerated under ``pid``, or None.
+
+        Raises:
+            DriverDeclinedError: The bundled libusb is not in use.
+        """
+        return usb.core.find(idVendor=VID, idProduct=pid, backend=_library().backend)
 
     def describe(self, dev: Any) -> str:
         """The found device's place on the host, for the log."""
         return describe_usb_device(dev)
+
+    def vendor_devices(self) -> str:
+        """Every Cypress device the USB library sees, and the library it sees through, for the log.
+
+        Said when no FX2 was found: a Classic that Windows lists and that is
+        absent here is one LumaViewPro's libusb cannot open, which tells a
+        driver fault from a scope not plugged in.
+        """
+        gate = _library()
+        library = _library_name(gate)
+        try:
+            devices = _library_devices(gate, {VID})
+        except (*_usb_errors(), usb.core.NoBackendError) as e:
+            return f'the Cypress (0x{VID:04X}) devices {library} sees are unreadable: {e}'
+        seen = '; '.join(describe_usb_device(d) for d in devices) or 'none'
+        return f'the Cypress (0x{VID:04X}) devices {library} sees: {seen}'
 
     def write_to(self, dev: Any, request: int, value: int, index: int, data: bytes) -> None:
         """A vendor OUT request to a found device that is not opened: the bootloader."""
@@ -1306,7 +1446,12 @@ class _PyusbTransport:
 
 
 class _LibusbTransport(_PyusbTransport):
-    """macOS / Linux: the ISO stream, and control while it runs, through python-libusb1."""
+    """The ISO stream, and control while it runs, through python-libusb1, on every host."""
+
+    # How long a stop waits for its canceled transfers. The slowest return
+    # recorded is 29 ms (Windows, 2026-11-25) and 10 ms (macOS); a transfer
+    # not back by then was not back 7 minutes later.
+    TRANSFERS_BACK_WITHIN_S = 1.0
 
     def __init__(self):
         super().__init__()
@@ -1330,6 +1475,8 @@ class _LibusbTransport(_PyusbTransport):
         device has left the bus.
         """
         self._release_idle()
+        # python-libusb1 is bound to the bundled libusb before its first call.
+        _library()
 
         # Explicit open: usb1's lazy auto-open on first use is deprecated
         # (warns at every stream start) and skips the library's shutdown
@@ -1391,29 +1538,31 @@ class _LibusbTransport(_PyusbTransport):
     def stop_stream(self) -> None:
         """Stop the ISO stream and give control back to a reopened pyusb handle.
 
-        Matches the LVC reference: cancel transfers, drain events for ~2s,
-        join the event thread, send STOP, close the handle. Also undoes a
-        start that raised part way, so each step runs only on what was opened.
+        The event thread is joined, every transfer canceled, and events
+        handled until each transfer is back or ``TRANSFERS_BACK_WITHIN_S``
+        passes; then STOP is sent and the handle and context are closed.
+        A transfer still out at the bound never comes back -- Windows keeps
+        one from a Classic unplugged mid-stream and refuses its cancel -- and
+        python-libusb1's close waits on it without end, so that stream's
+        chain is abandoned instead (``_abandon``). Also undoes a start that
+        raised part way, so each step runs only on what was opened.
         """
         self._streaming = False
-        for xfer in self._transfers:
-            try:
-                xfer.cancel()
-            except Exception:
-                pass
-
-        # Drain cancelled transfers.
-        if self._ctx is not None:
-            deadline = time.monotonic() + 2.0
-            while time.monotonic() < deadline:
-                try:
-                    self._ctx.handleEventsTimeout(tv=0.1)
-                except Exception:
-                    break
-
+        # Joined before the cancels: a callback already past its streaming
+        # check would resubmit a transfer the loop below had canceled.
         if self._event_thread is not None:
             self._event_thread.join(timeout=3.0)
             self._event_thread = None
+
+        refused = Counter()
+        for xfer in self._transfers:
+            try:
+                xfer.cancel()
+            except usb1.USBError as e:
+                # Windows refuses every one (LIBUSB_ERROR_NOT_FOUND), and
+                # most come back all the same, completing with their error.
+                refused[type(e).__name__] += 1
+        still_out = self._transfers_still_out()
 
         if self._handle is not None:
             try:
@@ -1430,23 +1579,78 @@ class _LibusbTransport(_PyusbTransport):
                 self._handle.releaseInterface(0)
             except Exception:
                 pass
-            try:
-                self._handle.close()
-            except Exception:
-                pass
+        refusals = ', '.join(f'{count} {name}' for name, count in refused.items()) or 'none'
+        if still_out:
+            self._abandon(still_out, refusals)
+        else:
+            if refused:
+                logger.debug(
+                    '[FX2 Conn  ] every USB transfer came back; cancels refused: %s', refusals
+                )
+            if self._handle is not None:
+                try:
+                    self._handle.close()
+                except Exception:
+                    pass
+            # Paired with the explicit open() at stream start: dropping the
+            # reference without close() leaks the libusb context until GC.
+            # Every transfer is back and the handle closed above, so close()
+            # is safe here.
+            if self._ctx is not None:
+                self._ctx.close()
         self._transfers = []
-        # Paired with the explicit open() at stream start: dropping the
-        # reference without close() leaks the libusb context until GC. The
-        # transfers are cancelled and the handle closed above, so close()
-        # is safe here.
-        if self._ctx is not None:
-            self._ctx.close()
         self._ctx = None
         self._handle = None
         self._stream = None
         self._on_gone = None
 
         self._reopen_idle()
+
+    def _transfers_still_out(self) -> list:
+        """Handle events until every transfer is back or the bound passes; those still out.
+
+        Called with the event thread joined, so a transfer's ``isSubmitted()``
+        is python-libusb1's own record of it in flight.
+        """
+        deadline = time.monotonic() + self.TRANSFERS_BACK_WITHIN_S
+        while True:
+            out = [xfer for xfer in self._transfers if xfer.isSubmitted()]
+            if not out or time.monotonic() >= deadline:
+                return out
+            try:
+                self._ctx.handleEventsTimeout(tv=0.05)
+            except usb1.USBError:
+                # No event can be handled, so no transfer can come back.
+                return out
+
+    def _abandon(self, still_out: list, refusals: str) -> None:
+        """Leave this stream's python-libusb1 chain open: closing it waits on ``still_out`` forever.
+
+        Every close on the chain waits for its transfers, at the call, at
+        collection, and at interpreter exit, so each finalizer is detached:
+        the transfers', the handle's, the device's and the context's. A
+        detached one still listed by a live parent fails that parent's own
+        assertion, so none is left out. The objects are kept for the life of
+        the process, since the operating system may still own the transfers'
+        buffers; it frees them at exit. The transfers' finalizers are reached
+        through the handle's table and the context's under its mangled name:
+        python-libusb1's internals at the ``libusb1==3.4.0`` pin, which
+        ``tests/test_an_unplugged_fx2_closes_at_once.py`` runs on.
+        """
+        handle, ctx = self._handle, self._ctx
+        for finalizer in list(handle._finalizer_dict.values()):
+            finalizer.detach()
+        handle.close.detach()
+        handle.getDevice().close.detach()
+        ctx._USBContext__close.detach()
+        _ABANDONED_STREAMS.append((ctx, handle, list(self._transfers)))
+        logger.error(
+            '[FX2 Conn  ] the stream stopped with %d of %d USB transfers never back '
+            '(cancels refused: %s); its USB resources stay open until LumaViewPro exits',
+            len(still_out),
+            len(self._transfers),
+            refusals,
+        )
 
     def _iso_callback(self, transfer):
         """libusb1 callback -- called when an ISO transfer completes.
@@ -1455,18 +1659,24 @@ class _LibusbTransport(_PyusbTransport):
         is where the device marks a frame's end. A failed packet, and a
         transfer that failed whole, go to the stream in their place: their
         bytes are missing from the frame they fell in.
+
+        A transfer that ends once the stop has begun is the stop's, whatever
+        its status: Windows ends each one the stop takes back as failed, not
+        canceled, and the stream it would count against is over.
         """
+        if not self._streaming:
+            return
         status = transfer.getStatus()
         if status == usb1.TRANSFER_CANCELLED:
             return
         if status == usb1.TRANSFER_COMPLETED:
             for packet_status, buf in transfer.iterISO():
                 if packet_status != usb1.TRANSFER_COMPLETED:
-                    self._stream.fail()
+                    self._stream.fail(f'ISO packet failed, libusb status {packet_status}')
                 else:
                     self._stream.packet(buf)
         else:
-            self._stream.fail()
+            self._stream.fail(f'ISO transfer failed, libusb status {status}')
         # Resubmit for continuous streaming.
         if self._streaming:
             try:
@@ -1517,12 +1727,13 @@ class _LibusbTransport(_PyusbTransport):
                     )
 
 
-class _WinUsbTransport(_PyusbTransport):
-    """Windows: the ISO stream, and control while it runs, through WinUSB (``src/_lumascope/drivers/winusb_iso.py``)."""
+class _WinUsbTransport(_LibusbTransport):
+    """Windows: the libusb transport, with the driver bindings Windows keeps.
 
-    def __init__(self):
-        super().__init__()
-        self._reader = None
+    The stream and control run through libusb as on macOS and Linux, over
+    the WinUSB driver Windows binds to the device; only which driver is
+    bound is Windows' own, read through SetupAPI.
+    """
 
     @staticmethod
     def bindings(identity: str) -> list[DeviceBinding]:
@@ -1531,68 +1742,9 @@ class _WinUsbTransport(_PyusbTransport):
         Raises:
             CameraUsbLookupFailedError: A SetupAPI call failed.
         """
-        from _lumascope.drivers.winusb_iso import device_bindings
+        from _lumascope.drivers.windows_usb import device_bindings
 
         return device_bindings(identity)
-
-    def control_out(self, request: int, value: int, index: int, data: bytes, timeout: int) -> int:
-        if self._reader is not None:
-            return self._reader.device.control_transfer(0x40, request, value, index, data=data)
-        return super().control_out(request, value, index, data, timeout)
-
-    def start_stream(self, stream: _ByteStream, on_gone: Callable[[], None]) -> None:
-        """Stream ISO packets, and each failed read or packet, into ``stream``.
-
-        The reader calls both from its one thread, in arrival order, so a
-        failure lands in the frame it fell in. ``on_gone`` is not called: the
-        WinUSB reader reports no removal of its own, so an unplug is heard as
-        the stream's silence.
-        """
-        from _lumascope.drivers.winusb_iso import WinUsbIsoReader
-
-        # Release the pyusb handle -- WinUSB needs exclusive device access.
-        self._release_idle()
-
-        reader = WinUsbIsoReader(
-            VID,
-            PID_APP,
-            pipe_id=0x82,
-            alt_interface=ISO_ALT_INTERFACE,
-            num_slots=ISO_NUM_TRANSFERS,
-            packets_per_xfer=ISO_NUM_PACKETS,
-            on_data=stream.packet,
-            on_error=stream.fail,
-        )
-        reader.start()
-        # Held before START, so a START that raises leaves the running
-        # reader where stop_stream stops it. It also routes control
-        # transfers through the reader while streaming: without it, any LED
-        # command or exposure/gain change during streaming would fail on
-        # Windows (the branch the 4.0.0-LVCtest integration dropped from the
-        # LVC upstream).
-        self._reader = reader
-
-        # Send VR_START_STREAMING through the WinUSB reader (can't use
-        # the pyusb handle -- it's released).
-        reader.device.control_transfer(0x40, VR_START_STREAMING, 0, 0)
-
-        logger.info(
-            '[FX2 Conn  ] streaming started (WinUSB ISO alt %d, EP 0x82)',
-            ISO_ALT_INTERFACE,
-        )
-
-    def stop_stream(self) -> None:
-        """Stop the WinUSB stream and give control back to a reopened pyusb handle."""
-        if self._reader is not None:
-            try:
-                self._reader.device.control_transfer(0x40, VR_STOP_STREAMING, 0, 0)
-            except Exception as e:
-                # The reader is stopped below whatever the camera answered; the
-                # camera may still be streaming until it is reopened.
-                logger.warning('[FX2 Conn  ] VR_STOP_STREAMING not taken: %s', e)
-            self._reader.stop()
-            self._reader = None
-        self._reopen_idle()
 
 
 def _platform_transport_class() -> type[_PyusbTransport]:
@@ -1601,26 +1753,8 @@ def _platform_transport_class() -> type[_PyusbTransport]:
 
 
 def _platform_transport() -> _PyusbTransport:
-    """The transport for this host, with the USB libraries it needs.
-
-    Raises:
-        ImportError: pyusb, or python-libusb1 off Windows, is not installed.
-    """
-    if not _HAS_USB:
-        raise ImportError(
-            'pyusb is required for FX2 hardware access. Install with: pip install pyusb'
-        )
-    if _platform_transport_class() is _WinUsbTransport:
-        return _WinUsbTransport()
-    # libusb1 is needed for ISO streaming on macOS/Linux. Fail fast so an
-    # LS620 user on macOS without libusb1 gets a clear install hint, not a
-    # confusing runtime error 30 seconds in when they hit "start streaming".
-    if not _HAS_USB1:
-        raise ImportError(
-            'libusb1 (python-libusb1) is required for FX2 ISO streaming '
-            'on macOS / Linux. Install with: pip install -r requirements.txt'
-        )
-    return _LibusbTransport()
+    """The transport for this host."""
+    return _platform_transport_class()()
 
 
 def host_bindings(identity: str) -> list[DeviceBinding] | None:
@@ -1634,6 +1768,88 @@ def host_bindings(identity: str) -> list[DeviceBinding] | None:
         CameraUsbLookupFailedError: The bindings could not be read.
     """
     return _platform_transport_class().bindings(identity)
+
+
+def _library_name(gate: _Fx2Gate) -> str:
+    """The USB library this process reads the bus through, for the log."""
+    return f'libusb {gate.library_version or "(version unread)"} from {gate.library_path}'
+
+
+def _library_devices(gate: _Fx2Gate, vendor_ids: set[int]) -> list[Any]:
+    """Every device of ``vendor_ids`` the USB library sees, in the order it lists them.
+
+    The one enumeration of the bus through the bundled libusb, which this
+    module alone loads.
+
+    Raises:
+        usb.core.USBError, usb.core.NoBackendError: The library could not
+            list the bus.
+    """
+    return list(
+        usb.core.find(
+            find_all=True,
+            custom_match=lambda d: d.idVendor in vendor_ids,
+            backend=gate.backend,
+        )
+    )
+
+
+def usb_library_census(vendor_ids: Iterable[int]) -> UsbCensus:
+    """Each present device of ``vendor_ids`` the bundled USB library sees, as the census.
+
+    Its bus and port path, and the speed it negotiated; the library cannot
+    say what its port could do, and the host binds no driver to it. A
+    bundled libusb not in use, or one that cannot list the bus, gives a
+    census that says why.
+    """
+    gate = _gate()
+    if not gate.available:
+        return UsbCensus(
+            source='the USB library',
+            devices=(),
+            unreadable=f'the USB library is not in use: {gate.library_refusal}',
+        )
+    library = _library_name(gate)
+    try:
+        devices = _library_devices(gate, set(vendor_ids))
+    except (*_usb_errors(), usb.core.NoBackendError) as e:
+        # Told in the census itself: the bus is not known, not empty.
+        return UsbCensus(source=library, devices=(), unreadable=f'could not list the bus: {e}')
+    return UsbCensus(
+        source=library, devices=tuple(_census_device(d) for d in devices), unreadable=None
+    )
+
+
+def _census_device(device: Any) -> CensusDevice:
+    """A device the library listed, as the census records it; a field it could not read is named."""
+    unreadable = []
+    fields = {}
+    for name in ('idVendor', 'idProduct', 'bus', 'port_numbers', 'speed'):
+        try:
+            fields[name] = getattr(device, name)
+        except Exception as e:
+            # Recorded on the device: the census lists what it could read of each.
+            unreadable.append(f'{name} ({type(e).__name__}: {e})')
+            fields[name] = None
+    ports = fields['port_numbers']
+    location = None
+    if fields['bus'] is not None:
+        location = f'bus {fields["bus"]}' + (
+            f' port {".".join(str(p) for p in ports)}' if ports else ''
+        )
+    vendor_id = f'{fields["idVendor"]:04X}' if fields['idVendor'] is not None else None
+    return CensusDevice(
+        vendor_id=vendor_id,
+        product_id=f'{fields["idProduct"]:04X}' if fields['idProduct'] is not None else None,
+        vendor=CENSUS_VENDORS.get(vendor_id) if vendor_id else None,
+        instance_id=None,
+        location=location,
+        present=True,
+        driver=None,
+        speed_mbps=_LIBUSB_SPEED_MBPS.get(fields['speed']),
+        port_best_mbps=None,
+        unreadable=tuple(unreadable),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1654,6 +1870,21 @@ class _FX2AbsentError(Fault, RuntimeError):
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'fx2_absent': None}
     title = 'Camera Not Found'
+    person_words = (
+        "No camera was found on USB. Check its USB cable and the microscope's power, "
+        'then restart LumaViewPro.'
+    )
+
+
+def connection_failure() -> Exception | None:
+    """Why this process's one attempt to connect the FX2 failed; None when it
+    was not made or succeeded.
+
+    ``_FX2AbsentError`` when no FX2 is on the bus. The scope reads it after
+    the camera and the LED board have each met it, to tell them as one
+    failure.
+    """
+    return _FX2Connection._failure
 
 
 class _FX2Connection:
@@ -1677,6 +1908,12 @@ class _FX2Connection:
     """
 
     _instance: _FX2Connection | None = None
+    # The first attempt's failure, raised to every later caller: the camera
+    # and the LED board are one device, so one bring-up makes one attempt
+    # and both meet its one outcome, never a second 15 s wait for a
+    # bootloader that did not re-enumerate. Never cleared: a replugged
+    # scope is a new process, as for ``removed``.
+    _failure: Exception | None = None
     _instance_lock = threading.Lock()
 
     FIRMWARE_RE_ENUM_TIMEOUT = 15.0  # seconds to wait for re-enumeration
@@ -1689,15 +1926,16 @@ class _FX2Connection:
     def get(cls) -> _FX2Connection:
         """Return the singleton, constructing it on first call.
 
-        Raises on construction failure (no FX2 hardware, no pyusb, firmware
+        Raises on construction failure (no FX2 hardware, a firmware
         upload timeout, etc.) -- the registry catches the exception and
-        falls through to the next candidate driver.
+        falls through to the next candidate driver. The first call's
+        failure is held and raised again to every later call
+        (``connection_failure``).
 
         Returns:
             _FX2Connection: The shared singleton instance.
 
         Raises:
-            ImportError: pyusb (or libusb1 on macOS/Linux) is not installed.
             _FX2AbsentError: No Lumascope FX2 device is on the bus.
             CameraUsbNotFoundError: The firmware was uploaded and the device
                 did not re-enumerate within the timeout window.
@@ -1705,15 +1943,24 @@ class _FX2Connection:
                 uploading to the device failed.
             CameraUsbDriverUnusableError: A device is bound to a driver that
                 cannot serve it.
+            CameraRunningLumaViewFirmwareError: The Classic is still running
+                LumaView's firmware.
             CameraUsbLookupFailedError: The bindings could not be read.
             CameraFirmwareMissingError: The firmware file is not in the
                 installation.
+            DriverDeclinedError: The bundled libusb is not in use.
         """
         if cls._instance is not None:
             return cls._instance
         with cls._instance_lock:
             if cls._instance is None:
-                cls._instance = cls(_platform_transport())
+                if cls._failure is not None:
+                    raise cls._failure
+                try:
+                    cls._instance = cls(_platform_transport())
+                except Exception as failure:
+                    cls._failure = failure
+                    raise
             return cls._instance
 
     @classmethod
@@ -1731,6 +1978,7 @@ class _FX2Connection:
                 except Exception:
                     pass
             cls._instance = None
+            cls._failure = None
 
     def __init__(self, transport: _PyusbTransport):
         self._transport = transport
@@ -1771,9 +2019,41 @@ class _FX2Connection:
         never the other's: the bootloader's identity is every EEPROM-less
         Cypress FX2's, so another vendor's board unbound there says nothing
         about a Lumascope already running its firmware.
+
+        Where the host lists its own devices (Windows), both identities are
+        read first, and with no device of either plugged in no FX2 is here:
+        said from that list, without loading the USB library, which a PC
+        with no Classic must never load (the module docstring).
+
+        A Classic found under neither, still running LumaView's firmware, is
+        refused as that, never as absent: its words say how to free it.
         """
         transport = self._transport
-        self._check_bindings(FX2_FIRMWARE)
+        listed = {
+            identity: transport.bindings(identity) for identity in (FX2_FIRMWARE, FX2_BOOTLOADER)
+        }
+        if all(
+            devices is not None and not any(device.present for device in devices)
+            for devices in listed.values()
+        ):
+            running_lumaview = [d for d in transport.bindings(FX2_LUMAVIEW) if d.present]
+            if running_lumaview:
+                self._refuse_lumaview_firmware(running_lumaview[0].describe())
+            seen = '; '.join(
+                f'{DEVICE_NAMES[identity]}: {device.describe()}'
+                for identity, devices in listed.items()
+                for device in devices
+            )
+            logger.info(
+                '[FX2 Conn  ] no FX2 found; Windows lists no device of either identity '
+                'plugged in (seen before: %s)',
+                seen or 'none',
+            )
+            raise _FX2AbsentError(
+                f'No Lumascope FX2 device found (Windows lists no device under PID '
+                f'0x{PID_APP:04X} or 0x{PID_BOOT:04X})'
+            )
+        self._check_bindings(FX2_FIRMWARE, listed[FX2_FIRMWARE])
         with _usb_call_failed('opening the running firmware'):
             dev = transport.find(PID_APP)
             if dev is not None:
@@ -1785,10 +2065,15 @@ class _FX2Connection:
                 )
                 return
 
-        self._check_bindings(FX2_BOOTLOADER)
+        self._check_bindings(FX2_BOOTLOADER, listed[FX2_BOOTLOADER])
         with _usb_call_failed('finding the bootloader'):
             dev = transport.find(PID_BOOT)
         if dev is None:
+            with _usb_call_failed("finding LumaView's firmware"):
+                running_lumaview = transport.find(PID_LUMAVIEW)
+            if running_lumaview is not None:
+                self._refuse_lumaview_firmware(transport.describe(running_lumaview))
+            logger.info('[FX2 Conn  ] no FX2 found; %s', transport.vendor_devices())
             raise _FX2AbsentError(
                 f'No Lumascope FX2 device found (checked PID 0x{PID_APP:04X} and 0x{PID_BOOT:04X})'
             )
@@ -1813,7 +2098,7 @@ class _FX2Connection:
             if dev is not None:
                 logger.info('[FX2 Conn  ] device: %s', transport.describe(dev))
                 # The running firmware is a new device, bound on its own.
-                self._check_bindings(FX2_FIRMWARE)
+                self._check_bindings(FX2_FIRMWARE, transport.bindings(FX2_FIRMWARE))
                 with _usb_call_failed('opening the uploaded firmware'):
                     transport.open(dev)
                 logger.info(
@@ -1822,25 +2107,47 @@ class _FX2Connection:
                 )
                 return
 
+        logger.info('[FX2 Conn  ] the uploaded firmware not found; %s', transport.vendor_devices())
         raise CameraUsbNotFoundError(
             f'The FX2 did not re-enumerate as PID 0x{PID_APP:04X} after its firmware '
             f'upload (waited {self.FIRMWARE_RE_ENUM_TIMEOUT:.0f}s)'
         )
 
-    def _check_bindings(self, identity: str) -> None:
+    @staticmethod
+    def _refuse_lumaview_firmware(device: str) -> NoReturn:
+        """Refuse a Classic found running LumaView's firmware, naming ``device``.
+
+        Its driver is never checked: on Windows it is on LumaView's, which
+        the binding check would call a wrong driver and offer to repair.
+
+        Raises:
+            CameraRunningLumaViewFirmwareError: Always.
+        """
+        logger.info(
+            "[FX2 Conn  ] a Classic still running LumaView's firmware (PID 0x%04X): %s",
+            PID_LUMAVIEW,
+            device,
+        )
+        raise CameraRunningLumaViewFirmwareError(
+            f"Lumascope Classic still running LumaView's firmware (PID 0x{PID_LUMAVIEW:04X}): "
+            f'{device}'
+        )
+
+    def _check_bindings(self, identity: str, devices: list[DeviceBinding] | None) -> None:
         """Log which driver each device of ``identity`` is bound to; refuse
-        one that cannot work.
+        one not on LumaViewPro's package.
+
+        ``devices`` is the transport's read of ``identity`` (``bindings``),
+        None where the host binds no driver to a device.
 
         Windows binds each identity on its own, and pyusb sees a device only
         through a driver libusb can drive, so a device on no driver or the
         wrong one would otherwise read as no camera at all.
 
         Raises:
-            CameraUsbDriverUnusableError: A present device's driver cannot
-                serve what LumaViewPro does with it, naming each such device.
-            CameraUsbLookupFailedError: The bindings could not be read.
+            CameraUsbDriverUnusableError: A present device is on no driver
+                or another package, naming each such device.
         """
-        devices = self._transport.bindings(identity)
         if devices is None:
             return
         for binding in devices:
@@ -1926,9 +2233,8 @@ class _FX2Connection:
 
         While streaming, the pyusb handle is closed -- only one handle
         on the device at a time. The transport routes through whichever
-        streaming handle is currently live (libusb1 on macOS/Linux, WinUSB
-        reader on Windows), or the pyusb handle otherwise. Callers don't
-        need to care which path is active.
+        streaming handle is currently live (libusb1's), or the pyusb handle
+        otherwise. Callers don't need to care which path is active.
 
         Args:
             request: USB vendor request code.
@@ -2061,19 +2367,16 @@ class _FX2Connection:
                 # so a reader left running would be reached by no stop, and
                 # the next start would open a second beside it.
                 self._transport.stop_stream()
-                # A transport's own typed fault, and anything that is not
-                # the USB library's, leaves as itself.
-                if not isinstance(error, _usb_errors()):
+                # What the USB library or the transport raised, a timeout or
+                # a device gone before its stream's handle opened among it,
+                # is a stream that did not start, as every camera's start
+                # says it; anything else is the driver's own defect and
+                # leaves as itself.
+                if not isinstance(error, (*_usb_errors(), HardwareError)):
                     raise
-                words = f'{type(error).__name__}: {error}'
-                if _is_usb_timeout(error):
-                    fault = CameraNoAnswerError(
-                        f'The camera did not answer the stream start: {words}'
-                    )
-                else:
-                    fault = CameraStreamStartFailedError(
-                        f'The camera stream did not start: {words}'
-                    )
+                fault = CameraStreamStartFailedError(
+                    f'The camera stream did not start: {type(error).__name__}: {error}'
+                )
                 self._raise_failed(fault, error, 'stream start')
             self._streaming = True
 
@@ -2156,34 +2459,6 @@ class _FX2Connection:
 
 
 # ---------------------------------------------------------------------------
-# _FX2ImageHandler -- frame buffering (inherits LVP's ImageHandlerBase)
-# ---------------------------------------------------------------------------
-
-
-class _FX2ImageHandler(ImageHandlerBase):
-    """Thread-safe frame buffer for FX2 camera.
-
-    The LVC reference driver carried a standalone fallback implementation
-    with its own ``_new``/``_failure_count`` state for running outside
-    LVP. We drop that here -- the 4.1.0-dev module only runs inside LVP,
-    so ``ImageHandlerBase`` is always available and its behavior is what
-    the rest of the camera stack expects.
-
-    The base class implements ``_store_frame`` / ``get_last_image`` /
-    ``_record_failure`` / ``reset``; this handler only says when its camera
-    has been removed, so a frame buffered before an unplug is not handed out
-    as current.
-    """
-
-    def __init__(self, camera: FX2Camera):
-        super().__init__()
-        self._camera = camera
-
-    def _detached(self) -> bool:
-        return self._camera._device_removed
-
-
-# ---------------------------------------------------------------------------
 # _UnplugWatch -- hearing an unplug in a stream that sends no error
 # ---------------------------------------------------------------------------
 
@@ -2258,7 +2533,7 @@ class _UnplugWatch:
 # ---------------------------------------------------------------------------
 
 
-@_register_if_fx2_available(camera_registry, REGISTRY_NAME, priority=80)
+@camera_registry.register(REGISTRY_NAME, priority=80)
 class FX2Camera(Camera):
     """Camera driver for Lumascope Classic (MT9P031 via FX2 USB).
 
@@ -2278,10 +2553,6 @@ class FX2Camera(Camera):
     # default so capability consumers (buffer sizing, save-format selection)
     # treat FX2 frames as 8-bit from the start, matching IDSCamera.
     native_bit_depth = 8
-
-    def significant_bits_for_format(self, pixel_format: str | None) -> int:
-        """FX2 delivers 8-bit payloads regardless of any format string."""
-        return 8
 
     # How often to log streaming stats (seconds). Set to 0 to disable.
     STATS_LOG_INTERVAL = 10.0
@@ -2320,7 +2591,6 @@ class FX2Camera(Camera):
         # applies it, since connect() sets the window first.
         self._exposure_ms = self.DEFAULT_EXPOSURE_MS
         self._gain_reg = 0x0008  # default = 1.0x = 0 dB
-        self._pixel_format = 'Mono8'
 
         self.stream_stats = StreamStats()
 
@@ -2362,32 +2632,6 @@ class FX2Camera(Camera):
 
         atexit.register(_atexit_drain)
 
-    # -- Context manager support ------------------------------------------
-    # `with FX2Camera() as cam:` ensures stop_grabbing + disconnect run
-    # via __exit__ regardless of whether the body raises. This is the
-    # primary recommended cleanup pattern for ad-hoc scripts and tests
-    # -- the atexit hook above is a safety net for code that doesn't use
-    # the context manager (e.g., long-lived LVP UI sessions where the
-    # camera is held by the Lumascope object for the lifetime of the
-    # app, not inside a `with` block).
-
-    def __enter__(self) -> FX2Camera:
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        # Best-effort cleanup. Swallow exceptions in cleanup so the
-        # original exception (if any) propagates correctly.
-        try:
-            if self.is_grabbing():
-                self.stop_grabbing()
-        except Exception as e:
-            logger.warning('[FX2 Cam   ] __exit__ stop_grabbing failed: %s', e)
-        try:
-            self.disconnect()
-        except Exception as e:
-            logger.warning('[FX2 Cam   ] __exit__ disconnect failed: %s', e)
-        # Returning None / False propagates any exception from the with-body.
-
     # -- Connection --------------------------------------------------------
 
     def connect(self) -> bool:
@@ -2422,15 +2666,20 @@ class FX2Camera(Camera):
             _StreamEnd(gone=True, reason=reason)
         )
         self.model_name = 'MT9P031-LS620'
-        self._init_sensor()
-        self.cam_image_handler = _FX2ImageHandler(self)
-        # Fresh handler starts with an empty dispatch list; re-push any durable
-        # listeners so a reconnect keeps delivering frames to recording / plugins.
-        self._reapply_frame_callbacks()
-        self._active = True
-        self._load_profile()
-        self._query_dynamic_capabilities()
-        self.init_camera_config()
+        # The connection is open from here: a fault is the camera's set-up.
+        try:
+            self._init_sensor()
+            self.cam_image_handler = ImageHandlerBase()
+            # Fresh handler starts with an empty dispatch list; re-push any durable
+            # listeners so a reconnect keeps delivering frames to recording / plugins.
+            self._reapply_frame_callbacks()
+            self._active = True
+            self._load_profile()
+            self.init_camera_config()
+        except HardwareError as e:
+            raise CameraSetupFailedError(
+                f'FX2 camera found, its set-up failed: {type(e).__name__}: {e}'
+            ) from e
         logger.info('[FX2 Cam   ] connected: %s', self.model_name)
         return True
 
@@ -2443,42 +2692,40 @@ class FX2Camera(Camera):
         logger.info('[FX2 Cam   ] disconnected')
         return True
 
-    def is_connected(self) -> bool:
-        return self._active is not None and bool(self._active) and not self._device_removed
+    # One second, deliberately: as long as these units need, and no longer.
+    # The stream stays clean far past it (an LS620 ran to the register's
+    # 65535 rows), but the API's fixed 5 s wait for a new capture and the
+    # stream check's bound after a long-to-short exposure change both
+    # misfire above a few seconds, and 65535 rows is only 2.8 s at the
+    # narrowest window. Past the readout (about 233 ms at 1900 wide, 84 ms
+    # at 1000, 32 ms at 500) the sensor adds blanking rows and the frame
+    # stretches to the exposure (frame_time_s), which the stream handles.
+    _SAFE_EXPOSURE_MAX_MS = 1000
 
-    def _query_dynamic_capabilities(self):
-        """Populate profile's dynamic gain / exposure fields.
+    # The FX2 has no SDK to ask: its ranges are the MT9P031 datasheet's and
+    # the driver's row time, answered here rather than stored.
 
-        FX2 has no SDK to query -- these are hardcoded from the MT9P031
-        datasheet and the driver's row-time constant. We fill them in
-        here so the rest of LVP can read ``scope.capabilities`` or
-        ``camera.profile.gain.total_max_db`` and get real numbers
-        instead of the ``None`` defaults.
-        """
-        self.profile.gain.total_min_db = GAIN_MIN_DB
-        self.profile.gain.total_max_db = GAIN_MAX_DB
-        # One shutter row at the full window: the shortest exposure
-        # every window the driver allows can give (a narrower window's
-        # row is shorter, so it reaches this to within its own row).
-        self.profile.exposure_min_us = exposure_s(1, column_size_for(IMG_WIDTH)) * 1e6
-        # One second, deliberately: as long as these units need, and no
-        # longer. The stream stays clean far past it (an LS620 ran to the
-        # register's 65535 rows), but the API's fixed 5 s wait for a new
-        # capture and the stream check's bound after a long-to-short
-        # exposure change both misfire above a few seconds, and 65535
-        # rows is only 2.8 s at the narrowest window. Past the readout
-        # (about 233 ms at 1900 wide, 84 ms at 1000, 32 ms at 500) the
-        # sensor adds blanking rows and the frame stretches to the
-        # exposure (frame_time_s), which the stream handles.
-        SAFE_EXPOSURE_MAX_MS = 1000
-        self.profile.exposure_max_us = SAFE_EXPOSURE_MAX_MS * 1000
-        logger.debug(
-            '[FX2 Cam   ] profile capabilities: gain %.3f-%.3f dB, exposure %.3f-%.3f ms',
-            self.profile.gain.total_min_db,
-            self.profile.gain.total_max_db,
-            self.profile.exposure_min_us / 1000,
-            self.profile.exposure_max_us / 1000,
-        )
+    @property
+    def min_exposure(self) -> float:
+        """The shortest exposure the sensor gives now, in milliseconds: one
+        shutter row at the window in force (a narrower window's row is
+        shorter)."""
+        return exposure_s(1, column_size_for(self._width)) * 1000.0
+
+    @property
+    def max_exposure(self) -> float:
+        """The longest exposure the driver writes, in milliseconds."""
+        return float(self._SAFE_EXPOSURE_MAX_MS)
+
+    @property
+    def min_gain(self) -> float:
+        """The least gain the driver writes, in dB."""
+        return GAIN_MIN_DB
+
+    @property
+    def max_gain(self) -> float:
+        """The most gain the driver writes, in dB."""
+        return GAIN_MAX_DB
 
     # -- Sensor init -------------------------------------------------------
 
@@ -2529,15 +2776,17 @@ class FX2Camera(Camera):
 
         # Set default window to full 1900x1900 -- also configures the
         # col_size/row_size registers correctly with centering.
-        if self.set_frame_size(IMG_WIDTH, IMG_HEIGHT) is False:
+        try:
+            self.set_frame_size(IMG_WIDTH, IMG_HEIGHT)
+        except CameraWriteFailedError as e:
             # The neighboring init register writes raise on a USB failure and
             # abort connect(); the window apply must not be quieter. Swallowed
             # here, connect() would report success with the sensor still at
             # its power-on window and the ISO frame parser desynced on the
             # mismatched byte count -- garbage live view with no error.
             raise CameraWriteFailedError(
-                'The camera did not take its initial window during sensor init'
-            )
+                f'The camera did not take its initial window during sensor init: {e}'
+            ) from e
 
         logger.info('[FX2 Cam   ] MT9P031 sensor initialized (reset, PLL, window)')
 
@@ -2606,9 +2855,11 @@ class FX2Camera(Camera):
         self.stream_stats.record_counts(self._fx2.stream.take_counts())
 
         s = self.stream_stats.summary()
+        causes = '; '.join(f'{cause} x{n}' for cause, n in s['usb_failures'].items())
+        causes = f' ({causes})' if causes else ''
         logger.info(
             '[FX2 Cam   ] streaming stopped: %d frames in %.1fs (%.1f fps avg), '
-            '%d partial, %d shifted, %d USB errors, %.1f MB total, '
+            '%d partial, %d shifted, %d USB errors%s, %.1f MB total, '
             'delimiters %d missing / %d wrong',
             s['good_frames'],
             s['elapsed_s'],
@@ -2616,12 +2867,13 @@ class FX2Camera(Camera):
             s['partial_frames'],
             s['shifted_frames'],
             s['usb_errors'],
+            causes,
             s['total_MB'],
             s['delimiters_missing'],
             s['delimiters_wrong'],
         )
 
-    def is_grabbing(self) -> bool:
+    def _is_grabbing(self) -> bool:
         return self._grabbing and self._grab_thread is not None and self._grab_thread.is_alive()
 
     # -- Grab loop ---------------------------------------------------------
@@ -2655,12 +2907,14 @@ class FX2Camera(Camera):
             h = self._height
             layout = frame_layout(w, h)
 
+            # Recorded before the idle pass returns: a failed transfer carries
+            # no bytes, so an unplug's failures come in a pass with none.
             counts = stream.take_counts()
+            stats.record_counts(counts)
             frames = stream.take_frames()
             if not frames and not counts.arrived:
                 time.sleep(0.005)
                 continue
-            stats.record_counts(counts)
 
             for frame_data, damaged, handed_over in frames:
                 # Only a frame of exactly its window's length, with nothing
@@ -2770,19 +3024,6 @@ class FX2Camera(Camera):
             )
         self._schedule_async_teardown()
 
-    # -- Grab API (mostly inherits from Camera; override for clarity) ------
-
-    def grab_new_capture(self, timeout_s: float = 5.0) -> Frame | None:
-        """Block until a NEW frame arrives. Used by autofocus / protocols."""
-        self.cam_image_handler.reset()
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            frame = self.cam_image_handler.get_last_image()
-            if frame is not None:
-                return frame
-            time.sleep(0.01)
-        return None
-
     # -- Frame size --------------------------------------------------------
 
     def _frame_grid(self) -> FrameGrid:
@@ -2800,20 +3041,18 @@ class FX2Camera(Camera):
             size_min=(self.FRAME_SIZE_MIN, self.FRAME_SIZE_MIN),
         )
 
-    def _set_hardware_window(self, plan) -> bool:
+    def _set_hardware_window(self, plan) -> None:
         """Set the sensor readout window to the planned acquisition.
 
         The sizes written are one larger than the window; the sensor outputs
         two more columns and rows than the window, of which the wire keeps
-        the window (``frame_layout``). The sensor centres the window itself
+        the window (``frame_layout``). The sensor centers the window itself
         (``_column_start``, ``_row_start``).
 
-        Returns False when a sensor-register write fails -- the same failure
-        contract the Camera base class documents and the pylon / IDS drivers
-        implement, so the camera-write authority upstream sees one rejection
-        signal from every driver.
-
         Raises:
+            CameraWriteFailedError: A sensor-register write failed -- the
+                same failure contract the Camera base class documents and
+                the pylon / IDS drivers implement.
             CameraNoAnswerError: A register write timed out. Nothing is read
                 back, so each of the five writes decides whether the window
                 was applied.
@@ -2845,12 +3084,9 @@ class FX2Camera(Camera):
                 REG_EXPOSURE, shutter_width_for(self._exposure_ms / 1000.0, sensor_w)
             )
         except HardwareError as e:
-            # Translate a USB write failure into the base contract's explicit
-            # False -- the rejection signal the pylon and IDS set_frame_size
-            # already return, which the camera-write authority upstream turns
-            # into its keep-prior-cache branch. The window fields mutate only
-            # after all five writes land, so a failed apply never lets
-            # get_frame_size() report geometry the sensor never took.
+            # The window fields mutate only after all five writes land, so a
+            # failed apply never lets get_frame_size() report geometry the
+            # sensor never took.
             logger.error(
                 '[FX2 Cam   ] set_frame_size(%dx%d) register write failed: %s: %s '
                 '(sensor window may be partially applied until the next '
@@ -2866,7 +3102,9 @@ class FX2Camera(Camera):
             # the failure path too.
             self._fx2.stream.flush()
             _raise_if_no_answer('frame size', e)
-            return False
+            raise CameraWriteFailedError(
+                f'The camera did not take the {w}x{h} window: {type(e).__name__}: {e}'
+            ) from e
 
         self._width = w
         self._height = h
@@ -2884,22 +3122,27 @@ class FX2Camera(Camera):
             row_start,
             col_start,
         )
-        return True
 
     def _hardware_frame_size(self):
         return {'width': self._width, 'height': self._height}
-
-    def get_min_frame_size(self):
-        return {'width': self.FRAME_SIZE_MIN, 'height': self.FRAME_SIZE_MIN}
 
     def get_max_frame_size(self):
         return {'width': IMG_WIDTH, 'height': IMG_HEIGHT}
 
     # -- Pixel format ------------------------------------------------------
 
-    def set_pixel_format(self, pixel_format: str) -> bool:
+    def set_pixel_format(self, pixel_format: str) -> None:
+        """Mono8 is the one format offered (``Camera.set_pixel_format``).
+
+        Raises:
+            CameraWriteFailedError: Any other format; nothing was written.
+        """
         # MT9P031 is 12-bit but the FX2 firmware streams top 8 bits only.
-        return pixel_format == 'Mono8'
+        if pixel_format != 'Mono8':
+            raise CameraWriteFailedError(
+                f'The camera does not offer the pixel format {pixel_format} '
+                '(it streams Mono8 only); nothing was written'
+            )
 
     def get_pixel_format(self) -> str:
         return 'Mono8'
@@ -2931,14 +3174,19 @@ class FX2Camera(Camera):
         exposure change before relying on the new value.
 
         Raises:
+            CameraWriteFailedError: The camera is not connected, so no
+                register write is attempted and nothing is recorded, as
+                ``write_node`` answers on the other drivers; or the
+                register write failed.
             CameraNoAnswerError: The register write timed out; the exposure
                 recorded stays the one before.
         """
-        # Refused while disconnected, as the other drivers do: no register
-        # write is attempted and nothing is recorded. connect() sets the
-        # active flag before init_camera_config() writes the defaults.
+        # connect() sets the active flag before init_camera_config() writes
+        # the defaults.
         if not self.is_connected():
-            return False
+            raise CameraWriteFailedError(
+                f'Exposure {exposure_ms} ms was not written: no camera is open'
+            )
         target_ms = float(exposure_ms)
         rows = shutter_width_for(target_ms / 1000.0, column_size_for(self._width))
         _cam_log.log(
@@ -2961,20 +3209,20 @@ class FX2Camera(Camera):
 
     @staticmethod
     def _column_start(column_size: int) -> int:
-        """The Column_Start that centres a window of ``column_size`` on the active array.
+        """The Column_Start that centers a window of ``column_size`` on the active array.
 
         RR R0x02 requires the form 4n with Mirror_Column clear, as the driver
-        leaves it; this is the nearest such value to the centred start, the
+        leaves it; this is the nearest such value to the centered start, the
         lower of two equally near.
         """
-        centred = (2592 - column_size) // 2 + 16
-        return ((centred + 1) // 4) * 4
+        centered = (2592 - column_size) // 2 + 16
+        return ((centered + 1) // 4) * 4
 
     @staticmethod
     def _row_start(h: int) -> int:
         """The Row_Start of an ``h``-row window: LumaView Classic's.
 
-        The window centred on the 1944-row active array, which starts at row
+        The window centered on the 1944-row active array, which starts at row
         54, made even by rounding up, as Classic made it.
         """
         start = (1944 - h) // 2 + 54
@@ -2985,7 +3233,7 @@ class FX2Camera(Camera):
 
     # -- Gain --------------------------------------------------------------
 
-    def gain(self, g: float) -> float | bool | None:
+    def gain(self, g: float) -> float:
         """Set gain in dB: the DS Table 15 setting nearest the request.
 
         A failed register write RAISES out of ``sensor_reg_write`` rather than
@@ -2997,16 +3245,16 @@ class FX2Camera(Camera):
         the camera last took.
 
         Returns:
-            float | bool | None: See ``Camera.gain``. False while disconnected:
-            refused, nothing written, as ``exposure_t`` answers -- a None there
-            reads to the API as applied, and it would record a gain the camera
-            never received.
+            float: See ``Camera.gain``.
 
         Raises:
+            CameraWriteFailedError: The camera is not connected, so nothing
+                was written, as ``exposure_t`` answers; or the register
+                write failed.
             CameraNoAnswerError: The register write timed out.
         """
         if not self.is_connected():
-            return False
+            raise CameraWriteFailedError(f'Gain {g} dB was not written: no camera is open')
         reg = _gain_db_to_register(g)
         _cam_log.log(
             VERBOSE,
@@ -3054,6 +3302,8 @@ class FX2Camera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> NoReturn:
         raise no_hardware_auto_mode('FX2', 'auto_gain', 'auto-gain')
 
@@ -3064,38 +3314,57 @@ class FX2Camera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> NoReturn:
         raise no_hardware_auto_mode('FX2', 'auto_gain_once', 'auto-gain')
-
-    def update_auto_gain_target_brightness(self, auto_target_brightness: float) -> NoReturn:
-        raise no_hardware_auto_mode('FX2', 'update_auto_gain_target_brightness', 'auto-gain')
-
-    def update_auto_gain_min_max(
-        self, min_gain_db: float | None = None, max_gain_db: float | None = None
-    ) -> NoReturn:
-        raise no_hardware_auto_mode('FX2', 'update_auto_gain_min_max', 'auto-gain')
 
     # -- Misc (no-op or trivial) ------------------------------------------
 
     def init_camera_config(self) -> None:
-        """Apply sensible defaults for exposure and gain on startup."""
-        self.exposure_t(self.DEFAULT_EXPOSURE_MS)
-        self.gain(0.0)  # 0 dB = 1x gain
+        """Apply the start-up exposure and gain.
+
+        Each step runs whatever the other did: a step the camera did not
+        take is logged and named in ``config_not_applied``, which bring-up
+        reports, and the camera stays connected with the rest applied.
+        """
+        self.config_not_applied = self._apply_config_steps(
+            [
+                (
+                    f'exposure {self.DEFAULT_EXPOSURE_MS:g} ms',
+                    lambda: self.exposure_t(self.DEFAULT_EXPOSURE_MS),
+                ),
+                ('gain 0 dB', lambda: self.gain(0.0)),  # 0 dB = 1x gain
+            ]
+        )
 
     def get_all_temperatures(self) -> dict:
         return {}  # MT9P031 has no temperature sensor
 
-    def set_max_acquisition_frame_rate(self, enabled: bool, fps: float = 1.0):
-        pass  # Frame rate is determined by PLL / exposure, not a software cap
+    def _set_hardware_binning(self, size: int) -> None:
+        """Binning 1 is the one factor offered (only 1x1 in this port).
 
-    def _set_hardware_binning(self, size: int) -> bool:
-        return size == 1  # only 1x1 supported in this port
+        Raises:
+            CameraWriteFailedError: Any other factor; nothing was written.
+        """
+        if size != 1:
+            raise CameraWriteFailedError(
+                f'Binning {size} is not offered (this camera bins 1 only); nothing was written'
+            )
 
     def get_binning_size(self) -> int:
         return 1
 
-    def set_test_pattern(self, enabled: bool = False, pattern: str = 'Black'):
-        pass  # MT9P031 has a test pattern register but it's not wired up
+    def set_test_pattern(self, enabled: bool = False, pattern: str = 'Black') -> NoReturn:
+        """The MT9P031 has a test pattern register, but this driver does not
+        write it, so no pattern is offered.
+
+        Raises:
+            CameraWriteFailedError: Always; nothing was written.
+        """
+        raise CameraWriteFailedError(
+            'A test pattern is not offered (this camera has none wired); nothing was written'
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -3103,14 +3372,14 @@ class FX2Camera(Camera):
 # ---------------------------------------------------------------------------
 
 
-@_register_if_fx2_available(led_registry, REGISTRY_NAME, priority=80)
+@led_registry.register(REGISTRY_NAME, priority=80)
 class FX2LEDController:
     """LED controller for Lumascope Classic via FX2 I2C at address 0x2A.
 
     **Thin command translator.** The LVC reference carried a ``led_ma``
     dict and client-side state tracking read back from it. That existed
     because the pre-4.1 GUI owned LED state. In 4.1 the API owns state via
-    ``IlluminationAPI._led_state`` / ``get_led_states`` / ``restore_led_state``,
+    ``IlluminationAPI._led_state`` / ``led_states`` / ``restore_led_state``,
     so this driver keeps no LED state and answers no state queries.
 
     **LED channel -> I2C ASCII byte mapping** lives in this class only:
@@ -3118,12 +3387,6 @@ class FX2LEDController:
     ('C'/'B'/'A'/'D') which the FX2 peripheral controller uses on the
     wire. Never leak the ASCII form above the driver -- that's a
     project-memory directive.
-
-    **Fast variants.** The LED protocol requires ``led_on_fast`` /
-    ``led_off_fast`` / ``leds_off_fast`` for time-critical toggling.
-    These FX2 variants are IDENTICAL to the normal versions -- the I2C
-    writes have no serial-handshake latency to skip, so "fast" is the
-    same as "normal".
     """
 
     # The LEDs are driven over I2C, not text: the diagnostic door sends nothing.
@@ -3149,32 +3412,7 @@ class FX2LEDController:
     # LSB of the wire's resolution.
     _BRIGHTNESS_MAX = 0xFE
 
-    # ------------------------------------------------------------------
-    # Byte-level wire trace for bench investigation of the "illumination
-    # slider > ~150 mA silently fails to light LED on LS620 FX2"
-    # report (2026-04-16). Captures:
-    #   * LED-toggle entry at FX2LEDController.led_on (mA + type)
-    #   * mA->brightness conversion input/output
-    #   * Each of the 3 I2C bytes written (hex dump)
-    #   * PREAMBLE-COLLISION flag when brightness == 0xFF (historically the
-    #     saturated byte; _ma_to_brightness now stops at _BRIGHTNESS_MAX, so
-    #     the flag firing means the ceiling has been bypassed)
-    # Companion gates live in src/_lumascope/modules/lumascope_api/illumination.py
-    # (cache-equality check) and ui/layer_control.py (slider vs text entry
-    # points). Toggle by either:
-    #   * set fx2_debug_wire_enabled: true in the settings, which the
-    #     session passes in as ``debug_wire``
-    #   * flip _FX2_DEBUG_WIRE = True  below
-    # ------------------------------------------------------------------
-    _FX2_DEBUG_WIRE = False
-
-    def _wire_debug_enabled(self) -> bool:
-        return self._FX2_DEBUG_WIRE or self._debug_wire
-
-    def __init__(self, *, connection: _FX2Connection | None = None, debug_wire: bool = False):
-        self._enabled = True
-        self._debug_wire = debug_wire
-
+    def __init__(self, *, connection: _FX2Connection | None = None):
         # Attributes the Lumascope API / SerialBoard pattern expects to
         # be able to read directly without method calls. ``driver`` is
         # a truthy sentinel; ``found`` means an FX2 is attached;
@@ -3187,7 +3425,6 @@ class FX2LEDController:
         self.firmware_version = None
         self.firmware_date = None
         self.firmware_responding = False
-        self.is_v2 = False
 
         # The registry passes no connection, so this takes the singleton. A
         # simulated FX2 hands in the connection its camera shares. No FX2 on
@@ -3234,18 +3471,6 @@ class FX2LEDController:
             (i2c_channel, 'channel'),
             (brightness & 0xFF, 'brightness'),
         ]
-        # Byte-level wire trace for the slider > ~150 mA silent-fail
-        # bench investigation. See _FX2_DEBUG_WIRE block above.
-        if self._wire_debug_enabled():
-            wire_hex = ' '.join(f'0x{b:02X}' for b, _ in writes)
-            logger.info(
-                '[FX2 LED diag] _led_write ch=%d i2c_ch=0x%02X brightness=0x%02X wire=[%s]%s',
-                channel,
-                i2c_channel,
-                brightness,
-                wire_hex,
-                ' PREAMBLE-COLLISION' if brightness == 0xFF else '',
-            )
         for byte_val, label in writes:
             try:
                 result = self._fx2.i2c_write(I2C_LED, [byte_val])
@@ -3284,19 +3509,6 @@ class FX2LEDController:
         else:
             nearest = math.floor(float(mA) * 255.0 / self._MAX_MA + 0.5)
             brightness = max(1, min(self._BRIGHTNESS_MAX, nearest))
-        # Workaround trace for mA->byte conversion. See the
-        # _FX2_DEBUG_WIRE block above for the full instrumentation
-        # rationale (LED driver brightness curve verification).
-        if self._wire_debug_enabled():
-            logger.debug(
-                '[FX2 LED diag] _ma_to_brightness mA=%r type=%s -> '
-                'brightness=%d (0x%02X) _MAX_MA=%d',
-                mA,
-                type(mA).__name__,
-                brightness,
-                brightness,
-                self._MAX_MA,
-            )
         return brightness
 
     # -- Channel discovery (B3) --------------------------------------------
@@ -3307,26 +3519,20 @@ class FX2LEDController:
     def max_ma(self) -> int:
         return self._MAX_MA
 
+    def max_total_ma(self) -> int | None:
+        # The peripheral limits each channel and nothing across them.
+        return None
+
     def commanded_ma(self, mA: float) -> float:
         return self._ma_to_brightness(mA) * self._MAX_MA / 255.0
 
+    def supports_firmware_stim(self) -> bool:
+        # The LED peripheral has no firmware of its own to run a pulse train.
+        return False
+
     # -- Core LED control --------------------------------------------------
 
-    def led_on(self, channel: int, mA: int, block: bool = False, timeout: float = 5.0):
-        if not self._enabled:
-            return
-        # Driver-entry trace (mA + type) for the slider > ~150 mA
-        # silent-fail bench investigation. See _FX2_DEBUG_WIRE block
-        # above. INFO level intentionally -- this is one of the two
-        # key divergence points (int vs float entry).
-        if self._wire_debug_enabled():
-            logger.info(
-                '[FX2 LED diag] led_on ENTRY ch=%d mA=%r type=%s block=%s',
-                channel,
-                mA,
-                type(mA).__name__,
-                block,
-            )
+    def led_on(self, channel: int, mA: int, block: bool = False, timeout_s: float = 5.0) -> None:
         brightness = self._ma_to_brightness(mA)
         self._led_write(channel, brightness)
 
@@ -3336,24 +3542,6 @@ class FX2LEDController:
     def leds_off(self):
         for ch in _CH_TO_I2C:
             self._led_write(ch, 0)
-
-    def leds_enable(self):
-        self._enabled = True
-
-    def leds_disable(self):
-        self.leds_off()
-        self._enabled = False
-
-    # -- Fast variants (same as normal -- I2C has no serial handshake) -----
-
-    def led_on_fast(self, channel: int, mA: int):
-        self.led_on(channel, mA)
-
-    def led_off_fast(self, channel: int):
-        self.led_off(channel)
-
-    def leds_off_fast(self):
-        self.leds_off()
 
     # -- Connection no-ops (USB owned by _FX2Connection) ------------------
 

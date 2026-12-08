@@ -112,7 +112,7 @@ class TestARunWhoseSaveFails:
             outcome = runner.start_single_scan(
                 protocol=_protocol([_step('C1', 0, x=20.0, gain=1.0)]),
                 parent_dir=str(tmp_path / 'runs'),
-                events=RunEvents(files_written=lambda _run_dir, files_: files.append(files_)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             assert outcome.result(timeout=WAIT_S) is not None
             _wait_for(files)
@@ -127,9 +127,9 @@ class TestARunWhoseSaveFails:
             open_composite_session(headless_settings(tmp_path)) as (_session, runner),
             pytest.raises(CaptureError) as failed,
         ):
-            runner.run_composite(sequence_name='e2e', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
-        assert failed.value.reason == 'merge_error'
+        assert failed.value.reason == 'merge_raised'
         assert failed.value.merge_failure == 'write_batch_save_failed'
         # The run's frames are named for the composite too, so the merged
         # artifact shows as an image beyond the one frame that saved.

@@ -118,7 +118,7 @@ def test_the_gui_boundary_delivers_a_funnel_refusal_during_an_unattended_run(
     marks it solicited, so the run's mute stands aside.
     """
     from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunner
-    from ui.ui_helpers import run_reported
+    from _lumascope.modules.gui_request import run_reported
 
     runner = object.__new__(SequencedCaptureRunner)
 

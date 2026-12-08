@@ -10,6 +10,8 @@ over a simulated session builds:
 - every member route's 200 is its answer's schema, never ``{}``, and bare
   (an object with no keys, an array of nothing said) only where the
   member's own type says no more (a bare ``dict``); its 202 is the job;
+  a member that hands back an operation answers its job, 202 while it
+  runs and 200 once it has ended, both that job;
 - a route that is not JSON declares what it is: a file, a JPEG, an MJPEG
   stream, an event stream; the server's own JSON routes their models;
 - each event the stream sends has a component, listed by ``/events``;
@@ -29,8 +31,10 @@ over a simulated session builds:
 from __future__ import annotations
 
 import enum
+import inspect
 import json
 import pathlib
+import re
 import typing
 
 import pytest
@@ -62,8 +66,11 @@ from tests.ast_seams import MemberNames
 # 16 since the cell-count method is a record; 15 since the bookmark saves
 # answer the PlateLocation the bookmark read does; 14 since a protocol's
 # channel settings are records; 13 since the whole-settings snapshot, a
-# dict, left the wire for get_setting.
-UNTYPED_PIN = 13
+# dict, left the wire for setting; 12 since the settings template, a
+# dict, left the surface; 9 since the frame at a binning and the camera's
+# alignment answer a FrameSize; 8 since apply answers a
+# CameraSettingsInEffect; 7 since a failed job's error is a Problem.
+UNTYPED_PIN = 7
 
 _SERVER_MODELS = MemberNames(
     ('src/_lumascope/rest/routes.py', 'src/_lumascope/rest/app.py'),
@@ -142,8 +149,15 @@ def _untyped(described: dict, events: dict) -> list[str]:
             return
         if '$ref' in node:
             name = node['$ref'].rsplit('/', 1)[-1]
-            if name not in followed:
-                followed.add(name)
+            if name in followed:
+                return
+            followed.add(name)
+            if name in rest_routes._JOBS:
+                # An operation's job is ``Job`` with its result typed: its
+                # own place is its result; the rest are Job's, counted there.
+                walk(schemas[name]['properties']['result'], f'{name}.result')
+                walk({'$ref': '#/components/schemas/Job'}, 'Job')
+            else:
                 walk(schemas[name], name)
             return
         if _bare(node):
@@ -161,8 +175,17 @@ def _untyped(described: dict, events: dict) -> list[str]:
         for method, operation in operations.items():
             for status in ('200', '202'):
                 response = operation['responses'].get(status, {})
-                if 'application/json' in response.get('content', {}):
-                    walk(_json(response), f'{method.upper()} {path} {status}')
+                if 'application/json' not in response.get('content', {}):
+                    continue
+                answer = _json(response)
+                # A setting's PUT answers what its read does: one place,
+                # counted at the GET (each carries a title of its own).
+                read = operations.get('get', {}).get('responses', {}).get(status, {})
+                if method == 'put' and 'application/json' in read.get('content', {}):
+                    untitled = {k: v for k, v in answer.items() if k != 'title'}
+                    if {k: v for k, v in _json(read).items() if k != 'title'} == untitled:
+                        continue
+                walk(answer, f'{method.upper()} {path} {status}')
     for model in events.values():
         walk({'$ref': f'#/components/schemas/{model.__name__}'}, model.__name__)
     return found
@@ -173,19 +196,45 @@ def test_every_member_route_declares_its_answer_and_its_job(built):
     wrong = []
     for route in member_routes:
         responses = _operation(described, route)['responses']
+        if route.member.returns_job:
+            # Answered its operation's job, running or ended; a member that
+            # may answer None instead answers 200 null (last_run before any
+            # run), so its 200 declares the null too.
+            name = rest_routes.job_answer(route.member.returns).__name__
+            job = {'$ref': f'#/components/schemas/{name}'}
+            or_none = any(
+                a.form == wire_encoding.SCALAR and a.name == 'None' for a in route.member.returns
+            )
+            ended = {'anyOf': [job, {'type': 'null'}]} if or_none else job
+            # The framework titles a union it generates; the title says nothing.
+            said = [
+                {k: v for k, v in _json(responses[code]).items() if k != 'title'}
+                if code in responses
+                else None
+                for code in ('200', '202')
+            ]
+            if said != [ended, job]:
+                wrong.append(
+                    f'{_url(route)}: not answered 200 with {json.dumps(ended)} and 202 with '
+                    f'{job["$ref"]}'
+                )
+            continue
         answer = _json(responses['200'])
         if answer == {}:
             wrong.append(f'{_url(route)}: 200 is {{}}')
             continue
         top = answer.get('anyOf', [answer])
+        # A setter's PUT answers its read, not what the setter returns.
+        returns = (route.sets or route.member).returns
         said_nothing = [
             a
-            for a in route.member.returns
+            for a in returns
             if a.form in (wire_encoding.ARRAY, wire_encoding.OBJECT) and not (a.items or a.parts)
         ]
         bare = [s for s in top if _bare(s)]
         if len(bare) != len(said_nothing):
-            wrong.append(f'{_url(route)}: 200 {json.dumps(answer)} for {route.member.returns}')
+            wrong.append(f'{_url(route)}: 200 {json.dumps(answer)} for {returns}')
+        # Any other call is the job of a call that outlived its wait.
         if _json(responses['202']) != {'$ref': '#/components/schemas/Job'}:
             wrong.append(f'{_url(route)}: 202 is not the job')
     assert len(member_routes) > 200
@@ -210,8 +259,82 @@ def test_every_route_is_described_in_its_own_words(built):
         if not (words := _operation(described, route).get('description')) or words in borrowed
     ]
     assert not wrong, '\n'.join(wrong)
-    columns = described['paths']['/api/v1/handles/Protocol/{handle_id}/CURRENT_COLUMNS']['get']
-    assert columns['description'].startswith('The columns of the steps table'), columns
+    capabilities = described['paths']['/api/v1/scope/capabilities']['get']
+    assert capabilities['description'].startswith('What this scope has'), capabilities
+
+
+def test_a_record_s_properties_say_its_fields_words(built):
+    """Each property of a record says its field's words, the reference's, at every builder.
+
+    A field's words are its class's ``Attributes:`` entry
+    (``field_descriptions``); the description reads them there at each of
+    its four builders, sampled once each: an answer record, an inbound
+    record (published as one schema with its answer's, which the
+    description is not built without when the two differ), a record read
+    from a query string, and an event. The whole set
+    is held where the words are written (``test_every_field_is_described``).
+    An answer's own description leaves its ``Attributes:`` section out, so a
+    field's words are said once.
+    """
+    from _lumascope.modules.api_surface import field_descriptions, markdown_of
+    from _lumascope.modules.coord_transformations import PlateLocation, StageOffset
+    from _lumascope.modules.run_events import ScanStarted
+    from _lumascope.modules.run_outcome import RunOutcome
+
+    described, _routes, published, _records = built
+    schemas = described['components']['schemas']
+
+    def words(cls: type, field: str) -> str:
+        return markdown_of(field_descriptions(cls)[field])
+
+    answer = schemas['RunOutcome']['properties']['autofocus_data_path']
+    assert answer.get('description') == words(RunOutcome, 'autofocus_data_path'), answer
+    # One schema with its answer's, published where the two agree.
+    inbound = schemas['PlateLocation']['properties']['x_mm']
+    assert inbound.get('description') == words(PlateLocation, 'x_mm'), inbound
+    read = described['paths']['/api/v1/scope/runtime_state/plate_to_stage']['get']
+    query = [p.get('description') for p in read['parameters'] if p['name'] == 'stage_offset.x_um']
+    assert query == [words(StageOffset, 'x_um')], query
+    event = published['scan_started'].model_json_schema()['properties']['scan_index']
+    assert event.get('description') == words(ScanStarted, 'scan_index'), event
+    twice = sorted(
+        name
+        for name, schema in schemas.items()
+        if re.search(r'^Attributes:|\*\*Attributes\*\*', schema.get('description') or '', re.M)
+    )
+    assert not twice, f"an answer's description says its fields' words again: {twice}"
+
+
+def test_a_call_s_properties_say_its_parameters_words(built):
+    """Each property a call is read by says its parameter's words, the reference's.
+
+    A parameter's words are its member's ``Args:`` entry; a body's
+    property and a query string's key read them there, sampled once each.
+    Every parameter has its words where they are written
+    (``test_every_parameter_is_described``). An operation's description
+    leaves its ``Args:`` section out, so a parameter's words are said once.
+    """
+    from _lumascope.modules.api_surface import entries_of, markdown_of
+    from _lumascope.modules.lumascope_api.camera import CameraAPI
+    from _lumascope.modules.lumascope_api.motion import MotionAPI
+
+    described, _routes, _events, _records = built
+
+    def words(member: object, parameter: str) -> str:
+        return markdown_of(entries_of(inspect.getdoc(member) or '', 'Args')[parameter])
+
+    body = described['components']['schemas']['MotionAPI_start_move_z']['properties']['z_um']
+    assert body.get('description') == words(MotionAPI.start_move_z, 'z_um'), body
+    read = described['paths']['/api/v1/scope/camera/applied_gain_db_for']['get']
+    query = [p.get('description') for p in read['parameters'] if p['name'] == 'stored_gain_db']
+    assert query == [words(CameraAPI.applied_gain_db_for, 'stored_gain_db')], query
+    twice = sorted(
+        f'{method.upper()} {path}'
+        for path, operations in described['paths'].items()
+        for method, operation in operations.items()
+        if re.search(r'^Args:|\*\*Args\*\*', operation.get('description') or '', re.M)
+    )
+    assert not twice, f"an operation's description says its parameters' words again: {twice}"
 
 
 def test_the_description_names_no_private_path(built):
@@ -317,6 +440,19 @@ def _reached(member_routes: list[rest_routes.Route], records: dict[str, type]) -
         for parameter in route.member.parameters:
             into(parameter.alternatives)
     return found
+
+
+def test_every_event_the_stream_sends_has_its_row_in_the_reference(built):
+    # A client learns the stream's events from the reference's Events table;
+    # an event sent with no row there is one it never knows to listen for.
+    from tests.api_reference import REFERENCE
+
+    _, _, published, _ = built
+    events = REFERENCE.read_text(encoding='utf-8').split('\n## Events\n', 1)[1].split('\n## ')[0]
+    rows = set(re.findall(r'^\| `([a-z_]+)` \|', events, flags=re.MULTILINE))
+    assert set(published) - rows == set(), (
+        f'sent by the event stream with no row in its Events table: {sorted(set(published) - rows)}'
+    )
 
 
 def test_no_two_classes_on_the_wire_share_a_name(built):

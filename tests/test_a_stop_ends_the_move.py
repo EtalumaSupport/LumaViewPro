@@ -17,7 +17,7 @@ from _lumascope.modules.exceptions import (
     MoveNotCompletedError,
     MoveStoppedError,
 )
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.notification_center import OutcomeKind, outcome_of
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import IOTask
@@ -66,9 +66,9 @@ def test_a_stop_mid_move_leaves_the_stage_short_and_at_rest(session):
     motion = session.scope.motion
     driver = motion._driver
     start = driver.current_pos('X')
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     handle = motion.start_move_xy(x_um=20000.0)
-    assert held.wait(_HOLD_WAIT_S), 'the move never got part of the way'
+    held.result(_HOLD_WAIT_S)
     motion.stop_motion()
 
     assert _reason(handle) == 'stopped'
@@ -116,21 +116,14 @@ def test_a_stop_during_the_backlash_leg_ends_the_move_there(session):
     motion.move_z(3000.0)
     driver.set_timing_mode('realistic')
     sent = _wire(driver)
-    final = f'TARGET_WZ{driver.z_um2ustep(1000.0)}'
-    # The move's first Z target is its backlash leg's.
-    held = session.scope.simulation.hold_axis('Z')
-
-    def stop_during_the_leg():
-        # The leg runs inside the move's body, before start_move_z
-        # returns, so the stop comes from another thread, once the leg
-        # stands part of the way down.
-        assert held.wait(_HOLD_WAIT_S), 'the leg never got part of the way'
-        motion.stop_motion()
-
-    stopper = threading.Thread(target=stop_during_the_leg)
-    stopper.start()
-    handle = motion.start_move_z(1000.0, overshoot_enabled=True)
-    stopper.join()
+    final = f'TARGET_WZ{driver.position_to_steps("Z", 1000.0)}'
+    # The move's first Z target is its backlash leg's; the leg runs after
+    # start_move_z returns, and the stop comes once it stands part of the
+    # way down.
+    held = session.scope.simulation.start_hold_axis('Z')
+    handle = motion.start_move_z(1000.0, approach_from_below=True)
+    held.result(_HOLD_WAIT_S)
+    motion.stop_motion()
 
     assert _reason(handle) == 'stopped'
     after_stop = sent[sent.index('STOP') :]
@@ -140,6 +133,31 @@ def test_a_stop_during_the_backlash_leg_ends_the_move_there(session):
     stopped_at = driver.current_pos('Z')
     assert 1000.0 < stopped_at < 3000.0
     assert motion.get_current_position('Z') == pytest.approx(stopped_at, abs=0.1)
+
+
+def test_a_relative_move_after_a_stop_during_the_leg_starts_where_the_stop_left_z(session):
+    """A STOP during a Z move's backlash leg leaves the stage where it
+    stopped, and the move's final target is no longer anyone's: a relative
+    move asked next adds its offset to where Z stopped, not to the stopped
+    move's target. Red at the parent only through the start, which waited
+    out the leg the hold keeps from arriving; its own red, Z driven to the
+    stopped move's target plus the offset, shows with the start returning
+    at once and a STOP that leaves the final target pending."""
+    motion = session.scope.motion
+    driver = motion._driver
+    driver.set_timing_mode('fast')
+    motion.move_z(3000.0)
+    driver.set_timing_mode('realistic')
+    held = session.scope.simulation.start_hold_axis('Z')
+    stopped = motion.start_move_z(1000.0, approach_from_below=True)
+    held.result(_HOLD_WAIT_S)
+    motion.stop_motion()
+    assert _reason(stopped) == 'stopped'
+    stopped_at = driver.current_pos('Z')
+
+    motion.move_z_by(10.0)
+
+    assert driver.current_pos('Z') == pytest.approx(stopped_at + 10.0, abs=0.1)
 
 
 def test_a_stop_before_the_write_withholds_it(session, monkeypatch):
@@ -171,9 +189,9 @@ def test_a_move_a_stop_ended_reads_stopped_not_superseded(session, monkeypatch):
     when nothing was sent."""
     motion = session.scope.motion
     driver = motion._driver
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     first = motion.start_move_xy(x_um=60000.0)
-    assert held.wait(_HOLD_WAIT_S), 'the first move never got part of the way'
+    held.result(_HOLD_WAIT_S)
     real_send = motion._send_drive
 
     def a_stop_lands_first(axis, stop_generation, send, member):
@@ -193,13 +211,25 @@ def test_a_moves_stop_once_another_move_has_its_axis_leaves_that_move_driving(se
     """A move's ``stop()`` stops the board only while its move still has
     the axis. The window: the superseded move is over, but its operation
     is not yet done while the new move's MOVING is told to the listeners --
-    a stop sent there withheld the new move's drive."""
+    a stop sent there withheld the new move's drive.
+
+    The monitor tells MOVING at each poll of the first move too, and a stop
+    there is a Stop of a move that still has its axis, which rightly
+    withholds the second; the second's tell is the one in which X's target
+    is no longer the first move's."""
     motion = session.scope.motion
-    first = motion.start_move_xy(x_um=60000.0)
+    first_target_um = 60000.0
+    first = motion.start_move_xy(x_um=first_target_um)
     retargeting = threading.Event()
 
-    def stop_the_first_as_the_second_is_told(axis, at):
-        if axis == 'X' and at.state == AxisState.MOVING and retargeting.is_set():
+    def stop_the_first_as_the_second_is_told(changed):
+        axis, at = changed.axis, changed.axis_position
+        if (
+            axis == 'X'
+            and at.state == AxisState.MOVING
+            and retargeting.is_set()
+            and motion.target_positions[axis] != first_target_um
+        ):
             retargeting.clear()
             first.stop()
 
@@ -249,10 +279,10 @@ def test_a_stop_during_the_turret_leg_leaves_z_parked_and_no_slot(turret_session
     motion = turret_session.scope.motion
     driver = motion._driver
     sent = _wire(driver)
-    held = turret_session.scope.simulation.hold_axis('T')
+    held = turret_session.scope.simulation.start_hold_axis('T')
 
     def stop_during_the_turn():
-        assert held.wait(_HOLD_WAIT_S), 'the turn never got part of the way'
+        held.result(_HOLD_WAIT_S)
         motion.stop_motion()
 
     stopper = threading.Thread(target=stop_during_the_turn)
@@ -264,7 +294,44 @@ def test_a_stop_during_the_turret_leg_leaves_z_parked_and_no_slot(turret_session
     after_stop = sent[sent.index('STOP') :]
     assert not [c for c in after_stop if c.startswith('TARGET_WZ')], after_stop
     assert driver.current_pos('Z') == pytest.approx(0.0, abs=0.1)
-    assert motion.turret_status().slot is None
+    assert motion.turret_status.slot is None
+
+
+def test_a_started_turret_changes_stop_ends_it_with_z_parked_and_no_slot(turret_session):
+    """``start_move_turret``'s ``stop()`` is the change's: asked while T
+    turns, the change ends 'stopped', Z is not restored, and no slot is
+    recorded."""
+    motion = turret_session.scope.motion
+    driver = motion._driver
+    held = turret_session.scope.simulation.start_hold_axis('T')
+
+    change = motion.start_move_turret(2)
+    held.result(_HOLD_WAIT_S)
+    change.stop()
+
+    assert _reason(change) == 'stopped'
+    assert driver.current_pos('Z') == pytest.approx(0.0, abs=0.1)
+    assert motion.turret_status.slot is None
+
+
+def test_a_started_turret_change_stopped_before_the_lane_reached_it_drives_nothing(
+    turret_session,
+):
+    """A stop asked while the change waits behind a busy lane withholds
+    every move of it: Z is not parked, T does not turn, and the change ends
+    'stopped' with no slot."""
+    motion = turret_session.scope.motion
+    driver = motion._driver
+    z0, t0 = driver.current_pos('Z'), driver.current_pos('T')
+    busy = _Busy(turret_session.scope.motion_lane())
+
+    change = motion.start_move_turret(2)
+    change.stop()
+    busy.release.set()
+
+    assert _reason(change) == 'stopped'
+    assert (driver.current_pos('Z'), driver.current_pos('T')) == (z0, t0)
+    assert motion.turret_status.slot is None
 
 
 def test_a_stop_after_the_turret_arrived_leaves_z_parked_and_no_slot(turret_session, monkeypatch):
@@ -296,7 +363,7 @@ def test_a_stop_after_the_turret_arrived_leaves_z_parked_and_no_slot(turret_sess
     after_stop = sent[sent.index('STOP') :]
     assert not [c for c in after_stop if c.startswith('TARGET_WZ')], after_stop
     assert driver.current_pos('Z') == pytest.approx(0.0, abs=0.1)
-    assert motion.turret_status().slot is None
+    assert motion.turret_status.slot is None
 
 
 @pytest.fixture
@@ -329,7 +396,8 @@ def test_a_stop_on_firmware_without_stop_leaves_the_stage_short_and_at_rest(fiel
     start = motion.get_current_position('X')
     part_way = threading.Event()
 
-    def seen(axis, position):
+    def seen(changed):
+        axis, position = changed.axis, changed.axis_position
         if (
             axis == 'X'
             and position.position_um is not None
@@ -397,12 +465,12 @@ def _drained(executor):
 def test_a_door_call_queued_behind_the_lane_when_stop_is_pressed_drives_nothing(
     fast_session, monkeypatch
 ):
-    """A door call that waits behind a busy IO lane when STOP is pressed.
+    """A door call that waits behind a busy motion lane when STOP is pressed.
     Before, the move's body read the stop only as it started, after the
     STOP, and drove the whole way (30 mm on the realistic simulator),
     reporting that it arrived."""
     motion = fast_session.scope.motion
-    lane = fast_session.scope._io_executor
+    lane = fast_session.scope.motion_lane()
     busy = _Busy(lane)
     # a stand-in by design: the lane says nothing when a task joins its
     # queue, and the STOP must be pressed after the door call has queued.
@@ -430,11 +498,11 @@ def test_a_door_call_queued_behind_the_lane_when_stop_is_pressed_drives_nothing(
 
 
 def test_a_gesture_queued_on_the_lane_when_stop_is_pressed_drives_nothing(fast_session):
-    """The GUI's shape: a click puts a task on the IO lane, and the task
+    """The GUI's shape: a click puts a task on the motion lane, and the task
     calls the motion door only when the lane reaches it, after the STOP.
     The ask is the click, so the move is withheld."""
     motion = fast_session.scope.motion
-    lane = fast_session.scope._io_executor
+    lane = fast_session.scope.motion_lane()
     busy = _Busy(lane)
     x0 = motion.get_current_position('X')
     handles = []
@@ -450,7 +518,7 @@ def test_a_gesture_queued_on_the_lane_when_stop_is_pressed_drives_nothing(fast_s
 
 def test_a_request_queued_on_the_worker_pool_when_stop_is_pressed_drives_nothing(fast_session):
     """Step navigation and a run's start go to the GUI's worker pool, whose
-    task then asks the IO lane. The lane's task carries the pool task's ask,
+    task then asks the motion lane. The lane's task carries the pool task's ask,
     so a request made before the STOP drives nothing after it."""
     motion = fast_session.scope.motion
     pool = fast_session.executor_bundle.worker_pool

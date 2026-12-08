@@ -14,12 +14,15 @@ import contextlib
 import threading
 import time
 
+from _lumascope.modules.run_outcome import EndingLatch
+
 
 def park_z(scope, z: float) -> None:
     """Move a simulated scope's Z to ``z`` and wait for it to arrive.
 
-    A built or homed simulated scope stands at the bottom of Z travel,
-    where every autofocus window reaches past it and is refused. A test
+    A built simulated scope stands at the bottom of Z travel, where every
+    autofocus window reaches past it and is refused, and a homed one where
+    the board's home ends Z, which no window is placed for. A test
     that wants a sweep (or a later exit path) starts it where its window
     fits.
     """
@@ -39,11 +42,13 @@ def raises_the_failure_from(original: type[BaseException]):
     """
     import pytest
 
-    from _lumascope.modules.exceptions import AutofocusFailedError
+    from _lumascope.modules.exceptions import INTERNAL_FAULT_SENTENCE, AutofocusFailedError
 
     with pytest.raises(AutofocusFailedError) as raised:
         yield raised
     assert raised.value.reason == 'unexpected_error'
+    # LumaViewPro's own failure, told as one, for the support report to carry.
+    assert INTERNAL_FAULT_SENTENCE in str(raised.value), str(raised.value)
     assert isinstance(raised.value.__cause__, original), repr(raised.value.__cause__)
 
 
@@ -52,6 +57,13 @@ def raises_the_failure_from(original: type[BaseException]):
 FOCAL_Z_UM = 2950.0
 PARKED_Z_UM = 3000.0
 AF_OBJECTIVE = '10x Oly'
+
+# The BF current a sweep over the simulated focus target is lit at. At BF's
+# 2 ms and 1 dB the target in focus renders at a frame maximum of 204, no
+# pixel at full scale; at the stock 5 mA a third of it saturates, and the
+# score's mask of those pixels leaves edges that score as the peak, so a
+# sweep found the clipping rather than the focus.
+FOCUS_TARGET_BF_MA = 1.0
 
 
 def af_runner_on(scope, pattern: str = 'focus_target'):
@@ -62,8 +74,8 @@ def af_runner_on(scope, pattern: str = 'focus_target'):
     This one is homed, parked at PARKED_Z_UM, and shows ``pattern`` in
     focus at FOCAL_Z_UM: the focus target, where a sweep finds the focus
     within a few um, or ``'white'``, a field with nothing in it, where
-    every frame scores zero. The 2 ms exposure keeps BF from saturating
-    the target, which would move the focus it finds.
+    every frame scores zero. Its 2 ms exposure, with BF lit at
+    FOCUS_TARGET_BF_MA, keeps the target below saturation.
     """
     from _lumascope.modules.autofocus_runner import AutofocusRunner
     from tests.scope_fakes import home_sim_scope
@@ -92,9 +104,12 @@ def sweep(runner, scope, **overrides):
     kwargs = {
         'objective_id': AF_OBJECTIVE,
         'center_um': scope.motion.get_current_position('Z'),
+        'from_the_floor': False,
         'abort_event': threading.Event(),
         'led_color': 'BF',
-        'led_illumination': 5.0,
+        'led_illumination': FOCUS_TARGET_BF_MA,
+        # The run's ending, unrecorded: the sweep is in a live run.
+        'run_ending': EndingLatch(),
     }
     kwargs.update(overrides)
     if 'led_lease' in kwargs:

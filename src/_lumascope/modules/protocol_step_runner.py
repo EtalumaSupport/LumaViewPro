@@ -14,24 +14,22 @@ Thread ownership:
 
 from __future__ import annotations
 
-import gc
 import time
 from typing import TYPE_CHECKING
 
 from _lumascope.lvp_logger import logger
 
 import _lumascope.modules.common_utils as common_utils
-import _lumascope.modules.config_helpers as config_helpers
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.exceptions import (
     AutofocusAborted,
     AutofocusOutOfTravelError,
     AxisStateUnknownError,
-    CameraSettingRejected,
-    HardwareCommandRefusedError,
+    CameraSettingFailedError,
+    MoveStoppedError,
 )
+from _lumascope.modules.lumascope_api.camera import CameraAutoMode
 from _lumascope.modules.lumascope_api.illumination import (
-    FIRE_AND_FORGET_TRANSITIONS,
     LedEndPolicy,
     LedTransition,
     LedTransitionCtx,
@@ -39,13 +37,13 @@ from _lumascope.modules.lumascope_api.illumination import (
 )
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
-from _lumascope.modules.run_outcome import RunEnding, RunStatus
+from _lumascope.modules.run_outcome import RunEnding, RunStatus, lost_parts_ending
 from _lumascope.modules.sequential_io_executor import IOTask, PROTOCOL_ENQUEUED
 
 if TYPE_CHECKING:
     from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunner
 
-from _lumascope.modules.run_events import deliver
+from _lumascope.modules.run_events import StepStarted, deliver
 
 
 def _ending_of_a_failed_autofocus(failed: BaseException) -> RunEnding:
@@ -53,6 +51,19 @@ def _ending_of_a_failed_autofocus(failed: BaseException) -> RunEnding:
     if isinstance(failed, AutofocusOutOfTravelError):
         return RunEnding(RunStatus.FAILED, 'autofocus_not_started', str(failed))
     return RunEnding(RunStatus.FAILED, 'autofocus_failed', str(failed))
+
+
+def _what_a_failed_autofocus_leaves(p: SequencedCaptureRunner) -> str:
+    """What the run does at a step whose autofocus did not focus, for its log line.
+
+    The Z the run holds for the step is the last focus a scan found there,
+    or else the Z the protocol saved.
+    """
+    if p._run_mode is SequencedCaptureRunMode.SINGLE_AUTOFOCUS:
+        return 'the run ends: its autofocus did not focus'
+    if p._disable_saving_artifacts:
+        return "keeping the step's last found focus, else its saved Z, and continuing"
+    return "capturing at the step's last found focus, else its saved Z, and continuing"
 
 
 class ProtocolStepRunner:
@@ -70,7 +81,7 @@ class ProtocolStepRunner:
     # Scan loop
     # ------------------------------------------------------------------
 
-    def scan_loop(self):
+    def scan_loop(self) -> None:
         """Iterate through all protocol steps until scan completes.
 
         Blocks until the scan is done (all steps executed or aborted).
@@ -81,8 +92,6 @@ class ProtocolStepRunner:
         notification at the wrong level and turns transient faults
         into protocol-halting popups.
         """
-        last_maintenance_time = time.monotonic()
-
         # `_aborted` is a threading.Event read here and at every
         # `p._aborted.is_set()` site below WITHOUT holding `_state_lock`.
         # Intentional: Event.is_set() is atomic by contract, and the lock on
@@ -91,15 +100,6 @@ class ProtocolStepRunner:
         # readers. The worst-case race window for a reader to miss the abort
         # signal is one step-body tick.
         while self._p._scan_in_progress.is_set() and not self._p._aborted.is_set():
-            # Periodic cleanup and watchdog logging for long runs
-            now_mono = time.monotonic()
-            if now_mono - last_maintenance_time > 60:
-                last_maintenance_time = now_mono
-
-                collected = gc.collect()
-                if collected > 0:
-                    logger.info(f'[Scan Watchdog] GC collected {collected} objects')
-
             # Run one step iteration. Exceptions propagate to the
             # outer run loop for fatal/transient classification.
             self.scan_iterate()
@@ -122,6 +122,15 @@ class ProtocolStepRunner:
         if not p._scan_in_progress.is_set():
             return
         if not p._is_run_live():
+            return
+        # A part lost ends the run on the tick that finds it, before the
+        # autofocus gate: a failure a step keeps for itself (a sweep's
+        # refusal recorded as a focus that failed) would otherwise carry the
+        # run on to every remaining step before anything else asked.
+        lost = lost_parts_ending(p._scope, at_start=False)
+        if lost is not None:
+            logger.error(f'[PROTOCOL] {lost.message}')
+            p.end_run_fatally(lost)
             return
         if p._af_future is not None and not p._af_future.done():
             return
@@ -151,6 +160,10 @@ class ProtocolStepRunner:
             # fault, so it stays at debug.
             p._af_result_consumed = True
             _af_exc = p._af_future.exception()
+            # A sweep a STOP cut is not a fault to capture past at the
+            # fallback Z: the run ends on it as a person's Stop ends it.
+            if isinstance(_af_exc, MoveStoppedError):
+                raise _af_exc
             _af_step = p._protocol.step_row(step_index=p._curr_step)
             if isinstance(_af_exc, AutofocusAborted):
                 logger.debug(f'[PROTOCOL] Autofocus aborted at step {p._curr_step + 1}')
@@ -168,7 +181,7 @@ class ProtocolStepRunner:
                 logger.warning(
                     f'[PROTOCOL] Autofocus failed at step {p._curr_step + 1} '
                     f'(well {_af_well}) ({type(_af_exc).__name__}: {_af_exc}) -- '
-                    f'capturing at fallback Z and continuing'
+                    f'{_what_a_failed_autofocus_leaves(p)}'
                 )
                 # A run whose only job was this autofocus ends on its failure:
                 # it did not focus. Recorded, not told -- the autofocus told it
@@ -177,7 +190,7 @@ class ProtocolStepRunner:
                 # 'position_lost' with its remedy.
                 if (
                     p._run_mode is SequencedCaptureRunMode.SINGLE_AUTOFOCUS
-                    and not p._scope.motion.axes_without_position()
+                    and not p._scope.motion.axes_without_position
                 ):
                     p._ending.set_if_unset(_ending_of_a_failed_autofocus(_af_exc))
             _cam_gain = p._scope.camera.gain_db
@@ -237,16 +250,17 @@ class ProtocolStepRunner:
             # A group's sweep runs in its reference slice's light, centred on
             # its Z, the user's focus. The first slice fires it, and may be
             # another channel's: a group holds every channel at the position,
-            # in Z order.
+            # slice by slice, each slice's channels in the drawers' order.
             sweep_step = p._protocol.step_row(step_index=sweep_step_index)
             p._af_future = p.autofocus_thread.run_autofocus(
                 objective_id=sweep_step['Objective'],
                 center_um=float(sweep_step['Z']),
+                from_the_floor=p._from_the_floor,
                 save_results_to_file=p._save_autofocus_data,
                 results_dir=p._parent_dir,
                 write_batch=p._write_batch,
                 run=p._run_identity,
-                led_color=sweep_step['Color'],
+                led_color=sweep_step['channel'],
                 led_illumination=sweep_step['Illumination'],
                 camera_gain=sweep_step['Gain'],
                 camera_exposure=sweep_step['Exposure'],
@@ -262,6 +276,7 @@ class ProtocolStepRunner:
                 # The run whose only job is this autofocus ends on its
                 # failure, so the autofocus tells that failure as the ending.
                 ends_its_run=p._run_mode is SequencedCaptureRunMode.SINGLE_AUTOFOCUS,
+                run_ending=p._ending,
             )
             return
 
@@ -293,6 +308,7 @@ class ProtocolStepRunner:
                 moved = p._protocol.apply_zstack_group_focus(
                     reference_step_idx=sweep_step_index, z=found_z
                 )
+                p._steps_focused += moved
                 logger.info(
                     f'[Capture   ] Z-stack group placed around Z={found_z} ({moved} slices)'
                 )
@@ -301,7 +317,7 @@ class ProtocolStepRunner:
                 # issued from, so reading it here keeps this slice on the same
                 # ladder as its siblings.
                 placed_z = float(p._protocol.step_row(step_index=p._curr_step)['Z'])
-                self._move_z_through_io(placed_z)
+                self._move_z_on_the_motion_lane(placed_z)
                 p._focus_placed_step = p._curr_step
                 # Let the next poll's motion gate settle the stage before the
                 # capture. That poll also re-reads the step row, so the frame
@@ -320,21 +336,18 @@ class ProtocolStepRunner:
         if step['Auto_Gain'] and p._auto_gain_armed_step != p._curr_step:
             self._apply_step_light(step)
             # Cap AG/AE exposure to this step's channel-class ceiling before
-            # arming. Set on the shared settings dict so capture() inherits it.
-            # step['Color'] is the layer; the per-install override map rides
+            # arming. Kept as the run's settings so capture() inherits it.
+            # step['channel'] is the channel; the per-install override map rides
             # the run plan, so a headless run honours it too.
-            p._autogain_settings['max_exposure_ms'] = config_helpers.get_ag_ae_max_exposure_ms(
-                step['Color'], p._ag_ae_max_exposure_ms
-            )
-            p._autogain_settings['min_exposure_ms'] = config_helpers.get_ag_ae_min_exposure_ms(
-                step['Color']
+            p._autogain_settings = p._autogain_settings.for_channel(
+                step['channel'], p._ag_ae_max_exposure_ms
             )
             try:
                 p._scope.camera.apply(
-                    channel=step['Color'],
+                    channel=step['channel'],
                     gain_db=step['Gain'],
                     exposure_ms=step['Exposure'],
-                    auto_gain=True,
+                    auto_gain=CameraAutoMode.CONTINUOUS,
                     auto_gain_settings=p._autogain_settings,
                     # A step's arm is unattended: the capture that locks it
                     # records the state and moves on -- no notice, no re-arm
@@ -344,7 +357,7 @@ class ProtocolStepRunner:
                     resume_after_capture=False,
                 )
                 p._auto_gain_arm_refused = None
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 # The apply ran every write before raising. An arm that was
                 # not taken leaves the step at values nobody chose, so the
                 # capture tick does not capture it; a starting gain or
@@ -367,99 +380,45 @@ class ProtocolStepRunner:
         # path that can lose a position on the way (a failed autofocus
         # restore reaches this point without raising). The raise ends the run
         # through the run loop's classification.
-        lost_axes = p._scope.motion.axes_without_position()
+        lost_axes = p._scope.motion.axes_without_position
         if lost_axes:
             raise AxisStateUnknownError(lost_axes)
+        # After the lost-position check: a stall's own STOP ends every other
+        # moving axis 'stopped', and the run ends on the lost position.
+        self._raise_a_stopped_move()
 
         # A found focus is written into the run's own copy of the protocol,
         # whatever the run, so the step's next interval starts its sweep from
         # it, as a z-stack group's placement above does. The caller's
-        # protocol is not this copy: only a completed Autofocus All Steps
-        # scan writes into it, at the run's end.
+        # protocol is not this copy: only an Autofocus All Steps scan writes
+        # into it, at the run's end, the steps it focused however it ended.
         if wants_af:
             new_z_pos = p._autofocus_runner.best_focus_position()
             if new_z_pos is None:
                 logger.warning('[Capture   ] Autofocus returned no position -- keeping current Z')
             elif not in_zstack:
                 p._protocol.modify_step_z_height(step_index=p._curr_step, z=new_z_pos)
+                p._steps_focused += 1
 
         if wants_af:
             p._autofocus_count += 1
 
         # --- Capture ---
         if remaining_scans > 0:
-            if not p._disable_saving_artifacts:
+            captures = not p._disable_saving_artifacts
+            boundary_ctx = self._step_boundary_ctx(step, captures=captures)
+            if captures:
                 if p._separate_folder_per_channel:
-                    save_folder = p._run_dir / step['Color']
+                    save_folder = p._run_dir / step['channel']
                     save_folder.mkdir(parents=True, exist_ok=True)
                 else:
                     save_folder = p._run_dir
 
-                output_format = p._image_capture_config.output_format_sequenced
+                output_format = p._image_capture_config.output_format_run
                 if output_format == image_mode.OutputFormat.HYPERSTACK:
                     output_format = image_mode.OutputFormat.TIFF
 
                 # Video encoding runs on FILE_WORKER after capture -- no gate needed
-
-                # Whether to hold this channel lit across the step boundary is
-                # the LED authority's STEP_BOUNDARY decision. The caller reads
-                # the protocol and precomputes primitives into the boundary
-                # ctx; the authority owns the policy (hold within a z-stack
-                # group, hold across a same-color move only on the opt-in, go
-                # dark across a scan boundary, hold on the final step when
-                # run-end will re-light this same channel). The decision is
-                # applied through the authority after the capture completes
-                # (below), not threaded into the capture leaf.
-                num_steps = p._protocol.num_steps()
-                same_color = False
-                same_zstack_group = False
-                is_scan_boundary = False
-                is_run_end_boundary = False
-                end_policy = LedEndPolicy.OFF
-                snapshot_lit = frozenset()
-                if p._curr_step < num_steps - 1:
-                    next_step = p._protocol.step_row(step_index=p._curr_step + 1)
-                    same_color = next_step['Color'] == step['Color']
-                    # A z-stack group holds every channel at one position, so the
-                    # color is judged too: the LED is held only across slices of
-                    # one channel.
-                    same_zstack_group = (
-                        same_color
-                        and step['Z-Stack Group ID'] != -1
-                        and next_step['Z-Stack Group ID'] == step['Z-Stack Group ID']
-                    )
-                elif p._remaining_scans() <= 1:
-                    # Final step of the final scan -- the run-end boundary. The
-                    # authority holds this channel only if the run-end target
-                    # re-lights it, so the boundary off plus the restore a few
-                    # ms later is not a visible end-of-acquire flicker on a
-                    # live-view-lit z-stack. Feed the SAME end-state the cleanup
-                    # RUN_END uses (resolved once), so the boundary and cleanup
-                    # cannot disagree about what run-end will light.
-                    is_run_end_boundary = True
-                    end_policy = p._run_mode.led_end_policy
-                    snapshot_lit = resolve_end_state(
-                        end_policy, getattr(p, '_original_led_states', None)
-                    )
-                else:
-                    # Last step of a non-final scan: the inter-scan idle runs dark.
-                    is_scan_boundary = True
-                # An unmapped channel makes the boundary target empty. That
-                # covers three states: no LED board (diff is a no-op), a
-                # layer that drives no LED (nothing to hold), and a layer
-                # this unit's identity lacks (the light seam already said
-                # so loudly) -- in every case there is nothing to keep lit.
-                boundary_ctx = LedTransitionCtx(
-                    channel=p._scope.illumination.color2ch(step['Color']),
-                    illumination_ma=step['Illumination'],
-                    same_color=same_color,
-                    same_zstack_group=same_zstack_group,
-                    keep_led_across_moves=p._keep_led_between_steps,
-                    is_scan_boundary=is_scan_boundary,
-                    is_run_end_boundary=is_run_end_boundary,
-                    end_policy=end_policy,
-                    snapshot_lit=snapshot_lit,
-                )
 
                 # Illuminate the step's channel and confirm it on BEFORE the
                 # grab. The capture leaf no longer drives the LED -- it is a pure
@@ -479,7 +438,7 @@ class ProtocolStepRunner:
                     sum_count=step['Sum'],
                     enable_image_saving=p._enable_image_saving,
                     autogain_settings=p._autogain_settings,
-                    video_as_frames=p._video_as_frames,
+                    recording_format=p._recording_format,
                     separate_folder_per_channel=p._separate_folder_per_channel,
                     curr_step=p._curr_step,
                     # Set by this step's own arm, the tick before; every
@@ -490,11 +449,11 @@ class ProtocolStepRunner:
                 logger.debug(
                     f'[TIMING] Step {p._curr_step + 1} capture+save: {(_t_capture_done - _t_capture_start) * 1000:.1f}ms'
                 )
-                # Record the scan's first completed acquisition; the run loop
-                # anchors scan 1's timelapse period on it (a scan whose every
+                # Record the scan's first completed acquisition; scan 1's
+                # timelapse period is anchored on it (a scan whose every
                 # capture fails keeps the run-start fallback anchor).
-                if completed and p._scan_first_capture_t is None:
-                    p._scan_first_capture_t = _t_capture_start
+                if completed:
+                    p._note_first_capture(_t_capture_start)
                 # Drive the step-boundary LED decision through the authority,
                 # but only when the capture completed with the LED left lit. A
                 # failed or aborted capture has already turned the LED off as
@@ -509,23 +468,26 @@ class ProtocolStepRunner:
                 if completed and not p._fatal_abort_event.is_set():
                     self.apply_led_transition(LedTransition.STEP_BOUNDARY, boundary_ctx)
 
-            else:
-                # No saving -- turn off LEDs manually (capture normally does this)
-                self.leds_off()
+            elif not p._fatal_abort_event.is_set():
+                # A step that captures nothing (an autofocus run's) settles
+                # its light by the same decision; it declares no hold, so the
+                # light goes dark unless the run end lights this channel again,
+                # where an off and that relight would be a blink.
+                self.apply_led_transition(LedTransition.STEP_BOUNDARY, boundary_ctx)
 
         # Disable autogain when moving between steps. A refused disarm is
         # reported and the run goes on: the next step writes its own values.
         if step['Auto_Gain']:
             try:
-                p._scope.camera.set_auto_gain(False, p._autogain_settings)
-            except CameraSettingRejected as rejected:
+                p._scope.camera.set_auto_gain(CameraAutoMode.OFF)
+            except CameraSettingFailedError as rejected:
                 notifications.report_outcome(rejected, solicited=False, category='Camera')
 
         logger.debug(
             f'[TIMING] Step {p._curr_step + 1} total: {(time.monotonic() - p._step_start_time) * 1000:.1f}ms'
         )
 
-        num_steps = p._protocol.num_steps()
+        num_steps = p._protocol.num_steps
         if p._curr_step < num_steps - 1:
             with p._protocol_state_lock:
                 p._curr_step = min(p._curr_step + 1, num_steps - 1)
@@ -553,13 +515,10 @@ class ProtocolStepRunner:
     ) -> None:
         """Move to plate coordinates, converting to stage coordinates.
 
-        Each axis move is submitted through ``io_executor.protocol_put``
-        and the protocol thread waits on the future, so all motor I/O
-        is serialized to one worker. Calling
-        ``scope.motion.move_xy`` directly from PROTOCOL_WORKER
-        instead would let motor serial writes from this thread
-        interleave with any io_executor-queued motor command (UI
-        sliders, manual moves) mid-step.
+        Each axis move is a motion member called under the run's taking,
+        so it runs on the motion lane through the run's door, serialized
+        with every other motor command; the protocol thread never writes
+        the motor board itself.
         """
         p = self._p
         # Through the one conversion a step move takes, so only the axes this
@@ -576,34 +535,56 @@ class ProtocolStepRunner:
         """Move X and Y as one request, then Z, each to its stage target given, and record it."""
         p = self._p
         if sx is not None and sy is not None:
-            self._move_xy_through_io(sx, sy)
+            self._move_xy_on_the_motion_lane(sx, sy)
             p._target_x_pos = sx
             p._target_y_pos = sy
 
         # Z does not depend on X/Y: a step whose plate position is unknown
         # still has a focus, and its image records that Z.
         if z is not None:
-            self._move_z_through_io(z)
+            self._move_z_on_the_motion_lane(z)
             p._target_z_pos = z
 
-    def _move_xy_through_io(self, x_um: float, y_um: float) -> None:
-        """Start X and Y moving on the io lane as one request, and wait for the command, not the arrival.
+    def _move_xy_on_the_motion_lane(self, x_um: float, y_um: float) -> None:
+        """Start X and Y moving on the motion lane as one request, and wait for the command, not the arrival.
 
         The public member, under the run's taking: it goes through the run's
         door on the lane, and a refusal raises rather than letting the step
         capture wherever the last move left the stage; a refusal of either
         axis moves neither. X, Y and Z are started one after another and
         travel together; the run's tick waits for them by polling
-        ``is_any_axis_moving``.
+        ``is_any_axis_moving`` and judges them before the step commits
+        (``_raise_a_stopped_move``).
         """
-        self._p._scope.motion.start_move_xy(x_um, y_um)
+        move = self._p._scope.motion.start_move_xy(x_um, y_um)
+        self._p._step_moves.append(move)
 
-    def _move_z_through_io(self, z_um: float) -> None:
-        """Start Z moving on the io lane, as ``_move_xy_through_io`` starts X and Y."""
-        self._p._scope.motion.start_move_z(z_um)
+    def _move_z_on_the_motion_lane(self, z_um: float) -> None:
+        """Start Z moving on the motion lane, as ``_move_xy_on_the_motion_lane`` starts X and Y."""
+        move = self._p._scope.motion.start_move_z(z_um)
+        self._p._step_moves.append(move)
 
-    def _move_turret_through_io(self, slot: int) -> None:
-        """Turn the turret to ``slot`` on the io lane and wait for it.
+    def _raise_a_stopped_move(self) -> None:
+        """Raise the error of a move made since the last step committed that a STOP or the lid cut.
+
+        A move a STOP cut stands still with its position known, so the motion
+        gate cannot tell it from one that arrived, and the step would capture
+        where the stage stopped. Any STOP: a client's stop of its own move, or
+        a press whose tell found no run yet, which the run never hears; and
+        the stage's own stop when the lid opened while it moved. Each move is
+        waited, not polled: its operation settles after its axis reads idle
+        and its listeners have run. A move superseded or failed otherwise is
+        left to the checks that judge those.
+        """
+        p = self._p
+        moves, p._step_moves = p._step_moves, []
+        for move in moves:
+            failure = move.exception()
+            if isinstance(failure, MoveStoppedError) and failure.reason != 'superseded':
+                raise failure
+
+    def _move_turret_on_the_motion_lane(self, slot: int) -> None:
+        """Turn the turret to ``slot`` on the motion lane and wait for it.
 
         Z is not restored after the turret's safety park: the step's own Z
         move follows at once and would overwrite it.
@@ -616,7 +597,7 @@ class ProtocolStepRunner:
         p._step_start_time = time.monotonic()
         if p._aborted.is_set():
             return
-        deliver(p._events, 'step_started', step_index)
+        deliver(p._events, 'step_started', StepStarted(step_index))
 
         # The targets a person's navigation to this step computes too, with
         # the offset this run started with.
@@ -626,19 +607,19 @@ class ProtocolStepRunner:
         # The run turns the turret itself, on every host: a step's captures
         # are only of its objective if that objective is in the light path.
         if targets.turret_slot is not None:
-            self._move_turret_through_io(targets.turret_slot)
+            self._move_turret_on_the_motion_lane(targets.turret_slot)
         self._move_to_stage(targets.x_um, targets.y_um, targets.z_um)
 
     # ------------------------------------------------------------------
     # Grease redistribution
     # ------------------------------------------------------------------
 
-    def perform_grease_redistribution(self):
+    def perform_grease_redistribution(self) -> None:
         p = self._p
         p._grease_redistribution_event.clear()
-        result = p._io_executor.protocol_put(IOTask(action=self._grease_redist_w_pos))
+        result = p._motion_executor.protocol_put(IOTask(action=self._grease_redist_w_pos))
         if result is not PROTOCOL_ENQUEUED:
-            # The grease task did not enter the queue -- io executor disabled,
+            # The grease task did not enter the queue -- motion lane disabled,
             # protocol not running, or queue full all return a non-enqueued
             # value -- so the matching set() inside _grease_redist_w_pos's
             # finally will never run. Release the gate now or the next scan's
@@ -646,7 +627,7 @@ class ProtocolStepRunner:
             # exist, a silent hang the consecutive-failure cap cannot catch.
             logger.warning(
                 '[PROTOCOL] Grease redistribution task was not queued '
-                '(io executor unavailable or queue full); skipping it and '
+                '(motion lane unavailable or queue full); skipping it and '
                 'releasing the scan gate'
             )
             p._grease_redistribution_event.set()
@@ -659,7 +640,7 @@ class ProtocolStepRunner:
             # get_current_position is a cache read (a zero-serial-IO accessor);
             # safe to call directly from any thread that needs the live z position.
             z_orig = p._scope.motion.get_current_position(axis=axis)
-            # This routine RUNS on the io worker, so the lane runs these moves
+            # This routine RUNS on the motion lane's worker, so the lane runs these moves
             # inline there: enqueueing them back onto the single worker and
             # waiting could never complete.
             p._scope.motion.move_z(0)
@@ -675,7 +656,7 @@ class ProtocolStepRunner:
                 logger.debug(f'[PROTOCOL] Grease redistribution completed in {elapsed:.1f}s')
         finally:
             # ALWAYS release the gate, even if a move raised. A raise propagates
-            # to the io_executor task runner (which logs it with a traceback), so
+            # to the motion lane's task runner (which logs it with a traceback), so
             # the failure is still surfaced -- but the gate MUST be released
             # first or the next scan's scan_iterate gate blocks forever, a silent
             # hang the consecutive-failure cap cannot catch (this runs
@@ -687,48 +668,114 @@ class ProtocolStepRunner:
     # ------------------------------------------------------------------
 
     def leds_off(self) -> None:
-        """Turn all LEDs off on the io lane; if the lane refuses, off regardless.
+        """Turn all LEDs off on the LED board's lane, under the run's taking.
 
-        A darken never waits for permission: a refused one would leave the
-        sample lit, so it falls to the lease-bypassing safety off. UI update
-        is handled by the LED observer -- no manual callback needed.
+        The lane refuses the run only once its taking has let go of the
+        scope, and then the LEDs are no longer the run's to darken: the
+        refusal raises to the step. UI update is handled by the LED
+        observer -- no manual callback needed.
+        """
+        self._p._scope.illumination.leds_off()
+
+    def _step_boundary_ctx(self, step, *, captures: bool) -> LedTransitionCtx:
+        """The facts the LED authority decides this step's boundary from.
+
+        Whether to hold this channel lit across the step boundary is the LED
+        authority's STEP_BOUNDARY decision. The caller reads the protocol and
+        precomputes primitives into the boundary ctx; the authority owns the
+        policy (hold within a z-stack group, hold across a same-color move only
+        on the opt-in, go dark across a scan boundary, hold on the final step
+        when run-end will re-light this same channel). The decision is applied
+        through the authority after the step's work, not threaded into the
+        capture leaf.
+
+        A step that does not capture declares no hold: it lit nothing for a
+        frame, so only the run end's own relight keeps its channel on.
+
+        Args:
+            step: The step whose boundary this is.
+            captures: Whether the step captures a frame.
         """
         p = self._p
-        try:
-            p._scope.illumination.leds_off()
-        except HardwareCommandRefusedError as refused:
-            logger.warning(f'[{p.LOGGER_NAME}] leds_off refused ({refused}); forcing all off')
-            p._scope.illumination.force_off()
+        num_steps = p._protocol.num_steps
+        same_color = False
+        same_zstack_group = False
+        is_scan_boundary = False
+        is_run_end_boundary = False
+        end_policy = LedEndPolicy.OFF
+        snapshot_lit = frozenset()
+        if p._curr_step < num_steps - 1:
+            if captures:
+                next_step = p._protocol.step_row(step_index=p._curr_step + 1)
+                same_color = next_step['channel'] == step['channel']
+                # A z-stack group holds every channel at one position, so the
+                # color is judged too: the LED is held only across slices of
+                # one channel.
+                same_zstack_group = (
+                    same_color
+                    and step['Z-Stack Group ID'] != -1
+                    and next_step['Z-Stack Group ID'] == step['Z-Stack Group ID']
+                )
+        elif p._remaining_scans() <= 1:
+            # Final step of the final scan -- the run-end boundary. The
+            # authority holds this channel only if the run-end target
+            # re-lights it, so the boundary off plus the restore a few
+            # ms later is not a visible end-of-acquire flicker on a
+            # live-view-lit z-stack. Feed the SAME end-state the cleanup
+            # RUN_END uses (resolved once), so the boundary and cleanup
+            # cannot disagree about what run-end will light.
+            is_run_end_boundary = True
+            end_policy = p._run_mode.led_end_policy
+            snapshot_lit = resolve_end_state(end_policy, getattr(p, '_original_led_states', None))
+        else:
+            # Last step of a non-final scan: the inter-scan idle runs dark.
+            is_scan_boundary = True
+        # An unmapped channel makes the boundary target empty. That
+        # covers three states: no LED board (diff is a no-op), a
+        # channel that drives no LED (nothing to hold), and a channel
+        # this unit's identity lacks (the light seam already said
+        # so loudly) -- in every case there is nothing to keep lit.
+        return LedTransitionCtx(
+            led_address=p._scope.illumination.led_address_of(step['channel']),
+            illumination_ma=step['Illumination'],
+            same_color=same_color,
+            same_zstack_group=same_zstack_group,
+            keep_led_across_moves=captures and p._keep_led_between_steps,
+            is_scan_boundary=is_scan_boundary,
+            is_run_end_boundary=is_run_end_boundary,
+            end_policy=end_policy,
+            snapshot_lit=snapshot_lit,
+        )
 
     def apply_led_transition(self, transition: LedTransition, ctx: LedTransitionCtx) -> None:
         """Drive an LED lifecycle transition through the run's LED authority.
 
-        Submitted on the protocol IO queue so the transition's LED commands
-        serialize with the run's moves and captures -- a move must not race the
-        LEDs off at a well boundary. No-op when the run holds no lease.
+        Submitted on the LED board's lane's run queue and waited for, so a
+        move the run starts after it finds the LEDs as the transition left
+        them -- a move must not race the LEDs off at a well boundary, and the
+        stage does not start its return between scans with a channel still
+        lit. Motion runs on a lane of its own, so the order is the wait's,
+        not a queue's. No-op when the run holds no lease.
 
-        Whether the submitter waits for completion is a property of the
-        transition (FIRE_AND_FORGET_TRANSITIONS): the scan-idle darkening is
-        enqueued without waiting, because on the failure-retry path the
-        executor carrying it may be the very thing that wedged the scan and
-        FIFO ordering already places the off before anything later.
+        The wait is bounded at 30 s, past which it raises: an LED board
+        wedged by the scan's failure holds the run for at most that long.
+        The scan-idle entry contains the raise and goes on, the off still
+        queued (``ProtocolRunLoop._enter_inter_scan_idle``); a step's
+        transition is the step's failure.
 
-        A waited transition's failure is its waiter's to report, so its task
-        is silent and the lane does not report it a second time; a
-        fire-and-forget one has no waiter, and the lane is its reporter.
+        The transition's failure is its waiter's to report, so its task is
+        silent and the lane does not report it a second time.
         """
         p = self._p
         lease = getattr(p, '_led_lease', None)
         if lease is None:
             return
-        waited = transition not in FIRE_AND_FORGET_TRANSITIONS
         fut = p._io_executor.protocol_put(
-            IOTask(action=lease.apply, args=(transition, ctx), silent_on_failure=waited),
+            IOTask(action=lease.apply, args=(transition, ctx), silent_on_failure=True),
             return_future=True,
         )
         if fut:
-            if waited:
-                fut.result(timeout=30)
+            fut.result(timeout=30)
         else:
             lease.apply(transition, ctx)
 
@@ -738,8 +785,8 @@ class ProtocolStepRunner:
         The LED must be lit before the camera grabs the step's frame (a dark
         grab is mis-exposed) and before continuous auto-gain arms against the
         scene. STEP_LIGHT is a confirm-on transition, so apply blocks until the
-        board reports the channel on; the short settle after covers the board's
-        on-to-stable lag before the grab. A same-color step that kept its channel
+        board reports the channel on; the LED's on-to-stable lag is frame
+        validity's, whose rule the grab waits out. A same-color step that kept its channel
         lit is left untouched (the diff self-skips), so consecutive z-slices do
         not blink off->on. With no LED controller connected the light is
         refused (``not_connected``) and the refusal ends the run as a
@@ -751,24 +798,23 @@ class ProtocolStepRunner:
             # abort path is turning the LEDs off, and a stray on here flashes
             # the sample at cancel time.
             return
-        channel = p._scope.illumination.color2ch(step['Color'])
-        if channel is None and step['Color'] in common_utils.get_layers_with_led():
-            # The layer is one that drives an LED, so an unresolvable name
-            # here means this unit's identity has no such layer: the step
+        address = p._scope.illumination.led_address_of(step['channel'])
+        if address is None and step['channel'] in common_utils.get_channels_with_led():
+            # The channel is one that drives an LED, so an unresolvable name
+            # here means this unit's identity has no such channel: the step
             # will capture dark, deterministically, every scan. Say so per step -- a
             # run in progress gets logs, not popups -- rather than let
             # the frames come back dark with no named cause.
             logger.error(
-                f"[Capture   ] This scope has no '{step['Color']}' LED "
+                f"[Capture   ] This scope has no '{step['channel']}' LED "
                 f'channel; the step will capture dark.'
             )
         self.apply_led_transition(
             LedTransition.STEP_LIGHT,
             LedTransitionCtx(
-                channel=channel,
+                led_address=address,
                 illumination_ma=step['Illumination'],
             ),
         )
         if p._on_step_lit is not None:
-            p._on_step_lit(step['Color'])
-        time.sleep(0.005)
+            p._on_step_lit(step['channel'])

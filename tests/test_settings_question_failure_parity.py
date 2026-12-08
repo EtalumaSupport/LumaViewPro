@@ -63,7 +63,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from tests.ast_seams import REPO_ROOT, direct_call_names, parse_module
 from tests.settings_fixtures import complete_settings
 from tests.installation_fixtures import copy_installation_files
-from ui.ui_helpers import run_reported
+from _lumascope.modules.gui_request import run_reported
 from ui.vertical_control import VerticalControl
 
 SHIPPED_TEMPLATE = REPO_ROOT / 'data' / 'settings.json'
@@ -277,10 +277,11 @@ def session(tmp_path, monkeypatch):
     # The factory builds the session's helpers from this root and refuses
     # to configure the scope without them.
     copy_installation_files(data)
-    monkeypatch.setattr(settings_init, 'settings', None)
     monkeypatch.setattr(settings_init, 'rejected_current_json', None)
     return ScopeSession.create(
-        ScopeSession.load_user_settings(str(tmp_path)), source_path=str(tmp_path), simulate=True
+        ScopeSession.load_user_settings(str(tmp_path)),
+        installation_path=str(tmp_path),
+        simulate=True,
     )
 
 
@@ -373,9 +374,14 @@ class TestTheQuestionIsAskable:
             if name in resolvable:
                 walked[name] = resolvable[name]
 
-        # Non-vacuity: build() really does call into a resolvable method,
-        # so a refactor that renamed everything would not silently pass.
-        assert len(walked) > 1, 'the transitive walk resolved nothing -- the pin is vacuous'
+        # Non-vacuity: this build() is the one that makes the window's first
+        # root, so a refactor that moved the root elsewhere would not
+        # silently pass. It calls no method of the app's: the control
+        # surface, and every question it asks, comes in the fit step, after
+        # the root has attached.
+        assert 'BringUpView' in direct_call_names(build), (
+            'build() no longer makes the bring-up view -- the pin is reading the wrong method'
+        )
 
         offenders = [
             (owner, call)
@@ -405,11 +411,12 @@ class TestTheQuestionIsAskable:
 
         ctx = SimpleNamespace(
             session=SimpleNamespace(
-                settings_are_provisional=settings_init.settings_are_provisional,
-                retire_rejected_settings=settings_init.retire_rejected_current_json,
-                bring_up_record=lambda: BringUpRecord(
-                    parts=(),
-                    settings_set_aside=SettingsSetAside(*settings_init.rejected_current_json),
+                retire_set_aside_settings=settings_init.retire_rejected_current_json,
+                bring_up_record=(
+                    BringUpRecord(
+                        parts=(),
+                        settings_set_aside=SettingsSetAside(*settings_init.rejected_current_json),
+                    )
                 ),
             )
         )
@@ -446,8 +453,8 @@ class TestTheQuestionIsAskable:
         assert [(n.title, n.severity) for n in centre_posts] == [
             ('Settings File Not Replaced', notification_center.Severity.ERROR)
         ]
-        assert 'The process cannot access the file' in centre_posts[0].message
-        assert 'in use by another program' not in centre_posts[0].message
+        assert 'The process cannot access the file' in centre_posts[0].detail
+        assert 'in use by another program' not in centre_posts[0].detail
         assert stand.re_asked == 1, 'the unresolved question must be put back to the user'
         assert stand.objective_prompts == 0, (
             'settings are still provisional, so the objective answer still could not be kept'
@@ -485,10 +492,10 @@ class TestTheProvisionalStateIsTheSessions:
     def test_session_exposes_the_provisional_query_and_remedy(self, session, monkeypatch, tmp_path):
         """The GUI must not reach around the Session into settings_init:
         an L2 caller needs the same query and the same remedy."""
-        assert session.settings_are_provisional() is False
+        assert session.bring_up_record.settings_set_aside is None
 
         _make_provisional(monkeypatch, tmp_path)
-        assert session.settings_are_provisional() is True
+        assert session.bring_up_record.settings_set_aside is not None
 
         calls = []
 
@@ -498,7 +505,7 @@ class TestTheProvisionalStateIsTheSessions:
 
         monkeypatch.setattr(settings_init, 'retire_rejected_current_json', _retire)
 
-        assert session.retire_rejected_settings() == pathlib.Path(
+        assert session.retire_set_aside_settings() == pathlib.Path(
             '/data/current.json.rejected-20260831-120000'
         )
         assert calls == [True]
@@ -531,39 +538,42 @@ class TestTheProvisionalStateIsTheSessions:
 
         teardown = methods['_shut_the_session_down']
         assert any(
-            node.func.attr == 'shutdown' and _chain(node.func.value) == ['session', 'ctx']
+            node.func.attr == 'shutdown' and _chain(node.func.value) == ['session']
             for node in _calls(teardown)
         ), 'the close must still tear the session (and its hardware) down'
 
         # Each way the app closes runs the host's part first, then reaches the
-        # session's close through _end_the_session (directly, or inside a
+        # session's close through rest.end_session (directly, or inside a
         # served REST server's close): on_stop calls it; the window's close
-        # starts the thread that runs it.
+        # runs the close (_run_the_close), which starts the thread that runs it.
         assert any(
-            isinstance(n, ast.Attribute) and n.attr == '_shut_the_session_down'
-            for n in ast.walk(methods['_end_the_session'])
-        ), "_end_the_session must reach the session's close"
-        for name in ('on_stop', '_close_the_session'):
+            isinstance(n, ast.Attribute) and n.attr == 'end_session'
+            for n in ast.walk(methods['_run_the_close'])
+        ), "_run_the_close must reach the session's close"
+        for name, reach in (
+            ('on_stop', 'end_session'),
+            ('_close_the_session', '_run_the_close'),
+        ):
             method = methods[name]
             prepared = [n.lineno for n in _calls(method) if n.func.attr == '_prepare_the_close']
             torn = [
                 n.lineno
                 for n in ast.walk(method)
-                if isinstance(n, ast.Attribute) and n.attr == '_end_the_session'
+                if isinstance(n, ast.Attribute) and n.attr == reach
             ]
             assert prepared and torn, f"{name} must prepare, then reach the session's close"
             assert min(prepared) < min(torn), f"{name} must prepare BEFORE the session's close"
 
         # The teardown is the session's, whole: no part of the app's close
         # stops a thread, lane or hardware itself.
-        for name in ('on_stop', '_prepare_the_close', '_end_the_session', '_shut_the_session_down'):
+        for name in ('on_stop', '_prepare_the_close', '_shut_the_session_down'):
             stray = [
                 (node.lineno, ast.unparse(node.func))
                 for node in _calls(methods[name])
                 if node.func.attr
                 in ('disconnect', 'shutdown_threads', 'stop_motion', 'disable_metrics')
-                or (node.func.attr == 'shutdown' and _chain(node.func.value) != ['session', 'ctx'])
-                or (node.func.attr == 'stop' and _chain(node.func.value) != ['profiling_helper'])
+                or (node.func.attr == 'shutdown' and _chain(node.func.value) != ['session'])
+                or node.func.attr == 'stop'
             ]
             assert stray == [], f'{name} performs teardown steps itself: {stray}'
 

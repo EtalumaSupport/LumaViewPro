@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Refusals, and a fault the simulator injects, on the simulator.
+"""Refusals, one of each cause, on the simulator.
 
 Everything the API refuses or fails at is an exception under
 ``LumascopeError`` carrying a ``reason`` to branch on, and a refusal a
@@ -11,7 +11,7 @@ pulled the camera's cable (nothing until a restart) -- and prints each.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/refusals_and_faults.py
+    venv/bin/python docs/api_examples/refusals_and_faults.py
 
 The same refusals over REST are ``refusals_and_faults.sh``.
 """
@@ -30,14 +30,16 @@ def refused(attempt):
 
 
 def main():
-    session = ScopeSession.create(ScopeSession.load_user_settings('.'), simulate=True)
+    session = ScopeSession.create(
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
+    )
     try:
         scope = session.scope
 
         # The scope's state: until it is homed its position is unknown, so
         # a move is refused rather than driven blind. Retry once it is homed.
         before_home = refused(lambda: scope.motion.move_z(4000.0))
-        session.run_application_session()
+        session.startup_motion()
 
         # The request: no state of the scope lets this move succeed.
         past_travel = refused(lambda: scope.motion.move_z(1_000_000.0))
@@ -46,12 +48,11 @@ def main():
         # one takes, on every tier: the camera's cable pulled. What needs the
         # camera is refused until the application restarts.
         scope.simulation.remove_camera()
-        print(f'Not connected: {scope.unconnected_parts()}')
-        scope.illumination.led_on('BF', 5)
-        no_camera = refused(
-            lambda: session.manual_capture.capture(false_color_on=False).result(timeout=30)
-        )
-        scope.illumination.leds_off()
+        print(f'Not connected: {[part.value for part in scope.unconnected_parts]}')
+        session.show_channel('BF')
+        session.light_shown_channel(True)
+        no_camera = refused(lambda: session.manual_capture.start_save_still().result(timeout=30))
+        session.light_shown_channel(False)
         return before_home, past_travel, no_camera
     finally:
         session.shutdown()

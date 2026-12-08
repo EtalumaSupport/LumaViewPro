@@ -2,7 +2,7 @@
 
 Asked of the API alone, as a script or REST would: bring-up puts BF's stored
 settings on the camera, and `go_to_step` the step's layer's
-(`ScopeSession.apply_layer_camera`). Before that member, only the GUI's
+(`ScopeSession.apply_channel_camera`). Before that member, only the GUI's
 layer control set the camera, and the LS850T read the Pylon default
 (10 ms / 0 dB) after bring-up and after each go.
 
@@ -22,6 +22,7 @@ would carry.
 import sys
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
+from _lumascope.modules.scope_parts import Board
 from tests.stock_channels import LED0
 
 
@@ -46,7 +47,7 @@ def _sim():
 def body(session):
     scope = session.scope
     settings = session.settings
-    layers = list(session.get_layer_configs())
+    layers = list(session.get_channel_configs())
 
     after_bring_up = _camera(scope)
     figure('camera after bring-up (exposure ms, gain dB)', after_bring_up)
@@ -79,12 +80,12 @@ def body(session):
         )
 
     for layer in layers:
-        settings[layer]['acquire'] = None
-    settings['BF']['acquire'] = 'image'
-    settings[LED0]['acquire'] = 'image'
-    protocol = scope.protocols.create_protocol(empty_config=session.get_sequenced_capture_config())
+        session.set_channel_settings(layer, acquire=None)
+    session.set_channel_settings('BF', acquire='image')
+    session.set_channel_settings(LED0, acquire='image')
+    protocol = session.create_empty_protocol()
     session.add_step(protocol, before_step_index=0)
-    colors = [protocol.step_row(step_index=i)['Color'] for i in range(protocol.num_steps())]
+    colors = [protocol.step_row(step_index=i)['channel'] for i in range(protocol.num_steps)]
     figure('steps', colors)
 
     for color in (LED0, 'BF'):
@@ -106,7 +107,7 @@ def body(session):
 
 def main():
     if HARDWARE:
-        with hardware_session() as (session, _runner):
+        with hardware_session(needs=(Board.CAMERA,)) as (session, _runner):
             body(session)
     else:
         session = _sim()

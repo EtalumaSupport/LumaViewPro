@@ -28,7 +28,7 @@ from _lumascope.modules.exceptions import (
     PostProcessingOperation,
     PostProcessingRefusedError,
 )
-from _lumascope.modules.layer_record import release_color
+from _lumascope.modules.channel_record import release_color
 from tests.stock_channels import LED0, LED1
 
 _COLUMNS = [
@@ -97,10 +97,10 @@ def run_folder(tmp_path):
                 'pixel_size_um': _PIXEL_SIZE_UM,
                 'channel': color,
                 'objective': {'id': '20x Oly'},
-                'exposure_time_ms': 2.0,
+                'exposure_ms': 2.0,
                 'gain_db': 1.0,
                 'illumination_ma': 5.0,
-                'z_pos_um': 5000.0,
+                'z_um': 5000.0,
                 'plate_pos_mm': {'x': float(step[1]), 'y': float(step[2])},
                 'datetime': datetime.datetime(2026, 10, 12, 12, 0, 0),
                 'significant_bits': 8,
@@ -126,13 +126,13 @@ def test_a_stitch_names_the_composites_it_left_out_and_the_route_to_them(session
     """Per-tile composites in the folder are left out of the stitch, named,
     with the route: Composite builds them from the stitched channels."""
     composited = session.post_processing.composite(run_folder)
-    assert composited.new_count == 4
+    assert len(composited.artifact_paths) == 4
 
     stitched = session.post_processing.stitch(run_folder)
 
-    assert stitched.new_count == 2
+    assert len(stitched.artifact_paths) == 2
     assert stitched.excluded_inputs == (
-        ExcludedInput(kind=PostProcessingOperation.COMPOSITE, count=4),
+        ExcludedInput(operation=PostProcessingOperation.COMPOSITE, count=4),
     )
     assert '4 composite file(s)' in stitched.message
     assert 'Composite builds them from the stitched channels' in stitched.message
@@ -148,7 +148,7 @@ def test_composite_after_stitch_builds_the_stitched_composite_and_leaves_nothing
 
     again = session.post_processing.composite(run_folder)
 
-    assert again.new_count == 1
+    assert len(again.artifact_paths) == 1
     assert [path.parent.name for path in again.artifact_paths] == ['Composite-Stitched']
     assert again.excluded_inputs == ()
     assert 'Excluded' not in again.message
@@ -164,7 +164,7 @@ def test_a_restitch_leaves_out_only_what_is_not_its_own(session, run_folder):
     restitched = session.post_processing.stitch(run_folder)
 
     assert restitched.excluded_inputs == (
-        ExcludedInput(kind=PostProcessingOperation.COMPOSITE, count=4),
+        ExcludedInput(operation=PostProcessingOperation.COMPOSITE, count=4),
     )
 
 
@@ -196,7 +196,7 @@ def test_a_build_with_a_failed_group_still_names_what_it_left_out(session, run_f
         session.post_processing.stitch(run_folder)
 
     assert failed.value.excluded_inputs == (
-        ExcludedInput(kind=PostProcessingOperation.COMPOSITE, count=4),
+        ExcludedInput(operation=PostProcessingOperation.COMPOSITE, count=4),
     )
     assert '4 composite file(s)' in str(failed.value)
 
@@ -212,7 +212,7 @@ def _recorded_runs(tmp_path_factory):
 
     root = tmp_path_factory.mktemp('recorded_runs')
     settings = headless_settings(root)
-    settings['video_as_frames'] = True
+    settings['video_recording_format'] = 'frames'
     shapes = {
         'stills_and_recording': (('BF', 'image'), (LED1, 'image'), (LED0, 'video')),
         'recording_alone': ((LED0, 'video'),),
@@ -223,7 +223,7 @@ def _recorded_runs(tmp_path_factory):
             steps = []
             for index, (color, acquire) in enumerate(shape):
                 step = _run_step('P1', index, x=20.0, gain=1.0)
-                step['Color'] = color
+                step['channel'] = color
                 step['Acquire'] = acquire
                 steps.append(step)
             pending = runner.start_single_scan(
@@ -262,6 +262,7 @@ def test_a_folder_holding_only_a_recording_says_video_builds_it(session, recorde
 
     assert refused.value.reason == 'no_data'
     assert 'this folder holds a recording, not stills; Video builds it' in str(refused.value)
+    assert 'log' not in str(refused.value)
 
 
 def test_stills_beside_a_recording_are_not_called_a_recording_or_derived(session, recorded):
@@ -274,6 +275,7 @@ def test_stills_beside_a_recording_are_not_called_a_recording_or_derived(session
     assert 'holds a recording' not in str(refused.value)
     assert 'derived outputs' not in str(refused.value)
     assert '2 single-image group(s) skipped' in str(refused.value)
+    assert 'Every scan position in the folder holds one image.' in str(refused.value)
 
 
 def test_a_deleted_recording_is_not_offered_to_video(session, recorded):

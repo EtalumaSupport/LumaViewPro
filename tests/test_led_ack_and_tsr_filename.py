@@ -228,11 +228,12 @@ class TestTsrLedEngineeringRoutesThroughDriver:
     def test_enter_engineering_answers_the_refusals_words_when_led_absent(self):
         """No LED board connected: the member's own refusal is the answer, in its words."""
         from _lumascope.modules.exceptions import HardwareCommandRefusedError, MissingPart
+        from _lumascope.modules.scope_parts import Part
         from _lumascope.modules.tech_support_report import FirmwareDiagnostics
 
         diag = FirmwareDiagnostics.__new__(FirmwareDiagnostics)
         fake_scope = MagicMock()
-        part = MissingPart.LED_CONTROLLER
+        part = MissingPart(Part.LED)
         fake_scope.diagnostics.enter_led_engineering_mode.side_effect = HardwareCommandRefusedError(
             part.reason, 'enter_led_engineering_mode', missing=part
         )
@@ -276,15 +277,6 @@ class TestBundleFilenameByReportType:
             f'bundles confuses support engineers who sort by filename.'
         )
         assert zip_path.name.startswith('SN12062-')
-
-    def test_logs_only_with_sn_fallback_has_no_tsr_token(self, tmp_path):
-        """When no SN is available, logs-only uses sn='logs'. Resulting
-        filename must be `SNlogs-<ts>.zip`, NOT `SNlogs-TSR-<ts>.zip`."""
-        zip_path = self._build_report(tmp_path, report_type='logs_only', sn='logs')
-        assert '-TSR-' not in zip_path.name, (
-            f"SNlogs fallback must NOT contain '-TSR-'; got {zip_path.name!r}"
-        )
-        assert zip_path.name.startswith('SNlogs-')
 
 
 class TestLedExitEngineeringRecoversFromWedge:

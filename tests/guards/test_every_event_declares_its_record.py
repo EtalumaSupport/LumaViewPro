@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Every event declares its published record, and the record is the callback's arguments.
+"""Every event declares its published record, and its callback is handed that record.
 
 A listener's payload was named only in its docstring -- ``(axis, position,
 state)``, ``(scan_index, scans_remaining, period_s)`` -- so a host that
@@ -8,12 +8,14 @@ table of each signature, a second store that drifts. Each event now
 declares a published record where it is delivered (``_lumascope.modules.api_surface``):
 a listener member as ``@api(event=Record)``, a ``RunEvents`` field as
 ``event_metadata(Record)``. This guard holds every marked ``add_*_listener`` member
-and every ``RunEvents`` field to a declaration, and each record's fields,
-in order, to the callback's argument types. A callback whose one argument
-is a record declares that record; one with no arguments declares the
-record its host reads when the event is sent, and has no arguments to
-compare. Its subject is a class's members: a listener is added to the
-object whose events it hears, never to a module.
+and every ``RunEvents`` field to a declaration, and each callback to one
+parameter, that record: a callback handed its arguments spread could not
+be handed a field the record gains later. The one callback handed nothing
+is the status edge (``ZERO_ARGUMENT_EDGES``): the edge is told on the
+thread making the transition, which must not wait for the camera's answer
+that a ``Status`` holds, so the listener reads ``status`` itself. Its
+subject is a class's members: a listener is added to the object whose
+events it hears, never to a module.
 
 Annotations are compared as source text, normalized, as
 ``test_the_api_is_declared`` reads them: no session, no ``get_type_hints``.
@@ -33,6 +35,11 @@ from tests.ast_seams import MemberNames
 
 # Declarations whose absence would mean the walk lost its way.
 NOT_VACUOUS = {'MotionAPI.add_position_listener', 'RunEvents.scan_started'}
+
+# The callbacks handed no record, each with why. The status edge is told on
+# the thread making the transition, and a Status holds the camera's answer,
+# which a grab stop can hold for as long as the camera takes to stop.
+ZERO_ARGUMENT_EDGES = {'ScopeSession.add_status_listener'}
 
 # The fields of RunEvents that say how its handlers are delivered, not an event.
 NOT_HANDLERS = MemberNames('src/_lumascope/modules/run_events.py', {'on_ui_thread'})
@@ -61,20 +68,6 @@ def _callback_arguments(text: str) -> list[str] | None:
         return None
     arguments = node.slice.elts[0]
     return [_norm(ast.unparse(a)) for a in arguments.elts]
-
-
-def _record_fields(record: type) -> list[str]:
-    annotations = {}
-    for klass in reversed(record.__mro__):
-        annotations.update(vars(klass).get('__annotations__', {}))
-    if dataclasses.is_dataclass(record):
-        names = [f.name for f in dataclasses.fields(record)]
-    else:
-        names = list(getattr(record, '_fields', ()))
-    return [
-        _norm(a) if isinstance(a, str) else inspect.formatannotation(a)
-        for a in (annotations[n] for n in names)
-    ]
 
 
 def _events(universe):
@@ -135,19 +128,20 @@ def test_every_event_declares_a_published_record(universe):
     )
 
 
-def test_each_records_fields_are_the_callbacks_arguments(universe):
+def test_each_callback_is_handed_its_record(universe):
+    events = _events(universe)
+    assert {where for where, _, _ in events} >= ZERO_ARGUMENT_EDGES
     mismatched = []
-    for where, record, text in _events(universe):
+    for where, record, text in events:
         if record is None:
             continue
         arguments = _callback_arguments(text)
         assert arguments is not None, f'{where}: {text} is not a callback'
-        if arguments in ([], [record.__name__]):
-            continue
-        fields = _record_fields(record)
-        if fields != arguments:
-            mismatched.append(f'{where}: callback {arguments}, {record.__name__} {fields}')
+        expected = [] if where in ZERO_ARGUMENT_EDGES else [record.__name__]
+        # An evaluated annotation is formatted with its module's path.
+        if [a.rsplit('.', 1)[-1] for a in arguments] != expected:
+            mismatched.append(f'{where}: callback {arguments}, declared {record.__name__}')
     assert not mismatched, (
-        "An event's record names the callback's arguments, in order and of the same "
-        'types:\n  ' + '\n  '.join(mismatched)
+        "An event's callback takes one parameter, the record its mark declares:\n  "
+        + '\n  '.join(mismatched)
     )

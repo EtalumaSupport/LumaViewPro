@@ -25,11 +25,12 @@ from _lumascope.modules.cell_count_method import CellCountMethod
 from _lumascope.modules import post_derivation
 from _lumascope.modules import image_utils
 from _lumascope.modules.exceptions import PostProcessingFailedError, PostProcessingRefusedError
-from _lumascope.modules import post_processing
+from _lumascope.modules import path_utils, post_processing
 from _lumascope.modules.post_processing import PostProcessing
-from _lumascope.modules.quick_enhance import QuickEnhancer, QuickEnhanceSettings
-from _lumascope.modules.layer_record import release_color
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.quick_enhance import QuickEnhancer
+from tests.settings_fixtures import quick_enhance_settings
+from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED1
 from tests.installation_fixtures import shipped_grids
 
@@ -44,10 +45,10 @@ def _write_tiff(path):
             'pixel_size_um': 0.5,
             'channel': LED1,
             'objective': {'id': '10x'},
-            'exposure_time_ms': 50.0,
+            'exposure_ms': 50.0,
             'gain_db': 0.0,
             'illumination_ma': 100.0,
-            'z_pos_um': 1000.0,
+            'z_um': 1000.0,
             'plate_pos_mm': {'x': 10.0, 'y': 20.0},
             'datetime': datetime.datetime(2026, 6, 18, 12, 0, 0),
             'significant_bits': 8,
@@ -64,8 +65,8 @@ def _write_tiff(path):
 def counter(monkeypatch):
     post = PostProcessing()
 
-    def counted(image, method, significant_bits, *, pixels_per_um, name):
-        return None, {
+    def counted(image, method, *, pixels_per_um, name, color, include_images):
+        return {}, {
             'summary': {
                 'num_regions': 3,
                 'total_object_area_px2': 1.0,
@@ -74,7 +75,9 @@ def counter(monkeypatch):
             }
         }
 
-    monkeypatch.setattr(post, 'preview_cell_count', counted)
+    # a stand-in by design: the subject is what the folder count writes and
+    # answers, not the count of one image.
+    monkeypatch.setattr(post, '_count', counted)
     return post
 
 
@@ -90,6 +93,7 @@ def test_a_counted_folder_answers_with_its_results(counter, tmp_path):
     result = counter.apply_cell_count_to_folder(
         str(tmp_path),
         CellCountMethod(),
+        tiling_grids=shipped_grids(),
         on_progress=lambda percent, text: seen.append(percent),
     )
 
@@ -113,7 +117,9 @@ def _old_method(folder):
 def test_a_count_writes_the_method_it_counted_by_beside_its_results(counter, tmp_path):
     _write_tiff(tmp_path / 'a.tif')
 
-    result = counter.apply_cell_count_to_folder(str(tmp_path), COUNTED_BY)
+    result = counter.apply_cell_count_to_folder(
+        str(tmp_path), COUNTED_BY, tiling_grids=shipped_grids()
+    )
 
     method_path = os.path.join(str(tmp_path), 'results_method.json')
     assert result['method_path'] == method_path
@@ -126,13 +132,11 @@ def test_a_count_writes_the_method_it_counted_by_beside_its_results(counter, tmp
     ]
 
 
-# Each of the two writes fails before either file is replaced, by its own
+# Each of the two writes fails before either file takes its name, by its own
 # branch, and each must name its own file.
-@pytest.mark.parametrize(
-    ('temp_suffix', 'named'), [('.tmp.csv', 'results.csv'), ('.tmp.json', 'results_method.json')]
-)
+@pytest.mark.parametrize('named', ['results_001.csv', 'results_001_method.json'])
 def test_a_file_that_cannot_be_written_keeps_the_previous_results_and_method(
-    counter, tmp_path, monkeypatch, temp_suffix, named
+    counter, tmp_path, monkeypatch, named
 ):
     _old_results(tmp_path)
     old_method = _old_method(tmp_path)
@@ -142,13 +146,14 @@ def test_a_file_that_cannot_be_written_keeps_the_previous_results_and_method(
     # a stand-in by design: a disk that refuses one file, which no folder
     # in a test produces portably (a read-only folder refuses both).
     def refuse_one(file, *args, **kwargs):
-        if str(file).endswith(temp_suffix):
+        # The temporary written whole onto *named* (path_utils.written_whole).
+        if os.path.basename(file).startswith(f'{named}.') and str(file).endswith('.tmp'):
             raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), file)
         return real_open(file, *args, **kwargs)
 
     monkeypatch.setattr(post_processing, 'open', refuse_one, raising=False)
     with pytest.raises(PostProcessingFailedError) as raised:
-        counter.apply_cell_count_to_folder(str(tmp_path), COUNTED_BY)
+        counter.apply_cell_count_to_folder(str(tmp_path), COUNTED_BY, tiling_grids=shipped_grids())
 
     assert f'could not be written to {tmp_path / named}' in str(raised.value)
     assert raised.value.produced_paths == ()
@@ -161,65 +166,96 @@ def test_a_file_that_cannot_be_written_keeps_the_previous_results_and_method(
     ]
 
 
-def test_a_method_that_cannot_take_its_place_leaves_no_method_beside_the_new_results(
+def test_a_method_that_cannot_take_its_name_leaves_the_new_results_without_one(
     counter, tmp_path, monkeypatch
 ):
     _old_results(tmp_path)
-    _old_method(tmp_path)
+    old_method = _old_method(tmp_path)
     _write_tiff(tmp_path / 'a.tif')
     real_replace = os.replace
 
     # a stand-in by design: a rename that fails after the one before it
     # succeeded, which no folder in a test produces.
     def refuse_the_method(src, dst):
-        if str(dst).endswith('results_method.json'):
+        if str(dst).endswith('results_001_method.json'):
             raise OSError(errno.EACCES, os.strerror(errno.EACCES), dst)
         real_replace(src, dst)
 
     monkeypatch.setattr(os, 'replace', refuse_the_method)
     with pytest.raises(PostProcessingFailedError) as raised:
-        counter.apply_cell_count_to_folder(str(tmp_path), COUNTED_BY)
+        counter.apply_cell_count_to_folder(str(tmp_path), COUNTED_BY, tiling_grids=shipped_grids())
 
     assert raised.value.reason == 'post_processing_incomplete'
-    assert raised.value.produced_paths == (os.path.join(str(tmp_path), 'results.csv'),)
-    assert 'a.tif' in (tmp_path / 'results.csv').read_text()
-    assert sorted(p.name for p in tmp_path.iterdir()) == ['a.tif', 'results.csv']
+    assert raised.value.produced_paths == (os.path.join(str(tmp_path), 'results_001.csv'),)
+    assert 'a.tif' in (tmp_path / 'results_001.csv').read_text()
+    # The earlier pair is the earlier count's, untouched.
+    assert (tmp_path / 'results.csv').read_text() == OLD_RESULTS
+    assert (tmp_path / 'results_method.json').read_bytes() == old_method
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        'a.tif',
+        'results.csv',
+        'results_001.csv',
+        'results_method.json',
+    ]
 
 
-def test_an_earlier_method_that_cannot_be_removed_is_named_as_not_the_results_method(
-    counter, tmp_path, monkeypatch
-):
-    _old_results(tmp_path)
-    _old_method(tmp_path)
+def test_a_second_count_keeps_the_first_and_writes_the_next_numbered_pair(counter, tmp_path):
     _write_tiff(tmp_path / 'a.tif')
-    real_replace = os.replace
-    real_remove = os.remove
+    first = counter.apply_cell_count_to_folder(
+        str(tmp_path), CellCountMethod(), tiling_grids=shipped_grids()
+    )
+    first_pair = {
+        name: (tmp_path / name).read_bytes() for name in ('results.csv', 'results_method.json')
+    }
 
-    # a stand-in by design: a folder that takes a new file but will not
-    # give up an old one, which no folder in a test produces.
-    def refuse_the_method(src, dst):
-        if str(dst).endswith('results_method.json'):
-            raise OSError(errno.EACCES, os.strerror(errno.EACCES), dst)
-        real_replace(src, dst)
+    second = counter.apply_cell_count_to_folder(
+        str(tmp_path), COUNTED_BY, tiling_grids=shipped_grids()
+    )
 
-    def keep_the_earlier_method(file):
-        if str(file).endswith(os.sep + 'results_method.json'):
-            raise OSError(errno.EACCES, os.strerror(errno.EACCES), file)
-        real_remove(file)
+    assert first['results_path'] == os.path.join(str(tmp_path), 'results.csv')
+    assert second['results_path'] == os.path.join(str(tmp_path), 'results_001.csv')
+    assert second['method_path'] == os.path.join(str(tmp_path), 'results_001_method.json')
+    assert second['results_path'] in second['message']
+    assert second['method_path'] in second['message']
+    assert post_processing.load_cell_count_method(second['method_path']) == COUNTED_BY
+    assert {name: (tmp_path / name).read_bytes() for name in first_pair} == first_pair
 
-    monkeypatch.setattr(os, 'replace', refuse_the_method)
-    monkeypatch.setattr(os, 'remove', keep_the_earlier_method)
-    with pytest.raises(PostProcessingFailedError) as raised:
-        counter.apply_cell_count_to_folder(str(tmp_path), COUNTED_BY)
 
-    assert 'is not the method of these results' in str(raised.value)
-    assert raised.value.produced_paths == (os.path.join(str(tmp_path), 'results.csv'),)
+def test_a_number_either_file_of_the_pair_holds_is_skipped(counter, tmp_path):
+    """An orphan method takes its number with it: the next pair never sits
+    beside a method it was not counted by."""
+    _write_tiff(tmp_path / 'a.tif')
+    _old_results(tmp_path)
+    (tmp_path / 'results_001_method.json').write_text('{}', encoding='utf-8')
+
+    result = counter.apply_cell_count_to_folder(
+        str(tmp_path), CellCountMethod(), tiling_grids=shipped_grids()
+    )
+
+    assert result['results_path'] == os.path.join(str(tmp_path), 'results_002.csv')
+    assert result['method_path'] == os.path.join(str(tmp_path), 'results_002_method.json')
+
+
+def test_a_folder_whose_every_results_name_is_taken_is_refused(counter, tmp_path):
+    _write_tiff(tmp_path / 'a.tif')
+    _old_results(tmp_path)
+    for i in range(1, path_utils.MAX_COLLISION_SUFFIX + 1):
+        (tmp_path / f'results_{i:03d}.csv').write_text(OLD_RESULTS)
+
+    with pytest.raises(PostProcessingRefusedError) as refused:
+        counter.apply_cell_count_to_folder(
+            str(tmp_path), CellCountMethod(), tiling_grids=shipped_grids()
+        )
+
+    assert refused.value.reason == 'names_exhausted'
 
 
 def test_an_empty_folder_is_refused_and_keeps_the_previous_results(counter, tmp_path):
     _old_results(tmp_path)
     with pytest.raises(PostProcessingRefusedError):
-        counter.apply_cell_count_to_folder(str(tmp_path), CellCountMethod())
+        counter.apply_cell_count_to_folder(
+            str(tmp_path), CellCountMethod(), tiling_grids=shipped_grids()
+        )
     assert (tmp_path / 'results.csv').read_text() == OLD_RESULTS
 
 
@@ -227,7 +263,9 @@ def test_a_folder_of_unreadable_images_is_refused_and_keeps_the_previous_results
     _old_results(tmp_path)
     (tmp_path / 'broken.tif').write_bytes(b'not a tiff')
     with pytest.raises(PostProcessingRefusedError):
-        counter.apply_cell_count_to_folder(str(tmp_path), CellCountMethod())
+        counter.apply_cell_count_to_folder(
+            str(tmp_path), CellCountMethod(), tiling_grids=shipped_grids()
+        )
     assert (tmp_path / 'results.csv').read_text() == OLD_RESULTS
 
 
@@ -235,7 +273,9 @@ def test_some_unreadable_images_make_the_count_incomplete_with_its_results(count
     _write_tiff(tmp_path / 'good.tif')
     (tmp_path / 'broken.tif').write_bytes(b'not a tiff')
     with pytest.raises(PostProcessingFailedError) as raised:
-        counter.apply_cell_count_to_folder(str(tmp_path), CellCountMethod())
+        counter.apply_cell_count_to_folder(
+            str(tmp_path), CellCountMethod(), tiling_grids=shipped_grids()
+        )
     assert raised.value.produced_paths == (
         os.path.join(str(tmp_path), 'results.csv'),
         os.path.join(str(tmp_path), 'results_method.json'),
@@ -254,7 +294,9 @@ def test_a_failed_results_write_raises_and_keeps_the_previous_results(
 
     monkeypatch.setattr(os, 'replace', refuse)
     with pytest.raises(PostProcessingFailedError) as raised:
-        counter.apply_cell_count_to_folder(str(tmp_path), CellCountMethod())
+        counter.apply_cell_count_to_folder(
+            str(tmp_path), CellCountMethod(), tiling_grids=shipped_grids()
+        )
     # Why, in the system's words, not Python's rendering of the error.
     assert os.strerror(errno.ENOSPC) in str(raised.value)
     assert '[Errno' not in str(raised.value)
@@ -265,7 +307,7 @@ def test_a_failed_results_write_raises_and_keeps_the_previous_results(
 def test_an_enhance_of_a_folder_with_no_images_is_refused(tmp_path):
     with pytest.raises(PostProcessingRefusedError):
         QuickEnhancer().export_folder(
-            tmp_path, QuickEnhanceSettings(), channel_colors=release_colors()
+            tmp_path, quick_enhance_settings(), channel_colors=release_colors()
         )
 
 
@@ -274,7 +316,7 @@ def test_an_enhance_that_skips_an_image_is_incomplete_with_what_it_saved(tmp_pat
     (tmp_path / 'broken.tif').write_bytes(b'not a tiff')
     with pytest.raises(PostProcessingFailedError) as raised:
         QuickEnhancer().export_folder(
-            tmp_path, QuickEnhanceSettings(), channel_colors=release_colors()
+            tmp_path, quick_enhance_settings(), channel_colors=release_colors()
         )
     assert len(raised.value.produced_paths) == 1
     assert 'good_enhanced' in raised.value.produced_paths[0]
@@ -292,6 +334,7 @@ def test_an_enhance_of_one_image_answers_with_its_folder_progress_and_display(tm
         lambda percent, text: texts.append((percent, text)),
         lambda image, significant_bits: shown.append(significant_bits),
         channel_colors=release_colors(),
+        settings=quick_enhance_settings(),
     )
 
     assert result.output_folder == tmp_path
@@ -317,7 +360,9 @@ def test_an_enhance_of_one_image_that_fails_is_typed(tmp_path, monkeypatch):
     monkeypatch.setattr(QuickEnhancer, 'export_file', fail)
 
     with pytest.raises(PostProcessingFailedError) as failure:
-        PostProcessingAPI._enhance(source, None, None, channel_colors=release_colors())
+        PostProcessingAPI._enhance(
+            source, None, None, channel_colors=release_colors(), settings=quick_enhance_settings()
+        )
     assert failure.value.produced_paths == ()
 
 
@@ -331,11 +376,13 @@ def test_an_enhance_of_one_file_that_cannot_be_decoded_is_refused_as_the_count_r
     source.write_bytes(b'not a tiff')
 
     with pytest.raises(PostProcessingRefusedError) as enhance:
-        PostProcessingAPI._enhance(source, None, None, channel_colors=release_colors())
+        PostProcessingAPI._enhance(
+            source, None, None, channel_colors=release_colors(), settings=quick_enhance_settings()
+        )
     with pytest.raises(PostProcessingRefusedError) as count:
         read_cell_count_image(source)
 
-    assert enhance.value.reason == count.value.reason == 'unreadable'
+    assert enhance.value.reason == count.value.reason == 'image_unreadable'
     assert 'broken.tif' in str(enhance.value)
 
 
@@ -459,7 +506,7 @@ def test_a_protocol_video_hands_its_progress_to_the_encoder(tmp_path, monkeypatc
         pass
 
     df = pd.DataFrame(
-        {'Filepath': ['a.tiff'], 'Scan Count': [0], 'Timestamp': [''], 'Color': [None]}
+        {'Filepath': ['a.tiff'], 'Scan Count': [0], 'Timestamp': [''], 'channel': ['BF']}
     )
     try:
         VideoBuilder(has_turret=False)._group_algorithm(

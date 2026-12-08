@@ -33,21 +33,21 @@ def frame_record(**overrides) -> FrameRecord:
         'gain_db': 1.0,
         'gain_source': SettingSource.FRAME,
         'black_level': None,
-        'illumination_ma': {},
+        'illumination_by_address_ma': {},
         'illumination_timing': LightTiming.BEFORE_GRAB,
         'frames_summed': 1,
         'frame_significant_bits': 8,
         'camera_timestamp_ticks': None,
-        'camera_tick_hz': None,
+        'camera_timestamp_tick_hz': None,
         'frame_id': None,
-        'binning_size': 1,
+        'binning': 1,
         'camera_model': None,
         'clock_mapping': None,
         'judgments': (),
         'saturated_fraction': None,
         'dark': None,
         'held_channel': None,
-        'auto_gain': None,
+        'auto_gain_convergence': None,
     }
     fields.update(overrides)
     if isinstance(fields['captured_at'], datetime.datetime):
@@ -97,7 +97,7 @@ def write_recorded(
     (``image_save.write_recorded_frame``), on ``scope``'s catalogue and
     identity; a uint16 frame is 12-bit unless ``record`` says otherwise."""
     from _lumascope.modules.image_save import write_recorded_frame
-    from _lumascope.modules.layer_record import release_colors
+    from _lumascope.modules.channel_record import release_colors
 
     if record is None:
         record = recorded_record(frame_significant_bits=8 if image.dtype.itemsize == 1 else 12)

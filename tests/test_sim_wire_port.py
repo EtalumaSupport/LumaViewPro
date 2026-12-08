@@ -4,15 +4,18 @@
 What is pinned here is what makes the port a serial link to a board rather
 than a pipe to a process: the production driver connects through it with no
 change, Ctrl-C and Ctrl-D do what they do on the board, and the process can
-neither outlive its port nor fail quietly.
+neither outlive its port nor fail quietly; and a board is powered with its
+scope, booted before a host opens it, as a bench scope switched on earlier is.
 """
 
 import gc
 import os
+import pathlib
 import signal
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 
 import pytest
@@ -22,8 +25,8 @@ from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.sim_wire import backend as sim_backend
 from _lumascope.drivers.sim_wire import port as sim_port
-from _lumascope.drivers.sim_wire.backend import MotorBoardSpec, SimWireBackend
-from _lumascope.drivers.sim_wire.mp import tmc5072
+from _lumascope.drivers.sim_wire.backend import LedBoardSpec, MotorBoardSpec, SimWireBackend
+from _lumascope.drivers.sim_wire.mp import channel, tmc5072
 from tests.ast_seams import REPO_ROOT, tracked_files
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 
@@ -44,7 +47,7 @@ def _open(dialect='3.0', timeout=0.5):
 
 
 def _drain(port):
-    # Boot output can trail the first reply; a test starts on a quiet line.
+    # A reply's later lines can trail its first; a test starts on a quiet line.
     saved, port.timeout = port.timeout, 0.1
     while port.read(4096):
         pass
@@ -119,8 +122,8 @@ def test_the_axes_the_board_reports_are_the_axes_it_was_given():
 _PENDING_CTRL_C = "import sys\nprint('ready')\nx = sum(range(20000000))\nsys.stdin.readline()\n"
 
 
-# parametrize-justified: each dialect boots its own firmware emulator
-@pytest.mark.parametrize('dialect', sim_backend.DIALECTS)
+# parametrize-justified: each pinned runtime is its own binary and its own process
+@pytest.mark.parametrize('dialect', sim_backend.RUNTIME_TAGS)
 def test_a_ctrl_c_that_lands_before_the_read_fires_when_the_read_begins(dialect):
     # After each reply the firmware collects garbage and then blocks reading
     # the next command. A Ctrl-C landing in that gap is only scheduled, and
@@ -145,6 +148,119 @@ def test_a_ctrl_c_that_lands_before_the_read_fires_when_the_read_begins(dialect)
         proc.wait()
         proc.stdin.close()
         proc.stdout.close()
+
+
+# A firmware that turns Ctrl-C off for a span it must finish, then on again;
+# it waits for a line in each state, so the test decides when each ends.
+_CTRL_C_OFF_THEN_ON = textwrap.dedent(
+    """
+    import micropython, sys
+    micropython.kbd_intr(-1)
+    print('off')
+    sys.stdin.readline()
+    print('still running')
+    micropython.kbd_intr(3)
+    print('on')
+    try:
+        sys.stdin.readline()
+    except KeyboardInterrupt:
+        print('interrupted')
+    """
+)
+
+
+def test_an_interrupt_sent_while_the_firmware_has_ctrl_c_off_does_not_end_the_board():
+    # On a board, Ctrl-C turned off makes 0x03 an ordinary byte. The port
+    # delivers every 0x03 as SIGINT, and the unix runtime answered "off" by
+    # restoring the signal's default, so the interrupt ended the process: a
+    # simulated board that vanished where a real one carries on. The new
+    # firmware turns Ctrl-C off across the clean-up that ends a home.
+    proc = subprocess.Popen(
+        [str(sim_backend.runtime_path('5.0')), '-c', _CTRL_C_OFF_THEN_ON],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        assert proc.stdout.readline() == b'off\n'
+        proc.send_signal(signal.SIGINT)
+        proc.stdin.write(b'\n')
+        proc.stdin.flush()
+        assert proc.stdout.readline() == b'still running\n'
+        # Turned back on, it interrupts the firmware as it did before.
+        assert proc.stdout.readline() == b'on\n'
+        proc.send_signal(signal.SIGINT)
+        assert proc.stdout.readline() == b'interrupted\n'
+        assert proc.wait(timeout=5) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        proc.stdin.close()
+        proc.stdout.close()
+
+
+# Each way a firmware can wait on its input, as it would write it.
+_INPUT_WAITS = {
+    'a line read': 'sys.stdin.readline()',
+    'a read of one character': 'sys.stdin.read(1)',
+    'a read of one byte': 'sys.stdin.buffer.read(1)',
+    'a read into a buffer': 'sys.stdin.buffer.readinto(bytearray(1))',
+    'a poll of stdin': 'p = select.poll(); p.register(sys.stdin, select.POLLIN); p.poll(0)',
+    'a poll of its byte stream': (
+        'p = select.poll(); p.register(sys.stdin.buffer, select.POLLIN); p.poll(0)'
+    ),
+}
+
+
+def test_the_power_on_boot_ends_at_the_firmwares_first_wait_for_input_however_it_waits():
+    # The port holds a host's open until the board says its power-on boot is
+    # over. A firmware whose loop polls and takes a byte at a time never calls
+    # readline, so a boot that only a readline ended would never end for it.
+    booted = channel.booted_frame().encode()
+    env = dict(
+        os.environ,
+        MICROPYPATH=':'.join((*sim_backend._module_path('instant'), '.frozen')),
+        **{channel.POWER_ON_ENV: '1'},
+    )
+    not_ended = []
+    for dialect in sim_backend.RUNTIME_TAGS:
+        for name, wait in _INPUT_WAITS.items():
+            script = (
+                'import power_on\nimport select\nimport sys\n'
+                f"sys.stdout.write('before ')\n{wait}\nsys.stdout.write('after')\n"
+            )
+            out = subprocess.run(
+                [str(sim_backend.runtime_path(dialect)), '-c', script],
+                input=b'x\n',
+                capture_output=True,
+                env=env,
+                check=True,
+            ).stdout
+            if out != b'before ' + booted + b'after':
+                not_ended.append((sim_backend.RUNTIME_TAGS[dialect], name, out))
+    assert not not_ended
+
+
+def test_a_simulated_board_answers_its_reset_cause_and_an_id_that_is_not_zeros():
+    # A firmware reports both at its start; a board has an eight-byte id and,
+    # started by its power, the power-on cause.
+    port = _open()
+    try:
+        port.write(b'\x03')
+        _wait_for(lambda: _at_repl(port), what='the REPL after Ctrl-C', limit=2.0)
+        _drain(port)
+        port.write(
+            b'import machine; print(len(machine.unique_id()), any(machine.unique_id()), '
+            b'machine.reset_cause() == machine.PWRON_RESET)\n'
+        )
+        got = bytearray()
+        _wait_for(
+            lambda: got.extend(port.read(4096)) or b'8 True True' in got,
+            what='the id and the cause',
+        )
+    finally:
+        port.close()
 
 
 # parametrize-justified: each dialect boots its own firmware emulator
@@ -371,6 +487,118 @@ def test_a_rebooting_board_is_found_again_only_when_its_boot_is_over():
         port.close()
 
 
+def _first_port(backend, timeout=0.5):
+    return backend.open(
+        port=backend.comports()[0].device, baudrate=115200, timeout=timeout, write_timeout=1
+    )
+
+
+# parametrize-justified: each board's firmware prints its own boot output
+@pytest.mark.parametrize(
+    ('backend', 'command', 'reply'),
+    [
+        (lambda: SimWireBackend(None, LedBoardSpec('LS850')), b'INFO', b'RE: INFO'),
+        (
+            lambda: SimWireBackend(MotorBoardSpec('LS850T', ALL_AXES, dialect='3.0')),
+            b'ZHOME',
+            b'Z home successful',
+        ),
+    ],
+    ids=['led', 'motor-3.0'],
+)
+def test_a_boards_power_on_output_never_reaches_the_first_port(backend, command, reply):
+    # The board booted when the scope was switched on, with no host to hear
+    # it, so the first line after the first open answers the first command.
+    port = _first_port(backend())
+    try:
+        port.write(command + b'\n')
+        assert port.readline().strip() == reply
+    finally:
+        port.close()
+
+
+# parametrize-justified: each board's firmware sleeps through its own boot
+@pytest.mark.parametrize(
+    ('backend', 'answer'),
+    [
+        (
+            lambda: SimWireBackend(MotorBoardSpec('LS850T', ALL_AXES, timing='realistic')),
+            b'Mainboard Firmware:',
+        ),
+        (lambda: SimWireBackend(None, LedBoardSpec('LS850', timing='realistic')), b'RE: INFO'),
+    ],
+    ids=['motor', 'led'],
+)
+def test_a_realistic_board_has_booted_before_its_first_open(backend, answer):
+    # The firmware sleeps 3 s (motor) and 2 s (LED) at power-on, on the
+    # bench before LumaViewPro starts; the first command is answered at once.
+    backend = backend()
+    started = time.monotonic()
+    port = _first_port(backend, timeout=5)
+    try:
+        port.write(b'INFO\n')
+        assert answer in port.read_until(answer)
+        assert time.monotonic() - started < 1.0
+    finally:
+        port.close()
+
+
+def test_two_opens_during_the_power_on_boot_connect_one_port():
+    # An open waits out the boot with the board's lock let go; the second
+    # open is still refused, as on a port already open elsewhere.
+    backend = SimWireBackend(None, LedBoardSpec('LS850', timing='realistic'))
+    outcomes = []
+
+    def _open_one():
+        try:
+            outcomes.append(_first_port(backend))
+        except serial.SerialException as refused:
+            outcomes.append(refused)
+
+    openers = [threading.Thread(target=_open_one) for _ in range(2)]
+    for opener in openers:
+        opener.start()
+    for opener in openers:
+        opener.join()
+    ports = [o for o in outcomes if isinstance(o, sim_port.EmulatedPort)]
+    refusals = [str(o) for o in outcomes if isinstance(o, serial.SerialException)]
+    try:
+        assert len(ports) == 1
+        assert refusals == [f'{backend.led_board.label}: the port is already open elsewhere']
+    finally:
+        for port in ports:
+            port.close()
+
+
+def test_a_realistic_reboot_boots_on_the_real_clock():
+    # Only the power-on is in the past; a reboot happens while the host waits.
+    backend = SimWireBackend(MotorBoardSpec('LS850T', ALL_AXES, timing='realistic'))
+    backend.motor_board.reboot()
+    started = time.monotonic()
+    port = _first_port(backend, timeout=8)
+    try:
+        port.write(b'INFO\n')
+        assert b'Firmware:' in port.readline()
+        assert time.monotonic() - started > 1.0
+    finally:
+        port.close()
+
+
+# One realistic 3.0 home, about 5 s. The field firmware's realistic home is
+# pinned through the API (tests/test_simulator_tier.py).
+@pytest.mark.slow
+def test_a_realistic_3_0_board_homes_on_the_real_clock_after_its_power_on():
+    backend = SimWireBackend(MotorBoardSpec('LS850T', ALL_AXES, dialect='3.0', timing='realistic'))
+    port = _first_port(backend, timeout=30)
+    try:
+        started = time.monotonic()
+        port.write(b'HOME\n')
+        assert b'complete' in port.read_until(b'complete')
+        assert time.monotonic() - started > 2.0
+    finally:
+        port.close()
+
+
 def test_output_nobody_reads_overflows_loudly(monkeypatch):
     monkeypatch.setattr(sim_port, 'RX_LIMIT_BYTES', 2048)
     port = _open()
@@ -387,15 +615,35 @@ def test_output_nobody_reads_overflows_loudly(monkeypatch):
         port.close()
 
 
+def test_the_motor_firmwares_are_the_motor_images_the_manifest_lists():
+    # A pinned runtime with no motor image is not a motor firmware, and an
+    # image the manifest lists that went missing must not drop out unnoticed.
+    listed = {
+        line.split()[0][len('motor-') : -len('.mpy')]
+        for line in MANIFEST.splitlines()
+        if line.startswith('motor-')
+    }
+    assert set(sim_backend.DIALECTS) == listed
+
+
 def test_a_missing_runtime_is_refused_by_name(monkeypatch, tmp_path):
     monkeypatch.setattr(sim_backend, '_PACKAGE', tmp_path)
     with pytest.raises(serial.SerialException, match=r'build_sim_runtime\.sh'):
         sim_backend.runtime_path('3.0')
 
 
-def test_the_repo_carries_compiled_firmware_and_no_firmware_source():
+def test_the_repo_carries_compiled_firmware_and_no_source_but_a_builds_entry_file():
+    # A board runs main.py by that name and as source only, so each build of
+    # the 5.0 tree carries one: the two statements that start the loop. Any
+    # other source, or anything more in that file, is firmware in this repo.
     firmware = (sim_backend._PACKAGE / 'firmware').relative_to(REPO_ROOT).as_posix()
-    assert not tracked_files((firmware,))
+    source = {rel: (REPO_ROOT / rel).read_text().split() for rel in tracked_files((firmware,))}
+    builds = tracked_files((f'{firmware}/el0940',), '*/MANIFEST.json')
+    assert builds
+    assert source == {
+        f'{pathlib.PurePosixPath(rel).parent}/main.py': ['import', 'commands', 'commands.run()']
+        for rel in builds
+    }
     for mpy in [REPO_ROOT / rel for rel in tracked_files((firmware,), '*.mpy')]:
         data = mpy.read_bytes()
         assert data[:1] == b'M', f'{mpy.name} is not MicroPython bytecode'

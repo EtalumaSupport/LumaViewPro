@@ -41,7 +41,10 @@ class NullLEDBoard:
         self.driver = True  # truthy sentinel -- satisfies `not self.led.driver`
         self.found = False
         self.port = None
-        self.is_v2 = False
+        # No board, so no firmware to state a version or to answer.
+        self.firmware_version = None
+        self.firmware_date = None
+        self.firmware_responding = False
 
         logger.debug('[NULL LED  ] NullLEDBoard initialized (no LED hardware)')
 
@@ -65,27 +68,7 @@ class NullLEDBoard:
         """Null implementation: no-op."""
         pass
 
-    def led_on_fast(self, channel, mA) -> None:
-        """Null implementation: no-op."""
-        pass
-
-    def led_off_fast(self, channel) -> None:
-        """Null implementation: no-op."""
-        pass
-
     def leds_off(self) -> None:
-        """Null implementation: no-op."""
-        pass
-
-    def leds_off_fast(self) -> None:
-        """Null implementation: no-op."""
-        pass
-
-    def leds_enable(self) -> None:
-        """Null implementation: no-op."""
-        pass
-
-    def leds_disable(self) -> None:
         """Null implementation: no-op."""
         pass
 
@@ -109,6 +92,10 @@ class NullLEDBoard:
         it: the API refuses LED commands on a Null board before its range
         guard runs."""
         return 0
+
+    def max_total_ma(self) -> int | None:
+        """No board, so no limit across its channels."""
+        return None
 
     def commanded_ma(self, mA: float) -> float:
         """No board, so nothing is commanded. Unreached for the same reason
@@ -152,11 +139,5 @@ class NullLEDBoard:
     # ------------------------------------------------------------------
     # Write-only (no-ops)
     # ------------------------------------------------------------------
-    def _write_command_fast(self, command):
-        pass
-
-    def _safety_leds_off(self):
-        pass
-
     def _on_disconnect(self):
         pass

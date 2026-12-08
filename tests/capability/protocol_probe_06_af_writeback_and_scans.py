@@ -14,28 +14,27 @@ from harness import make_session, banner
 session, live = make_session('afwb', home=True)
 try:
     import _lumascope.modules.config_helpers as config_helpers
-    from _lumascope.modules.protocol_runner import ProtocolRunner
     from _lumascope.modules.run_events import RunEvents
 
-    settings = session.settings
-    runner = ProtocolRunner(session)
+    settings = session.settings_snapshot
+    runner = session.protocol_runner
     cfg = config_helpers.get_sequenced_capture_config_from_settings(
         settings,
         objective_helper=session.scope.objective_helper,
         wellplate_loader=session.scope.wellplate_loader,
-        current_z=session.get_current_plate_position().z_um,
+        current_z=session.plate_position.z_um,
         tiling='1x1',
         use_zstacking=False,
     )
-    cfg['layer_configs'] = {'BF': cfg['layer_configs']['BF']}
-    cfg['layer_configs']['BF']['acquire'] = 'image'
+    cfg['channel_configs'] = {'BF': cfg['channel_configs']['BF']}
+    cfg['channel_configs']['BF']['acquire'] = 'image'
     cfg['labware_id'] = 'Center Plate'
     protocol = session.scope.protocols.create_protocol(input_config=cfg)
 
     banner('1. AF-all-steps write-back')
     seen = {}
 
-    def on_ended(outcome, run_dir, ended_protocol):
+    def on_ended(_ended):
         seen['z_on_mine'] = protocol.steps()['Z'].tolist()
 
     z_in = protocol.steps()['Z'].tolist()
@@ -59,7 +58,6 @@ try:
     )
     out = runner.start_protocol(
         protocol,
-        sequence_name='multi',
     )
     at_start = out.progress()
     print('scans_remaining at start:', at_start.scans_remaining)
@@ -67,9 +65,9 @@ try:
     s = out.result(timeout=300)
     print('status:', s.status, s.reason)
     rd = out.progress().run_dir
-    deadline = time.time() + 90
+    deadline = time.monotonic() + 90
     # Until the run has let go of the scope AND its files have landed.
-    while time.time() < deadline and session.controls_lock.run_lockout:
+    while time.monotonic() < deadline and session.controls_lock.run_lockout:
         time.sleep(0.5)
     imgs = sorted(p.name for p in pathlib.Path(rd).rglob('*') if p.suffix.lower() == '.tiff')
     print('images:', len(imgs), imgs[:8])

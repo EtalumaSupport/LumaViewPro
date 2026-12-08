@@ -24,8 +24,9 @@ import pytest
 
 from _lumascope.drivers import fx2driver
 from _lumascope.drivers.camera import ImageHandlerBase
-from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraStreamStartFailedError
-from tests.camera_fakes import fx2_stream
+from _lumascope.drivers.exceptions import CameraStreamStartFailedError
+from _lumascope.drivers.usb_driver_binding import DeviceBinding
+from tests.camera_fakes import bundled_libusb_in_use, fx2_stream
 
 DRIVER = Path(__file__).resolve().parent.parent / 'src/_lumascope/drivers' / 'fx2driver.py'
 
@@ -121,6 +122,7 @@ class _IsoHandle:
             setIsochronous=lambda *a, **kw: None,
             submit=lambda: self._events.append(('iso', 'submit')),
             cancel=cancel,
+            isSubmitted=lambda: not self.drained,
         )
 
     def controlWrite(self, request_type, request, value, index, data, timeout=None):
@@ -157,12 +159,37 @@ class _Usb1Error(Exception):
     """python-libusb1's ``USBError``, which is not an ``OSError``."""
 
 
-def _connection_on_libusb(monkeypatch, events):
-    """A real _FX2Connection on a real _LibusbTransport, over stand-in libraries.
+def _connection_on_libusb(monkeypatch, events, transport=fx2driver._LibusbTransport):
+    """A real _FX2Connection on a real ``transport``, over stand-in libraries.
 
     The first device found is ``first``; the one the transport reopens after
-    the stream stops is ``second``.
+    the stream stops is ``second``. Windows' transport reads its driver
+    bindings through SetupAPI, absent off Windows; here it binds none.
     """
+    bundled_libusb_in_use(monkeypatch)
+    # a stand-in by design: SetupAPI, absent off Windows; each identity's
+    # device plugged in on LumaViewPro's driver, so none is refused.
+    monkeypatch.setattr(
+        '_lumascope.drivers.windows_usb.device_bindings',
+        lambda identity: [
+            DeviceBinding(
+                instance_id=f'{identity}\\5&1&0&1',
+                present=True,
+                service='WinUSB',
+                provider='Etaluma',
+                inf='oem7.inf',
+                version=None,
+                date=None,
+                problem_code=None,
+                problem_status=None,
+                location=None,
+                parent=None,
+                interface_guids=None,
+                ours=True,
+                unreadable=(),
+            )
+        ],
+    )
     found = iter([_PyusbDevice(events, 'first'), _PyusbDevice(events, 'second')])
     handle = _IsoHandle(events)
     monkeypatch.setattr(
@@ -188,12 +215,19 @@ def _connection_on_libusb(monkeypatch, events):
             USBErrorTimeout=TimeoutError,
         ),
     )
-    return fx2driver._FX2Connection(fx2driver._LibusbTransport())
+    return fx2driver._FX2Connection(transport())
 
 
-def test_control_goes_through_the_stream_while_it_runs_and_back_after(monkeypatch):
+# Each host's transport: Windows streams through libusb as macOS and Linux do.
+_EVERY_HOST = pytest.mark.parametrize(
+    'transport', [fx2driver._LibusbTransport, fx2driver._WinUsbTransport], ids=['libusb', 'windows']
+)
+
+
+@_EVERY_HOST
+def test_control_goes_through_the_stream_while_it_runs_and_back_after(monkeypatch, transport):
     events = []
-    conn = _connection_on_libusb(monkeypatch, events)
+    conn = _connection_on_libusb(monkeypatch, events, transport)
     write = fx2driver.VR_I2C_WRITE
 
     conn.i2c_write(fx2driver.I2C_LED, [0xFF])
@@ -212,9 +246,12 @@ def test_control_goes_through_the_stream_while_it_runs_and_back_after(monkeypatc
     ]
 
 
-def test_the_iso_transfers_are_pending_before_the_device_starts_streaming(monkeypatch):
+@_EVERY_HOST
+def test_the_iso_transfers_are_pending_before_the_device_starts_streaming(monkeypatch, transport):
+    """On Windows the WinUSB reader sent START while its thread was still
+    submitting its reads, so the device could stream into no read."""
     events = []
-    conn = _connection_on_libusb(monkeypatch, events)
+    conn = _connection_on_libusb(monkeypatch, events, transport)
     conn.start_stream(ImageHandlerBase().hand_over)
     conn.stop_stream()
 
@@ -250,152 +287,44 @@ def test_a_connection_that_cannot_connect_closes_its_transport_and_raises_its_ow
     assert NoDevice.closed
 
 
-def test_a_windows_start_that_fails_leaves_its_reader_where_the_stop_stops_it(monkeypatch):
-    import types
-
-    class Device:
-        def control_transfer(self, request_type, request, value, index, data=b''):
-            if request == fx2driver.VR_START_STREAMING:
-                raise OSError('ControlTransfer OUT failed: 31')
-            return len(data)
-
-    readers = []
-
-    class Reader:
-        def __init__(self, vid, pid, **kwargs):
-            self.device = Device()
-            self.running = False
-            readers.append(self)
-
-        def start(self):
-            self.running = True
-
-        def stop(self):
-            self.running = False
-
-    monkeypatch.setattr('_lumascope.drivers.winusb_iso.WinUsbIsoReader', Reader)
-    monkeypatch.setattr(
-        fx2driver,
-        'usb',
-        types.SimpleNamespace(
-            core=types.SimpleNamespace(find=lambda **kw: None),
-            util=types.SimpleNamespace(dispose_resources=lambda dev: None),
-        ),
-        raising=False,
-    )
-    transport = fx2driver._WinUsbTransport()
-    try:
-        transport.start_stream(fx2_stream(), on_gone=lambda: None)
-    except OSError:
-        pass
-    transport.stop_stream()
-    assert len(readers) == 1
-    assert readers[0].running is False
-
-
 # ---------------------------------------------------------------------------
 # A start that fails leaves nothing open, whatever step it failed at
 # ---------------------------------------------------------------------------
 
 
-def test_a_windows_start_that_fails_leaves_no_reader_and_the_next_runs_one(monkeypatch):
-    """The camera stops only what it started, so a connection whose start
-    raised and stayed marked streaming kept its WinUSB reader running where
-    no stop reached it; the next start then opened a second reader beside
-    it, which on real WinUSB fails to open the device the first one holds."""
-    readers = []
+def test_a_stream_start_the_fx2_does_not_answer_is_a_start_that_failed(monkeypatch):
+    """START is sent while the stream is being set up; a timeout on it is a
+    stream that did not start, the one fault ``enable_streaming`` declares
+    for a camera still present, as the Pylon and IDS starts answer it."""
+    events = []
+    conn = _connection_on_libusb(monkeypatch, events)
+    handle = _IsoHandle(events)
 
-    class Device:
-        def __init__(self, refuses_start):
-            self._refuses_start = refuses_start
+    def start_unanswered(request_type, request, value, index, data, timeout=None):
+        if request == fx2driver.VR_START_STREAMING:
+            raise fx2driver.usb1.USBErrorTimeout('LIBUSB_ERROR_TIMEOUT [-7]')
+        return len(data)
 
-        def control_transfer(self, request_type, request, value, index, data=b''):
-            if request == fx2driver.VR_START_STREAMING and self._refuses_start:
-                raise OSError('ControlTransfer OUT failed: 31')
-            return len(data)
+    handle.controlWrite = start_unanswered
+    monkeypatch.setattr(fx2driver.usb1, 'USBContext', lambda: _Context(handle))
 
-    class Reader:
-        def __init__(self, vid, pid, **kwargs):
-            self.device = Device(refuses_start=not readers)
-            self.running = False
-            readers.append(self)
-
-        def start(self):
-            self.running = True
-
-        def stop(self):
-            self.running = False
-
-    monkeypatch.setattr('_lumascope.drivers.winusb_iso.WinUsbIsoReader', Reader)
-    # a stand-in by design: SetupAPI, absent off Windows; no device to refuse.
-    monkeypatch.setattr('_lumascope.drivers.winusb_iso.device_bindings', lambda identity: [])
-    monkeypatch.setattr(
-        fx2driver,
-        'usb',
-        SimpleNamespace(
-            core=SimpleNamespace(
-                find=lambda **kw: _PyusbDevice([], 'idle'),
-                USBError=OSError,
-                USBTimeoutError=TimeoutError,
-            ),
-            util=SimpleNamespace(
-                claim_interface=lambda dev, i: None, dispose_resources=lambda dev: None
-            ),
-        ),
-    )
-    conn = fx2driver._FX2Connection(fx2driver._WinUsbTransport())
-
-    with pytest.raises(CameraStreamStartFailedError, match='failed: 31'):
+    with pytest.raises(CameraStreamStartFailedError, match='LIBUSB_ERROR_TIMEOUT') as raised:
         conn.start_stream(ImageHandlerBase().hand_over)
-    running_after_the_failure = [r.running for r in readers]
-    conn.start_stream(ImageHandlerBase().hand_over)
-    running_after_the_retry = [r.running for r in readers]
-    conn.stop_stream()
 
-    assert running_after_the_failure == [False]
-    assert running_after_the_retry == [False, True]
-    assert [r.running for r in readers] == [False, False]
+    assert raised.value.reason == 'camera_stream_start_failed'
 
 
-def test_a_stream_start_the_fx2_does_not_answer_is_no_answer(monkeypatch):
-    """START is a vendor write sent while the stream is being set up; a
-    timeout on it is the camera not answering, as on any other write."""
+def test_a_device_gone_before_its_stream_handle_opens_is_a_start_that_failed(monkeypatch):
+    """The transport's own fault for a device that left the bus between the
+    find and the stream's open is a stream that did not start, never a
+    class ``enable_streaming`` does not declare."""
+    conn = _connection_on_libusb(monkeypatch, [])
+    monkeypatch.setattr(fx2driver.usb1, 'USBContext', lambda: _Context(None))
 
-    class Device:
-        def control_transfer(self, request_type, request, value, index, data=b''):
-            raise TimeoutError('ControlTransfer OUT (request=0xBD) timed out: 121')
-
-    class Reader:
-        def __init__(self, vid, pid, **kwargs):
-            self.device = Device()
-
-        def start(self):
-            pass
-
-        def stop(self):
-            pass
-
-    monkeypatch.setattr('_lumascope.drivers.winusb_iso.WinUsbIsoReader', Reader)
-    # a stand-in by design: SetupAPI, absent off Windows; no device to refuse.
-    monkeypatch.setattr('_lumascope.drivers.winusb_iso.device_bindings', lambda identity: [])
-    monkeypatch.setattr(
-        fx2driver,
-        'usb',
-        SimpleNamespace(
-            core=SimpleNamespace(
-                find=lambda **kw: _PyusbDevice([], 'idle'),
-                USBError=OSError,
-                USBTimeoutError=TimeoutError,
-            ),
-            util=SimpleNamespace(
-                claim_interface=lambda dev, i: None, dispose_resources=lambda dev: None
-            ),
-        ),
-    )
-    conn = fx2driver._FX2Connection(fx2driver._WinUsbTransport())
-
-    with pytest.raises(CameraNoAnswerError, match='timed out: 121'):
+    with pytest.raises(CameraStreamStartFailedError, match='left the bus') as raised:
         conn.start_stream(ImageHandlerBase().hand_over)
+
+    assert raised.value.reason == 'camera_stream_start_failed'
 
 
 def test_a_libusb_start_whose_claim_fails_closes_the_handle_and_context_it_opened(monkeypatch):
@@ -506,7 +435,7 @@ def test_a_defect_in_the_event_pump_ends_it_as_itself(monkeypatch):
     assert len(calls) == 1
 
 
-_USB_NAMES = {'usb', 'usb1', 'WinUsbIsoReader', 'winusb_iso'}
+_USB_NAMES = {'usb', 'usb1', 'windows_usb'}
 
 
 def _driver_classes():

@@ -8,6 +8,9 @@ template's values with a few of its own laid over, said by name, and the
 fast simulator tier the suite runs on. Its live folder is a fresh
 temporary one unless the test names its own: the template's is relative
 to the installation, and the door would create it under the checkout.
+Its objective is confirmed, as on an installed scope, unless the test
+names ``objective_confirmed`` itself: a test of a new install, which
+the template is, hands ``objective_confirmed=None``.
 
 The template is read through ``settings_init.load_template``, the one
 read of it, so what the application sees of the template the fixtures
@@ -38,6 +41,17 @@ def shipped_template() -> dict:
     return settings_init.load_template(_LOGGER, str(_TEMPLATE))
 
 
+def quick_enhance_settings(**changes):
+    """Quick Enhance's settings with the template's switches, under a test's changes said by name.
+
+    The switches have no default of their own: the template is their one
+    home, so a test reads them from it as the application does.
+    """
+    from _lumascope.modules.quick_enhance import QuickEnhanceSettings
+
+    return QuickEnhanceSettings(**{**shipped_template()['quick_enhance'], **changes})
+
+
 def installation_of_its_own() -> pathlib.Path:
     """A folder holding a copy of the repo's ``data/``, for a real scope a test builds.
 
@@ -61,41 +75,61 @@ def _fresh_live_folder() -> str:
     return tempfile.mkdtemp(prefix='live_', dir=root)
 
 
+def installed_confirmation(settings: dict) -> str | None:
+    # What an installed scope holds once a person has answered the objective
+    # question for its light path: on a turret model, that it was a turret's;
+    # without one, the objective the person confirmed, the stored one.
+    from _lumascope.modules.channel_record import load_scope_models
+    from _lumascope.modules.objectives_loader import OBJECTIVE_CONFIRMED_ON_A_TURRET
+
+    entry = load_scope_models(str(_REPO_ROOT / 'data' / 'scopes.json')).get(settings['microscope'])
+    if entry is not None and entry.has_turret:
+        return OBJECTIVE_CONFIRMED_ON_A_TURRET
+    return settings['objective_id']
+
+
 def complete_settings(**overrides) -> dict:
-    """The shipped template with ``overrides`` laid over it.
+    """The shipped template with ``overrides`` laid over it, as an installed scope.
 
     Overrides win at every depth; keys the overrides lack come from the
-    template. Turret slot keys are normalized to ints on both sides
-    BEFORE the merge -- merged afterwards, the template's string keys
-    would sit beside an int-keyed override and the later normalization
-    would let the template's ``None`` win.
+    template, except ``objective_confirmed``: without an override it is
+    the confirmation an installed scope of the settings' model holds, so
+    the scope comes up on the settings' objective. A test of a new
+    install hands ``objective_confirmed=None``, the template's. Turret
+    slot keys are normalized to ints on both sides BEFORE the merge --
+    merged afterwards, the template's string keys would sit beside an
+    int-keyed override and the later normalization would let the
+    template's ``None`` win.
     """
     merged = copy.deepcopy(overrides)
     template = shipped_template()
-    # The template ships the firmware tier; the suite runs the fast one
-    # unless a test asks for the other by name. Moving a test class to the
-    # firmware tier is a decision taken per class, not by the template.
+    # The template ships the realistic tier; the suite runs the fast one
+    # unless a test asks for another by name. Moving a test class to the
+    # firmware or realistic tier is a decision taken per class, not by the
+    # template.
     template['simulator_tier'] = 'fast'
     if 'live_folder' not in merged:
         merged['live_folder'] = _fresh_live_folder()
     settings_init._normalize_turret_slot_keys(merged)
     settings_init._normalize_turret_slot_keys(template)
     settings_init._deep_merge_defaults(merged, template)
+    if 'objective_confirmed' not in overrides:
+        merged['objective_confirmed'] = installed_confirmation(merged)
     return merged
 
 
 def settings_writer(settings: dict):
-    """An ``update_settings(path, value)`` for a fake context holding ``settings``.
+    """An ``set_setting(path, value)`` for a fake context holding ``settings``.
 
     A GUI unit test stands a ``SimpleNamespace`` in for the context; the
-    widget under test now writes through ``ctx.update_settings``. This does
-    to ``settings`` what ``ScopeSession.update_settings`` does to the live
+    widget under test now writes through ``ctx.set_setting``. This does
+    to ``settings`` what ``ScopeSession.set_setting`` does to the live
     dict -- the same check against the shipped template, then the store --
     so a widget that writes a path the Session would refuse fails here too.
     """
     template = shipped_template()
 
-    def update_settings(path: str, value: object) -> None:
+    def set_setting(path: str, value: object) -> None:
         # As the Session's: a closed set's member is written as its plain string.
         value = python_values(value)
         settings_paths.check_write(template, path, value)
@@ -105,7 +139,48 @@ def settings_writer(settings: dict):
             holder = holder[block]
         holder[leaf] = value
 
-    return update_settings
+    return set_setting
+
+
+def channel_settings_writer(settings: dict):
+    """A ``set_channel_settings(channel, **fields)`` for a fake context holding ``settings``.
+
+    What ``ScopeSession.set_channel_settings`` does to the live dict: each
+    field judged against the shipped template at its key, the field's own
+    name, then stored, so a widget
+    that writes a value the Session would refuse fails here too. A channel's
+    path is the Session's member's, which ``settings_writer`` refuses.
+    """
+    template = shipped_template()
+
+    def set_channel_settings(channel: str, **fields: object) -> None:
+        for field, value in fields.items():
+            value = python_values(value)
+            path = f'{channel}.{field}'
+            settings_paths.check_value(template, path, value)
+            *blocks, leaf = path.split('.')
+            holder = settings
+            for block in blocks:
+                holder = holder[block]
+            holder[leaf] = value
+
+    return set_channel_settings
+
+
+def as_channel_writes(set_setting):
+    """A ``set_channel_settings(channel, **fields)`` for a fake context: each field one ``set_setting`` of its path.
+
+    The widget under test writes a channel's settings through
+    ``ScopeSession.set_channel_settings``; this hands each field to the fake
+    context's path writer at its key, the field's own name, so a rig's
+    record of ``(path, value)`` writes holds as before.
+    """
+
+    def set_channel_settings(channel: str, **fields: object) -> None:
+        for field, value in fields.items():
+            set_setting(f'{channel}.{field}', value)
+
+    return set_channel_settings
 
 
 def protocol_filepath_writer(settings: dict):

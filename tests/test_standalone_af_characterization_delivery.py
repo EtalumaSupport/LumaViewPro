@@ -27,7 +27,7 @@ import datetime
 import threading
 
 
-from _lumascope.modules.activity_claim import ActivityClaim
+from tests.protocol_drives import a_claim_its_scope_asks
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from tests.scope_fakes import build_scope, home_sim_scope, swap_lanes
 from _lumascope.modules.protocol import Protocol
@@ -38,8 +38,9 @@ from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from tests.scope_fakes import configure_turret_like_bringup
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.protocol_fixtures import protocol_of
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 COMPLETION_TIMEOUT = 60  # seconds -- a real AF sweep runs in sim time
 
@@ -53,7 +54,7 @@ def _make_af_step_protocol():
         'Y': 20.0,
         'Z': 5000.0,
         'Auto_Focus': True,
-        'Color': 'BF',
+        'channel': 'BF',
         'False_Color': False,
         'Illumination': 50.0,
         'Gain': 1.0,
@@ -69,7 +70,6 @@ def _make_af_step_protocol():
         'Z-Stack Group ID': 0,
         'Acquire': 'image',
         'Video Config': {'duration': 1},
-        'Stim_Config': {},
         'Step Index': 0,
         'Label': 'AF_test',
         'Channel Group ID': 0,
@@ -83,7 +83,7 @@ def _make_af_step_protocol():
         'period': datetime.timedelta(minutes=1.0),
         'duration': datetime.timedelta(hours=1.0),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -97,7 +97,7 @@ class TestStandaloneAfDeliversCharacterizationData:
 
         # The data root is the scope's, given at construction; a runner over a
         # bare scope reads its catalogues and tiling config from it.
-        scope = home_sim_scope(build_scope(simulate=True, source_path='.'))
+        scope = home_sim_scope(build_scope(simulate=True, installation_path='.'))
         # A bare scope skipped bring-up, which fills the turret from the
         # persisted slots; an empty turret addresses no glass at all.
         configure_turret_like_bringup(scope)
@@ -124,11 +124,13 @@ class TestStandaloneAfDeliversCharacterizationData:
 
         swap_lanes(scope, io=io_executor, camera=camera_executor)
         runner = SequencedCaptureRunner(
+            on_saved=lambda folder: None,
+            set_channel_settings=lambda channel, **fields: None,
             scope=scope,
             protocol_thread=protocol_thread,
             file_io_executor=file_io_executor,
             autofocus_thread=af_thread,
-            activity_claim=ActivityClaim(),
+            activity_claim=a_claim_its_scope_asks(scope),
             autofocus_runner=af_runner,
             channel_colors=release_colors,
             post_processing=no_post_run_builds(),
@@ -141,13 +143,10 @@ class TestStandaloneAfDeliversCharacterizationData:
             plan = runner.prepare(
                 protocol=_make_af_step_protocol(),
                 run_mode=SequencedCaptureRunMode.SINGLE_AUTOFOCUS,
-                sequence_name='autofocus',
                 image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-                autogain_settings={
-                    'target_brightness': 0.3,
-                    'min_gain_db': 0.0,
-                    'max_gain_db': 20.0,
-                },
+                autogain_settings=AutoGainSettings(
+                    target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+                ),
                 parent_dir=char_dir,
                 enable_image_saving=False,
                 disable_saving_artifacts=True,

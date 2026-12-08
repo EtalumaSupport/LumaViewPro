@@ -5,8 +5,8 @@ An autofocus scan, and a capture protocol with autofocus steps, carry on at
 the fallback Z when a step's autofocus fails -- and ended 'completed', "The
 run finished normally.", with nothing on the outcome to say which steps
 were captured, or left, at a focus nobody found. Now the outcome lists each
-such step (``RunOutcome.focus_failures``) and the ending's words name them;
-the status stays 'completed'.
+such step (``RunOutcome.focus_failures``), once however many scans it did
+not focus in, and the ending's words name them; the status stays 'completed'.
 """
 
 from __future__ import annotations
@@ -23,12 +23,12 @@ from tests.test_a_run_reports_what_it_captured import _run
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 from tests.test_run_outcome_reports_autofocus_data import COMPLETION_TIMEOUT, _AfRig
 
-FLAT = str(AutofocusFailedError('flat_focus_curve'))
+NO_SCORES = str(AutofocusFailedError('no_focus_scores'))
 
 
 @pytest.fixture
 def every_score_zero(monkeypatch):
-    """Every frame scores zero: every autofocus sweep's curve is flat."""
+    """Every frame scores zero: no autofocus sweep has a usable score."""
     monkeypatch.setattr(autofocus_functions, 'autofocus_score', lambda **kwargs: 0.0)
 
 
@@ -46,9 +46,10 @@ def test_an_autofocus_scan_names_the_step_whose_focus_was_not_updated(tmp_path, 
     assert outcome.message == (
         'The scan finished; autofocus did not focus 1 step, whose focus was not updated.'
     )
-    assert [(f.scan_index, f.step_index, f.step_name, f.cause) for f in outcome.focus_failures] == [
-        (0, 0, 'AF_test', FLAT)
-    ]
+    assert [
+        (f.step_index, f.step_name, f.count, f.first_scan_index, f.message)
+        for f in outcome.focus_failures
+    ] == [(0, 'AF_test', 1, 0, NO_SCORES)]
 
 
 def test_a_capture_protocol_captures_the_step_at_its_fallback_and_names_it(
@@ -67,9 +68,49 @@ def test_a_capture_protocol_captures_the_step_at_its_fallback_and_names_it(
         'The run finished; autofocus did not focus 1 step, which was captured at its '
         'fallback focus.'
     )
-    assert [(f.step_index, f.step_name, f.cause) for f in outcome.focus_failures] == [
-        (0, 'C0', FLAT)
+    assert [(f.step_index, f.step_name, f.message) for f in outcome.focus_failures] == [
+        (0, 'C0', NO_SCORES)
     ]
+
+
+def test_a_step_that_did_not_focus_in_every_scan_is_one_step(tmp_path, every_score_zero):
+    import datetime
+
+    import pandas as pd
+
+    from _lumascope.modules.protocol import Protocol
+    from tests.protocol_fixtures import protocol_of
+
+    period = datetime.timedelta(seconds=1.0)
+    protocol = protocol_of(
+        config={
+            'version': Protocol.CURRENT_VERSION,
+            'steps': pd.DataFrame(
+                [
+                    _step('C0', 0, x=20.0, gain=1.0, autofocus=True),
+                    _step('C1', 1, x=30.0, gain=1.0),
+                ]
+            ),
+            'period': period,
+            'duration': period * 2,
+            'labware_id': '6 well microplate',
+            'file_name_prefix': '',
+            'tiling': '1x1',
+        },
+    )
+    with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
+        pending = runner.start_protocol(protocol=protocol, parent_dir=str(tmp_path / 'runs'))
+        outcome = pending.result(timeout=COMPLETION_TIMEOUT)
+        assert pending.files.result(timeout=COMPLETION_TIMEOUT) is not None
+
+    assert outcome.message == (
+        'The run finished; autofocus did not focus 1 step, which was captured at its '
+        'fallback focus.'
+    )
+    assert [
+        (f.step_index, f.step_name, f.count, f.first_scan_index, f.message)
+        for f in outcome.focus_failures
+    ] == [(0, 'C0', 2, 0, NO_SCORES)]
 
 
 def test_a_file_taken_at_its_fallback_focus_says_so(tmp_path, every_score_zero):
@@ -88,7 +129,7 @@ def test_a_file_taken_at_its_fallback_focus_says_so(tmp_path, every_score_zero):
         [path] = [p for p in runs.rglob('*.tiff') if name in p.name]
         return read_file_record(path)
 
-    assert _saved('C0')['fallback_focus'] == FLAT
+    assert _saved('C0')['fallback_focus'] == NO_SCORES
     assert 'fallback_focus' not in _saved('C1')
 
 
@@ -97,7 +138,7 @@ def test_a_recorded_frame_taken_at_its_fallback_focus_says_so(tmp_path, every_sc
     file of a step recorded at its fallback focus states why autofocus did
     not focus, and a frame of a step with no autofocus states nothing."""
     settings = headless_settings(tmp_path)
-    settings['video_as_frames'] = True
+    settings['video_recording_format'] = 'frames'
     steps = [
         _step('V0', 0, x=20.0, gain=1.0, autofocus=True),
         _step('V1', 1, x=30.0, gain=1.0),
@@ -114,23 +155,62 @@ def test_a_recorded_frame_taken_at_its_fallback_focus_says_so(tmp_path, every_sc
         assert frames, f'step {name} wrote no frame files'
         return [read_file_record(path) for path in frames]
 
-    assert {written.get('fallback_focus') for written in _frames('V0')} == {FLAT}
+    assert {written.get('fallback_focus') for written in _frames('V0')} == {NO_SCORES}
     assert all('fallback_focus' not in written for written in _frames('V1'))
 
 
 def test_every_settle_path_carries_the_focus_failures():
     from _lumascope.modules.run_outcome import FocusFailure
 
-    failures = (FocusFailure(scan_index=0, step_index=1, step_name='B', cause='flat'),)
+    failures = (
+        FocusFailure(step_index=1, step_name='B', count=1, first_scan_index=0, message='flat'),
+    )
     ending = RunEnding('completed', 'completed', 'm')
     for settle in (
         lambda pending: pending.resolve_if_pending(ending),
-        lambda pending: pending.force_resolve('shutdown', fallback=ending),
-        lambda pending: pending.resolve(
-            pending.arm(ending), merged=False, artifact_path=None, merge_reason=''
-        ),
+        lambda pending: pending.force_resolve('settling_raised', fallback=ending),
+        lambda pending: pending.resolve(pending.arm(ending), artifact_path=None, merge_reason=None),
     ):
         pending = PendingRunOutcome()
         pending.record_focus_failures(failures)
         assert settle(pending) is True
         assert pending.wait(timeout_s=1.0).focus_failures == failures
+
+
+def _the_failure_lines(caplog) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == 'WARNING' and '[PROTOCOL] Autofocus failed' in r.getMessage()
+    ]
+
+
+def test_the_failure_line_says_what_each_kind_of_run_does_next(tmp_path, every_score_zero, caplog):
+    """The log line of a step whose autofocus did not focus says what the
+    run does: a run that captures captures at the Z it holds for the step,
+    the single autofocus ends, and Autofocus All Steps keeps that Z."""
+    import logging
+
+    caplog.set_level(logging.WARNING)
+    with open_composite_session(headless_settings(tmp_path)) as (session, runner):
+        _run(runner, tmp_path / 'runs', [_step('C0', 0, x=20.0, gain=1.0, autofocus=True)])
+        [captured] = _the_failure_lines(caplog)
+        caplog.clear()
+
+        runner.start_autofocus(channel='BF').result(timeout=COMPLETION_TIMEOUT)
+        [single] = _the_failure_lines(caplog)
+        caplog.clear()
+
+        protocol = session.new_protocol()
+        runner.start_autofocus_all_steps(protocol).result(timeout=COMPLETION_TIMEOUT)
+        all_steps = _the_failure_lines(caplog)
+
+    assert captured.endswith(
+        "capturing at the step's last found focus, else its saved Z, and continuing"
+    ), captured
+    assert single.endswith('the run ends: its autofocus did not focus'), single
+    # One line for each step of the session's new protocol.
+    assert all_steps and all(
+        line.endswith("keeping the step's last found focus, else its saved Z, and continuing")
+        for line in all_steps
+    ), all_steps

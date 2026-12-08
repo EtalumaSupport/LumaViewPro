@@ -27,9 +27,9 @@ def fired():
 
 def _events(fired, *, files=True):
     return RunEvents(
-        run_ended=lambda outcome, run_dir, protocol: fired.append(('run_ended', run_dir)),
+        run_ended=lambda ended: fired.append(('run_ended', ended.run_dir)),
         files_written=(
-            (lambda run_dir, files: fired.append(('files_written', run_dir))) if files else None
+            (lambda written: fired.append(('files_written', written.run_dir))) if files else None
         ),
     )
 
@@ -71,6 +71,7 @@ def _end_the_run(kwargs, events, run_dir):
         _protocol=None,
         _run_dir=run_dir,
         _on_run_idle=None,
+        _on_saved=lambda folder: None,
         _run_mode=None,
         LOGGER_NAME='TEST',
     )

@@ -29,7 +29,8 @@ from _lumascope.modules.exceptions import (
     MissingPart,
     ProtocolRunRefusedError,
 )
-from _lumascope.modules.lumascope_api._constants import AxisState
+from _lumascope.modules.scope_parts import Part
+from _lumascope.modules.axes import AxisState, StageAxis
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
@@ -51,7 +52,7 @@ def _session(
     *,
     homed: bool = True,
     acquiring: tuple = (),
-    simulated: SimulatedScope | None = None,
+    simulated_scope: SimulatedScope | None = None,
     **extra,
 ) -> ScopeSession:
     settings = _settings(tmp_path, microscope=model, **extra)
@@ -60,7 +61,7 @@ def _session(
     settings = complete_settings(**settings)
     for layer in acquiring:
         settings[layer]['acquire'] = 'image'
-    session = ScopeSession.create(settings, simulate=True, simulated=simulated)
+    session = ScopeSession.create(settings, simulate=True, simulated_scope=simulated_scope)
     if homed and session.scope.motor_connected:
         home_sim_scope(session.scope)
     return session
@@ -116,17 +117,19 @@ _MANUAL_REFUSES = {
     'home_t': lambda m: m.home('T'),
     'stop_motion': lambda m: m.stop_motion(),
     'precision': lambda m: m.set_precision_mode(True),
-    'acceleration': lambda m: m.set_acceleration_limit(limit_pct=50),
-    'limits': lambda m: m.get_axis_limits('Z'),
+    'acceleration': lambda m: m.set_acceleration_limit_pct(limit_pct=50),
+    'limits': lambda m: m.axis_limits('Z'),
+    'reach': lambda m: m.plate_reach('X'),
 }
 
 # The commands a Z-only scope refuses, each with the part it names.
 _Z_ONLY_REFUSES = {
-    'move_x': (lambda m: m.move_xy(x_um=1000.0), MissingPart.X),
-    'move_y': (lambda m: m.start_move_xy_by(dy_um=10.0), MissingPart.Y),
-    'move_turret': (lambda m: m.move_turret(2), MissingPart.TURRET),
-    'home_t': (lambda m: m.home('T'), MissingPart.TURRET),
-    'limits_x': (lambda m: m.get_axis_limits('X'), MissingPart.X),
+    'move_x': (lambda m: m.move_xy(x_um=1000.0), MissingPart(Part.AXIS, axis=StageAxis.X)),
+    'move_y': (lambda m: m.start_move_xy_by(dy_um=10.0), MissingPart(Part.AXIS, axis=StageAxis.Y)),
+    'move_turret': (lambda m: m.move_turret(2), MissingPart(Part.TURRET)),
+    'home_t': (lambda m: m.home('T'), MissingPart(Part.TURRET)),
+    'limits_x': (lambda m: m.axis_limits('X'), MissingPart(Part.AXIS, axis=StageAxis.X)),
+    'reach_y': (lambda m: m.plate_reach('Y'), MissingPart(Part.AXIS, axis=StageAxis.Y)),
 }
 
 
@@ -149,7 +152,7 @@ def _refused_otherwise(commands: dict, motion) -> dict:
 @pytest.mark.parametrize('model', MANUAL)
 def test_a_manual_scope_has_no_motors(make_session, model):
     scope = make_session(model).scope
-    expected = ('axis_absent', MissingPart.MOTORS, 'This microscope has no motors.')
+    expected = ('axis_absent', MissingPart(Part.MOTORS), 'This microscope has no motors.')
 
     commands = {name: (command, expected) for name, command in _MANUAL_REFUSES.items()}
     assert _refused_otherwise(commands, scope.motion) == {}
@@ -168,7 +171,7 @@ def test_a_z_only_scope_names_the_axis_it_lacks(make_session, monkeypatch, model
     assert sent == []
     # A turret command parks no Z, and the scope still answers that it has no turret.
     assert scope.motion.get_current_position('Z') == z_before
-    assert scope.motion.turret_status() is None
+    assert scope.motion.turret_status is None
 
 
 def test_a_scope_with_no_turret_names_the_turret(make_session, monkeypatch):
@@ -179,7 +182,7 @@ def test_a_scope_with_no_turret_names_the_turret(make_session, monkeypatch):
 
     assert str(refusal) == 'This microscope has no turret.'
     assert sent == []
-    assert scope.motion.turret_status() is None
+    assert scope.motion.turret_status is None
 
 
 def test_the_travel_of_an_axis_the_tmcm_stage_lacks_is_refused_over_the_wire(make_session):
@@ -187,14 +190,46 @@ def test_the_travel_of_an_axis_the_tmcm_stage_lacks_is_refused_over_the_wire(mak
     now the request's refusal, as every other command for the turret is."""
     session = make_session('LS720', homed=False)
     with pytest.raises(HardwareCommandRefusedError) as python:
-        session.scope.motion.get_axis_limits('T')
-    assert (python.value.reason, python.value.missing) == ('axis_absent', MissingPart.TURRET)
+        session.scope.motion.axis_limits('T')
+    assert (python.value.reason, python.value.missing) == ('axis_absent', MissingPart(Part.TURRET))
 
     with TestClient(build_app(session)) as client:
-        answer = client.get('/api/v1/scope/motion/get_axis_limits', params={'axis': 'T'})
+        answer = client.get('/api/v1/scope/motion/axis_limits', params={'axis': 'T'})
 
     assert answer.status_code == 422
     assert (answer.json()['reason'], answer.json()['detail']) == ('axis_absent', str(python.value))
+
+
+def test_a_wire_client_is_told_which_part_is_missing(make_session):
+    """The problem body names the missing part as data, the axis beside it, as Python's refusal does:
+    a client branches on the part, not on the sentence."""
+    session = make_session('LS820')
+
+    with TestClient(build_app(session)) as client:
+        answer = client.post('/api/v1/scope/motion/start_move_xy', json={'x_um': 1000.0})
+
+    assert answer.status_code == 422
+    assert answer.json()['missing'] == {
+        'part': 'axis',
+        'axis': 'X',
+        'channel': None,
+        'address': None,
+    }
+
+
+def test_a_part_is_built_with_exactly_the_qualifier_it_takes():
+    """A stage axis's motor names its axis, a channel's LED its channel, an LED address its address,
+    and every other part none: a missing part that does not say which, or says which of a part
+    there is one of, is not built."""
+    assert MissingPart(Part.AXIS, axis=StageAxis.Z).sentence == 'This microscope has no Z motor.'
+    for wrong in (
+        lambda: MissingPart(Part.AXIS),
+        lambda: MissingPart(Part.CHANNEL_LED),
+        lambda: MissingPart(Part.LED_ADDRESS, channel='BF'),
+        lambda: MissingPart(Part.TURRET, axis=StageAxis.X),
+    ):
+        with pytest.raises(TypeError):
+            wrong()
 
 
 # parametrize-justified: each model brings up its own scope and motion boards
@@ -203,7 +238,7 @@ def test_a_name_that_is_no_axis_is_refused_before_the_hardware_is_asked(make_ses
     """A name that is no axis is the request's fault on every model, a manual one included."""
     scope = make_session(model).scope
     with pytest.raises(ArgumentRefusedError) as refused:
-        scope.motion.get_axis_limits('Q')
+        scope.motion.axis_limits('Q')
     assert refused.value.reason == 'not_offered'
 
 
@@ -217,8 +252,11 @@ def test_a_pulled_cable_refuses_the_move_and_shutdown_closes_clean(make_session,
     monkeypatch.setattr(scope._motion_driver, 'is_connected', lambda: False)
 
     refusal = _refused(lambda: scope.motion.move_xy(x_um=1000.0))
+    # The read of the plate reach is refused alike.
+    reach_refusal = _refused(lambda: scope.motion.plate_reach('X'))
 
-    assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart.MOTOR_CONTROLLER)
+    assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart(Part.MOTOR))
+    assert (reach_refusal.reason, reach_refusal.missing) == (refusal.reason, refusal.missing)
     assert 'Check the USB cable' in str(refusal)
     assert sent == []
     session.shutdown()
@@ -233,7 +271,7 @@ def test_go_to_step_on_a_scope_whose_board_did_not_come_up_is_refused(make_sessi
 
     refusal = _refused(lambda: session.start_go_to_step(protocol, 0))
 
-    assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart.MOTOR_CONTROLLER)
+    assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart(Part.MOTOR))
 
 
 # parametrize-justified: each model brings up its own scope and motion boards
@@ -259,15 +297,15 @@ def test_a_position_read_of_an_absent_axis_answers_none(make_session, model, abs
     scope = make_session(model).scope
     for axis in absent:
         if axis == 'T':
-            assert scope.motion.turret_status() is None
+            assert scope.motion.turret_status is None
             continue
         assert scope.motion.get_current_position(axis) is None
-        assert scope.motion.get_target_positions().get(axis) is None
-        assert scope.motion.get_actual_position(axis) is None
+        assert scope.motion.target_positions.get(axis) is None
+        assert scope.motion.read_actual_position(axis) is None
     # The turret has a slot, not a position: the stage axes only.
     stage_axes = set(scope.capabilities.axes) - set(absent) - {'T'}
     assert set(scope.motion.get_current_positions()) == stage_axes
-    assert set(scope.motion.get_target_positions()) == stage_axes
+    assert set(scope.motion.target_positions) == stage_axes
 
 
 def test_after_disconnect_every_read_answers_none(make_session):
@@ -276,9 +314,9 @@ def test_after_disconnect_every_read_answers_none(make_session):
     motion = session.scope.motion
     for axis in 'XYZ':
         assert motion.get_current_position(axis) is None
-        assert motion.get_target_positions().get(axis) is None
+        assert motion.target_positions.get(axis) is None
     assert motion.get_current_positions() == {}
-    assert motion.get_target_positions() == {}
+    assert motion.target_positions == {}
 
 
 def test_a_present_axis_that_lost_its_reference_keeps_its_number(make_session):
@@ -330,11 +368,10 @@ def test_a_time_lapse_returns_to_its_first_step_on_the_axes_it_has(
 
     monkeypatch.setattr(step_runner.ProtocolStepRunner, 'default_move', default_move)
     session = make_session(model)
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
 
     run = runner.start_protocol(
         protocol=_protocol(n_scans=3),
-        sequence_name='timelapse',
         parent_dir=str(tmp_path),
     )
 
@@ -346,11 +383,10 @@ def test_a_time_lapse_returns_to_its_first_step_on_the_axes_it_has(
 @pytest.mark.parametrize('model', MANUAL)
 def test_a_single_scan_and_a_composite_on_a_manual_scope_complete(make_session, tmp_path, model):
     session = make_session(model, acquiring=('BF', LED0, LED1))
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
 
     run = runner.start_single_scan(
         protocol=_protocol(),
-        sequence_name='scan',
         parent_dir=str(tmp_path),
     )
     assert _wait(run) == ('completed', 'completed')
@@ -360,11 +396,11 @@ def test_a_single_scan_and_a_composite_on_a_manual_scope_complete(make_session, 
 def test_a_z_stack_on_a_z_only_scope_returns_z_to_its_start(make_session, tmp_path, caplog):
     session = make_session(
         'LS820',
-        zstack={'step_size': 50, 'range': 200, 'position': 'center'},
+        zstack={'step_size_um': 50, 'range_um': 200, 'position': 'center'},
     )
     scope = session.scope
     scope.motion.move_z(3000.0)
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
 
     assert _wait(runner.start_zstack(channel='BF', parent_dir=str(tmp_path))) == (
         'completed',
@@ -386,13 +422,14 @@ def test_go_to_step_on_a_z_only_scope_moves_z(make_session):
 
 @pytest.mark.parametrize('model', MANUAL)
 def test_go_to_step_on_a_manual_scope_moves_nothing_and_loads_the_layer(make_session, model):
-    session = make_session(model)
     protocol = _protocol()
-    session.settings['BF']['exposure_ms'] = protocol.step_row(step_index=0)['Exposure'] + 1.0
+    session = make_session(
+        model, BF={'exposure_ms': protocol.step_row(step_index=0)['Exposure'] + 1.0}
+    )
 
     going = session.start_go_to_step(protocol, 0)
     assert going.done() and going.result() is None
-    assert session.get_setting('BF')['exposure_ms'] == protocol.step_row(step_index=0)['Exposure']
+    assert session.channel_settings('BF').exposure_ms == protocol.step_row(step_index=0)['Exposure']
 
 
 # --- The run asks presence before it asks about the home --------------------------
@@ -400,14 +437,13 @@ def test_go_to_step_on_a_manual_scope_moves_nothing_and_loads_the_layer(make_ses
 
 def test_an_unhomed_z_only_scope_with_an_xy_protocol_is_told_it_has_no_xy(make_session, tmp_path):
     session = make_session('LS820', homed=False)
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     a = {**_make_single_step_protocol().step_row(step_index=0), 'Label': 'a', 'X': 10.0, 'Y': 10.0}
     b = {**a, 'Label': 'b', 'X': 30.0, 'Y': 30.0}
 
     with pytest.raises(ProtocolRunRefusedError) as exc:
         runner.start_single_scan(
             protocol=_build_real_protocol([a, b]),
-            sequence_name='s',
             parent_dir=str(tmp_path),
         )
 

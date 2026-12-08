@@ -24,8 +24,10 @@ REQUEST, STATE, RESTART = RefusalCause.REQUEST, RefusalCause.STATE, RefusalCause
         (problems.invalid_request('x'), 422, REQUEST),
         (problems.method_not_allowed('x'), 405, REQUEST),
         (problems.unsupported_media_type('x'), 415, REQUEST),
+        (problems.body_too_large(1), 413, REQUEST),
+        (problems.body_too_slow(1, 0), 408, STATE),
         (problems.overloaded('x', 1), 503, STATE),
-        (problems.server_closing(), 503, RESTART),
+        (problems.session_closing(), 503, RESTART),
         (problems.no_frame_yet(1), 503, STATE),
     ],
     ids=lambda v: v.reason if isinstance(v, ServerRefusedError) else None,
@@ -47,13 +49,17 @@ def test_each_reason_s_status_and_title_are_the_type_s():
         'invalid_request': (422, 'Invalid Request'),
         'method_not_allowed': (405, 'Method Not Allowed'),
         'unsupported_media_type': (415, 'Unsupported Media Type'),
-        'handle_shared': (422, 'Handle Shared'),
+        'body_too_large': (413, 'Body Too Large'),
+        'body_too_slow': (408, 'Body Too Slow'),
         'overloaded': (503, 'Overloaded'),
-        'server_closing': (503, 'Server Closing'),
+        'session_closing': (503, 'Closing'),
         'no_frame_yet': (503, 'No Frame Yet'),
-        'not_cancellable': (409, 'Not Cancellable'),
+        'not_stoppable': (409, 'Not Stoppable'),
+        'job_running': (409, 'Job Running'),
         'idempotency_key_reused': (422, 'Idempotency Key Reused'),
         'client_not_allowed': (403, 'Client Not Allowed'),
+        'wrong_host': (421, 'Wrong Host'),
+        'foreign_origin': (403, 'Foreign Origin'),
     }
     assert set(expected) == set(ServerRefusedError.causes)
     answered = {}
@@ -73,6 +79,14 @@ def test_a_wait_travels_on_the_refusal_and_is_sent_as_retry_after():
     waited = problems.overloaded('x', 0.2)
     assert waited.retry_after_s == 0.2
     assert problems.refused_by_server(waited, 'id').headers == {'Retry-After': '1'}
-    closing = problems.server_closing()
+    closing = problems.session_closing()
     assert closing.retry_after_s is None
     assert problems.refused_by_server(closing, 'id').headers == {}
+
+
+def test_a_refusal_that_ends_its_connection_is_sent_with_connection_close():
+    """A body the server stopped reading, and a client it does not serve: no connection is kept for either."""
+    for refusal in (problems.body_too_slow(1, 0), problems.client_not_allowed('10.0.0.9')):
+        assert problems.refused_by_server(refusal, 'id').headers == {'Connection': 'close'}
+    for refusal in (problems.body_too_large(1), problems.not_found('x')):
+        assert 'Connection' not in problems.refused_by_server(refusal, 'id').headers

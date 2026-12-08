@@ -34,7 +34,7 @@ caller (``_lumascope.modules.api_arguments``), with ``ArgumentTypeRefusedError``
 (``'wrong_argument_type'``). That refusal is every member's, so no
 ``Raises:`` section lists it; nor do the hardware lanes' own refusals of a
 command on them, which are every hardware command's: ``HardwareCommandRefusedError``
-``'exclusive_activity_running'`` while a run, a diagnostic or a home holds
+``'scope_held'`` while a run, a diagnostic or a home holds
 the scope and the call is not made under it, and ``'scope_disconnected'``
 once the lanes are shut. Nor does the control session's refusal,
 ``ControlSessionRefusedError`` ``'control_session_held'``, of a call that
@@ -43,20 +43,24 @@ hardware lane, and of every member that writes a setting, a protocol file
 or a recording's pending frames, each a guarded write
 (``activity_claim.guarded_write``). The display preferences (``settings_paths.PREFERENCES``)
 are written by anyone; a support report and a logs zip are made by anyone,
-since each writes a support artefact and changes no scope state; and a
-post-processing build is open to anyone. A member that enters a hardware
-lane or a guarded write says so in its mark, ``@api(admitted_by=(...))``,
-each an ``Admission``: the door whose own ``Raises:`` states those
-refusals, which a host that describes the member -- the REST server's
+since each writes a support artifact and changes no scope state; and a
+post-processing build is open to anyone, though refused while the scope's
+own work needs the host. A member that enters a hardware lane, a guarded
+write or a post-processing build's admission says so in its mark,
+``@api(admitted_by=(...))``, each an ``Admission``: the door whose own
+``Raises:`` states those refusals, which a host that describes the member -- the REST server's
 route -- adds to the member's own
 (``tests/guards/test_every_route_names_the_doors_it_enters.py``).
 
-Four marks say what a member does, each read by its own reader below:
+Five marks say what a member does, each read by its own reader below:
 ``reads`` that it changes nothing, so a host may answer it as a read;
 ``sets`` the read, on its own class, whose value a setter writes -- one
 setting, read by that read and written by this member, so a host serves
 the two as one resource; ``stop`` the member, ``'Class.member'``, that
 stops what it starts -- its own class's, or the handle's it returns;
+``is_stop`` that it is a stop, which every caller may make, so a host
+carries it in no control session, a live one or an ended one alike, and
+it enters no door (``tests/guards/test_every_mark_says_what_its_member_does.py``);
 ``engineering`` that it is a bench or support member, outside what a
 researcher's client needs. What a
 member may raise is its docstring's ``Raises:`` section, the one statement
@@ -80,16 +84,11 @@ field judged.
 An event declares its record where it is delivered: a listener member as
 ``@api(event=Record)``, a ``RunEvents`` field through
 ``event_metadata(Record)``.
-The record is published, its fields name the callback's arguments in
-order, and a host that carries the event elsewhere -- the REST server's
-stream -- builds the record from the arguments, so no second table of
-each signature exists. A callback with one argument that is itself a
-record declares that record; a callback with no arguments declares the
-record its host reads when the event is sent.
-
-A module constant cannot carry a mark, so the module that defines a
-published one names it in ``CONSTANTS_ATTRIBUTE``, a tuple beside the
-definition (``constants_of``).
+The record is published and is the callback's one argument, so a host
+that carries the event elsewhere -- the REST server's stream -- sends the
+record it is handed, and no second table of each signature exists. The
+status listener's callback takes no argument and declares the record its
+host reads when the event is sent.
 
 No project imports: every module that declares API imports this one.
 """
@@ -103,7 +102,7 @@ import re
 import sys
 import types
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 
 # The attribute the mark is recorded under, on the function itself: a
 # property's getter, a classmethod's or staticmethod's function, or the
@@ -125,19 +124,18 @@ RECORD_ATTRIBUTE = '_lvp_api_record'
 # The attribute a record's closed-set fields are recorded under, by name,
 # each as its ``ClosedField``.
 CLOSED_FIELDS_ATTRIBUTE = '_lvp_api_closed_fields'
-# The attributes the four marks are recorded under, each its own: a new
+# The attributes the five marks are recorded under, each its own: a new
 # value of MARK_ATTRIBUTE would be read as unmarked by every host that
 # routes on it, and the member's route would go.
 READS_ATTRIBUTE = '_lvp_api_reads'
 SETS_ATTRIBUTE = '_lvp_api_sets'
 STOP_ATTRIBUTE = '_lvp_api_stop'
+IS_STOP_ATTRIBUTE = '_lvp_api_is_stop'
 ENGINEERING_ATTRIBUTE = '_lvp_api_engineering'
 # The attribute a member's off-wire parameters are recorded under, by name.
 IN_PROCESS_ARGUMENTS_ATTRIBUTE = '_lvp_api_in_process_arguments'
 # The attribute the doors a member enters are recorded under.
 ADMITTED_BY_ATTRIBUTE = '_lvp_api_admitted_by'
-# The module attribute a module's published constants are named under.
-CONSTANTS_ATTRIBUTE = '_lvp_api_constants'
 
 API = 'api'
 IN_PROCESS = 'in_process'
@@ -156,20 +154,55 @@ class Admission(enum.StrEnum):
     """A door a member's call enters, whose refusals are the door's own ``Raises:``.
 
     The lanes named are those that ask the scope's activity claim, the
-    IO and CAMERA lanes; a lane that asks none refuses nothing of the claim
+    IO, MOTION and CAMERA lanes; a lane that asks none refuses nothing of the claim
     or the control session, and a member reaching only such a lane names
-    no door.
+    no door. A post-processing build enters the post-processing API's own
+    admission, which refuses it while the scope's work needs the host.
+
+    Each door carries ``meaning``, what a caller is told it does: the
+    reference's one statement of it.
     """
 
+    meaning: str
+
+    def __new__(cls, value: str, meaning: str) -> 'Admission':
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.meaning = meaning
+        return member
+
     # ``SequentialIOExecutor.call``: the blocking dispatch.
-    LANE_CALL = 'lane_call'
+    LANE_CALL = (
+        'lane_call',
+        'made on a hardware lane and waited for; refused while another activity holds '
+        'the scope or another client holds the control session, and after the '
+        "scope's shutdown",
+    )
     # ``SequentialIOExecutor.call_overriding``: the blocking dispatch,
     # admitted whatever holds the scope.
-    LANE_OVERRIDE = 'lane_override'
+    LANE_OVERRIDE = (
+        'lane_override',
+        'made on a hardware lane and waited for, whatever holds the scope; refused only '
+        "after the scope's shutdown",
+    )
     # ``SequentialIOExecutor.submit``: put on the lane without waiting.
-    LANE_SUBMIT = 'lane_submit'
+    LANE_SUBMIT = (
+        'lane_submit',
+        'put on a hardware lane without waiting; refused as `lane_call` is',
+    )
     # ``ActivityClaim.enter_guarded_write``: a setting or a file written.
-    GUARDED_WRITE = 'guarded_write'
+    GUARDED_WRITE = (
+        'guarded_write',
+        'a setting or a file written; refused while another client holds the control '
+        'session, or once the session is closing',
+    )
+    # ``PostProcessingAPI._refuse_while_busy``: a build put on the
+    # post-processing lane.
+    POST_PROCESSING = (
+        'post_processing',
+        "a build on the post-processing lane; refused while the scope's work needs the "
+        'host, or with no room to write',
+    )
 
 
 def _function_of(member: object) -> object:
@@ -236,6 +269,7 @@ def api[M](
     reads: bool = False,
     sets: str | None = None,
     stop: str | None = None,
+    is_stop: bool = False,
     engineering: bool = False,
     in_process_arguments: tuple[str, ...] = (),
     admitted_by: tuple[Admission, ...] = (),
@@ -243,7 +277,7 @@ def api[M](
     """Mark a member as API; used bare (``@api``) or as ``@api(in_process=True)``.
 
     ``event`` is the record of the event a listener member delivers.
-    ``reads``, ``sets``, ``stop``, ``engineering``,
+    ``reads``, ``sets``, ``stop``, ``is_stop``, ``engineering``,
     ``in_process_arguments`` and ``admitted_by`` are the marks the module
     docstring describes.
     Goes outermost in a decorator stack. A member that takes an argument is
@@ -278,6 +312,8 @@ def api[M](
             setattr(function, SETS_ATTRIBUTE, sets)
         if stop is not None:
             setattr(function, STOP_ATTRIBUTE, stop)
+        if is_stop:
+            setattr(function, IS_STOP_ATTRIBUTE, True)
         if engineering:
             setattr(function, ENGINEERING_ATTRIBUTE, True)
         if in_process_arguments:
@@ -304,8 +340,10 @@ def api_fields[C: type](*names: str, record: bool = False) -> Callable[[C], C]:
 
     A record gains ``to_dict()``, its data as plain Python
     (``wire_encoding.plain``), for a caller that needs a dict: MATLAB's
-    ``struct()`` takes a dict and not a dataclass. So it is above the
-    ``@dataclass`` it marks, which must have run first.
+    ``struct()`` takes a dict and not a dataclass; it is API in-process,
+    the one member every record shares, which the reference states once.
+    So this decorator is above the ``@dataclass`` it marks, which must
+    have run first.
 
     A dataclass's closed-set fields are judged as it is built (the module
     docstring), before its own ``__post_init__`` reads them.
@@ -482,11 +520,16 @@ def _judge_closed_fields(cls: type) -> None:
         cls.__init__ = judged_init
 
 
+@api(in_process=True)
 def _to_dict(self: object) -> dict:
     """This record's fields as a dict of plain Python data: a nested record a dict, an enum its string, a sequence a list.
 
     A path, a handle and a running call stay the live objects they are, a
-    NaN stays a NaN, and a key keeps its type (``wire_encoding.plain``).
+    NaN stays a NaN, and a key keeps its type.
+
+    Raises:
+        NoWireFormError: a field holds a ``timedelta``, or a record that
+            publishes no field; neither has a plain form.
     """
     # Imported here: wire_encoding reads this module's marks.
     from _lumascope.modules.wire_encoding import plain
@@ -524,7 +567,8 @@ SECTIONS = ('Args', 'Attributes', 'Raises', 'Returns', 'Yields')
 ENTRY_SECTIONS = frozenset({'Args', 'Attributes', 'Raises'})
 _SECTION_HEADING = re.compile(rf'^({"|".join(SECTIONS)}):\s*$')
 _ENTRY = re.compile(r'^([\w*.]+):\s*(.*)$')
-_CODE = re.compile(r'``(.+?)``')
+# A literal can wrap across a docstring line, so it is read across one.
+_CODE = re.compile(r'``(.+?)``', re.DOTALL)
 
 
 def _section_lines(doc: str) -> list[tuple[str | None, list[str]]]:
@@ -551,18 +595,33 @@ def _dedent(lines: list[str]) -> list[str]:
     return [line[cut:] for line in lines]
 
 
-def _entries(lines: list[str]) -> dict[str, str]:
-    """A section body's entries, by name, each one's words joined onto one line."""
-    found: dict[str, list[str]] = {}
-    name = None
+def _entries(lines: list[str]) -> list[tuple[str, str]]:
+    """A section body's entries in their order, each its name and its words.
+
+    An entry's continuation lines are joined onto its line, except that a
+    nested list item (a line starting ``- ``) starts a line of its own, its
+    own continuation joined onto it: the list stays a list. A name can be
+    given twice: a ``Raises:`` lists one class once for each reason it is
+    raised with.
+    """
+    found: list[tuple[str, list[list[str]]]] = []
     for line in lines:
         entry = None if line[:1].isspace() else _ENTRY.match(line)
         if entry:
-            name = entry.group(1)
-            found[name] = [entry.group(2)]
-        elif name is not None and line.strip():
-            found[name].append(line.strip())
-    return {n: ' '.join(w for w in words if w) for n, words in found.items()}
+            found.append((entry.group(1), [[entry.group(2)]]))
+        elif found and line.strip():
+            text = line.strip()
+            if text.startswith('- '):
+                found[-1][1].append([text])
+            else:
+                found[-1][1][-1].append(text)
+    return [(n, '\n'.join(_joined(parts))) for n, parts in found]
+
+
+def _joined(parts: list[list[str]]) -> list[str]:
+    """An entry's lines, each part's words joined onto one, an empty one dropped."""
+    lines = (' '.join(w for w in part if w) for part in parts)
+    return [line for line in lines if line]
 
 
 def entries_of(doc: str, section: str) -> dict[str, str]:
@@ -570,11 +629,18 @@ def entries_of(doc: str, section: str) -> dict[str, str]:
 
     *doc* is a docstring as ``inspect.getdoc`` gives it. A missing section
     has no entries.
+
+    Raises:
+        ValueError: the section gives a name twice, so no one entry is that
+            name's words.
     """
     found: dict[str, str] = {}
     for heading, lines in _section_lines(doc):
         if heading == section:
-            found |= _entries(lines)
+            for name, words in _entries(lines):
+                if name in found:
+                    raise ValueError(f'the {section} section gives {name!r} twice')
+                found[name] = words
     return found
 
 
@@ -606,22 +672,34 @@ def _inline(text: str) -> str:
     )
 
 
-def markdown_of(doc: str, *, leave_out: tuple[str, ...] = ()) -> str:
+def markdown_of(
+    doc: str, *, leave_out: tuple[str, ...] = (), leave_out_attributes: Collection[str] = ()
+) -> str:
     """*doc* as Markdown: its prose as written, each section under a bold heading, an entry section as a list.
 
     *doc* is a docstring as ``inspect.getdoc`` gives it. A section named in
-    *leave_out* is not rendered; an entry section with no entry
-    (``Nothing.``) is rendered as its prose.
+    *leave_out* is not rendered, nor an ``Attributes`` entry named in
+    *leave_out_attributes*, nor the section once none of its entries is
+    left; an entry section with no entry (``Nothing.``) is rendered as its
+    prose.
     """
     out: list[str] = []
     for heading, lines in _section_lines(doc):
         if heading in leave_out:
             continue
-        entries = _entries(lines) if heading in ENTRY_SECTIONS else {}
+        entries = _entries(lines) if heading in ENTRY_SECTIONS else []
+        if heading == 'Attributes' and entries:
+            entries = [(n, w) for n, w in entries if n not in leave_out_attributes]
+            if not entries:
+                continue
         if heading is None:
-            text = '\n'.join(_inline(line) for line in lines).strip('\n')
+            text = _inline('\n'.join(lines)).strip('\n')
         elif entries:
-            items = '\n'.join(f'- `{name}`: {_inline(words)}' for name, words in entries.items())
+            # A nested list item is indented under its entry's bullet.
+            items = '\n'.join(
+                f'- `{name}`: ' + '\n  '.join(_inline(part) for part in words.split('\n'))
+                for name, words in entries
+            )
             text = f'**{heading}**\n\n{items}'
         else:
             body = ' '.join(line.strip() for line in lines if line.strip())
@@ -641,18 +719,16 @@ def fields_of(cls: type) -> tuple[str, ...]:
     return vars(cls).get(FIELDS_ATTRIBUTE, ())
 
 
-def constants_of(module: types.ModuleType) -> tuple[str, ...]:
-    """The names of the constants *module* publishes."""
-    return vars(module).get(CONSTANTS_ATTRIBUTE, ())
-
-
 def host_wiring_of(cls: type) -> tuple[str, ...]:
     """The public members *cls* itself declares as host wiring."""
     return vars(cls).get(HOST_WIRING_ATTRIBUTE, ())
 
 
 def reads_of(member: object) -> bool:
-    """Whether *member* is marked as changing nothing."""
+    """Whether *member* changes nothing: a property with no setter, by its
+    kind, or a method marked ``reads``."""
+    if isinstance(member, property):
+        return member.fset is None
     return getattr(_function_of(member), READS_ATTRIBUTE, False)
 
 
@@ -664,6 +740,11 @@ def sets_of(member: object) -> str | None:
 def stop_of(member: object) -> str | None:
     """The ``'Class.member'`` that stops what *member* starts, or None."""
     return getattr(_function_of(member), STOP_ATTRIBUTE, None)
+
+
+def is_stop_of(member: object) -> bool:
+    """Whether *member* is marked as a stop."""
+    return getattr(_function_of(member), IS_STOP_ATTRIBUTE, False)
 
 
 def is_engineering(member: object) -> bool:
@@ -714,3 +795,36 @@ def is_record(cls: type) -> bool:
         or (issubclass(cls, tuple) and hasattr(cls, '_fields'))
         or vars(cls).get(RECORD_ATTRIBUTE, False)
     )
+
+
+class _MadeWhenBuilt:
+    def __repr__(self) -> str:
+        return 'MADE_WHEN_BUILT'
+
+
+# What ``record_default`` answers for a field its record makes as it is
+# built (a dataclass factory): a clock reading, a counter, a fresh table.
+# Its value exists only then, so nothing describes one.
+MADE_WHEN_BUILT = _MadeWhenBuilt()
+
+
+def record_default(cls: type, name: str) -> object:
+    """What record *cls* gives field *name* when its maker leaves it out.
+
+    Read from the record's own declaration, so a Python maker, a wire body
+    and the reference say one default: a dataclass field's default, or
+    ``MADE_WHEN_BUILT`` for one its factory makes; any other record's
+    constructor default. ``inspect.Parameter.empty`` when the field is
+    required, and for one no maker gives: a property the record publishes.
+    """
+    if dataclasses.is_dataclass(cls):
+        field = next((f for f in dataclasses.fields(cls) if f.name == name), None)
+        if field is None:
+            return inspect.Parameter.empty
+        if field.default is not dataclasses.MISSING:
+            return field.default
+        if field.default_factory is not dataclasses.MISSING:
+            return MADE_WHEN_BUILT
+        return inspect.Parameter.empty
+    parameter = inspect.signature(cls).parameters.get(name)
+    return inspect.Parameter.empty if parameter is None else parameter.default

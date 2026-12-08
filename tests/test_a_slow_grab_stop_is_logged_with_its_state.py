@@ -16,11 +16,10 @@ import time
 import types
 from unittest import mock
 
-from pypylon import genicam
-
 from _lumascope.drivers.camera import ImageHandlerBase
 from tests.camera_fakes import bare_pylon_camera
 from tests.log_capture import records_of
+from tests.pypylon_stub import PlaceholderParameter
 
 
 def _stop_with_log(caplog, cam, stop_takes_s, during_stop=None):
@@ -57,7 +56,10 @@ def test_a_slow_stop_is_a_warning_with_its_elapsed_time_after_the_state_it_stopp
     cam.cam_image_handler._frames_handed_over = 42
     cam.active.GetStreamGrabberNodeMap.return_value.GetNode.return_value.GetValue.return_value = 7
     cam.active.GetInstantCameraNodeMap.return_value.GetNode.return_value.GetValue.return_value = 3
-    cam.active.GetNodeMap.return_value.GetNode.return_value.GetValue.return_value = 'Complete'
+    # Every name the device map is asked for is one node, holding 'Complete'.
+    device = cam.active.GetNodeMap.return_value
+    device.GetNode.side_effect = None
+    device.GetNode.return_value.GetValue.return_value = 'Complete'
     write_timeouts = [0]
     tl_value = cam.active.GetTLNodeMap.return_value.GetNode.return_value.GetValue
     tl_value.side_effect = lambda: write_timeouts[0]
@@ -104,9 +106,7 @@ def test_a_fast_stop_logs_its_elapsed_time_and_no_warning(caplog):
 
 def test_a_node_the_camera_lacks_is_named_and_the_stop_still_runs(caplog):
     cam = bare_pylon_camera()
-    cam.active.GetNodeMap.return_value.GetNode.side_effect = genicam.LogicalErrorException(
-        'Node not existing'
-    )
+    cam.active.GetNodeMap.return_value.GetNode.side_effect = PlaceholderParameter
 
     records = _stop_with_log(caplog, cam, stop_takes_s=0.02)
 

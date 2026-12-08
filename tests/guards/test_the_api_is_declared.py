@@ -5,7 +5,7 @@ A member is API when it carries ``@api``; a class publishes the data
 attributes its ``@api_fields`` names (``src/_lumascope/modules/api_surface.py``). Before the
 marker, the surface was inferred from names, so whoever named a member decided
 whether it was API, and nothing asked what a published member hands out. This
-guard holds eleven things over the declared API (``tests.marked_set``): the
+guard holds twelve things over the declared API (``tests.marked_set``): the
 marked members and fields of every class the API can name
 (``wire_encoding.project_classes``: each defined under ``src/_lumascope/modules/``, and each
 project class a marked annotation resolves to, a driver's record among them),
@@ -68,11 +68,18 @@ path (``_lumascope.rest.app.build_app``):
     a reader cannot call it, so a published docstring says what it would
     have pointed to. No line of it names a private path (``_lumascope``, a
     file under ``src/``): every name a reader is shown is imported from
-    ``lumascope``, as its heading says (``lumascope.ScopeSession``).
+    ``lumascope``, as its heading says (``lumascope.ScopeSession``). No code
+    span names a public member a published class has but does not publish,
+    nor a project module's function that is not marked: neither is on the
+    wire nor in the reference, so the reader is sent where no client reaches.
 11. **Every parameter is described.** Every parameter of a marked member
     has an entry in its docstring's ``Args:`` section.
+12. **Every field is described.** Every published field has an entry in
+    its class's ``Attributes:`` section (``field_descriptions``, a base's
+    entry counting for a subclass), so the reference and the OpenAPI give
+    a reader the field's words wherever it is shown.
 
-Beside the eleven, two hold the set itself whole. A module's function is
+Beside the twelve, two hold the set itself whole. A module's function is
 never marked for the wire, since nothing routes a function: it is
 ``in_process``. And every class defined in a project module that carries a
 mark is in the table, by identity, so no mark sits where the rules cannot
@@ -100,25 +107,37 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules import wire_encoding
-from _lumascope.modules.api_surface import API, api, entries_of
+from _lumascope.modules.api_surface import API, Admission, api, entries_of, own_doc
+from _lumascope.modules.image_utils import FILE_FACTS, FactKind
+from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.rest.events import STREAM_EVENTS
+from _lumascope.rest.routes import routes
 from tests.api_reference import (
+    JOB_OUTCOMES,
     PRIVATE_PATH,
     REFERENCE,
     REGENERATE,
+    OUTCOME_FIELDS,
     WRITE,
+    Declared,
+    annotation_text,
     declared,
     entry_key,
     member_function,
+    outcome_classes,
     render,
 )
-from tests.ast_seams import RetiredNames, Words
+from tests.ast_seams import REPO_ROOT, RetiredNames, Words, tracked_files
 from tests.marked_set import (
     Marked,
+    declared_classes,
     marked_classes_outside,
     marked_functions,
     marked_members,
     marked_set,
+    project_modules,
 )
 
 # Members whose absence would mean the walk lost its way, one per kind of
@@ -138,8 +157,8 @@ _BLIND = Words({'Any', 'object'})
 
 @pytest.fixture(scope='module')
 def universe() -> dict[str, type]:
-    """Every class the API can name, by name (``wire_encoding.project_classes``)."""
-    return wire_encoding.project_classes()
+    """Every class the API can name, by name (``marked_set.declared_classes``)."""
+    return declared_classes()
 
 
 @pytest.fixture(scope='module')
@@ -154,9 +173,17 @@ def marked(universe: dict[str, type]) -> dict[str, Marked]:
 
 
 @pytest.fixture(scope='module')
-def rendered(marked: dict[str, Marked], universe: dict[str, type], aliases: dict[str, str]) -> str:
+def sections(
+    marked: dict[str, Marked], universe: dict[str, type], aliases: dict[str, str]
+) -> Declared:
+    """The reference's sections, built now from the marks and the docstrings."""
+    return declared(marked, universe, aliases)
+
+
+@pytest.fixture(scope='module')
+def rendered(sections: Declared) -> str:
     """The reference's text, rendered now from the marks and the docstrings."""
-    return render(declared(marked, universe, aliases))
+    return render(sections)
 
 
 def test_no_marked_name_is_private(marked: dict[str, Marked]) -> None:
@@ -189,6 +216,25 @@ def test_the_reference_names_no_internal_tool(rendered: str) -> None:
         if re.search(r'engineering (plugin|panel)', line, re.I)
     ]
     assert not found, 'the reference names an internal tool:\n' + '\n'.join(found)
+
+
+def test_the_reference_writes_a_name_as_code(rendered: str) -> None:
+    """A parameter, field or reason is a code span (``folder``, ``'no_data'``),
+    which a reader or an agent copies as the name; an italic (*folder*) or a
+    reason written unquoted after the word "reason" is not, and reads as a
+    second spelling."""
+    # Over the whole text: a docstring's line break can fall between the
+    # word "reason" and its name.
+    found = [
+        match.group(0)
+        for match in re.finditer(
+            r'(?<![*\w])\*[a-z_][a-z0-9_]*\*(?![*\w])|\breason\s+`[a-z_]+`', rendered
+        )
+    ]
+    assert not found, (
+        f'the reference writes {len(found)} names in italics or reasons unquoted; '
+        "write ``name`` and ``'reason'`` in the docstring:\n" + '\n'.join(found)
+    )
 
 
 def test_the_reference_names_no_engineering_member(
@@ -240,6 +286,97 @@ def test_the_reference_names_nothing_private(rendered: str) -> None:
     )
 
 
+# A code span naming one name or a dotted one, a call's ``()`` aside; a
+# quoted span is a word, such as a reason, never a name.
+_NAME_SPAN = re.compile(r'`([A-Za-z_][\w.]*?)(?:\(\))?`')
+
+
+def _public_attributes(cls: type) -> set[str]:
+    """Every public name *cls* or a project base defines or annotates."""
+    names: set[str] = set()
+    for klass in cls.__mro__:
+        if klass.__module__.partition('.')[0] in wire_encoding.PROJECT_PACKAGES:
+            names |= set(vars(klass)) | set(inspect.get_annotations(klass))
+    return {n for n in names if not n.startswith('_')}
+
+
+def test_the_reference_names_only_published_members(
+    marked: dict[str, Marked], rendered: str
+) -> None:
+    """No published docstring sends its reader to a member no client reaches.
+
+    A span ``Owner.name`` whose owner is a published class names one of its
+    published members or fields, or a name it does not have; a bare span
+    in a class's entry is read as that class's. A span ``module.name`` of a
+    project module names a marked function, a class, or nothing the module
+    holds. Published means marked on the class or a base, a field its kind
+    carries (``OUTCOME_FIELDS``), or a name the reference anchors
+    (``to_dict``). A bare span that is the entry's parameter, a closed
+    set's value or one of its class's own reasons is a word of the entry,
+    not a member. Shown first on the stale slip it was written for: before
+    it, ``MotionAPI`` sent five refusals to ``refuse_absent``.
+    """
+    published = {m.owner_name: m.owner for m in marked.values() if not m.at_top_level}
+    published |= outcome_classes() | {LumascopeError.__name__: LumascopeError}
+    anchored = set(_ANCHOR.findall(rendered))
+    closed = {
+        str(member.value)
+        for cls in wire_encoding.project_classes().values()
+        if isinstance(cls, type) and issubclass(cls, enum.Enum)
+        for member in cls
+    }
+    modules: dict[str, list[types.ModuleType]] = {}
+    for module in project_modules():
+        modules.setdefault(module.__name__.rpartition('.')[2], []).append(module)
+
+    def is_published(cls: type, name: str) -> bool:
+        if any(issubclass(cls, kind) and name in f for kind, f in OUTCOME_FIELDS.items()):
+            return True
+        return name in anchored or any(f'{k.__name__}.{name}' in marked for k in cls.__mro__)
+
+    def unpublished_member(cls: type, name: str) -> bool:
+        return name in _public_attributes(cls) and not is_published(cls, name)
+
+    def unmarked_function(head: str, name: str) -> bool:
+        return any(
+            hasattr(module, name)
+            and not isinstance(getattr(module, name), (type, types.ModuleType))
+            and f'{module.__name__}.{name}' not in marked
+            for module in modules.get(head, ())
+        )
+
+    def words_of(entry: str, cls: type) -> set[str]:
+        item = marked.get(entry)
+        function = member_function(item.value) if item is not None else None
+        parameters = (
+            set(inspect.signature(inspect.unwrap(function)).parameters) if function else set()
+        )
+        return parameters | closed | set(getattr(cls, 'causes', None) or ())
+
+    named: dict[str, set[str]] = {}
+    entry = 'the preface'
+    for line in _FENCE.sub('', rendered).splitlines():
+        entry = (_ANCHOR.findall(line) or [entry])[-1]
+        owner = published.get(entry.partition('.')[0])
+        for span in _NAME_SPAN.findall(line):
+            *heads, name = span.split('.')
+            if heads and heads[-1] in published:
+                slip = unpublished_member(published[heads[-1]], name)
+            elif len(heads) == 1 and heads[0] in modules:
+                slip = unmarked_function(heads[0], name)
+            elif not heads and owner is not None:
+                slip = unpublished_member(owner, name) and name not in words_of(entry, owner)
+            else:
+                slip = False
+            if slip:
+                named.setdefault(entry, set()).add(span)
+    assert not named, (
+        'the reference sends its reader to a member that is not published; say in the '
+        'published docstring what it does, or name the published member:\n'
+        + ''.join(f'  {entry}: {sorted(spans)}\n' for entry, spans in sorted(named.items()))
+    )
+
+
 def test_the_reference_names_no_private_path(rendered: str) -> None:
     """Every name the reference shows is imported from ``lumascope``: no
     heading, link or published docstring sends its reader to ``_lumascope``
@@ -252,6 +389,132 @@ def test_the_reference_names_no_private_path(rendered: str) -> None:
     assert not named, (
         'the reference names a private path; name the home, `lumascope`, or say what '
         'the private code does:\n' + '\n'.join(named)
+    )
+
+
+def test_a_route_that_answers_other_than_its_member_says_so(rendered: str) -> None:
+    """A REST client reads the route's answer from the member's entry, so where
+    the two differ the entry says it: a job route's outcomes are the route's
+    answer only when the call raises them, else the job's error (a still with
+    another LED lit answers 202 and its job fails 409), and a setter's ``PUT``
+    answers its read after the write, not the setter's return
+    (``select_labware`` returns a bool, ``PUT /labware_id`` the plate's name)."""
+    handed_out = wire_encoding.handed_out(
+        ScopeSession, wire_encoding.project_classes(), wire_encoding.project_aliases()
+    )
+    wrong, jobs, puts = [], 0, 0
+    for root in (ScopeSession, *handed_out):
+        for route in routes(root, handed_out=handed_out):
+            key = f'{route.owner.__name__}.{route.member.name}'
+            heading = f'<a id="{key}"></a>\n'
+            if heading not in rendered:
+                # A published field, a read listed under its class's Fields.
+                assert not route.member.returns_job and route.sets is None, f'{key}: no entry'
+                continue
+            entry = rendered.split(heading, 1)[1].split('\n<a id="', 1)[0]
+            led = JOB_OUTCOMES in entry
+            if route.member.returns_job and '**Outcomes by REST status**' in entry:
+                jobs += 1
+                if not led:
+                    wrong.append(f"{key}: a job route's outcomes without the lead-in")
+            elif led:
+                wrong.append(f'{key}: the job lead-in on a route that is no job')
+            if route.sets is not None:
+                puts += 1
+                if f'it answers [`{route.sets.name}`]' not in entry:
+                    wrong.append(f'{key}: a PUT that does not say it answers {route.sets.name}')
+    assert jobs and puts, 'no job route with outcomes, or no PUT setter: the walk found nothing'
+    assert not wrong, '\n'.join(wrong)
+
+
+def test_every_type_alias_the_reference_names_says_what_it_stands_for(rendered: str) -> None:
+    """A signature's ``FilePath`` is a ``type`` alias that ``lumascope`` does
+    not export: the reference states, at an anchor of its own, the type each
+    alias it names stands for, so a reader knows what to pass."""
+    unsaid = []
+    for name, alias in sorted(wire_encoding.project_type_aliases().items()):
+        if name.startswith('_') or not re.search(rf'\b{name}\b', rendered):
+            continue
+        line = f'- <a id="{name}"></a>`{name}`: `{annotation_text(alias.__value__)}`'
+        if line not in rendered.splitlines():
+            unsaid.append(name)
+    assert not unsaid, f'the reference names a type alias without what it stands for: {unsaid}'
+
+
+def test_a_closed_value_names_its_member_only_where_it_is_spelled_otherwise(rendered: str) -> None:
+    """The closed sets' preface says a value's Python member is the value
+    upper-cased unless it is named in parentheses: a member named there that
+    is the value upper-cased, `X` (`X`), says nothing."""
+    closed = rendered.split('\n## Closed sets\n', 1)[1].split('\n## Outcomes\n', 1)[0]
+    repeated = [
+        value
+        for value, member in re.findall(r'^- `([^`]+)` \(`([^`]+)`\)$', closed, re.M)
+        if member == value.upper()
+    ]
+    assert not repeated, (
+        f'closed values naming the member their upper-casing already is: {repeated}'
+    )
+
+
+def _names_the_source_defines() -> set[str]:
+    """Every name a module under ``src/`` defines at its top or in a class body."""
+    found: set[str] = set()
+
+    def walk(body: list[ast.stmt]) -> None:
+        for node in body:
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                found.add(node.name)
+            if isinstance(node, ast.ClassDef):
+                walk(node.body)
+            elif isinstance(node, ast.Assign):
+                found.update(t.id for t in node.targets if isinstance(t, ast.Name))
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                found.add(node.target.id)
+            elif isinstance(node, ast.TypeAlias):
+                found.add(node.name.id)
+            elif isinstance(node, (ast.If, ast.Try)):
+                walk(node.body)
+
+    for path in tracked_files(['src']):
+        walk(ast.parse((REPO_ROOT / path).read_text(encoding='utf-8')).body)
+    return found
+
+
+def test_every_project_name_the_reference_shows_is_anchored(
+    rendered: str, sections: Declared, marked: dict[str, Marked]
+) -> None:
+    """A backticked bare name the code defines sends a reader looking for it:
+    the reference anchors it, as an entry or a member, or it is a word the
+    entry itself defines, a parameter, an outcome's attribute, a closed
+    value, a reason, an event the stream sends or a saved file's key, its
+    own, a former one its facts table row names, or its Plane block's
+    (``FrameValidity``, ``judgments``'s). Any other is a name from inside
+    the code the reader cannot look up (``grab_record``,
+    ``HANDLER_BUDGET_MS``)."""
+    anchors = set(_ANCHOR.findall(rendered))
+    words = anchors | {anchor.rsplit('.', 1)[-1] for anchor in anchors}
+    words |= {r for cls in outcome_classes().values() for r in getattr(cls, 'causes', None) or {}}
+    words |= {
+        a for cls in outcome_classes().values() for a in entries_of(own_doc(cls), 'Attributes')
+    }
+    words |= set(FILE_FACTS) | set(STREAM_EVENTS)
+    words |= {former.key for fact in FILE_FACTS.values() for former in fact.formerly}
+    words |= {fact.plane for fact in FILE_FACTS.values() if fact.plane}
+    words |= {
+        str(said)
+        for closed in (*sections.closed, Admission, FactKind)
+        for member in closed
+        for said in (member.value, member.name)
+    }
+    for item in marked.values():
+        function = None if item.field else member_function(item.value)
+        if function is not None:
+            words |= set(inspect.signature(function).parameters)
+    shown = set(re.findall(r'`([A-Za-z_]\w*)(?:\(\))?`', _FENCE.sub('', rendered)))
+    unanchored = (shown & _names_the_source_defines()) - words
+    assert not unanchored, (
+        'the reference shows a name from inside the code with no anchor; say in the published '
+        f'docstring what it is: {sorted(unanchored)}'
     )
 
 
@@ -272,6 +535,39 @@ def test_every_parameter_is_described(marked: dict[str, Marked]) -> None:
     assert not undescribed, (
         f'{len(undescribed)} members take a parameter their docstring has no Args: entry for:\n'
         + ''.join(f'  {key}: {names}\n' for key, names in undescribed.items())
+    )
+
+
+def test_a_raises_section_names_each_class_once(marked: dict[str, Marked]) -> None:
+    """A reader, or a script, that finds a class's bullet finds every reason it is raised for there."""
+    twice = {}
+    for key, item in sorted(marked.items()):
+        if item.field:
+            continue
+        doc = inspect.getdoc(
+            item.value if isinstance(item.value, property) else member_function(item.value)
+        )
+        try:
+            entries_of(doc or '', 'Raises')
+        except ValueError as given_twice:
+            twice[key] = str(given_twice)
+    assert not twice, (
+        f'{len(twice)} members list one class in two Raises bullets; join its reasons in one:\n'
+        + ''.join(f'  {key}: {words}\n' for key, words in twice.items())
+    )
+
+
+def test_every_field_is_described(marked: dict[str, Marked]) -> None:
+    from _lumascope.modules.api_surface import field_descriptions
+
+    undescribed = sorted(
+        key
+        for key, item in marked.items()
+        if item.field and item.member not in field_descriptions(item.owner)
+    )
+    assert not undescribed, (
+        f'{len(undescribed)} published fields have no Attributes: entry on their class:\n'
+        + ''.join(f'  {key}\n' for key in undescribed)
     )
 
 
@@ -320,39 +616,29 @@ def test_every_published_field_exists(universe: dict[str, type]) -> None:
     assert not missing, f'@api_fields names a field the class does not have: {missing}'
 
 
-def _text(annotation: object) -> str | None:
-    """An annotation as source text; None when there is none."""
-    if annotation is inspect.Parameter.empty:
-        return None
-    if isinstance(annotation, str):
-        return annotation
-    return inspect.formatannotation(annotation)
-
-
-def _field_annotation(cls: type, name: str) -> str | None:
-    for klass in cls.__mro__:
-        annotations = vars(klass).get('__annotations__', {})
-        if name in annotations:
-            return _text(annotations[name])
-    return None
-
-
 def _edges(owner: type | types.ModuleType, member: str) -> list[tuple[str, str | None]]:
     """(edge, annotation text) for a marked member or function: its return and parameters, or the field."""
     value = vars(owner).get(member)
     function = value.fget if isinstance(value, property) else getattr(value, '__func__', value)
     if value is None or not callable(function) or inspect.isclass(function):
-        return [('field', _field_annotation(owner, member))]
+        return [('field', wire_encoding.field_text(owner, member))]
     function = inspect.unwrap(function)
     annotations = function.__annotations__
-    edges = [('return', _text(annotations.get('return', inspect.Parameter.empty)))]
+    edges = [
+        (
+            'return',
+            wire_encoding.annotation_text(annotations.get('return', inspect.Parameter.empty)),
+        )
+    ]
     for parameter in inspect.signature(function).parameters.values():
         if parameter.name in ('self', 'cls'):
             continue
         edges.append(
             (
                 f'parameter {parameter.name}',
-                _text(annotations.get(parameter.name, inspect.Parameter.empty)),
+                wire_encoding.annotation_text(
+                    annotations.get(parameter.name, inspect.Parameter.empty)
+                ),
             )
         )
     return edges
@@ -490,7 +776,7 @@ def test_every_operation_handed_out_names_its_result(marked: dict[str, Marked]) 
             if _bare_operations(text):
                 bare.append(f'{name} {edge}: {text}')
     assert not bare, f'an Operation handed out says no result type (Operation[T]): {bare}'
-    assert 'SavedStill' in said['ManualCaptureController.capture return']
+    assert 'SavedStill' in said['ManualCaptureController.start_save_still return']
     assert 'RunFiles' in said['Operation.files field']
 
 
@@ -618,9 +904,9 @@ UNIT_SUFFIXES = Words(
         '_fps',
         '_bytes',
         '_mb',
+        '_mbps',
         '_degc',
         '_rpm',
-        '_epoch_s',
     }
 )
 # A published float that carries no unit, with the reason. Each entry is
@@ -630,19 +916,34 @@ UNITLESS: dict[str, str] = {
     # concurrent.futures.Future's name, kept so an Operation is waited on as any Future is.
     'Operation.exception parameter timeout': "the Future's name for a wait in seconds",
     'Operation.result parameter timeout': "the Future's name for a wait in seconds",
-    'ArgumentRefusedError.limits field': "the refused argument's bounds, in that argument's unit",
-    'CameraSettingOutOfRangeError.limits field': "the camera's bounds, in the setting's unit",
-    'PositionOutOfRangeError.limits field': "the bound's ends, in the refused quantity's unit",
-    'SettingRefusedError.limits field': "the setting's range, in the setting's unit",
+    'Limits.min field': "a refusal's lowest value, in the refused value's unit",
+    'Limits.max field': "a refusal's highest value, in the refused value's unit",
+    'CameraSettingFailedError.requested field': "a camera setting's value, in the unit its setting names",
+    'CameraSettingFailedError.in_effect field': "a camera setting's value, in the unit its setting names",
+    'PositionOutOfRangeError.requested field': (
+        'um, mm or slot, the unit its sibling unit names: one field holds three quantities'
+    ),
+    'CameraNodeValue.value field': "the camera's value, in the unit its node states beside it",
     'CameraAPI.set_black_level parameter level': 'a raw sensor level',
+    'BlackLevelLimits.min field': 'a raw sensor level',
+    'BlackLevelLimits.max field': 'a raw sensor level',
     'FrameRecord.black_level field': 'a raw sensor level',
     'SensorExposure.black_level field': 'a raw sensor level',
     'SensorExposure.light field': (
         "the simulated scene's light per second of exposure at unity gain, in its own scale"
     ),
     'FrameRecord.saturated_fraction field': "a fraction of the frame's pixels",
-    'SimulationAPI.hold_axis parameter at_fraction': "a fraction of the move's travel",
+    'AutoGainSettings.target_brightness field': (
+        'a fraction of full-scale brightness; named as the stored auto_gain setting it is read from'
+    ),
+    'SimulationAPI.start_hold_axis parameter at_fraction': "a fraction of the move's travel",
     'MotionAPI.start_jog parameter steps': "a count of the active objective's jog steps",
+    'MotionAPI.start_center_on parameter x_fraction': "a fraction of the frame's width",
+    'MotionAPI.start_center_on parameter y_fraction': "a fraction of the frame's height",
+    'RuntimeState.frame_point_distance parameter x_fraction': "a fraction of the frame's width",
+    'RuntimeState.frame_point_distance parameter y_fraction': "a fraction of the frame's height",
+    'RuntimeState.frame_point_plate parameter x_fraction': "a fraction of the frame's width",
+    'RuntimeState.frame_point_plate parameter y_fraction': "a fraction of the frame's height",
     'CameraLink.link_speed field': (
         'in the unit the camera declares (link_speed_unit), carried and never converted'
     ),
@@ -654,8 +955,12 @@ UNITLESS: dict[str, str] = {
     'ImageStatistics.standard_deviation field': "the image's counts",
     'Objective.magnification field': 'a ratio',
     'Objective.numerical_aperture field': 'a ratio',
+    'SensorExposure.numerical_aperture field': 'a ratio',
     'FilterBounds.min field': 'in the unit of the CellCountFilters field it bounds',
     'FilterBounds.max field': 'in the unit of the CellCountFilters field it bounds',
+    'SliderSpan.min field': 'in the unit of the ChannelSliders field it spans',
+    'SliderSpan.max field': 'in the unit of the ChannelSliders field it spans',
+    'SliderSpan.step field': 'in the unit of the ChannelSliders field it spans',
     'SizeSliderStops.positions field': 'slider positions',
     'SizeSliderStops.size_at parameter positions': 'slider positions',
     'SizeSliderStops.reach field': "a size in the measure's scale, um or px by the image's scale",
@@ -727,16 +1032,16 @@ def test_every_quantity_names_its_unit(
 # API owns. Each entry below is read one by one, none admitted by pattern,
 # and each must still be a hit, so a str made a StrEnum deletes it here.
 _CHANNEL = "a channel key, the release's layer vocabulary (W5c)"
-_OBJECTIVE = 'an objective catalogue key'
-_LABWARE = 'a labware catalogue key'
-_MODEL = 'a model catalogue key'
-_TILING = 'a tiling catalogue key'
-_FILTERSET = 'a filterset, as the catalogue or the board names it'
-_CATALOGUE_TEXT = 'catalogue text, as the installation file writes it'
+_OBJECTIVE = 'an objective catalog key'
+_LABWARE = 'a labware catalog key'
+_MODEL = 'a model catalog key'
+_TILING = 'a tiling catalog key'
+_TILING_READ = 'a tiling catalog key, or the mixed label for steps of more than one grid'
+_FILTERSET = 'a filterset, as the catalog or the board names it'
+_CATALOGUE_TEXT = 'catalog text, as the installation file writes it'
 _WELL = 'a well label of the selected plate'
 _TILE = "a tile label of the step's grid"
 _STEP = "a protocol step's name or label"
-_SEQUENCE = "a run's sequence name, the caller's"
 _NAME = 'a name the caller gives'
 _PROSE = 'words a person reads'
 _REASON = 'a reason word: why a thing happened is a string; what it is, an enum'
@@ -758,21 +1063,20 @@ _RECORD_KEYS = "a record's keys, not a set (TODO.md, outside W5b)"
 _PROVENANCE = "the measuring run's record, as the characterization writes it"
 _LISTENER = "a listener's own name"
 _TAG = "the caller's tag for a snapshot"
-_SOURCE = 'the module or function a post came from'
 _CATEGORY = "composed from the GUI's label and the executor's action, the dedup identity"
 _KEY = "an outcome's operation key, the caller's"
-_HEADER = "the protocol file format's header line"
-_PROTOCOL_COLUMN = "a column heading of the protocol file format's steps table"
 _READER = "the REST request reader's own word: where it found an argument, or its code for why"
 _CAPABILITY = 'an API surface a plugin declares it uses, as a dotted path the plugin writes'
 _REQUIREMENT = "a requirement on LumaViewPro's version, as the plugin writes it"
 _URL = 'a web address'
+_HOST_ADDRESS = 'an address of this computer, as the rest_api settings name it'
 
 OPEN_STRINGS: dict[str, str] = {
     'ArgumentRefusedError.argument field': _MEMBER,
+    'SimulatedScope.slide_images field': _PATH,
     'ArgumentRefusedError.board field': _PROSE,
     'ArgumentRefusedError.member field': _MEMBER,
-    'ArgumentRefusedError.plate field': _LABWARE,
+    'ArgumentRefusedError.labware_id field': _LABWARE,
     'ArgumentRefusedError.takes field': _PROSE,
     'CompositeFailedError.merge_failure field': _REASON,
     'CompositeFailedError.run_ending field': _REASON,
@@ -782,66 +1086,71 @@ OPEN_STRINGS: dict[str, str] = {
     'ArgumentTypeRefusedError.member field': _MEMBER,
     'BuildResult.message field': _PROSE,
     'BuildsResult.message field': _PROSE,
-    'CameraAPI.apply parameter channel': _CHANNEL,
     'CameraAPI.pixel_format return': _CAMERA,
     'CameraAPI.read_pixel_format return': _CAMERA,
     'CameraAPI.save_camera_state parameter tag': _TAG,
     'CameraLink.link_speed_unit field': _CAMERA,
     'CameraLink.transport field': _CAMERA,
-    'CatalogueNameRefusedError.argument field': _MEMBER,
-    'CatalogueNameRefusedError.offered field': _OFFERED,
+    'CameraNodeValue.unit field': _CAMERA,
+    'CameraNodeValue.value field': _CAMERA,
+    'CameraSettingFailedError.setting field': (
+        "a held camera setting's name; a combined refusal's names, comma-separated"
+    ),
+    'CameraSettingFailedError.requested field': "a pixel format's or a mode's name, the camera's",
+    'CameraSettingFailedError.in_effect field': "a pixel format's or a mode's name, the camera's",
+    'CatalogNameRefusedError.argument field': _MEMBER,
+    'CatalogNameRefusedError.offered field': _OFFERED,
     'CellCountResult.message field': _PROSE,
     'ChannelIdentity.filterset field': _FILTERSET,
-    'ChannelIdentity.find parameter key_name': _CHANNEL,
     'ChannelIdentity.model field': _MODEL,
-    'ChannelIdentity.refuse_unless_on_scope parameter channel': _CHANNEL,
-    'ChannelIdentity.refuse_unless_on_scope parameter member': _MEMBER,
-    'ChannelIdentity.refuse_unless_on_scope parameter then': _PROSE,
-    'ChannelRecord.display_color field': _COLOUR,
     'ChannelRecord.display_name field': _PROSE,
     'ChannelRecord.key_name field': _CHANNEL,
     'ChannelRecord.label field': _PROSE,
+    'ChannelSettings.display_color field': _COLOUR,
     'ControlSession.name field': _CONTROL,
-    'ControlSessionRefusedError.control_session field': _CONTROL,
+    'ControlSessionRefusedError.control_session_name field': _CONTROL,
+    'ControlTaken.control_session_id field': _CONTROL,
     'ControlsLock.control_named field': _PROSE,
     'ControlsLock.named return': _PROSE,
     'ControlsLock.run_named field': _PROSE,
-    'DegradedOutput.fallback_reason field': _REASON,
-    'DiagnosticsAPI.get_camera_temperatures_degc return': _CAMERA,
+    'DegradedOutput.fallback_message field': _PROSE,
+    'DisconnectFailure.reason field': _REASON,
+    'DiagnosticsAPI.read_camera_temperatures_degc return': _CAMERA,
     'DiagnosticsAPI.motor_fan_spin_times return': _RECORD_KEYS,
-    'DisplayRates.frame_interval_percentiles_ms return': _RECORD_KEYS,
+    'DiagnosticsAPI.read_camera_node parameter name': _CAMERA,
+    'DiagnosticsAPI.read_camera_node parameter node_map': _CAMERA,
+    'DiagnosticsAPI.run_led_selftest return': _BOARD,
     'EnhanceResult.message field': _PROSE,
-    'FailedCapture.cause field': _REASON,
+    'FailedCapture.message field': _PROSE,
     'FailedCapture.step_name field': _STEP,
-    'FocusFailure.cause field': _REASON,
+    'FocusFailure.message field': _PROSE,
     'FocusFailure.step_name field': _STEP,
     'Frame.chunks field': _CAMERA,
+    'FrameCaptured.channel field': _CHANNEL,
     'FrameRecord.camera_model field': _CAMERA,
     'FrameRecord.held_channel field': _CHANNEL,
     'FrameRule.provenance field': _PROVENANCE,
     'GraphOptions.x_axes field': _COLUMN,
     'GraphOptions.y_axes field': _COLUMN,
     'GraphResult.message field': _PROSE,
-    'IlluminationAPI.add_led_listener parameter listener': _CHANNEL,
     'IlluminationAPI.led_off parameter channel': _CHANNEL,
     'IlluminationAPI.led_on parameter channel': _CHANNEL,
-    'IlluminationAPI.remove_led_listener parameter listener': _CHANNEL,
     'ImagingAPI.add_frame_listener parameter name': _LISTENER,
+    'ImagingAPI.capture_still parameter channel': _CHANNEL,
     'InjectedFault.arguments field': _MEMBER,
     'InjectedFault.member field': _MEMBER,
-    'Labware.name field': _CATALOGUE_TEXT,
+    'Labware.id field': _LABWARE,
     'Labware.standard field': _CATALOGUE_TEXT,
-    'LayerHold.channel field': _CHANNEL,
     'LedBoardInfo.firmware_date field': _BOARD,
     'LedBoardInfo.firmware_version field': _BOARD,
-    'LedReading.name field': _CHANNEL,
+    'LedReading.channel field': _CHANNEL,
     'LiveFolderEntry.name field': _PATH,
-    'LiveProcessingRegistry.unregister parameter name': _PLUGIN,
-    'Lumascope.labware return': _LABWARE,
-    'Lumascope.objectives return': _OBJECTIVE,
-    'Lumascope.scope_models return': _MODEL,
-    'ManualRecordingController.end_reason return': _REASON,
+    'Lumascope.labware parameter labware_id': _LABWARE,
+    'Lumascope.objective parameter objective_id': _OBJECTIVE,
+    'MissingPart.channel field': _CHANNEL,
     'MotionAPI.move_to_well parameter well': _WELL,
+    'MotionAPI.max_safe_z_um parameter objective_id': _OBJECTIVE,
+    'MotionAPI.plate_reach parameter labware_id': _LABWARE,
     'MotionAPI.start_move_to_well parameter well': _WELL,
     'MotorBoardInfo.firmware_date field': _BOARD,
     'MotorBoardInfo.firmware_version field': _BOARD,
@@ -849,25 +1158,23 @@ OPEN_STRINGS: dict[str, str] = {
     'MotorBoardInfo.serial_number field': _BOARD,
     'NamespaceHealth.namespace field': _PLUGIN,
     'Notification.category field': _CATEGORY,
-    'Notification.message field': _PROSE,
+    'Notification.detail field': _PROSE,
     'Notification.operation_key field': _KEY,
     'Notification.reason field': _REASON,
-    'Notification.source field': _SOURCE,
     'Notification.title field': _PROSE,
+    'Outcome.reason field': _REASON,
+    'Outcome.shown_words field': _PROSE,
+    'Outcome.title field': _PROSE,
+    'Outcome.words field': _PROSE,
     'Objective.description field': _PROSE,
     'Objective.id field': _OBJECTIVE,
     'Objective.manufacturer field': _CATALOGUE_TEXT,
     'Objective.short_name field': _CATALOGUE_TEXT,
     'ObjectiveQuestion.choices field': _OBJECTIVE,
     'ObjectiveQuestion.proposed field': _OBJECTIVE,
-    'Outcome.reason field': _REASON,
-    'Outcome.title field': _PROSE,
-    'Outcome.words field': _PROSE,
-    'PartStatus.cause field': _REASON,
-    'PartStatus.describe return': _PROSE,
     'PartStatus.detail field': _PROSE,
+    'PluginNotLoaded.message field': _PROSE,
     'PluginNotLoaded.name field': _PLUGIN,
-    'PluginNotLoaded.reason field': _REASON,
     'PluginNotLoaded.version field': _PLUGIN,
     'PluginSpec.author field': _PROSE,
     'PluginSpec.capabilities field': _CAPABILITY,
@@ -889,57 +1196,41 @@ OPEN_STRINGS: dict[str, str] = {
     'PostProcessingRegistry.names return': _PLUGIN,
     'PostProcessingRegistry.register parameter processor': _PATH,
     'ProcessorResult.message field': _PROSE,
-    'PostProcessingAPI.draw_graph parameter x': _COLUMN,
-    'PostProcessingAPI.draw_graph parameter y': _COLUMN,
-    'PostProcessingAPI.draw_graph parameter x_label': _PROSE,
-    'PostProcessingAPI.draw_graph parameter y_label': _PROSE,
-    'PostProcessingAPI.draw_graph parameter title': _PROSE,
+    'PostProcessingAPI.count_cells parameter channel': _CHANNEL,
+    'PostProcessingAPI.start_count_cells parameter channel': _CHANNEL,
+    'CellCountImage.channel field': _CHANNEL,
     'PostProcessingAPI.graph parameter x': _COLUMN,
     'PostProcessingAPI.graph parameter y': _COLUMN,
     'PostProcessingAPI.graph parameter x_label': _PROSE,
+    'ProgramCpu.name field': _OS,
+    'DrawingGpu.vendor field': _OS,
+    'DrawingGpu.renderer field': _OS,
+    'GpuAdapter.description field': _OS,
     'PostProcessingAPI.graph parameter y_label': _PROSE,
     'PostProcessingAPI.graph parameter title': _PROSE,
     'PostProcessingAPI.graph_options parameter x': _COLUMN,
     'PostProcessingAPI.graph_options parameter y': _COLUMN,
-    'Protocol.CURRENT_COLUMNS field': _PROTOCOL_COLUMN,
-    'Protocol.PROTOCOL_FILE_HEADER field': _HEADER,
-    'Protocol.capture_prefix return': _NAME,
-    'Protocol.capture_root return': _PATH,
+    'Protocol.file_name_prefix return': _PATH,
     'Protocol.channel_settings return': _CHANNEL,
     'Protocol.labware_id return': _LABWARE,
-    'Protocol.tiling return': _TILING,
-    'Protocol.validate_steps parameter objectives': _OBJECTIVE,
+    'Protocol.tiling return': _TILING_READ,
     'ProtocolRunner.run_autofocus parameter channel': _CHANNEL,
-    'ProtocolRunner.run_autofocus parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.run_composite parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.run_protocol parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.run_single_scan parameter sequence_name': _SEQUENCE,
     'ProtocolRunner.run_zstack parameter channel': _CHANNEL,
-    'ProtocolRunner.run_zstack parameter sequence_name': _SEQUENCE,
     'ProtocolRunner.start_autofocus parameter channel': _CHANNEL,
-    'ProtocolRunner.start_autofocus parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.start_composite parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.start_protocol parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.start_single_scan parameter sequence_name': _SEQUENCE,
     'ProtocolRunner.start_zstack parameter channel': _CHANNEL,
-    'ProtocolRunner.start_zstack parameter sequence_name': _SEQUENCE,
     'ProtocolSizeAdvisory.message field': _PROSE,
     'MotionAPI.positions_to_keep parameter then': _PROSE,
-    'RecordingFinished.end_reason field': _REASON,
+    'OpticsStatus.objective field': _OBJECTIVE,
+    'Reach.address field': _HOST_ADDRESS,
+    'Reach.url return': _URL,
     'Remedy.cancel_text field': _PROSE,
     'Remedy.confirm_text field': _PROSE,
     'RunFiles.not_written_reason field': _REASON,
     'RunOutcome.cleanup_failures field': _PROSE,
-    'RunOutcome.merge_reason field': _REASON,
+    'RunOutcome.merge_failure field': _REASON,
     'RunOutcome.message field': _PROSE,
-    'RunOutcome.reason field': _REASON,
-    'ScopeDisconnectError.part_reasons field': _REASON,
     'RunOutcome.title field': _PROSE,
-    'RuntimeState.get_turret_config return': _OBJECTIVE,
-    'RuntimeState.get_well_label return': _WELL,
     'RuntimeState.plate_to_stage parameter labware_id': _LABWARE,
-    'RuntimeState.plate_transform parameter labware_id': _LABWARE,
-    'RuntimeState.resolve_current_objective return': _OBJECTIVE,
     'RuntimeState.stage_to_plate parameter labware_id': _LABWARE,
     'SavedStill.channel field': _CHANNEL,
     'SavedStill.objective_id field': _OBJECTIVE,
@@ -950,12 +1241,10 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeCapabilities.camera_sdk_version field': _CAMERA,
     'ScopeCapabilities.camera_sensor field': _CAMERA,
     'ScopeCapabilities.camera_serial_number field': _CAMERA,
-    'ScopeCapabilities.led_colors field': _CHANNEL,
+    'ScopeCapabilities.led_channels field': _CHANNEL,
     'ScopeModel.filterset field': _FILTERSET,
     'ScopeModel.id field': _MODEL,
-    'ScopeSession.acting_in_control parameter session_id': _CONTROL,
-    'ScopeSession.add_settings_listener parameter listener': _SETTING,
-    'ScopeSession.add_shown_channel_listener parameter listener': _CHANNEL,
+    'ScopeSession.acting_in_control parameter control_session_id': _CONTROL,
     'ScopeSession.add_step return': _STEP,
     'ScopeSession.add_step parameter channels': _CHANNEL,
     'ScopeSession.app_version return': _VERSION,
@@ -963,90 +1252,105 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.apply_tiling parameter tiling': _TILING,
     'ScopeSession.assign_turret_objective parameter objective_id': _OBJECTIVE,
     'ScopeSession.capture_still parameter channel': _CHANNEL,
-    'ScopeSession.channel_acquire parameter channel': _CHANNEL,
-    'ScopeSession.channel_auto_gain parameter channel': _CHANNEL,
     'ScopeSession.channel_auto_gain_lock parameter channel': _CHANNEL,
+    'ScopeSession.clamped_channels return': _CHANNEL,
     'ScopeSession.channel_colors return': _CHANNEL,
-    'ScopeSession.channel_slider_maxima parameter channel': _CHANNEL,
+    'ScopeSession.channel_settings parameter channel': _CHANNEL,
+    'ScopeSession.channel_sliders parameter channel': _CHANNEL,
     'ScopeSession.confirm_objective parameter objective_id': _OBJECTIVE,
-    'ScopeSession.end_control parameter session_id': _CONTROL,
-    'ScopeSession.get_setting parameter path': _SETTING,
+    'ScopeSession.end_control parameter control_session_id': _CONTROL,
+    'ScopeSession.setting parameter path': _SETTING,
     'ScopeSession.labware_id return': _LABWARE,
     'ScopeSession.live_folder_listing parameter name': _PATH,
     'ScopeSession.live_folder_path parameter name': _PATH,
-    'ScopeSession.model return': _MODEL,
+    'ScopeSession.selected_model return': _MODEL,
     'ScopeSession.model_at_next_start return': _MODEL,
     'ScopeSession.new_protocol parameter tiling': _TILING,
     'ScopeSession.objective_id return': _OBJECTIVE,
     'ScopeSession.point_steps_at_turret_slot parameter objective_id': _OBJECTIVE,
-    'ScopeSession.protocol_files_stuck_write return': _PROSE,
     'ScopeSession.put_live_folder_file parameter name': _PATH,
-    'ScopeSession.remove_settings_listener parameter listener': _SETTING,
-    'ScopeSession.remove_shown_channel_listener parameter listener': _CHANNEL,
     'ScopeSession.rename_step return': _STEP,
-    'ScopeSession.rename_step parameter name': _STEP,
-    'ScopeSession.save_channel_focus parameter channel': _CHANNEL,
-    'ScopeSession.save_focus parameter channel': _CHANNEL,
-    'ScopeSession.saved_focus_z_um parameter channel': _CHANNEL,
+    'ScopeSession.rename_step parameter label': _STEP,
+    'ScopeSession.renew_control parameter control_session_id': _CONTROL,
     'ScopeSession.select_labware parameter labware_id': _LABWARE,
     'ScopeSession.select_model parameter model': _MODEL,
     'ScopeSession.select_objective parameter objective_id': _OBJECTIVE,
-    'ScopeSession.set_channel_acquire parameter channel': _CHANNEL,
-    'ScopeSession.set_channel_auto_gain parameter channel': _CHANNEL,
-    'ScopeSession.set_live_folder parameter folder': _PATH,
-    'ScopeSession.set_protocol_capture_root parameter root': _PATH,
-    'ScopeSession.set_protocol_filepath parameter file_path': _PATH,
+    'ScopeSession.set_channel_settings parameter channel': _CHANNEL,
+    'ScopeSession.set_channel_settings parameter display_color': _COLOUR,
+    'ScopeSession.set_protocol_file_name_prefix parameter prefix': _PATH,
     'ScopeSession.set_protocol_labware return': _LABWARE,
     'ScopeSession.set_protocol_labware parameter labware_id': _LABWARE,
     'ScopeSession.show_channel parameter channel': _CHANNEL,
-    'ScopeSession.take_control return': _CONTROL,
+    'ScopeSession.start_go_to_channel_focus parameter channel': _CHANNEL,
+    'ScopeSession.start_select_objective parameter objective_id': _OBJECTIVE,
     'ScopeSession.take_control parameter name': _CONTROL,
     'ScopeSession.turret_objective return': _OBJECTIVE,
-    'ScopeSession.update_settings parameter path': _SETTING,
+    'ScopeSession.set_setting parameter path': _SETTING,
     'ScopeSession.update_step return': _STEP,
     'ScopeSession.update_step parameter channel': _CHANNEL,
     'ScopeSession.update_step parameter label': _STEP,
-    'ScopeSession.user_settings_file return': _PATH,
     'SettingRefusedError.member field': _MEMBER,
     'SettingRefusedError.path field': _SETTING,
     'SettingsChanged.paths field': _SETTING,
-    'SettingsSetAside.reason field': _REASON,
+    'SettingsSetAside.message field': _PROSE,
     'ShownChannel.channel field': _CHANNEL,
     'SimulatedModelAnswer.model field': _MODEL,
     'SimulatedScope.model field': _MODEL,
+    'SimulatedScope.unit_config field': _BOARD,
+    'SimulatedUsbBinding.hardware_id field': _OS,
+    'SimulatedUsbBinding.service field': _OS,
     'SimulationAPI.answer_model parameter model': _MODEL,
     'SimulationAPI.bind_camera_usb_driver parameter hardware_id': _OS,
     'SimulationAPI.bind_camera_usb_driver parameter service': _OS,
     'SimulationAPI.drop_replies parameter command': _BOARD,
     'SkippedBuild.message field': _PROSE,
+    'StepFrames.step_name field': _STEP,
     'StepRecord.channel field': _CHANNEL,
     'StepRecord.label field': _STEP,
     'StepRecord.name field': _STEP,
-    'StepRecord.objective field': _OBJECTIVE,
-    'StepRecord.stim_config field': _CHANNEL,
+    'StepRecord.objective_id field': _OBJECTIVE,
     'StepRecord.tile field': _TILE,
-    'StepRecord.well field': _WELL,
+    'StepRecord.well_label field': _WELL,
     'Substitution.setting field': _SETTING,
     'SupportReportSaved.message return': _PROSE,
     'SupportReportSaved.title return': _PROSE,
-    'TakenCapture.step_name field': _STEP,
     'TilingConfig.available field': _TILING,
     'TilingConfig.default field': _TILING,
     'TurretSlotQuestion.objective_id field': _OBJECTIVE,
     'UnfitArgument.loc field': _READER,
     'UnfitArgument.msg field': _PROSE,
     'UnfitArgument.type field': _READER,
+    'UsbBoundDriver.date field': _OS,
+    'UsbBoundDriver.inf field': _OS,
+    'UsbBoundDriver.interface_guids field': _OS,
+    'UsbBoundDriver.parent field': _OS,
+    'UsbBoundDriver.provider field': _OS,
+    'UsbBoundDriver.service field': _OS,
+    'UsbBoundDriver.unreadable field': _PROSE,
+    'UsbBoundDriver.version field': _OS,
+    'UsbBusCensus.source field': _PROSE,
+    'UsbBusCensus.unreadable field': _PROSE,
+    'UsbCensusDevice.instance_id field': _OS,
+    'UsbCensusDevice.location field': _OS,
+    'UsbCensusDevice.product_id field': _OS,
+    'UsbCensusDevice.unreadable field': _PROSE,
+    'UsbCensusDevice.vendor field': _PROSE,
+    'UsbCensusDevice.vendor_id field': _OS,
     'UsbDeviceBinding.date field': _OS,
     'UsbDeviceBinding.inf field': _OS,
+    'UsbDeviceBinding.interface_guids field': _OS,
     'UsbDeviceBinding.instance_id field': _OS,
+    'UsbDeviceBinding.location field': _OS,
+    'UsbDeviceBinding.parent field': _OS,
     'UsbDeviceBinding.provider field': _OS,
     'UsbDeviceBinding.service field': _OS,
+    'UsbDeviceBinding.unreadable field': _PROSE,
     'UsbDeviceBinding.version field': _OS,
     'UsbIdentityBindings.hardware_id field': _OS,
     'UsbIdentityBindings.name field': _OS,
-    'UsbIdentityBindings.needs field': _OS,
     'Video.frame_rate_fps field': _NUMBER_TEXT,
     'WorkItem.name field': _PROSE,
+    'WorkItem.stuck_write field': _PROSE,
 }
 # A string whose absence from the walk would mean it lost its way.
 KNOWN_OPEN = 'Notification.category field'
@@ -1084,7 +1388,7 @@ def test_every_fixed_word_is_a_closed_set(
 # The members outside engineering that take an LED address, each with its reason.
 LED_ADDRESS_TAKERS = {
     'IlluminationAPI.restore_led_state parameter readings': (
-        "the readings are the API's own answer (get_led_states) handed back; restoring them "
+        "the readings are the API's own answer (led_states) handed back; restoring them "
         'by address keeps a lit address the identity cannot name'
     ),
 }
@@ -1098,7 +1402,7 @@ def _holds_an_address(universe: dict[str, type]) -> set[str]:
     holders = {
         cname
         for cname, cls in universe.items()
-        if 'address' in fields_of(cls) and _field_annotation(cls, 'address') == 'int'
+        if 'address' in fields_of(cls) and wire_encoding.field_text(cls, 'address') == 'int'
     }
     grown = True
     while grown:
@@ -1107,7 +1411,7 @@ def _holds_an_address(universe: dict[str, type]) -> set[str]:
             if cname in holders:
                 continue
             for field in fields_of(cls):
-                text = _field_annotation(cls, field)
+                text = wire_encoding.field_text(cls, field)
                 if text is not None and _named(text)[1] & holders:
                     holders.add(cname)
                     grown = True

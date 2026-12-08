@@ -22,7 +22,7 @@ from tests.settings_fixtures import complete_settings
 
 
 _NOTICES = [
-    (exc.ExposureAtMaximumNotice(200.0), 'exposure_at_maximum'),
+    (exc.ExposureAtMaximumNotice(200.0, 20.0), 'exposure_at_maximum'),
     (exc.ExposureAtMinimumNotice(0.01, 0.05), 'exposure_at_minimum'),
     (exc.CapturePositionNotRecordedNotice(), 'position_not_recorded'),
     (
@@ -51,7 +51,12 @@ _NOTICES = [
     (exc.HyperstacksSavingNotice(), 'hyperstacks_saving'),
     (
         exc.HyperstacksSavedNotice(
-            {'new_count': 3, 'output_root': '/data/run', 'accounting_note': ''}
+            {
+                'artifact_paths': ['/data/run/hyperstack.ome.tiff'],
+                'nothing_to_combine': False,
+                'output_folder': '/data/run',
+                'accounting_note': '',
+            }
         ),
         'hyperstacks_saved',
     ),
@@ -59,7 +64,7 @@ _NOTICES = [
 
 _FAULTS = [
     (exc.AutoGainNotSettledError(), 'auto_gain_not_settled', False),
-    (exc.AutofocusFailedError('flat_focus_curve'), 'flat_focus_curve', False),
+    (exc.AutofocusFailedError('no_focus_scores'), 'no_focus_scores', False),
     (exc.AutofocusFailedError('unexpected_error'), 'unexpected_error', False),
     (exc.AutofocusZNotRestoredError(), 'z_left_at_search_position', False),
     (
@@ -87,7 +92,7 @@ def test_a_notice_arrives_as_a_notice_with_its_reason_and_is_shown_once(
     notifications.report_outcome(notice, solicited=False, category='Test')
     notifications.report_outcome(notice, solicited=False, category='Test')
 
-    assert [(n.kind, n.severity, n.title, n.message, n.reason, n.shown) for n in centre_posts] == [
+    assert [(n.kind, n.severity, n.title, n.detail, n.reason, n.shown) for n in centre_posts] == [
         (OutcomeKind.NOTICE, Severity.NOTICE, notice.title, str(notice), reason, True)
     ]
 
@@ -98,7 +103,7 @@ def test_a_fault_arrives_as_a_fault_in_its_own_words_with_its_reason(
 ):
     notifications.report_outcome(fault, solicited=False, category='Test')
 
-    assert [(n.kind, n.title, n.message, n.reason, n.fatal) for n in centre_posts] == [
+    assert [(n.kind, n.title, n.detail, n.reason, n.fatal) for n in centre_posts] == [
         (OutcomeKind.FAULT, fault.title, str(fault), reason, fatal)
     ]
     assert centre_posts[0].severity is (Severity.CRITICAL if fatal else Severity.ERROR)
@@ -120,7 +125,7 @@ def test_a_failed_run_is_shown_through_an_unattended_runs_mute_and_a_failed_star
 
     assert [(n.title, n.shown) for n in centre_posts] == [
         ('Disk Space Critical', True),
-        ('Run failed to start', False),
+        ('Run Failed to Start', False),
     ]
 
 
@@ -134,7 +139,11 @@ class TestTheAutoGainLimitsAreShown:
             s.shutdown()
 
     def _lock(self, state, *, resume_after_capture=True):
-        from _lumascope.modules.lumascope_api.camera import AutoGainConvergence, AutoGainLock
+        from _lumascope.modules.lumascope_api.camera import (
+            AutoGainConvergence,
+            AutoGainLock,
+            AutoGainSettings,
+        )
 
         # A FAILED lock reached no values, so it carries none.
         reached = state != AutoGainConvergence.FAILED
@@ -142,9 +151,15 @@ class TestTheAutoGainLimitsAreShown:
             state=state,
             exposure_ms=0.01 if reached else None,
             gain_db=0.0 if reached else None,
-            floor_ms=0.05,
-            ceiling_ms=200.0,
+            max_exposure_ms=200.0,
             resume_after_capture=resume_after_capture,
+            settings=AutoGainSettings(
+                target_brightness=0.5,
+                min_gain_db=0.0,
+                max_gain_db=10.0,
+                max_exposure_ms=200.0,
+                min_exposure_ms=0.05,
+            ),
         )
 
     def test_a_live_view_lock_at_either_limit_is_a_shown_notice(self, session):
@@ -154,14 +169,14 @@ class TestTheAutoGainLimitsAreShown:
         session.add_outcome_listener(heard.append)
         camera = session.scope.camera
 
-        camera._notify_auto_gain_outcome(self._lock(AutoGainConvergence.MAXED))
+        camera._notify_auto_gain_outcome(self._lock(AutoGainConvergence.AT_MAXIMUM))
         camera._notify_auto_gain_outcome(self._lock(AutoGainConvergence.AT_MINIMUM))
         camera._notify_auto_gain_outcome(self._lock(AutoGainConvergence.FAILED))
 
         assert [(n.kind, n.title, n.shown) for n in heard] == [
-            (OutcomeKind.NOTICE, 'Exposure at the maximum', True),
-            (OutcomeKind.NOTICE, 'Exposure at the minimum', True),
-            (OutcomeKind.FAULT, 'Auto-gain did not settle', True),
+            (OutcomeKind.NOTICE, 'Exposure at the Maximum', True),
+            (OutcomeKind.NOTICE, 'Exposure at the Minimum', True),
+            (OutcomeKind.FAULT, 'Auto-Gain Did Not Settle', True),
         ]
 
     def test_a_protocol_steps_lock_tells_no_one(self, session):
@@ -172,7 +187,7 @@ class TestTheAutoGainLimitsAreShown:
         camera = session.scope.camera
 
         camera._notify_auto_gain_outcome(
-            self._lock(AutoGainConvergence.MAXED, resume_after_capture=False)
+            self._lock(AutoGainConvergence.AT_MAXIMUM, resume_after_capture=False)
         )
 
         assert heard == []

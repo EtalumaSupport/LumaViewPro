@@ -7,7 +7,7 @@ for one layer and taken at another's: after a run (named for its last step
 at the pre-run layer's settings), after a typed value, and pressed between a
 show's LED and camera halves. The still has the camera hold the shown layer
 inside its own camera-lane task (``manual_capture``,
-``ImagingAPI._capture_holding_layer_impl``), unless a raw camera write came
+``ImagingAPI.capture_holding_channel_on_lane``), unless a raw camera write came
 last: then the raw values stand and the frame's record says no layer was
 held. A still named for the lit LED left the camera holding that LED's
 layer while another was shown, so another LED lit refuses the still,
@@ -54,8 +54,8 @@ def session(tmp_path):
 
 def _still(session):
     """The still's channel (from its file name) and its frame's record."""
-    (still,) = session.manual_capture.capture(false_color_on=False).result(timeout=30)
-    return still.file.name, still.frame
+    (still,) = session.manual_capture.start_save_still().result(timeout=30)
+    return still.file.name, still.record
 
 
 def _settings_of(record) -> tuple[float, float]:
@@ -79,10 +79,10 @@ def test_a_still_with_another_led_lit_is_refused_and_the_camera_keeps_the_shown_
     session.scope.illumination.led_on(LED0, 100.0)
 
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        session.manual_capture.capture(false_color_on=False).result(timeout=30)
+        session.manual_capture.start_save_still().result(timeout=30)
 
     assert refused.value.reason == 'other_led_lit'
-    assert session.scope.camera.get_held_layer() == 'BF'
+    assert session.scope.camera.get_held_channel() == 'BF'
     assert _files(tmp_path) == []
 
 
@@ -92,10 +92,10 @@ def test_a_still_with_two_leds_lit_is_refused(session, tmp_path):
     session.scope.illumination.led_on(LED1, 50.0)
 
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        session.manual_capture.capture(false_color_on=False).result(timeout=30)
+        session.manual_capture.start_save_still().result(timeout=30)
 
     assert refused.value.reason == 'other_led_lit'
-    assert session.scope.camera.get_held_layer() == LED0
+    assert session.scope.camera.get_held_channel() == LED0
     assert _files(tmp_path) == []
 
 
@@ -103,30 +103,29 @@ def test_after_a_still_the_camera_holds_the_shown_layer(session):
     """The camera off the shown layer (another layer's settings put on it)
     is put back on the shown layer by the still, and stays there."""
     session.show_channel(LED0)
-    session.apply_layer_camera(LED1)
-    assert session.scope.camera.get_held_layer() == LED1
+    session.apply_channel_camera(LED1)
+    assert session.scope.camera.get_held_channel() == LED1
 
     name, record = _still(session)
 
     assert f'_{LED0}_' in name
     assert _settings_of(record) == _stored(LED0)
     assert record.held_channel == LED0
-    assert session.scope.camera.get_held_layer() == LED0
+    assert session.scope.camera.get_held_channel() == LED0
 
 
 def test_a_still_after_a_run_is_one_layers(session, tmp_path):
     """BF shown before a one-step LED 0 scan: the still after it is named for
     the layer shown and taken at that layer's settings, whichever it is."""
-    for layer in session.get_layer_configs():
-        session.set_channel_acquire(layer, None)
-    session.set_channel_acquire(LED0, 'image')
+    for layer in session.get_channel_configs():
+        session.set_channel_settings(layer, acquire=None)
+    session.set_channel_settings(LED0, acquire='image')
     protocol = session.new_protocol()
-    while protocol.num_steps() > 1:
-        session.delete_step(protocol, protocol.num_steps() - 1)
-    runner = session.protocol_runner()
+    while protocol.num_steps > 1:
+        session.delete_step(protocol, protocol.num_steps - 1)
+    runner = session.protocol_runner
     runner.start_single_scan(
         protocol=protocol,
-        sequence_name='scan',
         parent_dir=str(tmp_path / 'runs'),
         enable_image_saving=False,
     ).result(timeout=120)
@@ -139,7 +138,7 @@ def test_a_still_after_a_run_is_one_layers(session, tmp_path):
 
 
 def test_a_typed_value_is_the_next_stills(session):
-    session.update_settings('BF.exposure_ms', 12.0)
+    session.set_channel_settings('BF', exposure_ms=12.0)
 
     _name, record = _still(session)
 
@@ -150,8 +149,8 @@ def test_an_inverted_auto_gain_range_does_not_stop_a_still_whose_layer_does_not_
     # Two writes each bound allows leave the range inverted; a still named for
     # its layer holds it, and the hold arms nothing on a layer with auto-gain
     # off.
-    session.update_settings('protocol.autogain.max_gain_db', 2.0)
-    session.update_settings('protocol.autogain.min_gain_db', 10.0)
+    session.set_setting('auto_gain.max_gain_db', 2.0)
+    session.set_setting('auto_gain.min_gain_db', 10.0)
 
     still = session.capture_still(channel='BF')
 
@@ -164,8 +163,8 @@ def test_a_still_pressed_as_the_shown_layer_changes_is_one_layers(session):
     the still holds the new layer itself."""
     pressed = []
 
-    def press(layer, _lit):
-        pressed.append(session.manual_capture.capture(false_color_on=False))
+    def press(_shown):
+        pressed.append(session.manual_capture.start_save_still())
 
     session.add_shown_channel_listener(press)
     try:
@@ -173,7 +172,7 @@ def test_a_still_pressed_as_the_shown_layer_changes_is_one_layers(session):
     finally:
         session.remove_shown_channel_listener(press)
     (still,) = pressed[0].result(timeout=30)
-    record = still.frame
+    record = still.record
 
     assert f'_{LED0}_' in still.file.name
     assert _settings_of(record) == _stored(LED0)
@@ -196,25 +195,25 @@ def test_the_saved_file_states_the_layer_the_camera_held(session):
 
     session.show_channel(LED0)
     session.light_shown_channel(True)
-    held = session.manual_capture.capture(false_color_on=False).result(timeout=30)[0].file
+    held = session.manual_capture.start_save_still().result(timeout=30)[0].file
     session.light_shown_channel(False)
     session.scope.camera.set_exposure_ms(30.0)
-    raw = session.manual_capture.capture(false_color_on=False).result(timeout=30)[0].file
+    raw = session.manual_capture.start_save_still().result(timeout=30)[0].file
 
     held_saved = read_file_record(held)
     raw_saved = read_file_record(raw)
-    assert (held_saved.get('camera_held_a_channel'), held_saved.get('camera_held_channel')) == (
+    assert (held_saved.get('held_a_channel'), held_saved.get('held_channel')) == (
         True,
         LED0,
     ), held_saved
-    assert (raw_saved.get('camera_held_a_channel'), 'camera_held_channel' in raw_saved) == (
+    assert (raw_saved.get('held_a_channel'), 'held_channel' in raw_saved) == (
         False,
         False,
     ), raw_saved
 
 
 def _show_lit(session, layer, ma):
-    session.update_settings(f'{layer}.illumination_ma', ma)
+    session.set_channel_settings(layer, illumination_ma=ma)
     session.show_channel(layer)
     session.light_shown_channel(True)
 
@@ -225,7 +224,7 @@ def test_a_still_one_led_lit_states_its_current_in_both_fields(session):
 
     _show_lit(session, LED1, 75.0)
 
-    (still,) = session.manual_capture.capture(false_color_on=False).result(timeout=30)
+    (still,) = session.manual_capture.start_save_still().result(timeout=30)
 
     saved = read_file_record(still.file)
     assert saved.get('illumination_by_channel_ma') == {LED1: 75.0}, saved
@@ -242,7 +241,7 @@ def test_an_led_left_on_at_0_ma_neither_names_a_still_nor_is_recorded(session):
     _show_lit(session, LED1, 100.0)
     session.scope.illumination.led_on(LED0, 0.0)
 
-    (still,) = session.manual_capture.capture(false_color_on=False).result(timeout=30)
+    (still,) = session.manual_capture.start_save_still().result(timeout=30)
 
     saved = read_file_record(still.file)
     assert f'_{LED1}_' in still.file.name, still.file.name
@@ -255,7 +254,7 @@ def test_a_composite_states_no_lit_layer_of_its_inputs(session):
     from _lumascope.modules.image_utils import build_postproc_output_metadata
 
     _show_lit(session, LED0, 100.0)
-    (still,) = session.manual_capture.capture(false_color_on=False).result(timeout=30)
+    (still,) = session.manual_capture.start_save_still().result(timeout=30)
 
     composite = build_postproc_output_metadata(
         [image_utils.read_file_record(still.file)],
@@ -269,26 +268,26 @@ def test_a_composite_states_no_lit_layer_of_its_inputs(session):
 
 
 def test_a_still_that_would_change_a_recordings_layer_is_refused(session):
-    recording = session.manual_recording.start(false_color_on=False)
+    recording = session.manual_recording.start()
     try:
         # Camera settings stay open during a recording; another layer's put
         # on the camera means a still of the shown layer would change them.
-        session.apply_layer_camera(LED0)
-        assert session.scope.camera.get_held_layer() == LED0
+        session.apply_channel_camera(LED0)
+        assert session.scope.camera.get_held_channel() == LED0
 
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            session.manual_capture.capture(false_color_on=False).result(timeout=30)
+            session.manual_capture.start_save_still().result(timeout=30)
 
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         assert refused.value.holder == 'recording'
-        assert session.scope.camera.get_held_layer() == LED0
+        assert session.scope.camera.get_held_channel() == LED0
     finally:
         recording.stop()
         recording.result(timeout=60)
 
 
 def test_a_still_during_a_recording_on_the_held_layer_is_taken(session):
-    recording = session.manual_recording.start(false_color_on=False)
+    recording = session.manual_recording.start()
     try:
         name, record = _still(session)
     finally:
@@ -305,10 +304,10 @@ def test_a_shown_layer_that_never_settles_fails_the_still_within_one_budget(sess
     # a stand-in by design: a layer shown anew faster than a capture takes is
     # a race the simulated scope cannot be made to win on every run
     shown = iter([LED0, LED1] * 1000)
-    monkeypatch.setattr(controller, '_shown_layer', lambda: next(shown))
+    monkeypatch.setattr(controller, '_shown_channel', lambda: next(shown))
 
     with pytest.raises(CaptureFailedError) as failed:
-        controller.capture(false_color_on=False).result(timeout=60)
+        controller.start_save_still().result(timeout=60)
 
     assert failed.value.reason == 'deadline_expired'
 
@@ -317,11 +316,11 @@ def test_a_running_still_holds_its_layer_when_the_scope_is_taken_meanwhile(sessi
     """A still whose lane task has started is taken when an activity takes the
     scope meanwhile: its hold is part of the still the lane admitted, not a
     new request admitted again against the holder. (A still still queued when
-    the scope is taken is refused by the lane, as ``capture`` says.)"""
+    the scope is taken is refused by the lane, as ``start_save_still`` says.)"""
     controller = session.manual_capture
     taken = []
     reads = []
-    real_shown_layer = controller._shown_layer
+    real_shown_layer = controller._shown_channel
 
     def shown_layer_after_the_scope_is_taken():
         # a stand-in by design: the scope is taken at the one point inside the
@@ -330,17 +329,17 @@ def test_a_running_still_holds_its_layer_when_the_scope_is_taken_meanwhile(sessi
         # on the lane.
         reads.append(1)
         if len(reads) == 2:
-            taken.append(session.activity_claim.try_claim('diagnostic'))
+            taken.append(session._activity_claim.try_claim('diagnostic'))
         return real_shown_layer()
 
     session.show_channel(LED0)
     session.light_shown_channel(True)
-    monkeypatch.setattr(controller, '_shown_layer', shown_layer_after_the_scope_is_taken)
+    monkeypatch.setattr(controller, '_shown_channel', shown_layer_after_the_scope_is_taken)
     try:
-        (still,) = controller.capture(false_color_on=False).result(timeout=30)
+        (still,) = controller.start_save_still().result(timeout=30)
     finally:
         taken[0].release()
-    record = still.frame
+    record = still.record
 
     assert taken[0] is not None
     assert f'_{LED0}_' in still.file.name

@@ -29,10 +29,19 @@ import pytest
 import _lumascope.modules.config_helpers as config_helpers
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.drivers.exceptions import CameraReadFailedError
-from _lumascope.modules.exceptions import CaptureFailedError, ExposureAtMinimumNotice
-from _lumascope.drivers.simulated_camera import SimulatedCamera, _SimImageHandler
+from _lumascope.modules.exceptions import (
+    CaptureFailedError,
+    ExposureAtMaximumNotice,
+    ExposureAtMinimumNotice,
+)
+from _lumascope.drivers.camera import AutoGainProfile, ImageHandlerBase
+from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.lumascope_api import Lumascope
-from _lumascope.modules.lumascope_api.camera import AutoGainConvergence, CameraAPI
+from _lumascope.modules.lumascope_api.camera import (
+    AutoGainConvergence,
+    AutoGainSettings,
+    CameraAPI,
+)
 from _lumascope.modules.lumascope_api.frame_record import SettingSource
 from _lumascope.modules.lumascope_api.imaging import ImagingAPI
 from _lumascope.modules.notification_center import OutcomeKind
@@ -46,23 +55,23 @@ from tests.scope_fakes import (
 )
 from tests.stock_channels import LED0, LED2
 
-AG_SETTINGS_FLUORESCENCE = {
-    'target_brightness': 0.5,
-    'min_gain_db': 0.0,
-    'max_gain_db': 20.0,
-    'max_exposure_ms': 200.0,
-    'min_exposure_ms': 1.0,
-}
-AG_SETTINGS_TRANSMITTED = {
-    'target_brightness': 0.5,
-    'min_gain_db': 0.0,
-    'max_gain_db': 20.0,
-    'max_exposure_ms': 50.0,
-    'min_exposure_ms': 0.1,
-}
+AG_SETTINGS_FLUORESCENCE = AutoGainSettings(
+    target_brightness=0.5,
+    min_gain_db=0.0,
+    max_gain_db=20.0,
+    max_exposure_ms=200.0,
+    min_exposure_ms=1.0,
+)
+AG_SETTINGS_TRANSMITTED = AutoGainSettings(
+    target_brightness=0.5,
+    min_gain_db=0.0,
+    max_gain_db=20.0,
+    max_exposure_ms=50.0,
+    min_exposure_ms=0.1,
+)
 
 
-class _ChunkHandler(_SimImageHandler):
+class _ChunkHandler(ImageHandlerBase):
     """The simulator's own frame handler, stamping each stored frame with the
     exposure (us) and gain (dB) the camera holds when it is stored, as a
     Basler's chunks do, beside the simulator's own frame counter and
@@ -87,11 +96,20 @@ class _ChunkAeSim(SimulatedCamera):
     On auto_gain(True, ..., ae_max_exposure_ms=c) the auto loop lands the
     exposure on clamp(ae_lands_on_ms, camera_floor_ms, c): the value the
     camera picks is deliberately NOT the value the caller last requested.
+    The gain lands where the simulator's loop puts it for that exposure,
+    or on ``gain_lands_on_db`` when given: the gain a field's brightness
+    drives the loop to, which the simulator has no brightness to reach.
     """
 
-    def __init__(self, ae_lands_on_ms: float, camera_floor_ms: float = 0.03):
+    def __init__(
+        self,
+        ae_lands_on_ms: float,
+        camera_floor_ms: float = 0.03,
+        gain_lands_on_db: float | None = None,
+    ):
         super().__init__()
         self.ae_lands_on_ms = ae_lands_on_ms
+        self.gain_lands_on_db = gain_lands_on_db
         self.camera_floor_ms = camera_floor_ms
         self.chunks_absent = False
         self.fail_readback = False
@@ -105,6 +123,8 @@ class _ChunkAeSim(SimulatedCamera):
         min_gain_db=None,
         max_gain_db=None,
         ae_max_exposure_ms=None,
+        ae_min_exposure_ms=None,
+        profile=AutoGainProfile.MINIMIZE_GAIN,
     ):
         with self._lock:
             self._auto_gain_enabled = state
@@ -112,7 +132,13 @@ class _ChunkAeSim(SimulatedCamera):
                 ceiling = ae_max_exposure_ms if ae_max_exposure_ms is not None else 1e9
                 landed = min(max(self.ae_lands_on_ms, self.camera_floor_ms), ceiling)
                 self._exposure_us = landed * 1000.0
-                self._gain = ((min_gain_db or 0.0) + (max_gain_db or 20.0)) / 2.0
+                self._auto_gain_min = min_gain_db or 0.0
+                self._auto_gain_max = max_gain_db or 20.0
+                self._gain = (
+                    self.gain_lands_on_db
+                    if self.gain_lands_on_db is not None
+                    else self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
+                )
         return True
 
     def get_exposure_t(self) -> float:
@@ -132,12 +158,15 @@ class _StubRuntimeState:
 
 
 class _StubIllumination:
-    def get_led_states(self):
+    @property
+    def led_states(self):
         return ()
 
 
-def _build(ae_lands_on_ms: float) -> tuple[ImagingAPI, CameraAPI, _ChunkAeSim]:
-    cam = _ChunkAeSim(ae_lands_on_ms)
+def _build(
+    ae_lands_on_ms: float, gain_lands_on_db: float | None = None
+) -> tuple[ImagingAPI, CameraAPI, _ChunkAeSim]:
+    cam = _ChunkAeSim(ae_lands_on_ms, gain_lands_on_db=gain_lands_on_db)
     cam.active = True
     scope = Lumascope.__new__(Lumascope)
     bind_settings_like_a_session(scope)
@@ -155,17 +184,17 @@ def _build(ae_lands_on_ms: float) -> tuple[ImagingAPI, CameraAPI, _ChunkAeSim]:
 
 @pytest.fixture(autouse=True)
 def _info_captured(caplog):
-    caplog.set_level(logging.INFO, logger='lvp_logger')
+    caplog.set_level(logging.INFO, logger='LVP')
 
 
 def _logged(caplog, level: int) -> list[str]:
     """Messages the production code put on the main log at ``level``."""
-    return [r.getMessage() for r in caplog.records if r.name == 'lvp_logger' and r.levelno == level]
+    return [r.getMessage() for r in caplog.records if r.name == 'LVP' and r.levelno == level]
 
 
 def _arm(camera, settings, *, resume_after_capture):
     camera._apply_settings_impl(
-        layer='BF',
+        channel='BF',
         gain_db=1.0,
         exposure_ms=100.0,
         auto_gain=True,
@@ -181,24 +210,24 @@ def test_auto_gain_capture_locks_and_passes_the_gate():
     imaging, camera, cam = _build(ae_lands_on_ms=62.003)
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     record = imaging._capture_still_impl(member='capture_still', timeout_s=1.0).record
-    assert record.auto_gain is AutoGainConvergence.CONVERGED
+    assert record.auto_gain_convergence is AutoGainConvergence.CONVERGED
     assert (record.exposure_ms, record.exposure_source) == (62.003, SettingSource.FRAME)
-    assert imaging.frame_validity.target('exposure') == 62003.0
+    assert imaging._frame_validity.target('exposure') == 62003.0
     assert cam._auto_gain_enabled is False
 
 
 @pytest.mark.slow
 def test_auto_gain_capture_reports_maxed_and_saves(caplog):
-    """Auto-exposure pegged at the 200 ms class ceiling is MAXED: the frame
+    """Auto-exposure pegged at the 200 ms class ceiling is AT_MAXIMUM: the frame
     is still returned and the lock line is logged at INFO."""
     imaging, camera, _cam = _build(ae_lands_on_ms=500.0)
     caplog.clear()
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     record = imaging._capture_still_impl(member='capture_still', timeout_s=1.0).record
-    assert record.auto_gain is AutoGainConvergence.MAXED
+    assert record.auto_gain_convergence is AutoGainConvergence.AT_MAXIMUM
     assert record.exposure_ms == 200.0
     lock_lines = [
-        m for m in _logged(caplog, logging.INFO) if '[AG CONVERGE] locked: state=MAXED' in m
+        m for m in _logged(caplog, logging.INFO) if '[AG CONVERGE] locked: state=at_maximum' in m
     ]
     assert len(lock_lines) == 1
 
@@ -210,9 +239,9 @@ def test_auto_gain_capture_reports_at_minimum_below_class_floor():
     imaging, camera, _cam = _build(ae_lands_on_ms=0.4)
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     record = imaging._capture_still_impl(member='capture_still', timeout_s=1.0).record
-    assert record.auto_gain is AutoGainConvergence.AT_MINIMUM
+    assert record.auto_gain_convergence is AutoGainConvergence.AT_MINIMUM
     assert record.exposure_ms == 0.4
-    assert imaging.frame_validity.target('exposure') == 400.0
+    assert imaging._frame_validity.target('exposure') == 400.0
 
 
 def test_lock_result_carries_the_value_to_store():
@@ -232,6 +261,46 @@ def test_lock_result_carries_the_value_to_store():
     assert camera._lock_auto_gain_impl().stored_exposure_ms == 62.003
 
 
+# (settings, the exposure the loop lands on in ms, the gain in dB, the state)
+_LOCK_STATES = [
+    # #876's four false notices: the ceiling reached, 10 dB of gain unused.
+    (AG_SETTINGS_FLUORESCENCE, 200.0, 10.5, AutoGainConvergence.CONVERGED),
+    # #876's fifth, true: both axes at their limits.
+    (AG_SETTINGS_FLUORESCENCE, 200.0, 20.0, AutoGainConvergence.AT_MAXIMUM),
+    (AG_SETTINGS_FLUORESCENCE, 1.0, 6.0, AutoGainConvergence.CONVERGED),
+    (AG_SETTINGS_FLUORESCENCE, 1.0, 0.0, AutoGainConvergence.AT_MINIMUM),
+    (AG_SETTINGS_TRANSMITTED, 0.05, 0.0, AutoGainConvergence.AT_MINIMUM),
+]
+
+
+def test_a_lock_is_at_a_limit_only_when_exposure_and_gain_both_are():
+    """The camera's loop moves exposure and gain, so an exposure at its
+    ceiling with gain short of its limit is a converged lock, and the
+    limit states are the pair at one end of both (#876: four of five
+    "Exposure at the Maximum" notices fired at 200 ms and 10.5 dB of 20)."""
+    wrong = []
+    for settings, exposure_ms, gain_db, state in _LOCK_STATES:
+        _imaging, camera, cam = _build(ae_lands_on_ms=exposure_ms, gain_lands_on_db=gain_db)
+        _arm(camera, settings, resume_after_capture=False)
+        grab_a_frame_made_after_now(cam)  # the lock reads the newest frame's chunks
+        lock = camera.lock_auto_gain()
+        if lock.state is not state:
+            wrong.append((exposure_ms, gain_db, state.value, lock.state.value))
+    assert wrong == [], '(exposure, gain, expected, got)'
+
+
+def test_a_live_view_lock_at_both_limits_names_both(centre_posts):
+    _imaging, camera, cam = _build(ae_lands_on_ms=500.0)
+    _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=True)
+    grab_a_frame_made_after_now(cam)  # the lock reads the newest frame's chunks
+    assert camera.lock_auto_gain().state is AutoGainConvergence.AT_MAXIMUM
+    assert [(n.kind, n.reason) for n in centre_posts] == [
+        (OutcomeKind.NOTICE, ExposureAtMaximumNotice.reason)
+    ]
+    assert '200 ms exposure ceiling' in centre_posts[0].detail
+    assert '20 dB gain limit' in centre_posts[0].detail
+
+
 def test_auto_gain_capture_failed_readback_fails_the_capture(caplog):
     """No chunks and a failed hardware readback leave nothing to lock: the
     state is FAILED, no exposure/gain target is recorded, the lock line is
@@ -245,8 +314,8 @@ def test_auto_gain_capture_failed_readback_fails_the_capture(caplog):
         imaging._capture_still_impl(timeout_s=1.0, member='capture_still')
     assert failed.value.reason == 'record_read_failed'
     assert 'exposure' in str(failed.value.__cause__)
-    assert imaging.frame_validity.target('exposure') is None
-    assert imaging.frame_validity.target('gain') is None
+    assert imaging._frame_validity.target('exposure') is None
+    assert imaging._frame_validity.target('gain') is None
     assert any('[AG CONVERGE] locked: state=FAILED' in m for m in _logged(caplog, logging.WARNING))
 
 
@@ -257,7 +326,7 @@ def test_live_view_arm_resumes_after_capture():
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=True)
     assert imaging._capture_still_impl(timeout_s=1.0, member='capture_still').image is not None
     assert cam._auto_gain_enabled is True
-    assert imaging.frame_validity.owed().frames == 20
+    assert imaging._frame_validity.owed().frames == 20
 
     imaging, camera, cam = _build(ae_lands_on_ms=62.0)
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=False)
@@ -291,17 +360,17 @@ def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(centre_posts
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=True)
     grab_a_frame_made_after_now(_cam)  # the lock reads the newest frame's chunks
     lock = camera._lock_auto_gain_impl()
-    assert lock.state.value == 'AT_MINIMUM'
+    assert lock.state.value == 'at_minimum'
     assert [(n.kind, n.reason) for n in centre_posts] == [
         (OutcomeKind.NOTICE, ExposureAtMinimumNotice.reason)
     ]
-    assert '0.4' in centre_posts[0].message
+    assert '0.4' in centre_posts[0].detail
 
     centre_posts.clear()
     _imaging, camera, _cam = _build(ae_lands_on_ms=0.4)
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     grab_a_frame_made_after_now(_cam)  # the lock reads the newest frame's chunks
-    assert camera._lock_auto_gain_impl().state.value == 'AT_MINIMUM'
+    assert camera._lock_auto_gain_impl().state.value == 'at_minimum'
     assert centre_posts == []
 
 
@@ -325,7 +394,7 @@ def test_public_lock_runs_the_impl_without_an_executor():
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=True)
     grab_a_frame_made_after_now(cam)  # the lock reads the newest frame's chunks
     lock = camera.lock_auto_gain()
-    assert lock.state.value == 'CONVERGED'
+    assert lock.state.value == 'converged'
     assert lock.stored_exposure_ms == 8.0
     assert cam._auto_gain_enabled is False
     assert camera.lock_auto_gain().state is None
@@ -338,7 +407,7 @@ def test_class_floor_lives_in_config_helpers():
     assert config_helpers.get_ag_ae_min_exposure_ms('PC') == 0.1
     assert config_helpers.get_ag_ae_min_exposure_ms(LED0) == 1.0
     assert config_helpers.get_ag_ae_min_exposure_ms('Lumi') == 1.0
-    tree = ast_seams.parse_module('ui/layer_control.py')
+    tree = ast_seams.parse_module('ui/channel_control.py')
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     assert 'TRANSMITTED_MIN_EXPOSURE_MS' not in names
     assert 'FLUORESCENCE_MIN_EXPOSURE_MS' not in names
@@ -353,7 +422,7 @@ def test_converged_lock_leaves_an_info_line(caplog):
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     assert imaging._capture_still_impl(timeout_s=1.0, member='capture_still').image is not None
     lock_lines = [
-        m for m in _logged(caplog, logging.INFO) if '[AG CONVERGE] locked: state=CONVERGED' in m
+        m for m in _logged(caplog, logging.INFO) if '[AG CONVERGE] locked: state=converged' in m
     ]
     assert len(lock_lines) == 1, _logged(caplog, logging.INFO)
 
@@ -363,7 +432,8 @@ class _InertAeSim(_ChunkAeSim):
     behaviour the bench recorded when the exposure was armed already above
     the class cap (100 ms under a 50 ms upper limit stayed at 100 ms for
     twenty seconds while only gain moved). With the loop inert, the ONLY
-    code that can move the exposure at arm time is the API's clamp."""
+    code that can move the exposure at arm time is the API's clamp; the
+    gain moves as the simulator's loop moves it for the exposure held."""
 
     def auto_gain(
         self,
@@ -372,9 +442,15 @@ class _InertAeSim(_ChunkAeSim):
         min_gain_db=None,
         max_gain_db=None,
         ae_max_exposure_ms=None,
+        ae_min_exposure_ms=None,
+        profile=AutoGainProfile.MINIMIZE_GAIN,
     ):
         with self._lock:
             self._auto_gain_enabled = state
+            if state:
+                self._auto_gain_min = min_gain_db or 0.0
+                self._auto_gain_max = max_gain_db or 20.0
+                self._gain = self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
         return True
 
 
@@ -405,7 +481,7 @@ def test_arm_clamps_exposure_above_the_class_cap(caplog):
     imaging, camera, cam = _build_inert()
     caplog.clear()
     camera._apply_settings_impl(
-        layer='BF',
+        channel='BF',
         gain_db=1.0,
         exposure_ms=100.0,
         auto_gain=True,
@@ -414,19 +490,19 @@ def test_arm_clamps_exposure_above_the_class_cap(caplog):
     )
     assert cam._exposure_us == 50000.0
     assert camera.exposure_ms == 50.0
-    assert imaging.frame_validity.target('exposure') == 50000.0
+    assert imaging._frame_validity.target('exposure') == 50000.0
     clamp_lines = [m for m in _logged(caplog, logging.INFO) if '[AG ARM]' in m]
     assert len(clamp_lines) == 1, _logged(caplog, logging.INFO)
     assert '100' in clamp_lines[0] and '50' in clamp_lines[0]
     grab_a_frame_made_after_now(cam)  # the lock reads the newest frame's chunks
     lock = camera._lock_auto_gain_impl()
     assert lock.exposure_ms == 50.0
-    assert lock.state.value == 'MAXED'
+    assert lock.state.value == 'at_maximum'
 
     imaging, camera, cam = _build_inert()
     caplog.clear()
     camera._apply_settings_impl(
-        layer='BF',
+        channel='BF',
         gain_db=1.0,
         exposure_ms=20.0,
         auto_gain=True,
@@ -487,7 +563,7 @@ def test_a_restore_that_disarms_puts_back_the_snapshots_gain():
 
     assert cam._auto_gain_enabled is False
     assert cam.get_gain() == 3.0
-    assert imaging.frame_validity.target('gain') == 3.0
+    assert imaging._frame_validity.target('gain') == 3.0
 
 
 def test_restore_re_arm_clamps_a_trimmed_snapshot():
@@ -496,7 +572,7 @@ def test_restore_re_arm_clamps_a_trimmed_snapshot():
     any arm."""
     _imaging, camera, cam = _build_inert()
     camera._apply_settings_impl(
-        layer='BF',
+        channel='BF',
         gain_db=1.0,
         exposure_ms=20.0,
         auto_gain=True,
@@ -614,7 +690,7 @@ def test_apply_layer_camera_settings_names_the_layer_it_applied_to():
     try:
         for layer in (LED2, 'Lumi'):
             camera._apply_settings_impl(
-                layer=layer,
+                channel=layer,
                 gain_db=20.0,
                 exposure_ms=100.0,
                 auto_gain=False,
@@ -648,7 +724,7 @@ def test_a_lock_right_after_the_arm_reads_a_frame_taken_under_it():
     )
     try:
         home_sim_scope(session.scope)
-        session.set_channel_auto_gain('BF', True)
+        session.set_channel_settings('BF', auto_gain=True)
 
         lock = session.scope.camera.lock_auto_gain()
 

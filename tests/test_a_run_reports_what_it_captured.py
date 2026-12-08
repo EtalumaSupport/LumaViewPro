@@ -17,9 +17,12 @@ import time
 import pytest
 
 import _lumascope.modules.common_utils as common_utils
+from _lumascope.modules.config_helpers import get_composite_channels
 from _lumascope.modules.exceptions import CaptureError, RunImagesNotSavedError, RunIncompleteError
 from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.scope_parts import Board
 
+from tests.disk_fakes import the_first_readings_find_room, the_start_finds_room
 from tests.test_a_late_write_records_its_frame import _protocol, _step
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 from tests.stock_channels import LED0, LED1
@@ -105,7 +108,9 @@ class TestARunWhoseCameraIsGoneEndsAtOnce:
             steps = [_step(f'C{i}', i, x=20.0 + 10 * i, gain=1.0) for i in range(3)]
             outcome = _run(runner, run_parent, steps)
             rows = _record_rows(run_parent)
-        assert (outcome.status, outcome.reason) == ('failed', 'hardware_disconnected'), outcome
+        assert (outcome.status, outcome.reason) == ('failed', 'camera_disconnected'), outcome
+        # The ending names the board it lost as data, as its sentence does.
+        assert outcome.unconnected_parts == (Board.CAMERA,), outcome
         # The removal is refused at the capture, and the refusal ends the run
         # from the step that met it: no step is captured or recorded after.
         assert rows == [], f'the run went on capturing after its camera was removed: {rows}'
@@ -148,15 +153,18 @@ class TestARunWithFailedCapturesEndsIncomplete:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(
-                    run_ended=lambda outcome, run_dir, protocol: seen.append(outcome.status)
-                ),
+                events=RunEvents(run_ended=lambda ended: seen.append(ended.outcome.status)),
             )
         assert (outcome.status, outcome.reason) == ('incomplete', 'captures_failed'), outcome
         assert (outcome.captures.asked, outcome.captures.captured) == (2, 0), outcome.captures
         assert [failed.step_name for failed in outcome.captures.failed] == ['C1', 'C2']
         assert seen == ['incomplete'], 'run_ended told its subscribers a different ending'
         assert len(reported) == 1, reported
+        # The cause is said once, with the steps it cost, and nothing is left to the log.
+        said = str(reported[0])
+        cause = outcome.captures.failed[0].message.rstrip('.')
+        assert f'{cause} (2: C1, C2)' in said and said.count(cause) == 1, said
+        assert 'log' not in said, said
 
     def test_a_success_between_failures_does_not_hide_them(self, tmp_path):
         # A success resets the three-in-a-row abort, so a run failing every
@@ -165,9 +173,9 @@ class TestARunWithFailedCapturesEndsIncomplete:
             camera = session.scope._camera_driver
             real_grab = camera.grab_new_capture
 
-            def step_started(step_index):
+            def step_started(started):
                 # Every step, step 0 included, before it captures.
-                camera.grab_new_capture = _no_frame if step_index % 2 == 0 else real_grab
+                camera.grab_new_capture = _no_frame if started.step_index % 2 == 0 else real_grab
 
             steps = [_step(f'C{i}', i, x=20.0 + i, gain=1.0) for i in range(8)]
             outcome = _run(
@@ -221,11 +229,12 @@ class TestACompositeMissingAChannel:
             open_composite_session(settings) as (session, runner),
         ):
             outcome = runner.start_composite(
-                sequence_name='two_of_three',
                 parent_dir=str(tmp_path),
-                events=_fail_these_channels(session.scope._camera_driver, step_colors, {_FAILING}),
+                events=_fail_these_channels(
+                    session.scope._camera_driver, get_composite_channels(settings), {_FAILING}
+                ),
             ).result(timeout=WAIT_S)
-        assert not outcome.merged and outcome.artifact_path is None, outcome
+        assert outcome.artifact_path is None, outcome
         assert outcome.status == 'incomplete', outcome
         assert len(outcome.captures.failed) == 1, outcome.captures
         assert _FAILING in outcome.captures.failed[0].step_name, outcome.captures
@@ -245,13 +254,12 @@ class TestACompositeMissingAChannel:
 
             def recorded(outcome, *a, **kw):
                 if isinstance(outcome, RunIncompleteError):
-                    states_at_report.append(session.sequenced_capture_runner._run_outcome.state)
+                    states_at_report.append(session._sequenced_capture_runner._run_outcome.state)
                 return report(outcome, *a, **kw)
 
             notifications.report_outcome = recorded
             try:
                 runner.start_composite(
-                    sequence_name='two_of_three',
                     parent_dir=str(tmp_path),
                     events=_fail_these_channels(
                         session.scope._camera_driver, step_colors, {_FAILING}
@@ -285,7 +293,7 @@ class TestTheFileCountCountsImages:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
         assert files == ['written'], files
@@ -302,16 +310,21 @@ class TestTheFileCountCountsImages:
             _reports_of(RunImagesNotSavedError) as lost,
             open_composite_session(headless_settings(tmp_path)) as (_session, runner),
         ):
-            # The run loop binds its own name for the check at import; this
-            # replaces only the per-write floor the writer reads.
+            # The run's start and its scan's check find room, and the
+            # still's write meets a full disk: a disk that fills once the
+            # scan has begun.
             import _lumascope.modules.protocol_run_loop  # noqa: F401
 
-            monkeypatch.setattr(common_utils, 'check_disk_space_ok', lambda path, mb: (False, 1.0))
+            monkeypatch.setattr(
+                common_utils,
+                'check_disk_space_ok',
+                the_first_readings_find_room(2, lambda path, mb: (False, 1.0)),
+            )
             outcome = _run(
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
             batch = runner._executor.write_batch()
@@ -332,13 +345,17 @@ class TestTheFileCountCountsImages:
         ):
             import _lumascope.modules.protocol_run_loop  # noqa: F401
 
-            monkeypatch.setattr(common_utils, 'check_disk_space_ok', lambda path, mb: (False, 1.0))
+            monkeypatch.setattr(
+                common_utils,
+                'check_disk_space_ok',
+                the_first_readings_find_room(2, lambda path, mb: (False, 1.0)),
+            )
             start = len(centre_posts)
             outcome = _run(
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
         assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
@@ -347,21 +364,31 @@ class TestTheFileCountCountsImages:
         shown = [n.title for n in centre_posts[start:] if n.shown]
         assert shown == ['Disk Space Critical'], shown
 
-    def test_a_video_whose_file_did_not_finish_is_not_written(self):
+    def test_a_video_whose_file_did_not_finish_is_not_written_and_a_build_says_why(self):
         # A video step writes its file on its own lane, outside the batch;
-        # when the file does not finish, the run's image is still missing.
+        # when the file does not finish, the run's image is still missing,
+        # and the build it refuses names the first such video and its cause.
         from unittest.mock import MagicMock
 
+        from _lumascope.modules.exceptions import RunFilesNotWrittenError
         from _lumascope.modules.protocol_image_writer import RunWriteBatch
 
         batch = RunWriteBatch(MagicMock())
-        batch.count_off_lane('The video V1', lost='video_unfinished')
+        batch.count_off_lane('The video V1', unfinished='No space left on device')
+        batch.count_off_lane('The video V2', unfinished='It recorded no frames.')
         outcomes = []
         batch.close()
         batch.when_complete(outcomes.append)
         assert outcomes == ['incomplete']
-        assert (batch.written, batch.not_written) == (0, 1)
+        assert (batch.written, batch.not_written) == (0, 2)
         assert batch.not_written_reason == 'write_batch_video_unfinished'
+        with pytest.raises(RunFilesNotWrittenError) as refused:
+            batch.wait_until_written(0)
+        assert refused.value.reason == 'write_batch_video_unfinished'
+        assert str(refused.value) == (
+            "A video step's file did not finish, so nothing was built from the "
+            'incomplete folder. The video V1: No space left on device'
+        )
 
 
 class TestARunWhoseCleanupFailedSaysWhich:
@@ -417,7 +444,7 @@ class TestAVideoStepIsOneCapture:
             )
             assert pending.result(timeout=WAIT_S).status == 'completed'
             files = pending.files.result(timeout=WAIT_S)
-        assert (files.outcome, files.written, files.not_written) == ('written', 2, 0), files
+        assert (files.status, files.written, files.not_written) == ('written', 2, 0), files
 
     def test_a_video_whose_file_did_not_finish_is_a_file_not_written(self, tmp_path, monkeypatch):
         # The step recorded, so it is a capture; its file never finished, so
@@ -437,7 +464,7 @@ class TestAVideoStepIsOneCapture:
                 runner,
                 tmp_path / 'runs',
                 [_video('V1', 0)],
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
             batch = runner._executor.write_batch()
@@ -445,6 +472,122 @@ class TestAVideoStepIsOneCapture:
         assert files == ['incomplete'], files
         assert batch.not_written_reason == 'write_batch_video_unfinished'
         assert len(lost) == 1, lost
+
+
+def _shown(posts, start, title):
+    """The words of every post titled *title* shown to the person since *start*."""
+    return [n.detail for n in posts[start:] if n.shown and n.title == title]
+
+
+DETAILS_NOT_SAVED = 'Recording Details Not Saved'
+
+
+class TestALostDetailsFileIsToldAtTheRunsEnd:
+    """A video step's details file not written is told once, at the run's end.
+
+    These runs are unattended (no autofocus), so a report a step makes while
+    the run is live is muted; the run's end is the one place the person hears
+    of it.
+    """
+
+    def test_an_unattended_run_tells_a_lost_details_file_at_its_end(
+        self, tmp_path, monkeypatch, centre_posts
+    ):
+        from tests.test_the_recording_engine_leaves_its_faults_to_its_caller import (
+            _fail_manifest_writes,
+        )
+
+        _fail_manifest_writes(monkeypatch)
+        with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
+            start = len(centre_posts)
+            # A still after the video, so the step's own report is made while
+            # the run is live, not after its end has lifted the mute.
+            outcome = _run(
+                runner, tmp_path / 'runs', [_video('V1', 0), _step('C1', 1, x=30.0, gain=1.0)]
+            )
+        assert outcome.status == 'completed', outcome
+        told = _shown(centre_posts, start, DETAILS_NOT_SAVED)
+        assert len(told) == 1, told
+        assert 'disk said no to the details file' in told[0], told
+        assert 'V1' in told[0], told
+
+    def test_two_lost_details_files_are_one_report(self, tmp_path, monkeypatch, centre_posts):
+        from tests.test_the_recording_engine_leaves_its_faults_to_its_caller import (
+            _fail_manifest_writes,
+        )
+
+        _fail_manifest_writes(monkeypatch)
+        with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
+            start = len(centre_posts)
+            outcome = _run(runner, tmp_path / 'runs', [_video('V1', 0), _video('V2', 1)])
+        assert outcome.status == 'completed', outcome
+        told = _shown(centre_posts, start, DETAILS_NOT_SAVED)
+        assert len(told) == 1, told
+        assert told[0].startswith('2 '), told
+
+
+def _fail_the_record_row_of(monkeypatch, step_name):
+    """Make *step_name*'s record row write raise, as a full or lost disk does."""
+    # a stand-in by design: the simulator has no disk fault for one file's
+    # append; the real record catches it and keeps the row as lost.
+    from _lumascope.modules import protocol_execution_record
+    from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
+
+    real_add_step = ProtocolExecutionRecord.add_step
+
+    def _refused_open(*args, **kwargs):
+        raise OSError('scripted: the record could not be appended')
+
+    def add_step(self, *args, **kwargs):
+        if kwargs.get('step_name') != step_name:
+            return real_add_step(self, *args, **kwargs)
+        monkeypatch.setattr(protocol_execution_record, 'open', _refused_open, raising=False)
+        try:
+            return real_add_step(self, *args, **kwargs)
+        finally:
+            monkeypatch.delattr(protocol_execution_record, 'open')
+
+    monkeypatch.setattr(ProtocolExecutionRecord, 'add_step', add_step)
+
+
+RECORD_INCOMPLETE = 'Protocol Record Incomplete'
+
+
+class TestALostRecordRowIsTold:
+    """A row the run's record lost is told, unless the loss was already told."""
+
+    def test_a_lost_record_row_is_told_beside_a_video_that_saved_nothing(
+        self, tmp_path, monkeypatch, centre_posts
+    ):
+        from _lumascope.modules.video_recording import VideoRecordingEngine
+
+        def _unfinished(engine):
+            raise OSError('the container could not be finalized')
+
+        monkeypatch.setattr(VideoRecordingEngine, 'result', _unfinished)
+        _fail_the_record_row_of(monkeypatch, 'C1')
+        with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
+            start = len(centre_posts)
+            _run(runner, tmp_path / 'runs', [_video('V1', 0), _step('C1', 1, x=30.0, gain=1.0)])
+        told = _shown(centre_posts, start, RECORD_INCOMPLETE)
+        assert len(told) == 1, told
+        assert told[0].startswith('1 of 2 captures'), told
+        assert 'the record could not be appended' in told[0], told
+
+    def test_a_lost_record_row_is_told_beside_a_still_that_failed_to_save(
+        self, tmp_path, monkeypatch, centre_posts
+    ):
+        from tests.test_a_failed_save_is_counted_not_written import _fail_saves
+
+        _fail_saves(monkeypatch, failing=lambda kwargs: 'C1' in str(kwargs.get('append')))
+        _fail_the_record_row_of(monkeypatch, 'C2')
+        with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
+            start = len(centre_posts)
+            _run(runner, tmp_path / 'runs', _two_steps())
+        assert _shown(centre_posts, start, RunImagesNotSavedError.title), 'the lost image is told'
+        told = _shown(centre_posts, start, RECORD_INCOMPLETE)
+        assert len(told) == 1, told
+        assert told[0].startswith('1 of 2 captures'), told
 
 
 class TestTheFilesLineAndItsReport:
@@ -456,12 +599,16 @@ class TestTheFilesLineAndItsReport:
         ):
             import _lumascope.modules.protocol_run_loop  # noqa: F401
 
-            monkeypatch.setattr(common_utils, 'check_disk_space_ok', lambda path, mb: (False, 1.0))
+            monkeypatch.setattr(
+                common_utils,
+                'check_disk_space_ok',
+                the_first_readings_find_room(2, lambda path, mb: (False, 1.0)),
+            )
             _run(
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
         assert files == ['incomplete'], files
@@ -478,12 +625,14 @@ class TestTheFilesLineAndItsReport:
         with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
             import _lumascope.modules.protocol_run_loop  # noqa: F401
 
-            monkeypatch.setattr(common_utils, 'check_disk_space_ok', _unreadable)
+            monkeypatch.setattr(
+                common_utils, 'check_disk_space_ok', the_start_finds_room(_unreadable)
+            )
             outcome = _run(
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
             batch = runner._executor.write_batch()
@@ -509,8 +658,8 @@ class TestTheFilesLineAndItsReport:
             open_composite_session(headless_settings(tmp_path)) as (_session, runner),
         ):
             with pytest.raises(CaptureError) as failed:
-                runner.run_composite(sequence_name='e2e', parent_dir=str(tmp_path))
+                runner.run_composite(parent_dir=str(tmp_path))
             assert files_done.wait(WAIT_S), 'the run never reported its files'
-        assert failed.value.reason == 'merge_error'
+        assert failed.value.reason == 'merge_raised'
         assert failed.value.merge_failure == 'write_batch_save_failed'
         assert lost == [], lost

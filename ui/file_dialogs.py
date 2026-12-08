@@ -10,9 +10,11 @@ from kivy.properties import ListProperty, StringProperty
 from kivy.uix.button import Button
 
 from ui.hover_behavior import HoverBehavior
-from ui.ui_helpers import run_reported
+from ui.startup_window import bring_to_front
+from _lumascope.modules.gui_request import run_reported
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger, image_utils
+from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.ui_queue import schedule_ui
 
 logger = logging.getLogger('LVP.ui.file_dialogs')
@@ -22,32 +24,16 @@ logger = logging.getLogger('LVP.ui.file_dialogs')
 _IMAGE_FILETYPES = [('Images', ' '.join(sorted(image_utils.IMAGE_SUFFIXES)))]
 
 
-def _zprojection_picker_default_path(live_folder: pathlib.Path) -> str:
-    """Return the Z-stack folder the projection picker should open at.
-
-    Z-stacks live in two canonical places:
-      - live_folder/Manual/Z-Stacks/<ts>/ -- manual ZSTACK button
-        (path defined at ui/zstack.py:234)
-      - live_folder/ProtocolData/<ts>/ -- protocol with Z-stack steps
-
-    When exactly ONE of those exists, descend into it (the manual path is
-    listed first so a lone manual run is one click away). When BOTH exist,
-    open at live_folder instead so neither shadows the other -- always
-    descending into Manual/Z-Stacks otherwise hid protocol-produced
-    z-stacks even after a protocol run. Neither present also falls back to
-    live_folder, so a fresh install never yields an invalid picker target.
-    Pure function -- no kivy import; tested via direct invocation in
-    tests/test_least_astonishment_fixes.py.
-    """
-    base = pathlib.Path(live_folder)
-    candidates = [
-        base / 'Manual' / 'Z-Stacks',
-        base / 'ProtocolData',
-    ]
-    existing = [c for c in candidates if c.exists()]
-    if len(existing) == 1:
-        return str(existing[0])
-    return str(base)
+# The build each folder chooser asks for, which says where its question opens
+# (PostProcessingAPI.folder_to_choose_from).
+_BUILD_OF_CONTEXT = {
+    'apply_stitching_to_folder': PostProcessingOperation.STITCH,
+    'apply_composite_gen_to_folder': PostProcessingOperation.COMPOSITE,
+    'apply_video_gen_to_folder': PostProcessingOperation.VIDEO,
+    'apply_zprojection_to_folder': PostProcessingOperation.Z_PROJECTION,
+    'apply_quick_enhance_to_folder': PostProcessingOperation.QUICK_ENHANCE,
+    'apply_cell_count_method_to_folder': PostProcessingOperation.CELL_COUNT,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -102,7 +88,7 @@ def _macos_type_identifiers(extensions):
     """macOS's type identifier for each file extension ('json' -> 'public.json').
 
     `choose file of type` takes type identifiers, not extensions: given a bare
-    "json" it greys out every .json file. macOS names each identifier, so no
+    "json" it grays out every .json file. macOS names each identifier, so no
     table of them is kept here; an extension it does not know gets a dynamic
     identifier that still matches files by that extension. The lookup is its
     own script: the dialog script stays plain AppleScript.
@@ -155,9 +141,9 @@ def _macos_choose_folder(initial_dir=None):
 def _foregrounded_tk_root():
     """Build the invisible Tk root a tkinter picker parents to, foregrounded.
 
-    lift + focus_force after -topmost: parent= and -topmost alone still let
-    the picker open buried behind the main window on Windows (the messagebox
-    foregrounding precedent, applied here to the picker roots).
+    Brought to the front as the startup window is: parent= and -topmost
+    alone still let the picker open buried behind the main window on
+    Windows.
 
     Thread affinity: the caller creates, uses, and destroys this root
     entirely inside one (worker) thread; the root never escapes that
@@ -168,9 +154,7 @@ def _foregrounded_tk_root():
 
     root = Tk()
     root.attributes('-alpha', 0.0)
-    root.attributes('-topmost', True)
-    root.lift()
-    root.focus_force()
+    bring_to_front(root)
     return root
 
 
@@ -181,7 +165,7 @@ def _platform_native_choose_folder(initial_dir, title='Select folder'):
     native picker on every platform, and the in-app Kivy picker that once
     replaced it was rejected as worse UX. What the user sees inside a
     candidate folder is the platform's choice, not ours: macOS's choose
-    folder panel lists the files greyed; Windows lists folders only, by
+    folder panel lists the files grayed; Windows lists folders only, by
     design of its pick-folders dialog (Tk already opens the modern one,
     and no flag makes it show files); Linux lists folders only too, in
     the directory chooser Tk draws itself. On both, the user picks by
@@ -305,9 +289,9 @@ _DIALOG_STUCK_NOTIFY_S = 60.0
 # stale dialog that resolves after expiry is dropped by its token.
 _DIALOG_GUARD_EXPIRY_S = 3600.0
 
-# The answer a scripted sim walk gives the next dialog, in place of the native
+# The answer a scripted walk gives the next dialog, in place of the native
 # panel: on macOS that panel is an osascript process no in-app touch can reach.
-# Empty text is a cancel. Set only by the walk driver (``ui.sim_walk``).
+# Empty text is a cancel. Set only by the walk driver (``ui.walk``).
 _scripted_answer: dict[str, str] = {}
 
 
@@ -464,7 +448,7 @@ class FileChooseBTN(HoverBehavior, Button):
             self,
             lambda: _platform_native_open_file(initial_dir=selected_path, filetypes=filetypes_tk),
             lambda path: self.handle_selection(selection=[path]),
-            on_cancel=lambda: gui_logger.select('FILE_CHOOSE', f'context={context} cancelled'),
+            on_cancel=lambda: gui_logger.select('FILE_CHOOSE', f'context={context} canceled'),
         )
 
     def handle_selection(self, selection):
@@ -481,8 +465,12 @@ class FileChooseBTN(HoverBehavior, Button):
 
         if self.selection:
             if self.context == 'load_protocol':
-                ctx.motion_settings.ids['protocol_settings_id'].load_protocol(
-                    filepath=self.selection[0], navigate=True
+                # Asked once the file is picked, so the question is about the
+                # protocol the file replaces as it now is.
+                panel = ctx.motion_settings.ids['protocol_settings_id']
+                filepath = self.selection[0]
+                panel.ask_before_replacing(
+                    lambda: panel.load_protocol(filepath=filepath, navigate=True)
                 )
 
             elif self.context == 'load_cell_count_input_image':
@@ -508,30 +496,12 @@ class FolderChooseBTN(HoverBehavior, Button):
         self.context = context
 
         ctx = _app_ctx.ctx
-        settings = ctx.settings
-
-        # Show previously selected/default folder
-        if self.context in (
-            'apply_stitching_to_folder',
-            'apply_composite_gen_to_folder',
-            'apply_video_gen_to_folder',
-        ):
-            selected_path = pathlib.Path(settings['live_folder']) / 'ProtocolData'
-            if not selected_path.exists():
-                selected_path = pathlib.Path(settings['live_folder'])
-            selected_path = str(selected_path)
-        elif self.context == 'apply_zprojection_to_folder':
-            # Z-stacks live in TWO canonical places: Manual/Z-Stacks/<ts>/
-            # for the manual ZSTACK button (path defined at
-            # ui/zstack.py:234) and ProtocolData/<ts>/ for a protocol
-            # with Z-stack steps. Pick the most-specific existing target
-            # so a single click reaches the timestamped run, with
-            # graceful fallback when the deeper folder was never made.
-            selected_path = _zprojection_picker_default_path(
-                pathlib.Path(settings['live_folder']),
-            )
+        operation = _BUILD_OF_CONTEXT.get(context)
+        if operation is None:
+            # The live folder's own chooser opens at the live folder.
+            selected_path = ctx.settings['live_folder']
         else:
-            selected_path = settings['live_folder']
+            selected_path = str(ctx.session.post_processing.folder_to_choose_from(operation))
 
         # All FolderChooseBTN contexts use the OS-native folder picker.
         # The earlier in-app Kivy picker was added for post-processing
@@ -546,7 +516,7 @@ class FolderChooseBTN(HoverBehavior, Button):
                 title=f'Select folder ({context})',
             ),
             lambda chosen: self.handle_selection(selection=[chosen]),
-            on_cancel=lambda: gui_logger.select('FOLDER_CHOOSE', f'context={context} cancelled'),
+            on_cancel=lambda: gui_logger.select('FOLDER_CHOOSE', f'context={context} canceled'),
         )
 
     def handle_selection(self, selection):
@@ -606,11 +576,25 @@ class FileSaveBTN(HoverBehavior, Button):
 
         selected_path = _app_ctx.ctx.settings['live_folder']
 
+        def deliver(path):
+            self.handle_selection(selection=[path])
+
+        if self.context == 'saveas_protocol':
+            # The protocol the panel holds as the dialog opens is the one
+            # saved, whatever the panel holds when the person answers: a New
+            # meanwhile replaces the panel's, not what this dialog was for.
+            panel = _app_ctx.ctx.motion_settings.ids['protocol_settings_id']
+            protocol = panel.shown_protocol()
+
+            def deliver(path):
+                gui_logger.select('FILE_SAVE', f'context={context} path={path}')
+                panel.save_protocol_as(protocol, path)
+
         _run_native_dialog_async(
             self,
             lambda: _platform_native_save_file(initial_dir=selected_path, filetypes=filetypes),
-            lambda path: self.handle_selection(selection=[path]),
-            on_cancel=lambda: gui_logger.select('FILE_SAVE', f'context={context} cancelled'),
+            deliver,
+            on_cancel=lambda: gui_logger.select('FILE_SAVE', f'context={context} canceled'),
         )
 
     def handle_selection(self, selection):
@@ -625,13 +609,7 @@ class FileSaveBTN(HoverBehavior, Button):
             gui_logger.select('FILE_SAVE', f'context={self.context} path={self.selection[0]}')
         ctx = _app_ctx.ctx
 
-        if self.context == 'saveas_protocol':
-            if self.selection:
-                ctx.motion_settings.ids['protocol_settings_id'].save_protocol(
-                    filepath=self.selection[0]
-                )
-
-        elif self.context == 'save_graph':
+        if self.context == 'save_graph':
             if self.selection:
                 ctx.graphing_controls.save_graph(filepath=self.selection[0])
 

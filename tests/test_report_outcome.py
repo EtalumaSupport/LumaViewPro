@@ -17,10 +17,11 @@ import pytest
 
 from _lumascope.drivers.exceptions import CameraReadFailedError, LedFirmwareWedgedError
 from _lumascope.modules.exceptions import (
+    INTERNAL_FAULT_SENTENCE,
     CaptureFailedError,
-    RunWaitExpiredError,
     HardwareCommandRefusedError,
     ObjectiveUnknownError,
+    OperationWaitExpiredError,
     SingleScanNotice,
 )
 from _lumascope.modules.notification_center import (
@@ -66,7 +67,7 @@ class TestARefusal:
             centre.report_outcome(refusal, solicited=True, category='UI:PICK')
 
         assert [
-            (n.severity, n.title, n.message, n.operation_key, n.solicited) for n in centre.shown
+            (n.severity, n.title, n.detail, n.operation_key, n.solicited) for n in centre.shown
         ] == [(Severity.WARNING, 'Objective Unknown', str(refusal), REFUSAL_OPERATION_KEY, True)]
         assert _records(caplog) == [(NOTIFICATIONS, logging.WARNING, False)]
 
@@ -103,25 +104,26 @@ class TestAFault:
                 fault, solicited=False, category='Task:grab', untyped_title='Grab failed'
             )
 
-        assert [(n.severity, n.title, n.message) for n in centre.shown] == [
+        assert [(n.severity, n.title, n.detail) for n in centre.shown] == [
             (Severity.ERROR, 'LED Controller Stuck', words)
         ]
         # One line: the reporter's, naming the type, with its traceback; the
         # display post writes none of its own beside it.
         assert _records(caplog) == [(OUTCOMES, logging.ERROR, True)]
 
-    def test_typed_in_a_developer_s_words_is_shown_under_its_title_in_the_generic_sentence(
+    def test_typed_in_a_developer_s_words_is_shown_under_its_title_in_its_types_sentence(
         self, centre
     ):
         # A driver fault carries the SDK's text; the person reads which fault
-        # it was, and the log keeps the words.
+        # it was and what to do, and the log keeps the words.
         fault = _raised(CameraReadFailedError('BlackLevel read failed: RuntimeException: x'))
         centre.report_outcome(fault, solicited=False, category='Camera', untyped_title='Failed')
 
-        assert [(n.title, n.message) for n in centre.shown] == [
+        assert [(n.title, n.detail) for n in centre.shown] == [
             (
                 'Camera Read Failed',
-                'The operation did not complete. Check the main log for details.',
+                'The camera did not answer when LumaViewPro read its settings. Check the '
+                "camera's USB cable; if it happens again, restart LumaViewPro.",
             )
         ]
 
@@ -142,23 +144,21 @@ class TestAFault:
             fault, solicited=True, category='UI:LIVE_CAPTURE', untyped_title='Grab failed'
         )
 
-        assert [(n.severity, n.title, n.message) for n in centre.shown] == [
+        assert [(n.severity, n.title, n.detail) for n in centre.shown] == [
             (Severity.ERROR, 'Capture Failed', str(fault))
         ]
 
-    def test_untyped_is_shown_in_the_generic_sentence(self, centre):
+    def test_an_exception_of_no_kind_is_told_as_lumaviewpros_own_fault(self, centre):
         centre.report_outcome(_raised(KeyError('slot')), solicited=False, category='Task:x')
 
-        assert [n.message for n in centre.shown] == [
-            'The operation did not complete. Check the main log for details.'
-        ]
+        assert [n.detail for n in centre.shown] == [INTERNAL_FAULT_SENTENCE]
         assert [n.title for n in centre.shown] == ['Operation failed']
 
 
 @pytest.mark.parametrize(
     'quiet',
     [
-        RunWaitExpiredError('run_composite', 5.0, None),
+        OperationWaitExpiredError(None, 5.0),
         CancelledError(),
     ],
     ids=['quiet_marker', 'cancel'],
@@ -172,7 +172,7 @@ def test_a_quiet_outcome_is_logged_at_info_and_never_shown(centre, caplog, quiet
 
 
 def test_the_same_object_reported_again_adds_nothing(centre, caplog):
-    refusal = HardwareCommandRefusedError('exclusive_activity_running', 'move', 'protocol')
+    refusal = HardwareCommandRefusedError('scope_held', 'move', 'protocol')
     with caplog.at_level(logging.DEBUG):
         centre.report_outcome(refusal, solicited=True, category='Task:move')
         centre.report_outcome(refusal, solicited=True, category='UI:JOG')
@@ -182,7 +182,7 @@ def test_the_same_object_reported_again_adds_nothing(centre, caplog):
 
 
 def test_a_later_report_may_show_what_an_earlier_one_only_logged(centre):
-    refusal = HardwareCommandRefusedError('exclusive_activity_running', 'move', 'protocol')
+    refusal = HardwareCommandRefusedError('scope_held', 'move', 'protocol')
     centre.report_outcome(refusal, solicited=False, category='Task:move', log_only=True)
     centre.report_outcome(refusal, solicited=True, category='UI:JOG')
 
@@ -225,3 +225,15 @@ def test_a_listener_that_reports_does_not_deadlock(centre):
     threading.Thread(target=_run, daemon=True).start()
     assert done.wait(2.0), 'the reporter held the centre lock while notifying'
     assert [n.category for n in centre.shown] == ['Task:outer', 'Task:inner']
+
+
+def test_a_python_client_reads_what_a_person_is_shown_from_the_sdk():
+    # REST answers a fault with the words a person reads; a Python client
+    # holding the exception reads the same words through the one reader.
+    import lumascope
+
+    outcome = lumascope.outcome_of(lumascope.CameraReadFailedError('BlackLevel read failed: x'))
+
+    assert (outcome.kind, outcome.title) == (lumascope.OutcomeKind.FAULT, 'Camera Read Failed')
+    assert outcome.shown_words.startswith('The camera did not answer'), outcome.shown_words
+    assert 'BlackLevel' not in outcome.shown_words

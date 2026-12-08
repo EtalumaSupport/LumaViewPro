@@ -13,7 +13,12 @@ from kivy.properties import BooleanProperty, NumericProperty
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger
 from _lumascope.modules.ui_queue import schedule_ui
-from ui.ui_helpers import run_reported, set_last_save_folder, submit_reported
+from _lumascope.modules.gui_request import (
+    run_reported,
+    start_pressed_off_a_refused_edit,
+    submit_reported,
+)
+from ui.ui_helpers import schedule_ui_interval
 from ui.composite_capture import CompositeCapture
 
 logger = logging.getLogger('LVP.ui.main_display')
@@ -26,6 +31,9 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
     # Whether the scope has a motorised axis, which the red STOP is shown for:
     # the capability the motion controls are shown by, set with them.
     stage_has_motors = BooleanProperty(False)
+    # Whether a press of STOP has anything to stop, as the Session answers
+    # it (``something_to_stop``); the button is grayed while it is False.
+    something_to_stop = BooleanProperty(False)
 
     def __init__(self, scope, **kwargs):
         # The scope is the session's, handed in. It goes on the widget
@@ -78,20 +86,18 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
         if controller.is_recording:
             run_reported(controller.stop, self.draw_record_button, 'RECORD')
             return
-
-        # The shown layer's false-colour toggle governs display only; the
-        # recording names its channel itself. Read here, on the GUI thread,
-        # since .ids access is not thread-safe.
-        layer = ctx.session.shown_channel.channel
-        false_color_on = ctx.image_settings.layer_lookup(layer=layer).ids['false_color'].active
+        if start_pressed_off_a_refused_edit('Recording', self.draw_record_button):
+            return
 
         def _start():
-            recording = controller.start(false_color_on=false_color_on)
+            recording = controller.start()
             recording.add_done_callback(self._on_recording_complete)
 
         # On the worker pool: the controller's start opens the encoder and
         # probes disk, which must not stall the GUI thread.
-        submit_reported(_start, self._recording_request_done, 'RECORD')
+        submit_reported(
+            _start, self._recording_request_done, 'RECORD', lane=_app_ctx.ctx.worker_pool
+        )
 
     def _recording_request_done(self):
         self.draw_record_button()
@@ -117,57 +123,32 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
             return
         button.state = 'down'
         if self._recording_poll is None:
-            # Set immediately so "Open Last Save Folder" works during the
-            # recording, not only after cleanup lands.
-            if controller.save_folder is not None:
-                set_last_save_folder(controller.save_folder)
-            self._recording_poll = Clock.schedule_interval(self._poll_recording_state, 0.1)
+            self._recording_poll = schedule_ui_interval(
+                self._poll_recording_state, 0.1, 'RECORDING_POLL'
+            )
 
     def _poll_recording_state(self, dt=None):
-        """Main-thread poll: titles and button state only.
+        """Main-thread poll: the Record button, once the recording stops.
 
         The controller owns the recording AND its health bounds (the
         duration cap and camera-death detection arm themselves on the
-        session's scheduler); this poll purely reflects that state into
-        the display.
+        session's scheduler); what it is doing is on the status line, from
+        the session's live work. This poll only redraws the button when the
+        selection closes (Stop, the duration cap, or the budget full).
         """
-        from ui.ui_helpers import fixed_number, set_title_event_text
-
-        controller = _app_ctx.ctx.session.manual_recording
-        if controller.is_recording:
-            # Padded so a new digit does not jump the title; the title's own
-            # font still draws each digit a little differently wide.
-            elapsed = fixed_number(controller.elapsed_s, whole_digits=4, decimals=1)
-            set_title_event_text(
-                f'Recording Manual Video: {elapsed}s', stage='Recording Manual Video'
-            )
+        if _app_ctx.ctx.session.manual_recording.is_recording:
             return
-        # Selection closed (Stop, duration cap, or budget full); the
-        # recording announced that edge itself, so this tick only keeps the
-        # title counting down the drain.
         self.draw_record_button()
-        if controller.is_draining:
-            set_title_event_text(
-                f'Writing Manual Video: '
-                f'{fixed_number(controller.pending_writes, whole_digits=5, decimals=0)} frames remaining',
-                stage='Writing Manual Video',
-            )
 
     def _on_recording_complete(self, _recording):
         """The recording's done-callback, on the callback thread; dispatch to GUI."""
         schedule_ui(lambda dt: self._finish_recording_ui())
 
     def _finish_recording_ui(self):
-        """Main thread: drain + finish done -- clear poll, title, button."""
-        from ui.ui_helpers import set_title_event_text
-
+        """Main thread: drain + finish done -- clear the poll, redraw the button."""
         if self._recording_poll is not None:
             Clock.unschedule(self._recording_poll)
             self._recording_poll = None
-        controller = _app_ctx.ctx.session.manual_recording
-        if controller.save_folder is not None:
-            set_last_save_folder(controller.save_folder)
-        set_title_event_text(None)
         self.draw_record_button()
         logger.info('[LVP Main  ] Manual recording UI cleanup complete')
 
@@ -176,6 +157,17 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
         from ui.ui_helpers import stop_the_stage
 
         stop_the_stage()
+
+    def draw_stop_button(self):
+        """Show STOP lit while the Session says a press has something to stop.
+
+        Drawn on every run-state edge and on every position and turret
+        change: the edges on which the answer changes.
+        """
+        lit = _app_ctx.ctx.session.something_to_stop
+        if lit != self.something_to_stop:
+            gui_logger.display('STOP_BUTTON', 'lit' if lit else 'grayed')
+            self.something_to_stop = lit
 
     def take_back_control(self):
         gui_logger.button('TAKE_BACK_CONTROL')

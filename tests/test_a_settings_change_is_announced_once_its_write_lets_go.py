@@ -39,14 +39,16 @@ def session(tmp_path):
 def test_a_write_of_several_paths_in_one_hold_is_announced_once_after_the_release(session):
     heard = []
 
-    def listener(paths):
+    def listener(changed):
         # Told outside the lock: a listener may read the store.
-        heard.append((paths, session.settings_lock.locked(), session.channel_acquire(LED0)))
+        heard.append(
+            (changed.paths, session.settings_lock.locked(), session.channel_settings(LED0).acquire)
+        )
 
     session.add_settings_listener(listener)
     try:
         # A layer set to acquire stops stimulating: two paths in one hold.
-        session.set_channel_acquire(LED0, 'image')
+        session.set_channel_settings(LED0, acquire='image')
         # A hold that stored nothing -- a reader's -- tells nothing.
         with session.settings_lock:
             pass
@@ -54,7 +56,7 @@ def test_a_write_of_several_paths_in_one_hold_is_announced_once_after_the_releas
         session.remove_settings_listener(listener)
 
     ((paths, locked, acquire),) = heard
-    assert set(paths) == {f'{LED0}.acquire', f'{LED0}.stim_config.enabled'}
+    assert set(paths) == {f'{LED0}.acquire', f'{LED0}.stim_enabled'}
     assert (locked, acquire) == (False, 'image')
 
 
@@ -62,7 +64,7 @@ def test_a_removed_listener_is_told_nothing(session):
     heard = []
     session.add_settings_listener(heard.append)
     session.remove_settings_listener(heard.append)
-    session.update_settings('jpg_quality', 80)
+    session.set_setting('jpg_quality', 80)
 
     assert heard == []
 
@@ -110,7 +112,7 @@ def test_a_client_hears_a_change_another_writer_made(session):
         lines = response.iter_lines()
         _events_until(lines, 'status')
         # The GUI's write, or a script's: not this client's.
-        session.update_settings('jpg_quality', 80)
+        session.set_setting('jpg_quality', 80)
         told = _events_until(lines, 'settings')[-1]
 
     assert told['data'] == {'paths': ['jpg_quality']}

@@ -30,7 +30,7 @@ from tests.test_a_command_for_absent_motion_hardware_is_refused import _session
 @pytest.fixture(scope='module')
 def session(tmp_path_factory):
     s = _session(tmp_path_factory.mktemp('c7'), 'LS850')
-    s.set_channel_acquire('BF', 'image')
+    s.set_channel_settings('BF', acquire='image')
     yield s
     s.shutdown()
 
@@ -49,7 +49,7 @@ def _refused(session, reason, **sources):
 
 
 def test_a_configuration_as_the_session_builds_it_builds(session, config):
-    assert session.scope.protocols.create_protocol(input_config=config).num_steps() > 0
+    assert session.scope.protocols.create_protocol(input_config=config).num_steps > 0
 
 
 @pytest.mark.parametrize(
@@ -58,11 +58,10 @@ def test_a_configuration_as_the_session_builds_it_builds(session, config):
         (('labware_id',), "input_config['labware_id']"),
         (('frame_dimensions',), "input_config['frame_dimensions']"),
         (('frame_dimensions', 'width'), "input_config['frame_dimensions']['width']"),
-        (('binning_size',), "input_config['binning_size']"),
+        (('binning',), "input_config['binning']"),
         (('use_zstacking',), "input_config['use_zstacking']"),
-        (('stim_config',), "input_config['stim_config']"),
-        (('layer_configs', 'BF', 'gain_db'), "input_config['layer_configs']['BF']['gain_db']"),
-        (('layer_configs', 'BF', 'acquire'), "input_config['layer_configs']['BF']['acquire']"),
+        (('channel_configs', 'BF', 'gain_db'), "input_config['channel_configs']['BF']['gain_db']"),
+        (('channel_configs', 'BF', 'acquire'), "input_config['channel_configs']['BF']['acquire']"),
     ],
 )
 def test_a_key_left_out_is_refused_naming_its_path(session, config, path, argument):
@@ -76,17 +75,19 @@ def test_a_key_left_out_is_refused_naming_its_path(session, config, path, argume
 @pytest.mark.parametrize(
     ('path', 'value', 'reason'),
     [
-        (('layer_configs', 'BF', 'exposure_ms'), True, 'not_a_number'),
-        (('layer_configs', 'BF', 'gain_db'), float('nan'), 'not_a_number'),
-        (('layer_configs', 'BF', 'illumination_ma'), '50', 'not_a_number'),
-        (('layer_configs', 'BF', 'sum'), 2.5, 'wrong_kind'),
-        (('layer_configs', 'BF', 'autofocus'), 'yes', 'wrong_kind'),
+        (('channel_configs', 'BF', 'exposure_ms'), True, 'not_a_number'),
+        (('channel_configs', 'BF', 'gain_db'), float('nan'), 'not_a_number'),
+        (('channel_configs', 'BF', 'illumination_ma'), '50', 'not_a_number'),
+        (('channel_configs', 'BF', 'frames_summed'), 2.5, 'wrong_kind'),
+        (('channel_configs', 'BF', 'autofocus'), 'yes', 'wrong_kind'),
         (('use_zstacking',), 'text', 'wrong_kind'),
         (('frame_dimensions',), 'big', 'wrong_kind'),
-        (('binning_size',), True, 'wrong_kind'),
-        (('tiling_overlap_percent',), float('nan'), 'not_a_number'),
-        (('layer_configs', 'BF', 'acquire'), 'imagee', 'not_offered'),
-        (('layer_configs',), {'Purple': {'acquire': None}}, 'channel_unknown'),
+        (('binning',), True, 'wrong_kind'),
+        # Whole, but past every float: refused, not an OverflowError.
+        (('channel_configs', 'BF', 'frames_summed'), 10**400, 'wrong_kind'),
+        (('tiling_overlap_pct',), float('nan'), 'not_a_number'),
+        (('channel_configs', 'BF', 'acquire'), 'imagee', 'not_offered'),
+        (('channel_configs',), {'Purple': {'acquire': None}}, 'channel_unknown'),
     ],
 )
 def test_a_value_of_the_wrong_kind_is_refused_before_anything_is_built(
@@ -101,7 +102,7 @@ def test_a_value_of_the_wrong_kind_is_refused_before_anything_is_built(
 
 def test_an_unknown_zstack_reference_is_refused_offering_the_three(session, config):
     config['use_zstacking'] = True
-    config['zstack_params'] = {'range': 20.0, 'step_size': 5.0, 'z_reference': 'middle'}
+    config['zstack_params'] = {'range_um': 20.0, 'step_size_um': 5.0, 'z_reference': 'middle'}
     refusal = _refused(session, 'not_offered', input_config=config)
     assert refusal.offered == ('top', 'center', 'bottom')
 
@@ -112,7 +113,7 @@ def test_an_empty_protocol_judges_its_five_keys(session):
         'period': None,
         'duration': None,
         'frame_dimensions': 'big',
-        'binning_size': 1,
+        'binning': 1,
     }
     assert _refused(session, 'wrong_kind', empty_config=empty).argument == (
         "empty_config['frame_dimensions']"
@@ -136,7 +137,7 @@ def test_steps_with_no_objective_are_refused_and_post_nothing(session, config, c
 def test_a_layer_with_no_focus_and_no_current_z_is_refused_and_posts_nothing(
     session, config, centre_posts
 ):
-    config['layer_configs']['BF']['focus'] = None
+    config['channel_configs']['BF']['focus_z_um'] = None
     config['positions'] = [{'x': 10.0, 'y': 10.0, 'z': None, 'name': 'A1'}]
     config.pop('current_z', None)
     with pytest.raises(ProtocolRunRefusedError) as refused:
@@ -149,7 +150,7 @@ def test_a_layer_with_no_focus_and_no_current_z_is_refused_and_posts_nothing(
 def test_an_overlap_outside_0_to_50_is_refused_and_posts_nothing(
     session, config, centre_posts, overlap
 ):
-    config['tiling_overlap_percent'] = overlap
+    config['tiling_overlap_pct'] = overlap
     with pytest.raises(ProtocolRunRefusedError) as refused:
         session.scope.protocols.create_protocol(input_config=config)
     assert refused.value.reason == 'overlap_out_of_range'
@@ -160,24 +161,24 @@ def test_the_zstack_keys_are_not_read_when_not_stacking(session, config):
     # A composite or a plain scan carries no stack; its zstack_params may be empty.
     config['use_zstacking'] = False
     config['zstack_params'] = {}
-    assert session.scope.protocols.create_protocol(input_config=config).num_steps() > 0
+    assert session.scope.protocols.create_protocol(input_config=config).num_steps > 0
 
 
 def test_a_whole_number_stored_as_a_float_is_a_whole_number(session, config):
     # The settings store admits a count of 2.0 (its rule: a whole number),
     # so the build takes what the store holds.
-    config['layer_configs']['BF']['sum'] = 2.0
-    assert session.scope.protocols.create_protocol(input_config=config).num_steps() > 0
+    config['channel_configs']['BF']['frames_summed'] = 2.0
+    assert session.scope.protocols.create_protocol(input_config=config).num_steps > 0
 
 
 def test_an_overlap_of_50_percent_builds(session, config):
-    config['tiling_overlap_percent'] = 50.0
-    assert session.scope.protocols.create_protocol(input_config=config).num_steps() > 0
+    config['tiling_overlap_pct'] = 50.0
+    assert session.scope.protocols.create_protocol(input_config=config).num_steps > 0
 
 
 @pytest.mark.parametrize('acquire', [{}, [], 3])
 def test_an_acquire_mode_of_another_kind_is_refused(session, config, acquire):
-    config['layer_configs']['BF']['acquire'] = acquire
+    config['channel_configs']['BF']['acquire'] = acquire
     _refused(session, 'not_offered', input_config=config)
 
 
@@ -213,3 +214,48 @@ def test_an_overlap_no_grid_can_take_is_refused_at_one_tile_too(session, overlap
             overlap_percent=overlap,
         )
     assert refused.value.reason == reason
+
+
+# One unread key at each level the door reads: the old names a rename
+# retired, a key only the other source reads, and a key no build reads.
+_UNREAD = (
+    ('input_config', (), 'tiling_overlap_percent', 'tiling_overlap_pct'),
+    ('input_config', (), 'binning_size', 'binning'),
+    ('empty_config', (), 'binning_size', 'binning'),
+    ('input_config', ('channel_configs', 'BF'), 'sum', 'frames_summed'),
+    ('input_config', ('zstack_params',), 'range', 'range_um'),
+    ('input_config', ('frame_dimensions',), 'depth', 'width'),
+    ('input_config', ('positions', 0), 'well', 'name'),
+    ('empty_config', (), 'objective_id', 'labware_id'),
+)
+
+
+def test_a_key_the_build_does_not_read_is_refused_at_every_level(session, config):
+    """A key no build reads is refused naming its path, with the keys the level reads, not built without it."""
+    empty = {
+        'labware_id': '96 well microplate',
+        'period': None,
+        'duration': None,
+        'frame_dimensions': {'width': 1900, 'height': 1900},
+        'binning': 1,
+    }
+    config['positions'] = [{'x': 10.0, 'y': 10.0, 'z': None, 'name': 'A1'}]
+    sources = {'input_config': config, 'empty_config': empty}
+    offenders = []
+    for source, holder_path, key, a_read_key in _UNREAD:
+        given = copy.deepcopy(sources[source])
+        holder = given
+        for step in holder_path:
+            holder = holder[step]
+        holder[key] = 7
+        argument = source + ''.join(f'[{step!r}]' for step in (*holder_path, key))
+        try:
+            session.scope.protocols.create_protocol(**{source: given})
+        except ArgumentRefusedError as refused:
+            if (refused.reason, refused.argument) != ('not_read', argument) or (
+                repr(a_read_key) not in refused.takes
+            ):
+                offenders.append((argument, refused.reason, refused.argument, refused.takes))
+            continue
+        offenders.append((argument, 'built'))
+    assert offenders == []

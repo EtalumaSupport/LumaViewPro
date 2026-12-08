@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING, NamedTuple
 
 
 import _lumascope.modules.common_utils as common_utils
-import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.wall_time as wall_time
 import _lumascope.modules.protocol_recording as protocol_recording
+import _lumascope.modules.write_size as write_size
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import protocol_logger as logger
 from _lumascope.lib.log_helpers import VERBOSE
@@ -30,22 +30,22 @@ from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill, SettingSource
 from _lumascope.modules.activity_claim import BorrowedClaim
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CaptureFailedError,
     ObjectiveUnknownError,
     RunFailedError,
     RunFilesNotWrittenError,
     RunWriteRefusedError,
 )
+from _lumascope.modules.image_mode import RecordingFormat
 from _lumascope.modules.image_save import save_image
-from _lumascope.modules.layer_record import ChannelColors
-from _lumascope.modules.lumascope_api.bring_up import Part
+from _lumascope.modules.channel_record import ChannelColors
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
-from _lumascope.modules.protocol_recording import ProtocolVideoStep
+from _lumascope.modules.protocol_recording import ProtocolVideoStep, VideoStepEnd
 from _lumascope.modules.recording_frames import FrameFact, frame_fact
-from _lumascope.modules.run_events import RunEvents, deliver_here
+from _lumascope.modules.run_events import FrameCaptured, RunEvents, deliver_here
 from _lumascope.modules.run_outcome import (
     CaptureTally,
     EndingLatch,
@@ -55,8 +55,8 @@ from _lumascope.modules.run_outcome import (
     FilesOutcome,
     RunEnding,
     RunStatus,
-    TakenCapture,
-    hardware_disconnected_ending,
+    StepFrames,
+    lost_parts_ending,
 )
 from _lumascope.modules.sequential_io_executor import IOTask
 
@@ -65,10 +65,11 @@ if TYPE_CHECKING:
 
     import pandas as pd
 
-    from _lumascope.modules.coord_transformations import PlatePosition
+    from _lumascope.modules.coord_transformations import PlateLocation
     from _lumascope.modules.image_mode import ImageCaptureConfig, OutputFormat
     from _lumascope.modules.labware import Labware
     from _lumascope.modules.lumascope_api import Lumascope
+    from _lumascope.modules.lumascope_api.camera import AutoGainSettings
     from _lumascope.modules.lumascope_api.frame_record import FrameRecord
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
@@ -176,6 +177,9 @@ class RunWriteBatch:
         # Why images did not land, other than an abandon or a refusal to
         # take them, in the order each first happened.
         self._lost_reasons: list[str] = []
+        # The first video step whose file did not finish, and why, for the
+        # build the loss refuses to say which.
+        self._unfinished_video: tuple[str, str] | None = None
         self._lost = 0
         self._written = 0
         self._on_complete = None
@@ -252,8 +256,13 @@ class RunWriteBatch:
         )
 
     def describe_stuck_write(self) -> str:
-        """The write in flight, named for a stall report."""
-        return self._executor.describe_running_task()
+        """The write in flight as a stall's words name it: its file and its seconds in flight."""
+        work = self._executor.running_work()
+        if work is None:
+            return 'no write in flight'
+        file_name, in_flight_s = work
+        said = f"writing '{file_name}'" if file_name else 'a write'
+        return said if in_flight_s is None else f'{said}, {in_flight_s:.0f} s in flight'
 
     def stall_to_report(self, threshold_s: float) -> bool:
         """True the first time the write in flight is found stalled; False for it after that.
@@ -434,7 +443,9 @@ class RunWriteBatch:
         if not self._completed.wait(timeout=timeout_s):
             raise RunFilesNotWrittenError('write_batch_timeout', bound_s=timeout_s)
         if self._outcome != FilesOutcome.WRITTEN:
-            raise RunFilesNotWrittenError(self.not_written_reason)
+            raise RunFilesNotWrittenError(
+                self.not_written_reason, unfinished_video=self._unfinished_video
+            )
 
     def _refuse_if_ended(self, what: str) -> None:
         if self._abandoned:
@@ -488,21 +499,24 @@ class RunWriteBatch:
         if due is not None:
             self._complete(*due)
 
-    def count_off_lane(self, what: str, lost: str | None) -> None:
-        """Count one image the run wrote on another lane: written, or *lost* and why.
+    def count_off_lane(self, what: str, *, unfinished: str | None) -> None:
+        """Count one video the run wrote on another lane: written, or *unfinished* and why.
 
         A video step writes its file on its own lane and finishes it after
         the step, so the batch never sees the write; it is told the file's
-        end here, one image per step whatever the container. Counted before
+        end here, one image per step whatever the container, with why it did
+        not finish, as a person reads it, when it did not. Counted before
         the run closes its writes, since cleanup waits for video steps to
         finish first; one that finishes after the batch completed is
         logged, and changes nothing.
         """
         with self._cond:
             if self._outcome is None:
-                self._count_image_locked(lost)
+                if unfinished is not None and self._unfinished_video is None:
+                    self._unfinished_video = (what, unfinished)
+                self._count_image_locked(None if unfinished is None else 'video_unfinished')
                 return
-        ended = 'written' if lost is None else f'not written ({lost})'
+        ended = 'written' if unfinished is None else f'not written ({unfinished})'
         logger.warning(
             f'[Protocol-Writer] {what} was {ended}, but the run had '
             'already reported its files; it is not counted'
@@ -540,16 +554,13 @@ class RunWriteBatch:
 
     def _run_completion(self, on_complete, outcome: str) -> None:
         # Outside the lock: the actions schedule callbacks and read state
-        # that must not wait on a write landing.
-        try:
-            on_complete(outcome)
-        except Exception as ex:
-            # Runs on whichever thread landed the last write -- often the
-            # file lane's worker, which would otherwise report this as that
-            # write failing. No caller waits on it, so it is reported here.
-            from _lumascope.modules.notification_center import notifications
+        # that must not wait on a write landing. Runs on whichever thread
+        # landed the last write -- often the file lane's worker, which would
+        # otherwise report a raise as that write failing. No caller waits on
+        # it, so it is reported here.
+        from _lumascope.modules.notification_center import notifications
 
-            notifications.report_outcome(ex, solicited=False, category='Protocol')
+        notifications.reported(lambda: on_complete(outcome), category='Protocol')
 
 
 class CapturedFrame(NamedTuple):
@@ -581,8 +592,15 @@ def _recorded_name(step, file_name, separate_folder_per_channel: bool):
     the run folder, the folder post-processing finds it from. With a folder
     per channel the step saved into its channel's folder."""
     if separate_folder_per_channel:
-        return pathlib.Path(step['Color']) / file_name
+        return pathlib.Path(step['channel']) / file_name
     return file_name
+
+
+def _recorded_step_name(step) -> str:
+    """The step a run-record row names: the protocol step's own Name, the
+    one a reader matches the row to its step by. Never the file's name,
+    which the Filename column carries."""
+    return str(step['Name'])
 
 
 def _capture_evidence(still: CapturedStill, capture_info: dict) -> str:
@@ -592,10 +610,11 @@ def _capture_evidence(still: CapturedStill, capture_info: dict) -> str:
     Saved-frame defects (a frame exposed under the previous channel's
     settings saturates or mis-exposes) previously left no log trace at
     all; this line makes every protocol capture auditable from a
-    support bundle. The mean is the still's statistics
-    (``image_utils.image_statistics``) and the saturation the frame record's,
+    support bundle. The mean is the still's, over every sample (the full
+    ``image_utils.image_statistics`` would cost 2.8 ms more per capture to
+    print the one number), and the saturation the frame record's,
     measured by the capture against each frame's own full scale, which a
-    run's capture always asks for (``all_ones_check``). Exposure
+    run's capture always asks for (``measure_saturation``). Exposure
     and gain are the frame record's, the values the saved file carries: the
     frame's own chunk values where the camera stamps them, otherwise the
     applied settings read beside the grab, marked ``(applied)`` so a reader
@@ -604,7 +623,7 @@ def _capture_evidence(still: CapturedStill, capture_info: dict) -> str:
     """
     record = still.record
     parts = [
-        f'mean={image_utils.image_statistics(still.image).mean:.1f}',
+        f'mean={float(still.image.mean()):.1f}',
         f'sat={record.saturated_fraction * 100.0:.1f}%',
     ]
     exp_mark = '' if record.exposure_source == SettingSource.FRAME else '(applied)'
@@ -616,8 +635,8 @@ def _capture_evidence(still: CapturedStill, capture_info: dict) -> str:
         parts.append(f'hold_ms={capture_info["hold_ms"]:.0f}')
     if capture_info.get('drained') is not None:
         parts.append(f'drained={capture_info["drained"]}')
-    if record.auto_gain is not None:
-        parts.append(f'auto_gain={record.auto_gain}')
+    if record.auto_gain_convergence is not None:
+        parts.append(f'auto_gain={record.auto_gain_convergence}')
     if record.dark:
         # The frame was delivered and saved with no pixel above the
         # dark floor while illumination was commanded on. Stated on
@@ -627,6 +646,79 @@ def _capture_evidence(still: CapturedStill, capture_info: dict) -> str:
         # genuinely dark sample.
         parts.append('dark_saved=True')
     return ' '.join(parts)
+
+
+class _Taken(NamedTuple):
+    """A step's capture in the scan in progress, and what its frame was."""
+
+    step_name: str
+    blown: bool
+    dark: bool
+
+
+class _Unfocused(NamedTuple):
+    """A step whose autofocus did not focus in the scan in progress, and why."""
+
+    step_name: str
+    message: str
+
+
+def _counted(entries: dict, step_index: int, new):
+    """``entries`` with the step's entry counted once more, or ``new`` as its first."""
+    held = entries.get(step_index)
+    entries[step_index] = new if held is None else dataclasses.replace(held, count=held.count + 1)
+
+
+@dataclasses.dataclass
+class _Settled:
+    """What the scans before the one in progress settled of a run's captures.
+
+    By step, never by scan, so it is bounded by the protocol's steps, plus
+    one record per capture that failed.
+    """
+
+    captured: int = 0
+    failed: list[FailedCapture] = dataclasses.field(default_factory=list)
+    blown: dict[int, StepFrames] = dataclasses.field(default_factory=dict)
+    dark: dict[int, StepFrames] = dataclasses.field(default_factory=dict)
+    unfocused: dict[int, FocusFailure] = dataclasses.field(default_factory=dict)
+
+    def copy(self) -> _Settled:
+        return _Settled(
+            self.captured,
+            list(self.failed),
+            dict(self.blown),
+            dict(self.dark),
+            dict(self.unfocused),
+        )
+
+    def fold(
+        self,
+        scan_index: int,
+        captures: dict[int, _Taken | FailedCapture],
+        unfocused: dict[int, _Unfocused],
+    ) -> None:
+        """Count one scan's captures and autofocus failures in."""
+        for step_index, slot in captures.items():
+            if isinstance(slot, FailedCapture):
+                self.failed.append(slot)
+                continue
+            self.captured += 1
+            first = StepFrames(step_index, slot.step_name, 1, scan_index)
+            if slot.blown:
+                _counted(self.blown, step_index, first)
+            if slot.dark:
+                _counted(self.dark, step_index, first)
+        for step_index, failure in unfocused.items():
+            _counted(
+                self.unfocused,
+                step_index,
+                FocusFailure(step_index, failure.step_name, 1, scan_index, failure.message),
+            )
+
+
+def _by_first_scan(entries: dict) -> tuple:
+    return tuple(sorted(entries.values(), key=lambda e: (e.first_scan_index, e.step_index)))
 
 
 class ProtocolImageWriter:
@@ -653,7 +745,7 @@ class ProtocolImageWriter:
         # The runner's fatal ending, which also puts the run in ERROR: the
         # one call that ends a run whose hardware left it, here and in the
         # run loop, so both end it the same way.
-        end_run_fatally: Callable[[str, str], None],
+        end_run_fatally: Callable[[RunEnding], None],
         # THIS run's fatal-abort flag, allocated fresh per run by the runner.
         # Per-run, not runner-lifetime: queued write tasks keep draining after
         # the run ends and can fire a fatal abort (disk-full) from the OLD
@@ -686,13 +778,16 @@ class ProtocolImageWriter:
         # The rate the run sized its video steps at (RunPlan.video_sizing_fps);
         # None only for a run with no video step.
         video_sizing_fps: float | None,
+        # What one saved frame of the run takes on disk (RunPlan.frame_sizing);
+        # None only for a run that saves no images.
+        frame_sizing: write_size.FrameSizing | None,
         # Whether this run stamps the turret position into every filename.
         # A run value the caller states, like the two above: the flag's
         # live store is the GUI's, and reading it from here left every
         # headless run's filenames without their turret position. Required
         # so no writer can silently decide it.
         engineering_mode: bool,
-        # Every layer's colour as the run began: what its stills and videos
+        # Every channel's colour as the run began: what its stills and videos
         # are coloured in, never the live settings mid-run.
         channel_colors: ChannelColors,
         # The run's activity claim, lent to the work inside the run: a
@@ -707,7 +802,7 @@ class ProtocolImageWriter:
         # frame the run saves states its position through. A scope with no
         # X/Y stage has no X/Y position to convert, so its frames state no
         # plate position; None states none for any frame.
-        to_plate: Callable[[float, float], PlatePosition] | None,
+        to_plate: Callable[[float, float], PlateLocation] | None,
         # How many captures the run is asked for: scans times steps for a
         # run that saves images, 0 for one that saves none. The runner
         # knows the scan count; the writer counts what became of each.
@@ -728,29 +823,43 @@ class ProtocolImageWriter:
         self._timestamp_overlay = timestamp_overlay
         self._video_max_fps = video_max_fps
         self._video_sizing_fps = video_sizing_fps
+        self._frame_sizing = frame_sizing
         self._engineering_mode = engineering_mode
         self._channel_colors = channel_colors
         self._run_claim = run_claim
         self._labware = labware
         self._to_plate = to_plate
+        # The video steps still recording or finishing: one is dropped when
+        # the next is added, once it has finished, and what it left the run's
+        # end to tell is folded into the one below first. Written by the
+        # protocol thread alone, as a new list, so a reader on another
+        # thread walks a list no one changes.
         self._video_steps: list[ProtocolVideoStep] = []
+        self._dropped_videos_end = VideoStepEnd()
         self._consecutive_capture_failures = 0
         self._MAX_CONSECUTIVE_CAPTURE_FAILURES = 3
-        # One entry per (scan, step) slot: its TakenCapture when it produced
-        # an image, its FailedCapture when it did not. A slot, not a count, so
-        # a scan run again after a transient failure overwrites its earlier
-        # steps instead of counting them twice. Written on the protocol
-        # thread, read by cleanup on whichever thread ended the run.
         self._captures_asked = captures_asked
-        self._capture_slots: dict[tuple[int, int], TakenCapture | FailedCapture] = {}
-        # The same shape for a step's autofocus: None when it focused, its
-        # FocusFailure when it did not, so a scan run again that focuses the
-        # step clears it. Under the capture slots' lock.
-        self._focus_slots: dict[tuple[int, int], FocusFailure | None] = {}
-        self._capture_slots_lock = threading.Lock()
+        # The scan in progress, by step: each capture's _Taken or
+        # FailedCapture, and each autofocus that did not focus. A slot, not a
+        # count, so a scan run again after a transient failure overwrites its
+        # earlier steps instead of counting them twice; only the scan in
+        # progress can be run again, so a write for a later scan settles it
+        # into _settled. Written on the protocol thread, read by cleanup on
+        # whichever thread ended the run, under the lock.
+        self._scan_held: int | None = None
+        self._scan_captures: dict[int, _Taken | FailedCapture] = {}
+        self._scan_unfocused: dict[int, _Unfocused] = {}
+        self._settled = _Settled()
+        # The steps whose first blown, and first dark, frame of the run was told.
+        self._told_blown: set[int] = set()
+        self._told_dark: set[int] = set()
+        self._tally_lock = threading.Lock()
 
-    def _abort_run_fatal(self, reason: str, domain: str, message: str) -> None:
+    def _abort_run_fatal(self, ending: RunEnding, domain: str) -> None:
         """The one fatal-abort path: every run-killing fault routes here.
+
+        Takes the fault's ending whole, so what the run's outcome says of it
+        is what its site made, never rebuilt from its words.
 
         Ordering is load-bearing:
         1. abort -- a non-blocking, idempotent Event.set that immediately
@@ -782,13 +891,13 @@ class ProtocolImageWriter:
         """
         self._abort_fn()
         self._fatal_abort_event.set()
-        told = self._ending.record_fatal(RunEnding(RunStatus.FAILED, reason, message))
+        told = self._ending.record_fatal(ending)
         if told is FatalTold.SETTLED:
             return
         self._scope.illumination.force_off()
-        self._tell_failed(told, reason, domain, message)
+        self._tell_failed(told, ending, domain)
 
-    def _end_run_failed(self, reason: str, domain: str, message: str) -> None:
+    def _end_run_failed(self, ending: RunEnding, domain: str) -> None:
         """Record a run the instrument could not complete, and tell it, leaving its LEDs be.
 
         A policy ceiling on a scope that still answers -- the scan failed
@@ -797,23 +906,52 @@ class ProtocolImageWriter:
         Told as the funnel tells a fault, by the run's latch, so it is shown
         once, and logged when a fault was shown first.
         """
-        told = self._ending.record_fatal(RunEnding(RunStatus.FAILED, reason, message))
-        self._tell_failed(told, reason, domain, message)
+        told = self._ending.record_fatal(ending)
+        self._tell_failed(told, ending, domain)
 
     @staticmethod
-    def _tell_failed(told: FatalTold, reason: str, domain: str, message: str) -> None:
+    def _tell_failed(told: FatalTold, ending: RunEnding, domain: str) -> None:
         """Report a run's failure as its latch answered: shown, logged, or not again."""
         if told in (FatalTold.SETTLED, FatalTold.TOLD):
             return
         from _lumascope.modules.notification_center import notifications
 
         notifications.report_outcome(
-            RunFailedError(reason=reason, message=message),
+            RunFailedError(reason=ending.reason, message=ending.message),
             solicited=False,
             category=domain,
             log_only=told is FatalTold.LOG,
-            ends_a_run=True,
+            once_per_run=True,
         )
+
+    def _hold_video_step(self, recorder: ProtocolVideoStep) -> None:
+        """Add the step about to record, and drop the steps that have finished.
+
+        Only here, on the protocol thread, when every earlier step has
+        returned from ``run_blocking``, so a step not busy now has finished
+        (``is_busy`` holds from before its finish thread starts), and its
+        ``end`` is final. Never from a reader: a step about to record is not
+        yet busy.
+        """
+        unfinished = []
+        for step in self._video_steps:
+            if step.is_busy:
+                unfinished.append(step)
+                continue
+            self._dropped_videos_end += step.end
+        self._video_steps = [*unfinished, recorder]
+
+    def videos_end(self) -> VideoStepEnd:
+        """What every video step of the run left its end to tell, together.
+
+        Read by the run's end, after its wait for the steps' saving, for its
+        one report of each loss; a step still unfinished then has nothing
+        known, so adds no loss and not every frame kept.
+        """
+        end = self._dropped_videos_end
+        for step in self._video_steps:
+            end += step.end
+        return end
 
     @property
     def video_busy(self) -> bool:
@@ -824,6 +962,16 @@ class ProtocolImageWriter:
     def video_pending_writes(self) -> int:
         """Frames across all video steps enqueued but not yet on disk."""
         return sum(step.pending_writes for step in self._video_steps)
+
+    @property
+    def video_draining(self) -> bool:
+        """True while any video step's kept frames are still being written."""
+        return any(step.is_draining for step in self._video_steps)
+
+    @property
+    def recording_video_step(self) -> ProtocolVideoStep | None:
+        """The video step recording now, if one is."""
+        return next((step for step in self._video_steps if step.elapsed_s is not None), None)
 
     def discard_video_pending(self) -> None:
         """Drop every video step's unwritten backlog loudly (app-close
@@ -845,7 +993,8 @@ class ProtocolImageWriter:
         started = time.monotonic()
         deadline = started + timeout_s
         finished = True
-        for step in self._video_steps:
+        steps = self._video_steps
+        for step in steps:
             remaining = deadline - time.monotonic()
             if not step.wait_until_finished(max(0.0, remaining)):
                 logger.error(
@@ -854,7 +1003,7 @@ class ProtocolImageWriter:
                 )
                 finished = False
         waited_s = time.monotonic() - started
-        if not finished or not all(step.kept_every_frame for step in self._video_steps):
+        if not finished or not self.videos_end().kept_every_frame:
             return None
         return waited_s
 
@@ -879,7 +1028,7 @@ class ProtocolImageWriter:
         with add_step inside write_capture; the video lane pairs them here so
         the end-of-run reconcile stays balanced.
         """
-        self._write_batch.count_off_lane(f'The video {name}', lost=None)
+        self._write_batch.count_off_lane(f'The video {name}', unfinished=None)
         if self._execution_record is None:
             return
         self._execution_record.note_capture_attempt()
@@ -888,7 +1037,7 @@ class ProtocolImageWriter:
                 capture_result_file_name=_recorded_name(
                     step, capture_result_file_name, separate_folder_per_channel
                 ),
-                step_name=name if name else 'unknown',
+                step_name=_recorded_step_name(step),
                 step_index=step_index,
                 scan_count=scan_count,
                 timestamp=timestamp,
@@ -898,15 +1047,20 @@ class ProtocolImageWriter:
         except Exception as ex:
             logger.error(f'[Protocol-Writer] Failed to record video step row: {ex}')
 
-    def _record_unfinished_video(self, *, reason, name, **row) -> None:
-        """A video step whose file did not finish: its row, and one image not written.
+    def _record_unfinished_video(self, *, reason, name, cause, **row) -> None:
+        """A video step whose file did not finish: its row, and one image not written, and why.
 
         The step's file is written on its own lane, outside the run's batch,
         so the batch is told here; otherwise a run whose video never
-        finished would report its files written.
+        finished would report its files written. The attempt is counted
+        with its row, as ``_record_video_step_row`` counts it: a row with no
+        attempt would cancel a row the record lost, and its shortfall would
+        read none.
         """
-        self._write_batch.count_off_lane(f'The video {name}', lost='video_unfinished')
-        self._record_dropped_capture(reason=reason, name=name, **row)
+        self._write_batch.count_off_lane(f'The video {name}', unfinished=cause)
+        if self._execution_record is not None:
+            self._execution_record.note_capture_attempt()
+        self._record_dropped_capture(reason=reason, **row)
 
     def _record_dropped_capture(
         self,
@@ -915,12 +1069,11 @@ class ProtocolImageWriter:
         step_index,
         scan_count,
         capture_time,
-        name,
         reason,
     ):
         """Log a capture that produced no file in the execution record.
 
-        Called when a step ends without a write: a cancelled / zero-frame
+        Called when a step ends without a write: a canceled / zero-frame
         video, a failed save, or a wedged file writer. Without this the
         missing capture would be silently absent from the run record.
         """
@@ -929,7 +1082,7 @@ class ProtocolImageWriter:
         try:
             self._execution_record.add_step(
                 capture_result_file_name=reason,
-                step_name=name if name else 'unknown',
+                step_name=_recorded_step_name(step),
                 step_index=step_index,
                 scan_count=scan_count,
                 timestamp=capture_time,
@@ -961,7 +1114,7 @@ class ProtocolImageWriter:
         capture_failed row here would contradict it.
         """
         self._note_capture_strike(
-            step=step, curr_step=curr_step, scan_count=scan_count, cause=cause
+            step=step, curr_step=curr_step, scan_count=scan_count, message=cause
         )
         # Still record the step with "capture_failed" so the
         # record isn't silently missing this step.
@@ -978,49 +1131,65 @@ class ProtocolImageWriter:
         )
         self._leds_off()
 
+    def _hold_scan_locked(self, scan_count: int) -> None:
+        """Make ``scan_count`` the scan in progress, settling the one before it.
+
+        Under the tally lock. A scan only ever rises, and a scan run again
+        is the same scan, so a write for a later scan means the held one
+        can no longer change.
+        """
+        if scan_count == self._scan_held:
+            return
+        if self._scan_held is not None:
+            self._settled.fold(self._scan_held, self._scan_captures, self._scan_unfocused)
+        self._scan_held = scan_count
+        self._scan_captures = {}
+        self._scan_unfocused = {}
+
+    def _so_far(self) -> _Settled:
+        """The settled scans and the scan in progress, counted together."""
+        with self._tally_lock:
+            so_far = self._settled.copy()
+            if self._scan_held is not None:
+                so_far.fold(self._scan_held, self._scan_captures, self._scan_unfocused)
+        return so_far
+
     @property
     def capture_tally(self) -> CaptureTally:
         """What this run captured of what it was asked for, so far."""
-        with self._capture_slots_lock:
-            slots = list(self._capture_slots.values())
-        captured = [slot for slot in slots if isinstance(slot, TakenCapture)]
+        so_far = self._so_far()
         return CaptureTally(
             asked=self._captures_asked,
-            captured=len(captured),
-            failed=tuple(slot for slot in slots if isinstance(slot, FailedCapture)),
-            saturated=tuple(slot for slot in captured if slot.blown is True),
-            dark=tuple(slot for slot in captured if slot.dark is True),
+            captured=so_far.captured,
+            failed=tuple(so_far.failed),
+            saturated=_by_first_scan(so_far.blown),
+            dark=_by_first_scan(so_far.dark),
         )
 
     @property
     def focus_failures(self) -> tuple[FocusFailure, ...]:
         """Each step whose autofocus did not focus, so far."""
-        with self._capture_slots_lock:
-            return tuple(slot for slot in self._focus_slots.values() if slot is not None)
+        return _by_first_scan(self._so_far().unfocused)
 
     def note_autofocus(
         self, *, step_name: str, curr_step: int, scan_count: int, failed: BaseException | None
     ) -> None:
         """Record how a step's autofocus resolved: focused, or ``failed`` in its words."""
-        slot = (
-            None
-            if failed is None
-            else FocusFailure(
-                scan_index=scan_count,
-                step_index=curr_step,
-                step_name=step_name,
-                cause=str(failed),
-            )
-        )
-        with self._capture_slots_lock:
-            self._focus_slots[(scan_count, curr_step)] = slot
+        with self._tally_lock:
+            self._hold_scan_locked(scan_count)
+            if failed is None:
+                self._scan_unfocused.pop(curr_step, None)
+            else:
+                self._scan_unfocused[curr_step] = _Unfocused(step_name, str(failed))
 
     def _fallback_focus(self, scan_count: int, curr_step: int) -> str | None:
         """Why this step's autofocus did not focus in this scan, or None
         when it focused or was never asked to."""
-        with self._capture_slots_lock:
-            failure = self._focus_slots.get((scan_count, curr_step))
-        return failure.cause if failure is not None else None
+        with self._tally_lock:
+            if scan_count != self._scan_held:
+                return None
+            failure = self._scan_unfocused.get(curr_step)
+        return failure.message if failure is not None else None
 
     def _note_captured(self, *, step, curr_step, scan_count, record: FrameRecord | None) -> None:
         """Record the capture in its slot, and tell the first blown and the
@@ -1029,68 +1198,64 @@ class ProtocolImageWriter:
 
         A blown or dark frame is kept and saved, so it is a fact to count,
         not a failure; one line per step says so, and the run's end gives
-        the count. Which is first is read from the slots, so a scan run
-        again does not tell its step twice.
+        the count. Told once a run, whatever scan is run again.
         """
-        key = (scan_count, curr_step)
-        captured = TakenCapture(
-            scan_index=scan_count,
-            step_index=curr_step,
+        captured = _Taken(
             step_name=str(step.get('Name', '?')),
-            blown=record.blown if record is not None else None,
-            dark=record.dark if record is not None else None,
+            blown=record is not None and record.blown is True,
+            dark=record is not None and record.dark is True,
         )
-        with self._capture_slots_lock:
-            # Read before the write: the slot this capture takes over, from a
-            # scan run again, is among the earlier ones.
-            earlier = [
-                slot
-                for slot in self._capture_slots.values()
-                if isinstance(slot, TakenCapture) and slot.step_index == curr_step
-            ]
-            self._capture_slots[key] = captured
+        with self._tally_lock:
+            self._hold_scan_locked(scan_count)
+            self._scan_captures[curr_step] = captured
+            tell_blown = captured.blown and curr_step not in self._told_blown
+            tell_dark = captured.dark and curr_step not in self._told_dark
+            if tell_blown:
+                self._told_blown.add(curr_step)
+            if tell_dark:
+                self._told_dark.add(curr_step)
         where = f'Step {curr_step + 1} ({captured.step_name}), scan {scan_count + 1}'
-        if captured.blown and not any(slot.blown for slot in earlier):
+        if tell_blown:
             logger.warning(
                 f'[PROTOCOL] {where}: the frame is {record.saturated_fraction * 100.0:.0f}% '
                 f'saturated -- likely over-exposure or a stale camera gain; the frame may '
                 f'be unusable. Later saturated frames of this step in this run are '
                 f'counted, not told.'
             )
-        if captured.dark and not any(slot.dark for slot in earlier):
+        if tell_dark:
             logger.warning(
                 f'[PROTOCOL] {where}: the frame is dark -- no pixel above the dark floor '
                 f'with illumination on -- and was saved. Later dark frames of this step '
                 f'in this run are counted, not told.'
             )
 
-    def _note_capture_strike(self, *, step, curr_step, scan_count, cause: str) -> None:
+    def _note_capture_strike(self, *, step, curr_step, scan_count, message: str) -> None:
         """The strike counter + the 3-strike fatal abort, row-free.
 
-        A failure whose camera the driver has declared removed ends the run
-        at once instead of counting: no later capture can succeed, and a
-        short run would otherwise step through to a normal ending before a
-        third strike.
+        A failure with a part of the scope gone ends the run at once instead
+        of counting: no later capture can succeed, and a short run would
+        otherwise step through to a normal ending before a third strike.
         """
-        with self._capture_slots_lock:
-            self._capture_slots[(scan_count, curr_step)] = FailedCapture(
+        with self._tally_lock:
+            self._hold_scan_locked(scan_count)
+            self._scan_captures[curr_step] = FailedCapture(
                 scan_index=scan_count,
                 step_index=curr_step,
                 step_name=str(step.get('Name', '?')),
-                cause=cause,
+                message=message,
             )
-        if self._scope.camera.camera_removed:
+        ending = lost_parts_ending(self._scope, at_start=False)
+        if ending is not None:
             logger.error(
                 f'[PROTOCOL] Capture failed for step {curr_step + 1} ({step.get("Name", "?")}), '
-                f'scan {scan_count + 1} -- the camera was removed'
+                f'scan {scan_count + 1} -- {ending.message}'
             )
-            ending = hardware_disconnected_ending((Part.CAMERA,))
-            self._end_run_fatally(ending.reason, ending.message)
+            self._end_run_fatally(ending)
             return
         self._consecutive_capture_failures += 1
         logger.error(
             f'[PROTOCOL] Capture failed for step {curr_step + 1} ({step.get("Name", "?")}), '
-            f'scan {scan_count + 1} -- {cause} (failure '
+            f'scan {scan_count + 1} -- {message} (failure '
             f'{self._consecutive_capture_failures}/{self._MAX_CONSECUTIVE_CAPTURE_FAILURES})'
         )
         aborting = self._consecutive_capture_failures >= self._MAX_CONSECUTIVE_CAPTURE_FAILURES
@@ -1101,37 +1266,15 @@ class ProtocolImageWriter:
         # means the capture_failed row below is cancelled where
         # it previously waited for a slot -- accepted.
         if aborting:
-            step_color = step.get('Color', '')
-            # led_connected term: with the LED controller gone
-            # the failures are the disconnect's, not a missing
-            # channel, and keep the camera wording.
-            undrivable = (
-                step_color in common_utils.get_layers_with_led()
-                and self._scope.led_connected
-                and self._scope.illumination.color2ch(step_color) is None
-            )
-            if undrivable:
-                # The failures were guaranteed by the scope's
-                # channel set, not by the camera -- blaming the
-                # camera here misnames the cause the user can
-                # actually act on.
-                self._abort_run_fatal(
-                    'led_channel_unavailable',
-                    'Protocol',
-                    f"This microscope has no '{step_color}' LED "
-                    f'channel, so its steps cannot capture here. '
-                    f'The protocol was stopped after '
-                    f'{self._consecutive_capture_failures} failed '
-                    f"captures. Remove the '{step_color}' steps to "
-                    'run this protocol on this microscope.',
-                )
-            else:
-                self._abort_run_fatal(
+            self._abort_run_fatal(
+                RunEnding(
+                    RunStatus.FAILED,
                     'camera_failure',
-                    'Protocol',
                     f'The camera failed {self._consecutive_capture_failures} steps in a row; '
-                    f'the last: {cause}',
-                )
+                    f'the last: {message}',
+                ),
+                'Protocol',
+            )
 
     def _submit_write(
         self,
@@ -1185,14 +1328,17 @@ class ProtocolImageWriter:
             return True
         stuck = self._write_batch.describe_stuck_write()
         self._abort_run_fatal(
-            'file_writer_stalled',
+            RunEnding(
+                RunStatus.FAILED,
+                'file_writer_stalled',
+                f'Saving stopped making progress ({stuck}), so the protocol '
+                f'was stopped to avoid losing more captures. Check that the '
+                f'save drive is connected and responsive, then run the '
+                f'protocol again. A partial file from the stuck write may '
+                f'remain on disk and stay locked until the writer releases '
+                f'it.',
+            ),
             'Protocol',
-            f'Saving stopped making progress ({stuck}), so the protocol '
-            f'was stopped to avoid losing more captures. Check that the '
-            f'save drive is connected and responsive, then run the '
-            f'protocol again. A partial file from the stuck write may '
-            f'remain on disk and stay locked until the writer releases '
-            f'it.',
         )
         # The record shares the dead save target; latch it so this row
         # attempt (and any later one) is a loud no-op instead of a
@@ -1208,7 +1354,6 @@ class ProtocolImageWriter:
             step_index=step_index,
             scan_count=scan_count,
             capture_time=capture_time,
-            name=name,
             reason='writer_stalled',
         )
         return False
@@ -1224,10 +1369,10 @@ class ProtocolImageWriter:
         curr_step: int,
         sum_count: int = 1,
         enable_image_saving: bool = True,
-        autogain_settings: dict | None = None,
-        video_as_frames: bool = False,
+        autogain_settings: AutoGainSettings | None = None,
+        recording_format: RecordingFormat = RecordingFormat.MP4,
         separate_folder_per_channel: bool = False,
-        arm_refused: CameraSettingRejected | None = None,
+        arm_refused: CameraSettingFailedError | None = None,
     ) -> bool:
         """Orchestrate image/video acquisition for a single protocol step.
 
@@ -1255,7 +1400,7 @@ class ProtocolImageWriter:
             True if the capture completed normally and left the step channel
             lit, so the caller should drive the step-boundary LED decision
             through the authority. False if the capture returned early
-            (aborted, failed, cancelled, or a fatal fault -- stalled writer,
+            (aborted, failed, canceled, or a fatal fault -- stalled writer,
             3-strike camera, disk floor -- which aborts the run); the caller
             must not apply a boundary hold in that case. Failure paths turn
             the LED off themselves; fatal faults route through
@@ -1286,7 +1431,7 @@ class ProtocolImageWriter:
         # isinstance gate; rely on try/except.
         try:
             _proto_step_name = step.get('Name', '?')
-            _proto_color = step.get('Color', '?')
+            _proto_color = step.get('channel', '?')
         except Exception:
             _proto_step_name = '?'
             _proto_color = '?'
@@ -1307,13 +1452,13 @@ class ProtocolImageWriter:
                 _curr_gain = self._scope.camera.gain_db
                 _curr_exp = self._scope.camera.exposure_ms
                 logger.debug(
-                    f'[CAPTURE DIAG] step={step.get("Name", "?")} color={step["Color"]} '
+                    f'[CAPTURE DIAG] step={step.get("Name", "?")} color={step["channel"]} '
                     f'Auto_Gain={_ag!r} (type={type(_ag).__name__}) '
                     f'step_gain={step["Gain"]} step_exp={step["Exposure"]} '
                     f'camera_gain={_curr_gain} camera_exp={_curr_exp}'
                 )
 
-            not_applied: list[CameraSettingRejected] = []
+            not_applied: list[CameraSettingFailedError] = []
             if not step['Auto_Gain']:
                 logger.debug(
                     f'[CAPTURE DIAG] Applying step camera settings: gain={step["Gain"]}, exp={step["Exposure"]}'
@@ -1348,9 +1493,9 @@ class ProtocolImageWriter:
                         gain_db=step['Gain'],
                         exposure_ms=step['Exposure'],
                         auto_gain=None,
-                        channel=step['Color'],
+                        channel=step['channel'],
                     )
-                except CameraSettingRejected as rejected:
+                except CameraSettingFailedError as rejected:
                     not_applied.append(rejected)
             else:
                 # Auto_Gain step: scan_iterate already lit the LED and armed AG
@@ -1383,7 +1528,7 @@ class ProtocolImageWriter:
             if self._scope.capabilities.has_turret and frame_objective is not None:
                 objective_short_name = frame_objective.short_name
 
-            # Build base name from the protocol's root prefix + step name. The
+            # Build base name from the protocol's file name prefix + step name. The
             # prefix is the one post-processing reads, so its outputs find
             # these files.
             capture_prefix = protocol.capture_prefix()
@@ -1393,11 +1538,11 @@ class ProtocolImageWriter:
             # whole slot halfway between two. An unknown slot adds nothing.
             turret_pos = None
             if self._engineering_mode and self._scope.capabilities.has_turret:
-                turret_pos = self._scope.motion.turret_status().slot
+                turret_pos = self._scope.motion.turret_status.slot
 
             # The objective is stamped onto the saved filename here (the one
-            # writer), separate from the step's identity Name. capture_root is
-            # a path prefix kept out of the name seed, so a root that happens
+            # writer), separate from the step's identity Name. file_name_prefix is
+            # a path prefix kept out of the name seed, so a prefix that happens
             # to contain a token cannot perturb the derived name.
             step_name = common_utils.build_step_name(
                 common_utils.step_components(
@@ -1452,11 +1597,12 @@ class ProtocolImageWriter:
                         step=step,
                         save_folder=pathlib.Path(save_folder),
                         name=name,
-                        video_as_frames=video_as_frames,
+                        recording_format=recording_format,
                         capture_config=self._config,
                         timestamp_overlay=self._timestamp_overlay,
                         global_max_fps=self._video_max_fps,
                         video_sizing_fps=self._video_sizing_fps,
+                        frame_sizing=self._frame_sizing,
                         channel_colors=self._channel_colors,
                         autogain_settings=autogain_settings,
                         events=self._events,
@@ -1483,10 +1629,10 @@ class ProtocolImageWriter:
                         labware=self._labware,
                         fallback_focus=self._fallback_focus(scan_count, curr_step),
                     )
-                    self._video_steps.append(recorder)
+                    self._hold_video_step(recorder)
                     try:
                         outcome = recorder.run_blocking()
-                    except CameraSettingRejected as rejected:
+                    except CameraSettingFailedError as rejected:
                         # The disarm or the one-shot before the recording
                         # starts was not applied: nothing was recorded.
                         self._note_capture_failure(
@@ -1527,7 +1673,7 @@ class ProtocolImageWriter:
                             step=step,
                             curr_step=curr_step,
                             scan_count=scan_count,
-                            cause='camera went inactive mid-video-step; kept frames are on disk',
+                            message='camera went inactive mid-video-step; kept frames are on disk',
                         )
                         _proto_outcome = 'video_camera_lost'
                         return False
@@ -1569,16 +1715,15 @@ class ProtocolImageWriter:
                     # refusal leaves this step: the run loop ends the run
                     # on it, as for any hardware that left.
                     # The camera as the step set it (``camera.apply`` above):
-                    # no layer is held, so the step's own gain and exposure
+                    # no channel is held, so the step's own gain and exposure
                     # are what the frame is taken at.
                     try:
                         still = self._scope.imaging.capture_still(
                             None,
                             force_to_8bit=capture_depth == 8,
-                            all_ones_check=True,
+                            measure_saturation=True,
                             timeout_s=1.0,
-                            sum_count=sum_count,
-                            sum_delay_s=step['Exposure'] / 1000,
+                            frames_summed=sum_count,
                             sum_iteration_callback=sum_iteration_callback,
                         )
                     except CaptureFailedError as failed:
@@ -1657,9 +1802,12 @@ class ProtocolImageWriter:
                     deliver_here(
                         self._events.frame_captured,
                         'frame_captured',
-                        still.image,
-                        frame_record.frames_summed,
-                        frame_record.frame_significant_bits,
+                        FrameCaptured(
+                            still.image,
+                            frame_record.frames_summed,
+                            frame_record.frame_significant_bits,
+                            step['channel'],
+                        ),
                     )
 
             else:
@@ -1749,27 +1897,26 @@ class ProtocolImageWriter:
             self._execution_record.note_capture_attempt()
 
         # Check disk space before writing -- long protocols can fill disk.
-        # Require headroom for THIS step's predicted write, never below the
-        # per-write minimum.
-        if save_folder is not None:
-            try:
-                required_mb = max(
-                    common_utils.MIN_PER_WRITE_DISK_MB,
-                    common_utils.estimate_step_write_mb(step, video_fps=self._video_sizing_fps),
-                )
-                ok, free_mb = common_utils.check_disk_space_ok(save_folder, required_mb)
-            except Exception as e:
-                logger.warning(f'[Protocol-Writer] Disk space check failed (proceeding): {e}')
-                ok = True
-            if not ok:
+        # Require room for THIS step's predicted write. A write that saves no
+        # image is not sized, as prepare() sizes no run that saves none.
+        # The estimate is outside the judge: prepare() sized the run, so a
+        # failure of it is LumaViewPro's own and is raised where it happens
+        # instead of switching the disk guard off.
+        if save_folder is not None and enable_image_saving:
+            no_room = common_utils.room_to_write(
+                save_folder,
+                f"step {step_index + 1}'s image",
+                write_size.estimate_step_write_mb(
+                    step, sizing=self._frame_sizing, video_fps=self._video_sizing_fps
+                ),
+            )
+            if no_room is not None:
                 # Runs on the file-IO thread: the funnel's abort-first
                 # ordering matters here -- the protocol thread may be
                 # mid-capture, and abort must close its step-lighting
                 # gates before force_off darkens the sample.
                 self._abort_run_fatal(
-                    'disk_space_critical',
-                    'FileIO',
-                    f'Only {free_mb:.0f} MB free. Aborting protocol to prevent data loss.',
+                    RunEnding(RunStatus.FAILED, 'disk_space_critical', no_room), 'FileIO'
                 )
                 # Answered, not raised: the floor is told by the funnel, or
                 # by the files report once the run has settled, and the batch
@@ -1781,16 +1928,13 @@ class ProtocolImageWriter:
                 logger.warning(
                     f'[PROTOCOL] _write_capture: captured_image is None for step {step_index + 1} ({step.get("Name", "?") if step is not None else "?"}), scan {scan_count + 1}, recording as capture_failed'
                 )
-                if self._execution_record is not None:
-                    self._execution_record.add_step(
-                        capture_result_file_name='capture_failed',
-                        step_name=name if name else 'unknown',
-                        step_index=step_index,
-                        scan_count=scan_count,
-                        timestamp=capture_time,
-                        frame_count=0,
-                        duration_sec=0.0,
-                    )
+                self._record_dropped_capture(
+                    step=step,
+                    step_index=step_index,
+                    scan_count=scan_count,
+                    capture_time=capture_time,
+                    reason='capture_failed',
+                )
                 return
 
             # The frame arrives coupled with the payload depth it was
@@ -1814,7 +1958,7 @@ class ProtocolImageWriter:
                     tail_id_mode='if_collision',
                     output_format=output_format,
                     jpeg_quality=self._config.jpg_quality,
-                    channel=step['Color'],
+                    channel=step['channel'],
                     false_color_on=bool(step['False_Color']),
                     channel_colors=self._channel_colors,
                     # The frame's position fact holds plate mm for X and Y
@@ -1844,7 +1988,6 @@ class ProtocolImageWriter:
                     step_index=step_index,
                     scan_count=scan_count,
                     capture_time=capture_time,
-                    name=name,
                     reason='save_failed',
                 )
                 raise
@@ -1860,7 +2003,7 @@ class ProtocolImageWriter:
             try:
                 self._execution_record.add_step(
                     capture_result_file_name=capture_result_filepath_name,
-                    step_name=name,
+                    step_name=_recorded_step_name(step),
                     step_index=step_index,
                     scan_count=scan_count,
                     timestamp=capture_time,

@@ -232,19 +232,28 @@ def _open(n):
     answer, reported like any other request. Everything else is a notice.
     """
     if n.remedy is None:
-        return show_notification_popup(title=n.title, message=n.message)
+        return show_notification_popup(title=n.title, message=n.detail)
     remedy = n.remedy
 
     def _take_remedy():
-        import _lumascope.modules.app_context as _app_ctx
-        from ui.ui_helpers import submit_reported
+        from kivy.app import App
 
-        session = _app_ctx.ctx.session
-        submit_reported(lambda: session.apply_remedy(remedy), None, 'APPLY_REMEDY')
+        from _lumascope.modules.gui_request import submit_reported
+
+        # A bring-up popup's remedy can be confirmed before the window's
+        # context exists: the session is taken from bring-up itself.
+        App.get_running_app().with_the_session(
+            lambda session: submit_reported(
+                lambda: session.apply_remedy(remedy.name),
+                None,
+                'APPLY_REMEDY',
+                lane=session.executor_bundle.worker_pool,
+            )
+        )
 
     return show_confirmation_popup(
         title=n.title,
-        message=n.message,
+        message=n.detail,
         confirm_text=remedy.confirm_text,
         cancel_text=remedy.cancel_text,
         on_confirm=_take_remedy,
@@ -334,7 +343,8 @@ def show_blocking_progress_popup(
     For operations that must visibly finish before the app can proceed
     (e.g. draining queued video writes at app close): silent blocking
     reads as a hang and silent abandonment eats data, so the popup shows
-    progress and offers exactly one explicit escape action.
+    progress and offers exactly one explicit escape action. It has no X
+    and no click-outside: it stays on screen until the caller dismisses it.
 
     Args:
         title: Short noun phrase.
@@ -363,6 +373,9 @@ def show_blocking_progress_popup(
         size_hint=(0.6, 0.3),
         auto_dismiss=False,
     )
+    # No title-row X: dismissing it would not stop the operation, only hide
+    # it, leaving a window that looks live while the work goes on unseen.
+    popup.must_answer = True
 
     def _on_action(*_a):
         _log_response(title, f'ACTION:{action_text}')
@@ -589,7 +602,7 @@ def show_objective_selection_popup(
     and pressing the slot (or Assign Objective, without a turret) asks
     again. Without it a person who does
     not know what is installed could only answer by writing an objective
-    nobody named -- the catalogue default, preselected. The popup has no
+    nobody named -- the catalog default, preselected. The popup has no
     X: Cancel is the one way to leave it unanswered, and it runs every
     folded caller's continuation as Confirm does.
 
@@ -612,7 +625,7 @@ def show_objective_selection_popup(
     """
     global _objective_popup_open, _objective_popup_folded
     if _objective_popup_open:
-        # Every trigger asks the same question -- objective_question() takes
+        # Every trigger asks the same question -- objective_question takes
         # no arguments and is a pure read of the store -- so the prompt on
         # screen IS this caller's prompt, and a second cancel-less modal
         # would stack a duplicate whose answer overwrites the first. The

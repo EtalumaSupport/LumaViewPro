@@ -3,9 +3,8 @@
 SerialBoard -- base class for RP2040-based serial controllers.
 
 Shared infrastructure for LEDBoard and MotorBoard: port discovery,
-connect/disconnect, firmware version detection, serial exchange with
-echo handling, and raw REPL file operations
-(config backup, firmware flash, INI updates).
+connect/disconnect, firmware version detection, and serial exchange with
+echo handling. A board's files are `board_files`', on a port no driver holds.
 """
 
 import logging
@@ -19,17 +18,9 @@ from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.lib.profile_trace import TimedLock
 import threading
 
-from _lumascope.drivers.raw_repl import (
-    enter_raw_repl as _enter_raw_repl,
-    exit_raw_repl as _exit_raw_repl,
-    list_files as _list_files,
-    read_file as _read_file,
-    write_file as _write_file,
-    verify_firmware_running as _verify_firmware_running,
-)
-
 from _lumascope.lib import profile_trace
 from _lumascope.drivers import host_clock
+from _lumascope.drivers.board_link import is_a_status_line_of_this_language
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, HardwareError
 from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
 
@@ -38,6 +29,31 @@ _serial_log = logging.getLogger('LVP.serial')
 # What a board's connect meets from the board or its port. Anything else
 # raised during a connect is our own defect and leaves as itself.
 CONNECT_FAILURES = (HardwareError, serial.SerialException, OSError)
+
+
+def _reads_as_firmware_error(text: str) -> bool:
+    """Whether a board's reply text carries the firmware's own error words."""
+    return 'ERROR' in text or 'FAIL' in text or 'exceeds safe' in text
+
+
+# Every shipped firmware's INFO answer carries this line: the field motor
+# board's one line ``<BoardRev> Firmware: <date>``, the 3.0 motor board's
+# with its version after it, the field LED board's ``Firmware: <date>``
+# among its four. `board_files` reads the same marks.
+INFO_ANSWER_MARK = 'Firmware:'
+
+# What MicroPython's prompt answers ``INFO`` with: it reads the word as a
+# Python name, and no firmware is running to take it as a command.
+PROMPT_ANSWER_MARK = "NameError: name 'INFO'"
+
+
+def version_and_date_stated(info: str) -> tuple[str | None, str | None]:
+    """The version (``3.0.6``, from ``v3.0.6``) and the date
+    (``2024-02-01``) an ``INFO`` answer states, each None when it states
+    none: the firmwares before 3.0 state a date alone."""
+    version = re.search(r'v(\d+\.\d+(?:\.\d+)?)', info)
+    date = re.search(r'(\d{4}-\d{2}-\d{2})', info)
+    return (version.group(1) if version else None, date.group(1) if date else None)
 
 
 def _describe_port(port) -> str:
@@ -54,6 +70,10 @@ class ProtocolVersion(Enum):
 class SerialBoard:
     # Whether the diagnostic door may send it text commands.
     takes_text_commands: ClassVar[bool] = True
+
+    # What this driver's board is called where it is named as another
+    # driver's. Each driver states its own: 'a motor board'.
+    _board_word: ClassVar[str] = 'a board'
 
     def __init__(
         self,
@@ -111,8 +131,10 @@ class SerialBoard:
         self.stopbits = serial.STOPBITS_ONE
         self.timeout = timeout
         self.write_timeout = write_timeout
-        self._in_raw_repl = False
         self.protocol_version = ProtocolVersion.LEGACY
+        # Whether the board answered INFO in the 5.0 language: such a board
+        # answers none of this driver's other commands.
+        self.speaks_5_0 = False
         if port is not None:
             self.port = port
             self.found = True
@@ -531,6 +553,8 @@ class SerialBoard:
             try:
                 self._open_serial()
                 self._reset_firmware()
+                if self._passed_on_a_5_0_board():
+                    return
                 if self.firmware_version is not None:
                     logger.info(f'{self._label} Connected (firmware v{self.firmware_version})')
                 elif self.firmware_date is not None:
@@ -551,6 +575,35 @@ class SerialBoard:
                     logger.info(f'{self._label} Connected (legacy firmware, no version info)')
             except CONNECT_FAILURES as e:
                 self._connect_failed(e)
+
+    @property
+    def another_drivers_board(self) -> str | None:
+        """What the board is when it works and is not this driver's, else None.
+
+        The registry reads it: such a board is passed on to the next driver
+        and counted as no failure of this one.
+        """
+        return f'{self._board_word} on the 5.0 firmware' if self.speaks_5_0 else None
+
+    def _passed_on_a_5_0_board(self) -> bool:
+        """Close the port after the detect when the board speaks 5.0.
+
+        A board on the 5.0 firmware answers INFO and none of this driver's
+        other commands, so it is sent no more. Called under ``self._lock``
+        by each connect, straight after ``_reset_firmware``.
+
+        Returns:
+            True when the board was closed for the 5.0 driver, False for a
+            board that is this driver's to go on with.
+        """
+        if not self.speaks_5_0:
+            return False
+        self._close_driver()
+        logger.info(
+            f'{self._label} {self.port} answered INFO in the 5.0 language; '
+            f'closed for the 5.0 driver'
+        )
+        return True
 
     def _connect_failed(self, exc: Exception) -> None:
         """The one failure path of every board's connect: close and log."""
@@ -635,7 +688,9 @@ class SerialBoard:
         Sets:
             firmware_version: Parsed version string (e.g. "3.0.3") or None
             firmware_date: Parsed date string (e.g. "2024-02-01") or None
-            firmware_responding: True if board sent a meaningful INFO response
+            firmware_responding: True if a firmware answered INFO; False for
+                no reply and for the MicroPython prompt's own answer
+            speaks_5_0: True if that response is in the 5.0 language
         """
         # Snapshot pre-INFO driver state so serial.log shows what the
         # port looked like before we asked for version info. #619 --
@@ -661,12 +716,14 @@ class SerialBoard:
         # before the send, and our own defect, leave as themselves.
         try:
             resp_lines = self.exchange_command(
-                'INFO', response_numlines=6, timeout=0.5, stop_on_empty=True
+                'INFO',
+                response_numlines=6,
+                timeout=0.5,
+                stop_on_empty=True,
+                expect_unsupported=True,
             )
         except BoardNoReplyError as e:
-            self.firmware_version = None
-            self.firmware_responding = False
-            self.protocol_version = ProtocolVersion.LEGACY
+            self._no_firmware_answered()
             logger.info(f'{self._label} No response from INFO')
             # Log full diagnostic snapshot so the failure case is
             # debuggable from a user-uploaded log alone (#619).
@@ -679,6 +736,21 @@ class SerialBoard:
             return
         resp = '\n'.join(resp_lines)
 
+        # Detection judges its own reply (expect_unsupported above). The
+        # field firmwares answer every line that is not a command, the reset's
+        # wake newline included; a board still booting at the open answers it
+        # after the wake's drain, so that rejection lands in INFO's reply,
+        # ahead of the board's answer. Beside the answer it is the wake's late
+        # answer; with no answer it is INFO's failure.
+        errors = [line for line in resp_lines if _reads_as_firmware_error(line)]
+        if errors:
+            if any(INFO_ANSWER_MARK in line for line in resp_lines):
+                _serial_log.info(
+                    f"{self._label} DETECT the wake's late answer, ahead of INFO's: {errors!r}"
+                )
+            else:
+                _serial_log.warning(f'{self._label} FIRMWARE ERROR: INFO -> {resp_lines}')
+
         # Accumulate non-empty response bytes so _reset_firmware
         # can track whether any detection attempt ever saw output.
         # Only non-empty lines count -- empty strings from readline
@@ -688,8 +760,21 @@ class SerialBoard:
         self._detect_response_bytes = prev + sum(len(ln) for ln in resp_lines if ln)
         resp_stripped = resp.strip()
 
+        # A board at its prompt has answered, so it is not silent, but no
+        # firmware did: the reset ladder goes on to its soft reset, which
+        # starts the firmware again, where taking the prompt's traceback for
+        # a firmware's answer left the board connected with no axes.
+        if any(PROMPT_ANSWER_MARK in line for line in resp_lines):
+            self._no_firmware_answered()
+            logger.info(f'{self._label} INFO was answered by the MicroPython prompt')
+            _serial_log.warning(
+                f'{self._label} DETECT the prompt answered, no firmware: {resp_lines!r}'
+            )
+            return
+
         # Board is responding -- mark it even if we can't parse a version
         self.firmware_responding = True
+        self.speaks_5_0 = any(is_a_status_line_of_this_language(line) for line in resp_lines)
 
         # v3.0 STUB: JSON Lines protocol detection
         if resp_stripped.startswith('{'):
@@ -698,18 +783,13 @@ class SerialBoard:
         else:
             self.protocol_version = ProtocolVersion.LEGACY
 
-        # Try to parse version number (v3.0+ firmware)
-        match = re.search(r'v(\d+\.\d+(?:\.\d+)?)', resp)
-        if match:
-            self.firmware_version = match.group(1)
+        # A version is stated by the 3.0 firmware on; a date by every format.
+        # A date this answer does not state leaves the one read before.
+        self.firmware_version, date = version_and_date_stated(resp)
+        if self.firmware_version is not None:
             logger.info(f'{self._label} Firmware version: {self.firmware_version}')
-        else:
-            self.firmware_version = None
-
-        # Try to parse firmware date (all firmware formats)
-        date_match = re.search(r'(\d{4}-\d{2}-\d{2})', resp)
-        if date_match:
-            self.firmware_date = date_match.group(1)
+        if date is not None:
+            self.firmware_date = date
             logger.info(f'{self._label} Firmware date: {self.firmware_date}')
 
         if self.firmware_version:
@@ -718,6 +798,13 @@ class SerialBoard:
             logger.info(
                 f'{self._label} Legacy firmware (no version string, date={self.firmware_date})'
             )
+
+    def _no_firmware_answered(self) -> None:
+        """Record a detect that no firmware answered."""
+        self.firmware_version = None
+        self.firmware_responding = False
+        self.speaks_5_0 = False
+        self.protocol_version = ProtocolVersion.LEGACY
 
     def detect_firmware_version(self):
         """Re-detect firmware version from the connected board.
@@ -951,7 +1038,7 @@ class SerialBoard:
                 )
 
                 resp_str = str(response)
-                if 'ERROR' in resp_str or 'FAIL' in resp_str or 'exceeds safe' in resp_str:  # noqa: SIM102
+                if _reads_as_firmware_error(resp_str):  # noqa: SIM102
                     # Capability probes (e.g. motor_stop sending STOP to
                     # firmware that may or may not support it) pass
                     # expect_unsupported=True so the warning doesn't
@@ -1124,153 +1211,3 @@ class SerialBoard:
             finally:
                 if self.driver is not None:
                     self.driver.timeout = saved_timeout
-
-    def _write_command_fast(self, command: str):
-        """Write-only fast path: send command without reading a response.
-
-        Emits a FAST entry to serial.log with lock-wait, write, and total
-        timing -- the exchange_command path logs end-to-end duration, but the
-        fast path is exactly what stim uses and without this line every stim
-        write is invisible in serial.log. Also reports in_waiting at entry so
-        response backlog from prior fast-path writes shows up in the trace.
-
-        Raises:
-            BoardNoReplyError: the write timed out; the port stays open.
-            BoardPortFailedError: the port is closed, or the write failed,
-                which closes it.
-        """
-        t_enter = host_clock.steady_ns()
-        with self._lock:
-            t_lock = host_clock.steady_ns()
-            if self.driver is None:
-                raise BoardPortFailedError(f'{command}: the port is closed')
-
-            try:
-                in_waiting = self.driver.in_waiting
-            except Exception:
-                in_waiting = -1
-
-            stream = command.encode('utf-8') + b'\n'
-            t_before_write = host_clock.steady_ns()
-            try:
-                self.driver.write(stream)
-            except serial.SerialTimeoutException as e:
-                logger.error(f'{self._label} _write_command_fast({command}) timed out')
-                raise BoardNoReplyError(f'{command}: the write to the board timed out') from e
-            except (serial.SerialException, OSError) as e:
-                now = time.monotonic()
-                last = getattr(self, '_last_error_log_time', 0.0)
-                interval = getattr(self, '_error_log_interval', 2.0)
-                if now - last >= interval:
-                    logger.error(f'{self._label} _write_command_fast({command}) failed: {e}')
-                    self._last_error_log_time = now
-                self._close_driver()
-                raise BoardPortFailedError(f'{command}: the port failed: {e}') from e
-
-            t_after_write = host_clock.steady_ns()
-            lock_wait_ms = (t_lock - t_enter) / 1e6
-            write_ms = (t_after_write - t_before_write) / 1e6
-            total_ms = (t_after_write - t_enter) / 1e6
-            _serial_log.info(
-                f'{self._label} FAST {command}: {len(stream)}B '
-                f'in_waiting={in_waiting}B lock_wait={lock_wait_ms:.2f}ms '
-                f'write={write_ms:.2f}ms total={total_ms:.2f}ms'
-            )
-
-    # ------------------------------------------------------------------
-    # Raw REPL -- file operations on board filesystem
-    # ------------------------------------------------------------------
-    def enter_raw_repl(self, soft_reset=True):
-        """Interrupt firmware and enter MicroPython raw REPL.
-
-        While in raw REPL, normal commands (exchange_command) cannot be
-        used. Call exit_raw_repl() when done to reboot the firmware.
-
-        Args:
-            soft_reset: If True (default), soft-reset after entering raw REPL
-                for a clean MicroPython state. Set to False for old firmware
-                with WDT (soft reset kills the Timer that feeds WDT).
-
-        Returns True on success, False on failure.
-        """
-        with self._lock:
-            if self.driver is None:
-                self._open_serial()
-            if _enter_raw_repl(self.driver, soft_reset=soft_reset):
-                self._in_raw_repl = True
-                logger.info(f'{self._label} Entered raw REPL')
-                return True
-            logger.error(f'{self._label} Failed to enter raw REPL')
-            return False
-
-    def exit_raw_repl(self):
-        """Exit raw REPL and reboot firmware.
-
-        After exit, the board reboots and firmware resumes. The serial
-        connection remains open -- call exchange_command() normally after.
-        """
-        with self._lock:
-            if self.driver is None:
-                return
-            _exit_raw_repl(self.driver)
-            self._in_raw_repl = False
-            logger.info(f'{self._label} Exited raw REPL, firmware rebooting')
-
-    def repl_list_files(self):
-        """List files on board filesystem (must be in raw REPL).
-
-        Returns list of filenames, or empty list on failure.
-        """
-        with self._lock:
-            if not self._in_raw_repl or self.driver is None:
-                logger.error(f'{self._label} repl_list_files: not in raw REPL')
-                return []
-            return _list_files(self.driver)
-
-    def repl_read_file(self, filename, verify=True):
-        """Read a file from the board (must be in raw REPL).
-
-        Returns file contents as bytes, or None on failure.
-        """
-        with self._lock:
-            if not self._in_raw_repl or self.driver is None:
-                logger.error(f'{self._label} repl_read_file: not in raw REPL')
-                return None
-            return _read_file(self.driver, filename, verify=verify)
-
-    def repl_write_file(self, filename, data):
-        """Write a file to the board with SHA256 verification (must be in raw REPL).
-
-        Atomic write with backup: writes to .tmp, verifies SHA256,
-        backs up existing file to .bak, then renames.
-
-        Returns True on success, False on failure.
-        """
-        with self._lock:
-            if not self._in_raw_repl or self.driver is None:
-                logger.error(f'{self._label} repl_write_file: not in raw REPL')
-                return False
-            return _write_file(self.driver, filename, data)
-
-    def repl_exec(self, code, timeout=10):
-        """Execute arbitrary code in raw REPL (must be in raw REPL).
-
-        Returns (stdout, stderr) as bytes tuple, or None on error.
-        """
-        with self._lock:
-            if not self._in_raw_repl or self.driver is None:
-                logger.error(f'{self._label} repl_exec: not in raw REPL')
-                return None
-            from _lumascope.drivers.raw_repl import raw_exec as _raw_exec
-
-            return _raw_exec(self.driver, code, timeout=timeout)
-
-    def verify_firmware_running(self, timeout=10):
-        """Verify firmware is responding after raw REPL exit.
-
-        Returns firmware response string, or None if not responding.
-        """
-        with self._lock:
-            if self.driver is None:
-                return None
-            return _verify_firmware_running(self.driver, timeout=timeout)

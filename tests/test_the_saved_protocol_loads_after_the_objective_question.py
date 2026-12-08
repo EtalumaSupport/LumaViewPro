@@ -23,7 +23,18 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
 from tests.ast_seams import find_def, parse_module
+from tests.gesture_fakes import worker_submit_reported
+
+
+@pytest.fixture(autouse=True)
+def the_load_runs_off_the_gui_thread(monkeypatch):
+    """The startup load waits on the camera lane, so it runs off the inline boundary."""
+    import ui.protocol_settings as ps
+
+    monkeypatch.setattr(ps, 'submit_reported', worker_submit_reported)
 
 
 class TestTheStartupOrder:
@@ -123,7 +134,7 @@ class TestTheContinuationRunsOnEveryOutcome:
     def test_it_is_withheld_while_settings_are_provisional(self):
         """The one None that must NOT resolve: the host re-asks later."""
         src = self._prompt_source()
-        assert 'settings_are_provisional' in src, (
+        assert 'settings_set_aside' in src, (
             'the continuation runs even while settings are provisional, where '
             'the question is owed but its answer could not be kept'
         )
@@ -171,7 +182,8 @@ class TestAnEmptyPathIsNoSavedProtocol:
             'ctx',
             SimpleNamespace(
                 settings=settings,
-                update_settings=settings_writer(settings),
+                worker_pool=object(),
+                set_setting=settings_writer(settings),
                 set_protocol_filepath=protocol_filepath_writer(settings),
                 session=SimpleNamespace(
                     create_empty_protocol=lambda: empty,
@@ -229,6 +241,7 @@ class TestARefusedStartupLoadIsShown:
             'ctx',
             SimpleNamespace(
                 settings=settings,
+                worker_pool=object(),
                 session=SimpleNamespace(
                     create_empty_protocol=lambda: object(),
                     open_remembered_protocol=refused,

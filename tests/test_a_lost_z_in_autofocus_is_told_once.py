@@ -23,6 +23,7 @@ from _lumascope.modules.exceptions import (
     MoveFaultError,
     RunFailedError,
 )
+from tests.af_drives import FOCUS_TARGET_BF_MA
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 
 RESULT_TIMEOUT_S = 60.0
@@ -33,7 +34,8 @@ def af_session(tmp_path):
     settings = headless_settings(tmp_path, acquiring=('BF',))
     # A protocol built from these focuses each step from the same Z.
     settings['BF']['autofocus'] = True
-    settings['BF']['focus'] = 3000.0
+    settings['BF']['focus_z_um'] = 3000.0
+    settings['BF']['illumination_ma'] = FOCUS_TARGET_BF_MA
     with open_composite_session(settings) as (session, runner):
         # Clear of the travel limit the home leaves Z at, over a scene with a
         # focus there, so the sweep reaches its frames.
@@ -55,7 +57,7 @@ def _stall_the_sweeps_z(monkeypatch, session):
         if threading.current_thread().name == 'autofocus_thread':
             frames.append(None)
             if len(frames) == 3:
-                session.scope.simulation.hold_axis('Z', 0.5)
+                session.scope.simulation.start_hold_axis('Z', 0.5)
         return real(imaging, *args, **kwargs)
 
     monkeypatch.setattr(imaging_type, 'capture_still', arming)
@@ -112,8 +114,8 @@ def test_a_protocol_step_whose_autofocus_loses_z_is_told_by_the_stall_and_the_en
 ):
     session, runner = af_session
     protocol = session.new_protocol()
-    while protocol.num_steps() > 1:
-        protocol.delete_step(protocol.num_steps() - 1)
+    while protocol.num_steps > 1:
+        protocol.delete_step(protocol.num_steps - 1)
     assert protocol.step_row(step_index=0)['Auto_Focus']
     frames = _stall_the_sweeps_z(monkeypatch, session)
     reported = _record_reports(monkeypatch)

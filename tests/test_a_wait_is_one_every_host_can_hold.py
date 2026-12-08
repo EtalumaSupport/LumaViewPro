@@ -16,8 +16,14 @@ from __future__ import annotations
 
 import pytest
 
-from _lumascope.modules.exceptions import ArgumentRefusedError
-from _lumascope.modules.finite_number import WAIT_S
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    ClaimStillLentError,
+    LaneCallStillRunningError,
+    Limits,
+    OperationWaitExpiredError,
+)
+from _lumascope.modules.finite_number import WAIT_S, refuse_unless_wait_s
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -39,9 +45,9 @@ def session(tmp_path):
 def z_held_moving(session):
     """Z mid-move and held there, so a wait on the moving axes has one to wait for."""
     motion = session.scope.motion
-    held = session.scope.simulation.hold_axis('Z')
+    held = session.scope.simulation.start_hold_axis('Z')
     motion.start_move_z(motion.get_current_position(axis='Z') + 500.0)
-    assert held.wait(_HOLD_WAIT_S), 'the Z move never reached the hold'
+    held.result(_HOLD_WAIT_S)
     yield
     session.scope.simulation.clear()
     motion.stop_motion()
@@ -60,7 +66,7 @@ def test_a_wait_on_a_moving_axis_outside_the_range_is_refused(session, z_held_mo
     assert (refused.reason, refused.argument, refused.limits) == (
         'out_of_range',
         'timeout_s',
-        WAIT_S,
+        Limits(*WAIT_S),
     )
 
 
@@ -69,14 +75,14 @@ def test_a_run_waiting_form_refuses_its_wait_before_starting_the_run(session, tm
 
     step = dict(_make_single_step_protocol().step_row(step_index=0))
     # Held, a run that started would still be live when the wait returned.
-    session.scope.simulation.hold_axis('Z')
+    session.scope.simulation.start_hold_axis('Z')
     try:
         refused = _refused(
-            lambda: session.protocol_runner().run_single_scan(
+            lambda: session.protocol_runner.run_single_scan(
                 protocol=_build_real_protocol([step]), parent_dir=str(tmp_path), timeout_s=1e12
             )
         )
-        started = session.sequenced_capture_runner.run_in_progress()
+        started = session._sequenced_capture_runner.run_in_progress()
     finally:
         session.scope.simulation.clear()
 
@@ -87,7 +93,20 @@ def test_a_run_waiting_form_refuses_its_wait_before_starting_the_run(session, tm
 def test_a_capture_whose_sum_would_wait_past_the_range_is_refused(session):
     # Each time is in range; two frames at the longest delay are not.
     refused = _refused(
-        lambda: session.scope.imaging.capture_still(sum_count=2, sum_delay_s=WAIT_S[1])
+        lambda: session.scope.imaging.capture_still(frames_summed=2, sum_delay_s=WAIT_S[1])
     )
 
-    assert (refused.reason, refused.limits) == ('out_of_range', WAIT_S)
+    assert (refused.reason, refused.limits) == ('out_of_range', Limits(*WAIT_S))
+
+
+def test_a_wait_is_said_in_figures():
+    # ``:g`` said the longest wait as 2.592e+06, to a person and to every client.
+    refused = _refused(lambda: refuse_unless_wait_s(3e6, 'timeout_s'))
+    ran_out = [
+        LaneCallStillRunningError('call_overran', 'move_z', WAIT_S[1]),
+        OperationWaitExpiredError(None, WAIT_S[1]),
+        ClaimStillLentError(WAIT_S[1]),
+    ]
+
+    assert 'from 0 to 2,592,000;' in str(refused)
+    assert [type(e).__name__ for e in ran_out if '2,592,000 s' not in str(e)] == []

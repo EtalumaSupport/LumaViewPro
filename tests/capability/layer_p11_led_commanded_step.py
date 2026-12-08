@@ -19,6 +19,7 @@ import sys
 import time
 
 from harness import HARDWARE, check, figure, hardware_session, report
+from _lumascope.modules.scope_parts import Board
 
 from _lumascope.modules.lumascope_api.illumination import LedState
 from tests.scope_fakes import channel_reading
@@ -54,7 +55,7 @@ def _ls620_simulator():
 
 
 def main():
-    session_cm = hardware_session() if HARDWARE else _ls620_simulator()
+    session_cm = hardware_session(needs=(Board.CAMERA,)) if HARDWARE else _ls620_simulator()
     with session_cm as (session, _runner):
         scope = session.scope
         illumination = scope.illumination
@@ -81,7 +82,7 @@ def main():
             figure(f'{request} mA: commanded', commanded)
             figure(f'{request} mA: state', state)
             figure(f'{request} mA: frame mean', mean)
-            recorded = record.illumination_ma.get(illumination.color2ch(LAYER))
+            recorded = record.illumination_by_address_ma.get(illumination.led_address_of(LAYER))
             figure(f'{request} mA: frame record', recorded)
             check(f'{request} mA is commanded on the step', commanded == expected, commanded)
             check(

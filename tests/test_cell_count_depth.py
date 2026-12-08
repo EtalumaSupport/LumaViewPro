@@ -16,8 +16,9 @@ import numpy as np
 from _lumascope.modules.cell_count_method import CellCountMethod
 from _lumascope.modules import image_utils
 from _lumascope.modules.post_processing import PostProcessing
-from _lumascope.modules.layer_record import release_color
+from _lumascope.modules.channel_record import release_color
 from tests.stock_channels import LED1
+from tests.installation_fixtures import shipped_grids
 
 
 def _meta(significant_bits):
@@ -25,10 +26,10 @@ def _meta(significant_bits):
         'pixel_size_um': 0.5,
         'channel': LED1,
         'objective': {'id': '10x'},
-        'exposure_time_ms': 50.0,
+        'exposure_ms': 50.0,
         'gain_db': 0.0,
         'illumination_ma': 100.0,
-        'z_pos_um': 1000.0,
+        'z_um': 1000.0,
         'plate_pos_mm': {'x': 10.0, 'y': 20.0},
         'datetime': datetime.datetime(2026, 6, 18, 12, 0, 0),
         'significant_bits': significant_bits,
@@ -54,7 +55,14 @@ def _capture_depth(post):
     captured = {}
 
     def fake_process_image(
-        image, settings, significant_bits=16, pixels_per_um=None, include_images=None
+        image,
+        settings,
+        significant_bits=16,
+        pixels_per_um=None,
+        include_images=None,
+        *,
+        baked,
+        color,
     ):
         captured['significant_bits'] = significant_bits
         return (
@@ -79,7 +87,11 @@ def test_folder_walk_threads_12bit_depth(tmp_path):
     post = PostProcessing()
     captured = _capture_depth(post)
 
-    list(post.apply_cell_count_to_folder(path=str(tmp_path), method=CellCountMethod()))
+    list(
+        post.apply_cell_count_to_folder(
+            path=str(tmp_path), method=CellCountMethod(), tiling_grids=shipped_grids()
+        )
+    )
 
     assert captured['significant_bits'] == 12
 
@@ -90,6 +102,10 @@ def test_folder_walk_legacy_file_defaults_to_container_width(tmp_path):
     post = PostProcessing()
     captured = _capture_depth(post)
 
-    list(post.apply_cell_count_to_folder(path=str(tmp_path), method=CellCountMethod()))
+    list(
+        post.apply_cell_count_to_folder(
+            path=str(tmp_path), method=CellCountMethod(), tiling_grids=shipped_grids()
+        )
+    )
 
     assert captured['significant_bits'] == 16

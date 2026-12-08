@@ -60,7 +60,7 @@ def test_the_stored_level_is_the_main_logs_whatever_its_case(stored, applied):
 def test_a_written_level_takes_effect_as_it_is_written():
     session = _session(level='INFO')
     try:
-        session.update_settings('logging.default.level', 'DEBUG')
+        session.set_setting('logging.default.level', 'DEBUG')
         assert _MAIN_LOG.level == logging.DEBUG
     finally:
         session.shutdown()
@@ -72,7 +72,7 @@ def test_debug_mode_puts_the_main_log_at_debug_whatever_the_level_says():
     session = _session(level='INFO', debug_mode=True)
     try:
         assert _MAIN_LOG.level == logging.DEBUG
-        session.update_settings('logging.default.level', 'WARNING')
+        session.set_setting('logging.default.level', 'WARNING')
         assert _MAIN_LOG.level == logging.DEBUG
     finally:
         session.shutdown()
@@ -82,7 +82,7 @@ def test_the_autofocus_score_log_follows_its_setting(caplog):
     session = _session(autofocus=True)
     try:
         assert _logs_a_focus_score(caplog)
-        session.update_settings('logging.autofocus', False)
+        session.set_setting('logging.autofocus', False)
         assert not _logs_a_focus_score(caplog)
     finally:
         session.shutdown()

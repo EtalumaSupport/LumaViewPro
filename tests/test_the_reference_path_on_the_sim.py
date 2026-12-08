@@ -36,7 +36,7 @@ def _records(caplog):
 
 @pytest.fixture
 def run_holds_the_scope(session):
-    held = session.activity_claim.try_claim('protocol', run=run_identity())
+    held = session._activity_claim.try_claim('protocol', run=run_identity())
     assert held is not None
     yield
     held.release()
@@ -68,7 +68,7 @@ def test_resetting_an_unknown_slot_is_one_objective_unknown_warning(
     assert [(n.severity, n.title) for n in centre_posts] == [
         (Severity.WARNING, 'Objective Unknown')
     ]
-    assert 'home the scope' in centre_posts[0].message
+    assert 'home the scope' in centre_posts[0].detail
     assert _records(caplog) == [(NOTIFICATIONS, logging.WARNING, False)]
     assert stand.popups == []
 
@@ -104,7 +104,7 @@ def _jog_from_the_gui(session, monkeypatch, axis):
         vc.VerticalControl._z_jog(SimpleNamespace(), +1, coarse=False)
     else:
         motion_settings.XYStageControl._xy_jog(SimpleNamespace(), axis, +1, coarse=False)
-    assert ctx.io_executor.call(IOTask(action=lambda: None), 'settle', 30.0) is None
+    assert ctx.motion_executor.call(IOTask(action=lambda: None), 'settle', 30.0) is None
 
 
 @pytest.mark.parametrize('axis', ['Z', 'X'])
@@ -114,15 +114,15 @@ def test_a_jog_with_the_objective_unknown_is_one_objective_unknown_warning(
     # Slot 3 has no objective assigned, so the step cannot be sized.
     home_sim_scope(session.scope)
     session.scope.motion.move_turret(3)
-    before = session.scope.motion.get_target_positions()
+    before = session.scope.motion.target_positions
 
     _jog_from_the_gui(session, monkeypatch, axis)
 
-    assert session.scope.motion.get_target_positions() == before
+    assert session.scope.motion.target_positions == before
     assert [(n.severity, n.title) for n in centre_posts] == [
         (Severity.WARNING, 'Objective Unknown')
     ]
-    assert 'turret slot 3 has no objective assigned' in centre_posts[0].message
+    assert 'turret slot 3 has no objective assigned' in centre_posts[0].detail
 
 
 @pytest.mark.parametrize('axis', ['Z', 'X'])
@@ -130,9 +130,9 @@ def test_a_jog_on_an_unhomed_scope_is_one_scope_not_homed_warning(
     session, monkeypatch, axis, centre_posts
 ):
     """The turret has no slot either, but the gate answers: a home is what helps."""
-    before = session.scope.motion.get_target_positions()
+    before = session.scope.motion.target_positions
 
     _jog_from_the_gui(session, monkeypatch, axis)
 
-    assert session.scope.motion.get_target_positions() == before
+    assert session.scope.motion.target_positions == before
     assert [(n.severity, n.title) for n in centre_posts] == [(Severity.WARNING, 'Scope Not Homed')]

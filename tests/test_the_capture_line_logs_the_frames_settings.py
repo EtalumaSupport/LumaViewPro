@@ -36,7 +36,9 @@ def live_scope():
 def test_a_camera_without_chunks_logs_the_applied_values_marked_applied(live_scope):
     applied_exp = live_scope.camera.set_exposure_ms(50.0)
     applied_gain = live_scope.camera.set_gain_db(6.0)
-    still = live_scope.imaging.capture_still(accept_dark=True, all_ones_check=True, timeout_s=1.0)
+    still = live_scope.imaging.capture_still(
+        accept_dark=True, measure_saturation=True, timeout_s=1.0
+    )
     # The FX2 stamps no chunks, so the record states the settings read beside the grab.
     assert still.record.exposure_source == SettingSource.READ
     assert still.record.gain_source == SettingSource.READ

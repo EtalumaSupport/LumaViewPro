@@ -15,8 +15,9 @@ import threading
 
 import pytest
 
-from _lumascope.modules.lumascope_api import AxisPosition, AxisState
-from tests.scope_fakes import build_scope
+from _lumascope.modules.lumascope_api import AxisPosition
+from _lumascope.modules.axes import AxisState
+from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
 KNOWN = (AxisState.IDLE, AxisState.MOVING)
 
@@ -24,6 +25,7 @@ KNOWN = (AxisState.IDLE, AxisState.MOVING)
 @pytest.fixture
 def scope():
     scope = build_scope(simulate=True)
+    bind_settings_like_a_session(scope)
     yield scope
     scope.motion._disconnect()
 
@@ -31,8 +33,8 @@ def scope():
 def _listen(scope):
     heard = []
 
-    def listener(axis, at):
-        heard.append((axis, at))
+    def listener(changed):
+        heard.append((changed.axis, changed.axis_position))
 
     scope.motion.add_position_listener(listener)
     return heard
@@ -59,7 +61,7 @@ def test_a_settled_move_reports_the_position_axis_positions_answers(scope):
     scope.motion.move_xy(x_um=1500.0)
 
     last_x = [at for axis, at in heard if axis == 'X'][-1]
-    assert last_x == scope.motion.axis_positions()['X']
+    assert last_x == scope.motion.axis_positions['X']
     assert last_x.state == AxisState.IDLE
     assert last_x.position_um == pytest.approx(1500.0, abs=1.0)
 
@@ -79,12 +81,12 @@ def test_a_poll_tells_its_listeners_once_every_moving_axis_is_read(scope):
     motion._driver.set_timing_mode('realistic')
     seen = []
 
-    def listener(axis, _at):
+    def listener(changed):
         if threading.current_thread().name != 'motion-monitor':
             return
-        now = motion.axis_positions()
+        now = motion.axis_positions
         if now['X'].state == now['Y'].state == AxisState.MOVING:
-            seen.append((axis, now['X'].position_um, now['Y'].position_um))
+            seen.append((changed.axis, now['X'].position_um, now['Y'].position_um))
 
     motion.add_position_listener(listener)
     # Both far from where the home leaves the stage, so both travel long.

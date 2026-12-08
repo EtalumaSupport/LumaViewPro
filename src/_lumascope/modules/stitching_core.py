@@ -12,13 +12,15 @@ import pathlib
 import time
 from collections.abc import Callable
 
+import cv2
 import numpy as np
 import pandas as pd
 
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 import _lumascope.modules.image_utils as image_utils
-import _lumascope.modules.layer_record as layer_record
+import _lumascope.modules.channel_record as channel_record
+from _lumascope.modules.exceptions import InputFramesUnusableError
 from _lumascope.modules.stitch_mode import StitchAlgorithm, StitchMode
 from _lumascope.modules.stitch_algorithms import (
     estimate_overlap_offset,
@@ -96,7 +98,7 @@ def _write_output(
     image: np.ndarray,
     tile_paths: list[pathlib.Path],
     color: str,
-    channel_colors: layer_record.ChannelColors,
+    channel_colors: channel_record.ChannelColors,
     center: dict,
     significant_bits: int,
     white_bits: int | None,
@@ -122,7 +124,7 @@ def _write_output(
         metadata=metadata,
         # The format its name states, the one its tiles share.
         ome=image_utils.is_ome_tiff(output_file_loc),
-        color=layer_record.output_color(color, channel_colors),
+        color=channel_record.output_color(color, channel_colors),
         significant_bits=metadata['significant_bits'],
         save_encoding=image_mode.encoding_for_array(image),
         white_bits=white_bits,
@@ -146,10 +148,10 @@ def _result(
     metadata: dict,
     significant_bits: int,
     white_bits: int | None,
-    channel_colors: layer_record.ChannelColors,
+    channel_colors: channel_record.ChannelColors,
 ) -> dict:
     first_row = df.iloc[0]
-    color = str(first_row.get('Color', ''))
+    color = str(first_row.get('channel', ''))
     center = metadata['center']
     return_image = _write_output(
         path=path,
@@ -172,6 +174,12 @@ def _result(
     }
 
 
+# Why a stitching method could not make its mosaic, after the method's name.
+_NO_PIXEL_SIZE = "needs the tiles' pixel size, and they state none"
+_NO_CANVAS = "found no mosaic size from the tiles' positions"
+_NO_MEMORY = 'needs more memory than this computer has free'
+
+
 def _failure(algorithm: str, error: str, center: dict | None = None) -> dict:
     metadata = {'algorithm': algorithm}
     if center is not None:
@@ -184,8 +192,10 @@ def _failure(algorithm: str, error: str, center: dict | None = None) -> dict:
     }
 
 
-def _failure_reason(failures: list[dict[str, str]]) -> str:
-    return '; '.join(f'{item["algorithm"]}: {item["error"]}' for item in failures)
+def _failure_message(failures: list[dict[str, str]]) -> str:
+    # Each failure's words name its method as a person reads it; the
+    # algorithm's id stays in ``fallback_failures`` for a program.
+    return '; '.join(item['error'] for item in failures)
 
 
 def _run_fallback_chain(
@@ -216,7 +226,7 @@ def _run_fallback_chain(
             if failures:
                 metadata['fallback_from'] = failures[0]['algorithm']
                 metadata['fallback_failures'] = failures
-                metadata['fallback_reason'] = _failure_reason(failures)
+                metadata['fallback_message'] = _failure_message(failures)
                 logger.warning(
                     '[Stitch] %s failed; using %s for well=%s color=%s tile_group=%s. Reason: %s',
                     failures[0]['algorithm'],
@@ -224,7 +234,7 @@ def _run_fallback_chain(
                     context.get('well', ''),
                     context.get('color', ''),
                     context.get('tile_group_id', ''),
-                    metadata['fallback_reason'],
+                    metadata['fallback_message'],
                 )
             return result
 
@@ -238,7 +248,7 @@ def _run_fallback_chain(
     if last_result is None:
         return _failure('channel_aware_stitcher', 'no stitching algorithms configured')
     last_result.setdefault('metadata', {})['fallback_failures'] = failures
-    last_result['metadata']['fallback_reason'] = _failure_reason(failures)
+    last_result['metadata']['fallback_message'] = _failure_message(failures)
     return last_result
 
 
@@ -251,12 +261,12 @@ def overlap_stitcher(
     algorithm: StitchAlgorithm = StitchAlgorithm.QUALITY_LOCAL_NCC,
     blend_mode: str = 'source_preserving',
     *,
-    channel_colors: layer_record.ChannelColors,
+    channel_colors: channel_record.ChannelColors,
 ) -> dict:
     """Use the newest stage-position + overlap-registration stitch math."""
     center = _center_metadata(df)
     if pixel_size_um is None or pixel_size_um <= 0:
-        return _failure('overlap_stitcher', 'pixel_size_um must be greater than 0', center)
+        return _failure('overlap_stitcher', f'overlap matching {_NO_PIXEL_SIZE}', center)
 
     try:
         frame = df.copy()
@@ -290,7 +300,7 @@ def overlap_stitcher(
         frame['y_pix'] = ((frame['Y'] - y_min) * 1000 / pixel_size_um).round().astype(int)
 
         if int(frame['x_pix'].max() + image_w) <= 0 or int(frame['y_pix'].max() + image_h) <= 0:
-            return _failure('overlap_stitcher', 'invalid stitched image dimensions', center)
+            return _failure('overlap_stitcher', f'overlap matching {_NO_CANVAS}', center)
         nominal_output_shape = (
             int(frame['y_pix'].max() + image_h),
             int(frame['x_pix'].max() + image_w),
@@ -317,10 +327,16 @@ def overlap_stitcher(
             stitched_img.shape,
             stitched_img.dtype,
         )
-    except Exception as exc:
+    except (cv2.error, MemoryError) as exc:
+        # A match that cannot run, or a canvas too large: the next algorithm
+        # may still place the tiles. A tile it cannot read is refused as
+        # itself, and anything else is a defect.
+        logger.warning('[Stitch] overlap matching failed: %s: %s', type(exc).__name__, exc)
         return _failure(
             'overlap_stitcher',
-            f'overlap stitching failed: {type(exc).__name__}: {exc}',
+            'overlap matching could not match the tiles where they overlap'
+            if isinstance(exc, cv2.error)
+            else f'overlap matching {_NO_MEMORY}',
             center,
         )
 
@@ -348,7 +364,7 @@ def fft_phase_stitcher(
     pixel_size_um: float | None,
     output_file_loc: pathlib.Path | None = None,
     *,
-    channel_colors: layer_record.ChannelColors,
+    channel_colors: channel_record.ChannelColors,
 ) -> dict:
     """Fast, stage-constrained preview registration for real overlaps only."""
     return overlap_stitcher(
@@ -369,12 +385,14 @@ def stage_position_stitcher(
     pixel_size_um: float | None,
     output_file_loc: pathlib.Path | None = None,
     *,
-    channel_colors: layer_record.ChannelColors,
+    channel_colors: channel_record.ChannelColors,
 ) -> dict:
     """Place tiles by recorded stage position without registration correction."""
     center = _center_metadata(df)
     if pixel_size_um is None or pixel_size_um <= 0:
-        return _failure('stage_position_stitcher', 'pixel_size_um must be greater than 0', center)
+        return _failure(
+            'stage_position_stitcher', f'stage-position placement {_NO_PIXEL_SIZE}', center
+        )
 
     try:
         frame = df.copy()
@@ -410,7 +428,9 @@ def stage_position_stitcher(
         max_x = int(frame['x_pix'].max() + image_w)
         max_y = int(frame['y_pix'].max() + image_h)
         if max_x <= min_x or max_y <= min_y:
-            return _failure('stage_position_stitcher', 'invalid stitched image dimensions', center)
+            return _failure(
+                'stage_position_stitcher', f'stage-position placement {_NO_CANVAS}', center
+            )
 
         if image_utils.is_color_image(sample):
             stitched_img = np.zeros((max_y - min_y, max_x - min_x, 3), dtype=sample.dtype)
@@ -444,10 +464,12 @@ def stage_position_stitcher(
             stitched_img.shape,
             stitched_img.dtype,
         )
-    except Exception as exc:
+    except MemoryError as exc:
+        # A canvas too large: the simple grid's may still fit.
+        logger.warning('[Stitch] stage-position placement failed: %r', exc)
         return _failure(
             'stage_position_stitcher',
-            f'stage-position stitching failed: {type(exc).__name__}: {exc}',
+            f'stage-position placement {_NO_MEMORY}',
             center,
         )
 
@@ -473,7 +495,7 @@ def simple_position_stitcher(
     df: pd.DataFrame,
     output_file_loc: pathlib.Path | None = None,
     *,
-    channel_colors: layer_record.ChannelColors,
+    channel_colors: channel_record.ChannelColors,
 ) -> dict:
     """Place tiles by X/Y rank, preserving the legacy no-overlap behavior."""
     try:
@@ -558,10 +580,11 @@ def simple_position_stitcher(
             stitched_img.shape,
             stitched_img.dtype,
         )
-    except Exception as exc:
+    except MemoryError as exc:
+        logger.warning('[Stitch] grid placement failed: %r', exc)
         return _failure(
             'simple_position_stitcher',
-            f'simple-position stitching failed: {type(exc).__name__}: {exc}',
+            f'grid placement {_NO_MEMORY}',
             None,
         )
 
@@ -584,7 +607,7 @@ def channel_aware_stitcher(
     output_file_loc: pathlib.Path | None = None,
     stitching_mode: StitchMode = StitchMode.QUALITY,
     *,
-    channel_colors: layer_record.ChannelColors,
+    channel_colors: channel_record.ChannelColors,
 ) -> dict:
     """Route channels through the preferred algorithm and fallbacks.
 
@@ -592,8 +615,20 @@ def channel_aware_stitcher(
     NCC. Both use recorded stage geometry and retain source pixels.
     """
     mode = StitchMode(stitching_mode)
-    sample, _, _ = _read_tile_with_depth(path, df.iloc[0]['Filepath'])
-    overlap = infer_stage_overlap(df, pixel_size_um=pixel_size_um, tile_shape=sample.shape[:2])
+    # Tiles of other sizes, or mono beside colour, have no canvas any
+    # algorithm can place them on: refused once, from their headers, before
+    # any is tried.
+    shapes = {name: image_utils.read_image_geometry(path / name)[0] for name in df['Filepath']}
+    if len(set(shapes.values())) > 1:
+        detail = ', '.join(
+            f'{name} {"x".join(str(n) for n in shape)}' for name, shape in shapes.items()
+        )
+        raise InputFramesUnusableError(
+            f'Cannot stitch these tiles: they are not all one size and kind ({detail}).',
+            'images_not_one_shape',
+        )
+    tile_shape = next(iter(shapes.values()))[:2]
+    overlap = infer_stage_overlap(df, pixel_size_um=pixel_size_um, tile_shape=tile_shape)
     logger.info(
         '[Stitch] mode=%s inferred_overlap x=%s%% y=%s%% has_overlap=%s source=%s',
         mode,
@@ -638,7 +673,7 @@ def channel_aware_stitcher(
         chain,
         context={
             'well': row0.get('Well', ''),
-            'color': row0.get('Color', ''),
+            'color': row0.get('channel', ''),
             'tile_group_id': row0.get('Tile Group ID', ''),
         },
     )

@@ -40,7 +40,6 @@ _real_base_module('kivy.uix.floatlayout', FloatLayout=_StubWidget)
 
 import _lumascope.modules.app_context as _app_ctx
 import ui.main_display as main_display
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules.exceptions import RecordingRefusedError
 from _lumascope.modules.operation import Operation, join_callback_thread
 from tests.pool_fakes import run_task_now
@@ -64,11 +63,11 @@ class _Controller:
     def __init__(self, error=None):
         self.error = error
         self.is_recording = False
-        self.save_folder = None
+        self.recording_dir = None
         self.stop_calls = 0
         self.start_calls = 0
 
-    def start(self, false_color_on=False):
+    def start(self):
         self.start_calls += 1
         if self.error is not None:
             raise self.error
@@ -89,10 +88,6 @@ class _ImmediateClock:
         callback(0)
 
     @staticmethod
-    def schedule_interval(callback, timeout):
-        return object()
-
-    @staticmethod
     def unschedule(event):
         pass
 
@@ -106,8 +101,10 @@ def _make_display(monkeypatch, controller):
     display._recording_poll = None
 
     monkeypatch.setattr(main_display, 'Clock', _ImmediateClock)
+    # The recording poll's schedule: a handle the cleanup cancels, never ticked here.
+    monkeypatch.setattr(main_display, 'schedule_ui_interval', lambda *a: object())
     monkeypatch.setattr(main_display.gui_logger, 'button', lambda *a, **kw: None)
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     ctx = MagicMock()
     ctx.session.manual_recording = controller
 
@@ -211,8 +208,6 @@ class TestStartOrStopIsTheApisAnswer:
     def test_a_finished_recording_stops_the_poll_and_draws_the_button_idle(self, monkeypatch):
         controller = _Controller()
         display, toggle, _ctx = _make_display(monkeypatch, controller)
-        titles = []
-        monkeypatch.setattr(ui_helpers, 'set_title_event_text', titles.append)
         toggle.press()
         display.record_button()
         assert display._recording_poll is not None
@@ -222,5 +217,4 @@ class TestStartOrStopIsTheApisAnswer:
         join_callback_thread()
 
         assert display._recording_poll is None
-        assert titles == [None]
         assert toggle.state == 'normal'

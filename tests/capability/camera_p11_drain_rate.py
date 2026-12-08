@@ -7,7 +7,7 @@ splits the cause. Each size is read twice: the normal pipeline through the
 diagnostic probe (the stream's own delivered count over 10 s), then a drain
 in which the unpack worker is paused and a loop only waits for each finished
 buffer and hands it straight back to the camera (the driver's
-`_drain_finished_buffers`, the unpack benchmark's own loop), timed over
+`_drain_finished_buffers`), timed over
 DRAIN_FRAMES. A drain at 66 puts the gap in LumaViewPro's pipeline; a drain
 at the normal rate puts it in the stream's configuration.
 
@@ -69,7 +69,9 @@ import time
 import traceback
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, report, void
+from _lumascope.modules.scope_parts import Board
 from _lumascope.drivers import host_clock
+from _lumascope.drivers.exceptions import HardwareError
 
 EXPOSURE_MS = 5
 WINDOW_S = 10
@@ -166,6 +168,15 @@ def _changed(before, after):
 _TRANSFER = ('U3vStreamChannelTransferRequestCount', 'U3vStreamChannelBulkTransferSize')
 
 
+def _written(write, value):
+    """'written', or the failure's words: a refused cell is the sweep's record, not its end."""
+    try:
+        write(value)
+    except HardwareError as e:
+        return f'FAILED: {e}'
+    return 'written'
+
+
 def _steps(info):
     """The values a sweep tries for one node: from its current value up to its maximum.
 
@@ -199,8 +210,8 @@ def _sweep(scope, dump):
             for size in _steps(size_info):
                 with driver.update_camera_config():
                     wrote = (
-                        driver.set_num_max_queued_urbs(count),
-                        driver.set_max_transfer_size(size),
+                        _written(driver.set_num_max_queued_urbs, count),
+                        _written(driver.set_max_transfer_size, size),
                     )
                 nodemap = driver.data_stream.NodeMaps()[0]
                 read = tuple(driver._diag_probe_node(nodemap, n).get('value') for n in _TRANSFER)
@@ -665,9 +676,9 @@ def _measure(session):
     cam = scope.camera
     figure('camera_model', scope.capabilities.camera_model)
     figure('firmware', scope.diagnostics.run_pylon_diagnostic_probe(0).get('camera'))
-    if not scope.imaging.is_streaming():
+    if not scope.imaging.read_streaming():
         scope.imaging.enable_streaming()
-    check('the camera is streaming', scope.imaging.is_streaming())
+    check('the camera is streaming', scope.imaging.read_streaming())
     figure('exposure_ms', cam.set_exposure_ms(EXPOSURE_MS))
     cam.set_image_mode('8bit')
 
@@ -698,7 +709,7 @@ def _measure(session):
 
 def main():
     if HARDWARE:
-        with hardware_session() as (session, _runner):
+        with hardware_session(needs=(Board.CAMERA,)) as (session, _runner):
             _measure(session)
         return
     session, _live = make_session('probe_drain_rate')

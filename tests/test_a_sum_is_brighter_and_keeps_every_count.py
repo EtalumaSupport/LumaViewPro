@@ -21,8 +21,10 @@ an 8-bit camera was offered only the 8-bit image mode.
 
 from __future__ import annotations
 
+import concurrent.futures
 import datetime
 import pathlib
+import tracemalloc
 
 import numpy as np
 import pandas as pd
@@ -30,14 +32,19 @@ import pytest
 import tifffile as tf
 
 from _lumascope.modules import image_mode, image_utils, zprojection
-from _lumascope.modules.exceptions import FrameDepthError
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    FrameDepthError,
+    Limits,
+    ValueClampedNotice,
+)
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.stack_builder import StackBuilder
 from _lumascope.modules.zprojector import ZProjector
 from tests.scope_fakes import build_scope, bind_settings_like_a_session
 from tests.settings_fixtures import complete_settings
-from _lumascope.modules.layer_record import release_color
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.channel_record import GRAY, release_colors
 from _lumascope.modules.zproject_method import ZProjectMethod
 from tests.stock_channels import LED0, LED1, LED2
 
@@ -106,7 +113,7 @@ def test_a_value_past_what_the_sum_can_reach_is_still_refused():
 def test_an_8bit_cameras_sum_keeps_every_count(sim_camera):
     scope = sim_camera('Mono8')
     still = scope.imaging.capture_still(
-        sum_count=4, force_to_8bit=False, accept_dark=True, timeout_s=2.0
+        frames_summed=4, force_to_8bit=False, accept_dark=True, timeout_s=2.0
     )
     assert still.image.dtype == np.uint16
     assert int(still.image.max()) == 4 * WHITE['Mono8']
@@ -116,8 +123,8 @@ def test_an_8bit_cameras_sum_keeps_every_count(sim_camera):
 
 def test_a_12bit_sum_renders_brighter_not_dimmer(sim_camera):
     scope = sim_camera('Mono12')
-    one = scope.imaging.get_image(force_to_8bit=True, sum_count=1)
-    two = scope.imaging.get_image(force_to_8bit=True, sum_count=2)
+    one = scope.imaging.capture_image(force_to_8bit=True, frames_summed=1)
+    two = scope.imaging.capture_image(force_to_8bit=True, frames_summed=2)
     assert int(one.max()) == 255
     assert int(two.max()) == 255
 
@@ -125,7 +132,7 @@ def test_a_12bit_sum_renders_brighter_not_dimmer(sim_camera):
 def test_the_depth_of_a_sum_needs_no_count(sim_camera):
     scope = sim_camera('Mono12')
     still = scope.imaging.capture_still(
-        sum_count=4, force_to_8bit=False, accept_dark=True, timeout_s=2.0
+        frames_summed=4, force_to_8bit=False, accept_dark=True, timeout_s=2.0
     )
     assert int(still.image.max()) == 4 * WHITE['Mono12']
     assert still.significant_bits == 14
@@ -133,13 +140,104 @@ def test_the_depth_of_a_sum_needs_no_count(sim_camera):
     assert int(still.image.max()) <= (1 << still.significant_bits) - 1
 
 
+def test_a_sum_holds_its_total_not_every_frame(sim_camera):
+    """A sum adds each frame as it is kept, so the capture's memory does not
+    grow with the count: a 30-frame sum peaks near one frame's total and two
+    frames, not 30 frames held until the last."""
+    imaging = sim_camera('Mono12').imaging
+    frame_bytes = imaging.capture_image(force_to_8bit=False, frames_summed=1).nbytes
+    tracemalloc.start()
+    try:
+        imaging.capture_image(force_to_8bit=False, frames_summed=30)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # A uint32 total is two frames' bytes; with the first, the current and
+    # the uint16 result, about five. Thirty frames held would be thirty.
+    assert peak < 10 * frame_bytes, (peak, frame_bytes)
+
+
 def test_the_record_carries_the_count_and_each_frames_depth(sim_camera):
     scope = sim_camera('Mono12')
     record = scope.imaging.capture_still(
-        sum_count=3, force_to_8bit=False, accept_dark=True, timeout_s=2.0
+        frames_summed=3, force_to_8bit=False, accept_dark=True, timeout_s=2.0
     ).record
     assert record.frames_summed == 3
     assert record.frame_significant_bits == 12
+
+
+def test_a_sum_of_fewer_than_one_frame_is_refused(sim_camera):
+    """A count is a whole number of at least 1, as a stored sum is; under it,
+    both capture members refuse the count by name before the camera is asked."""
+    imaging = sim_camera('Mono12').imaging
+    members = {'capture_still': imaging.capture_still, 'capture_image': imaging.capture_image}
+    taken = {}
+    for name, member in members.items():
+        for count in (0, -1):
+            try:
+                member(frames_summed=count, force_to_8bit=False)
+            except ArgumentRefusedError as refusal:
+                taken[name, count] = (refusal.reason, refusal.argument)
+            else:
+                taken[name, count] = 'taken'
+    assert taken == dict.fromkeys(taken, ('out_of_range', 'frames_summed'))
+    assert len(taken) == 4
+
+
+def _clamp_notices(centre_posts):
+    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
+
+
+_SUM_HELD = str(ValueClampedNotice([('camera', 'frames_summed', 101.0, 100.0)]))
+
+
+def test_a_still_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera, centre_posts):
+    """A sum holds 1 to 100 frames, as a stored sum does; a caller's count
+    above it is summed at 100, the record says so, and the still tells it once."""
+    still = sim_camera('Mono8').imaging.capture_still(
+        frames_summed=101, force_to_8bit=False, accept_dark=True, timeout_s=2.0
+    )
+    assert still.record.frames_summed == 100
+    assert int(still.image.max()) == 100 * WHITE['Mono8']
+    assert _clamp_notices(centre_posts) == [_SUM_HELD]
+
+
+def test_an_image_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera, centre_posts):
+    image = sim_camera('Mono8').imaging.capture_image(frames_summed=101, force_to_8bit=False)
+    assert int(image.max()) == 100 * WHITE['Mono8']
+    assert _clamp_notices(centre_posts) == [_SUM_HELD]
+
+
+def test_a_refused_capture_of_more_than_100_frames_tells_no_clamp(sim_camera, centre_posts):
+    """The sum is held before the waits are judged, so a still refused by
+    its wait was held and never taken: nothing says it was set at 100."""
+    with pytest.raises(ArgumentRefusedError) as refused:
+        sim_camera('Mono8').imaging.capture_still(frames_summed=101, timeout_s=-1.0)
+    assert (refused.value.reason, refused.value.argument) == ('out_of_range', 'timeout_s')
+    assert _clamp_notices(centre_posts) == []
+
+
+def test_a_lane_still_of_more_than_100_frames_is_refused_by_its_range(sim_camera):
+    """``submit_still``'s count is a channel's stored sum, which a write
+    already holds at 100; one above it from a hand-edited file is refused
+    (Eric 2026-11-17, "Keep refusing"), never summed short and untold."""
+    waiter = concurrent.futures.Future()
+    waiter.set_running_or_notify_cancel()
+    with pytest.raises(ArgumentRefusedError) as refused:
+        sim_camera('Mono8').imaging.submit_still(
+            lambda: None,
+            'submit_still',
+            waiter=waiter,
+            timeout_s=0.0,
+            frames_summed=101,
+            sum_delay_s=0.0,
+            write_bound_s=1.0,
+        )
+    assert (refused.value.reason, refused.value.argument, refused.value.limits) == (
+        'out_of_range',
+        'frames_summed',
+        Limits(1, 100),
+    )
 
 
 @pytest.mark.parametrize(('pixel_format', 'frames'), [('Mono8', 3), ('Mono8', 4), ('Mono12', 3)])
@@ -148,7 +246,11 @@ def test_a_sum_of_blown_frames_reads_saturated(sim_camera, pixel_format, frames)
     one frame's white, still reads blown."""
     scope = sim_camera(pixel_format)
     record = scope.imaging.capture_still(
-        sum_count=frames, all_ones_check=True, force_to_8bit=False, accept_dark=True, timeout_s=2.0
+        frames_summed=frames,
+        measure_saturation=True,
+        force_to_8bit=False,
+        accept_dark=True,
+        timeout_s=2.0,
     ).record
     assert record.saturated_fraction == 1.0
 
@@ -164,7 +266,9 @@ def ls620_session():
 
 def test_an_ls620_sum_is_16bit_and_tagged_by_its_reach(ls620_session):
     imaging = ls620_session.scope.imaging
-    still = imaging.capture_still(sum_count=4, force_to_8bit=False, accept_dark=True, timeout_s=2.0)
+    still = imaging.capture_still(
+        frames_summed=4, force_to_8bit=False, accept_dark=True, timeout_s=2.0
+    )
     assert still.image.dtype == np.uint16
     assert still.significant_bits == 10
     assert still.record.frame_significant_bits == 8
@@ -214,8 +318,8 @@ def _write(
             **counted,
             'datetime': datetime.datetime(2026, 10, 4, 12, 0, 0),
             'plate_pos_mm': {'x': 0.0, 'y': 0.0},
-            'z_pos_um': 0.0,
-            'exposure_time_ms': 50.0,
+            'z_um': 0.0,
+            'exposure_ms': 50.0,
             'gain_db': 0.0,
             'illumination_ma': 0.0,
             'pixel_size_um': 0.5,
@@ -232,7 +336,7 @@ def _write(
                 'serial_number': 'SN0',
                 'camera_model': 'MT9P031',
             },
-            'plate': {'name': '96-well', 'rows': 8, 'columns': 12, 'well_label': 'A1'},
+            'labware': {'id': '96-well', 'rows': 8, 'columns': 12, 'well_label': 'A1'},
         },
         ome=ome,
         color=release_color(color),
@@ -244,7 +348,7 @@ def _write(
 
 def test_a_sum_projection_of_8bit_slices_keeps_its_counts():
     slices = [np.full((4, 4), 200, dtype=np.uint8) for _ in range(3)]
-    projected = zprojection.zproject(slices, ZProjectMethod.Sum)
+    projected = zprojection.zproject(slices, ZProjectMethod.SUM)
     assert projected.dtype == np.uint16
     assert int(projected.max()) == 600
 
@@ -255,7 +359,7 @@ def test_a_colour_sum_projection_does_not_wrap():
         rgb = np.zeros((4, 4, 3), dtype=np.uint8)
         rgb[:, :, 2] = 200
         slices.append(rgb)
-    result = ZProjector(has_turret=False)._zproject_for_multi_channel(slices, ZProjectMethod.Sum)
+    result = ZProjector(has_turret=False)._zproject_for_multi_channel(slices, ZProjectMethod.SUM)
     assert result['image'].dtype == np.uint16
     assert int(result['image'][:, :, 2].max()) == 600
 
@@ -265,11 +369,11 @@ def test_a_12bit_sum_projection_is_tagged_by_its_reach_and_reads_back(tmp_path):
     for z in range(3):
         name = f'A1_{LED0}_Z{z}.tiff'
         _write(tmp_path / name, np.full((8, 8), 4000, dtype=np.uint16), 12, 'right_aligned')
-        rows.append({'Color': LED0, 'Filepath': name})
+        rows.append({'channel': LED0, 'Filepath': name})
     result = ZProjector(has_turret=False)._zproject(
         path=tmp_path,
         df=pd.DataFrame(rows),
-        method='Sum',
+        method='sum',
         output_file_loc=pathlib.Path('projected.tiff'),
         channel_colors=release_colors(),
     )
@@ -294,7 +398,7 @@ def _project_summed_slices(tmp_path: pathlib.Path, method: str) -> dict:
             white=12,
             frames_summed=4,
         )
-        rows.append({'Color': LED0, 'Filepath': name})
+        rows.append({'channel': LED0, 'Filepath': name})
     ZProjector(has_turret=False)._zproject(
         path=tmp_path,
         df=pd.DataFrame(rows),
@@ -308,14 +412,14 @@ def _project_summed_slices(tmp_path: pathlib.Path, method: str) -> dict:
 def test_a_sum_projection_states_no_frame_count(tmp_path):
     # Three slices of four frames each, summed: the slice's count beside a
     # per-frame exposure would state a third of what each pixel integrates.
-    stated = _project_summed_slices(tmp_path, 'Sum')
-    assert stated['exposure_time_ms'] == 50.0
+    stated = _project_summed_slices(tmp_path, 'sum')
+    assert stated['exposure_ms'] == 50.0
     assert 'frames_summed' not in stated
 
 
 def test_a_max_projection_keeps_its_slices_frame_count(tmp_path):
     # Each output pixel is one slice's pixel, still a sum of four frames.
-    assert _project_summed_slices(tmp_path, 'Max')['frames_summed'] == 4
+    assert _project_summed_slices(tmp_path, 'max')['frames_summed'] == 4
 
 
 MIXED_PLANES = pytest.mark.parametrize(
@@ -335,8 +439,8 @@ def _mixed_planes(path: pathlib.Path, encoding: str) -> pd.DataFrame:
     _write(path / 'lumi.tiff', np.full((4, 4), 800, dtype=np.uint16), 10, encoding, 'Lumi')
     return pd.DataFrame(
         [
-            {'Filepath': 'blue.tiff', 'Color': LED0, 'Scan Count': 0, 'Z-Slice': 0},
-            {'Filepath': 'lumi.tiff', 'Color': 'Lumi', 'Scan Count': 0, 'Z-Slice': 0},
+            {'Filepath': 'blue.tiff', 'channel': LED0, 'Scan Count': 0, 'Z-Slice': 0},
+            {'Filepath': 'lumi.tiff', 'channel': 'Lumi', 'Scan Count': 0, 'Z-Slice': 0},
         ]
     ).assign(X=0.0, Y=0.0, Z=0.0)
 
@@ -371,6 +475,9 @@ def test_a_runs_stack_is_built_in_the_runs_encoding(tmp_path, encoding, unsummed
         output_file_loc=pathlib.Path('stack.ome.tiff'),
         save_encoding=encoding,
         channel_colors=release_colors(),
+        on_progress=None,
+        total_groups=1,
+        current_group=1,
     )
     assert result.status, result.error
     assert _plane_maxima(tmp_path / 'stack.ome.tiff') == sorted([unsummed, summed])
@@ -379,7 +486,7 @@ def test_a_runs_stack_is_built_in_the_runs_encoding(tmp_path, encoding, unsummed
 @MIXED_PLANES
 def test_a_manual_recordings_stack_is_built_in_its_encoding(tmp_path, encoding, unsummed, summed):
     # One recording is one channel over time: the two planes are its frames.
-    df = _mixed_planes(tmp_path, encoding).assign(Color='Lumi', **{'Scan Count': [0, 1]})
+    df = _mixed_planes(tmp_path, encoding).assign(channel='Lumi', **{'Scan Count': [0, 1]})
     result = StackBuilder(has_turret=False).create_single_recording_stack(
         df=df,
         path=tmp_path,
@@ -430,7 +537,7 @@ def test_a_file_that_states_no_white_renders_at_its_depth(tmp_path):
 
 
 def test_a_white_above_its_depth_is_refused(tmp_path):
-    with pytest.raises(ValueError, match='white at 14 bits lies above the 12-bit payload'):
+    with pytest.raises(ValueError, match='white at 14 bits lies outside 1 to the 12-bit payload'):
         _write(tmp_path / 'bad.tiff', np.zeros((4, 4), np.uint16), 12, 'right_aligned', white=14)
 
 
@@ -467,15 +574,17 @@ def test_a_video_of_summed_frames_shows_them_as_taken(tmp_path):
         _write(
             tmp_path / name, np.full((24, 32), 4096, np.uint16), 14, 'right_aligned', 'BF', white=12
         )
-        rows.append({'Filepath': name, 'Scan Count': scan, 'Color': 'BF'})
+        # Every record row carries its time; these state none.
+        rows.append({'Filepath': name, 'Scan Count': scan, 'Timestamp': ''})
 
     VideoBuilder(has_turret=False)._create_video(
         path=tmp_path,
         df=pd.DataFrame(rows),
         frame_rate_fps=10,
+        vfr=False,
         enable_timestamp_overlay=False,
         output_file_loc=pathlib.Path('out.mp4'),
-        channel_colors=release_colors(),
+        color=GRAY,
     )
 
     with av.open(str(tmp_path / 'out.mp4')) as container:
@@ -505,7 +614,7 @@ def test_each_channel_of_a_composite_is_shown_at_its_own_sum(tmp_path):
         white=12,
     )
     df = pd.DataFrame(
-        [{'Filepath': 'green.tiff', 'Color': LED1}, {'Filepath': 'red.tiff', 'Color': LED2}]
+        [{'Filepath': 'green.tiff', 'channel': LED1}, {'Filepath': 'red.tiff', 'channel': LED2}]
     )
 
     result = CompositeGeneration._create_composite_image(
@@ -528,7 +637,7 @@ def test_a_stitch_keeps_its_tiles_white(tmp_path):
     for i, x in enumerate((0.0, 1.0)):
         name = f'tile{i}.tiff'
         _write(tmp_path / name, np.full((8, 8), 4095, np.uint16), 14, 'right_aligned', white=12)
-        rows.append({'Filepath': name, 'X': x, 'Y': 0.0, 'Color': LED0})
+        rows.append({'Filepath': name, 'X': x, 'Y': 0.0, 'channel': LED0})
 
     result = simple_position_stitcher(
         tmp_path,
@@ -601,5 +710,7 @@ def test_the_post_run_build_is_told_the_runs_encoding(monkeypatch, tmp_path, pos
         save_encoding='msb_aligned',
         channel_colors=release_colors(),
         written=lambda: None,
+        stills=True,
+        recordings=False,
     ).result(timeout=5.0)
     assert asked['save_encoding'] == 'msb_aligned'

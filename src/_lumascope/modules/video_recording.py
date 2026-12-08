@@ -5,12 +5,14 @@ Video recording engine: select -> queue -> write-final-continuously.
 One engine records video for every caller (manual record, protocol video
 steps, and future REST/SDK clients). Per delivered camera frame the
 engine decides once (cadence selection), enqueues the kept frame on an
-unbounded in-RAM queue, and a dedicated writer lane writes each frame
-immediately as its final artifact -- there is no scratch buffer and no
-finalize pass. The queue is a shock absorber holding only the writer's
-current lag: drain speed decides WHEN files finish, never WHETHER.
-Capture never drops a frame because the writer is behind; the only bound
-is RAM.
+in-RAM queue, and the recording's writer lanes (as many as its caller
+names) write each frame immediately as its final artifact -- there is no
+scratch buffer and no finalize pass. The queue is a shock absorber holding
+the writers' current lag: drain speed decides WHEN files finish. Its one
+bound is the PC's memory: while frames wait beyond what the writers hold
+and the memory left is under ``MEMORY_AVAILABLE_MARGIN_BYTES``, each new
+frame is skipped, counted, so the backlog never pushes the PC into its
+pagefile or out of commit; the recording goes on.
 
 The engine sits below the UI: no Kivy imports, callers inject the
 dispatcher, writer edge, exclusivity claim, and time source at
@@ -18,17 +20,26 @@ construction. ``RecordingConfig`` is an immutable snapshot taken at
 record start -- the engine never re-reads live settings mid-recording.
 
 What can go wrong, and where it is told. The engine reports nothing
-itself: it records what failed in its result, and the caller that
-finishes the recording reports it, because only that caller knows whether
-the recording belongs to a run the failure must also end.
+itself: it records what failed in its result, and its caller reports it,
+because only that caller knows whether the recording belongs to a run the
+failure must also end.
 
-- FATAL, aborts the recording: writer-lane death (the lane thread dies).
-  The escape rides the result as ``writer_failure``, and ``aborted``
-  reads it.
-- Non-fatal, recording continues, counted: a single frame's write failure
-  (costs exactly that frame), short delivery (the camera delivered fewer
-  frames than the configured rate promised), frame drops. These land in
-  the manifest and the result.
+- FATAL, aborts the recording: writer-lane death (a lane thread dies, or
+  a write raises what is neither the save location's nor the encoder's
+  refusal: a defect). The escape rides the result as ``writer_failure``,
+  and ``aborted`` reads it; the other lanes are ended and the recording
+  finalizes at the last one's exit.
+- FATAL, ends the recording: a second frame in a row whose write the save
+  location or the encoder refused (an ``OSError`` or an ``FFmpegError``):
+  a drive that went away refuses every frame after it. The refusal rides
+  the result as ``write_refused``; the caller is told at once, on the
+  lane, through ``on_write_refused``, so a run is ending before its step
+  is seen to stop; then the backlog is dropped as at a lane's death.
+- Non-fatal, recording continues, counted: one refused frame between
+  written ones (costs exactly that frame), short delivery (the camera delivered fewer
+  frames than the configured rate promised), a frame skipped for memory,
+  a frame the camera numbered and the recording never received. These
+  land in the manifest and the result.
 - Non-fatal, the MANIFEST write itself failing: it cannot land in the
   manifest, and the manifest is the sole carrier of channel color and
   measured rate, so its error rides the result as ``manifest_failure``
@@ -37,14 +48,18 @@ the recording belongs to a run the failure must also end.
   ``RecordingRefusedError`` directly to the refused caller.
 """
 
+import ctypes
 import enum
-import json
 import pathlib
 import queue
+import sys
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+import psutil
+from av.error import FFmpegError
 
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import logger
@@ -54,11 +69,15 @@ from _lumascope.modules.activity_claim import (
     BorrowedClaim,
     ControlSession,
     FalsifyingChangeInFlightError,
+    Taking,
+    acting,
     the_holder_named,
 )
 from _lumascope.modules.exceptions import CaptureFailedError, RecordingRefusedError
 from _lumascope.modules.lumascope_api.frame_record import ClockMapping, TimestampSource
 from _lumascope.modules.live_work import WorkKind
+from _lumascope.modules.notification_center import cause_in_words
+from _lumascope.modules.path_utils import write_whole
 from _lumascope.modules.video_cadence import CadenceSelector, StallWatch, frame_budget
 
 if TYPE_CHECKING:
@@ -135,26 +154,132 @@ def wait_for_changes_in_force(
             return PreRollEnd.TIMED_OUT, None
         # A grab that got no frame is no arrival, for the stall watch.
         try:
-            imaging.get_image(force_new_capture=True)
+            imaging.capture_image()
         except CaptureFailedError:
             continue
         arrivals += 1
     return PreRollEnd.READY, imaging.map_camera_clock()
 
 
-# End reason for a recording whose caller failed to finish starting it.
-# No manifest is published for one: nothing was recorded, and a manifest
-# describing a recording that never ran pollutes the shared output folder
-# and misleads anyone reading the tree afterwards.
-END_REASON_START_FAILED = 'start_failed'
+class RecordingEndReason(enum.StrEnum):
+    """Why a recording's frame selection ended, as its manifest states it.
+
+    ``STOPPED`` -- a person stopped it. ``DURATION_ELAPSED`` -- it ran
+    its length. ``FRAME_BUDGET_FILLED`` -- it kept the frames it was asked
+    for. ``RUN_STOP`` -- the run recording it was stopped.
+    ``CAMERA_DISCONNECTED``, ``CAMERA_STALLED`` -- the camera left, or
+    stopped delivering frames. ``DISK_SPACE_CRITICAL`` -- the save drive
+    reached its floor. ``WRITE_FAILED`` -- the save location refused two
+    frames in a row, and its backlog was dropped; no manifest is written
+    for one, since the place it would go just refused the frames.
+    ``START_FAILED`` -- its caller did not finish
+    starting it; no manifest is written for one, since nothing was
+    recorded. ``DISCARDED`` -- its frames were given up before they were
+    written. ``LANE_EXITED`` -- a writer lane ended abnormally.
+    ``WRITE_RAISED`` -- a frame's write raised what is neither the save
+    location's nor the encoder's refusal (a defect), and its backlog was
+    dropped.
+    """
+
+    STOPPED = 'stopped'
+    DURATION_ELAPSED = 'duration_elapsed'
+    FRAME_BUDGET_FILLED = 'frame_budget_filled'
+    RUN_STOP = 'run_stop'
+    CAMERA_DISCONNECTED = 'camera_disconnected'
+    CAMERA_STALLED = 'camera_stalled'
+    DISK_SPACE_CRITICAL = 'disk_space_critical'
+    WRITE_FAILED = 'write_failed'
+    START_FAILED = 'start_failed'
+    DISCARDED = 'discarded'
+    LANE_EXITED = 'lane_exited'
+    WRITE_RAISED = 'write_raised'
+
 
 # How long saving may run on past a recording's end before the person is
 # told, once it finishes, that every frame was kept and how long saving took.
 # PERFORMANCE_BUDGETS.md row recording_save_wait_notice_s.
 RECORDING_SAVE_WAIT_NOTICE_S = 10.0
 
-# Queue sentinel closing the writer lane's drain loop. Enqueued exactly
-# once per recording, when selection closes.
+# The memory a recording's backlog must leave the PC: physical memory
+# available and, on Windows, the memory it can still commit. Under it, with
+# frames waiting beyond what the writers hold, new frames are skipped. 1 GiB
+# is above the +-0.5 GB the Mac's available figure swings at idle; on the
+# 2026-11-12 recording bench (an 8 GB PC, frames at the camera's top rate)
+# available fell under it 11 s before the camera's first lost frame and 13 s
+# before the pagefile began to grow.
+MEMORY_AVAILABLE_MARGIN_BYTES = 1 << 30
+
+
+@dataclass(frozen=True)
+class MemoryHeadroom:
+    """What memory the PC has left, as one reading.
+
+    Attributes:
+        physical_available_bytes: Physical memory available without paging.
+        commit_headroom_bytes: On Windows, what can still be committed before
+            the commit limit (the pagefile at its present size included);
+            None elsewhere, where there is no commit limit of that kind.
+    """
+
+    physical_available_bytes: int
+    commit_headroom_bytes: int | None
+
+    @property
+    def short(self) -> bool:
+        """True when either figure is under ``MEMORY_AVAILABLE_MARGIN_BYTES``."""
+        return self.physical_available_bytes < MEMORY_AVAILABLE_MARGIN_BYTES or (
+            self.commit_headroom_bytes is not None
+            and self.commit_headroom_bytes < MEMORY_AVAILABLE_MARGIN_BYTES
+        )
+
+
+class _MemoryStatusEx(ctypes.Structure):
+    """Win32 ``MEMORYSTATUSEX``."""
+
+    _fields_ = (
+        ('dwLength', ctypes.c_ulong),
+        ('dwMemoryLoad', ctypes.c_ulong),
+        ('ullTotalPhys', ctypes.c_ulonglong),
+        ('ullAvailPhys', ctypes.c_ulonglong),
+        ('ullTotalPageFile', ctypes.c_ulonglong),
+        ('ullAvailPageFile', ctypes.c_ulonglong),
+        ('ullTotalVirtual', ctypes.c_ulonglong),
+        ('ullAvailVirtual', ctypes.c_ulonglong),
+        ('ullAvailExtendedVirtual', ctypes.c_ulonglong),
+    )
+
+
+def read_memory_headroom() -> MemoryHeadroom:
+    """Read the PC's memory left: both figures on Windows, physical elsewhere.
+
+    On Windows both come from one ``GlobalMemoryStatusEx`` call, the one
+    reader of both: psutil publishes the physical figure from the same call
+    and drops the commit headroom (``ullAvailPageFile``). macOS and Linux
+    have no commit limit of Windows' kind, so only psutil's physical figure
+    is read there; on macOS it counts inactive memory, so the margin bounds
+    the backlog without promising nothing is compressed or swapped.
+
+    Raises:
+        OSError: ``GlobalMemoryStatusEx`` failed.
+    """
+    if sys.platform == 'win32':
+        status = _MemoryStatusEx()
+        status.dwLength = ctypes.sizeof(_MemoryStatusEx)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            raise ctypes.WinError()
+        return MemoryHeadroom(
+            physical_available_bytes=status.ullAvailPhys,
+            commit_headroom_bytes=status.ullAvailPageFile,
+        )
+    return MemoryHeadroom(
+        physical_available_bytes=psutil.virtual_memory().available,
+        commit_headroom_bytes=None,
+    )
+
+
+# Queue sentinel closing a writer lane's drain loop. One is enqueued per lane
+# when selection closes, so every lane exits once the frames ahead of it are
+# written.
 _END_OF_RECORDING = object()
 
 
@@ -182,7 +307,7 @@ class RecordingConfig:
             (``TimestampSource``), set once by the controller as it starts:
             the camera's frame start when it took a clock mapping, the
             host's arrival when the camera has no latch. The manifest's
-            ``timestamp_grade`` states it.
+            ``timestamp_source`` states it.
         manifest_extra: Caller-supplied static metadata (provenance,
             camera identity, channel color) merged into the manifest.
             Engine-measured fields always win on key collision -- the
@@ -220,22 +345,85 @@ class RecordingConfig:
         return frame_budget(self.fps, self.duration_s)
 
 
-@api_fields('end_reason', 'save_wait_s')
+@api_fields('end_reason', 'save_wait_s', 'files')
 @dataclass(frozen=True)
 class RecordingFinished:
     """What a manual recording's operation answers once it is done.
 
     Attributes:
-        end_reason: Why frame selection ended ('user_stop',
-            'duration_elapsed', 'frame_budget_filled', 'camera_stalled',
-            ...), the manifest's ``end_reason``; None when the recording
-            never got as far as recording.
+        end_reason: Why the recording stopped taking frames, the manifest's
+            ``end_reason``; None when the recording never got as far as
+            recording.
         save_wait_s: Seconds saving ran on after the recording ended; None
             when its backlog was discarded or it has no measured result.
+        files: Every file the recording wrote: its frames' TIFFs in frame
+            order, or its MP4, then its manifest, then its hyperstack.
+            A file not written is not named: a manifest or a hyperstack that
+            failed is told on its own; an MP4 whose close failed is named, as
+            it is the only copy of what was captured. Empty when nothing was
+            written, or when the finish failed before the recording's
+            result was read (``'recording_finalize_failed'``). After a discard
+            (``ScopeSession.discard_pending_video``) a frame that was being
+            written as it was asked, one per writer at most, may be on disk
+            and not named here.
     """
 
-    end_reason: str | None
+    end_reason: RecordingEndReason | None
     save_wait_s: float | None
+    files: tuple[pathlib.Path, ...]
+
+
+@dataclass(frozen=True)
+class FrameLosses:
+    """The frames one recording, or a run's video steps together, lost, by cause.
+
+    Attributes:
+        failed_writes: Each selected frame that could not be written, as
+            (the frame, why), in the words a person reads.
+        frames_selected: Frames selected.
+        frames_unstamped: Frames that came without the camera's timestamp and were
+            left out.
+        frames_skipped: Frames skipped because frames waited to be saved while the
+            PC's memory ran short.
+        frames_lost_at_camera: Frames the camera numbered that never reached the
+            recording; None when no recording's camera numbers its frames.
+    """
+
+    failed_writes: tuple[tuple[str, str], ...] = ()
+    frames_selected: int = 0
+    frames_unstamped: int = 0
+    frames_skipped: int = 0
+    frames_lost_at_camera: int | None = None
+
+    @property
+    def write_failures(self) -> int:
+        """Selected frames that could not be written."""
+        return len(self.failed_writes)
+
+    def __bool__(self) -> bool:
+        """Whether any frame was lost."""
+        return bool(
+            self.write_failures
+            or self.frames_unstamped
+            or self.frames_skipped
+            or self.frames_lost_at_camera
+        )
+
+    def __add__(self, other: 'FrameLosses') -> 'FrameLosses':
+        """Both counts together; lost at the camera is None only when both are."""
+        if self.frames_lost_at_camera is None and other.frames_lost_at_camera is None:
+            frames_lost_at_camera = None
+        else:
+            frames_lost_at_camera = (self.frames_lost_at_camera or 0) + (
+                other.frames_lost_at_camera or 0
+            )
+        return FrameLosses(
+            failed_writes=self.failed_writes + other.failed_writes,
+            frames_selected=self.frames_selected + other.frames_selected,
+            frames_unstamped=self.frames_unstamped + other.frames_unstamped,
+            frames_skipped=self.frames_skipped + other.frames_skipped,
+            frames_lost_at_camera=frames_lost_at_camera,
+        )
 
 
 @dataclass(frozen=True)
@@ -248,13 +436,25 @@ class RecordingResult:
     Attributes:
         frames_selected: Frames the cadence selector kept.
         frames_written: Frames whose final artifact landed on disk.
-        write_failures: Frames lost to per-frame write errors (each cost
-            exactly that frame; the recording continued).
+        failed_writes: Each frame lost to its write, as (its frame number,
+            why, as a person reads it): a write the save location or the
+            encoder refused. One between written frames cost exactly that
+            frame; a second in a row ended the recording (``write_refused``).
         frames_unstamped: Frames that arrived without the camera's
             timestamp in a recording whose times are the camera's, and so
             were never offered to the selector (``note_unstamped``).
+        frames_skipped: Frames the selector kept a slot for and the
+            recording skipped, because frames waited beyond its writers while
+            the PC's memory left was under the margin.
+        frames_lost_at_camera: Frames the camera numbered that never reached
+            the recording, from the gaps in its ``FrameID``; None for a
+            camera that numbers none, whose losses are not known.
         writer_failure: What escaped the writer lane and killed it, or
             None; ``aborted`` is read from it, so the two cannot disagree.
+        write_refused: The refusal of the second frame in a row whose write
+            was refused, which ended the recording, or None. Its own fact,
+            beside ``failed_writes``: a recording can lose one frame and go
+            on, and ``end_reason`` names only what closed selection first.
         manifest_failure: The manifest write's error, or None. Needed
             because ``manifest_path`` is also None when there was nothing
             to describe, which is not a failure.
@@ -267,16 +467,18 @@ class RecordingResult:
             says how much it delivered.
         measured_fps: Rate computed from real frame timestamps.
         measured_duration_s: First-to-last-frame span in seconds.
-        timestamp_grade: What every kept frame's time is: the config's
+        timestamp_source: What every kept frame's time is: the config's
             ``timestamp_source``.
         frame_timestamps_s: Per-frame capture timestamps in seconds, in
             frame order.
+        files: Each file a frame's write landed, in frame order: one TIFF
+            per frame written, or the one video. The manifest is
+            ``manifest_path``.
         manifest_path: The written manifest file, or None if aborted
             before the manifest landed.
-        end_reason: Why frame SELECTION ended -- the caller's word at
-            the stop that closed it ('user_stop', 'duration_elapsed',
-            'camera_stalled', ...), 'frame_budget_filled' when the
-            budget did, 'discarded' on a discard-first close. A support
+        end_reason: Why frame SELECTION ended -- the caller's reason at
+            the stop that closed it, ``FRAME_BUDGET_FILLED`` when the
+            budget did, ``DISCARDED`` on a discard-first close. A support
             bundle needs this to tell a user stop from a camera death,
             which the frame counts alone cannot.
         save_wait_s: Seconds from selection closing to the last queued
@@ -286,19 +488,28 @@ class RecordingResult:
 
     frames_selected: int
     frames_written: int
-    write_failures: int
+    failed_writes: tuple[tuple[int, str], ...]
     frames_unstamped: int
+    frames_skipped: int
+    frames_lost_at_camera: int | None
     writer_failure: BaseException | None
+    write_refused: Exception | None
     manifest_failure: OSError | None
     configured_fps: float | None
     frame_budget: int | None
     measured_fps: float
     measured_duration_s: float
-    timestamp_grade: TimestampSource
+    timestamp_source: TimestampSource
     frame_timestamps_s: tuple
+    files: tuple[pathlib.Path, ...]
     manifest_path: pathlib.Path | None
-    end_reason: str
+    end_reason: RecordingEndReason
     save_wait_s: float | None
+
+    @property
+    def write_failures(self) -> int:
+        """Frames lost to their write (``failed_writes``)."""
+        return len(self.failed_writes)
 
     @property
     def aborted(self) -> bool:
@@ -315,29 +526,122 @@ class RecordingResult:
         saved = (
             '' if self.save_wait_s is None else f', saved {self.save_wait_s:.1f} s after it ended'
         )
+        lost = (
+            'not known' if self.frames_lost_at_camera is None else str(self.frames_lost_at_camera)
+        )
         return (
             f'{self.frames_written} written{budget}, {self.write_failures} failed, '
+            f'{self.frames_skipped} skipped for memory, {lost} lost at the camera, '
             f'measured {self.measured_fps:.2f} fps over {self.measured_duration_s:.2f} s{saved}'
         )
 
-    def save_wait_to_tell(self, writer_dropped: int) -> float | None:
+    def losses(self, *, of: str | None = None) -> FrameLosses:
+        """The frames the camera sent that the recording lost, by cause.
+
+        Lost to its write, to a missing camera timestamp, to a skip for
+        memory, or at the camera. Each failed write is named as its frame,
+        and as that frame *of* the named video when one is given, so the
+        losses of a run's several videos still name each frame once.
+        """
+        video = '' if of is None else f' of {of}'
+        return FrameLosses(
+            failed_writes=tuple(
+                (f'frame {frame}{video}', cause) for frame, cause in self.failed_writes
+            ),
+            frames_selected=self.frames_selected,
+            frames_unstamped=self.frames_unstamped,
+            frames_skipped=self.frames_skipped,
+            frames_lost_at_camera=self.frames_lost_at_camera,
+        )
+
+    def lost_frames(self) -> bool:
+        """Whether any frame the camera sent was lost (``losses``).
+
+        A camera that numbers no frames states no loss there, so its
+        recording is judged by the rest.
+        """
+        return bool(self.losses())
+
+    def kept_every_frame(self) -> bool:
+        """Whether the recording kept and saved every frame it was sent.
+
+        True only when the backlog was saved, not discarded, the writer did
+        not die, and no frame was lost (``lost_frames``).
+        """
+        return self.save_wait_s is not None and not self.aborted and not self.lost_frames()
+
+    def save_wait_to_tell(self) -> float | None:
         """The save wait the person is told of, or None when there is none to tell.
 
         Told only when it is longer than ``RECORDING_SAVE_WAIT_NOTICE_S`` and
-        "every frame was kept" is true: the backlog was not discarded, the
-        writer did not die, and no frame was lost to a write failure, to the
-        caller's own writer (``writer_dropped``, the MP4 encoder's count) or
-        to a missing camera timestamp. Each of those is told in its own words.
+        every frame was kept (``kept_every_frame``): the notice says so, and
+        each loss is told in its own words.
         """
-        if (
-            self.save_wait_s is None
-            or self.save_wait_s <= RECORDING_SAVE_WAIT_NOTICE_S
-            or self.aborted
-            or self.write_failures + writer_dropped > 0
-            or self.frames_unstamped > 0
-        ):
+        if not self.kept_every_frame() or self.save_wait_s <= RECORDING_SAVE_WAIT_NOTICE_S:
             return None
         return self.save_wait_s
+
+
+@dataclass(eq=False)
+class _Take:
+    """One start's recording: its queue, its lanes, what they count, its claim.
+
+    Made at each start and handed to that start's lanes, so a lane that
+    outlives its recording -- one still inside a write when a discard
+    finalized it -- finishes into this recording and never reads or counts
+    into the next one's. The engine's lock guards every field.
+    """
+
+    # The taking held for this recording, exactly while it holds the claim.
+    # Consuming it and releasing are one step, so it is both the guard and
+    # the credential: a second arrival finds None and releases nothing, and
+    # the claim raises on a taking that no longer holds it.
+    held_claim: Taking | None
+    writers: int
+    lane_queue: queue.SimpleQueue = field(default_factory=queue.SimpleQueue)
+    # Set while selection is closed, so a caller waiting on the recording's
+    # end wakes at it rather than at its own next check.
+    selection_closed: threading.Event = field(default_factory=threading.Event)
+    drained: threading.Event = field(default_factory=threading.Event)
+    config: RecordingConfig | None = None
+    selector: CadenceSelector | None = None
+    start_ts: float = 0.0
+    lanes_live: int = 0
+    # A start that failed partway: its own unwind waits out the lanes it
+    # started and releases the claim, so their exit finalizes nothing.
+    start_failed: bool = False
+    discarding: bool = False
+    pending: int = 0
+    frames_selected: int = 0
+    frames_written: int = 0
+    # The artifacts this recording actually produced, as reported by the
+    # write edge: each path a write returned, to the first frame number
+    # written to it (an MP4's every frame returns its one file). A writer may
+    # not take the name it was asked for -- an MP4 writer renames on
+    # collision -- so a manifest named from the REQUESTED name can end up
+    # describing a different recording's file.
+    written: dict[pathlib.Path, int] = field(default_factory=dict)
+    # Each frame lost to its write: (its frame number, why).
+    failed_writes: list[tuple[int, str]] = field(default_factory=list)
+    frames_unstamped: int = 0
+    frames_skipped: int = 0
+    # None until a delivered frame states its FrameID: a camera that numbers
+    # none has losses that are not known, which 0 would claim are none.
+    frames_lost_at_camera: int | None = None
+    last_frame_id: int | None = None
+    timestamps: list = field(default_factory=list)
+    chunks: list = field(default_factory=list)
+    writer_failure: BaseException | None = None
+    # Refused writes since the last one written; the second ends the take.
+    refusals_in_a_row: int = 0
+    write_refused: Exception | None = None
+    manifest_failure: OSError | None = None
+    result: RecordingResult | None = None
+    # None until selection closes.
+    end_reason: RecordingEndReason | None = None
+    # The steady clock when selection closed, which the save wait is
+    # measured from.
+    selection_closed_ns: int | None = None
 
 
 class VideoRecordingEngine:
@@ -346,15 +650,29 @@ class VideoRecordingEngine:
     Composition (all injected; the engine owns no global state):
 
     Args:
-        write_frame: Writer edge invoked on the writer lane once per kept
+        write_frame: Writer edge invoked on a writer lane once per kept
             frame: ``write_frame(image, timestamp_s, frame_number, config,
-            chunks, fact) -> pathlib.Path``. ``chunks`` is the frame's
+            chunks, fact) -> pathlib.Path``, the path written. ``chunks`` is the frame's
             camera chunk metadata (or None) and ``fact`` is whatever the
             caller recorded about the scope when the frame arrived (or
             None) -- both travel WITH the frame, because the write runs
             later, behind the backlog, and a write-time read would
             describe a different moment. The engine reads neither.
-            Raising costs exactly that frame.
+            Raising ``OSError`` or ``FFmpegError`` (the save location or the
+            encoder refusing) costs that frame, and a second in a row ends
+            the recording; raising anything else kills the lane. With more
+            than one lane, frames are written concurrently
+            and may finish out of order; each keeps the frame number it was
+            enqueued under.
+        writers: The writer lanes each recording drains on: the caller's
+            count for what it writes (several for per-frame files, one for
+            an encoder that takes frames in order).
+        on_write_refused: Called once, on the lane, with the refusal that
+            ends the recording (``write_refused``), before the engine ends
+            it: the caller's reaction to its save location going away, run
+            where the refusal is met and before the recording is seen to
+            stop, so a run is already ending when its step's wait returns.
+            Runs under the recording's taking, as the write did.
         claim: The session's exclusivity claim, which ``start`` takes and
             refuses when an exclusive activity already holds it -- or,
             for a recording inside a run, the run's claim lent to it,
@@ -372,77 +690,61 @@ class VideoRecordingEngine:
         self,
         *,
         write_frame: Callable[..., pathlib.Path],
+        writers: int,
+        on_write_refused: Callable[[Exception], None],
         claim: ActivityClaim | BorrowedClaim,
         clock: Callable[[], float],
         steady_clock: Callable[[], int],
     ):
         self._write_frame = write_frame
+        self._writers = writers
+        self._on_write_refused = on_write_refused
         self._claim = claim
         self._clock = clock
         self._steady_clock = steady_clock
         # One lock covers selection state and counters. ingest_frame runs
         # on the camera ingest thread, stop()/start() on callers' threads,
-        # and the writer lane decrements the pending count -- all under
+        # and the writer lanes decrement the pending count -- all under
         # this lock, held only for cheap bookkeeping (never across a
         # write or a queue wait).
         self._lock = threading.Lock()
-        self._queue: queue.SimpleQueue = queue.SimpleQueue()
-        self._drained = threading.Event()
-        self._drained.set()
-        # The taking this engine holds, exactly while it holds the claim.
-        # Consuming it and releasing are one step, so it is both the guard
-        # and the credential: a second arrival finds None and releases
-        # nothing, and the claim raises on a taking that no longer holds it.
-        self._held_claim: Any = None
-        self._config: RecordingConfig | None = None
-        self._selector: CadenceSelector | None = None
-        self._writer_thread: threading.Thread | None = None
-        self._recording = False
-        self._selection_closed = True
-        self._discarding = False
-        self._pending = 0
-        self._frames_selected = 0
-        self._frames_written = 0
-        # The artifact this recording actually produced, as reported by the
-        # write edge. A writer may not take the name it was asked for -- an
-        # MP4 writer renames on collision -- so a manifest named from the
-        # REQUESTED name can end up describing a different recording's file.
-        self._last_written_path: pathlib.Path | None = None
-        self._write_failures = 0
-        self._frames_unstamped = 0
-        self._timestamps: list[float] = []
-        self._chunks: list = []
-        self._writer_failure: BaseException | None = None
-        self._manifest_failure: OSError | None = None
-        self._result: RecordingResult | None = None
-        # The steady clock when selection closed, which the save wait is
-        # measured from.
-        self._selection_closed_ns: int | None = None
+        # The latest start's recording; None before the first.
+        self._take: _Take | None = None
 
     @property
     def is_recording(self) -> bool:
         """True from a successful ``start`` until selection closes."""
-        return self._recording
+        take = self._take
+        return take is not None and not take.selection_closed.is_set()
+
+    def wait_for_selection_close(self, timeout: float | None = None) -> bool:
+        """Block until selection closes; True once it has, False on timeout."""
+        take = self._take
+        return take is None or take.selection_closed.wait(timeout)
 
     @property
     def is_draining(self) -> bool:
-        """True while the writer lane still holds queued frames."""
-        return not self._drained.is_set()
+        """True from a recording's start until its finish: while it takes frames, and while they are still being written."""
+        take = self._take
+        return take is not None and not take.drained.is_set()
 
     @property
     def pending_writes(self) -> int:
-        """Frames enqueued but not yet written (the writer's current lag)."""
-        return self._pending
+        """Frames enqueued but not yet written (the writers' current lag)."""
+        take = self._take
+        return 0 if take is None else take.pending
 
     @property
-    def end_reason(self) -> str:
-        """Why selection closed, the result's ``end_reason``; read once it has closed."""
-        return self._end_reason
+    def end_reason(self) -> RecordingEndReason | None:
+        """Why selection closed, the result's ``end_reason``; None until it has closed."""
+        take = self._take
+        return None if take is None else take.end_reason
 
     @property
     def frames_selected(self) -> int:
         """Frames the cadence selector has kept so far."""
-        return self._frames_selected
+        take = self._take
+        return 0 if take is None else take.frames_selected
 
     def start(self, make_config: Callable[[], tuple[RecordingConfig, ClockMapping | None]]) -> None:
         """Open selection for one recording.
@@ -461,6 +763,10 @@ class VideoRecordingEngine:
         coarse read, between the latch and the start cannot move the start
         against the frames. Without a mapping it is a wall read.
 
+        Each start makes its own queue and lanes: a lane of an earlier
+        recording, still inside a write after a discard, shares nothing
+        with this one.
+
         Raises:
             RecordingRefusedError: When an exclusive activity (protocol
                 run or another recording) already holds the claim, a write
@@ -470,8 +776,9 @@ class VideoRecordingEngine:
                 control session is held by someone else.
             Anything ``make_config`` raises, with the claim released.
         """
+        start_failure: BaseException | None = None
         with self._lock:
-            if self._recording or not self._drained.is_set():
+            if self.is_recording or self.is_draining:
                 raise RecordingRefusedError(
                     reason='recording_active',
                     message='A recording is already in progress. Stop it, then record again.',
@@ -492,7 +799,7 @@ class VideoRecordingEngine:
                 # it is a run, which run.
                 holder = self._claim.holder
                 raise RecordingRefusedError(
-                    reason='exclusive_activity_running',
+                    reason='scope_held',
                     message=(
                         f'{the_holder_named(holder)} is using the microscope. '
                         'Let it finish, then start the recording.'
@@ -500,57 +807,65 @@ class VideoRecordingEngine:
                     holder=holder.kind if holder is not None else None,
                     holder_trigger=(holder.run_started_by if holder is not None else None),
                 )
-            self._held_claim = held
+            take = _Take(held_claim=held, writers=self._writers)
+            # Idle until its config is built: a reader during make_config
+            # sees no recording and no drain, as before any start.
+            take.selection_closed.set()
+            take.drained.set()
+            self._take = take
+            started: list[threading.Thread] = []
             try:
                 config, mapping = make_config()
-                self._config = config
+                take.config = config
                 if mapping is not None:
                     start_ts = mapping.wall_time_at(
                         mapping.camera_ticks_at(self._steady_clock())
                     ).timestamp()
                 else:
                     start_ts = self._clock()
-                self._selector = CadenceSelector(
+                take.selector = CadenceSelector(
                     fps=config.fps, max_frames=config.frame_budget, start_ts=start_ts
                 )
-                self._start_ts = start_ts
-                self._recording = True
-                self._selection_closed = False
-                self._discarding = False
-                self._drained.clear()
-                self._pending = 0
-                self._frames_selected = 0
-                self._frames_written = 0
-                self._write_failures = 0
-                self._frames_unstamped = 0
-                self._timestamps = []
-                self._chunks = []
-                self._writer_failure = None
-                self._manifest_failure = None
-                self._end_reason = ''
-                self._result = None
-                self._selection_closed_ns = None
-                self._writer_thread = threading.Thread(
-                    target=self._drain_loop, name='VideoRecordingWriter', daemon=True
-                )
-                self._writer_thread.start()
-            except BaseException:
+                take.start_ts = start_ts
+                take.selection_closed.clear()
+                take.drained.clear()
+                for lane_number in range(self._writers):
+                    lane = threading.Thread(
+                        target=self._drain_under,
+                        args=(take,),
+                        name=f'VideoRecordingWriter-{lane_number}',
+                        daemon=True,
+                    )
+                    lane.start()
+                    started.append(lane)
+                    take.lanes_live += 1
+            except BaseException as ex:
                 # BaseException is right here and nowhere else: this frame
                 # took the claim, and no caller has a reference to this
-                # engine yet, so nothing else can ever free it.
-                #
-                # Restore the idle pairing __init__ establishes rather than
-                # only freeing the claim: a half-started engine that still
-                # reads as recording refuses its own next start, so the
-                # failure would outlive the call that caused it.
-                self._recording = False
-                self._selection_closed = True
-                self._release_claim_locked()
-                self._drained.set()
-                raise
-            # The claim's grant was heard before the recording was live; this
-            # is the edge at which it is.
-            self._held_claim.claim.announce()
+                # engine yet, so nothing else can ever free it. The lanes
+                # already started each get an end marker and are waited out
+                # below, outside the lock their exit takes, before the
+                # claim goes: a later start must find none of them running.
+                start_failure = ex
+                take.start_failed = True
+                take.selection_closed.set()
+                for _ in started:
+                    take.lane_queue.put(_END_OF_RECORDING)
+            else:
+                # The claim's grant was heard before the recording was live;
+                # this is the edge at which it is.
+                take.held_claim.claim.announce()
+        if start_failure is not None:
+            for lane in started:
+                lane.join()
+            # Restore the idle pairing rather than only freeing the claim: a
+            # half-started engine that still reads as recording or draining
+            # refuses its own next start, so the failure would outlive the
+            # call that caused it.
+            with self._lock:
+                self._release_claim_locked(take)
+                take.drained.set()
+            raise start_failure
 
     def ingest_frame(
         self,
@@ -562,79 +877,133 @@ class VideoRecordingEngine:
     ) -> None:
         """Offer one delivered camera frame: select + enqueue only.
 
-        Runs on the camera ingest thread; must stay cheap. A kept frame
-        is enqueued unconditionally -- writer lag never causes a
-        capture-side drop. Frame numbers derive from enqueue order
-        (contiguous ordinals), so holes are unrepresentable.
+        Runs on the camera ingest thread; must stay cheap. A frame that
+        takes a slot is enqueued, unless frames already wait beyond what
+        the writers hold and the PC's memory left is under
+        ``MEMORY_AVAILABLE_MARGIN_BYTES``: then it is skipped, counted, so
+        writer lag never pushes the backlog into the pagefile or runs the
+        PC out of commit. Its slot is spent, so the cadence does not catch
+        up in a flood when the backlog shrinks, and the recording goes on.
+        The memory is read only while frames wait, so a recording that
+        keeps up reads it only when a write stalls. Frame numbers derive
+        from enqueue order (contiguous ordinals), so holes are
+        unrepresentable, and a frame keeps its number whichever lane
+        writes it.
+
+        A gap in the frames' ``FrameID`` is counted as frames the camera
+        sent that never reached the recording, before the cadence
+        selects, so a frame it passes over is no loss.
 
         ``fact`` is required, with no default, so a caller that records
         frames cannot forget to say what was true when this one arrived;
         a caller with nothing to record passes None and says so.
         """
+        take = self._take
+        if take is None:
+            return
         with (
             profile_trace.timer(
                 'video_ingest_trace.csv',
                 'ts_ms,duration_ms,selected,pending',
-                lambda: [self._frames_selected, self._pending],
+                lambda: [take.frames_selected, take.pending],
             ),
             self._lock,
         ):
-            if not self._recording:
+            if take.selection_closed.is_set():
                 return
+            config = take.config
             # With no limit there is no budget, so the duration on the
             # frames' clock is the boundary. With a rate the boundary is the
             # budget's last slot (below), so a frame past the duration still
             # fills a slot the budget owes.
-            if self._config.fps is None and timestamp_s - self._start_ts >= self._config.duration_s:
-                self._close_selection_locked('duration_elapsed')
+            if config.fps is None and timestamp_s - take.start_ts >= config.duration_s:
+                self._close_selection_locked(take, RecordingEndReason.DURATION_ELAPSED)
                 return
-            if not self._selector.slot_open(timestamp_s):
+            self._count_camera_frame_locked(take, chunks)
+            if not take.selector.slot_open(timestamp_s):
                 return
-            self._selector.reserve()
-            frame_number = self._frames_selected
-            self._frames_selected += 1
-            self._pending += 1
-            self._timestamps.append(timestamp_s)
-            self._chunks.append(chunks)
-            # Enqueue the delivered array as-is: no copy (pypylon's
-            # GetArray already returns an owned array) and no flip --
-            # orientation and contiguity are the write edge's business,
-            # never paid per-frame in the callback. Chunk metadata and
-            # the caller's fact ride the queue with their frame so
-            # identity, pixels and the moment never separate.
-            self._queue.put((image, timestamp_s, frame_number, chunks, fact))
-            if self._selector.at_capacity:
-                self._close_selection_locked('frame_budget_filled')
+            take.selector.reserve(timestamp_s)
+            # pending counts queued and in-flight frames, so more than the
+            # writers is at least one frame no lane has taken.
+            if take.pending > take.writers and read_memory_headroom().short:
+                take.frames_skipped += 1
+            else:
+                frame_number = take.frames_selected
+                take.frames_selected += 1
+                take.pending += 1
+                take.timestamps.append(timestamp_s)
+                take.chunks.append(chunks)
+                # Enqueue the delivered array as-is: no copy (pypylon's
+                # GetArray already returns an owned array) and no flip --
+                # orientation and contiguity are the write edge's business,
+                # never paid per-frame in the callback. Chunk metadata and
+                # the caller's fact ride the queue with their frame so
+                # identity, pixels and the moment never separate.
+                take.lane_queue.put((image, timestamp_s, frame_number, chunks, fact))
+            # A skipped last slot ends the recording as a kept one does.
+            if take.selector.at_capacity:
+                self._close_selection_locked(take, RecordingEndReason.FRAME_BUDGET_FILLED)
             elif (
-                self._config.fps is not None
-                and timestamp_s >= self._start_ts + self._config.frame_budget / self._config.fps
+                config.fps is not None
+                and timestamp_s >= take.start_ts + config.frame_budget / config.fps
             ):
                 # A camera below the rate never fills its budget. Its first
                 # frame at or past the last slot's deadline has taken the
                 # slot it was owed, and the recording ends there on its
                 # frames' clock: a caller's own clock ending it would race
                 # the last frame on its way.
-                self._close_selection_locked('duration_elapsed')
+                self._close_selection_locked(take, RecordingEndReason.DURATION_ELAPSED)
 
-    def note_unstamped(self) -> None:
+    def note_unstamped(self, chunks: Mapping[str, int | float] | None) -> None:
         """Count one delivered frame that came without the camera's timestamp.
 
         In a recording whose times are the camera's frame starts, a frame
         without its tick has no time on that clock: stamped at its arrival
-        it would fall behind its neighbours and invert the timeline. It is
+        it would fall behind its neighbors and invert the timeline. It is
         never offered to the selector; it is counted, so the result and the
-        manifest say how many the camera sent that way.
+        manifest say how many the camera sent that way. Its ``chunks`` are
+        the frame's camera chunk metadata (or None): it reached the
+        recording, so its ``FrameID`` is no gap.
         """
+        take = self._take
+        if take is None:
+            return
         with self._lock:
-            if self._recording:
-                self._frames_unstamped += 1
+            if not take.selection_closed.is_set():
+                take.frames_unstamped += 1
+                self._count_camera_frame_locked(take, chunks)
 
-    def stop(self, reason: str, *, taken_for: ControlSession | None = None) -> bool:
+    def _count_camera_frame_locked(
+        self, take: _Take, chunks: Mapping[str, int | float] | None
+    ) -> None:
+        """Count the camera's frames this delivered frame's ``FrameID`` skipped over.
+
+        A camera that states no ``FrameID`` leaves the count None. A number
+        that does not increase is the camera's numbering restarting: the
+        frames lost across it cannot be known, so the restart is logged and
+        counting goes on from the new number.
+        """
+        frame_id = None if chunks is None else chunks.get('FrameID')
+        if frame_id is None:
+            return
+        frame_id = int(frame_id)
+        last, take.last_frame_id = take.last_frame_id, frame_id
+        if last is None:
+            take.frames_lost_at_camera = 0
+        elif frame_id > last:
+            take.frames_lost_at_camera += frame_id - last - 1
+        else:
+            logger.warning(
+                f"[VideoEngine] The camera's FrameID went from {last} to {frame_id}: its "
+                'numbering restarted, so frames lost across the restart are not counted'
+            )
+
+    def stop(self, reason: RecordingEndReason, *, taken_for: ControlSession | None = None) -> bool:
         """Close selection promptly (within one selection decision).
 
         Drain continues: frames already queued keep writing until the
-        lane is empty. Stopping does not require the writer to have kept
-        up -- it never does.
+        lanes are empty. Stopping does not require the writers to have
+        kept up -- they never do.
 
         Args:
             reason: Why selection is ending, recorded in the manifest as
@@ -646,102 +1015,178 @@ class VideoRecordingEngine:
                 must not stop a recording begun after it.
 
         Returns:
-            Whether this stop closed selection, or found it closed: False
-            only when ``taken_for`` names a session this recording was not
-            taken for, and then nothing changed.
+            Whether this stop closed selection. False when it found
+            selection already closed, or no recording started, or when
+            ``taken_for`` names a session this recording was not taken
+            for; then nothing changed.
+
+        Raises:
+            ValueError: ``reason`` is not one of ``RecordingEndReason``;
+                nothing changed.
         """
+        reason = RecordingEndReason(reason)
+        take = self._take
         with self._lock:
             if taken_for is not None:
-                held = self._held_claim
+                held = None if take is None else take.held_claim
                 if held is None or held.control is not taken_for:
                     return False
-            self._close_selection_locked(reason)
+            if take is None or take.selection_closed.is_set():
+                return False
+            self._close_selection_locked(take, reason)
             return True
 
     def wait_for_drain(self, timeout: float | None = None) -> bool:
         """Block until every queued frame is written; True when drained."""
-        return self._drained.wait(timeout)
+        take = self._take
+        return take is None or take.drained.wait(timeout)
 
     def discard_pending(self) -> None:
         """Drop the queued backlog loudly (explicit user choice at close).
 
         The discarded count lands in the manifest and the result as a
-        short delivery; discard is never silent.
+        short delivery; discard is never silent. The recording finalizes
+        here, without waiting for its lanes: a lane wedged inside a write
+        never exits, and this is the path that still frees the claim. A
+        write in flight on another lane may then land after the manifest
+        counted it unwritten -- one per lane at most.
         """
+        take = self._take
+        if take is None:
+            return
         with self._lock:
-            self._close_selection_locked('discarded')
-            self._discarding = True
-        discarded = 0
-        while True:
-            try:
-                item = self._queue.get_nowait()
-            except queue.Empty:
-                break
-            if item is _END_OF_RECORDING:
-                continue
-            discarded += 1
-        with self._lock:
-            self._pending -= discarded
-        # The lane may reach get() after this drain emptied the queue
-        # (including the close sentinel); re-post it so the lane always
-        # wakes and exits instead of parking forever.
-        self._queue.put(_END_OF_RECORDING)
+            self._close_selection_locked(take, RecordingEndReason.DISCARDED)
+            take.discarding = True
+            discarded = self._drop_backlog_locked(take)
+            # A lane may reach get() after the drop emptied the queue
+            # (including the close's end markers); re-post one per lane so
+            # every lane wakes and exits instead of parking forever.
+            for _ in range(take.writers):
+                take.lane_queue.put(_END_OF_RECORDING)
         logger.warning(
             f'[VideoEngine] Discarded {discarded} unwritten frames at user request; '
             'the manifest records the short delivery'
         )
-        # Runs on the caller's thread, not the lane's: a writer wedged inside
-        # write_frame never lets the lane exit, and this is the path that
-        # still frees the claim and lets the application close.
-        self._finalize()
+        # Runs on the caller's thread, not a lane's: a writer wedged inside
+        # write_frame never lets its lane exit.
+        self._finalize(take)
 
     def result(self) -> RecordingResult:
         """Measured truth of the finished recording; valid after drain."""
-        result = self._result
+        take = self._take
+        result = None if take is None else take.result
         if result is None:
             raise RuntimeError('result() before the recording finished draining')
         return result
 
-    def _release_claim_locked(self) -> None:
-        """Release the exclusivity claim at most once; the caller holds the lock.
+    def _release_claim_locked(self, take: _Take) -> None:
+        """Release the recording's claim at most once; the caller holds the lock.
 
         Consuming the token and releasing are a single step, so this is safe
         to call from every end path without any caller needing to know
         whether another one got there first.
         """
-        held, self._held_claim = self._held_claim, None
+        held, take.held_claim = take.held_claim, None
         if held is not None:
             held.release()
 
-    def _close_selection_locked(self, reason: str) -> None:
+    def _close_selection_locked(self, take: _Take, reason: RecordingEndReason) -> None:
         """Close selection exactly once; the caller holds the lock.
 
         First close names the end reason: a later stop or discard on an
-        already-closed recording must not rewrite why it ended.
+        already-closed recording must not rewrite why it ended. One end
+        marker is posted per lane, behind the frames already queued.
         """
-        if self._selection_closed:
+        if take.selection_closed.is_set():
             return
-        self._selection_closed = True
-        self._selection_closed_ns = self._steady_clock()
-        self._end_reason = reason
-        self._recording = False
-        self._queue.put(_END_OF_RECORDING)
+        take.selection_closed_ns = self._steady_clock()
+        take.end_reason = reason
+        for _ in range(take.writers):
+            take.lane_queue.put(_END_OF_RECORDING)
+        # Set once the end reason is written, so a waiter it wakes reads it.
+        take.selection_closed.set()
         # Live to draining, with the claim still held: no grant or release
-        # marks it. Selection is open only while this engine holds its
+        # marks it. Selection is open only while the recording holds its
         # taking, so the taking is here to announce through.
-        self._held_claim.claim.announce()
+        take.held_claim.claim.announce()
 
-    def _drain_loop(self) -> None:
+    def _drop_backlog_locked(self, take: _Take) -> int:
+        """Take every queued frame off the queue unwritten; the count dropped."""
+        dropped = 0
+        while True:
+            try:
+                item = take.lane_queue.get_nowait()
+            except queue.Empty:
+                break
+            if item is not _END_OF_RECORDING:
+                dropped += 1
+        take.pending -= dropped
+        return dropped
+
+    def _count_refused_write(self, take: _Take, frame_number: int, refusal: Exception) -> bool:
+        """Count one frame its write was refused, with why; True when it ends the take.
+
+        The second refusal in a row ends the recording, once: a frame
+        written between two refusals says the save location still takes
+        frames. The row is the order the lanes finish their writes, not the
+        frames' order: a refusal that finishes while earlier frames are
+        still being written on other lanes follows the last refusal
+        directly. A drive that went away refuses every frame after it, so
+        the two orders end it alike. A take already ended by a lane's death
+        is not ended again.
+        The refusal that ends it is recorded here; the caller ends it.
+        """
+        with self._lock:
+            take.failed_writes.append((frame_number, cause_in_words(refusal)))
+            take.refusals_in_a_row += 1
+            ends = (
+                take.refusals_in_a_row >= 2
+                and take.write_refused is None
+                and take.writer_failure is None
+            )
+            if ends:
+                take.write_refused = refusal
+        logger.warning(f'[VideoEngine] Frame {frame_number} was not written ({refusal})')
+        return ends
+
+    def _end_for_refused_write(self, take: _Take, refusal: Exception) -> None:
+        """Tell the caller its save location ended the recording, then end it.
+
+        The caller is told first, so whatever it ends with the recording (a
+        run, through its fatal funnel) has begun ending before the recording
+        is seen to stop. The recording ends whatever the caller raises.
+        """
+        try:
+            self._on_write_refused(refusal)
+        finally:
+            with self._lock:
+                self._end_from_lane_locked(take, RecordingEndReason.WRITE_FAILED)
+
+    def _drain_under(self, take: _Take) -> None:
+        """Run one writer lane under the recording's taking.
+
+        Each write is the recording's own work, so it acts under the taking
+        the recording holds: a fault a write meets that ends the activity
+        (a protocol step's disk floor reaching the run's fatal funnel) acts
+        as that activity, whose off is the holder's alone.
+        """
+        with acting(take.held_claim):
+            self._drain_loop(take)
+
+    def _drain_loop(self, take: _Take) -> None:
         """Writer lane: pop each frame and write it as its final artifact.
 
-        A single frame's write failure costs exactly that frame (counted,
-        never fatal). Any other escape -- including SystemExit from a
-        dying dependency -- is writer-lane death: the recording aborts
-        loudly and the backlog is discarded.
+        A write the save location or the encoder refuses costs that frame,
+        and a second in a row ends the recording (``_count_refused_write``),
+        its caller told here, on the lane. Any other escape -- a defect, or
+        SystemExit from a dying dependency -- is writer-lane death: the
+        recording aborts loudly. Either end drops the backlog and tells
+        every other lane to exit. The recording finalizes at its last lane's
+        exit.
         """
         try:
             while True:
-                item = self._queue.get()
+                item = take.lane_queue.get()
                 if item is _END_OF_RECORDING:
                     break
                 image, timestamp_s, frame_number, chunks, fact = item
@@ -749,81 +1194,110 @@ class VideoRecordingEngine:
                     with profile_trace.timer(
                         'video_write_trace.csv',
                         'ts_ms,duration_ms,frame_number,pending',
-                        lambda n=frame_number: [n, self._pending],
+                        lambda n=frame_number: [n, take.pending],
                     ):
-                        written_path = self._write_frame(
-                            image, timestamp_s, frame_number, self._config, chunks, fact
+                        written = self._write_frame(
+                            image, timestamp_s, frame_number, take.config, chunks, fact
                         )
-                except Exception as ex:
-                    with self._lock:
-                        self._write_failures += 1
-                    logger.error(
-                        f'[VideoEngine] Frame {frame_number} write failed and is lost '
-                        f'({ex}); the recording continues'
-                    )
+                except (OSError, FFmpegError) as refusal:
+                    if self._count_refused_write(take, frame_number, refusal):
+                        self._end_for_refused_write(take, refusal)
                 except BaseException as ex:
-                    self._abort_from_lane_death(ex)
+                    self._abort_from_lane_death(take, ex)
                     return
                 else:
                     with self._lock:
-                        self._frames_written += 1
-                        self._last_written_path = written_path
+                        take.frames_written += 1
+                        take.written.setdefault(written, frame_number)
+                        take.refusals_in_a_row = 0
                 finally:
                     with self._lock:
-                        self._pending -= 1
-                if self._discarding:
+                        take.pending -= 1
+                if take.discarding:
                     return
         except BaseException:
             # An exception escaping a thread target reaches
             # threading.excepthook, not this module's logger, so the failure
             # this lane exists to report would otherwise leave no trace in
-            # the app log.
+            # the app log. The other lanes are told to exit, since this one
+            # will not drain its share.
             logger.critical('[VideoEngine] writer lane exited abnormally', exc_info=True)
+            with self._lock:
+                self._close_selection_locked(take, RecordingEndReason.LANE_EXITED)
+                for _ in range(take.writers):
+                    take.lane_queue.put(_END_OF_RECORDING)
             raise
         finally:
-            # Every lane exit ends the recording, including the abort path.
-            self._finalize()
+            self._lane_exited(take)
 
-    def _abort_from_lane_death(self, ex: BaseException) -> None:
+    def _abort_from_lane_death(self, take: _Take, ex: BaseException) -> None:
+        """Record a lane's death and end the recording's other lanes."""
         with self._lock:
-            self._writer_failure = ex
+            if take.writer_failure is None:
+                take.writer_failure = ex
+            self._end_from_lane_locked(take, RecordingEndReason.WRITE_RAISED)
 
-    def _finalize(self) -> None:
+    def _end_from_lane_locked(self, take: _Take, reason: RecordingEndReason) -> None:
+        """End the recording from a lane; the caller holds the lock.
+
+        Selection closes (named *reason* unless something closed it first),
+        the queued backlog is dropped, and one end marker is posted per lane
+        whether or not selection had already closed, since the drop takes
+        the markers too: every lane still running exits after its write in
+        flight.
+        """
+        self._close_selection_locked(take, reason)
+        self._drop_backlog_locked(take)
+        for _ in range(take.writers):
+            take.lane_queue.put(_END_OF_RECORDING)
+
+    def _lane_exited(self, take: _Take) -> None:
+        """Count one lane out; the last to exit finalizes the recording."""
+        with self._lock:
+            take.lanes_live -= 1
+            last = take.lanes_live == 0
+        if last and not take.start_failed:
+            self._finalize(take)
+
+    def _finalize(self, take: _Take) -> None:
         """Compute measured truth, write the manifest, release the claim.
 
-        Runs exactly once per recording: the writer lane's exit and a
+        Runs exactly once per recording: the last lane's exit and a
         caller's discard_pending() both route here, and whichever comes
         second is a no-op. The claim is released even when the body raises,
         because a held claim outlives this engine and blocks every later
         recording and protocol run.
         """
         with self._lock:
-            if self._held_claim is None:
+            if take.held_claim is None:
                 return
-            # Only an abnormal lane exit reaches here with selection still
-            # open: every ordinary end path closes it to post the sentinel
-            # that wakes the lane in the first place.
+            # Every ordinary end path has already closed selection to post
+            # the markers that end the lanes; this names the end only when
+            # none did.
             self._close_selection_locked(
-                'aborted' if self._writer_failure is not None else 'lane_exited'
+                take,
+                RecordingEndReason.WRITE_RAISED
+                if take.writer_failure is not None
+                else RecordingEndReason.LANE_EXITED,
             )
             try:
-                self._finalize_locked()
+                self._finalize_locked(take)
             finally:
                 # Release BEFORE signalling drained: a caller woken by
                 # wait_for_drain must observe the claim already free.
-                self._release_claim_locked()
-                self._drained.set()
+                self._release_claim_locked(take)
+                take.drained.set()
 
-    def _finalize_locked(self) -> None:
+    def _finalize_locked(self, take: _Take) -> None:
         """Measure the finished recording and record it; the caller holds the lock."""
         # Measured to where the queue drained, before the manifest is written,
         # so the manifest carries it.
         save_wait_s = (
             None
-            if self._discarding or self._selection_closed_ns is None
-            else (self._steady_clock() - self._selection_closed_ns) / 1e9
+            if take.discarding or take.selection_closed_ns is None
+            else (self._steady_clock() - take.selection_closed_ns) / 1e9
         )
-        timestamps = tuple(self._timestamps)
+        timestamps = tuple(take.timestamps)
         if len(timestamps) >= 2:
             span = timestamps[-1] - timestamps[0]
             measured_duration = span
@@ -831,45 +1305,52 @@ class VideoRecordingEngine:
         else:
             measured_duration = 0.0
             measured_fps = 0.0
-        grade = self._config.timestamp_source
+        source = take.config.timestamp_source
         manifest_path = None
-        manifest_name = self._manifest_name()
+        manifest_name = self._manifest_name(take)
         # An aborted recording has no trustworthy measured truth to publish,
-        # a failed start has nothing to describe at all, and a recording that
-        # produced no artifact has nothing to attach a manifest to; all get a
-        # result in memory but no manifest on disk.
+        # a failed start has nothing to describe at all, a recording that
+        # produced no artifact has nothing to attach a manifest to, and one
+        # its save location ended would write it where frames were just
+        # refused; all get a result in memory but no manifest on disk.
         if (
-            self._writer_failure is None
-            and self._end_reason != END_REASON_START_FAILED
+            take.writer_failure is None
+            and take.write_refused is None
+            and take.end_reason != RecordingEndReason.START_FAILED
             and manifest_name is not None
         ):
             manifest_path = self._write_manifest(
+                take,
                 name=manifest_name,
                 measured_fps=measured_fps,
                 measured_duration=measured_duration,
-                grade=grade,
+                source=source,
                 timestamps=timestamps,
                 save_wait_s=save_wait_s,
             )
-        self._result = RecordingResult(
-            frames_selected=self._frames_selected,
-            frames_written=self._frames_written,
-            write_failures=self._write_failures,
-            frames_unstamped=self._frames_unstamped,
-            writer_failure=self._writer_failure,
-            manifest_failure=self._manifest_failure,
-            configured_fps=self._config.fps,
-            frame_budget=self._config.frame_budget,
+        take.result = RecordingResult(
+            frames_selected=take.frames_selected,
+            frames_written=take.frames_written,
+            failed_writes=tuple(take.failed_writes),
+            frames_unstamped=take.frames_unstamped,
+            frames_skipped=take.frames_skipped,
+            frames_lost_at_camera=take.frames_lost_at_camera,
+            writer_failure=take.writer_failure,
+            write_refused=take.write_refused,
+            manifest_failure=take.manifest_failure,
+            configured_fps=take.config.fps,
+            frame_budget=take.config.frame_budget,
             measured_fps=measured_fps,
             measured_duration_s=measured_duration,
-            timestamp_grade=grade,
+            timestamp_source=source,
             frame_timestamps_s=timestamps,
+            files=tuple(sorted(take.written, key=take.written.__getitem__)),
             manifest_path=manifest_path,
-            end_reason=self._end_reason,
+            end_reason=take.end_reason,
             save_wait_s=save_wait_s,
         )
 
-    def _manifest_name(self) -> str | None:
+    def _manifest_name(self, take: _Take) -> str | None:
         """The manifest's filename, or None when nothing exists to name it after.
 
         A caller whose artifacts share a folder across recordings leaves the
@@ -883,37 +1364,40 @@ class VideoRecordingEngine:
         None means the recording wrote nothing, so there is no artifact for a
         manifest to describe.
         """
-        pinned = self._config.manifest_filename
+        pinned = take.config.manifest_filename
         if pinned is not None:
             return pinned
-        if self._last_written_path is None:
+        if not take.written:
             return None
-        return f'{self._last_written_path.stem}_manifest.json'
+        return f'{next(reversed(take.written)).stem}_manifest.json'
 
     def _write_manifest(
         self,
+        take: _Take,
         name: str,
         measured_fps: float,
         measured_duration: float,
-        grade: TimestampSource,
+        source: TimestampSource,
         timestamps: tuple,
         save_wait_s: float | None,
     ) -> pathlib.Path | None:
         # Caller metadata first, engine truth second: on any key collision
         # the engine's measured fields win -- a caller cannot overwrite
         # measured truth with configuration echoes.
-        manifest = dict(self._config.manifest_extra or {})
+        manifest = dict(take.config.manifest_extra or {})
         manifest.update(
             {
                 'manifest_version': 1,
-                'frames_selected': self._frames_selected,
-                'frames_written': self._frames_written,
-                'write_failures': self._write_failures,
-                'frames_unstamped': self._frames_unstamped,
-                'end_reason': self._end_reason,
-                'timestamp_grade': str(grade),
-                'configured_fps': self._config.fps,
-                'frame_budget': self._config.frame_budget,
+                'frames_selected': take.frames_selected,
+                'frames_written': take.frames_written,
+                'write_failures': len(take.failed_writes),
+                'frames_unstamped': take.frames_unstamped,
+                'frames_skipped': take.frames_skipped,
+                'frames_lost_at_camera': take.frames_lost_at_camera,
+                'end_reason': take.end_reason,
+                'timestamp_source': str(source),
+                'configured_fps': take.config.fps,
+                'frame_budget': take.config.frame_budget,
                 'measured_fps': measured_fps,
                 'measured_duration_s': measured_duration,
                 'save_wait_s': save_wait_s,
@@ -924,15 +1408,17 @@ class VideoRecordingEngine:
                     {
                         'i': i,
                         'ts_s': ts,
-                        'chunks': self._chunks[i] if i < len(self._chunks) else None,
+                        'chunks': take.chunks[i] if i < len(take.chunks) else None,
                     }
                     for i, ts in enumerate(timestamps)
                 ],
             }
         )
-        path = pathlib.Path(self._config.output_dir) / name
+        path = pathlib.Path(take.config.output_dir) / name
         try:
-            path.write_text(json.dumps(manifest, indent=2))
+            # Whole or not at all: a write stopped part way would leave a
+            # manifest cut short under its name, which a later build refuses.
+            write_whole(path, manifest, indent=2)
         except OSError as ex:
             # The frames on disk are the artifact; a manifest write
             # failure degrades reporting, never the recording. But the
@@ -940,6 +1426,6 @@ class VideoRecordingEngine:
             # color and measured rate, so the loss must be loud: without
             # it every later build of these frames silently plays
             # grayscale at a default rate. The caller reports it.
-            self._manifest_failure = ex
+            take.manifest_failure = ex
             return None
         return path

@@ -5,7 +5,7 @@
 
 import pytest
 
-from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.drivers.exceptions import HardwareError, _PartAbsentError
 from _lumascope.drivers.null_motorboard import NullMotionBoard
 
 
@@ -117,30 +117,21 @@ class TestNullMotionBoardInfo:
         assert board.get_microscope_model() is None
 
     def test_get_axis_limits(self, board):
-        assert board.get_axis_limits('Z') is None
+        assert board.axis_limits('Z') is None
 
     def test_is_connected_false(self, board):
         assert board.is_connected() is False
 
 
-class TestNullMotionBoardCoordinateTransforms:
-    """No axes, so no coordinate transforms: each refuses loudly."""
-
-    @pytest.fixture
-    def board(self):
-        return NullMotionBoard()
-
-    def test_z_roundtrip(self, board):
-        with pytest.raises(RuntimeError, match='no motor board'):
-            board.z_um2ustep(5000.0)
-        with pytest.raises(RuntimeError, match='no motor board'):
-            board.z_ustep2um(1)
-
-    def test_xy_roundtrip(self, board):
-        with pytest.raises(RuntimeError, match='no motor board'):
-            board.xy_um2ustep(10000.0)
-        with pytest.raises(RuntimeError, match='no motor board'):
-            board.xy_ustep2um(1)
+def test_no_board_converts_no_position_either_way():
+    """No axes, so nothing to convert: both conversions refuse as the
+    position reads do, with the part absent."""
+    board = NullMotionBoard()
+    for axis in ('X', 'Y', 'Z', 'T'):
+        with pytest.raises(_PartAbsentError, match='no motor board'):
+            board.position_to_steps(axis, 1)
+        with pytest.raises(_PartAbsentError, match='no motor board'):
+            board.steps_to_position(axis, 1)
 
 
 class TestNullMotionBoardNoOps:
@@ -160,7 +151,7 @@ class TestNullMotionBoardNoOps:
         board.set_precision_mode('Z', True)
 
     def test_set_acceleration(self, board):
-        board.set_acceleration_limit('Z', 'acceleration', 50)
+        board.set_acceleration_limit_pct('Z', 'acceleration', 50)
 
     def test_spi_read(self, board):
         result = board.spi_read('Z', 0x4B)
@@ -169,9 +160,3 @@ class TestNullMotionBoardNoOps:
     def test_it_takes_no_text_commands(self, board):
         assert board.takes_text_commands is False
         assert not hasattr(board, 'exchange_command')
-
-    def test_enter_raw_repl(self, board):
-        assert board.enter_raw_repl() is False
-
-    def test_repl_list_files(self, board):
-        assert board.repl_list_files() == []

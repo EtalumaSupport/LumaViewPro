@@ -67,9 +67,8 @@ def test_a_video_step_with_no_limit_keeps_every_delivered_frame(session, tmp_pat
         lambda frame: delivered.add(frame.chunks['FrameID']), name='test_delivered'
     )
 
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_video_step_protocol(),
-        sequence_name='every_frame',
         parent_dir=str(tmp_path),
         events=RunEvents(run_ended=lambda *ended: done.set()),
     )

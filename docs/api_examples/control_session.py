@@ -9,7 +9,7 @@ write outside it refused, then ends it and shows its id no longer acts.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/control_session.py
+    venv/bin/python docs/api_examples/control_session.py
 
 The same session over REST is ``control_session.sh``.
 """
@@ -27,27 +27,36 @@ def refused(attempt):
     raise AssertionError('the attempt was not refused')
 
 
-def move_in(session, session_id):
-    """A move made in the control session ``session_id``."""
-    with session.acting_in_control(session_id):
+def move_in(session, control_session_id):
+    """A move made in the control session ``control_session_id``."""
+    with session.acting_in_control(control_session_id):
         session.scope.motion.move_z(4000.0)
 
 
 def main():
-    session = ScopeSession.create(ScopeSession.load_user_settings('.'), simulate=True)
+    session = ScopeSession.create(
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
+    )
     try:
-        session.run_application_session()
+        session.startup_motion()
+        # A new install has not been told which objective is mounted, and a
+        # saved still and a run are refused until it has. Answer with the
+        # objective in the light path (on the simulator, the one it proposes).
+        question = session.objective_question
+        if question is not None:
+            session.confirm_objective(question.proposed, slot=question.turret_slot)
         scope = session.scope
 
         # The id goes to the taker alone: work in the session names it.
-        session_id = session.take_control('plate reader')
+        control_session_id = session.take_control('plate reader').control_session_id
         print(f'Held: {session.control}')
-        with session.acting_in_control(session_id):
+        with session.acting_in_control(control_session_id):
             scope.motion.move_to_well('B2')
-            scope.illumination.led_on('BF', 5)
-            saving = session.manual_capture.capture(false_color_on=False)
+            session.show_channel('BF')
+            session.light_shown_channel(True)
+            saving = session.manual_capture.start_save_still()
             still = saving.result(timeout=30)[0]
-            scope.illumination.leds_off()
+            session.light_shown_channel(False)
         print(f'Saved in the session: {still.file.name}')
 
         # Any other caller's write is refused while the session is held.
@@ -55,8 +64,8 @@ def main():
 
         # Ending it stops a run or recording taken in it; its id then acts
         # no more.
-        session.end_control(session_id)
-        ended = refused(lambda: move_in(session, session_id))
+        session.end_control(control_session_id)
+        ended = refused(lambda: move_in(session, control_session_id))
         return still, held, ended
     finally:
         session.shutdown()

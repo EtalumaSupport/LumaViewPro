@@ -4,7 +4,7 @@
 Stitch, z-projection, composite, video, Quick Enhance and cell count: each
 member takes a folder and its build's own settings, reports progress through
 an optional callback, and returns what the build made or raises the typed
-outcome (``LiveFolderPathRefusedError`` when nothing is at the folder,
+outcome (``PathRefusedError`` when nothing is at the folder,
 ``'path_not_found'``, or a file is, ``'not_a_folder'``;
 ``PostProcessingRefusedError`` when the folder is there and cannot yield
 it; ``PostProcessingFailedError`` when the build did not produce
@@ -27,44 +27,58 @@ from __future__ import annotations
 import concurrent.futures
 import dataclasses
 import functools
+import math
 import pathlib
 import threading
 import time
 import weakref
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from matplotlib.figure import Figure
 
+from _lumascope.lib.real_numbers import is_integer_number, is_real_number
 from _lumascope.lvp_logger import logger
-from _lumascope.modules import graph_analysis, live_work, path_utils
+from _lumascope.modules import channel_record, common_utils, graph_analysis, live_work, path_utils
 from _lumascope.modules.activity_claim import ActivityHolder, the_holder_named
-from _lumascope.modules.cell_count_method import CellCountMethod
-from _lumascope.modules.finite_number import is_finite_number
+from _lumascope.modules.cell_count_method import (
+    CELL_COUNT_LIMITS,
+    CellCountLimits,
+    CellCountMethod,
+)
+from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.modules.graph_analysis import Trendline
 from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
     ExcludedInput,
+    LeftOutReason,
     PostProcessingFailedError,
     PostProcessingOperation,
     PostProcessingRefusedError,
+    system_words,
 )
 from _lumascope.modules.live_work import WorkItem
+from _lumascope.modules.notification_center import cause_in_words
+from _lumascope.modules.operation import Operation
 from _lumascope.modules.sequential_io_executor import IOTask
 from _lumascope.modules.stitch_mode import StitchAlgorithm, StitchMode
 from _lumascope.modules.zproject_method import ZProjectMethod
-from _lumascope.modules.api_surface import FilePath, api, api_fields, host_wiring
+from _lumascope.modules.api_surface import Admission, FilePath, api, api_fields, host_wiring
 
 if TYPE_CHECKING:
     import pandas as pd
 
     from _lumascope.modules.api_surface import ProgressCallback
-    from _lumascope.modules.layer_record import ChannelColors
+    from _lumascope.modules.channel_record import ChannelColors
+    from _lumascope.modules.post_processing import CellCountImage
+    from _lumascope.modules.quick_enhance import QuickEnhanceSettings
+    from _lumascope.modules.sequenced_capture_runner import FilesStillWriting
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
     from _lumascope.modules.tiling_config import TilingGrids
 
 
-@api_fields('path', 'algorithm', 'fallback_from', 'fallback_reason')
+@api_fields('path', 'algorithm', 'fallback_from', 'fallback_message')
 @dataclasses.dataclass(frozen=True)
 class DegradedOutput:
     """A file a build made by its fallback algorithm, and why.
@@ -73,26 +87,23 @@ class DegradedOutput:
         path: The file.
         algorithm: The algorithm that made it.
         fallback_from: The algorithm it fell back from.
-        fallback_reason: Why the first could not make it.
+        fallback_message: Why the first could not make it.
     """
 
     path: pathlib.Path
     algorithm: StitchAlgorithm
     fallback_from: StitchAlgorithm
-    fallback_reason: str
+    fallback_message: str
 
 
-@api_fields(
-    'message', 'new_count', 'output_root', 'artifact_paths', 'degraded_outputs', 'excluded_inputs'
-)
+@api_fields('message', 'output_folder', 'artifact_paths', 'degraded_outputs', 'excluded_inputs')
 @dataclasses.dataclass(frozen=True)
 class BuildResult:
     """What a stitch, z-projection, composite or video build made.
 
     Attributes:
         message: The outcome in words, with what was skipped and why.
-        new_count: How many files it made.
-        output_root: The folder it read and wrote under.
+        output_folder: The folder it read and wrote under.
         artifact_paths: Each file it made, where it landed.
         degraded_outputs: The files a fallback algorithm made; empty when
             none.
@@ -103,8 +114,7 @@ class BuildResult:
     """
 
     message: str
-    new_count: int
-    output_root: pathlib.Path
+    output_folder: pathlib.Path
     artifact_paths: tuple[pathlib.Path, ...]
     degraded_outputs: tuple[DegradedOutput, ...]
     excluded_inputs: tuple[ExcludedInput, ...]
@@ -113,7 +123,15 @@ class BuildResult:
 @api_fields('source_path', 'output_path', 'recipe_path')
 @dataclasses.dataclass(frozen=True)
 class EnhancedFile:
-    """One file Quick Enhance derived: its source, the derived image, and its recipe."""
+    """One file Quick Enhance derived: its source, the derived image, and its recipe.
+
+    Attributes:
+        source_path: The image the enhance was made from.
+        output_path: The enhanced image, beside its source, in its source's
+            format (``<name>_enhanced.tiff`` or ``<name>_enhanced.ome.tiff``).
+        recipe_path: The JSON file beside it recording the settings the
+            enhance applied (``<name>_enhanced.recipe.json``).
+    """
 
     source_path: pathlib.Path
     output_path: pathlib.Path
@@ -123,7 +141,7 @@ class EnhancedFile:
 @api_fields('message', 'output_folder', 'created')
 @dataclasses.dataclass(frozen=True)
 class EnhanceResult:
-    """What a Quick Enhance made.
+    """What ``enhance`` made.
 
     Attributes:
         message: The outcome in words.
@@ -136,23 +154,40 @@ class EnhanceResult:
     created: tuple[EnhancedFile, ...]
 
 
-@api_fields('message', 'results_path', 'method_path', 'counted')
+@api_fields('path', 'reason')
+@dataclasses.dataclass(frozen=True)
+class LeftOutImage:
+    """An image in a counted folder the count left out, and why.
+
+    Attributes:
+        path: The image, by its name in the folder.
+        reason: Why the count left it out.
+    """
+
+    path: pathlib.Path
+    reason: LeftOutReason
+
+
+@api_fields('message', 'results_path', 'method_path', 'counted', 'left_out')
 @dataclasses.dataclass(frozen=True)
 class CellCountResult:
     """What a cell count wrote.
 
     Attributes:
-        message: The outcome in words.
+        message: The outcome in words, naming each image left out.
         results_path: The results table it wrote.
         method_path: The method it counted by, written beside the results
             as a method file ``load_cell_count_method`` reads.
         counted: How many images it counted.
+        left_out: Each image in the folder it did not count, and why;
+            empty when none.
     """
 
     message: str
     results_path: pathlib.Path
     method_path: pathlib.Path
     counted: int
+    left_out: tuple[LeftOutImage, ...]
 
 
 @api_fields('num_cells', 'total_object_area_px2', 'total_object_area_um2', 'total_object_intensity')
@@ -162,8 +197,8 @@ class CellCounts:
 
     Attributes:
         num_cells: The regions the method kept.
-        total_object_area_px2: Their area, in pixels.
-        total_object_area_um2: Their area, in square microns; None when the
+        total_object_area_px2: Their area, in square pixels.
+        total_object_area_um2: Their area, in square um; None when the
             image was counted in pixels, with no scale.
         total_object_intensity: Their area in pixels times their mean
             intensity in percent of full scale, so it does not change with
@@ -179,7 +214,7 @@ class CellCounts:
 @api_fields('image', 'counts')
 @dataclasses.dataclass(frozen=True)
 class CellCountPreview:
-    """One image counted by a method, as a form shows it.
+    """One image counted by a method, its kept regions outlined (``preview_cell_count``).
 
     Attributes:
         image: The image with the kept regions' outlines drawn on it.
@@ -190,6 +225,21 @@ class CellCountPreview:
     counts: CellCounts
 
 
+def _refuse_unless_two_numbers(pair: object, argument: str) -> None:
+    """Refuse a slider's pair that is not two numbers, or holds a NaN.
+
+    An infinity is a number past the last stop and answers that stop; a NaN
+    interpolates to NaN, a size or position nothing stands for.
+    """
+    if len(pair) != 2 or not all(is_real_number(value) for value in pair):
+        raise ArgumentRefusedError(
+            'wrong_kind', argument=argument, value=pair, takes='two numbers, low then high'
+        )
+    for index, value in enumerate(pair):
+        if math.isnan(value):
+            raise ArgumentRefusedError('not_a_number', argument=f'{argument}[{index}]', value=value)
+
+
 @api_fields('positions', 'sizes', 'reach')
 @dataclasses.dataclass(frozen=True)
 class SizeSliderStops:
@@ -197,7 +247,7 @@ class SizeSliderStops:
 
     Attributes:
         positions: The slider positions of the stops, ascending.
-        sizes: The size each stop stands for, in microns (square microns
+        sizes: The size each stop stands for, in um (square um
             for an area), or in pixels when the image has no scale.
         reach: The largest size the image can hold; the slider goes no
             further than its position.
@@ -216,10 +266,12 @@ class SizeSliderStops:
                 beyond the first or last stop stands for that stop's size.
 
         Raises:
-            Nothing.
+            ArgumentRefusedError: ``'wrong_kind'``, ``positions`` is not two
+                numbers; ``'not_a_number'``, one of them is NaN.
         """
         import numpy as np
 
+        _refuse_unless_two_numbers(positions, 'positions')
         low, high = np.interp(positions, self.positions, self.sizes)
         return float(low), float(high)
 
@@ -232,10 +284,12 @@ class SizeSliderStops:
                 the first or last stop is shown at that stop's position.
 
         Raises:
-            Nothing.
+            ArgumentRefusedError: ``'wrong_kind'``, ``sizes`` is not two
+                numbers; ``'not_a_number'``, one of them is NaN.
         """
         import numpy as np
 
+        _refuse_unless_two_numbers(sizes, 'sizes')
         low, high = np.interp(sizes, self.sizes, self.positions)
         return float(low), float(high)
 
@@ -246,7 +300,7 @@ class CellCountSizeScale:
     """The scale an image is counted at, and what its size sliders stand for.
 
     Attributes:
-        pixels_per_um: The pixels per micron the count measures at, or None
+        pixels_per_um: The pixels per um the count measures at, or None
             when it counts in pixels.
         area: The area slider's stops.
         perimeter: The perimeter slider's stops.
@@ -298,7 +352,7 @@ class ZProject:
         method: How each stack's slices are reduced.
     """
 
-    method: ZProjectMethod = ZProjectMethod.Max
+    method: ZProjectMethod = ZProjectMethod.MAX
 
 
 @api_fields('mode')
@@ -319,13 +373,17 @@ class Video:
     """A video, as ``build`` takes it: each position's time series to one video.
 
     Attributes:
-        frame_rate_fps: The playback rate, a number of at least 1 or its
-            text; None plays a recording at its own measured rate.
-        timestamp_overlay: Whether each frame shows its time.
+        frame_rate_fps: The playback rate, a finite number of at least 1 or its
+            text; None plays a recording as it was recorded: each frame at
+            the time it was taken, so a lost frame is a gap, or evenly at its
+            measured rate when its first frame states no time; a protocol's
+            stills then play at 5 frames a second.
+        timestamp_overlay: Whether each frame shows its time; shown unless
+            the caller says not to, from every client alike.
     """
 
     frame_rate_fps: float | str | None = None
-    timestamp_overlay: bool = False
+    timestamp_overlay: bool = True
 
 
 @api_fields('operation', 'result')
@@ -372,11 +430,6 @@ class BuildsResult:
     skipped: tuple[SkippedBuild, ...]
 
 
-def _raw_rows(images: pd.DataFrame) -> pd.Series:
-    """The raw captures among a folder's images: a raw capture's derivation is empty."""
-    return images['Derivation'].astype(str) == ''
-
-
 def _rows_among(files: frozenset[pathlib.Path], images: pd.DataFrame) -> pd.Series:
     """The images among *files*: what the build before carried forward."""
     return images['Filepath'].isin(files)
@@ -384,18 +437,17 @@ def _rows_among(files: frozenset[pathlib.Path], images: pd.DataFrame) -> pd.Seri
 
 def _build_result(answer: dict) -> BuildResult:
     """The published record of a builder's answer."""
-    root = pathlib.Path(answer['output_root'])
+    root = pathlib.Path(answer['output_folder'])
     return BuildResult(
         message=answer['message'],
-        new_count=answer['new_count'],
-        output_root=root,
+        output_folder=root,
         artifact_paths=tuple(pathlib.Path(path) for path in answer['artifact_paths']),
         degraded_outputs=tuple(
             DegradedOutput(
                 path=root / degraded['filepath'],
                 algorithm=degraded['algorithm'],
                 fallback_from=degraded['fallback_from'],
-                fallback_reason=degraded['fallback_reason'],
+                fallback_message=degraded['fallback_message'],
             )
             for degraded in answer.get('degraded_outputs', ())
         ),
@@ -410,6 +462,10 @@ def _cell_count_result(answer: dict) -> CellCountResult:
         results_path=pathlib.Path(answer['results_path']),
         method_path=pathlib.Path(answer['method_path']),
         counted=answer['counted'],
+        left_out=tuple(
+            LeftOutImage(path=pathlib.Path(path), reason=reason)
+            for path, reason in answer['left_out']
+        ),
     )
 
 
@@ -426,6 +482,52 @@ def _answering[R](record: Callable[[dict], R], build: Callable[..., dict]) -> Ca
     return answer
 
 
+def _folder_of(paths) -> pathlib.Path | None:
+    """The folder the last of *paths* landed in; None when nothing was written."""
+    return pathlib.Path(paths[-1]).parent if paths else None
+
+
+def _built_folder(result: BuildResult) -> pathlib.Path | None:
+    """Where a stitch, z-projection, composite or video build wrote: the subfolder of its output root.
+
+    A re-run whose outputs are all there already writes none, and says so.
+    """
+    return _folder_of(result.artifact_paths)
+
+
+def _chained_folder(result: BuildsResult) -> None:
+    """``build``'s answer names no folder of its own: ``_chain`` tells each build's as it lands.
+
+    Told there, not from the answer, because a later build's failure answers
+    nothing of the builds before it, which did write.
+    """
+    return None
+
+
+# Each build the lane runs, by the member that put it there, as a person reads
+# it while it runs; the folder it works in follows. A row names a member
+# (checked below, once the class is defined); a member with no row fails at
+# its first build, so no build is named in code words.
+_BUILD_WORDS = {
+    'stitch': 'Stitching',
+    'zproject': 'Z-projecting',
+    'composite': 'Building a composite',
+    'video': 'Building a video',
+    'build': 'Building',
+    'enhance': 'Enhancing',
+    'count_cells': 'Counting cells',
+    'graph': 'Graphing',
+    'run_hyperstack': "Building a run's hyperstacks",
+    'run_composite': "Merging a run's composites",
+    'recording_hyperstack': "Building a recording's hyperstack",
+}
+
+
+def _build_named(member: str, folder) -> str:
+    """A lane build as a person reads it: what it does, in which folder."""
+    return f'{_BUILD_WORDS[member]} in {pathlib.Path(folder).name}'
+
+
 def _a_waiter() -> concurrent.futures.Future:
     """A future for a build put on the lane, marked running so only the lane settles it."""
     waiter = concurrent.futures.Future()
@@ -434,15 +536,22 @@ def _a_waiter() -> concurrent.futures.Future:
 
 
 def _refuse_unusable_image_scale(pixel_size_um: float | None) -> None:
-    """Refuse an image scale a count could not measure at: not a positive number of microns."""
-    if pixel_size_um is not None and (not is_finite_number(pixel_size_um) or pixel_size_um <= 0):
-        raise PostProcessingRefusedError(
-            operation=PostProcessingOperation.CELL_COUNT,
-            reason='invalid_setting',
-            message=(
-                'pixel_size_um must be a positive number of microns per pixel, or None for an '
-                f'image that states no scale, not {pixel_size_um!r}.'
-            ),
+    """Refuse an image scale a count could not measure at: not a positive number of microns.
+
+    Raises:
+        ArgumentRefusedError: ``'not_a_number'``, ``pixel_size_um`` is NaN or
+            an infinity; ``'out_of_range'``, it is not above 0.
+    """
+    if pixel_size_um is None:
+        return
+    if not is_finite_number(pixel_size_um):
+        raise ArgumentRefusedError('not_a_number', argument='pixel_size_um', value=pixel_size_um)
+    if pixel_size_um <= 0:
+        raise ArgumentRefusedError(
+            'out_of_range',
+            argument='pixel_size_um',
+            value=pixel_size_um,
+            takes='above 0 um per pixel, or None for an image that states no scale',
         )
 
 
@@ -506,13 +615,25 @@ def _save_graph(results, path, *, x, y, trendline, x_label, y_label, title, on_p
     figure = _figure(_results_table(results), x, y, trendline, x_label, y_label, title)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        figure.savefig(path, format='png')
+        # Written whole: a failed save leaves a graph saved there before.
+        with path_utils.written_whole(path) as temporary:
+            figure.savefig(temporary, format='png')
     except OSError as e:
         raise PostProcessingFailedError(
             operation=PostProcessingOperation.GRAPHING,
-            missing=f'The graph could not be written to {path} ({e.strerror or e}).',
+            missing=f'The graph could not be written to {path} ({system_words(e)}).',
         ) from e
     return GraphResult(message=f'Saved the graph of {y} against {x} to {path}.', path=path)
+
+
+# The builds whose folder is asked for in ProtocolData, where a protocol writes its runs.
+_BUILT_FROM_PROTOCOL_DATA = frozenset(
+    {
+        PostProcessingOperation.STITCH,
+        PostProcessingOperation.COMPOSITE,
+        PostProcessingOperation.VIDEO,
+    }
+)
 
 
 @host_wiring('lane')
@@ -528,7 +649,8 @@ class PostProcessingAPI:
         settings_snapshot: Callable[[], dict],
         channel_colors: Callable[[], ChannelColors],
         scope_holder: Callable[[], ActivityHolder | None],
-        files_draining: Callable[[], bool],
+        files_still_writing: Callable[[str], FilesStillWriting | None],
+        on_saved: Callable[[pathlib.Path], None],
     ):
         """
         Args:
@@ -540,20 +662,26 @@ class PostProcessingAPI:
             settings_snapshot: The live user configuration, read when a
                 build needs a user setting (the composite's blend
                 thresholds).
-            channel_colors: Every layer's colour, from the Session's one
+            channel_colors: Every channel's color, from the Session's one
                 read of it, read as each build is asked for.
             scope_holder: What holds the scope now -- a run, a recording, a
                 diagnostic, a home -- or None; asked as each build starts.
-            files_draining: Whether a finished run's files are still being
-                written; asked as each build starts.
+            files_still_writing: A finished run's files still being written,
+                in the words of what waits on them, or None; asked as each
+                build starts (``SequencedCaptureRunner.files_still_writing``).
+            on_saved: Told the folder a build's files landed in, on the
+                lane, before the build answers: of a complete build, of a
+                build that failed part way, and of each build ``build``
+                chains as it lands.
         """
+        self._on_saved = on_saved
         self.lane = lane
         self._tiling_grids = tiling_grids
         self._has_turret = has_turret
         self._settings_snapshot = settings_snapshot
         self._channel_colors = channel_colors
         self._scope_holder = scope_holder
-        self._files_draining = files_draining
+        self._files_still_writing = files_still_writing
         # Each build submitted through _run, by its lane task, with its
         # progress as its own callback last said; kept from the submit until
         # the call returns, so the lane's running task is named by it.
@@ -591,20 +719,21 @@ class PostProcessingAPI:
             items.append(
                 build
                 if build is not None
-                else WorkItem(live_work.WorkKind.POST_PROCESSING, "a protocol's post-processing")
+                else WorkItem(
+                    live_work.WorkKind.POST_PROCESSING, "Post-processing the protocol's images"
+                )
             )
         queued = self.lane.queue_size()
         if queued:
             items.append(
                 WorkItem(
                     live_work.WorkKind.POST_PROCESSING_QUEUED,
-                    'post-processing waiting to start',
+                    'Post-processing waiting to start',
                     left=queued,
                 )
             )
         return tuple(items)
 
-    @api(reads=True)
     def stitch_modes(self) -> tuple[StitchMode, ...]:
         """The modes ``stitch(mode=)`` and ``Stitch(mode)`` take.
 
@@ -613,7 +742,6 @@ class PostProcessingAPI:
         """
         return tuple(StitchMode)
 
-    @api(reads=True)
     def projection_methods(self) -> tuple[ZProjectMethod, ...]:
         """The methods ``zproject(method=)`` and ``ZProject(method)`` take.
 
@@ -621,6 +749,33 @@ class PostProcessingAPI:
             Nothing.
         """
         return tuple(ZProjectMethod)
+
+    @api(in_process=True, reads=True)
+    def folder_to_choose_from(self, operation: PostProcessingOperation) -> pathlib.Path:
+        """Where a window opens its question for the folder ``operation`` is to build from.
+
+        Where that build's captures land: a stitch, a composite or a video
+        at the live folder's ``ProtocolData``, where a protocol writes its
+        runs. A z-projection at the one of ``Manual/Z-Stacks`` (the Z-Stack
+        button's) and ``ProtocolData`` (a protocol's) that is there; when
+        both are, at the live folder, so neither hides the other's stacks.
+        Every other build, and a folder not there yet, at the live folder.
+
+        Args:
+            operation: The build the folder is asked for.
+
+        Raises:
+            Nothing.
+        """
+        live = pathlib.Path(self._settings_snapshot()['live_folder'])
+        if operation in _BUILT_FROM_PROTOCOL_DATA:
+            candidates = [live / 'ProtocolData']
+        elif operation == PostProcessingOperation.Z_PROJECTION:
+            candidates = [live / 'Manual' / 'Z-Stacks', live / 'ProtocolData']
+        else:
+            candidates = []
+        there = [folder for folder in candidates if folder.exists()]
+        return there[0] if len(there) == 1 else live
 
     def stitch(
         self,
@@ -637,7 +792,7 @@ class PostProcessingAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, *mode* is not a
                 ``StitchMode``, before the build is queued.
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: a folder it cannot build from
                 (``ProtocolPostProcessor``): ``'protocol_data_unreadable'``,
@@ -652,6 +807,8 @@ class PostProcessingAPI:
             'stitch',
             pathlib.Path(folder),
             operation=PostProcessingOperation.STITCH,
+            writes_beside=True,
+            saved_in=_built_folder,
             on_progress=on_progress,
         )
 
@@ -663,12 +820,12 @@ class PostProcessingAPI:
         on_progress: ProgressCallback | None = None,
     ) -> BuildResult:
         """Project each Z-stack in *folder* to one image by *method*
-        (one of ``projection_methods()``).
+        (a ``ZProjectMethod``).
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, *method* is not a
                 ``ZProjectMethod``, before the build is queued.
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: a folder it cannot build from
                 (``ProtocolPostProcessor``): ``'protocol_data_unreadable'``,
@@ -683,6 +840,8 @@ class PostProcessingAPI:
             'zproject',
             pathlib.Path(folder),
             operation=PostProcessingOperation.Z_PROJECTION,
+            writes_beside=True,
+            saved_in=_built_folder,
             on_progress=on_progress,
         )
 
@@ -700,7 +859,7 @@ class PostProcessingAPI:
         TIFF otherwise, whatever the settings say when it is built.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: a
                 folder it cannot build from (``ProtocolPostProcessor``):
@@ -715,6 +874,8 @@ class PostProcessingAPI:
             'composite',
             pathlib.Path(folder),
             operation=PostProcessingOperation.COMPOSITE,
+            writes_beside=True,
+            saved_in=_built_folder,
             on_progress=on_progress,
         )
 
@@ -730,11 +891,15 @@ class PostProcessingAPI:
         manual frames recording.
 
         Args:
-            frame_rate_fps: The playback rate, a number of at least 1 or its
-                text; None plays a recording at its own measured rate.
+            frame_rate_fps: The playback rate, a finite number of at least 1 or its
+                text; None plays a recording as it was recorded: each frame
+                at the time it was taken, so a lost frame is a gap, or evenly
+                at its measured rate when its first frame states no time; a
+                protocol's stills then play at 5 frames a second. A recording
+                is a manual one or a protocol's video step saved as frames.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'invalid_setting'``,
                 *frame_rate_fps* is not a playback rate, before the build is
@@ -742,9 +907,13 @@ class PostProcessingAPI:
                 (``ProtocolPostProcessor``): ``'protocol_data_unreadable'``,
                 ``'no_images'``, ``'unsupported_source_format'``,
                 ``'output_outside_folder'``, ``'collision'``,
-                ``'excluded_inputs'`` or ``'no_data'``.
+                ``'excluded_inputs'`` or ``'no_data'``; or
+                ``'names_exhausted'``, a manual recording's every numbered
+                video name is taken; or ``'manifest_unreadable'``, a manual
+                recording's details file is there but cannot be read as one.
             PostProcessingFailedError: some groups could not be built; the
-                files that were are named.
+                files that were are named. A protocol recording whose details
+                file cannot be read is one such group.
         """
         build = self._video_build(
             Video(frame_rate_fps=frame_rate_fps, timestamp_overlay=timestamp_overlay)
@@ -754,10 +923,12 @@ class PostProcessingAPI:
             'video',
             pathlib.Path(folder),
             operation=PostProcessingOperation.VIDEO,
+            writes_beside=True,
+            saved_in=_built_folder,
             on_progress=on_progress,
         )
 
-    @api
+    @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
     def build(
         self,
         folder: FilePath,
@@ -768,7 +939,7 @@ class PostProcessingAPI:
         video: Video | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> BuildsResult:
-        """Run the chosen builds over *folder* in one call, in the order that
+        """Run the chosen builds over ``folder`` in one call, in the order that
         keeps the data honest: z-project, stitch, composite, video.
 
         A projection is made of raw slices, never of mosaics; a stitched
@@ -779,12 +950,10 @@ class PostProcessingAPI:
         so the call makes the chain's product and its inputs, not every
         combination the folder's images allow: z-project, stitch and
         composite of a 2x2 tiled, 3-slice, 2-channel scan make 8
-        projections, 2 stitched projections and 1 composite, where the three
-        builds run one by one make 36 files. Every chosen build's
-        settings are checked before any build starts, and the call runs as
-        one task on the post-processing lane, so no other build touches the
-        folder between its steps. Each build alone (``stitch``,
-        ``zproject``, ``composite``, ``video``) is unchanged.
+        projections, 2 stitched projections and 1 composite. Every chosen
+        build's settings are checked before any build starts, and the call
+        runs as one task on the post-processing lane, so no other build
+        touches the folder between its steps.
 
         A build with nothing to do in the folder -- video on a single-scan
         run -- is skipped and named in the answer, and the next build takes
@@ -793,8 +962,9 @@ class PostProcessingAPI:
         builds made are in the folder and its record, and the same call made
         again rebuilds nothing already made and resumes at the build that
         stopped, once its cause is gone. One that does not go -- a raw slice
-        missing -- stops the call there every time; build that folder with
-        the members one by one.
+        missing -- stops the call there every time; the later builds can then
+        be made only from the raw captures, by a call that leaves that build
+        out.
 
         Args:
             folder: The folder of a protocol's captures; the builds read it
@@ -812,15 +982,101 @@ class PostProcessingAPI:
                 for no progress.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *folder*; ``'not_a_folder'``, a file is.
-            PostProcessingRefusedError: reason ``invalid_setting``, no build
-                is chosen, or a chosen build's setting is one its own member
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``folder``; ``'not_a_folder'``, a file is.
+            PostProcessingRefusedError: ``'invalid_setting'``, no build is
+                chosen, or a chosen build's setting is one its own member
                 refuses, before anything is queued; or the refusal of the
-                build that stopped the call (its ``operation`` names it).
+                build that stopped the call, its ``operation`` naming it:
+                ``'protocol_data_unreadable'``, ``'no_images'``,
+                ``'unsupported_source_format'``, ``'output_outside_folder'``,
+                ``'collision'``, ``'excluded_inputs'``,
+                ``'names_exhausted'`` or ``'manifest_unreadable'`` (a
+                recording's details file that cannot be read). A build with
+                nothing to do is
+                skipped, never raised.
             PostProcessingFailedError: the build that stopped the call did not
-                produce everything; its ``operation`` names it.
+                produce everything; its ``operation`` names it:
+                ``'post_processing_failed'``, it produced nothing;
+                ``'post_processing_incomplete'``, it produced part, named in
+                ``produced_paths``.
+            SessionClosingError: ``'session_closing'``, the session's close
+                is running or has finished; nothing was started.
+            FrameDepthError: ``'frame_depth_exceeded'``, a frame holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it.
         """
+        return self._build(
+            folder,
+            zproject=zproject,
+            stitch=stitch,
+            composite=composite,
+            video=video,
+            on_progress=on_progress,
+            waiter=None,
+        )
+
+    @api(admitted_by=(Admission.POST_PROCESSING,))
+    def start_build(
+        self,
+        folder: FilePath,
+        *,
+        zproject: ZProject | None = None,
+        stitch: Stitch | None = None,
+        composite: bool = False,
+        video: Video | None = None,
+        on_progress: ProgressCallback | None = None,
+    ) -> Operation[BuildsResult]:
+        """Start ``build`` without waiting for it; returns its ``Operation``.
+
+        The same builds, in the same order, as one task on the
+        post-processing lane; the operation is done with what ``build`` would
+        have returned or raised. A build has no stop: once started it runs to
+        its end.
+
+        Args:
+            folder: As for ``build``.
+            zproject: As for ``build``.
+            stitch: As for ``build``.
+            composite: As for ``build``.
+            video: As for ``build``.
+            on_progress: As for ``build``.
+
+        Raises:
+            PostProcessingRefusedError: ``'invalid_setting'``, no build is
+                chosen, or a chosen build's setting is one its own member
+                refuses; nothing was queued. Every other refusal and failure
+                ``build`` raises, the operation raises.
+            SessionClosingError: ``'session_closing'``, the session's close
+                is running or has finished; nothing was started.
+            FrameDepthError: ``'frame_depth_exceeded'``, a frame holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it; the operation raises it.
+        """
+        return Operation.following(
+            self._build(
+                folder,
+                zproject=zproject,
+                stitch=stitch,
+                composite=composite,
+                video=video,
+                on_progress=on_progress,
+                waiter=_a_waiter(),
+            )
+        )
+
+    def _build(
+        self,
+        folder: FilePath,
+        *,
+        zproject: ZProject | None,
+        stitch: Stitch | None,
+        composite: bool,
+        video: Video | None,
+        on_progress: ProgressCallback | None,
+        waiter: concurrent.futures.Future | None,
+    ):
+        """``build``'s builds put on the lane: answered, or *waiter* returned (``_on_lane``)."""
         # Each chosen build made now, so every one's settings are checked
         # before any is queued.
         made = (
@@ -841,7 +1097,10 @@ class PostProcessingAPI:
             'build',
             pathlib.Path(folder),
             operation=PostProcessingOperation.POST_PROCESSING,
+            writes_beside=True,
+            saved_in=_chained_folder,
             on_progress=on_progress,
+            waiter=waiter,
         )
 
     def _chain(
@@ -853,14 +1112,16 @@ class PostProcessingAPI:
         on_progress: ProgressCallback,
     ) -> BuildsResult:
         """The chosen builds, in order, on the lane task ``build`` submitted."""
+        from _lumascope.modules.protocol_post_processor import raw_rows
+
         built: list[BuildStep] = []
         skipped: list[SkippedBuild] = []
         # The first build takes the raw captures: a derived image already in
         # the folder is no input of this chain's.
-        takes: Callable = _raw_rows
+        takes: Callable = raw_rows
         for index, (operation, run) in enumerate(chosen):
-            stage = f'Building {index + 1} of {len(chosen)}: {operation}'
-            self._name_running_build(f'{stage}, of {folder}')
+            stage = f'Building {index + 1} of {len(chosen)}: {operation.label}'
+            self._name_running_build(f'{stage}, in {pathlib.Path(folder).name}')
 
             def stage_progress(percent: float, detail: str | None = None, index=index, stage=stage):
                 said = stage if detail is None else f'{stage}\n{detail}'
@@ -873,14 +1134,19 @@ class PostProcessingAPI:
                     raise
                 skipped.append(SkippedBuild(operation=operation, message=str(refused)))
                 continue
-            built.append(BuildStep(operation=operation, result=_build_result(answer)))
+            step = BuildStep(operation=operation, result=_build_result(answer))
+            built.append(step)
+            landed = _built_folder(step.result)
+            if landed is not None:
+                self._on_saved(landed)
             if index + 1 < len(chosen):
                 # Only a build another follows hands on what it carries: a
                 # video is last, and one of a manual recording reads no
                 # protocol folder to carry anything from.
                 takes = functools.partial(_rows_among, answer['carried_forward'])
-        said = [f'{step.operation}: {step.result.message}' for step in built]
-        said += [f'{step.operation}: skipped -- {step.message}' for step in skipped]
+        said = [f'{step.operation.label}: {step.result.message}' for step in built]
+        # A skipped build's words name it, as every post-processing refusal's do.
+        said += [f'{step.message} Skipped.' for step in skipped]
         return BuildsResult(message=' '.join(said), built=tuple(built), skipped=tuple(skipped))
 
     def run_hyperstack(
@@ -890,6 +1156,8 @@ class PostProcessingAPI:
         save_encoding: str,
         channel_colors: ChannelColors,
         written: Callable[[], None],
+        stills: bool,
+        recordings: bool,
     ) -> concurrent.futures.Future:
         """Put a finished run's per-well hyperstack build on the lane, without waiting.
 
@@ -900,7 +1168,9 @@ class PostProcessingAPI:
         blocks until the run's images are all on disk and raises when they
         will not be; the build waits on it before it starts, so a stack is
         never built from a folder still filling. The run's own files and its
-        own hold are no reason to refuse it.
+        own hold are no reason to refuse it. *stills* and *recordings* are
+        the families the run's formats stack: its stills under the Sequenced
+        format, each video step's frames under the recording format.
 
         Returns:
             The future the build settles: the builder's answer, or what
@@ -910,12 +1180,14 @@ class PostProcessingAPI:
         Raises:
             HardwareCommandRefusedError: the lane is closed.
         """
+        from _lumascope.modules.protocol_post_processor import rows_of
         from _lumascope.modules.stack_builder import StackBuilder
 
         return self._on_lane(
             functools.partial(
                 StackBuilder(has_turret=self._has_turret()).load_folder,
                 tiling_grids=self._tiling_grids,
+                select=rows_of(stills=stills, recordings=recordings),
                 save_encoding=save_encoding,
                 channel_colors=channel_colors,
             ),
@@ -938,7 +1210,7 @@ class PostProcessingAPI:
         """Put a finished composite run's merge on the lane, without waiting.
 
         Not on the wire: the merge is the composite run's own, made from the
-        thresholds and colours the run took at its start, never the live
+        thresholds and colors the run took at its start, never the live
         settings a caller's composite reads, and in the format its frames
         were saved in, as every composite is. *written* is
         ``run_hyperstack``'s.
@@ -981,13 +1253,13 @@ class PostProcessingAPI:
         from _lumascope.modules.stack_builder import StackBuilder
 
         def stack(path: pathlib.Path, on_progress: ProgressCallback) -> dict:
-            # One stack, so there is no progress to tell.
             return StackBuilder(has_turret=self._has_turret()).create_single_recording_stack(
                 df=frames,
                 path=path,
                 output_file_loc=output,
                 save_encoding=save_encoding,
                 channel_colors=channel_colors,
+                on_progress=on_progress,
             )
 
         return self._on_lane(
@@ -1045,7 +1317,7 @@ class PostProcessingAPI:
     def _composite_build(
         self, *, thresholds: dict, channel_colors: ChannelColors
     ) -> Callable[..., dict]:
-        """The composite of the thresholds and colours it is handed: one source per call."""
+        """The composite of the thresholds and colors it is handed: one source per call."""
         from _lumascope.modules.composite_generation import CompositeGeneration
 
         return functools.partial(
@@ -1067,7 +1339,7 @@ class PostProcessingAPI:
             channel_colors=self._channel_colors(),
         )
 
-    @api
+    @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
     def enhance(
         self,
         target: FilePath,
@@ -1075,8 +1347,14 @@ class PostProcessingAPI:
         on_progress: ProgressCallback | None = None,
         on_derived_image: Callable[[np.ndarray, int], None] | None = None,
     ) -> EnhanceResult:
-        """Quick Enhance *target* -- one image, or every image in a folder --
+        """Quick Enhance ``target`` -- one image, or every image in a folder --
         each to its own derived file beside its source.
+
+        Each step -- auto-levels, gamma, illumination correction, denoise,
+        sharpening -- runs as its switch in the ``quick_enhance`` settings
+        says, read when the enhance is asked, so a folder is enhanced one way
+        throughout. A switch is changed through ``set_setting``:
+        ``set_setting('quick_enhance.sharpen_enabled', False)``.
 
         Args:
             target: The image file, or the folder of images, to enhance.
@@ -1090,82 +1368,164 @@ class PostProcessingAPI:
             words.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *target*.
-            PostProcessingRefusedError: reason ``unreadable``, *target* is
-                a file that is not an image Quick Enhance can read; reason
-                ``no_data``, a folder that holds none.
-            PostProcessingFailedError: a file could not be enhanced.
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``target``.
+            PostProcessingRefusedError: ``'image_unreadable'``, ``target`` is
+                a file that is not an image Quick Enhance can read;
+                ``'no_images'``, a folder that holds no image file;
+                ``'no_data'``, a folder whose images are none it can read.
+            PostProcessingFailedError: a file could not be enhanced; a
+                folder's images after it are still tried. The disk had no
+                room for an image, its size and 500 MB more, as a run's
+                write is judged: the enhance stopped there, and no image
+                after it was tried. ``'post_processing_failed'``, no image
+                was written; ``'post_processing_incomplete'``, some of a
+                folder's were, named in ``produced_paths``.
+            SessionClosingError: ``'session_closing'``, the session's close
+                is running or has finished; nothing was started.
         """
+        return self._enhance_on_lane(
+            target, on_progress=on_progress, on_derived_image=on_derived_image, waiter=None
+        )
+
+    @api(admitted_by=(Admission.POST_PROCESSING,))
+    def start_enhance(
+        self,
+        target: FilePath,
+        *,
+        on_progress: ProgressCallback | None = None,
+        on_derived_image: Callable[[np.ndarray, int], None] | None = None,
+    ) -> Operation[EnhanceResult]:
+        """Start ``enhance`` without waiting for it; returns its ``Operation``.
+
+        The same enhance, its settings read when it is asked, as one task on
+        the post-processing lane; the operation is done with what ``enhance``
+        would have returned or raised. An enhance has no stop: once started
+        it runs to its end.
+
+        Args:
+            target: As for ``enhance``.
+            on_progress: As for ``enhance``.
+            on_derived_image: As for ``enhance``.
+
+        Raises:
+            SessionClosingError: ``'session_closing'``, the session's close
+                is running or has finished; nothing was started. Every refusal and failure ``enhance``
+                raises, the operation raises.
+        """
+        return Operation.following(
+            self._enhance_on_lane(
+                target,
+                on_progress=on_progress,
+                on_derived_image=on_derived_image,
+                waiter=_a_waiter(),
+            )
+        )
+
+    def _enhance_on_lane(
+        self,
+        target: FilePath,
+        *,
+        on_progress: ProgressCallback | None,
+        on_derived_image: Callable[[np.ndarray, int], None] | None,
+        waiter: concurrent.futures.Future | None,
+    ):
+        """``enhance`` put on the lane: answered, or *waiter* returned (``_on_lane``)."""
+        from _lumascope.modules.quick_enhance import QuickEnhanceSettings
+
         return self._run(
             self._enhance,
             'enhance',
             pathlib.Path(target),
             operation=PostProcessingOperation.QUICK_ENHANCE,
+            writes_beside=True,
+            saved_in=lambda result: result.output_folder,
             reads=_existing_file_or_folder,
             on_progress=on_progress,
             on_derived_image=on_derived_image,
             channel_colors=self._channel_colors(),
+            settings=QuickEnhanceSettings(**self._settings_snapshot()['quick_enhance']),
+            waiter=waiter,
         )
 
-    @api(reads=True)
+    @api
+    @property
     def default_cell_count_method(self) -> CellCountMethod:
-        """The cell-count method LumaViewPro's panel starts from, for
-        ``count_cells(method=)``: ``CellCountMethod()``.
+        """The default cell-count method, for ``count_cells(method=)``:
+        ``CellCountMethod()``.
 
         Raises:
             Nothing.
         """
         return CellCountMethod()
 
+    @api
+    @property
+    def cell_count_limits(self) -> CellCountLimits:
+        """The values a cell-count method's threshold, sphericity and intensity bounds may take.
+
+        A method holding a value outside them is refused as it is built
+        (``'method_invalid'``); a slider for one spans its range.
+
+        Raises:
+            Nothing.
+        """
+        return CELL_COUNT_LIMITS
+
     @api(reads=True)
-    def load_cell_count_method(self, path: FilePath) -> CellCountMethod:
-        """The cell-count method saved in the file at *path*.
+    def load_cell_count_method(self, file_path: FilePath) -> CellCountMethod:
+        """The cell-count method saved in the file at ``file_path``.
 
         Read on the caller's thread, not the post-processing lane, so a
         form taking a method does not wait behind a build. A file saved
         before the count read each image's scale carries the old fixed
-        default of 1.0 pixels per micron, which the load drops, saying so
+        default of 1.0 pixels per um, which the load drops, saying so
         once.
 
         Args:
-            path: The method file to read, as ``save_cell_count_method``
+            file_path: The method file to read, as ``save_cell_count_method``
                 writes it.
 
         Raises:
-            PostProcessingRefusedError: reason ``method_unreadable``, the
-                file cannot be read or is not a method file; reason
-                ``method_invalid``, it holds a method the count cannot use.
+            PostProcessingRefusedError: ``'method_unreadable'``, the
+                file cannot be read or is not a method file;
+                ``'method_invalid'``, it holds a method the count cannot use.
                 The message names the file.
         """
         from _lumascope.modules.post_processing import load_cell_count_method
 
-        return load_cell_count_method(path)
+        return load_cell_count_method(file_path)
 
     @api
-    def save_cell_count_method(self, method: CellCountMethod, path: FilePath) -> None:
-        """Write *method* to *path* as a cell-count method file, which
+    def save_cell_count_method(self, method: CellCountMethod, file_path: FilePath) -> None:
+        """Write ``method`` to ``file_path`` as a cell-count method file, which
         ``load_cell_count_method`` reads back.
 
-        Written on the caller's thread, as the load is read.
+        Written on the caller's thread, as the load is read, and written
+        whole: a write that fails leaves a method saved there before as it
+        was.
 
         Args:
             method: The cell-count method to write.
-            path: The file to write, its name ending in ``.json``; a missing
+            file_path: The file to write, its name ending in ``.json``; a missing
                 folder is made where it sends it.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
-                *path*; ``'wrong_extension'``, its name does not end in
+            PathRefusedError: ``'not_a_file'``, a folder is at
+                ``file_path``; ``'wrong_extension'``, its name does not end in
                 ``.json`` (in any case), which is not added; ``'not_a_folder'``,
                 a file is where its folder would be. Nothing is written.
-            PostProcessingRefusedError: reason ``method_invalid``, a
-                *method* sent as its fields holds what ``CellCountMethod``
+            PostProcessingRefusedError: ``'method_invalid'``, a
+                ``method`` sent as its fields holds what ``CellCountMethod``
                 refuses. Nothing is written.
+            PostProcessingFailedError: ``'post_processing_failed'``, the
+                disk refused the folder or the write; chained from its
+                ``OSError``, and the words give the system's reason. A
+                method saved there before is kept.
         """
         from _lumascope.modules.post_processing import save_cell_count_method
 
-        save_cell_count_method(method, path)
+        save_cell_count_method(method, file_path)
 
     @api
     def cell_count_size_scale(
@@ -1175,10 +1535,10 @@ class PostProcessingAPI:
         shape: tuple[int, ...] | None = None,
         pixel_size_um: float | None = None,
     ) -> CellCountSizeScale:
-        """The scale an image of *shape* is counted at by *method*, and what its size sliders stand for.
+        """The scale ``method`` counts an image of ``shape`` at, and what its size sliders stand for.
 
         The scale is the one ``preview_cell_count`` and ``count_cells``
-        measure at: the method's *pixels_per_um*, else *pixel_size_um*, else
+        measure at: the method's ``pixels_per_um``, else ``pixel_size_um``, else
         pixels. Each slider's top stop is the largest size the image holds
         at that scale, and its low end is stretched, so the small sizes most
         methods bound get most of the travel.
@@ -1187,26 +1547,26 @@ class PostProcessingAPI:
             method: The cell-count method the image is counted by.
             shape: The image's rows and columns (and channels), or None for
                 no image yet, when a slider position stands for its own size.
-            pixel_size_um: The image's own scale in microns per pixel, or
+            pixel_size_um: The image's own scale in um per pixel, or
                 None when it states none.
 
         Raises:
-            PostProcessingRefusedError: reason ``invalid_setting``, *shape*
-                is not an image's rows and columns, each at least one, or
-                *pixel_size_um* is not a positive number of microns.
+            ArgumentRefusedError: ``'wrong_kind'``, ``shape`` is not an
+                image's rows and columns, each at least one;
+                ``'not_a_number'`` or ``'out_of_range'``, ``pixel_size_um``
+                is not a positive number of um per pixel.
         """
         from _lumascope.modules.post_processing import cell_count_scale, size_slider_stops
 
         if shape is not None and (
-            len(shape) not in (2, 3) or not all(type(side) is int and side >= 1 for side in shape)
+            len(shape) not in (2, 3)
+            or not all(is_integer_number(side) and side >= 1 for side in shape)
         ):
-            raise PostProcessingRefusedError(
-                operation=PostProcessingOperation.CELL_COUNT,
-                reason='invalid_setting',
-                message=(
-                    "shape must be an image's rows and columns (and channels), each at "
-                    f'least 1, or None for no image, not {shape!r}.'
-                ),
+            raise ArgumentRefusedError(
+                'wrong_kind',
+                argument='shape',
+                value=shape,
+                takes="an image's rows and columns (and channels), each at least 1, or None",
             )
         _refuse_unusable_image_scale(pixel_size_um)
         pixels_per_um = cell_count_scale(method, pixel_size_um)
@@ -1221,47 +1581,84 @@ class PostProcessingAPI:
             pixels_per_um=pixels_per_um, area=stops('area'), perimeter=stops('perimeter')
         )
 
+    @api(in_process=True, reads=True)
+    def read_cell_count_image(self, file_path: FilePath) -> CellCountImage:
+        """The image saved at ``file_path``, as ``preview_cell_count`` counts it.
+
+        One read answers the pixels with their payload depth, the channel
+        and the scale the file states, as ``count_cells`` reads each image
+        of a folder, so a form previewing a method counts what the folder
+        count would. Read on the caller's thread, not the post-processing
+        lane.
+
+        Args:
+            file_path: The image file to read.
+
+        Raises:
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``file_path``; ``'not_a_file'``, a folder is.
+            PostProcessingRefusedError: ``'image_unreadable'``, the file is
+                not an image, or the system will not read it; the message
+                names it.
+        """
+        from _lumascope.modules.post_processing import read_cell_count_image
+
+        return read_cell_count_image(file_path)
+
     @api(in_process=True)
     def preview_cell_count(
         self,
-        image: np.ndarray,
+        image: CellCountImage,
         method: CellCountMethod,
-        *,
-        significant_bits: int,
-        pixel_size_um: float | None,
     ) -> CellCountPreview:
-        """Count the cells in *image* by *method*, as ``count_cells`` counts
+        """Count the cells in ``image`` by ``method``, as ``count_cells`` counts
         each image of a folder, and answer the outlines and the counts.
 
         Counted on the caller's thread, not the post-processing lane, so a
         form previewing a method while a build or a run goes on is not held
         behind it. The image is measured at the scale ``count_cells`` would
-        measure its file at: the method's *pixels_per_um*, else
-        *pixel_size_um*, else in pixels.
+        measure its file at: the method's ``pixels_per_um``, else the image's
+        own ``pixel_size_um``, else in pixels. An image of a channel is
+        counted as that channel's mono, as ``count_cells`` counts its file.
+
+        The outlined image is red-green-blue: a mono image in its channel's
+        color (``ScopeSession.channel_colors``), gray with no channel, and a
+        color image in its own colors; the outlines are in the complement of
+        the image's color, brightened to full, and orange on gray.
 
         Args:
-            image: The pixels the caller holds, so a form that adjusts the
-                method reads no file.
+            image: The pixels the caller holds, with their depth, channel
+                and scale (``read_cell_count_image``), so a form that adjusts
+                the method reads no file.
             method: The cell-count method to count by.
-            significant_bits: The image's payload depth, by which a 16-bit
-                image is scaled to the 8 bits the count reads.
-            pixel_size_um: The scale the image states, in microns per pixel,
-                or None when it states none.
 
         Raises:
             PostProcessingRefusedError: ``'no_scale'``, the image is
-                counted in pixels and *method* bounds an area or a
-                perimeter, which are in microns; ``'invalid_setting'``,
-                *pixel_size_um* is not a positive number of microns.
+                counted in pixels and ``method`` bounds an area or a
+                perimeter, which are in um.
+            ArgumentRefusedError: ``'out_of_range'``, the image's
+                ``significant_bits`` is outside 1 to 16, the depths a frame's
+                16-bit container holds, or its ``pixel_size_um`` is not
+                above 0; ``'not_a_number'``, its ``pixel_size_um`` is NaN or
+                an infinity;
+                ``'channel_unknown'``, its ``channel`` is not one of this
+                release's channels.
+            FrameDepthError: ``'frame_depth_exceeded'``, the image holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it.
         """
+        from _lumascope.modules import image_utils
         from _lumascope.modules.post_processing import PostProcessing, cell_count_scale
 
-        _refuse_unusable_image_scale(pixel_size_um)
+        image_utils.refuse_unusable_depth(image.significant_bits)
+        _refuse_unusable_image_scale(image.pixel_size_um)
+        if image.channel is not None:
+            channel_record.refuse_unknown_channel(image.channel)
         outlined, stats = PostProcessing().preview_cell_count(
             image,
             method,
-            significant_bits,
-            pixels_per_um=cell_count_scale(method, pixel_size_um),
+            pixels_per_um=cell_count_scale(method, image.pixel_size_um),
+            channel_colors=self._channel_colors(),
         )
         summary = stats['summary']
         return CellCountPreview(
@@ -1274,57 +1671,147 @@ class PostProcessingAPI:
             ),
         )
 
-    @api
+    @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
     def count_cells(
         self,
         folder: FilePath,
         *,
         method: CellCountMethod,
+        channel: str | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> CellCountResult:
-        """Count the cells in every image in *folder* by *method*, writing
-        ``results.csv`` into the folder and *method* beside it as
+        """Count the cells in the images directly in ``folder`` by ``method``,
+        writing ``results.csv`` into the folder and ``method`` beside it as
         ``results_method.json``.
 
+        In a run's folder (or a folder inside one) only the images the run's
+        record names are counted: its captures and what builds made from
+        them. In a folder with no run record every image is, but a Quick
+        Enhance copy. Rows are in the order the images were taken, then by
+        name.
+
         Args:
-            folder: The folder of images to count; a ``results.csv`` and
-                ``results_method.json`` already there are replaced only once
-                both new ones are written whole.
+            folder: The folder of images to count. An earlier count's
+                results and method there are kept: this count's pair takes
+                the next free number, ``results_001.csv`` with
+                ``results_001_method.json``, and the answer names it.
             method: The cell-count method to count by.
+            channel: The one channel to count, by its key; None counts
+                every channel. An image is of the channel its file states,
+                else its run record's, an old run's name (``Blue``) read as
+                the channel it names today; one of another channel, or of
+                none, is left out.
             on_progress: Called with a percentage and what the count is
                 doing, from the thread it runs on; None for no progress.
 
         Returns:
             The results table, the method file, how many images were
-            counted, and the outcome in words.
+            counted, each image left out and why, and the outcome in words.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *folder*; ``'not_a_folder'``, a file is.
-            PostProcessingRefusedError: reason ``method_invalid``, a
-                *method* sent as its fields holds what ``CellCountMethod``
-                refuses; or the folder has nothing to count (reason
-                ``no_data``).
-            PostProcessingFailedError: the results or the method could not
-                be written, or some images could not be counted; the results
-                hold every image that was, and the error names the rest.
+            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not
+                one of this release's channels, before the count is queued.
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``folder``; ``'not_a_folder'``, a file is.
+            PostProcessingRefusedError: ``'method_invalid'``, a
+                ``method`` sent as its fields holds what ``CellCountMethod``
+                refuses; ``'protocol_data_unreadable'``, the run's record,
+                its protocol or its post-processing record cannot be read,
+                or the protocol is gone; ``'names_exhausted'``, every
+                numbered name for the results is taken;
+                ``'no_images'``, the folder holds no image file; or its images
+                hold nothing to count (``'no_data'``).
+            PostProcessingFailedError: ``'post_processing_failed'``, the
+                results could not be written, or the method before them;
+                ``'post_processing_incomplete'``, the results were written and
+                the method after them was not, or some images could not be
+                counted: the results hold every image that was, and the error
+                names the rest.
+            SessionClosingError: ``'session_closing'``, the session's close
+                is running or has finished; nothing was started.
+            FrameDepthError: ``'frame_depth_exceeded'``, an image holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it.
         """
+        return self._count_cells_on_lane(
+            folder, method=method, channel=channel, on_progress=on_progress, waiter=None
+        )
+
+    @api(admitted_by=(Admission.POST_PROCESSING,))
+    def start_count_cells(
+        self,
+        folder: FilePath,
+        *,
+        method: CellCountMethod,
+        channel: str | None = None,
+        on_progress: ProgressCallback | None = None,
+    ) -> Operation[CellCountResult]:
+        """Start ``count_cells`` without waiting for it; returns its ``Operation``.
+
+        The same count, as one task on the post-processing lane; the
+        operation is done with what ``count_cells`` would have returned or
+        raised. A count has no stop: once started it runs to its end.
+
+        Args:
+            folder: As for ``count_cells``.
+            method: As for ``count_cells``.
+            channel: As for ``count_cells``.
+            on_progress: As for ``count_cells``.
+
+        Raises:
+            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not
+                one of this release's channels; nothing was queued. Every
+                other refusal and failure ``count_cells`` raises, the
+                operation raises.
+            SessionClosingError: ``'session_closing'``, the session's close
+                is running or has finished; nothing was started.
+            FrameDepthError: ``'frame_depth_exceeded'``, an image holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it; the operation raises it.
+        """
+        return Operation.following(
+            self._count_cells_on_lane(
+                folder,
+                method=method,
+                channel=channel,
+                on_progress=on_progress,
+                waiter=_a_waiter(),
+            )
+        )
+
+    def _count_cells_on_lane(
+        self,
+        folder: FilePath,
+        *,
+        method: CellCountMethod,
+        channel: str | None,
+        on_progress: ProgressCallback | None,
+        waiter: concurrent.futures.Future | None,
+    ):
+        """``count_cells`` put on the lane: answered, or *waiter* returned (``_on_lane``)."""
         from _lumascope.modules.post_processing import PostProcessing
 
+        if channel is not None:
+            channel_record.refuse_unknown_channel(channel)
         return self._run(
             _answering(_cell_count_result, PostProcessing().apply_cell_count_to_folder),
             'count_cells',
             folder,
             method,
+            tiling_grids=self._tiling_grids,
+            channel=channel,
             operation=PostProcessingOperation.CELL_COUNT,
+            writes_beside=True,
+            saved_in=lambda result: result.results_path.parent,
             on_progress=on_progress,
+            waiter=waiter,
         )
 
     @api(reads=True)
     def graph_options(
         self, results: FilePath, *, x: str | None = None, y: str | None = None
     ) -> GraphOptions:
-        """The columns of the cell-count *results* file a graph can take, and
+        """The columns of the cell-count ``results`` file a graph can take, and
         the trendlines the axes given so far take.
 
         Read on the caller's thread, not the post-processing lane, so a form
@@ -1337,10 +1824,10 @@ class PostProcessingAPI:
             y: The Y axis's column chosen so far, or None for none yet.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *results*; ``'not_a_file'``, a folder is.
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``results``; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'results_unreadable'``, the file
-                cannot be graphed; ``'axis_not_plottable'``, *x* or *y* is
+                cannot be graphed; ``'axis_not_plottable'``, ``x`` or ``y`` is
                 not a column that axis can take.
         """
         table = _results_table(results)
@@ -1350,7 +1837,6 @@ class PostProcessingAPI:
         )
         return GraphOptions(x_axes=tuple(x_axes), y_axes=tuple(y_axes), trendlines=trendlines)
 
-    @api(in_process=True)
     def draw_graph(
         self,
         results: FilePath | None,
@@ -1378,7 +1864,7 @@ class PostProcessingAPI:
             title: The graph's title; empty for none.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *results*; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'results_unreadable'``, the file
                 cannot be graphed; ``'axis_not_plottable'``, *x* or *y* is
@@ -1390,11 +1876,11 @@ class PostProcessingAPI:
         table = None if results is None else _results_table(results)
         return _figure(table, x, y, trendline, x_label, y_label, title)
 
-    @api
+    @api(admitted_by=(Admission.POST_PROCESSING,))
     def graph(
         self,
         results: FilePath | None,
-        path: FilePath,
+        file_path: FilePath,
         *,
         x: str | None,
         y: str | None,
@@ -1403,41 +1889,43 @@ class PostProcessingAPI:
         y_label: str | None = None,
         title: str = '',
     ) -> GraphResult:
-        """Save the graph of column *y* against column *x* of the cell-count
-        *results* file to *path* as a PNG.
+        """Save the graph of column ``y`` against column ``x`` of the cell-count
+        ``results`` file to ``file_path`` as a PNG.
 
         Args:
             results: The cell-count results file, as ``count_cells`` writes
                 it; None is refused.
-            path: The PNG to write, its name ending in ``.png``; a missing
+            file_path: The PNG to write, its name ending in ``.png``; a missing
                 folder is made where it sends it.
             x: The column on the X axis; None is refused.
             y: The column on the Y axis; None is refused.
-            trendline: One of the kinds ``graph_options`` names for *x* and
-                *y*, or None for none.
-            x_label: The X axis's label; None labels it with *x*.
-            y_label: The Y axis's label; None labels it with *y*.
+            trendline: One of the kinds ``graph_options`` names for ``x`` and
+                ``y``, or None for none.
+            x_label: The X axis's label; None labels it with ``x``.
+            y_label: The Y axis's label; None labels it with ``y``.
             title: The graph's title; empty for none.
 
         Returns:
             The PNG written and the outcome in words.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *results*; ``'not_a_file'``, a folder is there or at *path*;
-                ``'wrong_extension'``, *path* does not end in ``.png`` (in
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``results``; ``'not_a_file'``, a folder is there or at ``file_path``;
+                ``'wrong_extension'``, ``file_path`` does not end in ``.png`` (in
                 any case), which is not added; ``'not_a_folder'``, a file is
                 where its folder would be. Nothing is written.
-            PostProcessingRefusedError: ``'graph_incomplete'``, no *results*
-                file or no *x* or *y* is given; ``'results_unreadable'``,
-                the file cannot be graphed; ``'axis_not_plottable'``, *x* or
-                *y* is not a column that axis can take; ``'fit_impossible'``,
-                the values cannot give the *trendline*. Nothing is written.
-            ArgumentRefusedError: ``'not_offered'``, the *trendline* is not
-                one *x* and *y* take, offering those they take. Nothing is
+            PostProcessingRefusedError: ``'graph_incomplete'``, no ``results``
+                file or no ``x`` or ``y`` is given; ``'results_unreadable'``,
+                the file cannot be graphed; ``'axis_not_plottable'``, ``x`` or
+                ``y`` is not a column that axis can take; ``'fit_impossible'``,
+                the values cannot give the ``trendline``. Nothing is written.
+            ArgumentRefusedError: ``'not_offered'``, the ``trendline`` is not
+                one ``x`` and ``y`` take, offering those they take. Nothing is
                 written.
-            PostProcessingFailedError: the folder or the file could not be
-                written; the message names the file and the system's reason.
+            PostProcessingFailedError: ``'post_processing_failed'``, the
+                folder or the file could not be written; the message names the
+                file and the system's reason,
+                and a graph saved there before is left as it was.
         """
         if results is None or x is None or y is None:
             raise PostProcessingRefusedError(
@@ -1446,13 +1934,17 @@ class PostProcessingAPI:
                 message='There is nothing to graph yet: choose a results file and an X and a Y '
                 'axis first.',
             )
-        path = path_utils.file_to_write(path, extension='.png')
+        file_path = path_utils.file_to_write(file_path, extension='.png')
         return self._run(
             _save_graph,
             'graph',
             results,
-            path,
+            file_path,
             operation=PostProcessingOperation.GRAPHING,
+            # The image goes to *file_path*, which may be on another drive than
+            # the results it reads.
+            writes_beside=False,
+            saved_in=lambda result: result.path.parent,
             x=x,
             y=y,
             trendline=trendline,
@@ -1462,13 +1954,28 @@ class PostProcessingAPI:
             reads=path_utils.existing_file,
         )
 
-    def _refuse_while_busy(self, operation: PostProcessingOperation) -> None:
-        """Refuse a build that would start while the scope's own work needs the host.
+    def _refuse_while_busy(
+        self, operation: PostProcessingOperation, beside: FilePath | None
+    ) -> None:
+        """Refuse a build that would start while the scope's own work needs the host, or with no room to write.
+
+        *beside* is the folder (or the file, whose folder it is) the build
+        writes its outputs beside, already read as there; None for a build
+        whose outputs land elsewhere. The build's size is not known before
+        it is made, so it is held to the floor a run and a recording start
+        above (``common_utils.room_to_start``).
 
         Raises:
-            PostProcessingRefusedError: ``'scope_held'``, naming what holds
-                the scope; ``'files_writing'``, a finished run's files are
-                still being written.
+            PostProcessingRefusedError: ``'scope_held'``,
+                naming what holds the scope; ``'files_writing'``, a finished
+                run's files are still being written, or
+                ``'files_writing_stalled'``, its writer has stopped, with the
+                recovery that answers it, as a run's start is refused for
+                them; ``'disk_space_insufficient'``, the drive
+                under *beside* has less free than
+                ``common_utils.MIN_REQUIRED_DISK_MB``;
+                ``'capture_location_unusable'``, its free space cannot be
+                read.
         """
         holder = self._scope_holder()
         if holder is not None:
@@ -1479,15 +1986,27 @@ class PostProcessingAPI:
                     f'{the_holder_named(holder)} is using the microscope, and a build now '
                     'would slow it down. Try again when it ends.'
                 ),
+                holder=holder.kind,
+                holder_trigger=holder.run_started_by,
             )
-        if self._files_draining():
+        writing = self._files_still_writing('building')
+        if writing is not None:
             raise PostProcessingRefusedError(
                 operation=operation,
-                reason='files_writing',
-                message=(
-                    "A protocol's files are still being written, and a build now would slow "
-                    'the writing down. Try again when they are written.'
-                ),
+                reason=writing.reason,
+                message=writing.message,
+                holder_trigger=writing.holder_trigger,
+                remedy=writing.remedy,
+            )
+        if beside is None:
+            return
+        folder = pathlib.Path(beside)
+        if not folder.is_dir():
+            folder = folder.parent
+        no_room = common_utils.room_to_start(folder, 'a build')
+        if no_room is not None:
+            raise PostProcessingRefusedError(
+                operation=operation, reason=no_room.reason, message=no_room.message
             )
 
     def _run(
@@ -1497,10 +2016,13 @@ class PostProcessingAPI:
         folder,
         *args,
         operation: PostProcessingOperation,
+        saved_in: Callable[[Any], pathlib.Path | None],
+        writes_beside: bool,
         reads=path_utils.existing_folder,
+        waiter: concurrent.futures.Future | None = None,
         **kwargs,
     ):
-        """Run *action* on the post-processing lane and return its answer.
+        """Run *action* on the post-processing lane and return its answer, or *waiter* given one (``_on_lane``).
 
         The build says on the lane when it starts and how it ends, so a
         folder's derived files can be traced to the build that wrote them
@@ -1515,16 +2037,42 @@ class PostProcessingAPI:
         stale while an earlier build runs. So is the scope's state: a build
         does not start while something holds the scope or a run's files are
         still being written, since it would share the cores, the
-        interpreter lock and the disk with that work. A build already
-        running when a run starts runs on.
+        interpreter lock and the disk with that work; nor does a run or a
+        recording start while a build runs or waits here, refused
+        ``'post_processing_running'`` (``has_work``). *writes_beside* says whether
+        the build's outputs land beside *folder*: its drive is then held to
+        the write floor before it starts.
+        *saved_in* reads the folder the answer's files landed in, None when
+        it wrote none; that folder, or the folder of the last file a build
+        that failed part way did write, is told to ``on_saved`` on the lane
+        before the build answers, so a caller that reads the session's last
+        save after its answer reads its own.
         """
+
+        @functools.wraps(action)
+        def saving(path, *a, **kw):
+            try:
+                result = action(path, *a, **kw)
+            except PostProcessingFailedError as short:
+                landed = _folder_of(short.produced_paths)
+                if landed is not None:
+                    self._on_saved(landed)
+                raise
+            landed = saved_in(result)
+            if landed is not None:
+                self._on_saved(landed)
+            return result
+
         return self._on_lane(
-            action,
+            saving,
             member,
             folder,
             *args,
-            admit=functools.partial(self._refuse_while_busy, operation),
+            admit=functools.partial(
+                self._refuse_while_busy, operation, folder if writes_beside else None
+            ),
             reads=reads,
+            waiter=waiter,
             **kwargs,
         )
 
@@ -1542,8 +2090,10 @@ class PostProcessingAPI:
     ):
         """Run *action* on the post-processing lane once *admit* lets it start.
 
-        *admit* is asked on the lane, first: it raises when the build may
-        not start, and may wait until it can. *said* is what the end of the
+        *admit* is asked on the lane once *reads* has found the folder
+        there: it raises when the build may not start, and may wait until
+        it can. A folder that is not there is refused as that, whatever
+        else would refuse the build. *said* is what the end of the
         build's log line says of its answer. Given a *waiter*, the build is
         put on the lane without waiting and *waiter* is returned, settled
         with its answer or its raise; without one, the answer is returned.
@@ -1561,11 +2111,12 @@ class PostProcessingAPI:
 
         @functools.wraps(action)
         def build(path, *a, **kw):
+            read = reads(path)
             admit()
             logger.info(f'[PostProc  ] {member} started on {folder}')
             started = time.monotonic()
             try:
-                result = action(reads(path), *a, **kw)
+                result = action(read, *a, **kw)
             except BaseException as outcome:
                 logger.info(
                     f'[PostProc  ] {member} ended after {time.monotonic() - started:.1f} s: '
@@ -1583,7 +2134,7 @@ class PostProcessingAPI:
         )
         with self._builds_lock:
             self._builds[task] = WorkItem(
-                live_work.WorkKind.POST_PROCESSING, f'{member} of {folder}'
+                live_work.WorkKind.POST_PROCESSING, _build_named(member, folder)
             )
 
         def forget(*_settled) -> None:
@@ -1612,13 +2163,14 @@ class PostProcessingAPI:
             rate = float(frame_rate_fps)
         except (TypeError, ValueError):
             rate = None
-        if rate is None or not rate >= 1:
+        # An infinity passes 'at least 1', and the encoder's rate is a fraction of it.
+        if rate is None or not is_finite_number(rate) or not rate >= 1:
             raise PostProcessingRefusedError(
                 operation=PostProcessingOperation.VIDEO,
                 reason='invalid_setting',
                 message=(
-                    f'{frame_rate_fps!r} is not a playback rate: give at least 1 frame '
-                    "per second, or nothing for the recording's own rate."
+                    f'{frame_rate_fps!r} is not a playback rate: give a number of at least 1 '
+                    "frame per second, or nothing for the recording's own rate."
                 ),
             )
         return rate
@@ -1629,18 +2181,14 @@ class PostProcessingAPI:
         on_progress: ProgressCallback | None,
         on_derived_image: Callable[[np.ndarray, int], None] | None,
         channel_colors: ChannelColors,
+        settings: QuickEnhanceSettings,
     ) -> EnhanceResult:
         import cv2
 
         from _lumascope.modules import image_utils
-        from _lumascope.modules.quick_enhance import (
-            QUICK_ENHANCE_OPERATION,
-            QuickEnhancer,
-            QuickEnhanceSettings,
-        )
+        from _lumascope.modules.quick_enhance import QUICK_ENHANCE_OPERATION, QuickEnhancer
 
         enhancer = QuickEnhancer()
-        settings = QuickEnhanceSettings()
         if target.is_dir():
 
             def _progress(done: int, total: int, path: pathlib.Path) -> None:
@@ -1663,7 +2211,7 @@ class PostProcessingAPI:
             if not image_utils.is_image(target):
                 raise PostProcessingRefusedError(
                     operation=QUICK_ENHANCE_OPERATION,
-                    reason='unreadable',
+                    reason='image_unreadable',
                     message=f'{target.name} is not an image Quick Enhance can read.',
                 )
             try:
@@ -1676,10 +2224,13 @@ class PostProcessingAPI:
                     )
                 ]
             except (OSError, ValueError, cv2.error, MemoryError) as e:
+                # The system's words, never the error's text, which names the
+                # hidden temporary the output was being written to.
+                cause = cause_in_words(e)
                 raise PostProcessingFailedError(
                     operation=QUICK_ENHANCE_OPERATION,
-                    missing=f'{target.name} could not be enhanced.',
-                    errors=[str(e)],
+                    missing=f'{target.name} could not be enhanced: {cause.rstrip(".")}.',
+                    errors=[(target.name, cause)],
                 ) from e
             if on_progress is not None:
                 on_progress(100, 'Image 1 of 1')
@@ -1698,3 +2249,10 @@ class PostProcessingAPI:
                 for item in created
             ),
         )
+
+
+if not set(_BUILD_WORDS) <= set(dir(PostProcessingAPI)):
+    raise ImportError(
+        f'every _BUILD_WORDS row must name a PostProcessingAPI member: '
+        f'{sorted(set(_BUILD_WORDS) - set(dir(PostProcessingAPI)))}'
+    )

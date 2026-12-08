@@ -4,7 +4,7 @@
 The GUI's Capture button used to decide the channel, folder, name,
 summing, format, depth and overlay copy itself, reaching past the API to
 do it, so a script or REST caller had no way to make the same file.
-`session.manual_capture.capture` makes every one of those decisions from
+`session.manual_capture.start_save_still` makes every one of those decisions from
 the session's settings and its shown channel; the caller names only its
 false-colour state and the overlays it wants.
 
@@ -22,15 +22,18 @@ import time
 
 import numpy as np
 import pytest
+import tifffile
 
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.exceptions import (
+    BlockingCallRefusedError,
     CaptureFailedError,
     HardwareCommandRefusedError,
     LaneCallStillRunningError,
 )
 from _lumascope.modules.image_mode import OutputFormat
 from _lumascope.modules.image_utils import read_file_record, read_tiff_with_legacy_collapse
+from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.sequential_io_executor import IOTask
 from tests.scope_fakes import home_sim_scope
 from tests.test_composite_run_e2e import headless_settings
@@ -76,18 +79,17 @@ def over_the_first_well(session) -> str:
     no well, so a test about the well a file records puts the stage over one.
     """
     scope = session.scope
-    x_mm, y_mm = scope.runtime_state.get_labware().get_well_position(0, 0)
+    x_mm, y_mm = scope.runtime_state.get_labware().well_position(0, 0)
     stage = scope.runtime_state.plate_to_stage(x_mm, y_mm)
     scope.motion.move_xy(x_um=stage.x_um)
     scope.motion.move_xy(y_um=stage.y_um)
-    label = scope.runtime_state.get_well_label()
+    label = scope.runtime_state.well_label()
     assert label, 'the stage was moved over a well'
     return label
 
 
 def _capture(session, **kwargs):
-    kwargs.setdefault('false_color_on', False)
-    return session.manual_capture.capture(**kwargs).result(timeout=RESULT_TIMEOUT_S)
+    return session.manual_capture.start_save_still(**kwargs).result(timeout=RESULT_TIMEOUT_S)
 
 
 def _files(session, **kwargs):
@@ -137,7 +139,7 @@ class TestWhereTheFileLands:
     ):
         # After a failed home the target cache keeps its last well, real and
         # stale. The image is still real, so it is saved -- without the well.
-        from _lumascope.modules.lumascope_api import AxisState
+        from _lumascope.modules.axes import AxisState
         from _lumascope.modules.notification_center import notifications
 
         session, _ = still_session
@@ -192,6 +194,40 @@ class TestWhereTheFileLands:
         assert path.read_bytes()[:2] == b'\xff\xd8'
 
 
+class TestTheRenderingIsTheChannels:
+    def test_a_still_is_rendered_by_its_channels_stored_false_colour(self, still_session):
+        # Ex405 ships with false colour on; its stored choice, not a caller's
+        # word, decides. An 8-bit fluorescence TIFF in colour carries its
+        # colour as a palette; a grey one carries none.
+        session, _ = still_session
+        session.show_channel(LED0)
+        session.set_channel_settings(LED0, false_color=False)
+        (grey,) = _files(session)
+        session.set_channel_settings(LED0, false_color=True)
+        (colour,) = _files(session)
+
+        with tifffile.TiffFile(grey) as tif:
+            assert tif.pages[0].colormap is None
+        with tifffile.TiffFile(colour) as tif:
+            assert tif.pages[0].colormap is not None
+
+    def test_a_client_naming_the_rendering_is_refused_on_the_wire(self, still_session):
+        from fastapi.testclient import TestClient
+
+        from _lumascope.rest.app import build_app
+
+        session, tmp_path = still_session
+        with TestClient(build_app(session)) as client:
+            answer = client.post(
+                '/api/v1/manual_capture/start_save_still', json={'false_color_on': True}
+            )
+
+        assert answer.status_code == 422, answer.text
+        (unfit,) = answer.json()['errors']
+        assert (unfit['loc'][-1], unfit['type']) == ('false_color_on', 'extra_forbidden')
+        assert not (tmp_path / 'Manual').exists(), 'nothing was captured'
+
+
 class TestOverlays:
     def test_an_overlay_is_a_second_file_from_the_same_capture(self, still_session):
         session, _ = still_session
@@ -207,13 +243,26 @@ class TestOverlays:
             'the unmarked file carries the crosshairs'
         )
 
+    def test_a_still_answers_the_tuple_its_signature_declares(self, still_session):
+        """The operation's result is ``tuple[SavedStill, ...]``, the unmarked
+        file first, as ``start_save_still`` declares it: a caller comparing it
+        with a tuple, or a type checker, reads what it was promised."""
+        session, _ = still_session
+
+        stills = session.manual_capture.start_save_still(crosshairs=True).result(
+            timeout=RESULT_TIMEOUT_S
+        )
+
+        assert type(stills) is tuple
+        assert [still.file.name.endswith('_overlay.tiff') for still in stills] == [False, True]
+
     def test_a_summed_capture_saves_its_overlay(self, tmp_path):
         """A lit 12-bit frame summed three times peaks above 4095; the
         overlay's 8-bit rendering must scale against the summed depth, since
         scaling against the per-frame depth refuses the frame."""
         settings = _settings(tmp_path)
         settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
-        settings['BF']['sum'] = 3
+        settings['BF']['frames_summed'] = 3
         with _open_session(settings) as session:
             # At the sample: homing leaves Z at the floor, where the
             # simulated specimen is a defocused blur with no bright detail.
@@ -229,6 +278,88 @@ class TestOverlays:
         assert all(p.is_file() for p in paths)
 
 
+class TestTheStillSendsItsSavedFrame:
+    def test_a_summed_still_sends_the_frame_its_file_holds_once_its_file_is_written(self, tmp_path):
+        settings = _settings(tmp_path)
+        settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
+        settings['BF']['frames_summed'] = 3
+        sent = []
+
+        def _captured(captured):
+            written = sorted((tmp_path / 'Manual').glob('live_*'))
+            sent.append(
+                (
+                    captured.image,
+                    captured.frames_summed,
+                    captured.frame_significant_bits,
+                    captured.channel,
+                    written,
+                )
+            )
+
+        with _open_session(settings) as session:
+            (still,) = _capture(session, events=RunEvents(frame_captured=_captured))
+
+        assert len(sent) == 1, sent
+        image, frames_summed, bits, channel, written = sent[0]
+        assert written == [still.file], 'the frame is sent once its file is written'
+        assert np.array_equal(image, read_tiff_with_legacy_collapse(still.file))
+        assert not image.flags.writeable
+        assert (frames_summed, bits, channel) == (
+            3,
+            still.record.frame_significant_bits,
+            'BF',
+        )
+
+    def test_a_handlers_raise_fails_nothing_and_is_reported_once(self, still_session, monkeypatch):
+        from _lumascope.modules.notification_center import notifications
+
+        session, _ = still_session
+        reported = []
+        monkeypatch.setattr(
+            notifications, 'report_outcome', lambda e, **kwargs: reported.append((e, kwargs))
+        )
+        failure = ValueError('a display that cannot draw it')
+
+        def _captured(_captured):
+            raise failure
+
+        stills = _capture(session, events=RunEvents(frame_captured=_captured))
+
+        assert stills[0].file.is_file()
+        assert reported == [(failure, {'solicited': False, 'category': 'frame_captured'})]
+
+
+class TestASumIsTakenBackToBack:
+    def test_a_summed_still_spans_its_own_frames(self, tmp_path):
+        """A still summing four frames takes four of the camera's frames:
+        the camera paces a sum, so nothing waits between its frames.
+
+        Counted in the camera's own frames, not wall time, so a slow host
+        stretches both sides alike. One frame of slack is the frame that may
+        be under way when the still starts."""
+        sum_count = 4
+        settings = _settings(tmp_path)
+        settings['BF']['frames_summed'] = sum_count
+        settings['BF']['exposure_ms'] = 50.0
+        with _open_session(settings) as session:
+            # The simulated camera's hand-over ordinal is the frame count
+            # the claim is made in.
+            camera = session.scope._camera_driver
+            # The first still after bring-up also waits out the session's
+            # own settle; the claim is about a sum, so it is made on the next.
+            session.manual_capture.start_save_still().result(timeout=RESULT_TIMEOUT_S)
+            before = camera.grab().seq
+            still = session.manual_capture.start_save_still().result(timeout=RESULT_TIMEOUT_S)[0]
+            spanned = camera.grab().seq - before
+
+        assert still.record.frames_summed == sum_count
+        assert spanned <= sum_count + 1, (
+            f"a still summing {sum_count} frames spanned {spanned} of the camera's "
+            'frames: something waits between the frames of a sum'
+        )
+
+
 class TestRefusalsAndFailures:
     def test_a_still_has_no_stop_so_stop_leaves_it_to_finish(self, still_session):
         """A still is an ``Operation`` with no stop: ``stop()`` while it is
@@ -237,7 +368,7 @@ class TestRefusalsAndFailures:
         session, _ = still_session
         blocker = _LaneBlocker(session)
         try:
-            still = session.manual_capture.capture(false_color_on=False)
+            still = session.manual_capture.start_save_still()
             assert still.stop() is None
             assert not still.done()
         finally:
@@ -248,9 +379,9 @@ class TestRefusalsAndFailures:
         session, _ = still_session
         blocker = _LaneBlocker(session)
         try:
-            first = session.manual_capture.capture(false_color_on=False)
+            first = session.manual_capture.start_save_still()
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.manual_capture.capture(false_color_on=False)
+                session.manual_capture.start_save_still()
             assert refused.value.reason == 'capture_in_flight'
         finally:
             blocker.release()
@@ -258,11 +389,11 @@ class TestRefusalsAndFailures:
         assert not session.manual_capture.in_flight
 
     def test_the_guard_holds_until_the_lane_body_ends_not_the_callers_wait(self, tmp_path):
-        """A slow still -- summed frames, each settled for its exposure --
+        """A slow still -- summed frames, each a 400 ms exposure --
         is still running on the lane when its caller stops waiting; a second
         press then must not start a still beside it."""
         settings = _settings(tmp_path)
-        settings['BF']['sum'] = 3
+        settings['BF']['frames_summed'] = 3
         settings['BF']['exposure_ms'] = 400.0
         with _open_session(settings) as session:
             body_running = threading.Event()
@@ -273,28 +404,28 @@ class TestRefusalsAndFailures:
                 return original(request)
 
             session.manual_capture._capture_and_save = observed
-            first = session.manual_capture.capture(false_color_on=False)
+            first = session.manual_capture.start_save_still()
             assert body_running.wait(5.0), 'the still never started on the lane'
             with pytest.raises(concurrent.futures.TimeoutError):
                 first.result(timeout=0.1)
 
             assert session.manual_capture.in_flight
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.manual_capture.capture(false_color_on=False)
+                session.manual_capture.start_save_still()
             assert refused.value.reason == 'capture_in_flight'
             first.result(timeout=RESULT_TIMEOUT_S)
             assert not session.manual_capture.in_flight
 
     def test_a_still_while_a_run_holds_the_camera_is_refused_at_the_call(self, still_session):
         session, _ = still_session
-        held = session.activity_claim.try_claim('protocol', run=run_identity())
+        held = session._activity_claim.try_claim('protocol', run=run_identity())
         assert held is not None
         try:
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.manual_capture.capture(false_color_on=False)
+                session.manual_capture.start_save_still()
         finally:
             held.release()
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         assert not session.manual_capture.in_flight, 'a refused still kept the guard'
 
     def test_a_still_queued_when_the_scope_disconnects_is_refused_and_frees_the_guard(
@@ -306,7 +437,7 @@ class TestRefusalsAndFailures:
         session, _ = still_session
         blocker = _LaneBlocker(session)
         try:
-            future = session.manual_capture.capture(false_color_on=False)
+            future = session.manual_capture.start_save_still()
             _wait_until_queued(session, 1)
             session.camera_executor.shutdown(wait=False)
         finally:
@@ -320,7 +451,7 @@ class TestRefusalsAndFailures:
         session, tmp_path = still_session
         session.scope.simulation.stall_stream(0.0, 600.0)
 
-        future = session.manual_capture.capture(false_color_on=False)
+        future = session.manual_capture.start_save_still()
 
         with pytest.raises(CaptureFailedError) as failed:
             future.result(timeout=RESULT_TIMEOUT_S)
@@ -334,13 +465,46 @@ class TestRefusalsAndFailures:
         session, tmp_path = still_session
         session.scope._camera_driver.stop_grabbing()
 
-        future = session.manual_capture.capture(false_color_on=False)
+        future = session.manual_capture.start_save_still()
 
         with pytest.raises(HardwareCommandRefusedError) as refused:
             future.result(timeout=RESULT_TIMEOUT_S)
         assert refused.value.reason == 'camera_not_streaming'
         assert not list((tmp_path / 'Manual').glob('*.tiff'))
         assert not session.manual_capture.in_flight
+
+
+class TestTheWaitingForm:
+    def test_save_still_returns_once_every_file_is_on_disk(self, still_session):
+        session, _ = still_session
+
+        stills = session.manual_capture.save_still(crosshairs=True)
+
+        assert type(stills) is tuple
+        assert [still.file.name.endswith('_overlay.tiff') for still in stills] == [False, True]
+        assert all(still.file.is_file() for still in stills)
+        assert not session.manual_capture.in_flight
+
+    def test_save_still_on_a_lane_worker_is_refused_before_it_starts(self, still_session):
+        """The still is camera-lane work, so a lane's worker waiting for it
+        could be waiting behind itself; it is refused before anything is
+        queued, and the session can take a still at once after."""
+        session, tmp_path = still_session
+        answered = concurrent.futures.Future()
+
+        def on_the_lane():
+            try:
+                answered.set_result(session.manual_capture.save_still())
+            except Exception as raised:
+                answered.set_exception(raised)
+
+        session.camera_executor.put(IOTask(action=on_the_lane))
+
+        with pytest.raises(BlockingCallRefusedError) as refused:
+            answered.result(timeout=RESULT_TIMEOUT_S)
+        assert (refused.value.reason, refused.value.member) == ('blocking_on_worker', 'save_still')
+        assert not (tmp_path / 'Manual').exists()
+        assert _files(session)[0].is_file()
 
 
 def _after_the_lanes_queue(session):
@@ -358,10 +522,16 @@ class TestAStillIsWaitedForWithinItsBound:
     @pytest.fixture
     def short_bound(self, monkeypatch):
         # a stand-in by design: the bound's size is not what these tests pin,
-        # only what the caller is told when it runs out.
-        from _lumascope.modules.manual_capture import ManualCaptureController
+        # only what the caller is told when it runs out. The lane submit is
+        # called through, with the bound the still asked for cut short.
+        from _lumascope.modules.lumascope_api.camera import CameraAPI
 
-        monkeypatch.setattr(ManualCaptureController, '_bound_s', lambda self, request: 0.2)
+        submit = CameraAPI._submit_camera
+
+        def cut_short(self, impl, name, args=(), *, waiter, bound_s):
+            return submit(self, impl, name, args, waiter=waiter, bound_s=0.2)
+
+        monkeypatch.setattr(CameraAPI, '_submit_camera', cut_short)
 
     def test_a_still_past_its_bound_is_told_still_running_and_is_saved_after(
         self, still_session, short_bound
@@ -369,12 +539,12 @@ class TestAStillIsWaitedForWithinItsBound:
         session, tmp_path = still_session
         blocker = _LaneBlocker(session)
         try:
-            operation = session.manual_capture.capture(false_color_on=False)
+            operation = session.manual_capture.start_save_still()
             with pytest.raises(LaneCallStillRunningError) as overran:
                 operation.result(timeout=RESULT_TIMEOUT_S)
             assert overran.value.reason == 'call_overran'
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.manual_capture.capture(false_color_on=False)
+                session.manual_capture.start_save_still()
             assert refused.value.reason == 'capture_in_flight'
         finally:
             blocker.release()
@@ -389,7 +559,7 @@ class TestAStillIsWaitedForWithinItsBound:
         session, _ = still_session
         blocker = _LaneBlocker(session)
         try:
-            operation = session.manual_capture.capture(false_color_on=False)
+            operation = session.manual_capture.start_save_still()
             with pytest.raises(LaneCallStillRunningError):
                 operation.result(timeout=RESULT_TIMEOUT_S)
             # The lane answers what it will not run as it closes, and the
@@ -407,7 +577,7 @@ class TestTheRecordIsTheCapturesMoment:
         session.scope.camera.set_gain_db(1.0)
         blocker = _LaneBlocker(session)
         try:
-            future = session.manual_capture.capture(false_color_on=False)
+            future = session.manual_capture.start_save_still()
             # The still is queued behind the blocker before the write is sent.
             _wait_until_queued(session, 1)
             writer = threading.Thread(target=session.scope.camera.set_gain_db, args=(20.0,))
@@ -427,20 +597,20 @@ class TestTheStillIsMadeAfterThePendingWrites:
         LED change (the owner's ``invalidate('led')``, which every LED write
         makes) leaves 'led' pending for its skip count, and the capture
         drains that many frames before the one it saves. A still grabbed
-        without the drain (a bare get_image) would save a frame that may
+        without the drain (a bare capture_image) would save a frame that may
         have integrated before the LED changed, and records no drain."""
         session, _ = still_session
         imaging = session.scope.imaging
         # A first still drains whatever bring-up left pending, so the
         # second has the LED change alone to wait out.
         _capture(session)
-        imaging.frame_validity.invalidate('led', began_ns=None)
+        imaging._frame_validity.invalidate('led', began_ns=None)
 
         _capture(session)
 
         info = imaging.last_capture_info
         assert info is not None, 'the still was not captured through the drain'
-        assert info['drained'] >= imaging.frame_validity.SKIP_FRAMES['led'], (
+        assert info['drained'] >= imaging._frame_validity.SKIP_FRAMES['led'], (
             f'the still was not drained past the LED write: {info}'
         )
 
@@ -456,7 +626,7 @@ class TestAStillReturnsItsRecord:
     def test_each_format_returns_its_file_with_the_record(self, tmp_path, live_format):
         with _open_session(_settings(tmp_path, live_format=live_format)) as session:
             well = over_the_first_well(session)
-            x_mm, y_mm = session.scope.runtime_state.get_labware().get_well_position(0, 0)
+            x_mm, y_mm = session.scope.runtime_state.get_labware().well_position(0, 0)
             objective_id, _ = session.scope.runtime_state.resolve_current_objective()
 
             (still,) = _capture(session)
@@ -467,10 +637,10 @@ class TestAStillReturnsItsRecord:
         assert still.channel == 'BF'
         assert still.objective_id == objective_id
         assert still.well_label == well
-        assert still.plate_x_mm == pytest.approx(x_mm, abs=0.01)
-        assert still.plate_y_mm == pytest.approx(y_mm, abs=0.01)
-        assert still.stage_z_um is not None
-        assert still.frame.frames_summed == 1
+        assert still.x_mm == pytest.approx(x_mm, abs=0.01)
+        assert still.y_mm == pytest.approx(y_mm, abs=0.01)
+        assert still.z_um is not None
+        assert still.record.frames_summed == 1
         assert still.significant_bits == 8
         assert 0 <= still.statistics.minimum <= still.statistics.maximum <= 255
 
@@ -490,7 +660,7 @@ class TestAStillReturnsItsRecord:
 
         raw, overlay = _capture(session, crosshairs=True)
 
-        assert overlay.frame == raw.frame
+        assert overlay.record == raw.record
         assert overlay.significant_bits == 8
         # The crosshairs are drawn white, so the copy reaches full scale.
         assert overlay.statistics.maximum == 255
@@ -503,17 +673,16 @@ class TestAStillReturnsItsRecord:
 
         session, _ = still_session
         with TestClient(build_app(session)) as client:
-            job = client.post(
-                '/api/v1/manual_capture/capture', json={'false_color_on': False}
-            ).json()
+            job = client.post('/api/v1/manual_capture/start_save_still', json={}).json()
             ended = client.get(f'/api/v1/jobs/{job["id"]}', headers={'Prefer': 'wait=30'}).json()
 
         assert ended['status'] == 'completed', ended
         (still,) = ended['result']
-        # The homed stage stands over E7 of the default plate.
-        assert still['file']['name'] == 'Manual/live_E7_BF_000001.tiff'
+        # The homed stage stands over D6 of the default plate, at the
+        # template's stage offset.
+        assert still['file']['name'] == 'Manual/live_D6_BF_000001.tiff'
         assert still['channel'] == 'BF'
-        assert still['frame']['frames_summed'] == 1
+        assert still['record']['frames_summed'] == 1
         assert set(still['statistics']) == {
             'minimum',
             'maximum',
@@ -523,3 +692,64 @@ class TestAStillReturnsItsRecord:
             'median',
             'percentile_99',
         }
+
+
+def _pearson(a, b) -> float:
+    a = a.astype(np.float64) - a.mean()
+    b = b.astype(np.float64) - b.mean()
+    return float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum()))
+
+
+class TestTheObjectiveAStillStates:
+    def test_a_turret_change_during_the_still_is_the_objective_its_file_states(self, tmp_path):
+        """A still's file states the objective its frame came through.
+
+        A turret change asked while a still's sum is under way is waited out
+        by the grab, so the frame comes through the objective the change
+        turns in; the file, and the still the operation answers, state that
+        one, never the one in the light path when the still was asked. Which
+        objective the frame came through is read from its pixels, against a
+        still taken through each: the simulator draws the specimen at the
+        objective in the light path.
+        """
+        settings = _settings(tmp_path)
+        # Sixteen bits, so ten summed frames keep the specimen's detail; ten
+        # frames, so the change, asked once the sum is under way, starts
+        # before it ends: the case is a change during the still.
+        settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
+        settings['BF']['frames_summed'] = 10
+        with _open_session(settings) as session:
+            capture = session.manual_capture
+            # At the sample, where the two objectives draw different images.
+            session.scope.motion.move_z(session.scope._camera_driver.get_nominal_focal_z())
+            session.scope.illumination.led_on('BF', 5.0)
+            references = {}
+            for objective_id in ('10x Oly', '20x Oly'):
+                session.select_objective(objective_id)
+                (reference,) = _capture(session)
+                references[objective_id] = reference
+            session.select_objective('10x Oly')
+
+            operation = capture.start_save_still()
+            # The sum's progress is published from before its first frame,
+            # after the still has asked which objective is in the light path.
+            deadline = time.monotonic() + RESULT_TIMEOUT_S
+            while capture.sum_progress is None:
+                assert time.monotonic() < deadline, 'the still never began its sum'
+                time.sleep(0.005)
+            turn = session.start_select_objective('20x Oly')
+            (still,) = operation.result(timeout=RESULT_TIMEOUT_S)
+            turn.result(timeout=RESULT_TIMEOUT_S)
+
+        image = read_tiff_with_legacy_collapse(still.file)
+        likeness = {
+            objective_id: _pearson(image, read_tiff_with_legacy_collapse(reference.file))
+            for objective_id, reference in references.items()
+        }
+        came_through = max(likeness, key=likeness.get)
+        assert came_through == '20x Oly', f'the change was not during the still: {likeness}'
+        assert still.objective_id == came_through, likeness
+        assert (
+            read_file_record(still.file)['objective']
+            == read_file_record(references[came_through].file)['objective']
+        )

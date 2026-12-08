@@ -54,13 +54,13 @@ def _method(class_node, name):
 
 
 def _interval_callback(method_node):
-    """The function handed to Clock.schedule_interval inside ``method_node``."""
+    """The function handed to ``schedule_ui_interval`` inside ``method_node``."""
     scheduled = None
     for node in ast.walk(method_node):
         if (
             isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == 'schedule_interval'
+            and isinstance(node.func, ast.Name)
+            and node.func.id == 'schedule_ui_interval'
             and node.args
             and isinstance(node.args[0], ast.Name)
         ):
@@ -84,7 +84,7 @@ def test_the_close_watch_stops_itself():
 
     Without it the event repeats forever, calling stop() on every tick.
     """
-    watch = _interval_callback(_method(_app_class(_module_tree()), '_close_the_session'))
+    watch = _interval_callback(_method(_app_class(_module_tree()), '_run_the_close'))
 
     returns_false = [
         node
@@ -98,6 +98,44 @@ def test_the_close_watch_stops_itself():
         f'{watch.name} must return False on the tick that finds the close ended, so '
         'the Kivy interval stops itself.'
     )
+
+
+def test_the_close_watch_stops_the_app_when_the_popups_dismiss_raises(centre_posts):
+    """Once the close's thread has ended, the app stops whatever the dismiss does.
+
+    The watch is scheduled through ``schedule_ui_interval``, where a tick
+    that raised runs again: a dismiss that raised would repeat every 0.2 s
+    with the close done and the app never stopped. The real ``_watch`` body
+    runs here, compiled out of ``_run_the_close`` with the names it closes
+    over supplied.
+    """
+    import types
+
+    from _lumascope.modules.gui_request import run_unasked
+
+    watch = _interval_callback(_method(_app_class(_module_tree()), '_run_the_close'))
+    stopped = []
+
+    def _dismiss():
+        raise RuntimeError('the popup is already gone')
+
+    # a stand-in by design: the app and its popup are the watch's
+    # collaborators, and lumaviewpro.py builds a widget tree at import
+    namespace = {
+        'self': types.SimpleNamespace(
+            _close_thread=types.SimpleNamespace(is_alive=lambda: False),
+            stop=lambda: stopped.append(True),
+        ),
+        'popup': types.SimpleNamespace(dismiss=_dismiss),
+        'run_unasked': run_unasked,
+    }
+    exec(compile(ast.Module(body=[watch], type_ignores=[]), _ENTRY_POINT, 'exec'), namespace)
+
+    answered = namespace[watch.name](0.2)
+
+    assert stopped == [True]
+    assert answered is False
+    assert [post.category for post in centre_posts] == ['UI:CLOSE_POPUP_DISMISS']
 
 
 def test_close_request_refuses_re_entry_while_a_close_is_in_flight():
@@ -130,8 +168,12 @@ def test_the_close_attribute_has_a_class_level_default():
 
 
 def test_the_window_close_runs_the_sessions_close_on_its_own_thread():
-    """shutdown runs on a thread the close starts, so the progress can draw."""
-    close = _method(_app_class(_module_tree()), '_close_the_session')
+    """shutdown runs on a thread the close starts, so the progress can draw.
+
+    ``_run_the_close`` is every close's: the window's, and one that landed
+    during bring-up, handed the session when bring-up brings it up.
+    """
+    close = _method(_app_class(_module_tree()), '_run_the_close')
 
     threads = [
         node
@@ -147,8 +189,8 @@ def test_the_window_close_runs_the_sessions_close_on_its_own_thread():
         if kw.arg == 'target' and isinstance(kw.value, ast.Attribute)
     ]
 
-    assert targets == ['_end_the_session'], (
-        f'_close_the_session must start one thread running _end_the_session: {targets}'
+    assert targets == ['end_session'], (
+        f'_run_the_close must start one thread running rest.end_session: {targets}'
     )
     assert 'shutdown' in _attrs(_method(_app_class(_module_tree()), '_shut_the_session_down'))
 
@@ -166,14 +208,20 @@ def test_every_close_ends_the_session_through_the_served_rest_server():
     """With REST served beside the GUI, the session closes inside the server's close.
 
     So its clients are answered and its stream carries the close; with no
-    server serving, the GUI shuts the session down itself. The close thread
-    and on_stop both end the session this one way.
+    server serving, ``ServedBeside.end_session`` runs the GUI's shutdown
+    itself. The window makes its one ``rest`` in build(), before any close,
+    with its shutdown; the close thread and on_stop both end the session
+    through it.
     """
     class_node = _app_class(_module_tree())
-    end = _called(_method(class_node, '_end_the_session'))
+    built = [
+        ast.unparse(node)
+        for node in ast.walk(_method(class_node, 'build'))
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == 'self.rest'
+    ]
 
-    assert 'server.close' in end and 'self._shut_the_session_down' in end, end
-    assert 'self._end_the_session' in _called(_method(class_node, 'on_stop'))
+    assert built == ['self.rest = ServedBeside(self._shut_the_session_down)'], built
+    assert 'self.rest.end_session' in _called(_method(class_node, 'on_stop'))
     assert 'self._shut_the_session_down' not in _called(_method(class_node, 'on_stop'))
 
 
@@ -183,7 +231,7 @@ def test_the_close_refuses_rest_calls_before_it_takes_control_back():
     admitting calls first."""
     calls = _called(_method(_app_class(_module_tree()), '_prepare_the_close'))
 
-    refused = calls.index('self._rest_server.refuse_calls')
+    refused = calls.index('self.rest.refuse_calls')
     taken_back = next(i for i, c in enumerate(calls) if c == 'run_unasked')
     assert refused < taken_back, calls
 
@@ -194,8 +242,8 @@ def test_the_close_asks_from_the_sessions_live_work_and_discards_through_it():
 
     assert 'live_work' in _attrs(_method(class_node, 'on_request_close'))
     reads = _attrs(_method(class_node, '_close_the_session'))
-    assert {'live_work', 'discard_close_drain'} <= reads, (
-        "the close must show the session's live_work and discard through discard_close_drain"
+    assert {'live_work', 'discard_pending_video'} <= reads, (
+        "the close must show the session's live_work and discard through discard_pending_video"
     )
 
 
@@ -210,6 +258,7 @@ def test_the_gui_neither_ends_nor_waits_for_a_run_or_recording_at_close():
         'is_busy',
         'video_drain_busy',
         'sequenced_capture_runner',
+        '_sequenced_capture_runner',
     }
     for name in ('on_request_close', '_close_the_session', '_prepare_the_close', 'on_stop'):
         found = _attrs(_method(class_node, name)) & decided_here
@@ -259,16 +308,26 @@ def test_the_close_stops_the_window_listening_before_the_scope_goes():
     prepare = _method(class_node, '_prepare_the_close')
     calls = [node for node in ast.walk(prepare) if isinstance(node, ast.Call)]
     called = {ast.unparse(node.func) for node in calls}
-    unscheduled = {
-        ast.unparse(node.args[0])
+    cancelled = {
+        ast.unparse(node.func.value)
         for node in calls
-        if isinstance(node.func, ast.Attribute) and node.func.attr == 'unschedule' and node.args
+        if isinstance(node.func, ast.Attribute) and node.func.attr == 'cancel'
+    }
+    # The handle each position redraw's schedule was stored in by the fit.
+    scheduled_into = {
+        ast.unparse(node.value.args[0]): ast.unparse(node.targets[0])
+        for node in ast.walk(_method(class_node, '_fit'))
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Call)
+        and ast.unparse(node.value.func) == 'schedule_ui_interval'
     }
 
     assert 'ctx.ui_listener_bridge.unregister_all' in called
-    assert {'ctx.stage.draw_labware', 'ctx.motion_settings.update_xy_stage_control_gui'} <= (
-        unscheduled
-    ), unscheduled
+    redraws = ('ctx.stage.draw_labware', 'ctx.motion_settings.update_xy_stage_control_gui')
+    assert {scheduled_into.get(redraw) for redraw in redraws} <= cancelled, (
+        scheduled_into,
+        cancelled,
+    )
 
     def listener_handed_to(method, member):
         handed = [
@@ -282,8 +341,8 @@ def test_the_close_stops_the_window_listening_before_the_scope_goes():
         assert len(handed) == 1, f'{method.name} calls {member} {len(handed)} times'
         return handed[0]
 
-    assert listener_handed_to(prepare, 'remove_run_state_listener') == listener_handed_to(
-        _method(class_node, 'on_start'), 'add_run_state_listener'
+    assert listener_handed_to(prepare, 'remove_status_listener') == listener_handed_to(
+        _method(class_node, '_fit'), 'add_status_listener'
     ), 'the close removes a different run-state listener from the one the window added'
 
 
@@ -295,13 +354,15 @@ def test_the_close_names_each_piece_of_live_work_with_its_progress():
     from ui.ui_helpers import work_item_text
 
     work = (
-        WorkItem(WorkKind.POST_PROCESSING, 'A stack of run1', progress_pct=42.4),
-        WorkItem(WorkKind.RUN_FILES, "A run's images", left=3),
-        WorkItem(WorkKind.PROTOCOL, 'A protocol run'),
+        WorkItem(
+            WorkKind.POST_PROCESSING, "Building a run's hyperstacks in run1", progress_pct=42.4
+        ),
+        WorkItem(WorkKind.RUN_FILES, "Saving the run's images", left=3),
+        WorkItem(WorkKind.PROTOCOL, 'Running the protocol'),
     )
 
     assert [work_item_text(item) for item in work] == [
-        'A stack of run1 (42%)',
-        "A run's images (3 left)",
-        'A protocol run',
+        "Building a run's hyperstacks in run1 (42%)",
+        "Saving the run's images (3 left)",
+        'Running the protocol',
     ]

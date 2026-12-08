@@ -22,7 +22,7 @@ from _lumascope.modules import image_save, image_utils
 from _lumascope.modules.exceptions import ArgumentTypeRefusedError
 from _lumascope.modules.frame_validity import Counter, FrameRule, FrameValidity
 from _lumascope.modules.labware_loader import WellPlateLoader
-from _lumascope.modules.layer_record import release_color
+from _lumascope.modules.channel_record import release_color
 from tests.camera_fakes import delivered_frame
 
 _PIXELS = np.zeros((2, 2), dtype=np.uint8)
@@ -47,6 +47,15 @@ def _judgment(record, source: str):
     return next(j for j in record.judgments if j.change.source == source)
 
 
+def _segment(line: str, source: str) -> str:
+    """The part of a capture line that states ``source``'s judgment."""
+    return next(part for part in line.split(' | ') if part.startswith(f'{source} '))
+
+
+def _capture_lines(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if 'capture_still: frame' in r.message]
+
+
 def test_a_frame_counts_only_once_the_count_was_met_before_it():
     fv = FrameValidity(lambda: 0)
     fv.invalidate('gain', began_ns=None)  # skip 2, recorded at frame 0
@@ -64,6 +73,28 @@ def test_a_frame_counts_only_once_the_count_was_met_before_it():
     ]
 
 
+def test_a_change_that_ended_counts_a_frame_after_its_end_and_says_so():
+    """An ended change is met by its end: a frame after the end counts for
+    it, one from before the end still needed the count, and the judgment's
+    fields say how many frames after the change it ended; a change that
+    did not end says nothing of an end."""
+    delivered = [6]
+    fv = FrameValidity(lambda: delivered[0])
+    fv.invalidate('auto_gain', began_ns=None)  # skip 20, recorded at frame 6
+    fv.count_frame(7, by=Counter.GRAB)
+    unended = fv.judge(_frame(8), fv.changes()['auto_gain'])
+    delivered[0] = 8
+    fv.end('auto_gain')  # ended at frame 8
+    change = fv.changes()['auto_gain']
+
+    before = fv.judge(_frame(8), change)
+    after = fv.judge(_frame(9), change)
+
+    assert (before.counts, after.counts) == (False, True)
+    assert after.fields()['ended_after'] == 2
+    assert 'ended_after' not in unended.fields()
+
+
 def test_a_rule_states_a_whole_count():
     """Every rule carries a whole count of frames, 0 or more; its
     provenance is the run that measured it, or None for a shipped one."""
@@ -75,13 +106,13 @@ def test_a_rule_states_a_whole_count():
     accepted = []
     for name, count in wrong.items():
         try:
-            FrameRule(count=count, provenance=None)
+            FrameRule(skip=count, provenance=None)
             accepted.append(name)
         except ValueError:
             pass
 
     assert accepted == []
-    assert FrameRule(count=4, provenance=_PROVENANCE).provenance == _PROVENANCE
+    assert FrameRule(skip=4, provenance=_PROVENANCE).provenance == _PROVENANCE
 
 
 def test_a_move_counts_the_third_frame_to_arrive_after_its_stop():
@@ -119,7 +150,10 @@ def test_a_move_counts_the_third_frame_to_arrive_after_its_stop():
     assert fv.changes()['z_move'].in_force_ns is None
 
 
-def test_a_frame_the_preview_counted_names_the_preview(sim_scope, caplog):
+def test_a_frame_counted_at_its_delivery_names_its_delivery(sim_scope, caplog):
+    """No preview runs here, as on a headless host: the frames the camera
+    handed over after the write are counted as they arrive, so the
+    capture's record names their delivery as their counter, not its drain."""
     imaging = sim_scope.imaging
     change = None
     arrived = threading.Event()
@@ -130,26 +164,35 @@ def test_a_frame_the_preview_counted_names_the_preview(sim_scope, caplog):
 
     imaging.add_frame_listener(on_frame, name='after the gain write')
     sim_scope.camera.set_gain_db(sim_scope.camera.read_gain_db() + 1.0)
-    change = imaging.frame_validity.changes()['gain']
+    change = imaging._frame_validity.changes()['gain']
     assert arrived.wait(5.0), 'no frame arrived after the gain write'
     imaging.remove_frame_listener(on_frame)
-    imaging.get_image_from_buffer()
 
     with caplog.at_level(VERBOSE, logger='LVP.api'):
         record = imaging.capture_still(accept_dark=True).record
 
     gain = _judgment(record, 'gain')
     assert gain.counts
-    assert gain.change.credits[0].by is Counter.PREVIEW
+    assert gain.change.credits[0].by is Counter.DELIVERY
     assert gain.change.written_ns == change.written_ns
     line = next(r.getMessage() for r in caplog.records if 'capture_still: frame' in r.message)
     assert f'gain counts +{gain.frames_after}fr' in line
-    assert f'{gain.change.credits[0].seq}:preview' in line
+    assert ' by=delivery x' in _segment(line, 'gain')
+
+
+def _counted_once_by(gain, line: str, counters: set) -> None:
+    """Each frame counted toward the change once, by one of ``counters``, as the record and the log line say."""
+    seqs = [credit.seq for credit in gain.change.credits]
+    assert len(seqs) == len(set(seqs)) == gain.change.rule.skip
+    assert {credit.by for credit in gain.change.credits} <= counters
+    runs = _segment(line, 'gain').rpartition(' by=')[2].split(',')
+    assert {run.partition(' x')[0] for run in runs} <= {counter.value for counter in counters}
 
 
 def test_frames_the_captures_drain_counted_name_the_drain(sim_scope, caplog):
-    """With nothing else counting, the capture's own drain meets the
-    change's count, and its record and its log line say so."""
+    """The capture's own drain counts the frames it waits on, beside their
+    delivery, whichever reaches a frame first: each frame is credited once,
+    to the drain or its delivery, and the record and the log line say which."""
     imaging = sim_scope.imaging
     sim_scope.camera.set_gain_db(sim_scope.camera.read_gain_db() + 1.0)
 
@@ -158,33 +201,68 @@ def test_frames_the_captures_drain_counted_name_the_drain(sim_scope, caplog):
 
     gain = _judgment(record, 'gain')
     assert gain.counts
-    assert [credit.by for credit in gain.change.credits] == [Counter.DRAIN] * gain.change.skip
     line = next(r.getMessage() for r in caplog.records if 'capture_still: frame' in r.message)
-    assert ','.join(f'{c.seq}:drain' for c in gain.change.credits) in line
+    _counted_once_by(gain, line, {Counter.DRAIN, Counter.DELIVERY})
 
 
 def test_frames_a_grab_counted_name_the_grab(sim_scope, caplog):
-    """An ungated grab after a change counts the frames it takes, so a
-    capture after enough of them waits on none, and its record and its log
-    line name the grab as what counted them."""
+    """An ungated grab after a change counts the frames it takes, beside
+    their delivery, so a capture after enough of them waits on none; each
+    frame is credited once, to the grab or its delivery, and the record and
+    its log line say which."""
     imaging = sim_scope.imaging
     sim_scope.camera.set_gain_db(sim_scope.camera.read_gain_db() + 1.0)
     # A frame already on its way when the gain was written can be the one a
     # grab takes, and it does not count, so the grabs go on until the count
     # is met; a few spare grabs end the loop if grabs stop counting.
-    for _ in range(imaging.frame_validity.changes()['gain'].skip + 3):
-        if imaging.frame_validity.changes()['gain'].remaining == 0:
+    for _ in range(imaging._frame_validity.changes()['gain'].rule.skip + 3):
+        if imaging._frame_validity.changes()['gain'].remaining == 0:
             break
-        imaging.get_image(force_new_capture=True)
+        imaging.capture_image()
 
     with caplog.at_level(VERBOSE, logger='LVP.api'):
         record = imaging.capture_still(accept_dark=True).record
 
     gain = _judgment(record, 'gain')
     assert gain.counts
-    assert [credit.by for credit in gain.change.credits] == [Counter.GRAB] * gain.change.skip
     line = next(r.getMessage() for r in caplog.records if 'capture_still: frame' in r.message)
-    assert ','.join(f'{c.seq}:grab' for c in gain.change.credits) in line
+    _counted_once_by(gain, line, {Counter.GRAB, Counter.DELIVERY})
+
+
+def test_a_change_is_stated_on_the_first_capture_line_after_it(sim_scope, caplog):
+    """A change that counts is stated on the first capture line after it and
+    not on the lines after, while the capture's record keeps every
+    judgment whole."""
+    imaging = sim_scope.imaging
+    sim_scope.camera.set_gain_db(sim_scope.camera.read_gain_db() + 1.0)
+
+    with caplog.at_level(VERBOSE, logger='LVP.api'):
+        imaging.capture_still(accept_dark=True)
+        second = imaging.capture_still(accept_dark=True).record
+    first_line, second_line = _capture_lines(caplog)
+
+    assert _segment(first_line, 'gain').startswith('gain counts ')
+    assert 'gain' not in {part.split(' ')[0] for part in second_line.split(' | ')}
+    assert _judgment(second, 'gain').counts
+
+
+def test_a_judgment_that_does_not_count_is_stated_on_every_line(sim_scope, caplog):
+    """A change whose count is not met is stated on every capture line
+    that does not count for it, not only the first after it."""
+    imaging = sim_scope.imaging
+    imaging.capture_still(accept_dark=True)
+    fv = imaging._frame_validity
+    fv.use_rules({**fv.rules(), 'gain': FrameRule(skip=10_000, provenance=None)})
+    sim_scope.camera.set_gain_db(sim_scope.camera.read_gain_db() + 1.0)
+    caplog.clear()
+
+    with caplog.at_level(VERBOSE, logger='LVP.api'):
+        for _ in range(2):
+            imaging.capture_still(accept_dark=True, exclude_sources=('gain',))
+
+    assert [
+        _segment(line, 'gain').startswith('gain DOES NOT COUNT ') for line in _capture_lines(caplog)
+    ] == [True, True]
 
 
 def test_a_move_is_in_force_when_its_axis_settles(sim_scope):
@@ -192,7 +270,7 @@ def test_a_move_is_in_force_when_its_axis_settles(sim_scope):
     motion.home()
     motion.move_z(motion.get_current_position('Z') + 100.0)
 
-    record_change = sim_scope.imaging.frame_validity.changes()['z_move']
+    record_change = sim_scope.imaging._frame_validity.changes()['z_move']
     z = _judgment(sim_scope.imaging.capture_still(accept_dark=True).record, 'z_move')
 
     assert record_change.in_force_ns is not None
@@ -232,7 +310,7 @@ def test_the_saved_file_carries_the_judgments(sim_scope, tmp_path):
 
     saved = image_utils.read_file_record(path)
 
-    assert saved['frame_validity'] == [j.fields() for j in record.judgments]
+    assert saved['judgments'] == [j.fields() for j in record.judgments]
     assert _judgment(record, 'exposure').counts
 
 
@@ -270,14 +348,14 @@ def test_a_full_depth_file_carries_the_judgments_as_plain_words(sim_scope, tmp_p
 
     saved = image_utils.read_file_record(path)
 
-    assert saved['frame_validity'] == [j.fields() for j in record.judgments]
-    assert {type(j['source']) for j in saved['frame_validity']} == {str}
+    assert saved['judgments'] == [j.fields() for j in record.judgments]
+    assert {type(j['source']) for j in saved['judgments']} == {str}
 
 
 def test_a_listeners_frame_is_judged_through_the_api(sim_scope):
     imaging = sim_scope.imaging
     sim_scope.camera.set_gain_db(sim_scope.camera.read_gain_db() + 1.0)
-    at_seq = imaging.frame_validity.changes()['gain'].at_seq
+    at_seq = imaging._frame_validity.changes()['gain'].at_seq
     later = []
     arrived = threading.Event()
 

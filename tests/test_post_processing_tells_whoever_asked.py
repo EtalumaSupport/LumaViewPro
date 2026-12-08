@@ -27,7 +27,7 @@ import _lumascope.modules.stack_builder as stack_builder
 from _lumascope.modules.common_utils import PostFunction
 from _lumascope.modules.exceptions import (
     CaptureError,
-    HyperstackRefusedError,
+    HyperstackNotBuiltError,
     Notice,
     PostProcessingFailedError,
     PostProcessingOperation,
@@ -37,7 +37,8 @@ from _lumascope.modules.notification_center import NotificationCenter, Severity,
 from _lumascope.modules.protocol_post_processor import ProtocolPostProcessor
 from _lumascope.modules.protocol_post_processing_result import PostProcResult
 from tests.installation_fixtures import shipped_grids
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
+from _lumascope.modules import gui_request
 
 
 class _Processor(ProtocolPostProcessor):
@@ -117,11 +118,24 @@ def test_a_build_where_some_groups_failed_raises_with_what_it_made(
 
     fault = raised.value
     assert fault.reason == 'post_processing_incomplete'
-    assert fault.title == 'Hyperstack Incomplete'
+    assert fault.title == 'Post-Processing Incomplete'
     assert fault.produced_paths == (str(tmp_path / 'Hyperstack' / 'out0.tiff'),)
-    assert [e.split(': ', 1)[1] for e in fault.errors] == ['bad tile', 'bad plane']
-    assert '2 of 3 hyperstack group(s) failed' in str(fault)
+    assert [cause for _, cause in fault.errors] == ['bad tile', 'bad plane']
+    assert '2 of 3 hyperstack group(s) failed: bad tile (' in str(fault)
+    assert 'log' not in str(fault)
     assert centre_posts == []
+
+
+def test_groups_lost_to_one_cause_say_it_once_with_their_count(tmp_path, monkeypatch):
+    full = 'No space left on device'
+    processor = _Processor([_ok(), *(PostProcResult.failed(full) for _ in range(4))])
+
+    with pytest.raises(PostProcessingFailedError) as raised:
+        _drive(processor, tmp_path, monkeypatch, groups=5)
+
+    told = str(raised.value)
+    assert '4 of 5 hyperstack group(s) failed: No space left on device (4: ' in told, told
+    assert told.count(full) == 1, told
 
 
 def test_a_build_where_every_group_failed_names_every_error(tmp_path, monkeypatch):
@@ -132,14 +146,16 @@ def test_a_build_where_every_group_failed_names_every_error(tmp_path, monkeypatc
 
     fault = raised.value
     assert fault.reason == 'post_processing_failed'
-    assert fault.title == 'Hyperstack Failed'
+    assert fault.title == 'Post-Processing Failed'
     assert fault.produced_paths == ()
     assert len(fault.errors) == 2
     assert 'Nothing was saved.' in str(fault)
 
 
 def test_a_video_short_of_frames_raises_with_the_video(tmp_path, monkeypatch, centre_posts):
-    processor = _Processor([_ok(dropped_frames=3), _ok()], post_function=PostFunction.VIDEO)
+    unreadable = 'it will not decode as an image'
+    dropped = tuple((f'frame{n}.tiff', unreadable) for n in range(3))
+    processor = _Processor([_ok(dropped_frames=dropped), _ok()], post_function=PostFunction.VIDEO)
 
     with pytest.raises(PostProcessingFailedError) as raised:
         _drive(processor, tmp_path, monkeypatch)
@@ -147,6 +163,8 @@ def test_a_video_short_of_frames_raises_with_the_video(tmp_path, monkeypatch, ce
     fault = raised.value
     assert len(fault.produced_paths) == 2
     assert '3 frame(s) could not be added' in str(fault)
+    # One cause, said once, with how many frames it cost.
+    assert f'{unreadable} (3: frame0.tiff, frame1.tiff, frame2.tiff)' in str(fault)
     assert centre_posts == []
 
 
@@ -154,7 +172,7 @@ def test_a_complete_build_returns_and_posts_nothing(tmp_path, monkeypatch, centr
     result = _drive(_Processor([_ok(), _ok()]), tmp_path, monkeypatch)
 
     assert result['status'] is True
-    assert result['new_count'] == 2
+    assert len(result['artifact_paths']) == 2
     assert centre_posts == []
 
 
@@ -171,7 +189,7 @@ def test_a_folder_with_no_images_is_refused(tmp_path, monkeypatch, centre_posts)
         _drive(_Processor([]), tmp_path, monkeypatch, helper=helper)
 
     assert raised.value.reason == 'no_images'
-    assert raised.value.title == 'Hyperstack Not Possible'
+    assert raised.value.title == 'No Images Found'
     assert centre_posts == []
 
 
@@ -182,29 +200,28 @@ def test_the_helpers_own_sentence_reaches_the_refusal(tmp_path, monkeypatch):
         _drive(_Processor([]), tmp_path, monkeypatch, helper=helper)
 
     assert raised.value.reason == 'protocol_data_unreadable'
-    assert str(raised.value) == 'Protocol and/or Protocol Record not found in folder'
+    assert str(raised.value) == 'Hyperstack: Protocol and/or Protocol Record not found in folder'
 
 
 def test_a_z_projection_with_no_z_stack_says_where_one_lives():
     refusal = PostProcessingRefusedError(
-        operation='Z-Projection', reason='no_data', message='No ZProject was generated.'
+        operation=PostProcessingOperation.Z_PROJECTION,
+        reason='no_data',
+        message='No ZProject was generated.',
     )
 
-    assert refusal.title == 'No Z-Stack Data Found'
+    assert refusal.title == 'Needed Data Not Found'
     assert 'Pick a folder that contains a Z-stack run' in str(refusal)
 
 
-def test_a_heading_for_another_reason_says_only_what_its_own_row_names(monkeypatch):
-    """The Z-stack advice is its row's, not every pair row's: a stitch given a
-    heading of its own does not tell the person to look for a Z-stack."""
-    # a stand-in by design: the table has one pair row today; a second is the case
-    words = dict(PostProcessingRefusedError._WORDS)
-    words[(PostProcessingOperation.STITCH, 'no_data')] = ('No Tiles Found', '')
-    monkeypatch.setattr(PostProcessingRefusedError, '_WORDS', words)
+def test_another_operation_short_of_data_leads_with_itself_and_gets_no_z_stack_advice():
+    """The Z-stack advice is the z-projection's alone: a stitch short of data
+    is titled by its reason, and its words name the stitch and nothing else."""
+    refusal = PostProcessingRefusedError(
+        operation=PostProcessingOperation.STITCH, reason='no_data', message='No images.'
+    )
 
-    refusal = PostProcessingRefusedError(operation='Stitch', reason='no_data', message='No images.')
-
-    assert (refusal.title, str(refusal)) == ('No Tiles Found', 'No images.')
+    assert (refusal.title, str(refusal)) == ('Needed Data Not Found', 'Stitch: No images.')
 
 
 # ---------------------------------------------------------------------------
@@ -245,8 +262,8 @@ def test_the_post_run_build_announces_then_answers_under_one_key(
     answer = {
         'status': True,
         'message': 'Success.',
-        'new_count': 4,
-        'output_root': str(tmp_path),
+        'nothing_to_combine': False,
+        'output_folder': str(tmp_path),
         'artifact_paths': [],
         'accounting_note': '',
     }
@@ -265,7 +282,7 @@ def test_the_post_run_build_announces_then_answers_under_one_key(
 def test_the_post_run_builds_failure_replaces_its_announcement_in_its_own_words(
     tmp_path, monkeypatch, centre_posts
 ):
-    fault = HyperstackRefusedError(
+    fault = HyperstackNotBuiltError(
         'Plane 3 of well A1 could not be read.', 'unreadable_input_frame'
     )
 
@@ -285,7 +302,9 @@ def test_report_outcome_hands_a_faults_operation_key_to_the_popup():
     center.add_listener(shown.append, min_severity=Severity.WARNING)
 
     center.report_outcome(
-        PostProcessingFailedError(operation='Stitch', missing='2 of 9 stitch group(s) failed.'),
+        PostProcessingFailedError(
+            operation=PostProcessingOperation.STITCH, missing='2 of 9 stitch group(s) failed.'
+        ),
         solicited=False,
         category='Post-processing',
         operation_key='post-processing:Stitched',
@@ -293,7 +312,8 @@ def test_report_outcome_hands_a_faults_operation_key_to_the_popup():
 
     ((notification,),) = [shown]
     assert notification.operation_key == 'post-processing:Stitched'
-    assert notification.title == 'Stitch Failed'
+    assert notification.title == 'Post-Processing Failed'
+    assert notification.detail.startswith('Stitch: 2 of 9 stitch group(s) failed.')
 
 
 # ---------------------------------------------------------------------------
@@ -303,7 +323,6 @@ def test_report_outcome_hands_a_faults_operation_key_to_the_popup():
 
 def test_a_gui_build_that_raises_is_told_once_as_the_persons_request(monkeypatch):
     import ui.post_processing as post_processing
-    import ui.ui_helpers as ui_helpers
 
     reports = []
     monkeypatch.setattr(
@@ -311,12 +330,14 @@ def test_a_gui_build_that_raises_is_told_once_as_the_persons_request(monkeypatch
     )
 
     def _run_inline(call, redraw, label, **kw):
-        ui_helpers._reported(call, label)
+        gui_request._reported(call, label)
         redraw()
 
     monkeypatch.setattr(post_processing, 'submit_reported', _run_inline)
     monkeypatch.setattr(post_processing._app_ctx, 'ctx', MagicMock())
-    refusal = PostProcessingRefusedError(operation='Stitch', reason='no_data', message='Nothing.')
+    refusal = PostProcessingRefusedError(
+        operation=PostProcessingOperation.STITCH, reason='no_data', message='Nothing.'
+    )
     popup = MagicMock()
     shown = []
 
@@ -336,10 +357,10 @@ def test_the_stitcher_plugin_answers_a_typed_failure_in_its_words_with_its_outpu
     from _lumascope.modules.plugins.builtin import stitcher_plugin
 
     fault = PostProcessingFailedError(
-        operation='Stitch',
+        operation=PostProcessingOperation.STITCH,
         missing='1 of 2 stitch group(s) failed (A1: bad tile).',
         produced_paths=[str(tmp_path / 'B1.tiff')],
-        output_root=str(tmp_path),
+        output_folder=str(tmp_path),
     )
 
     post_processing = MagicMock()
@@ -358,7 +379,9 @@ def test_a_composite_run_carries_the_builders_own_reason(tmp_path, monkeypatch):
 
     def _refuse(self, path, **kwargs):
         raise PostProcessingRefusedError(
-            operation='Composite', reason='excluded_inputs', message='Only composites here.'
+            operation=PostProcessingOperation.COMPOSITE,
+            reason='excluded_inputs',
+            message='Only composites here.',
         )
 
     monkeypatch.setattr(composite_generation.CompositeGeneration, 'load_folder', _refuse)
@@ -367,9 +390,9 @@ def test_a_composite_run_carries_the_builders_own_reason(tmp_path, monkeypatch):
         open_composite_session(headless_settings(tmp_path)) as (_session, runner),
         pytest.raises(CaptureError) as raised,
     ):
-        runner.run_composite(sequence_name='refused', parent_dir=str(tmp_path))
+        runner.run_composite(parent_dir=str(tmp_path))
 
-    assert raised.value.reason == 'merge_error'
+    assert raised.value.reason == 'merge_raised'
     assert raised.value.merge_failure == 'excluded_inputs'
 
 
@@ -387,7 +410,11 @@ def _manual_video(monkeypatch, tmp_path, video_result):
     )
     monkeypatch.setattr(video_builder.recording_frames, 'is_manual_video_frame', lambda n: True)
     monkeypatch.setattr(video_builder.recording_frames, 'frame_number', lambda n: 0)
-    monkeypatch.setattr(builder, '_read_recording_manifest', lambda path: {'channel_color': None})
+    monkeypatch.setattr(
+        builder,
+        '_read_recording_manifest',
+        lambda path: {'channel_color': None, 'measured_fps': None},
+    )
     monkeypatch.setattr(builder, '_create_video', lambda **kwargs: video_result)
     return builder._build_manual_recording_video(
         tmp_path, frame_rate_fps=10, channel_colors=release_colors()
@@ -412,9 +439,15 @@ def test_a_manual_video_short_of_frames_raises_with_the_video(tmp_path, monkeypa
             {
                 'status': True,
                 'actual_output_file_loc': video,
-                'metadata': {'dropped_frames': 2},
+                'metadata': {
+                    'dropped_frames': (
+                        ('frame1.tiff', 'No space left on device'),
+                        ('frame2.tiff', 'No space left on device'),
+                    )
+                },
             },
         )
 
     assert raised.value.produced_paths == (str(video),)
     assert '2 frame(s) could not be added' in str(raised.value)
+    assert 'No space left on device (2: frame1.tiff, frame2.tiff)' in str(raised.value)

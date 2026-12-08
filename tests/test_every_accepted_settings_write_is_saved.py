@@ -81,8 +81,8 @@ def saving_session(tmp_path, heard):
 
 
 def _change_the_frame_rate(session) -> int:
-    value = 20 if session.get_setting('video.max_fps') == 30 else 30
-    session.update_settings('video.max_fps', value)
+    value = 20 if session.setting('video.max_fps') == 30 else 30
+    session.set_setting('video.max_fps', value)
     return value
 
 
@@ -99,7 +99,7 @@ def test_the_close_saves_with_no_write_so_a_first_run_leaves_its_file(saving_ses
     saving_session.shutdown()
 
     with open(tmp_path / 'current.json', encoding='utf-8') as f:
-        assert json.load(f)['microscope'] == saving_session.model
+        assert json.load(f)['microscope'] == saving_session.selected_model
 
 
 def test_a_save_the_drive_refuses_leaves_the_previous_file_whole_and_is_reported(
@@ -121,7 +121,7 @@ def test_a_save_the_drive_refuses_leaves_the_previous_file_whole_and_is_reported
     assert target.read_text() == '{"previous": true}'
     assert sorted(os.listdir(tmp_path)) == ['current.json', 'live']
     failed = [n for n in heard if n.reason == 'settings_file_not_written']
-    assert failed and 'No space left on device' in failed[0].message
+    assert failed and 'No space left on device' in failed[0].detail
 
 
 def test_a_session_naming_no_file_writes_none_not_even_the_one_it_was_read_from(
@@ -132,13 +132,12 @@ def test_a_session_naming_no_file_writes_none_not_even_the_one_it_was_read_from(
     shutil.copy(os.path.join(REPO_ROOT, 'data', 'settings.json'), data / 'settings.json')
     shutil.copy(os.path.join(REPO_ROOT, 'data', 'settings.json'), data / 'current.json')
     copy_installation_files(data)
-    monkeypatch.setattr(settings_init, 'settings', None)
     monkeypatch.setattr(settings_init, 'rejected_current_json', None)
     before = (data / 'current.json').read_text()
     settings = ScopeSession.load_user_settings(str(tmp_path))
     # The shipped template's firmware tier costs seconds and is not the claim.
     settings['simulator_tier'] = 'fast'
-    session = ScopeSession.create(settings, source_path=str(tmp_path), simulate=True)
+    session = ScopeSession.create(settings, installation_path=str(tmp_path), simulate=True)
 
     _change_the_frame_rate(session)
     session.shutdown()
@@ -152,14 +151,13 @@ def test_the_named_user_settings_file_is_the_one_the_next_launch_reads(tmp_path,
     shutil.copy(os.path.join(REPO_ROOT, 'data', 'settings.json'), data / 'settings.json')
     shutil.copy(os.path.join(REPO_ROOT, 'data', 'settings.json'), data / 'current.json')
     copy_installation_files(data)
-    monkeypatch.setattr(settings_init, 'settings', None)
     monkeypatch.setattr(settings_init, 'rejected_current_json', None)
     settings = ScopeSession.load_user_settings(str(tmp_path))
     # The shipped template's firmware tier costs seconds and is not the claim.
     settings['simulator_tier'] = 'fast'
     session = ScopeSession.create(
         settings,
-        source_path=str(tmp_path),
+        installation_path=str(tmp_path),
         simulate=True,
         settings_file=ScopeSession.user_settings_file(str(tmp_path)),
     )
@@ -187,8 +185,11 @@ def test_a_provisional_session_keeps_its_writes_unsaved_and_says_so_once(
     session.shutdown()
 
     assert not (tmp_path / 'current.json').exists()
-    told = [n for n in heard if n.title == 'Settings not saved']
+    told = [n for n in heard if n.title == 'Settings Not Saved']
     assert [n.reason for n in told] == ['settings_provisional']
+    # The file may have been read and held a value this version cannot use,
+    # so the words say what is true of both: it could not be used.
+    assert 'that file could not be used' in told[0].detail
 
 
 def test_a_scope_with_no_hardware_keeps_its_writes_unsaved_and_says_so_once(
@@ -203,5 +204,5 @@ def test_a_scope_with_no_hardware_keeps_its_writes_unsaved_and_says_so_once(
     saving_session.shutdown()
 
     assert not (tmp_path / 'current.json').exists()
-    told = [n for n in heard if n.title == 'Settings not saved']
+    told = [n for n in heard if n.title == 'Settings Not Saved']
     assert [n.reason for n in told] == ['settings_unmeasured']

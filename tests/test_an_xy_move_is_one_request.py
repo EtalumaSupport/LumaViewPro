@@ -24,8 +24,8 @@ from _lumascope.modules.exceptions import (
     MoveFaultError,
     PositionOutOfRangeError,
 )
-from _lumascope.modules.lumascope_api import AxisState
-from tests.scope_fakes import build_scope, home_sim_scope
+from _lumascope.modules.axes import AxisState
+from tests.scope_fakes import bind_settings_like_a_session, build_scope, home_sim_scope
 
 _START = {'X': 60_000.0, 'Y': 40_000.0}
 
@@ -33,21 +33,22 @@ _START = {'X': 60_000.0, 'Y': 40_000.0}
 @pytest.fixture
 def scope():
     scope = home_sim_scope(build_scope(simulate=True, sim_model='LS850', register_atexit=False))
+    bind_settings_like_a_session(scope)
     scope.motion.move_xy(_START['X'], _START['Y'])
     yield scope
     scope.disconnect()
 
 
 def _targets(scope):
-    return {axis: scope.motion.get_target_positions()[axis] for axis in ('X', 'Y')}
+    return {axis: scope.motion.target_positions[axis] for axis in ('X', 'Y')}
 
 
 def _lose_y(scope, monkeypatch):
     """Y's move halts and never arrives, and the monitor gives Y up as stalled: Y is UNKNOWN."""
     monkeypatch.setattr(scope.motion, '_MOVE_STALL_WINDOW_S', 0.1)
-    held = scope.simulation.hold_axis('Y')
+    held = scope.simulation.start_hold_axis('Y')
     y = scope.motion.start_move_xy(y_um=_START['Y'] + 2_000.0)
-    assert held.wait(10.0)
+    held.result(10.0)
     with pytest.raises(MoveFaultError) as lost:
         y.result()
     assert lost.value.reason == 'stalled'
@@ -57,7 +58,7 @@ def _lose_y(scope, monkeypatch):
 
 class TestARefusalMovesNeither:
     def test_a_place_with_y_past_travel_leaves_x_where_it_was(self, scope):
-        y_max = scope.motion.get_axis_limits('Y').max_um
+        y_max = scope.motion.axis_limits('Y').max_um
 
         with pytest.raises(PositionOutOfRangeError) as refused:
             scope.motion.start_move_xy(_START['X'] - 500.0, y_max + 1_000.0)
@@ -67,7 +68,7 @@ class TestARefusalMovesNeither:
         assert scope.motion.get_axis_state('X') == AxisState.IDLE
 
     def test_a_distance_taking_y_past_travel_leaves_x_where_it_was(self, scope):
-        y_max = scope.motion.get_axis_limits('Y').max_um
+        y_max = scope.motion.axis_limits('Y').max_um
 
         with pytest.raises(PositionOutOfRangeError) as refused:
             scope.motion.start_move_xy_by(100.0, y_max)
@@ -82,7 +83,7 @@ class TestARefusalMovesNeither:
             scope.motion.start_move_xy(_START['X'] - 500.0, _START['Y'])
 
         assert refused.value.reason == 'position_unknown'
-        assert scope.motion.get_target_positions()['X'] == _START['X']
+        assert scope.motion.target_positions['X'] == _START['X']
 
     def test_a_y_that_is_no_number_is_refused_by_its_name(self, scope):
         with pytest.raises(ArgumentRefusedError) as refused:
@@ -94,9 +95,9 @@ class TestARefusalMovesNeither:
 
 class TestAnAxisNotAskedForIsLeftAsItIs:
     def test_an_x_move_leaves_a_travelling_y_to_arrive_as_its_own(self, scope):
-        held = scope.simulation.hold_axis('Y')
+        held = scope.simulation.start_hold_axis('Y')
         y = scope.motion.start_move_xy(y_um=_START['Y'] + 2_000.0)
-        assert held.wait(10.0)
+        held.result(10.0)
 
         scope.motion.move_xy(x_um=_START['X'] - 500.0)
 
@@ -112,8 +113,8 @@ class TestAnAxisNotAskedForIsLeftAsItIs:
         with pytest.raises(AxisStateUnknownError) as refused:
             scope.motion.move_xy(x_um=_START['X'] - 500.0)
 
-        assert list(refused.value.axes) == ['Y']
-        assert scope.motion.get_target_positions()['X'] == _START['X']
+        assert list(refused.value.axes_without_position) == ['Y']
+        assert scope.motion.target_positions['X'] == _START['X']
 
     def test_a_distance_for_y_alone_leaves_x(self, scope):
         scope.motion.move_xy_by(dy_um=-200.0)
@@ -133,8 +134,9 @@ class TestTheLidOnAClassic:
     @pytest.fixture
     def classic(self):
         scope = build_scope(
-            simulate=True, sim_model='LS720', source_path='.', register_atexit=False
+            simulate=True, sim_model='LS720', installation_path='.', register_atexit=False
         )
+        bind_settings_like_a_session(scope)
         assert isinstance(scope._motion_driver, Tmcm6110Board)
         scope.motion.home()
         yield scope
@@ -197,28 +199,31 @@ class TestOverRest:
     def test_a_move_of_both_axes_moves_both(self, client):
         client, motion = client
 
-        # The server's longest wait, so the move's own answer comes back on a
-        # loaded runner rather than its job after the 2 s default.
-        answer = client.post(
-            '/api/v1/scope/motion/move_xy',
-            json={'x_um': 61_000, 'y_um': 41_000},
-            headers={'Prefer': 'wait=60'},
+        started = client.post(
+            '/api/v1/scope/motion/start_move_xy', json={'x_um': 61_000, 'y_um': 41_000}
         )
+        assert started.status_code in (200, 202), started.text
+        job = client.get(
+            f'/api/v1/jobs/{started.json()["id"]}', headers={'Prefer': 'wait=60'}
+        ).json()
 
-        assert answer.status_code == 200, answer.text
-        assert {a: motion.get_target_positions()[a] for a in ('X', 'Y')} == {
+        assert job['status'] == 'completed', job
+        assert {a: motion.target_positions[a] for a in ('X', 'Y')} == {
             'X': 61_000.0,
             'Y': 41_000.0,
         }
 
-    def test_an_empty_body_moves_nothing(self, client):
+    def test_an_empty_body_moves_nothing_and_is_answered_its_ended_job(self, client):
         client, motion = client
-        before = {a: motion.get_target_positions()[a] for a in ('X', 'Y')}
+        before = {a: motion.target_positions[a] for a in ('X', 'Y')}
 
-        answer = client.post('/api/v1/scope/motion/move_xy', json={})
+        started = client.post('/api/v1/scope/motion/start_move_xy', json={})
 
-        assert answer.status_code == 200, answer.text
-        assert {a: motion.get_target_positions()[a] for a in ('X', 'Y')} == before
+        # Nothing to move, so the job has ended when it is answered: 200.
+        assert started.status_code == 200, started.text
+        job = started.json()
+        assert job['status'] == 'completed', job
+        assert {a: motion.target_positions[a] for a in ('X', 'Y')} == before
 
     @pytest.mark.parametrize(
         'member', ['move_absolute', 'move_relative', 'start_move_absolute', 'start_move_relative']

@@ -23,7 +23,7 @@ from _lumascope.modules.composite_generation import CompositeGeneration
 from _lumascope.modules.protocol_post_processing_result import PostProcResult
 from _lumascope.modules.stitcher import Stitcher
 from _lumascope.modules.zprojector import ZProjector
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED1, LED2
 
 
@@ -78,12 +78,12 @@ class TestGroupAlgorithmsCarryDepth:
             p = tmp_path / f'slice_{i}.tiff'
             _write_mono_tiff(p, value=val)
             slice_paths.append(p.name)
-        df = pd.DataFrame({'Filepath': slice_paths, 'Color': ['BF'] * 3})
+        df = pd.DataFrame({'Filepath': slice_paths, 'channel': ['BF'] * 3})
         zproj = ZProjector.__new__(ZProjector)
         result = zproj._group_algorithm(
             path=tmp_path,
             df=df,
-            method='Average',
+            method='average',
             output_file_loc=pd.Series(['out.tiff'])[0],
             channel_colors=release_colors(),
         )
@@ -100,7 +100,7 @@ class TestGroupAlgorithmsCarryDepth:
                 rows.append(
                     {
                         'Filepath': p.name,
-                        'Color': 'BF',
+                        'channel': 'BF',
                         'X': x,
                         'Y': y,
                         'Objective': '20x',
@@ -124,7 +124,7 @@ class TestGroupAlgorithmsCarryDepth:
         for color, val in ((LED2, 120), (LED1, 180)):
             p = tmp_path / f'{color}.tiff'
             _write_mono_tiff(p, value=val)
-            rows.append({'Filepath': p.name, 'Color': color})
+            rows.append({'Filepath': p.name, 'channel': color})
         df = pd.DataFrame(rows)
         composite = CompositeGeneration.__new__(CompositeGeneration)
         result = composite._group_algorithm(

@@ -32,8 +32,8 @@ def _zstack_settings(**overrides):
     # The store keeps the reference under 'position', holding the
     # spinner's display LABEL rather than the config token.
     settings['zstack'] = {
-        'range': 20.0,
-        'step_size': 5.0,
+        'range_um': 20.0,
+        'step_size_um': 5.0,
         'position': 'center',
     }
     settings.update(overrides)
@@ -46,10 +46,14 @@ def _runner():
     session = MagicMock()
     session.settings = _zstack_settings()
     session.capture_settings_snapshot.return_value = session.settings
-    session.get_settings_snapshot.return_value = session.settings
+    session.settings_snapshot = session.settings
     session.plate_position_on.return_value = _POSITION
     session.scope.objective_helper.get_objective_info.return_value = objective(magnification=10)
-    return ProtocolRunner(session)
+    # No control session is held and the scope is free: the engine's judge
+    # and its first gate refuse nothing.
+    session._sequenced_capture_runner.control_refusal.return_value = None
+    session._sequenced_capture_runner.refuse_a_run_now.return_value = None
+    return ProtocolRunner(session, engine=session._sequenced_capture_runner)
 
 
 def _prepared(runner):
@@ -109,16 +113,11 @@ class TestTheRunIsAZStackOfItsOwn:
 
 
 class TestTheStageGoesBackWhereTheStackWasCentred:
-    def test_by_default_the_run_returns_to_the_starting_position(self):
+    def test_the_run_returns_to_the_starting_position(self):
         """A stack ends at whichever end of the range it finished on."""
         runner = _runner()
         runner.start_zstack(channel='BF')
         assert _prepared(runner)['return_to_position'] == _POSITION
-
-    def test_a_caller_can_decline_the_return(self):
-        runner = _runner()
-        runner.start_zstack(channel='BF', return_to_start=False)
-        assert _prepared(runner)['return_to_position'] is None
 
     def test_the_return_position_is_the_one_the_stack_was_built_around(self):
         # Read once and used for both, so the stack cannot be centred on
@@ -135,13 +134,13 @@ class TestTheStackIsNotFlattenedByAnAutofocus:
         """Refocusing at each slice re-centres the range being swept."""
         runner = _runner()
         runner.start_zstack(channel='BF')
-        assert _built_config(runner)['layer_configs']['BF']['autofocus'] is False
+        assert _built_config(runner)['channel_configs']['BF']['autofocus'] is False
 
     def test_autofocus_stays_off_even_when_the_layer_has_it_stored_on(self):
         runner = _runner()
         runner.session.settings['BF']['autofocus'] = True
         runner.start_zstack(channel='BF')
-        assert _built_config(runner)['layer_configs']['BF']['autofocus'] is False
+        assert _built_config(runner)['channel_configs']['BF']['autofocus'] is False
 
     def test_the_method_offers_no_way_to_turn_it_on(self):
         import inspect
@@ -162,21 +161,8 @@ class TestTheStackIsConfiguredFromSettings:
         runner = _runner()
         runner.start_zstack(channel='BF')
         params = _built_config(runner)['zstack_params']
-        assert params['range'] == 20.0
-        assert params['step_size'] == 5.0
-
-    def test_stimulation_configs_are_carried_as_stored(self):
-        """GUI parity: every layer's config rides along, enabled or not.
-
-        Stated rather than inherited silently -- if the API should carry
-        only the enabled ones, this test is what changes with it.
-        """
-        import _lumascope.modules.config_helpers as config_helpers
-
-        runner = _runner()
-        runner.start_zstack(channel='BF')
-        expected = config_helpers.get_stim_configs(runner.session.settings)
-        assert _built_config(runner)['stim_config'] == expected
+        assert params['range_um'] == 20.0
+        assert params['step_size_um'] == 5.0
 
     def test_an_unknown_layer_is_refused_by_name(self):
         runner = _runner()
@@ -214,12 +200,11 @@ class TestTheConfigActuallyBuildsASliceEach:
             settings,
             objective_helper,
             wellplate_loader,
-            layer='BF',
+            channel='BF',
             position=_POSITION,
             position_name='ZStack',
             autofocus=False,
             use_zstacking=True,
-            stim_config={},
         )
         from _lumascope.modules.scope_session import ScopeSession
         from tests.settings_fixtures import complete_settings
@@ -232,7 +217,7 @@ class TestTheConfigActuallyBuildsASliceEach:
 
     def test_a_configured_stack_builds_more_than_one_slice(self):
         protocol = self._protocol()
-        assert protocol.num_steps() > 1
+        assert protocol.num_steps > 1
 
     def test_every_slice_sits_at_its_own_z(self):
         protocol = self._protocol()

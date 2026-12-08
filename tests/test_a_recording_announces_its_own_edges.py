@@ -30,7 +30,7 @@ from tests.test_manual_recording_controller import (
 from tests.test_video_recording_contract import make_config
 from tests.video_engine_harness import FakeClock, FrameFeed, ManualFireScheduler, WriterStub
 from tests.protocol_drives import run_identity
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 
 
 def _engine_heard_by(tmp_path, claim_for, *, blocked=False):
@@ -48,7 +48,12 @@ def _engine_heard_by(tmp_path, claim_for, *, blocked=False):
     writer = WriterStub(tmp_path, blocked=blocked)
     clock = FakeClock()
     engine = VideoRecordingEngine(
-        write_frame=writer, claim=claim, clock=clock, steady_clock=host_clock.steady_ns
+        write_frame=writer,
+        writers=1,
+        on_write_refused=lambda refusal: None,
+        claim=claim,
+        clock=clock,
+        steady_clock=host_clock.steady_ns,
     )
     return engine, writer, clock, heard
 
@@ -73,7 +78,7 @@ class TestTheEngine:
                 f'no listener was told the recording is live; heard {heard}'
             )
         finally:
-            engine.stop('user_stop')
+            engine.stop('stopped')
             assert engine.wait_for_drain(5.0)
 
     def test_a_listener_hears_it_go_to_draining(self, tmp_path, claim_for):
@@ -83,7 +88,7 @@ class TestTheEngine:
         image, ts, chunks = FrameFeed().frame(clock())
         engine.ingest_frame(image, ts, chunks, fact=None)
 
-        engine.stop('user_stop')
+        engine.stop('stopped')
         try:
             assert (False, True) in heard, (
                 f'no listener was told the recording stopped selecting and is draining; '
@@ -108,9 +113,10 @@ class TestTheController:
         scope = _FakeScope()
         clock = FakeClock()
         controller = ManualRecordingController(
+            on_saved=lambda folder: None,
             scope=scope,
             settings_snapshot=lambda: make_settings(tmp_path),
-            shown_layer=lambda: 'BF',
+            shown_channel=lambda: 'BF',
             activity_claim=ActivityClaim(on_transition=_listener),
             scheduler=ManualFireScheduler(),
             clock=clock,
@@ -168,16 +174,16 @@ def test_at_the_live_edge_the_session_reads_the_recording_live(tmp_path):
     heard = []
 
     def on_edge():
-        heard.append((session.activity_claim.owner, session.controls_lock.recording))
+        heard.append((session._activity_claim.owner, session.controls_lock.recording))
 
     try:
-        session.add_run_state_listener(on_edge)
+        session.add_status_listener(on_edge)
         operation = session.manual_recording.start()
         at_start = list(heard)
         operation.stop()
         operation.result(timeout=30)
     finally:
-        session.remove_run_state_listener(on_edge)
+        session.remove_status_listener(on_edge)
         session.shutdown()
 
     assert ('recording', True) in at_start, at_start

@@ -1,6 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Stage B1 regression tests -- ScopeDisplayThread lifecycle, pacing,
-publish/read, pause/resume, listener fan-out.
+publish/read, pause/resume.
 
 Headless-only (no Kivy). The thread is GUI-agnostic per Rule 15 so
 these tests drive the production code path directly.
@@ -8,7 +8,6 @@ these tests drive the production code path directly.
 
 import threading
 import time
-from collections import deque
 
 from _lumascope.modules import app_context as _app_ctx
 from _lumascope.modules.scope_display_thread import (
@@ -34,23 +33,19 @@ class _FakeWidget:
 
     def __init__(self, status_sequence=None):
         self.status_sequence = status_sequence or [STATUS_OK]
-        self.calls = []  # (cycle_start, generation)
+        self.calls = []
         self._status_index = 0
-        self._last_rendered_frame = (b'fake_bytes', (10, 10), 0.0)
-        self._frame_interval_history = deque(maxlen=200)
 
     def _render_one_frame(
         self,
         *,
-        open_layer,
-        dispatch_time,
+        open_channel,
         generation,
         intentional_wait_ms=0.0,
     ):
         self.calls.append(
             {
-                'open_layer': open_layer,
-                'dispatch_time': dispatch_time,
+                'open_channel': open_channel,
                 'generation': generation,
                 'intentional_wait_ms': intentional_wait_ms,
             }
@@ -60,12 +55,6 @@ class _FakeWidget:
             self._status_index += 1
         else:
             s = self.status_sequence[-1]
-        if s == STATUS_OK:
-            self._last_rendered_frame = (
-                b'frame_bytes',
-                (10, 10),
-                time.monotonic(),
-            )
         return s
 
 
@@ -159,11 +148,11 @@ def test_set_fps_changes_cadence():
 
 def test_update_layer_config_publishes_to_loop():
     t, widget = _make_thread()
-    t.update_layer_config('BF')
+    t.update_channel_config('BF')
     t.start(widget, fps=60)
     time.sleep(0.1)
     t.stop()
-    seen = [c for c in widget.calls if c['open_layer'] == 'BF']
+    seen = [c for c in widget.calls if c['open_channel'] == 'BF']
     assert seen, 'thread did not pick up the published layer config'
 
 
@@ -172,7 +161,7 @@ def test_bump_protocol_hold_pauses_rendering():
     t.start(widget, fps=60)
     time.sleep(0.05)
     calls_before_hold = len(widget.calls)
-    t.bump_protocol_hold(0.3)
+    t.bump_protocol_hold(0.3, label=None)
     time.sleep(0.2)
     # Hold still active; few/no new calls.
     delta_during_hold = len(widget.calls) - calls_before_hold
@@ -192,7 +181,7 @@ def test_hold_wait_is_handed_to_next_render_as_intentional():
     t.start(widget, fps=60)
     time.sleep(0.05)
     calls_before_hold = len(widget.calls)
-    t.bump_protocol_hold(0.3)
+    t.bump_protocol_hold(0.3, label=None)
     # Wait past the hold plus a few post-hold ticks.
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
@@ -213,7 +202,7 @@ def test_hold_wait_is_handed_to_next_render_as_intentional():
 def test_stop_during_long_hold_returns_within_timeout():
     t, widget = _make_thread()
     t.start(widget, fps=60)
-    t.bump_protocol_hold(5.0)
+    t.bump_protocol_hold(5.0, label=None)
     time.sleep(0.05)
     t0 = time.monotonic()
     t.stop(timeout=0.5)
@@ -247,7 +236,7 @@ def test_layer_config_thread_safe_under_high_publish_rate():
     def publisher():
         i = 0
         while not stop.is_set():
-            t.update_layer_config(f'L{i}')
+            t.update_channel_config(f'L{i}')
             published.append(i)
             i += 1
 
@@ -261,55 +250,7 @@ def test_layer_config_thread_safe_under_high_publish_rate():
     # neither deadlocked nor tore a published value.
     assert published, 'the publisher never published'
     assert widget.calls, 'thread ran zero iterations under load'
-    assert all(c['open_layer'] is None or c['open_layer'].startswith('L') for c in widget.calls)
-
-
-def test_add_frame_listener_called_per_frame():
-    t, widget = _make_thread(status_sequence=[STATUS_OK] * 10)
-    received = []
-
-    def listener(data, shape, gen, ts):
-        received.append((data, shape, gen, ts))
-
-    t.add_frame_listener(listener)
-    t.start(widget, fps=60)
-    time.sleep(0.2)
-    t.stop()
-    assert received, 'listener was never called'
-    data, shape, gen, _ts = received[0]
-    assert data == b'frame_bytes'
-    assert shape == (10, 10)
-    assert gen == t.generation
-
-
-def test_remove_frame_listener_stops_calls():
-    t, widget = _make_thread(status_sequence=[STATUS_OK] * 50)
-    received = []
-
-    def listener(data, shape, gen, ts):
-        received.append(ts)
-
-    t.add_frame_listener(listener)
-    t.start(widget, fps=60)
-    time.sleep(0.1)
-    n_with_listener = len(received)
-    t.remove_frame_listener(listener)
-    time.sleep(0.2)
-    # After removal, no further calls.
-    assert len(received) == n_with_listener
-    t.stop()
-
-
-def test_status_not_ok_does_not_fan_out_to_listeners():
-    t, widget = _make_thread(status_sequence=[STATUS_EMPTY] * 10)
-    received = []
-    t.add_frame_listener(lambda *a: received.append(a))
-    t.start(widget, fps=60)
-    time.sleep(0.15)
-    t.stop()
-    assert received == [], (
-        f'listeners must only fire on STATUS_OK; got {len(received)} calls on STATUS_EMPTY'
-    )
+    assert all(c['open_channel'] is None or c['open_channel'].startswith('L') for c in widget.calls)
 
 
 def test_uncapped_no_fresh_frame_backs_off_instead_of_busy_spinning():
@@ -443,3 +384,145 @@ def test_widget_start_delegate_silently_noops_when_thread_missing():
             thread.start(fps=30)  # never reached
     finally:
         _app_ctx.ctx = saved_ctx
+
+
+# ---- held renders: a run's saved frame rendered on this thread ----
+
+_HELD_WAIT_S = 5.0
+
+
+def _recording_render(ran, done=None):
+    def render():
+        ran.append(threading.current_thread().name)
+        if done is not None:
+            done.set()
+
+    return render
+
+
+def test_a_held_render_runs_on_the_display_thread_and_only_the_newest():
+    """A run's thread hands its saved frame's render over and goes on; a newer
+    one handed over before the first ran replaces it."""
+    t, widget = _make_thread(status_sequence=[STATUS_EMPTY])
+    older, newer = [], []
+    done = threading.Event()
+    t.render_held(_recording_render(older), category='frame_captured')
+    t.render_held(_recording_render(newer, done), category='frame_captured')
+    assert (older, newer) == ([], []), 'a held render ran on the thread that handed it over'
+
+    t.start(widget, fps=30)
+    try:
+        assert done.wait(_HELD_WAIT_S), 'the held render never ran'
+    finally:
+        t.stop()
+    assert (older, newer) == ([], ['scope_display_thread'])
+
+
+def test_a_held_render_ends_a_hold_wait_and_runs_while_paused():
+    """The loop sleeps through a saved frame's hold and through a pause; a
+    held render handed over then runs at once, not when either ends."""
+    t, widget = _make_thread(status_sequence=[STATUS_EMPTY])
+    t.start(widget, fps=30)
+    try:
+        t.bump_protocol_hold(600.0, label=None)
+        held_ran, held_done = [], threading.Event()
+        t.render_held(_recording_render(held_ran, held_done), category='frame_captured')
+        assert held_done.wait(_HELD_WAIT_S), 'a held render waited out the hold'
+
+        t.pause()
+        paused_ran, paused_done = [], threading.Event()
+        t.render_held(_recording_render(paused_ran, paused_done), category='frame_captured')
+        assert paused_done.wait(_HELD_WAIT_S), 'a held render waited for the pause to end'
+    finally:
+        t.stop()
+
+
+def test_a_failed_held_render_is_reported_once_unasked(monkeypatch):
+    from _lumascope.modules.notification_center import notifications
+
+    reported = []
+    done = threading.Event()
+
+    def report(exc, **kwargs):
+        reported.append((exc, kwargs))
+        done.set()
+
+    monkeypatch.setattr(notifications, 'report_outcome', report)
+    failure = RuntimeError('render failed')
+
+    def render():
+        raise failure
+
+    t, widget = _make_thread(status_sequence=[STATUS_EMPTY])
+    t.render_held(render, category='frame_captured')
+    t.start(widget, fps=30)
+    try:
+        assert done.wait(_HELD_WAIT_S), 'the failed render was not reported'
+    finally:
+        t.stop()
+    assert reported == [(failure, {'solicited': False, 'category': 'frame_captured'})]
+
+
+class _RecordedWake(threading.Event):
+    """The loop's wake event, recording the timeout of each wait asked while frozen."""
+
+    def __init__(self, thread):
+        super().__init__()
+        self._thread = thread
+        self.frozen_timeouts = []
+        self.frozen_wait = threading.Event()
+
+    def wait(self, timeout=None):
+        if self._thread.is_paused:
+            self.frozen_timeouts.append(timeout)
+            self.frozen_wait.set()
+        return super().wait(timeout)
+
+
+def test_a_frozen_loop_sleeps_until_resume_wakes_it():
+    """A frozen picture's loop wakes for nothing but a resume, a held frame
+    or a stop, and an un-freeze renders at once rather than at a tick."""
+    # Uncapped and every frame fresh, the loop has no pacing wait, so its
+    # first wait once frozen is the freeze's own.
+    t, widget = _make_thread(status_sequence=[STATUS_OK])
+    # a stand-in by design: the speed-up is the absence of a timed wake, which
+    # no public member shows; the stand-in is the loop's own Event, recording.
+    wake = _RecordedWake(t)
+    t._wake = wake
+    t.start(widget, fps=0)
+    try:
+        t.pause()
+        assert wake.frozen_wait.wait(_HELD_WAIT_S), 'the frozen loop never waited'
+        assert wake.frozen_timeouts[0] is None, (
+            f'the frozen loop wakes itself on a tick: {wake.frozen_timeouts}'
+        )
+        rendered = threading.Event()
+        render = widget._render_one_frame
+
+        def _render_and_tell(**kwargs):
+            rendered.set()
+            return render(**kwargs)
+
+        widget._render_one_frame = _render_and_tell
+        t.resume()
+        assert rendered.wait(_HELD_WAIT_S), 'resume() did not wake the frozen loop'
+    finally:
+        t.stop()
+
+
+def test_a_named_hold_reads_its_label_and_seconds_until_its_deadline():
+    """The status line says what the screen holds: the newest bump's label,
+    with its seconds left; an unnamed bump after it names nothing, since its
+    frame is the one on screen; a hold past its deadline names nothing."""
+    t = ScopeDisplayThread()
+
+    t.bump_protocol_hold(60.0, label='the captured still')
+    label, left_s = t.named_hold
+    assert label == 'the captured still'
+    assert 59.0 < left_s <= 60.0
+
+    t.bump_protocol_hold(60.0, label=None)
+    assert t.named_hold is None
+
+    t.bump_protocol_hold(0.0, label='the composite')
+    assert t.named_hold is None

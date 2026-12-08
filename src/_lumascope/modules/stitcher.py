@@ -18,7 +18,7 @@ from _lumascope.modules.image_mode import OutputFormat
 from _lumascope.modules.protocol_post_processor import ProtocolPostProcessor
 from _lumascope.modules.protocol_post_processing_result import PostProcResult
 from _lumascope.modules.protocol_post_record import ProtocolPostRecord
-from _lumascope.modules.layer_record import ChannelColors
+from _lumascope.modules.channel_record import ChannelColors
 from _lumascope.modules.stitch_mode import StitchMode
 
 logger = logging.getLogger('LVP.modules.stitcher')
@@ -35,13 +35,14 @@ class Stitcher(ProtocolPostProcessor):
         )
         self._name = self.__class__.__name__
 
-    def _degraded_summary(self, count: int) -> str:
+    def _degraded_summary(self, degraded_outputs: list[dict]) -> str:
         # Stitching is the one post-processor with a named registration fallback
         # chain, so its degraded outputs are the montages that dropped to
         # unregistered edge-to-edge placement.
         return (
-            f'{count} {self.operation_label} artifact(s) used geometry-only '
-            'fallback stitching. Review the mosaic geometry; the log names each reason.'
+            f'{len(degraded_outputs)} {self.operation.label} artifact(s) used geometry-only '
+            f'fallback stitching: {self._fallback_messages(degraded_outputs)}. Review the '
+            'mosaic geometry.'
         )
 
     @staticmethod
@@ -51,7 +52,7 @@ class Stitcher(ProtocolPostProcessor):
                 'Scan Count',
                 'Z-Slice',
                 'Well',
-                'Color',
+                'channel',
                 'Objective',
                 'Tile Group ID',
                 'Custom Step',
@@ -100,7 +101,7 @@ class Stitcher(ProtocolPostProcessor):
             )
         )
 
-        prefix = self._prepend_capture_root(name, kwargs)
+        prefix = self._prepend_file_name_prefix(name, kwargs)
         return f'{prefix}{image_utils.derived_file_suffix(output_format)}'
 
     def _filter_ignored_types(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -162,7 +163,7 @@ class Stitcher(ProtocolPostProcessor):
                 'X',
                 'Y',
                 'Objective',
-                'Color',
+                'channel',
                 'Well',
                 'Tile Group ID',
             ]
@@ -213,7 +214,7 @@ class Stitcher(ProtocolPostProcessor):
             z=row0['Z'],
             z_slice=row0['Z-Slice'],
             well=row0['Well'],
-            color=row0['Color'],
+            color=row0['channel'],
             objective=row0['Objective'],
             tile_group_id=row0['Tile Group ID'],
             tile='',

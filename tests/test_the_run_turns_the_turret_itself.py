@@ -38,7 +38,7 @@ def test_a_headless_run_visits_each_steps_slot(tmp_path, monkeypatch):
         outcome = runner.start_single_scan(
             protocol=_two_objective_protocol(),
             parent_dir=str(tmp_path / 'runs'),
-            events=RunEvents(step_started=displayed.append),
+            events=RunEvents(step_started=lambda started: displayed.append(started.step_index)),
         )
         result = outcome.result(timeout=60.0)
         assert result is not None and result.status == 'completed', result
@@ -46,18 +46,18 @@ def test_a_headless_run_visits_each_steps_slot(tmp_path, monkeypatch):
     slots = {obj: slot for slot, obj in TEST_TURRET_OBJECTIVES.items() if obj}
     protocol = _two_objective_protocol()
     expected = [
-        slots[protocol.step_row(step_index=i)['Objective']] for i in range(protocol.num_steps())
+        slots[protocol.step_row(step_index=i)['Objective']] for i in range(protocol.num_steps)
     ]
     # Each step's slot, in order; Z is not restored after the safety park
     # because the step's own Z move follows.
     assert [slot for slot, _ in visited][: len(expected)] == expected
     assert all(restore_z is False for _, restore_z in visited)
     # The host is told each step as it starts; the run moves the turret itself.
-    assert displayed == list(range(protocol.num_steps()))
+    assert displayed == list(range(protocol.num_steps))
 
 
 def test_a_refused_move_raises_instead_of_being_skipped():
-    refusal = HardwareCommandRefusedError('exclusive_activity_running', 'move', 'diagnostic')
+    refusal = HardwareCommandRefusedError('scope_held', 'move', 'diagnostic')
 
     def _refuse(*args, **kwargs):
         raise refusal
@@ -73,5 +73,5 @@ def test_a_refused_move_raises_instead_of_being_skipped():
     assert excinfo.value is refusal
 
     with pytest.raises(HardwareCommandRefusedError) as excinfo:
-        step_runner._move_turret_through_io(2)
+        step_runner._move_turret_on_the_motion_lane(2)
     assert excinfo.value is refusal

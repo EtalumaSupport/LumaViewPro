@@ -7,15 +7,18 @@ against a fake av module so no real encode runs.
 """
 
 import datetime
+import errno
+import logging
+import os
 from unittest import mock
 
 import numpy as np
 import pytest
 
 import _lumascope.modules.video_writer as video_writer_module
+from _lumascope.modules.exceptions import VideoNotFinishedError
 from _lumascope.modules.video_writer import VideoWriter
-from _lumascope.modules.layer_record import GREY, release_color
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import GRAY, release_color
 from tests.stock_channels import LED0, LED2
 from tests.video_step_drives import record_first_frame
 
@@ -164,7 +167,7 @@ class TestEagerInitColorDeferral:
                 fps=30,
                 width=32,
                 height=24,
-                color=GREY,
+                color=GRAY,
                 include_timestamp_overlay=False,
             )
             # color=None -> encoder init deferred until the first frame's ndim.
@@ -263,17 +266,20 @@ class TestTimestampOverlay:
         assert np.count_nonzero(encoded != as_handed_in) > 0, 'no timestamp was drawn'
 
 
-class TestVideoWriterDropAccounting:
-    """A frame the encoder fails to write is a dropped frame: it must be
-    counted as dropped and must NOT inflate the written-frame count."""
+class TestAFrameTheFileRefuses:
+    """A frame whose packets the file refuses raises out of ``add_frame`` as
+    itself: what the loss costs (one frame of a recording, a whole build) is
+    the caller's to decide, and the writer logs nothing of its own."""
 
-    def test_pyav_encode_error_counts_as_drop(self, tmp_path):
+    def test_a_refused_packet_raises_as_itself_and_logs_nothing(self, tmp_path, caplog):
         fake_av, fake_stream = _make_fake_av([])
+        refused = OSError(errno.EIO, os.strerror(errno.EIO))
+        fake_stream.encode = lambda frame=None: [object()]
 
-        def _raise(_frame):
-            raise RuntimeError('encode boom')
+        def _refuse(_packet):
+            raise refused
 
-        fake_stream.encode = _raise
+        fake_av.open.return_value.mux = _refuse
         with mock.patch.object(video_writer_module, 'av', fake_av):
             writer = VideoWriter(
                 output_path=tmp_path / 'out.mp4',
@@ -282,16 +288,71 @@ class TestVideoWriterDropAccounting:
                 height=24,
                 include_timestamp_overlay=False,
             )
+            with caplog.at_level(logging.ERROR), pytest.raises(OSError) as raised:
+                writer.add_frame(image=np.zeros((24, 32, 3), dtype=np.uint8), timestamp=None)
+        assert raised.value is refused
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+class TestAVideoThatCannotBeFinished:
+    """A flush or a close that fails is raised as the video not finished,
+    naming the file, and the file is released either way: a flush that
+    raised once left the container open for the writer's life."""
+
+    class _Container(_FakeContainer):
+        def __init__(self, stream, close_fails):
+            super().__init__(stream)
+            self.close_fails = close_fails
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+            if self.close_fails:
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    def _closed(self, tmp_path, *, flush_fails=False, close_fails=False):
+        fake_av, fake_stream = _make_fake_av([])
+        container = self._Container(fake_stream, close_fails)
+        fake_av.open.return_value = container
+
+        def _encode(frame=None):
+            if frame is None and flush_fails:
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            return []
+
+        fake_stream.encode = _encode
+        with mock.patch.object(video_writer_module, 'av', fake_av):
+            writer = VideoWriter(
+                output_path=tmp_path / 'out.mp4',
+                fps=30,
+                width=32,
+                height=24,
+                color=release_color(LED2),
+                include_timestamp_overlay=False,
+            )
             writer.add_frame(image=np.zeros((24, 32, 3), dtype=np.uint8), timestamp=None)
-        assert writer._frame_count == 0, 'a failed encode must not count as a written frame'
-        assert writer.dropped_frames == 1
+            with pytest.raises(VideoNotFinishedError) as raised:
+                writer.close()
+            writer.close()  # a second close is a no-op, never a second raise
+        return writer, container, raised.value
+
+    def test_a_close_that_fails_is_raised_naming_the_file(self, tmp_path):
+        writer, _container, raised = self._closed(tmp_path, close_fails=True)
+        assert raised.output_path == writer.output_path
+        assert str(writer.output_path) in str(raised)
+        assert isinstance(raised.__cause__, OSError) and raised.__cause__.errno == errno.ENOSPC
+
+    def test_a_flush_that_fails_still_closes_the_file(self, tmp_path):
+        _writer, container, raised = self._closed(tmp_path, flush_fails=True)
+        assert container.closed, 'a flush that raised left the file open'
+        assert raised.__cause__.errno == errno.ENOSPC
 
 
 class TestProtocolVideoDropNotification:
-    """A protocol video step that lost frames must surface the loss as ONE
-    non-fatal warning through the central NotificationCenter -- whose
-    protocol mute owns whether an unattended run pops it -- plus the
-    manifest counts. A clean step posts nothing."""
+    """A clean protocol video step posts nothing. A step that lost frames
+    logs its own report, and the run's end tells every step's losses once
+    (pinned in test_a_recording_outcome_is_reported_once.py and
+    test_protocol_execution.py)."""
 
     @staticmethod
     def _posted(centre_posts):
@@ -299,17 +360,6 @@ class TestProtocolVideoDropNotification:
             level: [n for n in centre_posts if n.severity.name.lower() == level]
             for level in ('warning', 'error', 'critical')
         }
-
-    def test_write_failure_posts_one_nonfatal_error(
-        self, tmp_path, monkeypatch, centre_posts, sim_scope
-    ):
-        record_first_frame(sim_scope, tmp_path, monkeypatch, write_fails=True)
-        fired = self._posted(centre_posts)
-        assert len(fired['error']) == 1 and fired['warning'] == [], (
-            'a step that lost frames must post exactly one error through the '
-            f'center (the protocol mute owns popup policy); got {fired}'
-        )
-        assert fired['critical'] == [], 'a per-frame loss is non-fatal, never critical'
 
     def test_no_drops_posts_nothing(self, tmp_path, monkeypatch, centre_posts, sim_scope):
         record_first_frame(sim_scope, tmp_path, monkeypatch)
@@ -334,93 +384,6 @@ class TestProtocolVideoDropNotification:
             None,
             None,
             3000.0,
-        )
-
-
-class TestVideoBuilderDropAccounting:
-    """The post-processing video builder skips unreadable source frames; those
-    skips must be counted and returned, not silently dropped from the output."""
-
-    def test_unreadable_sources_counted_as_dropped(self, tmp_path):
-        from _lumascope.modules.video_builder import VideoBuilder
-
-        src = tmp_path / 'frames'
-        src.mkdir()
-        (src / 'a.tiff').write_bytes(b'not a real tiff')
-        (src / 'b.tiff').write_bytes(b'also garbage')
-        builder = VideoBuilder(has_turret=False)
-        result = builder.build_video(
-            source_dir=src,
-            output_file=tmp_path / 'out.mp4',
-            fps=10,
-            channel_colors=release_colors(),
-        )
-        assert result['frame_count'] == 0, 'no readable frame should encode'
-        assert result['dropped_frames'] == 2, 'both unreadable sources must be counted'
-
-
-class TestBuildVideoSignificantBits:
-    """build_video must read each source TIFF's significant-bit depth and pass
-    it to the writer, exactly as the protocol-post pipeline (_create_video)
-    does. A right-aligned 12-bit frame (full-scale payload 4095) scaled as if it
-    were full 16-bit renders near-black -- white maps to ~15/255 -- so the depth
-    has to reach add_frame on this path too, not just the pipeline path."""
-
-    @staticmethod
-    def _write_right_aligned_12bit(path, value=4095):
-        import tifffile as tf
-
-        # Store a uint16 frame whose payload is right-aligned 12-bit (0..4095)
-        # and record SignificantBits=12 via the durable private tag the loader
-        # reads back (image_utils._TIFF_TAG_SIGNIFICANT_BITS == 65123, type SHORT).
-        frame = np.full((8, 8), value, dtype=np.uint16)
-        tf.imwrite(str(path), frame, extratags=[(65123, 3, 1, 12, True)])
-
-    def test_right_aligned_12bit_depth_reaches_writer(self, tmp_path):
-        import _lumascope.modules.image_utils as image_utils
-        import _lumascope.modules.video_builder as video_builder_module
-        from _lumascope.modules.video_builder import VideoBuilder
-
-        src = tmp_path / 'frames'
-        src.mkdir()
-        frame_path = src / 'frame_0000.tiff'
-        self._write_right_aligned_12bit(frame_path)
-
-        # Guard the fixture itself: the file must record 12-bit depth, not the
-        # 16-bit container width, or the test could not distinguish the bug.
-        assert image_utils.read_tiff_significant_bits(frame_path) == 12
-
-        captured = []
-
-        class _RecordingWriter:
-            dropped_frames = 0
-
-            def __init__(self, *args, **kwargs):
-                # Production reads back writer.output_path as the record
-                # authority after close.
-                self.output_path = kwargs.get('output_path') or (args[0] if args else None)
-
-            def add_frame(self, image=None, timestamp=None, significant_bits=None, white_bits=None):
-                captured.append(significant_bits)
-
-            def close(self):
-                pass
-
-        with mock.patch.object(video_builder_module, 'VideoWriter', _RecordingWriter):
-            builder = VideoBuilder(has_turret=False)
-            result = builder.build_video(
-                source_dir=src,
-                output_file=tmp_path / 'out.mp4',
-                fps=10,
-                channel_colors=release_colors(),
-            )
-
-        assert result['frame_count'] == 1, 'the readable frame must encode'
-        # The bug passed significant_bits=None (16-bit fallback in add_frame),
-        # which maps 4095 -> ~15/255 and renders the video near-black.
-        assert captured == [12], (
-            'build_video must hand the writer the source frame depth (12), '
-            f'not the 16-bit container width; got {captured}'
         )
 
 
@@ -488,3 +451,19 @@ def test_the_overlay_prints_a_frames_own_time_with_its_offset(pacific_time):
         '2026-09-29 12:00:00.005'
     )
     assert video_writer_module.overlay_text(None) is None
+
+
+def test_a_video_written_under_a_tmp_name_is_an_mp4(tmp_path):
+    """The container is named, never guessed from the file's name: a build
+    writes its video under ``path_utils.written_whole``'s ``.tmp`` name."""
+    import av
+
+    path = tmp_path / 'group.mp4.0a1b2c3d.tmp'
+    writer = VideoWriter(output_path=path, fps=10.0, color=GRAY, include_timestamp_overlay=False)
+    for level in (0, 128, 255):
+        writer.add_frame(image=np.full((24, 32), level, dtype=np.uint8), timestamp=None)
+    writer.close()
+
+    with av.open(str(path)) as played:
+        assert 'mp4' in played.format.name.split(',')
+        assert sum(1 for _ in played.decode(video=0)) == 3

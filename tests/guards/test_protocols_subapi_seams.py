@@ -4,7 +4,7 @@
 Three things are locked here:
 
 1. The Lumascope constructor wires every sub-API in the roster.
-2. `source_path` is stored in exactly one place, on the scope, given at
+2. `installation_path` is stored in exactly one place, on the scope, given at
    its construction; ProtocolsAPI reads it and keeps no copy.
 3. The migration itself: production callers reach the cluster through
    `scope.protocols` (Guard A) and Lumascope no longer carries it
@@ -117,13 +117,13 @@ class TestSubApiRoster:
 
 
 class TestSourcePathHasOneHome:
-    """source_path is stored on the scope and nowhere else; ProtocolsAPI reads it."""
+    """installation_path is stored on the scope and nowhere else; ProtocolsAPI reads it."""
 
     def test_slot_lives_on_the_sub_api(self):
         scope = _new_scope()
         try:
             assert not hasattr(scope.protocols, '_source_path'), (
-                'ProtocolsAPI must not carry its own source_path; a second copy '
+                'ProtocolsAPI must not carry its own installation_path; a second copy '
                 'is a store that can disagree with the scope.'
             )
             assert not hasattr(scope.protocols, 'register_source_path')
@@ -133,7 +133,7 @@ class TestSourcePathHasOneHome:
     def test_composition_root_holds_no_copy(self):
         scope = _new_scope()
         try:
-            assert 'source_path' in vars(scope), 'the scope holds its data folder'
+            assert 'installation_path' in vars(scope), 'the scope holds its data folder'
             assert '_source_path' not in vars(scope), (
                 'Lumascope must carry its data folder once; a second copy '
                 'is a store that can disagree with the first.'
@@ -148,9 +148,9 @@ class TestConstructorsRefuseToGuess:
 
     def test_the_folder_is_the_one_given_at_construction(self):
         root = REPO_ROOT
-        scope = build_scope(simulate=True, register_atexit=False, source_path=root)
+        scope = build_scope(simulate=True, register_atexit=False, installation_path=root)
         try:
-            assert pathlib.Path(scope.source_path) == root
+            assert pathlib.Path(scope.installation_path) == root
         finally:
             scope.disconnect()
 

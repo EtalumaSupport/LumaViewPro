@@ -20,12 +20,11 @@ from __future__ import annotations
 
 import logging
 import time
-from collections import defaultdict
 
 import pytest
 
 from _lumascope.modules import app_context, config_helpers
-from _lumascope.modules.lumascope_api.imaging import ImagingAPI
+from _lumascope.modules.lumascope_api.imaging import DeliveredRate, ImagingAPI
 from _lumascope.modules.scope_session import ScopeSession
 from tests.log_capture import records_of
 from tests.settings_fixtures import complete_settings
@@ -76,7 +75,7 @@ def _camera_and_api_rates(imaging, camera, span_s=1.0):
     started = time.monotonic()
     readings = []
     while time.monotonic() - started < span_s:
-        readings.append(imaging.get_delivered_rate().frame_rate_fps)
+        readings.append(imaging.delivered_rate.frame_rate_fps)
         time.sleep(TICK_S / 2)
     frames_after, _ = camera.delivered_counts
     camera_rate = (frames_after - frames_before) / (time.monotonic() - started)
@@ -86,7 +85,7 @@ def _camera_and_api_rates(imaging, camera, span_s=1.0):
 class TestTheRateIsTheCameras:
     def test_the_delivered_rate_is_the_cameras_with_no_display(self, session):
         imaging, camera, _camera_fps = _streaming_fast(session)
-        assert _wait_for(lambda: imaging.get_delivered_rate().frame_rate_fps > 0, 5.0), (
+        assert _wait_for(lambda: imaging.delivered_rate.frame_rate_fps > 0, 5.0), (
             'a session with no display read no delivered rate'
         )
         camera_rate, api_rate = _camera_and_api_rates(imaging, camera)
@@ -95,8 +94,8 @@ class TestTheRateIsTheCameras:
 
     def test_the_wire_rate_is_the_bytes_each_delivered_frame_took(self, session):
         imaging, camera, _camera_fps = _streaming_fast(session)
-        assert _wait_for(lambda: imaging.get_delivered_rate().frame_rate_fps > 0, 5.0)
-        rate = imaging.get_delivered_rate()
+        assert _wait_for(lambda: imaging.delivered_rate.frame_rate_fps > 0, 5.0)
+        rate = imaging.delivered_rate
         # Mono8 on the simulated USB3 link: one byte a pixel of the acquired window.
         assert session.scope.camera.pixel_format == 'Mono8'
         acquired_bytes = camera._width * camera._height
@@ -104,38 +103,33 @@ class TestTheRateIsTheCameras:
 
     def test_a_rate_whose_check_stopped_reads_zero(self, session):
         imaging, _camera, _camera_fps = _streaming_fast(session)
-        assert _wait_for(lambda: imaging.get_delivered_rate().frame_rate_fps > 0, 5.0)
+        assert _wait_for(lambda: imaging.delivered_rate.frame_rate_fps > 0, 5.0)
         imaging.stop_stream_check()
         time.sleep(3 * TICK_S)
-        rate = imaging.get_delivered_rate()
+        rate = imaging.delivered_rate
         assert rate.frame_rate_fps == 0
         assert rate.bytes_per_s == 0
 
 
 class TestEveryHostLogsIt:
     def test_a_headless_session_logs_the_cameras_rate(self, session, monkeypatch, tmp_path, caplog):
-        imaging, _camera, _camera_fps = _streaming_fast(session)
-        assert _wait_for(lambda: imaging.get_delivered_rate().frame_rate_fps > 0, 5.0)
-
-        # The line logs the API's rate: what get_delivered_rate answered the
-        # tick, kept as it passes. Whether that rate is the camera's is
-        # TestTheRateIsTheCameras'; on a loaded host one window's rate and a
-        # longer average differ, so the two are not compared here.
+        # The line logs the API's rate: what delivered_rate answered the tick.
+        # Whether that rate is the camera's is TestTheRateIsTheCameras'.
+        # A stand-in by design: the subject is the line, and a live window
+        # read across a whole tick goes stale on a loaded host (it read 0.0
+        # under the full suite once the tick ran every real probe).
         answered = []
-        read_rate = imaging.get_delivered_rate
+        rate = DeliveredRate(frame_rate_fps=12.5, bytes_per_s=25_000_000.0)
 
-        def _kept():
-            rate = read_rate()
+        def _answer():
             answered.append(rate)
             return rate
 
-        monkeypatch.setattr(imaging, 'get_delivered_rate', _kept)
+        monkeypatch.setattr(
+            type(session.scope.imaging), 'delivered_rate', property(lambda self: _answer())
+        )
 
         monkeypatch.setattr(app_context, 'ctx', None)
-        monkeypatch.setattr(config_helpers.common_utils, 'check_disk_space', lambda **k: 1.0e5)
-        monkeypatch.setattr(
-            config_helpers.common_utils, 'system_metrics', lambda **k: defaultdict(float)
-        )
         session.set_live_folder(str(tmp_path))
 
         caplog.set_level(logging.INFO, logger='LVP.metrics')
@@ -149,6 +143,6 @@ class TestEveryHostLogsIt:
         assert lines, 'a headless session logged no [BUFFER METRICS] line'
         fields = dict(part.strip().split('=', 1) for part in lines[0].split(']', 1)[1].split('|'))
         assert len(answered) == 1, 'the tick did not read the API rate once'
-        assert answered[0].frame_rate_fps > 0
-        assert fields['capture_fps'] == f'{answered[0].frame_rate_fps:.1f}'
+        assert fields['capture_fps'] == '12.5'
+        assert fields['camera_data_rate'] == '25.0 MB/s'
         assert 'display_fps' not in fields, 'a session with no display logged a display rate'

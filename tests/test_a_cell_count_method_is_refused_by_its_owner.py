@@ -18,8 +18,9 @@ import numpy as np
 import pytest
 
 from _lumascope.modules.cell_count_method import CellCountFilters, CellCountMethod, FilterBounds
+from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.exceptions import PostProcessingRefusedError
-from _lumascope.modules.post_processing import PostProcessing
+from _lumascope.modules.post_processing import CellCountImage, PostProcessing
 
 
 def _blobs() -> np.ndarray:
@@ -32,7 +33,10 @@ def _blobs() -> np.ndarray:
 def test_the_default_method_counts_both_blobs():
     # The default's size filters are open, so every blob is kept.
     _, stats = PostProcessing().preview_cell_count(
-        image=_blobs(), method=CellCountMethod(), significant_bits=8, pixels_per_um=None
+        image=CellCountImage(_blobs(), 8, None, None),
+        method=CellCountMethod(),
+        pixels_per_um=None,
+        channel_colors=release_colors(),
     )
     assert stats['summary']['num_regions'] == 2
 
@@ -76,12 +80,43 @@ def test_a_threshold_that_is_not_a_number_is_refused_naming_it(threshold):
     assert 'threshold' in str(refused.value)
 
 
+def test_a_percentage_or_sphericity_outside_its_range_is_refused_naming_it():
+    # A threshold of -50 counted the whole image as one cell and 500 counted
+    # none; a filter's min past its range keeps no region. Each end is taken.
+    refused_cases = [
+        ('threshold_pct', lambda: CellCountMethod(threshold_pct=-50)),
+        ('threshold_pct', lambda: CellCountMethod(threshold_pct=500)),
+        (
+            'filters.min_intensity_pct.min',
+            lambda: CellCountFilters(min_intensity_pct=FilterBounds(500, None)),
+        ),
+        (
+            'filters.mean_intensity_pct.max',
+            lambda: CellCountFilters(mean_intensity_pct=FilterBounds(None, -1)),
+        ),
+        ('filters.sphericity.max', lambda: CellCountFilters(sphericity=FilterBounds(0, 2))),
+    ]
+    wrong = []
+    for field, build in refused_cases:
+        try:
+            build()
+        except PostProcessingRefusedError as refused:
+            if refused.reason != 'method_invalid' or field not in str(refused):
+                wrong.append(f'{field}: {refused.reason!r} {refused}')
+        else:
+            wrong.append(f'{field}: was not refused')
+    assert not wrong, '\n'.join(wrong)
+    CellCountMethod(threshold_pct=0)
+    CellCountMethod(threshold_pct=100)
+    CellCountFilters(sphericity=FilterBounds(0, 1), max_intensity_pct=FilterBounds(0, 100))
+
+
 @pytest.mark.parametrize('bound', ['10', [1], True])
 def test_a_filter_bound_that_is_not_a_number_is_refused_naming_it(bound):
     with pytest.raises(PostProcessingRefusedError) as refused:
-        CellCountFilters(intensity_max_pct=FilterBounds(min=bound, max=100))
+        CellCountFilters(max_intensity_pct=FilterBounds(min=bound, max=100))
     assert refused.value.reason == 'method_invalid'
-    assert 'filters.intensity_max_pct.min' in str(refused.value)
+    assert 'filters.max_intensity_pct.min' in str(refused.value)
 
 
 def test_filters_that_are_not_their_records_are_refused_naming_them():

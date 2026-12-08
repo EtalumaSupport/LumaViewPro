@@ -34,21 +34,29 @@ from _lumascope.modules.run_outcome import (
     ARMED,
     PENDING,
     RESOLVED,
+    CaptureTally,
+    FailedCapture,
+    FocusFailure,
+    MergeReason,
     PendingRunOutcome,
     RunEnding,
+    RunOutcome,
     RunStatus,
+    StepFrames,
 )
 
 _COMPLETED = RunEnding('completed', 'completed', 'The run finished.')
 _ABORTED = RunEnding('aborted', 'stopped', 'Stopped by the user.')
-_FAILED = RunEnding('failed', 'position_lost', 'The stage did not arrive.')
+_FAILED = RunEnding(
+    'failed', 'position_lost', 'The stage did not arrive.', axes_without_position={'Z': 'unknown'}
+)
 _SHUTDOWN = RunEnding('aborted', 'shutdown', 'The session shut down.')
 
 _ARTIFACT = '/runs/1/Composite/A1_Composite_1.tiff'
 
 
 def _record_merge(outcome, token, path=_ARTIFACT):
-    return outcome.resolve(token, merged=True, artifact_path=pathlib.Path(path), merge_reason='')
+    return outcome.resolve(token, artifact_path=pathlib.Path(path), merge_reason=None)
 
 
 class TestArming:
@@ -112,9 +120,9 @@ class TestCleanupResolver:
         assert outcome.state == RESOLVED
         settled = outcome.wait(timeout_s=0.1)
         assert (settled.status, settled.reason) == ('aborted', 'stopped')
-        assert settled.merged is False and settled.artifact_path is None
+        assert settled.artifact_path is None
 
-    def test_a_run_with_no_merge_carries_an_empty_merge_reason(self):
+    def test_a_run_with_no_merge_carries_no_merge_reason(self):
         # A scan has no merge to fail, so there is nothing for the merge
         # field to say. A code invented here ('not_a_composite_run') read
         # as a failure to every caller branching on that field.
@@ -122,14 +130,14 @@ class TestCleanupResolver:
         outcome.resolve_if_pending(_COMPLETED)
         settled = outcome.wait(timeout_s=0.1)
         assert settled.status == 'completed'
-        assert settled.merge_reason == '', (
+        assert settled.merge_reason is None, (
             f'a run that never had a merge reported {settled.merge_reason!r} '
             f'as the reason its merge produced nothing'
         )
 
     def test_a_completed_run_whose_merge_never_started_says_so(self):
         outcome = PendingRunOutcome()
-        outcome.resolve_if_pending(_COMPLETED, 'merge_not_started')
+        outcome.resolve_if_pending(_COMPLETED, MergeReason.MERGE_NOT_STARTED)
         settled = outcome.wait(timeout_s=0.1)
         assert settled.status == 'completed', (
             'the merge failing to start does not retroactively fail the run'
@@ -148,7 +156,7 @@ class TestCleanupResolver:
         assert outcome.state == ARMED
 
         assert _record_merge(outcome, token) is True
-        assert outcome.wait(timeout_s=0.1).merged is True
+        assert outcome.wait(timeout_s=0.1).artifact_path is not None
 
     def test_the_second_cleanup_pass_cannot_touch_a_resolved_outcome(self):
         outcome = PendingRunOutcome()
@@ -165,14 +173,24 @@ class TestMergeThreadResolver:
         token = outcome.arm(_COMPLETED)
         assert _record_merge(outcome, token, '/runs/1/c.tiff') is True
         settled = outcome.wait(timeout_s=0.1)
-        assert settled.merged is True
+        assert settled.artifact_path is not None
         assert settled.artifact_path == pathlib.Path('/runs/1/c.tiff')
 
     def test_the_token_holder_can_record_a_typed_failure(self):
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
-        outcome.resolve(token, merged=False, artifact_path=None, merge_reason='merge_timeout')
-        assert outcome.wait(timeout_s=0.1).merge_reason == 'merge_timeout'
+        outcome.resolve(
+            token,
+            artifact_path=None,
+            merge_reason=MergeReason.MERGE_RAISED,
+            merge_failure='write_batch_timeout',
+        )
+        settled = outcome.wait(timeout_s=0.1)
+        # The merge's word and the failure's own word, each in its field.
+        assert (settled.merge_reason, settled.merge_failure) == (
+            'merge_raised',
+            'write_batch_timeout',
+        )
 
     def test_the_merge_thread_cannot_restate_how_the_run_ended(self):
         # The merge reports on the merge. The run's status and reason come
@@ -181,12 +199,12 @@ class TestMergeThreadResolver:
         # step went wrong, which is the collapse this shape exists to stop.
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
-        outcome.resolve(token, merged=False, artifact_path=None, merge_reason='merge_error')
+        outcome.resolve(token, artifact_path=None, merge_reason=MergeReason.MERGE_RAISED)
         settled = outcome.wait(timeout_s=0.1)
         assert (settled.status, settled.reason) == ('completed', 'completed'), (
             f'a failed merge rewrote the run as {settled.status!r}/{settled.reason!r}'
         )
-        assert settled.merge_reason == 'merge_error'
+        assert settled.merge_reason == 'merge_raised'
 
     def test_a_wrong_token_is_refused(self):
         outcome = PendingRunOutcome()
@@ -198,10 +216,10 @@ class TestMergeThreadResolver:
         # merge finishing afterward must not reopen it.
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
-        outcome.force_resolve('shutdown', fallback=_SHUTDOWN)
+        outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN)
 
         assert _record_merge(outcome, token) is False
-        assert outcome.wait(timeout_s=0.1).merge_reason == 'shutdown'
+        assert outcome.wait(timeout_s=0.1).merge_reason == 'settling_raised'
 
     def test_resolving_twice_keeps_the_first_answer(self):
         outcome = PendingRunOutcome()
@@ -217,10 +235,10 @@ class TestTeardownResolver:
         # ending of its own; the teardown is the only thing that knows why
         # it stopped, and its ending is the run's.
         outcome = PendingRunOutcome()
-        assert outcome.force_resolve('shutdown', fallback=_SHUTDOWN) is True
+        assert outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN) is True
         settled = outcome.wait(timeout_s=0.1)
         assert (settled.status, settled.reason) == ('aborted', 'shutdown')
-        assert settled.merge_reason == 'shutdown'
+        assert settled.merge_reason == 'settling_raised'
 
     def test_shutdown_keeps_the_ending_an_armed_run_already_reported(self):
         # The executors are about to be torn down without waiting, so the
@@ -230,23 +248,108 @@ class TestTeardownResolver:
         # the two channels in contradiction about the same run.
         outcome = PendingRunOutcome()
         outcome.arm(_COMPLETED)
-        assert outcome.force_resolve('shutdown', fallback=_SHUTDOWN) is True
+        assert outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN) is True
         assert outcome.state == RESOLVED
         settled = outcome.wait(timeout_s=0.1)
         assert (settled.status, settled.reason) == ('completed', 'completed'), (
             f'teardown overwrote the ending the run had already reported: '
             f'{settled.status!r}/{settled.reason!r}'
         )
-        assert settled.merge_reason == 'shutdown', (
-            'the shutdown is why no artifact followed, not how the run ended'
+        assert settled.merge_reason == 'settling_raised', (
+            'what settled it is why no artifact followed, not how the run ended'
         )
 
     def test_teardown_does_not_overwrite_a_finished_merge(self):
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
         _record_merge(outcome, token, '/done.tiff')
-        assert outcome.force_resolve('shutdown', fallback=_SHUTDOWN) is False
+        assert outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN) is False
         assert outcome.wait(timeout_s=0.1).artifact_path == pathlib.Path('/done.tiff')
+
+
+# Each fact a run records: its setter, a value no "nothing recorded" default
+# equals, and the outcome field it reaches.
+_RECORDED_FACTS = (
+    ('record_autofocus_data', pathlib.Path('/runs/1/af.csv'), 'autofocus_data_path'),
+    ('record_autofocus_focus', 1234.5, 'autofocus_z_um'),
+    (
+        'record_captures',
+        CaptureTally(
+            asked=4,
+            captured=3,
+            failed=(FailedCapture(scan_index=0, step_index=2, step_name='C1', message='timeout'),),
+            saturated=(StepFrames(step_index=1, step_name='B1', count=1, first_scan_index=0),),
+            dark=(),
+        ),
+        'captures',
+    ),
+    ('record_cleanup_failures', ('Return to position',), 'cleanup_failures'),
+    ('record_video_save_wait', 2.5, 'video_save_wait_s'),
+    ('record_focus_written', True, 'focus_written'),
+    (
+        'record_focus_failures',
+        (FocusFailure(step_index=0, step_name='A1', count=1, first_scan_index=0, message='flat'),),
+        'focus_failures',
+    ),
+)
+
+# The outcome's fields that are not a recorded fact: the ending's and the
+# merge's.
+_NOT_RECORDED = {
+    'status',
+    'reason',
+    'title',
+    'message',
+    'unconnected_parts',
+    'axes_without_position',
+    'artifact_path',
+    'merge_reason',
+    'merge_failure',
+}
+
+
+def _settle_by_cleanup(pending):
+    pending.resolve_if_pending(_COMPLETED)
+
+
+def _settle_by_teardown(pending):
+    pending.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN)
+
+
+def _settle_by_merge(pending):
+    _record_merge(pending, pending.arm(_COMPLETED))
+
+
+def test_every_recorded_fact_reaches_the_outcome_whichever_path_settles_it():
+    """A run settles down cleanup's path, a teardown's or the merge thread's,
+    and every fact it recorded reaches its outcome on each: a fact missed on
+    one path would read there as its "nothing recorded" value, with nothing
+    raised, for a run that recorded it.
+
+    The table is checked against the outcome's fields first, so a fact added
+    to the outcome fails here until it joins the table.
+    """
+    fields = {f.name for f in dataclasses.fields(RunOutcome)} - _NOT_RECORDED
+    tabled = {field for _, _, field in _RECORDED_FACTS}
+    assert tabled == fields, (
+        f'outcome fields with no row: {sorted(fields - tabled)}; '
+        f'rows with no field: {sorted(tabled - fields)}'
+    )
+
+    dropped = []
+    for settle in (_settle_by_cleanup, _settle_by_teardown, _settle_by_merge):
+        pending = PendingRunOutcome()
+        for setter, value, _ in _RECORDED_FACTS:
+            getattr(pending, setter)(value)
+        settle(pending)
+        settled = pending.wait(timeout_s=1.0)
+        assert settled is not None, f'{settle.__name__} did not settle the run'
+        dropped += [
+            f'{settle.__name__}: {field}'
+            for _, value, field in _RECORDED_FACTS
+            if getattr(settled, field) != value
+        ]
+    assert dropped == [], f'recorded facts the outcome did not carry: {dropped}'
 
 
 class TestWaiting:
@@ -264,7 +367,7 @@ class TestWaiting:
 
         assert never.wait(timeout_s=0.05) is None
         settled = reported.wait(timeout_s=0.05)
-        assert settled is not None and settled.merged is False
+        assert settled is not None and settled.artifact_path is None
         assert settled.reason == 'stopped'
 
     def test_a_waiter_wakes_when_the_merge_lands(self):
@@ -294,7 +397,8 @@ def _race_three_resolvers() -> tuple[int, str]:
     threads = [
         threading.Thread(target=_try, args=(lambda: _record_merge(outcome, token),)),
         threading.Thread(
-            target=_try, args=(lambda: outcome.force_resolve('shutdown', fallback=_SHUTDOWN),)
+            target=_try,
+            args=(lambda: outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN),),
         ),
         threading.Thread(target=_try, args=(lambda: outcome.resolve_if_pending(_FAILED),)),
     ]

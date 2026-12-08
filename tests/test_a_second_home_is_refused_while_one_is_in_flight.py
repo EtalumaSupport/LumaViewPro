@@ -87,7 +87,7 @@ class TestOneHomeAtATime:
         first.join(HOME_S)
         assert not first.is_alive()
         assert board.count == 1
-        assert scope.motion.axes_without_position() == {}
+        assert scope.motion.axes_without_position == {}
 
     # Two simulated homes, 6-8 s on the LS850 and LS850T.
     @pytest.mark.slow
@@ -121,7 +121,7 @@ class TestTheClaimEndsWithItsHome:
 
         monkeypatch.setattr(scope._motion_driver, 'home', real)
         scope.motion.home()
-        assert scope.motion.axes_without_position() == {}
+        assert scope.motion.axes_without_position == {}
 
 
 @pytest.fixture
@@ -162,7 +162,7 @@ class TestAHomeTheLaneRefusesHoldsNothing:
         with sim_session.diagnostic_claim():
             refused = _from_another_thread(call)
         assert isinstance(refused, HardwareCommandRefusedError), refused
-        assert refused.reason == 'exclusive_activity_running'
+        assert refused.reason == 'scope_held'
 
         assert _from_another_thread(call) is None
 
@@ -173,7 +173,9 @@ class TestTheLaneNamesTheHome:
 
     @pytest.mark.parametrize('axis', ['ALL', 'Z', 'T'])
     def test_the_body_carries_its_homes_name(self, axis):
-        s = build_scope(simulate=True, sim_model='LS850T', source_path='.', register_atexit=False)
+        s = build_scope(
+            simulate=True, sim_model='LS850T', installation_path='.', register_atexit=False
+        )
         try:
             impl = s.motion._home_body(axis)
             body, release_if_unrun, _stop, _taking = s.motion.claim_home(impl)

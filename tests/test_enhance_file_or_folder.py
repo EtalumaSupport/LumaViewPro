@@ -3,8 +3,9 @@
 import datetime
 import ast
 from pathlib import Path
-from _lumascope.modules.layer_record import release_color
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.channel_record import release_colors
+from tests.settings_fixtures import quick_enhance_settings
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -34,10 +35,10 @@ def _write_source(path):
             'pixel_size_um': 0.5,
             'channel': 'BF',
             'objective': {'id': '10x'},
-            'exposure_time_ms': 50.0,
+            'exposure_ms': 50.0,
             'gain_db': 0.0,
             'illumination_ma': 100.0,
-            'z_pos_um': 1000.0,
+            'z_um': 1000.0,
             'plate_pos_mm': {'x': 10.0, 'y': 20.0},
             'datetime': datetime.datetime(2026, 6, 18, 12, 0, 0),
             'significant_bits': 8,
@@ -56,7 +57,7 @@ def test_a_target_that_is_not_there_is_refused_on_the_lane(tmp_path, monkeypatch
     import pytest
 
     import _lumascope.modules.path_utils as path_utils
-    from _lumascope.modules.exceptions import LiveFolderPathRefusedError
+    from _lumascope.modules.exceptions import PathRefusedError
     from _lumascope.modules.scope_session import ScopeSession
     from tests.settings_fixtures import complete_settings
 
@@ -72,7 +73,7 @@ def test_a_target_that_is_not_there_is_refused_on_the_lane(tmp_path, monkeypatch
 
     try:
         monkeypatch.setattr(path_utils, 'existing_file', recording)
-        with pytest.raises(LiveFolderPathRefusedError) as caught:
+        with pytest.raises(PathRefusedError) as caught:
             session.post_processing.enhance(tmp_path / 'gone.tif')
     finally:
         session.shutdown()
@@ -97,6 +98,7 @@ def test_enhance_progress_is_counted_and_each_saved_image_reaches_the_main_viewe
         lambda percent, text: texts.append(text),
         lambda image, significant_bits: shown.append(significant_bits),
         channel_colors=release_colors(),
+        settings=quick_enhance_settings(),
     )
 
     assert texts == ['Image 1 of 2', 'Image 2 of 2']
@@ -116,10 +118,73 @@ def test_enhance_completion_hides_the_derived_output_path(tmp_path):
     source = tmp_path / 'source.tif'
     _write_source(source)
 
-    result = PostProcessingAPI._enhance(source, None, None, channel_colors=release_colors())
+    result = PostProcessingAPI._enhance(
+        source, None, None, channel_colors=release_colors(), settings=quick_enhance_settings()
+    )
 
     assert result.message == 'Enhance complete.'
     assert str(tmp_path) not in result.message
+
+
+def test_an_enhance_runs_its_steps_as_the_stored_switches_say(tmp_path):
+    """Every client turns a step off the one way, the settings write, and an
+    enhance reads the stored switches: sharpening written off, the copy's
+    recipe states it off. A switch that is not true or false is refused."""
+    import json
+
+    import pytest
+
+    from _lumascope.modules.exceptions import SettingRefusedError
+    from _lumascope.modules.scope_session import ScopeSession
+    from tests.settings_fixtures import complete_settings
+
+    source = tmp_path / 'source.tif'
+    _write_source(source)
+    session = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path / 'live')), simulate=True
+    )
+    try:
+        session.set_setting('quick_enhance.sharpen_enabled', False)
+        with pytest.raises(SettingRefusedError) as caught:
+            session.set_setting('quick_enhance.denoise_enabled', 'yes')
+        made = session.post_processing.enhance(source).created[0]
+    finally:
+        session.shutdown()
+
+    assert caught.value.reason == 'wrong_kind'
+    operations = json.loads(made.recipe_path.read_text())['operations']
+    assert operations['sharpen']['enabled'] is False
+    assert operations['illumination_correction']['enabled'] is True
+
+
+def test_a_started_enhance_ends_with_the_derived_file_and_a_missing_target_in_its_operation(
+    tmp_path,
+):
+    """``start_enhance`` puts the same enhance on the lane without waiting:
+    its operation ends with the derived file beside the source; a target
+    that is not there is refused on the lane, so the operation raises it."""
+    import pytest
+
+    from _lumascope.modules.exceptions import PathRefusedError
+    from _lumascope.modules.scope_session import ScopeSession
+    from tests.settings_fixtures import complete_settings
+
+    source = tmp_path / 'source.tif'
+    _write_source(source)
+    session = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path / 'live')), simulate=True
+    )
+    try:
+        made = session.post_processing.start_enhance(source).result(timeout=30).created[0]
+        missing = session.post_processing.start_enhance(tmp_path / 'gone.tif')
+        with pytest.raises(PathRefusedError) as caught:
+            missing.result(timeout=30)
+    finally:
+        session.shutdown()
+
+    assert made.output_path.is_file()
+    assert made.output_path.parent == tmp_path
+    assert caught.value.reason == 'path_not_found'
 
 
 def test_the_mode_router_keeps_a_stitcher_for_every_mode():

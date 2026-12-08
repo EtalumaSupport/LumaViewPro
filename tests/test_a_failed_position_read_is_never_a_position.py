@@ -5,7 +5,7 @@ The drivers' position reads answered None on a failed exchange (the
 simulator 0, the null board 0.0), and each reader took the stand-in for
 a position: the Z move decided "not above the target" and skipped its
 backlash leg, reporting arrived with the backlash taken the wrong way;
-``get_actual_position`` answered 0.0. The reads now raise, and each
+``read_actual_position`` answered 0.0. The reads now raise, and each
 reader decides where it owns the decision.
 """
 
@@ -16,7 +16,7 @@ import pytest
 
 from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.modules.exceptions import HardwareCommandRefusedError, MoveNotCompletedError
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from tests.scope_fakes import build_scope, home_sim_scope
 
 
@@ -40,10 +40,10 @@ def test_a_failed_read_raises(scope, read):
 
 def test_a_z_move_whose_position_cannot_be_read_is_refused_with_nothing_written(scope):
     """Row 7: one failed ACTUAL_R skipped the backlash leg and the move
-    reported arrived, approaching from the wrong side."""
+    reported arrived, approaching from the wrong side. Z holds no arrival
+    after the home, so the leg is decided from the board's position."""
     motion = scope.motion
     driver = scope._motion_driver
-    motion.move_z(3000.0)
     sent = []
     real = driver.exchange_command
 
@@ -55,7 +55,7 @@ def test_a_z_move_whose_position_cannot_be_read_is_refused_with_nothing_written(
     scope.simulation.drop_replies('motor', count=None, command='ACTUAL_RZ')
 
     with pytest.raises(HardwareCommandRefusedError) as exc:
-        motion.move_z(1000.0, overshoot_enabled=True)
+        motion.move_z(1000.0, approach_from_below=True)
 
     assert exc.value.reason == 'position_unread'
     assert not [c for c in sent if c.startswith('TARGET_W')]
@@ -65,14 +65,14 @@ def test_a_z_move_whose_position_cannot_be_read_is_refused_with_nothing_written(
 def test_the_actual_position_raises_when_the_board_does_not_report_it(scope):
     scope.simulation.drop_replies('motor', count=None, command='ACTUAL_RZ')
     with pytest.raises(HardwareError):
-        scope.motion.get_actual_position('Z')
+        scope.motion.read_actual_position('Z')
 
 
 def test_the_actual_position_is_refused_with_no_board(scope):
     scope.motion._disconnect()
     scope._motion_driver.disconnect()
     with pytest.raises(HardwareCommandRefusedError) as exc:
-        scope.motion.get_actual_position('Z')
+        scope.motion.read_actual_position('Z')
     assert exc.value.reason == 'not_connected'
 
 

@@ -19,7 +19,11 @@ import json
 
 import pytest
 
-from _lumascope.modules.exceptions import ArgumentRefusedError, HardwareCommandRefusedError
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    HardwareCommandRefusedError,
+    RefusalCause,
+)
 from _lumascope.modules.scope_session import ScopeSession
 from tests.installation_fixtures import copy_installation_files
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES, home_sim_scope
@@ -100,7 +104,7 @@ class TestPickingAnObjectiveTurnsTheTurret:
 
         assert turret_session.select_objective('20x Oly') is True
 
-        assert turret_session.scope.motion.turret_status().slot == 2
+        assert turret_session.scope.motion.turret_status.slot == 2
         assert turret_session.settings['turret_objectives'] == before
         assert turret_session.scope.runtime_state.get_current_objective_id() == '20x Oly'
 
@@ -121,8 +125,11 @@ class TestPickingAnObjectiveTurnsTheTurret:
                 session.select_objective('10x Oly')
 
             assert excinfo.value.reason == 'objective_in_several_slots'
+            # The turret's assignment, a state a retry after reassigning meets,
+            # as a run's start is refused for it: REST answers 409, not 422.
+            assert excinfo.value.cause == RefusalCause.STATE
             assert excinfo.value.offered == (2, 3)
-            assert session.scope.motion.turret_status().slot == 1
+            assert session.scope.motion.turret_status.slot == 1
         finally:
             session.shutdown()
 
@@ -132,9 +139,14 @@ class TestPickingAnObjectiveTurnsTheTurret:
         with pytest.raises(ArgumentRefusedError) as excinfo:
             turret_session.select_objective('40x Phase')
 
-        assert excinfo.value.reason == 'objective_not_on_turret'
+        assert excinfo.value.reason == 'turret_objectives_unassigned'
         assert excinfo.value.offered == ('10x Oly', '20x Oly', '4x Oly')
-        assert turret_session.scope.motion.turret_status().slot == 1
+        assert turret_session.scope.motion.turret_status.slot == 1
+        # The fact a run is refused for, answered alike: assign it, ask again.
+        from _lumascope.rest.problems import answered_by_member
+
+        assert excinfo.value.title == 'Turret Configuration Required'
+        assert answered_by_member(excinfo.value, 'id').status == 409
 
     def test_an_empty_turret_says_it_holds_nothing(self, turret_session):
         """Its words name what the slots hold, so a turret holding nothing says so."""
@@ -146,6 +158,39 @@ class TestPickingAnObjectiveTurnsTheTurret:
 
         assert excinfo.value.offered == ()
         assert 'the turret holds nothing.' in str(excinfo.value)
+
+    def test_a_started_pick_turns_the_turret_and_answers_that_it_changed(self, turret_session):
+        pick = turret_session.start_select_objective('20x Oly')
+
+        assert pick.result(timeout=10) is True
+        assert turret_session.scope.motion.turret_status.slot == 2
+        assert turret_session.scope.runtime_state.get_current_objective_id() == '20x Oly'
+
+    def test_a_started_pick_no_slot_holds_is_refused_at_its_call(self, turret_session):
+        """Refused to the caller, never handed back as an operation that fails."""
+        with pytest.raises(ArgumentRefusedError) as excinfo:
+            turret_session.start_select_objective('40x Phase')
+
+        assert excinfo.value.reason == 'turret_objectives_unassigned'
+        assert turret_session.scope.motion.turret_status.slot == 1
+
+    def test_a_started_pick_of_the_active_objective_is_done_unchanged(self, turret_session):
+        active = turret_session.scope.runtime_state.get_current_objective_id()
+
+        pick = turret_session.start_select_objective(active)
+
+        assert pick.done()
+        assert pick.result() is False
+
+    def test_a_started_pick_without_a_turret_is_stored_when_it_returns(self, turretless_session):
+        """With nothing to turn, the pick is said and confirmed at the call."""
+        assert turretless_session.scope.runtime_state.get_current_objective_id() != '4x Oly'
+
+        pick = turretless_session.start_select_objective('4x Oly')
+
+        assert pick.done()
+        assert pick.result() is True
+        assert turretless_session.objective_id == '4x Oly'
 
     def test_a_confirmation_on_a_turret_scope_names_its_slot(self, turret_session):
         """The answer records glass in a slot; with no slot named it has none to record."""
@@ -196,7 +241,7 @@ class TestATurretScopeReportsTheSlotsObjective:
         turret_session.scope.motion.move_turret(3)
 
         assert turret_session.objective_id == '4x Oly'
-        assert turret_session.get_settings_snapshot()['objective_id'] == '4x Oly'
+        assert turret_session.settings_snapshot['objective_id'] == '4x Oly'
 
 
 _REQUIRED_KEYS = {
@@ -270,14 +315,12 @@ class TestBothHostsAgreeOnTheSlotKeyType:
             '"4": "60x w/collar", "3": "4x Oly", "2": "20x Oly", '
             '"1": "1.25x Oly"}}'
         )
-        # load_user_settings reuses these module globals when they are populated,
-        # and would then never read the file written above.
-        monkeypatch.setattr(si, 'settings', None)
+        # A verdict left by an earlier load would make the session provisional.
         monkeypatch.setattr(si, 'rejected_current_json', None)
 
         session = ScopeSession.create(
             ScopeSession.load_user_settings(str(tmp_path)),
-            source_path=str(tmp_path),
+            installation_path=str(tmp_path),
             simulate=True,
             settings_file=str(data / 'current.json'),
         )

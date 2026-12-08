@@ -24,6 +24,7 @@ import pathlib
 import sys
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, probe_dir, report
+from _lumascope.modules.scope_parts import Board
 
 SAVE = '--compare' not in sys.argv
 PROTOCOL_NAME = 'old_installation.tsv'
@@ -40,7 +41,7 @@ def _fluorescence(scope):
 
 def _stored(session, scope):
     """Per LED address: the channel named for it and its stored settings."""
-    settings = session.get_settings_snapshot()
+    settings = session.settings_snapshot
     stored = {}
     for channel in _fluorescence(scope):
         block = settings[channel.key_name]
@@ -63,19 +64,17 @@ def _steps(session, scope, protocol):
     """Each step's channel, what going to it lights, and the frame lit and dark."""
     illumination = scope.illumination
     steps = []
-    for index in range(protocol.num_steps()):
+    for index in range(protocol.num_steps):
         session.go_to_step(protocol, index)
         lit = sorted(
-            [r.address, r.illumination_ma]
-            for r in illumination.get_led_states()
-            if r.state.name == 'LIT'
+            [r.address, r.illumination_ma] for r in illumination.led_states if r.state.name == 'LIT'
         )
         lit_mean = _mean(scope)
         illumination.leds_off()
         dark_mean = _mean(scope)
         steps.append(
             {
-                'color': str(protocol.steps()['Color'].iloc[index]),
+                'color': str(protocol.steps()['channel'].iloc[index]),
                 'lit': lit,
                 'lit_mean': lit_mean,
                 'dark_mean': dark_mean,
@@ -97,7 +96,7 @@ def _ls850_simulator():
     # As the bench's installation stood: one plate position, two
     # fluorescence channels acquiring.
     for channel in _fluorescence(session.scope)[:2]:
-        session.set_channel_acquire(channel.key_name, 'image')
+        session.set_channel_settings(channel.key_name, acquire='image')
     try:
         yield session, None
     finally:
@@ -116,10 +115,10 @@ def main():
     folder = _folder()
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / PROTOCOL_NAME
-    session_cm = hardware_session() if HARDWARE else _ls850_simulator()
+    session_cm = hardware_session(needs=(Board.CAMERA,)) if HARDWARE else _ls850_simulator()
     with session_cm as (session, _runner):
         scope = session.scope
-        session.update_settings('protocol_led_on', True)
+        session.set_setting('protocol_led_on', True)
         stored = figure('stored by LED address', _stored(session, scope))
         if SAVE:
             protocol = session.new_protocol()

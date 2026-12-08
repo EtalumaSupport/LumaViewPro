@@ -9,11 +9,12 @@ supports the full Camera ABC interface.
 
 import collections
 import dataclasses
+import math
 from dataclasses import dataclass
 import threading
-import random
 import time
-from collections.abc import Callable
+import random
+from collections.abc import Callable, Mapping
 from typing import ClassVar
 
 import cv2
@@ -22,22 +23,41 @@ import numpy as np
 from _lumascope.lib.log_helpers import logger
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import (
+    AutoGainProfile,
+    NOTHING_OWED,
     Camera,
-    Frame,
+    CameraNodeValue,
     FrameGrid,
     HandOver,
     ImageHandlerBase,
+    copy_oriented,
     link_info,
+    orientation_owed,
 )
 from _lumascope.drivers.camera_profiles import simulated_profile
 from _lumascope.drivers.exceptions import (
     CameraNoAnswerError,
     CameraReadFailedError,
+    CameraSetupFailedError,
+    CameraStreamStartFailedError,
     CameraWriteFailedError,
-    PartAbsentError,
+    HardwareError,
+    _PartAbsentError,
 )
 from _lumascope.drivers.registry import camera_registry
-from _lumascope.drivers.simulated_specimen import DRIFT_STEPS, Slide, the_slide
+from _lumascope.drivers.simulated_specimen import (
+    DRIFT_STEPS,
+    UNNAMED_LIGHT,
+    Form,
+    ImageSlide,
+    NOMINAL_UM_PER_PX,
+    Lit,
+    RonchiRuling,
+    Slide,
+    in_focus,
+    light_by_form,
+    the_slide,
+)
 
 # camera.log hookup: simulator records the same per-driver SDK-call
 # trace that real drivers (pyloncamera/idscamera/fx2driver) write, so
@@ -60,18 +80,29 @@ class SimulatedStall:
         for_s: How long the stall lasts, in seconds.
 
     Raises:
-        ValueError: ``after_s`` is negative or ``for_s`` is not positive.
+        ValueError: ``after_s`` is negative or ``for_s`` is not positive,
+            either NaN included.
     """
 
     after_s: float
     for_s: float
 
     def __post_init__(self):
-        if self.after_s < 0 or self.for_s <= 0:
+        # Asked as what holds, so a NaN, which fails every comparison, fails it.
+        if not (self.after_s >= 0 and self.for_s > 0):
             raise ValueError(
                 f'a stall starts at 0 s or later and lasts more than 0 s; got '
                 f'after_s={self.after_s}, for_s={self.for_s}'
             )
+
+
+# The LED current a camera built with no scope around it is lit at.
+REFERENCE_ILLUMINATION_MA = 10.0
+
+# The light per mA-second at unity gain when no scope says which layer
+# is lit: it puts the camera's own defaults (10 ms, 1 dB, the reference
+# current) at brightness 1.0, the specimen at its own grey levels.
+UNWIRED_LIGHT_PER_MA_S = 1.0 / (0.010 * 10.0 ** (1.0 / 20.0) * REFERENCE_ILLUMINATION_MA)
 
 
 @dataclass(frozen=True)
@@ -90,41 +121,65 @@ class SensorExposure:
             chunk carries it.
         started_ticks: The camera's clock when the exposure started, as the
             frame's ``Timestamp`` chunk carries it.
-        exposure_us: The exposure applied.
+        exposure_ms: The exposure applied.
         gain_db: The gain applied.
         black_level: The black level applied.
         illumination_ma: The LED current lighting the sample, summed over
             the lit addresses; 0 for an unlit field.
         light: The light on the sample per second of exposure at unity
-            gain: each lit address's current times its layer's light per
-            mA-second, summed; 0 for an unlit field.
+            gain: every lit channel's and the light from outside the scope;
+            0 for an unlit field. In the simulator's own scale: the exposure
+            in s, times the gain as a factor, times this is the frame's
+            brightness, 1.0 the specimen at its own gray levels.
+        light_by_channel: The light each lit channel puts on the sample per
+            second of exposure at unity gain: each of its lit addresses'
+            current times its layer's light per mA-second, summed, keyed by
+            the channel's name and whether its field is bright;
+            ``UNNAMED_LIGHT`` keys the light of a camera with no scope
+            around it, which names no channel. Empty for an unlit field.
+            Not published: what a slide drawn per channel or per field
+            reads.
+        outside_light_ma: The light from outside the scope on the sample,
+            as the camera's reference LED lit at this current would make
+            it; 0 when there is none (``SimulationAPI.light_outside``).
         x_um: The stage's X when the exposure started; None on a scope
             with no X axis.
         y_um: The stage's Y, likewise.
         z_um: Z when the exposure started; None on a scope with no focus axis.
         z_end_um: Z when the exposure ended (the next frame's start); None
             until then, and on a scope with no focus axis.
-        depth_of_field_um: The objective's depth of field the frame was
-            focused through; None when no objective is known.
+        numerical_aperture: The numerical aperture of the objective the
+            frame was focused through; None when no objective is known.
         pixel_size_um: The objective's image scale the frame was drawn at,
-            micrometres of stage per sensor pixel at binning 1; None when no
+            micrometers of stage per sensor pixel at binning 1; None when no
             objective or no optics are known, and the frame is drawn at the
             scene's nominal scale.
     """
 
     frame_id: int
     started_ticks: int
-    exposure_us: float
+    exposure_ms: float
     gain_db: float
     black_level: float
     illumination_ma: float
-    light: float
+    light_by_channel: Mapping[Lit, float]
+    outside_light_ma: float
     x_um: float | None
     y_um: float | None
     z_um: float | None
     z_end_um: float | None
-    depth_of_field_um: float | None
+    numerical_aperture: float | None
     pixel_size_um: float | None
+    # Derived as the record is built, never given, so it cannot disagree
+    # with the light it sums.
+    light: float = dataclasses.field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            'light',
+            sum(self.light_by_channel.values()) + self.outside_light_ma * UNWIRED_LIGHT_PER_MA_S,
+        )
 
 
 @dataclass(frozen=True)
@@ -143,6 +198,9 @@ class _DrawingRegisters:
         binning: The binning it is drawn at.
         test_pattern: What it shows (``set_test_pattern``).
         focal_z_um: Where the sample is in focus (``set_focal_z``).
+        reverse_rows: The sensor reverses its rows at readout (``ReverseY``).
+        reverse_columns: The sensor reverses its columns at readout
+            (``ReverseX``).
     """
 
     height: int
@@ -151,6 +209,29 @@ class _DrawingRegisters:
     binning: int
     test_pattern: str
     focal_z_um: float
+    reverse_rows: bool
+    reverse_columns: bool
+
+
+@dataclass(frozen=True)
+class SimulatedReverseNode:
+    """One of the simulated sensor's reverse nodes (``ReverseY``, ``ReverseX``), as a body has it.
+
+    A body that lacks the node is declared None in its place
+    (``SimulatedCamera.REVERSE_NODES``).
+
+    Attributes:
+        writable: The camera takes a write of it; False is a read-only node.
+        value: What it holds before connect writes it.
+        fails: None, or how the connect-time orientation meets it failing:
+            ``'read'``, its read raises; ``'access'``, the ask whether it is
+            writable raises; ``'write'``, its write raises; ``'not_taken'``,
+            its write answers and the node keeps its value.
+    """
+
+    writable: bool = True
+    value: bool = False
+    fails: str | None = None
 
 
 # A frame the sensor has numbered, on its way to the delivery thread: the
@@ -238,70 +319,77 @@ class _SensorInput:
         obj._input_changed(self.name, value, changed_ns)
 
 
-class _SimImageHandler(ImageHandlerBase):
-    """The real drivers' frame buffer, with a wait for the next stored frame.
+def _binned(drawn: np.ndarray, h: int, w: int, binning: int) -> np.ndarray:
+    """``drawn``, made at binning 1, as a sensor binning ``binning`` sums it into ``h`` x ``w``."""
+    if binning == 1:
+        return drawn
+    return cv2.resize(drawn, (w, h), interpolation=cv2.INTER_AREA)
 
-    The simulator's delivery thread stores into it exactly as a real
-    driver's SDK thread does, so the frame count, the buffered frame and the
-    per-frame callbacks all come from the one implementation every driver
-    shares. The wait is what ``grab_new_capture`` needs: a frame stored after
-    the call, without polling.
+
+def _focus_target_drawing(h: int, w: int) -> np.ndarray:
+    """The focus target as drawn, ``h`` x ``w`` sensor pixels, before the optics.
+
+    Edges at several spatial frequencies, so Vollath F4 (and other focus
+    metrics) produce a smooth, peaked response as it is defocused.
     """
+    img = np.zeros((h, w), dtype=np.float32)
 
-    def __init__(self):
-        super().__init__()
-        self._stored = threading.Condition()
+    # Grid of fine lines (high frequency -- most sensitive to defocus)
+    grid_spacing = 8
+    img[::grid_spacing, :] = 255 * 0.4
+    img[:, ::grid_spacing] = 255 * 0.4
 
-    def _store_frame(
-        self, image, chunks=None, *, handed_over, significant_bits, wire_bytes
-    ) -> Frame | None:
-        frame = super()._store_frame(
-            image,
-            chunks,
-            handed_over=handed_over,
-            significant_bits=significant_bits,
-            wire_bytes=wire_bytes,
-        )
-        with self._stored:
-            self._stored.notify_all()
-        return frame
+    # Scattered bright spots (simulates point-like features)
+    rng = np.random.RandomState(42)  # deterministic
+    n_spots = max(20, (h * w) // 5000)
+    ys = rng.randint(0, h, n_spots)
+    xs = rng.randint(0, w, n_spots)
+    for y, x in zip(ys, xs, strict=False):
+        y0 = max(0, y - 2)
+        y1 = min(h, y + 3)
+        x0 = max(0, x - 2)
+        x1 = min(w, x + 3)
+        img[y0:y1, x0:x1] = 255 * 0.8
 
-    def wait_for_frame_after(self, since: int, timeout_s: float) -> bool:
-        """True once more than ``since`` frames are stored; False on timeout.
-
-        ``since`` is a stored count (``delivered_counts[0]``), never the
-        hand-over ordinal: a frame handed over before the call but still on
-        its way to the store would satisfy an ordinal, and the capture would
-        take the frame stored before it asked.
-        """
-        deadline = time.monotonic() + timeout_s
-        with self._stored:
-            while self.delivered_counts[0] <= since:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    return False
-                self._stored.wait(remaining)
-            return True
+    # Medium-frequency checkerboard (16px blocks)
+    block = 16
+    yy = np.arange(h) // block
+    xx = np.arange(w) // block
+    checker = (yy[:, None] + xx[None, :]) % 2
+    img += checker * 255 * 0.2
+    return np.clip(img, 0, 255).astype(np.uint8)
 
 
 def _gaussian_blur(image: np.ndarray, sigma: float) -> np.ndarray:
-    """``image`` blurred by a Gaussian of ``sigma`` pixels.
+    """``image`` blurred by a Gaussian of ``sigma`` pixels, in ``image``'s dtype.
 
     A wide blur is made on a reduced copy and enlarged back: past a few
     pixels of sigma the fine detail it would keep is gone anyway, and a
-    full-size kernel that wide costs tens of milliseconds a frame.
+    full-size kernel that wide costs tens of milliseconds a frame. The
+    copy is reduced and blurred in floating point and rounded once: an
+    8-bit copy rounded at each step moved a far frame's mean by two gray
+    levels, and a frame on the focus score's floor is ranked by its mean.
+    A blur as wide as the frame leaves only its mean.
     """
-    if sigma <= 8.0:
-        return cv2.GaussianBlur(image, (0, 0), sigma)
-    factor = sigma / 8.0
+    if sigma <= 0.0:
+        return image
     h, w = image.shape
-    small = cv2.resize(
-        image,
-        (max(1, round(w / factor)), max(1, round(h / factor))),
-        interpolation=cv2.INTER_AREA,
-    )
-    small = cv2.GaussianBlur(small, (0, 0), 8.0)
-    return cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+    if sigma >= max(h, w):
+        return np.full(image.shape, np.rint(image.mean()), dtype=image.dtype)
+    work = image.astype(np.float32)
+    if sigma <= 8.0:
+        blurred = cv2.GaussianBlur(work, (0, 0), sigma)
+    else:
+        factor = sigma / 8.0
+        small = cv2.resize(
+            work,
+            (max(1, round(w / factor)), max(1, round(h / factor))),
+            interpolation=cv2.INTER_AREA,
+        )
+        small = cv2.GaussianBlur(small, (0, 0), 8.0)
+        blurred = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+    top = np.iinfo(image.dtype).max
+    return np.clip(np.rint(blurred), 0, top).astype(image.dtype)
 
 
 @camera_registry.register('sim', priority=100, is_simulator=True)
@@ -336,27 +424,25 @@ class SimulatedCamera(Camera):
     CHUNKS: ClassVar[tuple[str, ...]] = ('FrameID', 'Timestamp', 'ExposureTime', 'Gain')
 
     # The sensor's inputs, each recorded in its history when it changes:
-    # the registers, Z, the stage's (X, Y), and the light as (the lit
-    # current summed over the lit addresses, the light it makes).
+    # the registers, Z, the stage's (X, Y), the light as (the lit
+    # current summed over the lit addresses, the light each lit channel
+    # makes, by its name), and a light from outside the scope, which no
+    # scope input tells.
     _exposure_us = _SensorInput('exposure_us')
     _gain = _SensorInput('gain_db')
     _black_level = _SensorInput('black_level')
     _z_position = _SensorInput('z_um')
     _stage_xy = _SensorInput('stage_xy')
     _illumination = _SensorInput('illumination')
+    _outside_light = _SensorInput('outside_light_ma')
     _SCOPE_INPUTS: ClassVar[dict[str, str]] = {
         'z_um': '_z_position',
         'stage_xy': '_stage_xy',
         'illumination': '_illumination',
     }
 
-    # The LED current a camera built with no scope around it is lit at.
-    REFERENCE_ILLUMINATION_MA = 10.0
-
-    # The light per mA-second at unity gain when no scope says which layer
-    # is lit: it puts the camera's own defaults (10 ms, 1 dB, the reference
-    # current) at brightness 1.0, the specimen at its own grey levels.
-    _UNWIRED_LIGHT_PER_MA_S = 1.0 / (0.010 * 10.0 ** (1.0 / 20.0) * REFERENCE_ILLUMINATION_MA)
+    REFERENCE_ILLUMINATION_MA = REFERENCE_ILLUMINATION_MA
+    _UNWIRED_LIGHT_PER_MA_S = UNWIRED_LIGHT_PER_MA_S
 
     # How many delivered frames' exposure records the camera keeps for
     # ``exposed_under``: a bound on memory, far more than a capture's wait
@@ -376,15 +462,29 @@ class SimulatedCamera(Camera):
     # at, as an operator focusing by eye would.
     _NOMINAL_FOCAL_Z_UM = 5000.0
 
-    # Blur, in pixels of sigma at binning 1, per depth of field off focus.
-    # Within a fraction of a depth of field the sample stays sharp, and
-    # beyond it the blur grows in proportion, steeper for a high-NA lens.
-    _BLUR_PX_PER_DOF = 1.5
+    # The refractive index between the lens and the sample: oil for a
+    # numerical aperture above 1, which no dry lens reaches, else air. The
+    # catalogue states the aperture, not the medium, and the aperture alone
+    # decides it for every lens in it.
+    _OIL_INDEX = 1.515
+    _AIR_INDEX = 1.0
 
-    # The depth of field a camera built with no scope around it renders
+    # The numerical aperture a camera built with no scope around it renders
     # with: there is no objective to ask, and its focus still has to fall
-    # off on either side of the plane for a standalone test of it.
-    _UNWIRED_DOF_UM = 10.0
+    # off on either side of the plane for a standalone test of it. A 10x's,
+    # drawn at the nominal scale.
+    _UNWIRED_NUMERICAL_APERTURE = 0.3
+
+    # The sensor's reverse nodes, by name; None for a node the body lacks.
+    # Its native readout order is the drawn frame's columns reversed, its
+    # rows in the drawn order: ReverseX restores the columns, and ReverseY
+    # puts row 0 at the top of the picture. A test declares another body by
+    # replacing this table before the camera is built; the connect-time
+    # orientation (``orientation_owed``) meets it as a real body's nodes.
+    REVERSE_NODES: ClassVar[dict[str, SimulatedReverseNode | None]] = {
+        'ReverseY': SimulatedReverseNode(),
+        'ReverseX': SimulatedReverseNode(),
+    }
 
     # The nodes a write can be refused on (refuse_write), each by the setter
     # the API writes it through.
@@ -399,44 +499,43 @@ class SimulatedCamera(Camera):
         'auto_gain': 'auto_gain',
         'auto_gain_once': 'auto_gain_once',
     }
-    # What a refused write answers, by name: a real SDK's node write
-    # answers False, nothing, a bare True that confirms no value, or raises;
-    # or answers False because the camera left the bus during the write; or
-    # is not answered in time while the camera stays on the bus.
+    # What a write the camera does not simply take answers, by name, as a
+    # real driver's does: it raises its refusal; or raises because the camera
+    # left the bus during the write; or is not answered in time while the
+    # camera stays on the bus; or lands and answers nothing, the read-back
+    # after it failing (``unreported``).
     REFUSED_WRITE_ANSWERS: ClassVar[tuple[str, ...]] = (
-        'false',
-        'none',
-        'true',
         'raise',
         'removed',
         'no_answer',
+        'unreported',
     )
-    # The answers no real driver gives for a node: a frame-size write answers
-    # the window it delivers or False, never a bare True.
+    # The answers no real driver gives for a node: a frame-size write always
+    # answers the window it delivers.
     _ANSWERS_NO_DRIVER_GIVES: ClassVar[dict[str, frozenset[str]]] = {
-        'frame_size': frozenset({'true'}),
+        'frame_size': frozenset({'unreported'}),
     }
-    # The nodes a read can be failed on (refuse_read): each by the getter
-    # the API reads it through, and what the real driver that reads the
-    # node answers when the read fails. The Pylon and IDS gain, exposure,
-    # binning, frame-size and pixel-format getters catch every failure and
-    # answer their failed-read value; the black-level and frame-rate
-    # getters, IDS's live minimum exposure and Pylon's auto modes raise
-    # CameraReadFailedError. The FX2 reads no node.
-    FAILED_READS: ClassVar[dict[str, tuple[str, object]]] = {
-        'gain': ('get_gain', -1),
-        'exposure': ('get_exposure_t', -1),
-        'frame_size': ('get_frame_size', None),
-        'binning': ('get_binning_size', -1),
-        'pixel_format': ('get_pixel_format', None),
-        'black_level': ('get_black_level', CameraReadFailedError),
-        'frame_rate': ('get_resulting_frame_rate', CameraReadFailedError),
-        'minimum_exposure': ('get_min_exposure', CameraReadFailedError),
-        'auto_gain': ('get_auto_gain_mode', CameraReadFailedError),
-        'auto_exposure': ('get_auto_exposure_mode', CameraReadFailedError),
+    # The nodes a read can be failed on (refuse_read), each by the member
+    # the real drivers read it through. A failed read raises
+    # CameraReadFailedError on Pylon and IDS alike; the FX2 reads no node.
+    FAILED_READS: ClassVar[dict[str, str]] = {
+        'gain': 'get_gain',
+        'exposure': 'get_exposure_t',
+        'frame_size': '_hardware_frame_size',
+        'frame_grid': '_frame_grid',
+        'binning': 'get_binning_size',
+        'pixel_format': 'get_pixel_format',
+        'pixel_formats': 'get_supported_pixel_formats',
+        'black_level': 'get_black_level',
+        'black_level_range': 'read_black_level_range',
+        'frame_rate': 'get_resulting_frame_rate',
+        'minimum_exposure': 'get_min_exposure',
+        'auto_gain': 'get_auto_gain_mode',
+        'auto_exposure': 'get_auto_exposure_mode',
+        'grabbing': '_is_grabbing',
     }
-    # How a read fails: the node's answer above, or that answer with the
-    # camera gone from the bus during the read.
+    # How a read fails: the read's raise, or that raise with the camera gone
+    # from the bus during the read.
     FAILED_READ_ANSWERS: ClassVar[tuple[str, ...]] = ('failed', 'removed')
 
     def __init__(
@@ -444,16 +543,24 @@ class SimulatedCamera(Camera):
         width: int = _SENSOR['width'],
         height: int = _SENSOR['height'],
         scope_inputs: Callable[[], dict[str, tuple[object, int | None]]] | None = None,
-        depth_of_field_func: Callable[[], float | None] | None = None,
+        numerical_aperture_func: Callable[[], float | None] | None = None,
         pixel_size_func: Callable[[], float | None] | None = None,
         focal_spread_um: float = 0.0,
         timing: str = 'fast',
         on_bus: bool = True,
-        slide: Slide = Slide.CELLS,
+        slide: Slide | RonchiRuling | ImageSlide = Slide.CELLS,
+        conversion_gain_mode: bool = False,
+        drift: bool = False,
     ):
         # Whether the camera is on the bus for connect() to find: False is a
         # camera unplugged before the scope came up, which no connect finds.
         self._on_bus = on_bus
+        # Whether the body has a switchable conversion gain, as an IDS on
+        # firmware 3.95 and some Basler bodies do; the stock dart has none,
+        # so the default camera has none. The mode is held, not drawn: the
+        # simulated noise is the same in both.
+        self._has_conversion_gain_mode = conversion_gain_mode
+        self._conversion_gain_mode = 'Low'
         # Each input's values as it changed, oldest first: (host monotonic
         # ns, the value from then on), by input name.
         self._input_history: dict[str, collections.deque] = {}
@@ -475,17 +582,21 @@ class SimulatedCamera(Camera):
         self._pixel_format = 'Mono8'
         self._binning = 1
         self._grabbing = False
+        # How many starts in a row are refused (refuse_start).
+        self._refused_starts = 0
+        # How long the next stop takes (slow_next_stop), in seconds; 0 for a stop at once.
+        self._next_stop_s = 0.0
         self._auto_gain_enabled = False
         self._auto_gain_target_brightness = 0.5
         self._auto_gain_min = 0.0
         self._auto_gain_max = 20.0
         self._auto_exposure_enabled = False
-        self._frame_rate_limit_enabled = False
-        self._frame_rate_target = 30.0
 
-        # The camera's clock: its own epoch, unrelated to the host's, so a
-        # mapping between the two has to be measured, as on a real body.
-        self._clock_offset_ns = random.randrange(10**12)
+        # The camera's clock: it counts from the camera's power-up, here its
+        # construction, as a real body's counts from its own, so it reads as
+        # the camera's uptime. That epoch is unrelated to the host's clock, so
+        # a mapping between the two still has to be measured, as on a body.
+        self._clock_offset_ns = -host_clock.steady_ns()
         # What the last latch_clock latched; 0, as a body's value node
         # reads before its first latch.
         self._latched_ticks = 0
@@ -537,7 +648,10 @@ class SimulatedCamera(Camera):
         # drawing holds, and a defocused entry's key carries its blur, so a
         # stale entry is never served.
         self._specimen = the_slide(slide)
-        self._specimen_cut: dict[int, tuple] = {}
+        # The steps the slide is cut at, a frame each: the drift's circle,
+        # or the centre alone for a still slide.
+        self._drift_steps = DRIFT_STEPS if drift else ((0, 0),)
+        self._specimen_cut: dict[tuple[int, str | None], tuple] = {}
         self._drift_index = 0
         self._defocused: dict[str, tuple] = {}
         self._focus_target_cache: tuple | None = None
@@ -553,20 +667,23 @@ class SimulatedCamera(Camera):
         # XY stage.
         self._stage_xy = (None, None)
         # The light on the sample, told by set_illumination: the lit current
-        # summed over the lit addresses, and the light it makes. A camera
-        # constructed on its own with no scope around it renders as though
-        # the field were lit at the reference current.
+        # summed over the lit addresses, and the light it makes, under the
+        # light no channel names. A camera constructed on its own with no scope
+        # around it renders as though the field were lit at the reference
+        # current.
         self._illumination = (
             self.REFERENCE_ILLUMINATION_MA,
-            self.REFERENCE_ILLUMINATION_MA * self._UNWIRED_LIGHT_PER_MA_S,
+            {UNNAMED_LIGHT: self.REFERENCE_ILLUMINATION_MA * self._UNWIRED_LIGHT_PER_MA_S},
         )
+        # The light from outside the scope, told by set_outside_light: none.
+        self._outside_light = 0.0
         # Optional: the scope's Z, stage and light, each with when its owner
         # recorded it changing (None when it cannot say), read as each
         # exposure starts; on a scope they replace what the setters told.
         self._scope_inputs = scope_inputs
-        # Optional: auto-query the objective's depth of field (um); None when
+        # Optional: auto-query the objective's numerical aperture; None when
         # no objective is known.
-        self._depth_of_field_func = depth_of_field_func
+        self._numerical_aperture_func = numerical_aperture_func
         # Optional: auto-query the objective's image scale (um of stage per
         # pixel at binning 1); None when no objective or no optics are known.
         self._pixel_size_func = pixel_size_func
@@ -604,6 +721,10 @@ class SimulatedCamera(Camera):
         Returns:
             bool: True; False for a camera built off the bus, left
                 inactive, as a real driver that finds no camera answers.
+
+        Raises:
+            CameraSetupFailedError: The simulated body's set-up failed (an
+                injected node fault), the camera left inactive.
         """
         if not self._on_bus:
             logger.info('[CAM Sim   ] No camera on the bus')
@@ -615,8 +736,16 @@ class SimulatedCamera(Camera):
             self._device_firmware = self.FIRMWARE_VERSION
             self._device_removed = False
 
-            self._load_profile()
-            self.init_camera_config()
+            # Found and open from here, as a real driver's camera after its
+            # open: a fault is the set-up's, told as the real drivers tell it.
+            try:
+                self._load_profile()
+                self.init_camera_config()
+            except HardwareError as e:
+                self.active = None
+                raise CameraSetupFailedError(
+                    f'simulated camera found, its set-up failed: {type(e).__name__}: {e}'
+                ) from e
             # The camera stamps each frame on its own clock, read at connect
             # as the Pylon driver reads its body's tick rate.
             self.timestamp_tick_frequency_hz = self.TIMESTAMP_TICK_HZ
@@ -624,7 +753,7 @@ class SimulatedCamera(Camera):
             # its frame count starts over, and the durable callback registry
             # is pushed onto it so a listener registered before a reconnect
             # keeps receiving frames.
-            self.cam_image_handler = _SimImageHandler()
+            self.cam_image_handler = ImageHandlerBase()
             self._reapply_frame_callbacks()
             # connect() returns CONFIGURED but NOT grabbing; the single
             # start fires later via open_and_start() (the start gate).
@@ -670,16 +799,6 @@ class SimulatedCamera(Camera):
         self._defocused = {}
         return True
 
-    def is_connected(self) -> bool:
-        """Whether the simulated camera is currently connected.
-
-        Returns:
-            bool: True when active and the device-removed flag is clear.
-        """
-        if self.active in (False, None):
-            return False
-        return not self._device_removed
-
     # ------------------------------------------------------------------
     # Config
     # ------------------------------------------------------------------
@@ -694,11 +813,58 @@ class SimulatedCamera(Camera):
         # user set.
         self._black_level = 0.0
         self._binning = 1
+        self._conversion_gain_mode = 'Low'
+        # The orientation, in its place after the user set, as the real
+        # drivers set it: a failure raises to the registry, and the camera
+        # does not come up.
+        self.owed_reverse = NOTHING_OWED
+        self._reverse = {
+            name: node.value for name, node in self.REVERSE_NODES.items() if node is not None
+        }
+        self.owed_reverse = orientation_owed(
+            self._read_reverse, self._reverse_is_writable, self._write_reverse
+        )
+
+    def _read_reverse(self, name: str) -> CameraNodeValue | None:
+        """The reverse node ``name``'s value; None for a node the body lacks.
+
+        Raises:
+            CameraReadFailedError: The body's node is declared to fail its read.
+        """
+        node = self.REVERSE_NODES.get(name)
+        if node is None:
+            return None
+        if node.fails == 'read':
+            raise CameraReadFailedError(f'simulated {name} node read failed')
+        return CameraNodeValue(self._reverse[name], '')
+
+    def _reverse_is_writable(self, name: str) -> bool:
+        """Whether the body takes a write of the reverse node ``name``.
+
+        Raises:
+            CameraReadFailedError: The body's node is declared to fail its access.
+        """
+        node = self.REVERSE_NODES[name]
+        if node.fails == 'access':
+            raise CameraReadFailedError(f'simulated {name} node access failed')
+        return node.writable
+
+    def _write_reverse(self, name: str, value: bool) -> None:
+        """Write the reverse node ``name``; a node declared ``'not_taken'`` keeps its value.
+
+        Raises:
+            CameraWriteFailedError: The body's node is declared to fail its write.
+        """
+        node = self.REVERSE_NODES[name]
+        if node.fails == 'write':
+            raise CameraWriteFailedError(f'simulated {name} node write failed')
+        if node.fails != 'not_taken':
+            self._reverse[name] = value
 
     # ------------------------------------------------------------------
     # Grabbing
     # ------------------------------------------------------------------
-    def is_grabbing(self) -> bool:
+    def _is_grabbing(self) -> bool:
         """Return whether the simulated camera is currently acquiring.
 
         Returns:
@@ -708,19 +874,36 @@ class SimulatedCamera(Camera):
         return self._grabbing
 
     def _start_grabbing(self) -> None:
-        """Begin acquiring frames in the simulator."""
+        """Begin acquiring frames in the simulator.
+
+        Raises:
+            CameraStreamStartFailedError: A start ``refuse_start`` refused;
+                the camera stays connected and not grabbing.
+        """
         with self._lock:
+            if self._refused_starts > 0:
+                self._refused_starts -= 1
+                raise CameraStreamStartFailedError(
+                    'The camera stream did not start: simulated StartGrabbing refused'
+                )
             self._grabbing = True
             _cam_log.info('sim start_grabbing')
             logger.info('[CAM Sim   ] start_grabbing')
         self._start_acquisition()
 
     def _stop_grabbing(self) -> None:
-        """Stop acquiring frames in the simulator."""
+        """Stop acquiring frames in the simulator, timed as a real driver times its SDK's stop."""
+        started_ns = host_clock.steady_ns()
         with self._lock:
             self._grabbing = False
+            stall_s, self._next_stop_s = self._next_stop_s, 0.0
             _cam_log.info('sim stop_grabbing')
             logger.info('[CAM Sim   ] stop_grabbing')
+        if stall_s > 0:
+            time.sleep(stall_s)
+        # The camera's stop alone is timed, never the joins of the simulator's
+        # own threads that follow, as IDS times its SDK's stop and not its joins.
+        self._record_stop((host_clock.steady_ns() - started_ns) / 1e9)
         self._stop_acquisition()
 
     def _start_acquisition(self) -> None:
@@ -770,18 +953,19 @@ class SimulatedCamera(Camera):
         return tuple(a for a in cls.REFUSED_WRITE_ANSWERS if a not in never)
 
     def refuse_write(self, node: str, answer: str, count: int = 1) -> None:
-        """The next ``count`` writes of ``node`` answer ``answer`` and move nothing.
+        """The next ``count`` writes of ``node`` answer ``answer``.
 
         Args:
             node: One of ``WRITABLE_NODES``.
-            answer: One of ``REFUSED_WRITE_ANSWERS``: ``'false'``,
-                ``'none'`` or ``'true'`` is returned; ``'raise'`` raises
+            answer: One of ``REFUSED_WRITE_ANSWERS``: ``'raise'`` raises
                 ``CameraWriteFailedError``, as a real driver's failed node
-                write does; ``'removed'``
-                takes the camera off the bus and returns False, as a
-                camera pulled during the write does; ``'no_answer'``
-                raises ``CameraNoAnswerError`` as a write the camera did
-                not answer in time, leaving it on the bus.
+                write does; ``'removed'`` takes the camera off the bus and
+                raises it, as a camera pulled during the write does;
+                ``'no_answer'`` raises ``CameraNoAnswerError`` as a write
+                the camera did not answer in time, leaving it on the bus.
+                Each of those moves nothing. ``'unreported'`` makes the
+                write and answers nothing, as a real driver whose read-back
+                failed after the write took.
             count: How many writes in a row meet it, 1 or more: a write
                 sent again at once meets the second.
 
@@ -805,15 +989,19 @@ class SimulatedCamera(Camera):
             left[0] -= 1
             if left[0] <= 0:
                 vars(self).pop(setter, None)
+            if answer == 'unreported':
+                logger.warning(f'[CAM Sim   ] {node} written; its read-back failed (simulated)')
+                getattr(type(self), setter)(self, *args, **kwargs)
+                return None
             logger.warning(f'[CAM Sim   ] {node} write refused ({answer}, simulated)')
-            if answer == 'raise':
-                raise CameraWriteFailedError(f'simulated {node} node write failed')
             if answer == 'removed':
                 self.leave_bus()
-                return False
+                raise CameraWriteFailedError(
+                    f'simulated {node} node write failed: the camera left the bus'
+                )
             if answer == 'no_answer':
                 raise CameraNoAnswerError(f'simulated {node} write: the camera did not answer')
-            return {'false': False, 'none': None, 'true': True}[answer]
+            raise CameraWriteFailedError(f'simulated {node} node write failed')
 
         vars(self)[setter] = refused
 
@@ -822,15 +1010,17 @@ class SimulatedCamera(Camera):
         vars(self).pop(self.WRITABLE_NODES[node], None)
 
     def refuse_read(self, node: str, answer: str, count: int = 1) -> None:
-        """The next ``count`` reads of ``node`` fail, answering as the
-        node's real driver does (``FAILED_READS``).
+        """The next ``count`` reads of ``node`` raise ``CameraReadFailedError``,
+        as the node's real driver does (``FAILED_READS``).
+
+        The read logs nothing: a real driver's failed read is logged once,
+        by the reporter where its flight stops.
 
         Args:
             node: One of ``FAILED_READS``.
-            answer: One of ``FAILED_READ_ANSWERS``: ``'failed'``, the
-                node's answer; ``'removed'``, the camera taken off the bus
-                first, as a camera pulled during the read is, then the
-                node's answer.
+            answer: One of ``FAILED_READ_ANSWERS``: ``'failed'``, the read
+                raises; ``'removed'``, the camera taken off the bus first, as
+                a camera pulled during the read is, then the read raises.
             count: How many reads in a row meet it, 1 or more.
 
         Raises:
@@ -840,25 +1030,38 @@ class SimulatedCamera(Camera):
             raise ValueError(f'{node!r} is not one of {tuple(self.FAILED_READS)}')
         if answer not in self.FAILED_READ_ANSWERS:
             raise ValueError(f'{answer!r} is not one of {self.FAILED_READ_ANSWERS}')
-        getter, failure = self.FAILED_READS[node]
+        getter = self.FAILED_READS[node]
         left = [count]
 
         def refused(*args, **kwargs):
             left[0] -= 1
             if left[0] <= 0:
                 vars(self).pop(getter, None)
-            logger.warning(f'[CAM Sim   ] {node} read failed ({answer}, simulated)')
             if answer == 'removed':
                 self.leave_bus()
-            if failure is CameraReadFailedError:
-                raise CameraReadFailedError(f'simulated {node} node read failed')
-            return failure
+            raise CameraReadFailedError(f'simulated {node} node read failed')
 
         vars(self)[getter] = refused
 
+    def refuse_start(self, count: int = 1) -> None:
+        """The next ``count`` starts raise ``CameraStreamStartFailedError``, as a
+        real driver's start that does not take does; the camera stays on the bus."""
+        with self._lock:
+            self._refused_starts = count
+
+    def slow_next_stop(self, stop_s: float) -> None:
+        """The next stop takes ``stop_s`` before it returns, as a 1.1.0 daA3840's stalled stop does."""
+        with self._lock:
+            self._next_stop_s = stop_s
+
+    def allow_start(self) -> None:
+        """Take back a ``refuse_start`` that no start has met yet."""
+        with self._lock:
+            self._refused_starts = 0
+
     def allow_read(self, node: str) -> None:
         """Take back a ``refuse_read`` on ``node`` that no read has met yet."""
-        vars(self).pop(self.FAILED_READS[node][0], None)
+        vars(self).pop(self.FAILED_READS[node], None)
 
     def hold_frames(self, stall: SimulatedStall) -> None:
         """Stall the stream as ``stall`` says, starting its clock now.
@@ -1016,7 +1219,7 @@ class SimulatedCamera(Camera):
                         )
                     # The frame's own exposure is the inter-frame interval,
                     # bounded below by the delivery ceiling.
-                    interval_ns = round(self._frame_interval_s(started.exposure_us) * 1e9)
+                    interval_ns = round(self._frame_interval_s(started.exposure_ms * 1000.0) * 1e9)
                     in_flight.append((started, next_due + interval_ns + readout_ns))
                 next_due = max(next_due + interval_ns, now)
                 continue
@@ -1068,7 +1271,7 @@ class SimulatedCamera(Camera):
         on_the_way: collections.deque = collections.deque()
         while (numbered := stream.take()) is not None:
             handler, handed_over, exposure, registers, bits, chunks = numbered
-            image = self._generate_image(exposure, registers)
+            image = self._read_out(self._generate_image(exposure, registers), registers)
             # The transfer from a real camera to the host takes time after the
             # frame is exposed; the realistic preset charges it here, between
             # the frame being numbered and made and the host storing it.
@@ -1097,7 +1300,7 @@ class SimulatedCamera(Camera):
     # ------------------------------------------------------------------
     def _deliver(
         self,
-        handler: _SimImageHandler,
+        handler: ImageHandlerBase,
         handed_over: HandOver,
         image: np.ndarray,
         bits: int,
@@ -1144,7 +1347,7 @@ class SimulatedCamera(Camera):
             max_size=(self._native_width // self._binning, self._native_height // self._binning),
         )
 
-    def _set_hardware_window(self, plan) -> bool:
+    def _set_hardware_window(self, plan) -> None:
         # A geometry change stops the stream, applies, and restarts it, as it
         # does on a real body (pixel format and binning below do the same), so
         # no frame made under the old setting is stored after the change.
@@ -1152,15 +1355,6 @@ class SimulatedCamera(Camera):
             self._width = plan.acq_width
             self._height = plan.acq_height
             _cam_log.info(f'sim set_frame_size({self._width}x{self._height})')
-        return True
-
-    def get_min_frame_size(self) -> dict:
-        """Return the simulator's minimum supported frame size.
-
-        Returns:
-            dict: ``{'width': 4, 'height': 4}``.
-        """
-        return {'width': 4, 'height': 4}
 
     def get_max_frame_size(self) -> dict:
         """Return the maximum frame size at the current binning.
@@ -1182,23 +1376,39 @@ class SimulatedCamera(Camera):
     # ------------------------------------------------------------------
     # Pixel format
     # ------------------------------------------------------------------
-    def set_pixel_format(self, pixel_format: str) -> bool:
+    def set_pixel_format(self, pixel_format: str) -> None:
         """Set the simulated camera pixel format.
 
         Args:
             pixel_format: Format identifier (must be one its profile lists).
 
-        Returns:
-            bool: True on success, False when the format is not supported.
+        Raises:
+            CameraWriteFailedError: The format is not one its profile lists;
+                nothing was set.
+            CameraReadFailedError: The supported formats' read failed
+                (``refuse_read('pixel_formats', ...)``); nothing was set.
         """
-        if pixel_format not in self.profile.pixel_formats:
-            _cam_log.error(f'sim set_pixel_format({pixel_format}) UNSUPPORTED')
-            logger.error(f'[CAM Sim   ] Unsupported pixel format: {pixel_format}')
-            return False
+        # Through the list's reader, as the real drivers read it, so a failed
+        # list read fails the write.
+        if pixel_format not in self.get_supported_pixel_formats():
+            raise CameraWriteFailedError(
+                f'The camera does not offer the pixel format {pixel_format}; nothing was written'
+            )
         with self.update_camera_config(), self._lock:
             self._pixel_format = pixel_format
             _cam_log.info(f'sim set_pixel_format({pixel_format})')
-        return True
+
+    # The shortest exposure the daA3840 takes at each depth, as both bench
+    # bodies read it (2026-11-11: 14 us in Mono8 on firmware 1.1.0, 29 us in
+    # Mono12 on 1.1.0 and 2.6.0): the floor moves with the format, as a real
+    # body's does. A format deeper than 8 bits takes the 12-bit floor.
+    _EXPOSURE_FLOOR_MS: ClassVar[dict[int, float]] = {8: 0.014, 12: 0.029}
+
+    @property
+    def min_exposure(self) -> float:
+        """The shortest exposure the simulated camera takes in the format it holds, in ms."""
+        depth = 8 if self.significant_bits_for_format(self._pixel_format) <= 8 else 12
+        return self._EXPOSURE_FLOOR_MS[depth]
 
     def get_pixel_format(self) -> str:
         """Return the simulated camera's current pixel format.
@@ -1219,29 +1429,36 @@ class SimulatedCamera(Camera):
     # ------------------------------------------------------------------
     # Exposure
     # ------------------------------------------------------------------
-    def exposure_t(self, exposure_ms: float) -> float | bool:
+    def exposure_t(self, exposure_ms: float) -> float:
         """Set exposure time in milliseconds, returning the microseconds
         actually in effect.
 
-        Refuses (``False``) rather than silently no-opping when the
-        simulator is inactive or the request exceeds ``max_exposure``: the
-        hardware value does not move on either path, so a caller that treated
-        those as applied would record a chunk-match target the simulator never
-        stamps.
+        Refuses rather than silently no-opping when the simulator is
+        inactive or the request is outside the range the profile declares,
+        below its floor or above ``max_exposure``, as a real body's
+        ExposureTime node does: the hardware value does not move on any of
+        these paths.
 
         Args:
             exposure_ms: Exposure time in milliseconds.
+
+        Raises:
+            CameraWriteFailedError: No camera is active, or the request is
+                outside the range.
         """
         if not self.active:
-            return False
-        if exposure_ms > self.max_exposure:
+            raise CameraWriteFailedError(
+                f'Exposure {exposure_ms} ms was not written: no camera is open'
+            )
+        low, high = self.get_min_exposure(), self.max_exposure
+        if (low is not None and exposure_ms < low) or exposure_ms > high:
             _cam_log.warning(
-                f'sim ExposureTime.SetValue({exposure_ms}ms) CLAMPED max={self.max_exposure}ms'
+                f'sim ExposureTime.SetValue({exposure_ms}ms) REFUSED range=[{low}, {high}]ms'
             )
-            logger.warning(
-                f'[CAM Sim   ] Exposure {exposure_ms}ms exceeds max ({self.max_exposure}ms)'
+            raise CameraWriteFailedError(
+                f'The camera did not take ExposureTime = {exposure_ms} ms: '
+                f'outside [{low}, {high}] ms'
             )
-            return False
         with self._lock:
             self._exposure_us = float(exposure_ms) * 1000.0
             _cam_log.log(
@@ -1261,17 +1478,13 @@ class SimulatedCamera(Camera):
             return -1
         return self._exposure_us / 1000.0
 
-    def auto_exposure_t(self, state: bool = True) -> bool:
+    def auto_exposure_t(self, state: bool = True) -> None:
         """Enable or disable simulated auto-exposure (state stored only).
 
         Args:
             state: True to enable, False to disable.
-
-        Returns:
-            bool: Always True.
         """
         self._auto_exposure_enabled = state
-        return True
 
     # ------------------------------------------------------------------
     # Temperature
@@ -1286,7 +1499,7 @@ class SimulatedCamera(Camera):
             HardwareError: No camera is active.
         """
         if not self.active:
-            raise PartAbsentError('Camera temperature read: no camera is active')
+            raise _PartAbsentError('Camera temperature read: no camera is active')
         return {'sensor': 35.0, 'board': 40.0}
 
     def supports_temperature(self) -> bool:
@@ -1304,37 +1517,21 @@ class SimulatedCamera(Camera):
             return self._latched_ticks
 
     # ------------------------------------------------------------------
-    # Frame rate
-    # ------------------------------------------------------------------
-    def set_max_acquisition_frame_rate(self, enabled: bool, fps: float = 1.0) -> None:
-        """Enable or disable the simulated frame-rate cap.
-
-        Args:
-            enabled: True to enforce ``fps`` as the upper bound.
-            fps: Cap value in frames per second.
-        """
-        with self._lock:
-            self._frame_rate_limit_enabled = enabled
-            if enabled:
-                self._frame_rate_target = fps
-            _cam_log.info(f'sim set_max_acquisition_frame_rate(enabled={enabled}, fps={fps})')
-
-    # ------------------------------------------------------------------
     # Binning
     # ------------------------------------------------------------------
-    def _set_hardware_binning(self, size: int) -> bool:
+    def _set_hardware_binning(self, size: int) -> None:
         """Set hardware binning factor for the simulator.
 
         Args:
             size: Binning factor (1-4 inclusive).
 
-        Returns:
-            bool: True on success, False when ``size`` is unsupported.
+        Raises:
+            CameraWriteFailedError: ``size`` is outside 1-4; nothing was set.
         """
         if size < 1 or size > 4:
-            _cam_log.error(f'sim set_binning_size({size}) UNSUPPORTED')
-            logger.error(f'[CAM Sim   ] Unsupported bin size: {size}')
-            return False
+            raise CameraWriteFailedError(
+                f'Binning {size} is not offered (1 to 4); nothing was written'
+            )
         with self.update_camera_config(), self._lock:
             self._binning = size
             # Frame is in post-binning pixels, so a larger binning shrinks the
@@ -1345,7 +1542,6 @@ class SimulatedCamera(Camera):
             self._width = min(self._width, self._native_width // size)
             self._height = min(self._height, self._native_height // size)
             _cam_log.info(f'sim set_binning_size({size})')
-        return True
 
     def get_binning_size(self) -> int:
         """Return the simulator's current binning factor.
@@ -1388,12 +1584,25 @@ class SimulatedCamera(Camera):
                 addresses; 0 for an unlit field.
             light: Each lit address's current times its layer's light per
                 mA-second, summed. None takes the current at the light of a
-                camera with no scope around it.
+                camera with no scope around it. It names no channel, so a
+                slide drawn per channel shows nothing under it, and the
+                cells show as a dark field shows them.
         """
         if light is None:
             light = float(lit_ma) * self._UNWIRED_LIGHT_PER_MA_S
         with self._lock:
-            self._illumination = (float(lit_ma), float(light))
+            self._illumination = (float(lit_ma), {UNNAMED_LIGHT: float(light)})
+
+    def set_outside_light(self, illumination_ma: float) -> None:
+        """Light the sample from outside the scope, from now on.
+
+        As an illuminator LVP does not drive: exposures starting from now
+        are lit by it as well as by the LEDs, as the camera's reference LED
+        lit at ``illumination_ma`` would light them, and no scope input
+        tells it. 0 puts it out.
+        """
+        with self._lock:
+            self._outside_light = float(illumination_ma)
 
     def _input_changed(self, name: str, value: object, changed_ns: int | None) -> None:
         """Record that input ``name`` holds ``value``, changed at ``changed_ns``.
@@ -1475,75 +1684,104 @@ class SimulatedCamera(Camera):
     # ------------------------------------------------------------------
     # Image generation
     # ------------------------------------------------------------------
-    def _make_focus_target(self, h: int, w: int) -> np.ndarray:
-        """A sharp focus target with multi-scale features, in 8-bit grey levels.
+    def _make_focus_target(self, h: int, w: int, binning: int) -> np.ndarray:
+        """The focus target in focus, ``h`` x ``w`` at ``binning``, in 8-bit gray levels.
 
-        Edges at several spatial frequencies, so Vollath F4 (and other focus
-        metrics) produce a smooth, peaked response as it is defocused.
+        Drawn at binning 1 through the objective's in-focus resolution and
+        binned, as the specimen is, so its features and their blur are in
+        sensor pixels at every binning.
         """
-        key = (h, w)
+        key = (h, w, binning)
         if self._focus_target_cache is not None and self._focus_target_cache[0] == key:
             return self._focus_target_cache[1]
-
-        img = np.zeros((h, w), dtype=np.float32)
-
-        # Grid of fine lines (high frequency -- most sensitive to defocus)
-        grid_spacing = 8
-        img[::grid_spacing, :] = 255 * 0.4
-        img[:, ::grid_spacing] = 255 * 0.4
-
-        # Scattered bright spots (simulates point-like features)
-        rng = np.random.RandomState(42)  # deterministic
-        n_spots = max(20, (h * w) // 5000)
-        ys = rng.randint(0, h, n_spots)
-        xs = rng.randint(0, w, n_spots)
-        for y, x in zip(ys, xs, strict=False):
-            y0 = max(0, y - 2)
-            y1 = min(h, y + 3)
-            x0 = max(0, x - 2)
-            x1 = min(w, x + 3)
-            img[y0:y1, x0:x1] = 255 * 0.8
-
-        # Medium-frequency checkerboard (16px blocks)
-        block = 16
-        yy = np.arange(h) // block
-        xx = np.arange(w) // block
-        checker = (yy[:, None] + xx[None, :]) % 2
-        img += checker * 255 * 0.2
-
-        target = np.clip(img, 0, 255).astype(np.uint8)
+        drawn = in_focus(_focus_target_drawing(h * binning, w * binning))
+        target = _binned(drawn, h, w, binning)
         self._focus_target_cache = (key, target)
         return target
 
     def _specimen_frame(
-        self, exposure: SensorExposure, registers: _DrawingRegisters
+        self,
+        exposure: SensorExposure,
+        registers: _DrawingRegisters,
+        step: int,
+        channel: str | None = None,
+        form: Form = Form.EMITTED,
     ) -> tuple[np.ndarray, str, tuple]:
-        """The in-focus specimen as this frame sees it, which drift step it is, and where it was cut.
+        """The in-focus specimen as this frame sees it at drift ``step``, its source, and where it was cut.
 
-        The frame is a region of the sensor, centred on the stage where
+        The frame is a region of the sensor, centered on the stage where
         ``exposure`` started: drawn at binning 1 at the objective's scale,
-        then binned, as the sensor sums its pixels. The drift moves it a
-        binned pixel a step.
+        then binned, as the sensor sums its pixels. The drift, when the camera
+        was built with it, moves it a binned pixel a step; a still slide is
+        cut at the center every frame. A slide drawn per channel is cut for
+        ``channel``, and one drawn per field in ``form``; its cut and blur
+        are kept under the channel's name and the form, so one channel's or
+        form's picture is never served for another's.
         """
-        step = self._drift_index % len(DRIFT_STEPS)
-        self._drift_index += 1
         h, w, b = registers.height, registers.width, registers.binning
         place = (h, w, b, exposure.x_um, exposure.y_um, exposure.pixel_size_um)
-        cached = self._specimen_cut.get(step)
+        if self._specimen.per_channel:
+            drawn_for = {'channel': channel}
+        elif self._specimen.per_field:
+            drawn_for = {'form': form}
+        else:
+            drawn_for = {}
+        slot = (step, *drawn_for.values())
+        cached = self._specimen_cut.get(slot)
         if cached is None or cached[0] != place:
-            dy, dx = DRIFT_STEPS[step]
+            dy, dx = self._drift_steps[step]
+            shift = (dy * b, dx * b)
             frame = self._specimen.view(
                 exposure.x_um,
                 exposure.y_um,
                 h * b,
                 w * b,
                 exposure.pixel_size_um,
-                shift=(dy * b, dx * b),
+                shift=shift,
+                **drawn_for,
             )
-            if b > 1:
-                frame = cv2.resize(frame, (w, h), interpolation=cv2.INTER_AREA)
-            cached = self._specimen_cut[step] = (place, frame)
-        return cached[1], f'specimen {step}', place
+            frame = _binned(frame, h, w, b)
+            cached = self._specimen_cut[slot] = (place, frame)
+        source = ' '.join(['specimen', *(str(each) for each in slot)])
+        return cached[1], source, place
+
+    def _summed_frame(
+        self,
+        exposure: SensorExposure,
+        registers: _DrawingRegisters,
+        step: int,
+        dtype,
+        max_val: int,
+        lights: Mapping[tuple[str | None, Form], float],
+    ) -> np.ndarray:
+        """A frame of several pictures of the slide, each by its own light, summed.
+
+        ``lights`` keys each picture by the channel it is drawn for and its
+        form. Each picture is defocused and lit as ``_render_sample`` lights
+        one, and the sum saturates once, at full scale.
+        """
+        exposure_s = exposure.exposure_ms / 1000.0
+        gain = 10.0 ** (exposure.gain_db / 20.0)
+        total = np.zeros((registers.height, registers.width), dtype=np.float32)
+        for (channel, form), light in lights.items():
+            brightness = exposure_s * gain * light
+            if brightness <= 0.0:
+                continue
+            sharp, source, place = self._specimen_frame(exposure, registers, step, channel, form)
+            img = self._defocus(sharp, source, place, exposure, registers)
+            total += img.astype(np.float32) * (max_val / 255.0 * brightness)
+        return np.minimum(total, max_val).astype(dtype)
+
+    def _lit_forms(self, exposure: SensorExposure) -> dict[Form, float]:
+        """The light on each of the cells' forms: a bright field's on the transmitted form, every other on the emitted.
+
+        The light from outside the scope names no channel, so it lights the
+        cells as a dark field does.
+        """
+        lights = dict(exposure.light_by_channel)
+        outside = exposure.outside_light_ma * self._UNWIRED_LIGHT_PER_MA_S
+        lights[UNNAMED_LIGHT] = lights.get(UNNAMED_LIGHT, 0.0) + outside
+        return light_by_form(lights)
 
     def camera_clock_ticks(self) -> int:
         """The camera's clock now, in ``TIMESTAMP_TICK_HZ`` ticks: what a latch of it answers."""
@@ -1556,8 +1794,8 @@ class SimulatedCamera(Camera):
         the start, read against the time each changed (``_input_at``). The objective is asked here, as the frame
         starts: the glass in the light path is not a setting the sensor
         applies. An unknown objective is None, which renders in focus;
-        unwired, the camera has a nominal depth of field, as a camera built
-        with no scope around it must.
+        unwired, the camera has a nominal numerical aperture, as a camera
+        built with no scope around it must.
 
         Args:
             started_ns: The host steady time the frame was due to start,
@@ -1565,39 +1803,54 @@ class SimulatedCamera(Camera):
         """
         self._read_scope_inputs()
         x_um, y_um = self._input_at('stage_xy', started_ns)
-        illumination_ma, light = self._input_at('illumination', started_ns)
-        if self._depth_of_field_func is None:
-            dof = self._UNWIRED_DOF_UM
+        illumination_ma, light_by_channel = self._input_at('illumination', started_ns)
+        outside_light_ma = self._input_at('outside_light_ma', started_ns)
+        if self._numerical_aperture_func is None:
+            aperture = self._UNWIRED_NUMERICAL_APERTURE
         else:
-            dof = self._depth_of_field_func()
+            aperture = self._numerical_aperture_func()
         um_per_px = None if self._pixel_size_func is None else self._pixel_size_func()
         self._frames_started += 1
         return SensorExposure(
             frame_id=self._frames_started,
             started_ticks=started_ns + self._clock_offset_ns,
-            exposure_us=self._input_at('exposure_us', started_ns),
+            exposure_ms=self._input_at('exposure_us', started_ns) / 1000.0,
             gain_db=self._input_at('gain_db', started_ns),
             black_level=self._input_at('black_level', started_ns),
             illumination_ma=illumination_ma,
-            light=light,
+            light_by_channel=dict(light_by_channel),
+            outside_light_ma=outside_light_ma,
             x_um=x_um,
             y_um=y_um,
             z_um=self._input_at('z_um', started_ns),
             z_end_um=None,
-            depth_of_field_um=dof,
+            numerical_aperture=aperture,
             pixel_size_um=um_per_px,
         )
 
     def _blur_sigma_px(self, exposure: SensorExposure, registers: _DrawingRegisters) -> float:
-        """The defocus blur ``exposure`` was made with, as a sigma in pixels."""
-        if exposure.z_um is None or exposure.depth_of_field_um is None:
+        """The defocus blur ``exposure`` was made with, as a sigma in pixels.
+
+        Geometric defocus: a point ``dz`` off focus images as a disc of
+        radius ``dz`` times the tangent of the lens's half-angle, which its
+        numerical aperture and the medium give. The blur is a Gaussian of
+        half that radius, the disc's own spread along an axis, on top of
+        the in-focus blur the drawing already carries, so the two add in
+        quadrature. It grows without bound: far enough off, the frame is
+        its mean, as a scope's is.
+        """
+        if exposure.z_um is None or exposure.numerical_aperture is None:
             # No focus axis to read (a manual scope is focused by hand), or
             # no objective known: there is no focus to model.
             return 0.0
-        dof = exposure.depth_of_field_um
+        aperture = exposure.numerical_aperture
+        index = self._OIL_INDEX if aperture > 1.0 else self._AIR_INDEX
+        half_angle = math.asin(aperture / index)
         defocus = abs(exposure.z_um - registers.focal_z_um)
+        # Drawn at the nominal scale when no scale is known (``Specimen.view``).
+        um_per_px = NOMINAL_UM_PER_PX if exposure.pixel_size_um is None else exposure.pixel_size_um
         # A binned pixel is larger, so the same blur spans fewer of them.
-        return self._BLUR_PX_PER_DOF * defocus / dof / registers.binning
+        return defocus * math.tan(half_angle) / 2.0 / um_per_px / registers.binning
 
     def _defocus(
         self,
@@ -1609,8 +1862,6 @@ class SimulatedCamera(Camera):
     ) -> np.ndarray:
         """``sharp``, cut at ``place``, as the objective imaged it for ``exposure``."""
         sigma = self._blur_sigma_px(exposure, registers)
-        if sigma < 0.3:
-            return sharp
         key = (sharp.shape, registers.binning, round(sigma, 2), place)
         cached = self._defocused.get(source)
         if cached is not None and cached[0] == key:
@@ -1634,7 +1885,7 @@ class SimulatedCamera(Camera):
 
         Its signal follows exposure, gain, light and focus, and each pixel
         saturates at full scale on its own, as a sensor's does: the
-        specimen's bright parts first. Zero stays zero: no light reached
+        specimen's brightest parts first. Zero stays zero: no light reached
         the sample.
         """
         if brightness <= 0.0:
@@ -1652,7 +1903,7 @@ class SimulatedCamera(Camera):
 
     @staticmethod
     def _brightness(exposure: SensorExposure) -> float:
-        """The fraction of the specimen's own grey levels ``exposure`` renders:
+        """The fraction of the specimen's own gray levels ``exposure`` renders:
         exposure (s) x linear gain x the light on the sample; 1.0 shows the
         field as it is, above 1 its bright parts saturate.
 
@@ -1670,7 +1921,7 @@ class SimulatedCamera(Camera):
 
         The gain is held in dB, so it multiplies the signal by 10^(dB/20).
         """
-        exposure_s = exposure.exposure_us / 1_000_000.0
+        exposure_s = exposure.exposure_ms / 1000.0
         return exposure_s * 10.0 ** (exposure.gain_db / 20.0) * exposure.light
 
     def _drawing_registers(self) -> _DrawingRegisters:
@@ -1682,7 +1933,23 @@ class SimulatedCamera(Camera):
             binning=self._binning,
             test_pattern=self._test_pattern,
             focal_z_um=self._focal_z,
+            reverse_rows=self._reverse.get('ReverseY', False),
+            reverse_columns=self._reverse.get('ReverseX', False),
         )
+
+    def _read_out(self, drawn: np.ndarray, registers: _DrawingRegisters) -> np.ndarray:
+        """The frame the host receives from a drawn one: the sensor's readout, then the driver's copy.
+
+        The sensor reads its columns out reversed from the drawn frame
+        unless ``ReverseX`` restores them, and its rows in the drawn order
+        unless ``ReverseY`` reverses them, as the frame's registers stood.
+        The copy turns what the sensor owes (``copy_oriented``), as a real
+        driver's does.
+        """
+        sensor = drawn[::-1] if registers.reverse_rows else drawn
+        if not registers.reverse_columns:
+            sensor = sensor[:, ::-1]
+        return copy_oriented(sensor, self.owed_reverse)
 
     def _generate_image(self, exposure: SensorExposure, registers: _DrawingRegisters) -> np.ndarray:
         """Generate a synthetic image as ``exposure`` made it, at ``registers``' geometry and pattern.
@@ -1710,7 +1977,7 @@ class SimulatedCamera(Camera):
             img = np.random.randint(0, int(max_val * min(1.0, brightness)) + 1, (h, w), dtype=dtype)
         elif pattern == 'focus_target':
             img = self._render_sample(
-                self._make_focus_target(h, w),
+                self._make_focus_target(h, w, registers.binning),
                 'focus_target',
                 None,
                 dtype,
@@ -1725,10 +1992,31 @@ class SimulatedCamera(Camera):
                 logger.warning(
                     f'[SimCamera ] Unknown test pattern {pattern!r} -- rendering the specimen field'
                 )
-            frame, source, place = self._specimen_frame(exposure, registers)
-            img = self._render_sample(
-                frame, source, place, dtype, max_val, brightness, exposure, registers
-            )
+            step = self._drift_index % len(self._drift_steps)
+            self._drift_index += 1
+            if self._specimen.per_channel:
+                # The light from outside the scope names no channel, so it
+                # shows nothing on a slide drawn per channel.
+                lights = {
+                    (lit.channel, Form.EMITTED): light
+                    for lit, light in exposure.light_by_channel.items()
+                }
+                img = self._summed_frame(exposure, registers, step, dtype, max_val, lights)
+            else:
+                forms = self._lit_forms(exposure) if self._specimen.per_field else {}
+                if len(forms) > 1:
+                    lights = {(None, form): light for form, light in forms.items()}
+                    img = self._summed_frame(exposure, registers, step, dtype, max_val, lights)
+                else:
+                    # One form lit, or none: the frame lit in one step by
+                    # all the light, as a slide drawn one way is.
+                    form = next(iter(forms), Form.EMITTED)
+                    frame, source, place = self._specimen_frame(
+                        exposure, registers, step, form=form
+                    )
+                    img = self._render_sample(
+                        frame, source, place, dtype, max_val, brightness, exposure, registers
+                    )
 
         if exposure.black_level:
             # The offset lifts every pixel, and a pixel lifted past full scale
@@ -1738,27 +2026,9 @@ class SimulatedCamera(Camera):
             img = img.astype(dtype)
         return img
 
-    def grab_new_capture(self, timeout_s: float) -> Frame | None:
-        """Wait for a frame stored after this call, then return it.
-
-        The delivery thread is the only producer, as a real camera's SDK
-        thread is, so a still capture waits for the stream rather than making
-        a frame of its own: the frame it gets is one the stream delivered,
-        counted once, under the settings in effect when it was made.
-
-        Args:
-            timeout_s: Wall-clock seconds to wait for the next frame.
-
-        Returns:
-            The stored ``Frame``, or None when the camera is not grabbing or
-            no frame arrived within ``timeout_s``.
-        """
-        handler = self.cam_image_handler
-        if not self._grabbing or handler is None:
-            return None
-        if not handler.wait_for_frame_after(handler.delivered_counts[0], timeout_s):
-            return None
-        return self.grab()
+    # grab_new_capture() inherited from Camera: the delivery thread is the
+    # only producer, as a real camera's SDK thread is, so a still capture
+    # waits for the stream rather than making a frame of its own.
 
     # ------------------------------------------------------------------
     # Gain
@@ -1795,28 +2065,62 @@ class SimulatedCamera(Camera):
             return None
         return self._black_level
 
-    def get_black_level_range(self) -> tuple[float, float] | None:
+    def read_black_level_range(self) -> tuple[float, float] | None:
         if not self.active:
             return None
         return self._BLACK_LEVEL_RANGE
 
-    def set_black_level(self, value: float) -> float | bool | None:
+    def set_black_level(self, value: float) -> float:
         """Set the simulated black level; refused outside its range, as a
-        real node refuses. Returns as ``gain`` does."""
+        real node refuses. Returns as ``gain`` does.
+
+        Raises:
+            CameraWriteFailedError: No camera is active, or the value is
+                outside the range.
+        """
         if not self.active:
-            return None
+            raise CameraWriteFailedError(f'BlackLevel {value} was not written: no camera is open')
         low, high = self._BLACK_LEVEL_RANGE
         if not low <= float(value) <= high:
-            logger.warning(f'[CAM Sim   ] Black level {value} outside [{low}, {high}]')
-            return False
+            raise CameraWriteFailedError(
+                f'The camera did not take BlackLevel = {value}: outside [{low}, {high}]'
+            )
         with self._lock:
             self._black_level = float(value)
         return float(value)
 
-    def gain(self, value: float) -> float | bool | None:
+    # ------------------------------------------------------------------
+    # Conversion gain: on a camera built with the mode, 'High' or 'Low',
+    # back to 'Low' at every connect.
+    # ------------------------------------------------------------------
+    def supports_conversion_gain_mode(self) -> bool:
+        return bool(self.active) and self._has_conversion_gain_mode
+
+    def set_conversion_gain_mode(self, mode: str) -> None:
+        """Set the conversion gain mode, as the Pylon driver's does.
+
+        Raises:
+            CameraWriteFailedError: No camera is active, the mode is neither
+                ``'High'`` nor ``'Low'``, or the camera was built without the
+                mode.
+        """
+        if not self.active:
+            raise CameraWriteFailedError('BslConversionGainMode was not written: no camera is open')
+        if not self._has_conversion_gain_mode:
+            raise CameraWriteFailedError(
+                'BslConversionGainMode was not written: the camera does not offer it'
+            )
+        if mode not in ('Low', 'High'):
+            raise CameraWriteFailedError(
+                f'Conversion gain mode {mode!r} is not offered (Low or High); nothing was written'
+            )
+        with self._lock:
+            self._conversion_gain_mode = mode
+
+    def gain(self, value: float) -> float:
         """Set the simulated camera gain.
 
-        Refuses (``False``) a value outside the range the profile declares,
+        Refuses a value outside the range the profile declares,
         as a real body's gain node does, so a refused gain is reachable in
         the simulator and not only on a bench. The simulated gain does not
         move on a refusal.
@@ -1831,14 +2135,19 @@ class SimulatedCamera(Camera):
             value: Gain in dB.
 
         Returns:
-            float | bool | None: See ``Camera.gain``.
+            float: See ``Camera.gain``.
+
+        Raises:
+            CameraWriteFailedError: No camera is active, or the value is
+                outside the range.
         """
         if not self.active:
-            return None
+            raise CameraWriteFailedError(f'Gain {value} dB was not written: no camera is open')
         low, high = self.min_gain, self.max_gain
         if (low is not None and float(value) < low) or float(value) > high:
-            logger.warning(f'[CAM Sim   ] Gain {value} dB outside [{low}, {high}] dB')
-            return False
+            raise CameraWriteFailedError(
+                f'The camera did not take Gain = {value} dB: outside [{low}, {high}] dB'
+            )
         with self._lock:
             if not self._auto_gain_enabled:
                 self._gain = float(value)
@@ -1846,43 +2155,48 @@ class SimulatedCamera(Camera):
             logger.debug(f'[CAM Sim   ] Gain set to {value}')
         return float(value)
 
-    def init_auto_gain_focus(
+    def _converged_gain(
         self,
-        auto_target_brightness: float = 0.5,
-        min_gain: float | None = None,
-        max_gain: float | None = None,
-    ) -> bool:
-        """Initialize auto-gain ROI and parameters (no-op in simulation).
-
-        Args:
-            auto_target_brightness: Normalized brightness target (0.0-1.0).
-            min_gain: Optional lower bound in dB.
-            max_gain: Optional upper bound in dB.
-
-        Returns:
-            bool: Always True.
-        """
-        with self._lock:
-            self._auto_gain_target_brightness = auto_target_brightness
-            if min_gain is not None:
-                self._auto_gain_min = min_gain
-            if max_gain is not None:
-                self._auto_gain_max = max_gain
-        return True
-
-    def _converged_gain(self) -> float:
+        ae_max_exposure_ms: float | None,
+        ae_min_exposure_ms: float | None,
+        profile: AutoGainProfile,
+    ) -> float:
         """Return the gain the simulated auto-gain loop settles on.
 
-        The midpoint of the auto-gain bounds, held inside the range the
-        gain node declares: a real body's auto loop drives the same node a
-        manual write does and cannot leave its range, so a caller whose
-        bounds reach past the profile (a ``current.json`` carried over from
-        a body with a higher ceiling) still gets a gain this camera accepts
-        when it writes it back.
+        The order Basler documents for each ``AutoFunctionProfile``. Under
+        ``MINIMIZE_GAIN`` the exposure moves first and gain stays at its
+        lower bound until the exposure reaches its upper bound, then rises;
+        under ``MINIMIZE_EXPOSURE`` gain moves first and the exposure stays
+        at its lower bound until gain reaches its upper bound. The
+        simulator has no brightness to converge against, so the exposure it
+        holds stands for the field: held at the ceiling under
+        ``MINIMIZE_GAIN``, a field too dark for it, gain at its upper bound;
+        above the floor under ``MINIMIZE_EXPOSURE``, gain spent, at its
+        upper bound; held at the floor, a field bright enough with gain at
+        its lower bound. Held inside the range the gain node declares: a
+        real body's auto loop drives the same node a manual write does and
+        cannot leave its range, so a caller whose bounds reach past the
+        profile (a ``current.json`` carried over from a body with a higher
+        ceiling) still gets a gain this camera accepts when it writes it
+        back.
+
+        Args:
+            ae_max_exposure_ms: The arm's exposure ceiling, in ms; None for
+                no ceiling.
+            ae_min_exposure_ms: The arm's exposure lower bound, in ms; None
+                for the sensor's shortest.
+            profile: Which axis the loop moves first.
         """
-        midpoint = (self._auto_gain_min + self._auto_gain_max) / 2.0
-        low = self.min_gain if self.min_gain is not None else midpoint
-        return min(max(midpoint, low), self.max_gain)
+        if profile == AutoGainProfile.MINIMIZE_EXPOSURE:
+            floor_us = (ae_min_exposure_ms or self.min_exposure) * 1000.0
+            gain_spent = self._exposure_us > floor_us
+        else:
+            gain_spent = (
+                ae_max_exposure_ms is not None and self._exposure_us >= ae_max_exposure_ms * 1000.0
+            )
+        gain = self._auto_gain_max if gain_spent else self._auto_gain_min
+        low = self.min_gain if self.min_gain is not None else gain
+        return min(max(gain, low), self.max_gain)
 
     def auto_gain(
         self,
@@ -1891,23 +2205,24 @@ class SimulatedCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
-    ) -> bool:
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
+    ) -> None:
         """Enable or disable simulated continuous auto-gain and auto-exposure.
 
         The two loops switch together, as a Basler body's ``GainAuto`` and
-        ``ExposureAuto`` do. On enable, the simulator converges immediately
-        by setting gain to the midpoint of [min_gain_db, max_gain_db].
+        ``ExposureAuto`` do. On enable, the simulator converges immediately:
+        it leaves the exposure and sets the gain ``_converged_gain`` gives.
 
         Args:
             state: True to enable, False to disable.
             target_brightness: Normalized brightness target (0.0-1.0).
             min_gain_db: Optional lower bound in dB.
             max_gain_db: Optional upper bound in dB.
-            ae_max_exposure_ms: Accepted for interface parity; the
-                simulator has no auto-exposure bound to apply.
-
-        Returns:
-            bool: Always True.
+            ae_max_exposure_ms: The exposure ceiling.
+            ae_min_exposure_ms: The exposure lower bound.
+            profile: Which axis the loop moves first; with the bounds,
+                where ``_converged_gain`` puts the gain.
         """
         with self._lock:
             self._auto_gain_enabled = state
@@ -1918,11 +2233,12 @@ class SimulatedCamera(Camera):
                     self._auto_gain_min = min_gain_db
                 if max_gain_db is not None:
                     self._auto_gain_max = max_gain_db
-                self._gain = self._converged_gain()
+                self._gain = self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
             _cam_log.info(
-                f'sim auto_gain(state={state}, target={target_brightness}, min_db={min_gain_db}, max_db={max_gain_db})'
+                f'sim auto_gain(state={state}, target={target_brightness}, min_db={min_gain_db}, '
+                f'max_db={max_gain_db}, ae_min_ms={ae_min_exposure_ms}, '
+                f'ae_max_ms={ae_max_exposure_ms}, profile={profile})'
             )
-        return True
 
     def auto_gain_once(
         self,
@@ -1931,20 +2247,21 @@ class SimulatedCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
-    ) -> bool:
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
+    ) -> None:
         """Run a single simulated auto-gain iteration.
 
-        Converges on the midpoint of [min_gain_db, max_gain_db], held inside
-        the gain node's range (see ``_converged_gain``).
+        Converges on the gain ``_converged_gain`` gives, as an arm does.
 
         Args:
             state: True to run, False to no-op.
             target_brightness: Normalized brightness target (0.0-1.0).
             min_gain_db: Optional lower bound in dB.
             max_gain_db: Optional upper bound in dB.
-
-        Returns:
-            bool: Always True.
+            ae_max_exposure_ms: The exposure ceiling, as ``auto_gain``'s.
+            ae_min_exposure_ms: The exposure lower bound, as ``auto_gain``'s.
+            profile: As ``auto_gain``'s.
         """
         if state:
             with self._lock:
@@ -1953,40 +2270,7 @@ class SimulatedCamera(Camera):
                     self._auto_gain_min = min_gain_db
                 if max_gain_db is not None:
                     self._auto_gain_max = max_gain_db
-                self._gain = self._converged_gain()
-        return True
-
-    def update_auto_gain_target_brightness(self, auto_target_brightness: float) -> bool:
-        """Update the auto-gain target brightness.
-
-        Args:
-            auto_target_brightness: Normalized brightness target (0.0-1.0).
-
-        Returns:
-            bool: Always True.
-        """
-        with self._lock:
-            self._auto_gain_target_brightness = auto_target_brightness
-        return True
-
-    def update_auto_gain_min_max(
-        self, min_gain_db: float | None, max_gain_db: float | None
-    ) -> bool:
-        """Update auto-gain bounds.
-
-        Args:
-            min_gain_db: Minimum gain in dB, or None to leave unchanged.
-            max_gain_db: Maximum gain in dB, or None to leave unchanged.
-
-        Returns:
-            bool: Always True.
-        """
-        with self._lock:
-            if min_gain_db is not None:
-                self._auto_gain_min = min_gain_db
-            if max_gain_db is not None:
-                self._auto_gain_max = max_gain_db
-        return True
+                self._gain = self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
 
     # ------------------------------------------------------------------
     # Test pattern

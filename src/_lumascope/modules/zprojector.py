@@ -8,11 +8,11 @@ import pandas as pd
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 import _lumascope.modules.image_utils as image_utils
-import _lumascope.modules.layer_record as layer_record
+import _lumascope.modules.channel_record as channel_record
 import _lumascope.modules.post_derivation as post_derivation
 
 from _lumascope.modules.common_utils import PostFunction
-from _lumascope.modules.protocol_post_processor import ProtocolPostProcessor
+from _lumascope.modules.protocol_post_processor import ProtocolPostProcessor, raw_rows
 from _lumascope.modules.protocol_post_processing_result import PostProcResult
 from _lumascope.modules.protocol_post_record import ProtocolPostRecord
 
@@ -44,7 +44,7 @@ class ZProjector(ProtocolPostProcessor):
             by=[
                 'Scan Count',
                 'Well',
-                'Color',
+                'channel',
                 'Objective',
                 'X',
                 'Y',
@@ -63,7 +63,7 @@ class ZProjector(ProtocolPostProcessor):
         return post_derivation.Step(
             PostFunction.ZPROJECT,
             (
-                ('method', kwargs['method'].lower()),
+                ('method', str(kwargs['method'])),
                 *post_derivation.format_settings(output_format),
             ),
         )
@@ -97,19 +97,16 @@ class ZProjector(ProtocolPostProcessor):
             )
         )
 
-        prefix = self._prepend_capture_root(name, kwargs)
+        prefix = self._prepend_file_name_prefix(name, kwargs)
         return f'{prefix}{image_utils.derived_file_suffix(output_format)}'
 
     def _filter_ignored_types(self, df: pd.DataFrame) -> pd.DataFrame:
 
-        # Skip already composited outputs
-        df = df[df[self._post_function.value] == False]  # noqa: E712 -- pandas mask
-
-        # Skip videos
-        df = df[df[PostFunction.VIDEO.value] == False]  # noqa: E712 -- pandas mask
-
-        # Skip stacks
-        df = df[df[PostFunction.HYPERSTACK.value] == False]  # noqa: E712 -- pandas mask
+        # A projection is made from the raw slices, as the build chain's is:
+        # a stitched mosaic of slices, a composite, a video or a stack is
+        # left out (each named by its kind), and a projection already made,
+        # stitched or composited after, is counted as made by its own flag.
+        df = df[raw_rows(df)]
 
         # A recording's frames are a time series, not Z-slices; projecting
         # them would emit a mislabeled artifact.
@@ -126,7 +123,7 @@ class ZProjector(ProtocolPostProcessor):
         return PostProcResult.from_group_result(
             self._zproject(
                 path=path,
-                df=df[['Filepath', 'Color']],
+                df=df[['Filepath', 'channel']],
                 method=kwargs['method'],
                 output_file_loc=kwargs['output_file_loc'],
                 channel_colors=kwargs['channel_colors'],
@@ -154,7 +151,7 @@ class ZProjector(ProtocolPostProcessor):
             z='',
             z_slice='',
             well=row0['Well'],
-            color=row0['Color'],
+            color=row0['channel'],
             objective=row0['Objective'],
             tile_group_id=row0['Tile Group ID'],
             tile=row0['Tile'],
@@ -226,7 +223,7 @@ class ZProjector(ProtocolPostProcessor):
         df: pd.DataFrame,
         method: ZProjectMethod,
         output_file_loc: pathlib.Path,
-        channel_colors: layer_record.ChannelColors,
+        channel_colors: channel_record.ChannelColors,
     ):
         method = ZProjectMethod(method)
 
@@ -251,7 +248,7 @@ class ZProjector(ProtocolPostProcessor):
         # A Sum reaches past its inputs' range and is tagged with the bits it
         # can reach, by the rule a summed capture is tagged with; every other
         # method keeps its values within the inputs' range.
-        if method == ZProjectMethod.Sum:
+        if method == ZProjectMethod.SUM:
             output_depth = image_utils.summed_significant_bits(len(input_depths), input_depth)
         else:
             output_depth = input_depth
@@ -274,20 +271,20 @@ class ZProjector(ProtocolPostProcessor):
             return result
 
         # Route through write_tiff so the projected output carries the
-        # layer's PALETTE colormap plus the acquisition context its slices
+        # channel's PALETTE colormap plus the acquisition context its slices
         # agree on. The projection collapses Z, so slices at different Z
         # state none.
         output_file_loc_abs = path / output_file_loc
         output_file_loc_abs.parent.mkdir(exist_ok=True, parents=True)
         metadata = image_utils.build_postproc_output_metadata(
             input_records=[image_utils.read_file_record(path / name) for name in df['Filepath']],
-            channel=first_slice_row['Color'],
+            channel=first_slice_row['channel'],
             significant_bits=output_depth,
             # A slice's frame count says how many exposures each of its pixels
             # integrates; a Sum adds the slices, so beside the per-frame exposure
             # it would state a fraction of the output's integration. Every other
             # method keeps each pixel one slice's value or a statistic of them.
-            adds_frames=method == ZProjectMethod.Sum,
+            adds_frames=method == ZProjectMethod.SUM,
         )
         image_utils.write_tiff(
             data=result['image'],
@@ -295,7 +292,7 @@ class ZProjector(ProtocolPostProcessor):
             metadata=metadata,
             # The format its name states, the one its slices share.
             ome=image_utils.is_ome_tiff(output_file_loc),
-            color=layer_record.output_color(first_slice_row['Color'], channel_colors),
+            color=channel_record.output_color(first_slice_row['channel'], channel_colors),
             significant_bits=metadata['significant_bits'],
             save_encoding=image_mode.encoding_for_array(result['image']),
             white_bits=output_white,

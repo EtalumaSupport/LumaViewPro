@@ -10,7 +10,7 @@ from _lumascope.modules.exceptions import ConfigurationDefectError
 
 class ZStackReference(enum.StrEnum):
     """Where a stack sits against the Z it is built around: its top, its
-    centre or its bottom at that Z. The stored ``zstack.position`` holds the
+    center or its bottom at that Z. The stored ``zstack.position`` holds the
     value; the GUI shows its own label for each."""
 
     TOP = 'top'
@@ -36,19 +36,22 @@ class ZStackConfig:
         # Guarding step_size alone let range=0 compute floor(0/step) + 1 == 1,
         # so a store with no extent answered "one plane" and every gate that
         # asks this count read a zero-extent stack as a configured one.
-        if self._step_size <= 0 or self._range <= 0:
+        # Counted in whole units of the Z precision: divided as floats, 0.3 /
+        # 0.1 is 2.9999999999999996, so a range that is a whole number of
+        # steps lost its top slice. A step below the precision has no extent.
+        scale = 10 ** common_utils.max_decimal_precision(parameter='z')
+        range_units = round(self._range * scale)
+        step_units = round(self._step_size * scale)
+        if step_units <= 0 or range_units <= 0:
             return 0
-
-        # int, not the np.float64 the arithmetic yields: callers render this
-        # straight into the Steps field, where a float shows as "11.0".
-        return int(np.floor(self._range / self._step_size) + 1)
+        return range_units // step_units + 1
 
     def reference_slice(self) -> int:
         """The index of the slice built at the Z the stack is built around.
 
         The top slice for a top stack, the bottom for a bottom stack, the
-        middle for a centre stack, and the lower of the two middles when a
-        centre stack has an even count, since no slice is at that Z then.
+        middle for a center stack, and the lower of the two middles when a
+        center stack has an even count, since no slice is at that Z then.
         """
         n_steps = self.number_of_steps()
         if self._current_z_reference == ZStackReference.TOP:
@@ -62,10 +65,10 @@ class ZStackConfig:
 
         The slices are laid over the span they cover, (n - 1) x step, and
         that span is placed against the Z the stack is built around: a top
-        stack ends at it, a bottom stack starts at it, a centre stack is
-        centred on it. Placing the requested range instead puts no slice at
+        stack ends at it, a bottom stack starts at it, a center stack is
+        centered on it. Placing the requested range instead puts no slice at
         that Z whenever the range is not a whole number of steps (599 / 200
-        centred gives -299.5, -99.5, +100.5), and that Z is the focus the
+        centered gives -299.5, -99.5, +100.5), and that Z is the focus the
         stack's reference slice must hold.
         """
         n_steps = self.number_of_steps()

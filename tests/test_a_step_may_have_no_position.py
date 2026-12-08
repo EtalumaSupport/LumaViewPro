@@ -21,6 +21,7 @@ import csv
 import pytest
 
 import _lumascope.modules.config_helpers as config_helpers
+from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.protocol import ProtocolFormatError
 from tests.test_a_command_for_absent_motion_hardware_is_refused import make_session  # noqa: F401
@@ -32,7 +33,7 @@ from tests.protocol_fixtures import protocol_from_file
 def _saved_steps(session, path, count):
     """Save a protocol of ``count`` steps added on ``session`` at different X."""
     protocol = session.create_empty_protocol()
-    session.set_channel_acquire('BF', 'image')
+    session.set_channel_settings('BF', acquire='image')
     for i in range(count):
         session.scope.motion.move_xy(x_um=10000.0 + 5000.0 * i)
         session.add_step(protocol)
@@ -108,7 +109,7 @@ def test_ordering_the_steps_keeps_those_without_a_position(make_session, tmp_pat
 
     protocol.optimize_step_ordering()
 
-    assert protocol.num_steps() == 3
+    assert protocol.num_steps == 3
 
 
 def test_a_step_without_x_and_y_is_never_the_nearest(make_session, tmp_path):
@@ -136,7 +137,7 @@ def test_a_step_without_x_and_y_is_refused_by_every_door_on_a_stage_scope(make_s
     protocol = stage.load_protocol(path)
 
     doors = {
-        'run': lambda: stage.protocol_runner().start_single_scan(protocol),
+        'run': lambda: stage.protocol_runner.start_single_scan(protocol),
         'go to step': lambda: stage.scope.protocols.step_targets(protocol, 0),
         'tile': lambda: stage.scope.protocols.apply_tiling(
             protocol,
@@ -152,7 +153,7 @@ def test_a_step_without_x_and_y_is_refused_by_every_door_on_a_stage_scope(make_s
     reasons = {door: _refused(call).reason for door, call in doors.items()}
 
     assert reasons == dict.fromkeys(doors, 'step_position_missing')
-    assert protocol.num_steps() == 2
+    assert protocol.num_steps == 2
 
 
 def test_the_refusal_names_the_steps_and_the_axes(make_session, tmp_path):
@@ -174,11 +175,9 @@ def test_steps_without_x_and_y_at_one_place_run_on_a_scope_without_a_stage(make_
     session = make_session('LS820')
     protocol = session.load_protocol(path)
 
-    outcome = (
-        session.protocol_runner()
-        .start_single_scan(protocol, parent_dir=str(tmp_path / 'run'), enable_image_saving=False)
-        .result(timeout=120)
-    )
+    outcome = session.protocol_runner.start_single_scan(
+        protocol, parent_dir=str(tmp_path / 'run'), enable_image_saving=False
+    ).result(timeout=120)
 
     assert outcome.status == 'completed', outcome
 
@@ -190,7 +189,7 @@ def test_steps_without_x_and_y_naming_different_wells_are_refused_without_a_stag
     session = make_session('LS820')
     protocol = session.load_protocol(path)
 
-    refusal = _refused(lambda: session.protocol_runner().start_single_scan(protocol))
+    refusal = _refused(lambda: session.protocol_runner.start_single_scan(protocol))
 
     assert refusal.reason == 'positions_unreachable'
     assert 'name different wells or tiles' in str(refusal)
@@ -209,7 +208,7 @@ def test_a_step_at_a_position_and_one_named_for_another_well_are_refused_without
     session = make_session('LS820')
     protocol = session.load_protocol(path)
 
-    refusal = _refused(lambda: session.protocol_runner().start_single_scan(protocol))
+    refusal = _refused(lambda: session.protocol_runner.start_single_scan(protocol))
 
     assert refusal.reason == 'positions_unreachable'
     assert 'name different wells or tiles' in str(refusal)
@@ -237,7 +236,7 @@ def test_the_plate_read_and_the_steps_record_nothing_for_an_absent_axis(
 ):
     session = make_session(model, acquiring=('BF',))
 
-    here = session.get_current_plate_position()
+    here = session.plate_position
     added = session.create_empty_protocol()
     session.add_step(added)
     new = session.new_protocol()
@@ -253,14 +252,26 @@ def test_the_plate_read_and_the_steps_record_nothing_for_an_absent_axis(
     assert first['Well'] == 'A1'
 
 
+def test_a_step_added_at_no_x_and_y_on_a_scope_without_a_stage_records_none_there(make_session):
+    # On a scope that moves the axis, None there is refused
+    # (test_adding_a_step_is_an_api_capability.py); here it is the step's position.
+    session = make_session('LS820', acquiring=('BF',))
+    protocol = session.create_empty_protocol()
+
+    session.add_step(protocol, at=PlateLocation(x_mm=None, y_mm=None, z_um=5000.0))
+
+    step = protocol.step_row(step_index=0)
+    assert (step['X'], step['Y'], step['Z']) == (None, None, 5000.0)
+
+
 @pytest.mark.parametrize('model', ['LS620', 'LS820'])  # parametrize-justified: one scope each
 def test_a_composite_runs_on_a_scope_without_a_stage(make_session, tmp_path, model):
     session = make_session(model)
     # One transmitted and one fluorescence channel: two planes of a composite.
     for layer in ('BF', LED0):
-        session.set_channel_acquire(layer, 'image')
+        session.set_channel_settings(layer, acquire='image')
 
-    outcome = session.protocol_runner().run_composite(
+    outcome = session.protocol_runner.run_composite(
         parent_dir=str(tmp_path / 'composite'), timeout_s=120
     )
 
@@ -272,20 +283,18 @@ def test_channels_added_together_without_a_stage_are_one_composite(make_session,
     session = make_session('LS820')
     # One transmitted and one fluorescence channel: two planes of a composite.
     for layer in ('BF', LED0):
-        session.set_channel_acquire(layer, 'image')
+        session.set_channel_settings(layer, acquire='image')
     protocol = session.create_empty_protocol()
     session.add_step(protocol)
 
-    pending = session.protocol_runner().start_single_scan(
-        protocol, parent_dir=str(tmp_path / 'runs')
-    )
+    pending = session.protocol_runner.start_single_scan(protocol, parent_dir=str(tmp_path / 'runs'))
     assert pending.result(timeout=120).status == 'completed'
     pending.files.result(timeout=120)
     run_folder = next((tmp_path / 'runs').iterdir())
 
     built = session.post_processing.composite(run_folder)
 
-    assert built.new_count == 1, built.message
+    assert len(built.artifact_paths) == 1, built.message
 
 
 def test_update_step_keeps_a_loaded_steps_x_and_y_without_a_stage(make_session, tmp_path):
@@ -305,22 +314,13 @@ def test_writes_for_an_axis_the_scope_lacks_are_refused(make_session):
     from _lumascope.modules.exceptions import HardwareCommandRefusedError
 
     no_stage = make_session('LS820', acquiring=('BF',))
-    manual = make_session('LS620', acquiring=('BF',))
-    protocol = manual.create_empty_protocol()
-    manual.add_step(protocol)
 
     bookmark_before = dict(no_stage.settings['bookmark'])
     tiling = _refused(lambda: no_stage.new_protocol(tiling='3x3'))
-    step_z = _refused(lambda: manual.scope.protocols.set_step_z(protocol, 0, 123.0))
     with pytest.raises(HardwareCommandRefusedError) as bookmark:
         no_stage.save_bookmark(('X',))
 
-    assert (tiling.reason, step_z.reason, bookmark.value.reason) == (
-        'positions_unreachable',
-        'positions_unreachable',
-        'axis_absent',
-    )
-    assert protocol.step_row(step_index=0)['Z'] is None
+    assert (tiling.reason, bookmark.value.reason) == ('positions_unreachable', 'axis_absent')
     assert no_stage.settings['bookmark'] == bookmark_before
 
 
@@ -329,14 +329,14 @@ def test_an_autofocus_and_a_z_stack_run_on_a_scope_without_a_stage(make_session,
     session = make_session(
         'LS820',
         acquiring=('BF',),
-        zstack={'range': 20.0, 'step_size': 10.0, 'position': 'center'},
+        zstack={'range_um': 20.0, 'step_size_um': 10.0, 'position': 'center'},
         # The 10x's light: brightfield falls as the square of the
         # magnification, and the shipped 2 ms is the 20x's.
         BF={'exposure_ms': 0.5},
     )
     # Mid-travel: homed Z sits at 0, where a stack's lower slices fall outside.
     session.scope.motion.move_z(5000.0)
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
 
     focused = runner.run_autofocus('BF', parent_dir=str(tmp_path / 'af'), timeout_s=180)
     stacked = runner.run_zstack('BF', parent_dir=str(tmp_path / 'zs'), timeout_s=180)
@@ -349,6 +349,7 @@ def test_an_autofocus_and_a_z_stack_run_on_a_scope_without_a_stage(make_session,
 
 def test_a_plate_with_wells_is_refused_where_it_is_selected_without_a_stage(make_session):
     from _lumascope.modules.exceptions import HardwareCommandRefusedError, MissingPart
+    from _lumascope.modules.scope_parts import Part
     from _lumascope.modules.labware_loader import CENTER_PLATE
 
     session = make_session('LS820')
@@ -356,5 +357,8 @@ def test_a_plate_with_wells_is_refused_where_it_is_selected_without_a_stage(make
     with pytest.raises(HardwareCommandRefusedError) as refused:
         session.select_labware('96 well microplate')
 
-    assert (refused.value.reason, refused.value.missing) == ('axis_absent', MissingPart.XY_STAGE)
+    assert (refused.value.reason, refused.value.missing) == (
+        'axis_absent',
+        MissingPart(Part.XY_STAGE),
+    )
     assert session.settings['protocol']['labware'] == CENTER_PLATE

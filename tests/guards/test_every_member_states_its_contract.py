@@ -16,9 +16,12 @@ module's marked function among them:
 2. **Under the root.** Each class an entry names is a ``LumascopeError``.
    The nine built-in raises the sections name today are pinned, and the
    pin only shrinks: each is typed after W0.
-3. **A refusal says which.** An entry naming a refusal class with more
-   than one reason names the reason (``'not_connected'``). The
-   entries that do not yet are pinned, and the pin only shrinks.
+3. **An outcome says which.** An entry naming an outcome class with more
+   than one reason, a refusal, a fault or a notice alike, names the
+   reasons (``'not_connected'``): one that names none is published with
+   every reason of its class, which a client codes against. Nor does an
+   entry say its ``reason`` says how: what it does not quote is not
+   published.
 4. **Stated.** Every marked member has a section, ``Nothing.`` for one
    that raises nothing, so "has not said" is no state a member can be in;
    each one without is named.
@@ -49,7 +52,6 @@ from _lumascope.modules.api_surface import (
     api,
     raises_of,
 )
-from _lumascope.modules.exceptions import Refusal
 from tests.guards.test_every_outcome_joins_the_root import EXCEPTION_CLASSES, UMBRELLAS
 from tests.marked_set import Marked, marked_members, marked_set
 
@@ -63,41 +65,6 @@ _AT_ENTRY_INDENT = re.compile(r'^ {4}\S.*$', re.M)
 _CODE_TOKEN = re.compile(r"``'?([a-z][a-z0-9_]*)'?``")
 # The section of a member that raises nothing a caller handles.
 _NOTHING = '    Nothing.'
-
-# Refusal entries that do not yet say which reason; finished after W0
-# (NEXT_PRIMARY). A pair leaves this set when its entry names its reason.
-_REASON_UNNAMED_PINNED = frozenset(
-    {
-        ('DiagnosticsAPI.exit_led_engineering_mode', 'HardwareCommandRefusedError'),
-        ('CameraAPI.set_auto_exposure', 'CameraSettingUnsupportedError'),
-        ('CameraAPI.set_auto_gain', 'CameraSettingUnsupportedError'),
-        ('CameraAPI.set_black_level', 'CameraSettingOutOfRangeError'),
-        ('CameraAPI.set_black_level', 'CameraSettingUnsupportedError'),
-        ('CameraAPI.set_exposure_ms', 'CameraSettingOutOfRangeError'),
-        ('CameraAPI.set_gain_db', 'CameraSettingOutOfRangeError'),
-        ('ManualRecordingController.start', 'ObjectiveUnknownError'),
-        ('MotionAPI.jog_step_um', 'ObjectiveUnknownError'),
-        ('ProtocolRunner.start_autofocus', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_autofocus_all_steps', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_composite', 'ProtocolRunRefusedError'),
-        # Each run_ waiting form refuses as its start does, and names its
-        # reasons when its start does.
-        ('ProtocolRunner.run_autofocus', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_autofocus_all_steps', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_protocol', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_single_scan', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_zstack', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_protocol', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_single_scan', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_zstack', 'ObjectiveUnknownError'),
-        ('ProtocolRunner.start_zstack', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_composite', 'ProtocolRunRefusedError'),
-        ('ScopeSession.apply_tiling', 'ProtocolRunRefusedError'),
-        ('ScopeSession.apply_zstacking', 'ProtocolRunRefusedError'),
-        ('ScopeSession.run_application_session', 'HardwareCommandRefusedError'),
-        ('ScopeSession.start_go_to_step', 'ProtocolRunRefusedError'),
-    }
-)
 
 
 def _sections(marked: dict[str, Marked] | None = None):
@@ -114,7 +81,8 @@ _ROOT = {cls.__name__: cls for cls in EXCEPTION_CLASSES if issubclass(cls, Lumas
 
 
 def _multi_reason(cls: type) -> bool:
-    return issubclass(cls, Refusal) and not isinstance(getattr(cls, 'reason', None), str)
+    """Whether ``cls`` can carry more than one reason: a refusal, a fault or a notice, read from its ``causes``."""
+    return len(getattr(cls, 'causes', None) or {}) > 1
 
 
 def _prose(sections) -> list[str]:
@@ -158,6 +126,72 @@ def _unread_reasons(sections) -> list[str]:
     return found
 
 
+def _own_reasons(name: str) -> frozenset[str]:
+    """The reasons the class *name* can carry, its ``causes``; none for a class outside the root or without a table."""
+    return frozenset(getattr(_ROOT.get(name), 'causes', {}))
+
+
+def _foreign_reasons(sections) -> list[str]:
+    """Each quoted reason that is not its entry's class's own, which the description publishes as the class's."""
+    found = []
+    for member, section in sections:
+        for name, words in _ENTRY.findall(section or ''):
+            own = _own_reasons(name)
+            foreign = sorted({a or b for a, b in _QUOTED_REASON.findall(words)} - own)
+            if own and foreign:
+                found.append(f'{member}: {name} {foreign}')
+    return found
+
+
+def _doc(entry: Marked) -> str:
+    return inspect.getdoc(_function_of(entry.value)) or ''
+
+
+def _published(doc: str) -> dict[str, frozenset[str]]:
+    """Each class *doc*'s section names, with the reasons published for it: those its entries quote, or every reason of the class when an entry quotes none."""
+    published = {}
+    for name, quoted in raises_of(doc):
+        reasons = frozenset(quoted) if quoted else _own_reasons(name)
+        published[name] = published.get(name, frozenset()) | reasons
+    return published
+
+
+def _waiting_pairs(marked: dict[str, Marked]) -> list[tuple[str, str]]:
+    """``(waiting form, start)`` for every ``start_X`` with a waiting form ``X`` or ``run_X`` on its class.
+
+    A waiting form starts as its start does and waits, so it raises what
+    its start raises. A start whose body calls the bare form hands that
+    form to a lane as the operation's work: the start raises only what
+    refuses the hand-off, the bare form's raises reach the operation, and
+    neither section covers the other, so that pair is not one.
+    """
+    pairs = []
+    for name, entry in sorted(marked.items()):
+        owner, _, member = name.rpartition('.')
+        if entry.field or not member.startswith('start_'):
+            continue
+        bare = member.removeprefix('start_')
+        if re.search(rf'\bself\.{bare}\b', inspect.getsource(_function_of(entry.value))):
+            continue
+        pairs.extend(
+            (waiting, name)
+            for waiting in (f'{owner}.run_{bare}', f'{owner}.{bare}')
+            if waiting in marked and not marked[waiting].field
+        )
+    return pairs
+
+
+def _uncovered(marked: dict[str, Marked]) -> list[str]:
+    found = []
+    for waiting, start in _waiting_pairs(marked):
+        has = _published(_doc(marked[waiting]))
+        for name, reasons in _published(_doc(marked[start])).items():
+            lacking = 'the class' if name not in has else sorted(reasons - has[name])
+            if lacking:
+                found.append(f'{waiting} lacks what {start} raises: {name} {lacking}')
+    return found
+
+
 def test_every_section_is_a_list_of_entries():
     prose = _prose(_sections())
     assert prose == [], 'indent it under its entry, or make it one:\n' + '\n'.join(prose)
@@ -176,7 +210,7 @@ def test_every_class_named_is_under_the_root():
     )
 
 
-def test_every_refusal_with_several_reasons_names_its_reason():
+def test_every_outcome_with_several_reasons_names_its_reason():
     unnamed = {
         (member, name)
         for member, section in _sections()
@@ -184,19 +218,32 @@ def test_every_refusal_with_several_reasons_names_its_reason():
         for name, words in _ENTRY.findall(section)
         if name in _ROOT and _multi_reason(_ROOT[name]) and not _QUOTED_REASON.search(words)
     }
-    assert unnamed - _REASON_UNNAMED_PINNED == set(), (
-        f"quote the reason, as 'not_connected': {sorted(unnamed - _REASON_UNNAMED_PINNED)}"
-    )
-    assert _REASON_UNNAMED_PINNED - unnamed == set(), (
-        f'named now, so take them out of the pin: {sorted(_REASON_UNNAMED_PINNED - unnamed)}'
-    )
+    assert unnamed == set(), f"quote the reason, as 'not_connected': {sorted(unnamed)}"
+
+
+# Words that send the reader to the raised reason for what the entry does
+# not quote: an entry quoting one reason and then saying so published that
+# one alone, for a write the camera could refuse three ways.
+_DEFERS_TO_THE_REASON = re.compile(r'``reason``\s+says\s+how')
+
+
+def test_no_entry_leaves_a_reason_to_its_reason_attribute():
+    """An entry quotes every reason it can meet: a reason it leaves to "its ``reason`` says how" is not published."""
+    deferring = [
+        f'{member}: {name}'
+        for member, section in _sections()
+        if section
+        for name, words in _ENTRY.findall(section)
+        if _DEFERS_TO_THE_REASON.search(words)
+    ]
+    assert deferring == [], 'quote each reason the member can meet:\n' + '\n'.join(deferring)
 
 
 def test_every_member_has_a_section():
     sections = list(_sections())
     functions = {
         '_lumascope.rest.app.build_app',
-        '_lumascope.modules.notification_center.outcome_of',
+        '_lumascope.lvp_logger.configure_logging',
     }
     assert functions <= {name for name, _ in sections}, 'the walk lost the functions'
     without = _without_a_section(sections)
@@ -211,6 +258,27 @@ def test_no_entry_names_an_umbrella():
 def test_every_reason_is_quoted_as_it_is_read():
     unread = _unread_reasons(_sections())
     assert unread == [], "quote each as 'not_connected':\n" + '\n'.join(unread)
+
+
+def test_every_quoted_reason_is_its_class_own():
+    foreign = _foreign_reasons(_sections())
+    assert foreign == [], (
+        "a quoted name is published as the entry's class's reason; give it its own "
+        'entry, or write it unquoted:\n' + '\n'.join(foreign)
+    )
+
+
+def test_a_waiting_form_names_what_its_start_raises():
+    marked = {name: entry for name, entry in marked_set().items() if not entry.field}
+    pairs = _waiting_pairs(marked)
+    assert ('ProtocolRunner.run_zstack', 'ProtocolRunner.start_zstack') in pairs, (
+        'the walk lost the run_ forms'
+    )
+    assert ('ScopeSession.go_to_step', 'ScopeSession.start_go_to_step') in pairs, (
+        'the walk lost the bare waiting forms'
+    )
+    uncovered = _uncovered(marked)
+    assert uncovered == [], 'name in the first what the second raises:\n' + '\n'.join(uncovered)
 
 
 class _Planted:
@@ -251,8 +319,66 @@ class _Planted:
 
         Raises:
             ObjectiveUnknownError: ``'slot_unknown'``, the turret is lost;
-                ``none_selected``, no objective is chosen. ``slot`` is the
+                ``objective_not_confirmed``, no objective is chosen. ``slot`` is the
                 slot asked.
+        """
+
+    @api(reads=True)
+    def a_foreign_reason(self) -> None:
+        """Quotes, under one class, a reason of another.
+
+        Raises:
+            MoveFaultError: ``'stalled'``, the motor stalled; a park refused
+                first is ``'monitor_ended'``.
+        """
+
+    @api(reads=True)
+    def start_drift(self) -> None:
+        """A start whose waiting form has drifted from it.
+
+        Raises:
+            ObjectiveUnknownError: ``'objective_not_confirmed'``, no objective is chosen.
+        """
+
+    @api(reads=True)
+    def run_drift(self) -> None:
+        """Waits for ``start_drift`` and says less than it.
+
+        Raises:
+            Nothing.
+        """
+
+    @api(reads=True)
+    def start_whole(self) -> None:
+        """A start quoting one reason.
+
+        Raises:
+            ObjectiveUnknownError: ``'objective_not_confirmed'``, no objective is chosen.
+        """
+
+    @api(reads=True)
+    def run_whole(self) -> None:
+        """Waits for ``start_whole``, stating the whole class, which covers it.
+
+        Raises:
+            ObjectiveUnknownError: no objective is known.
+        """
+
+    @api(reads=True)
+    def start_handing(self) -> None:
+        """Hands its bare form to a lane, whose raises reach the operation, not this call.
+
+        Raises:
+            Nothing.
+        """
+        return self.handing()
+
+    @api(reads=True)
+    def handing(self) -> None:
+        """The work ``start_handing`` puts on a lane.
+
+        Raises:
+            ObjectiveUnknownError: ``'slot_unknown'``, the turret is lost.
         """
 
 
@@ -266,5 +392,16 @@ def test_the_checks_name_what_they_refuse():
         '_Planted.nothing_and_an_entry: ConfigError',
     ]
     assert _unread_reasons(planted) == [
-        "_Planted.unread_and_read: ObjectiveUnknownError ['none_selected']"
+        "_Planted.unread_and_read: ObjectiveUnknownError ['objective_not_confirmed']"
+    ]
+    assert _foreign_reasons(planted) == [
+        "_Planted.a_foreign_reason: MoveFaultError ['monitor_ended']"
+    ]
+    planted_marked = marked_members({'_Planted': _Planted})
+    assert _waiting_pairs(planted_marked) == [
+        ('_Planted.run_drift', '_Planted.start_drift'),
+        ('_Planted.run_whole', '_Planted.start_whole'),
+    ]
+    assert _uncovered(planted_marked) == [
+        '_Planted.run_drift lacks what _Planted.start_drift raises: ObjectiveUnknownError the class'
     ]

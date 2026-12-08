@@ -9,7 +9,7 @@ neither its lend nor its return told anyone.
 
 A run control needs one more answer: is the scope held by something other
 than the run this control started? Its own run leaves it live as that run's
-Stop; anything else holding the scope greys it.
+Stop; anything else holding the scope, a control session included, greys it.
 """
 
 import pytest
@@ -30,20 +30,20 @@ class TestALentRun:
             run = held.lend().try_claim('protocol', run=run_identity(Caller.REST))
             try:
                 assert session.live_work.has(live_work.WorkKind.PROTOCOL)
-                assert session.sequenced_capture_runner.run_started_by() == Caller.REST
-                assert session.activity_claim.owner == 'diagnostic', (
+                assert session._sequenced_capture_runner.run_started_by() == Caller.REST
+                assert session._activity_claim.owner == 'diagnostic', (
                     'the holder stays the diagnostic, which a refusal names'
                 )
-                assert session.activity_claim.blocking_holder.kind == 'diagnostic'
+                assert session._activity_claim.blocking_holder.kind == 'diagnostic'
             finally:
                 run.release()
             assert not session.live_work.has(live_work.WorkKind.PROTOCOL)
-            assert session.sequenced_capture_runner.run_started_by() is None
+            assert session._sequenced_capture_runner.run_started_by() is None
 
     def test_the_lend_and_the_return_are_each_announced(self):
         session = session_on_a_simulated_scope()
         heard = []
-        session.add_run_state_listener(
+        session.add_status_listener(
             lambda: heard.append(session.live_work.has(live_work.WorkKind.PROTOCOL))
         )
         heard.clear()
@@ -56,11 +56,11 @@ class TestALentRun:
 
     def test_a_recording_lent_from_a_run_leaves_the_run_holding(self):
         session = session_on_a_simulated_scope()
-        run = session.activity_claim.try_claim('protocol', run=run_identity(Caller.GUI))
+        run = session._activity_claim.try_claim('protocol', run=run_identity(Caller.GUI))
         try:
             recording = run.lend().try_claim('recording')
             assert session.live_work.has(live_work.WorkKind.PROTOCOL)
-            assert session.sequenced_capture_runner.run_started_by() == Caller.GUI
+            assert session._sequenced_capture_runner.run_started_by() == Caller.GUI
             recording.release()
             assert session.live_work.has(live_work.WorkKind.PROTOCOL)
         finally:
@@ -84,13 +84,25 @@ class TestHeldByOther:
     def test_any_holder_but_the_given_run_is_other(self, kind):
         session = session_on_a_simulated_scope()
         run = run_identity() if kind == 'protocol' else None
-        held = session.activity_claim.try_claim(kind, run=run)
+        held = session._activity_claim.try_claim(kind, run=run)
         try:
             assert session.held_by_other(None) is True
             # Left out is None: a query string says None by omission.
             assert session.held_by_other() is True
         finally:
             held.release()
+
+    def test_a_control_session_holds_the_scope_for_every_caller_until_it_ends(self):
+        # A GUI run control greys under a REST client's control session, as
+        # every other control does: the answer is the scope's, the holder's
+        # own read included, and it frees when the session ends.
+        session = session_on_a_simulated_scope()
+        session_id = session.take_control('plate reader').control_session_id
+        assert session.held_by_other(None) is True
+        with session.acting_in_control(session_id):
+            assert session.held_by_other(None) is True
+        session.end_control(session_id)
+        assert session.held_by_other(None) is False
 
     def test_the_session_answers_the_engines_answer(self, monkeypatch):
         session = session_on_a_simulated_scope()
@@ -100,8 +112,8 @@ class TestHeldByOther:
             asked.append(run)
             return True
 
-        monkeypatch.setattr(session.sequenced_capture_runner, 'held_by_other', _held_by_other)
-        engine = session.sequenced_capture_runner
+        monkeypatch.setattr(session._sequenced_capture_runner, 'held_by_other', _held_by_other)
+        engine = session._sequenced_capture_runner
         run = EngineRun(
             engine, PendingRunOutcome(), RunWriteBatch(session.file_io_executor)
         ).operation

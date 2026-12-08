@@ -12,15 +12,17 @@ s, live = harness.make_session('p6')
 scope = s.scope
 try:
     # 1) settable through the Session's settings store?
-    before = s.get_settings_snapshot()[LED0]['false_color']
-    s.update_settings(f'{LED0}.false_color', not before)
-    after = s.get_settings_snapshot()[LED0]['false_color']
-    print('1: false_color via session.update_settings:', before, '->', after)
-    print('1: session.get_layer_configs sees:', s.get_layer_configs([LED0])[LED0]['false_color'])
+    before = s.settings_snapshot[LED0]['false_color']
+    s.set_channel_settings(LED0, false_color=not before)
+    after = s.settings_snapshot[LED0]['false_color']
+    print('1: false_color via session.set_setting:', before, '->', after)
+    print(
+        '1: session.get_channel_configs sees:', s.get_channel_configs([LED0])[LED0]['false_color']
+    )
 
     # 2) does it change the bytes on disk?
     from _lumascope.modules.image_save import save_image
-    from _lumascope.modules.layer_record import release_colors
+    from _lumascope.modules.channel_record import release_colors
 
     arr = (np.arange(64 * 64, dtype=np.uint16).reshape(64, 64) % 4096).astype(np.uint16)
     outs = {}

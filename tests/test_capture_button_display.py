@@ -4,12 +4,12 @@
 The session's capture raises, at the call or when its Future settles; the
 button hands either to the one reporter and only displays. A refusal carries a
 reason code for callers that branch on it, and its sentence for the person --
-a user never reads 'exclusive_activity_running'.
+a user never reads 'scope_held'.
 """
 
 import concurrent.futures
 import types
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -18,7 +18,6 @@ from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     ObjectiveUnknownError,
 )
-from _lumascope.modules.scope_session import ShownChannel
 
 
 @pytest.fixture
@@ -28,10 +27,6 @@ def button_ctx():
     ctx = MagicMock()
     ctx.scope_display.use_bullseye = True
     ctx.scope_display.use_crosshairs = False
-    ctx.session.shown_channel = ShownChannel('BF', lit=False)
-    ctx.image_settings.layer_lookup.return_value.ids = {
-        'false_color': types.SimpleNamespace(active=False)
-    }
     original = _app_ctx.ctx
     _app_ctx.ctx = ctx
     # Headless, no UI dispatcher: a settled still's post runs at once.
@@ -50,7 +45,7 @@ def _settled_with(exc):
 def _press(button_ctx, *, raises=None, settles=None):
     from ui.composite_capture import CompositeCapture
 
-    capture = button_ctx.session.manual_capture.capture
+    capture = button_ctx.session.manual_capture.start_save_still
     if raises is not None:
         capture.side_effect = raises
     else:
@@ -63,24 +58,26 @@ def _one_notice(centre_posts):
     return centre_posts[0]
 
 
-@pytest.mark.parametrize('reason', ['exclusive_activity_running', 'capture_in_flight'])
+@pytest.mark.parametrize('reason', ['scope_held', 'capture_in_flight'])
 def test_a_refusal_reads_as_a_sentence(button_ctx, centre_posts, reason):
-    _press(button_ctx, raises=HardwareCommandRefusedError(reason, 'manual_capture.capture'))
+    _press(
+        button_ctx, raises=HardwareCommandRefusedError(reason, 'manual_capture.start_save_still')
+    )
 
-    body = _one_notice(centre_posts).message
+    body = _one_notice(centre_posts).detail
     assert reason not in body
     assert body.endswith('.')
 
 
 def test_a_diagnostics_refusal_shows_its_own_title_and_words(button_ctx, centre_posts):
     refused = HardwareCommandRefusedError(
-        'exclusive_activity_running', 'manual_capture.capture', 'diagnostic'
+        'scope_held', 'manual_capture.start_save_still', 'diagnostic'
     )
     _press(button_ctx, raises=refused)
 
     notice = _one_notice(centre_posts)
     assert notice.title == refused.title
-    assert notice.message == str(refused)
+    assert notice.detail == str(refused)
 
 
 def test_a_capture_failure_shows_the_captures_own_words(button_ctx, centre_posts):
@@ -89,7 +86,7 @@ def test_a_capture_failure_shows_the_captures_own_words(button_ctx, centre_posts
 
     notice = _one_notice(centre_posts)
     assert notice.title == 'Capture Failed'
-    assert notice.message == str(failed)
+    assert notice.detail == str(failed)
 
 
 def test_an_unknown_objective_shows_what_to_do(button_ctx, centre_posts):
@@ -98,34 +95,34 @@ def test_an_unknown_objective_shows_what_to_do(button_ctx, centre_posts):
 
     _press(button_ctx, settles=_settled_with(exc))
 
-    assert _one_notice(centre_posts).message == 'Home the turret, then capture.'
+    assert _one_notice(centre_posts).detail == 'Home the turret, then capture.'
 
 
 def test_anything_else_is_not_shown_raw(button_ctx, centre_posts):
     _press(button_ctx, settles=_settled_with(KeyError('live_folder')))
 
-    assert 'live_folder' not in _one_notice(centre_posts).message
+    assert 'live_folder' not in _one_notice(centre_posts).detail
 
 
-def test_the_button_hands_the_member_what_the_user_sees(button_ctx):
+def test_the_button_hands_the_member_the_overlays_asked_for_and_the_stills_hold(button_ctx):
     from ui.composite_capture import CompositeCapture
+    from ui.ui_helpers import show_captured_still
 
     CompositeCapture.live_capture(object())
 
-    kwargs = button_ctx.session.manual_capture.capture.call_args.kwargs
+    kwargs = button_ctx.session.manual_capture.start_save_still.call_args.kwargs
+    events = kwargs.pop('events')
     assert kwargs == {
-        'false_color_on': False,
         'bullseye': True,
         'crosshairs': False,
     }
+    assert events.frame_captured is show_captured_still
 
 
-def test_a_saved_still_remembers_its_folder(button_ctx, centre_posts, tmp_path):
+def test_a_saved_still_shows_nothing(button_ctx, centre_posts, tmp_path):
     done = concurrent.futures.Future()
-    # a stand-in by design: the button reads only the record's file.
+    # a stand-in by design: the button reads only whether the still settled.
     done.set_result([types.SimpleNamespace(file=tmp_path / 'Manual' / 'live_A1_BF_000001.tiff')])
-    with patch('ui.composite_capture.set_last_save_folder') as remembered:
-        _press(button_ctx, settles=done)
+    _press(button_ctx, settles=done)
 
-    remembered.assert_called_once_with(dir=tmp_path / 'Manual')
     assert centre_posts == []

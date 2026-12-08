@@ -38,6 +38,7 @@ import pathlib
 import pytest
 
 from _lumascope.modules.exceptions import CaptureError
+from _lumascope.modules.config_helpers import get_composite_channels
 from _lumascope.modules.image_mode import OutputFormat
 from _lumascope.modules.run_events import RunEvents
 from tests.test_composite_run_e2e import (
@@ -56,9 +57,9 @@ from tests.stock_channels import LED0, LED1, LED2
 # into one that passes for the wrong reason.
 _COERCION_LOG_FRAGMENT = 'cannot be merged; this run saves'
 
-# The layer whose steps are made to fail. LED0 is never first in the
-# release step order (BF, PC, DF, LED1, LED0, LED2, Lumi, ...), so a run that
-# fails only LED0 always has a successful step before it -- which is what
+# The layer whose steps are made to fail. Every run here acquires BF, which
+# comes before LED0 in the drawers' order (BF, PC, DF, LED0, LED1, ...), so a
+# run that fails only LED0 always has a successful step before it -- which is what
 # makes the strike counter's reset, not just its increment, observable.
 _FAILING = LED0
 
@@ -86,8 +87,8 @@ def _fail_these_channels(camera, step_colors, failing):
 
     real_grab = camera.grab_new_capture
 
-    def step_started(step_index):
-        color = step_colors[step_index]
+    def step_started(started):
+        color = step_colors[started.step_index]
         if color in failing:
             camera.grab_new_capture = lambda timeout_s: None
         else:
@@ -132,7 +133,6 @@ class TestAChannelThatCapturesNothing:
         settings = headless_settings(tmp_path, acquiring=('BF', _FAILING))
         with open_composite_session(settings) as (_session, runner):
             outcome = runner.start_composite(
-                sequence_name='one_of_two',
                 parent_dir=str(tmp_path),
                 events=_fail_these_channels(
                     _session.scope._camera_driver, ('BF', _FAILING), {_FAILING}
@@ -141,7 +141,7 @@ class TestAChannelThatCapturesNothing:
             settled = outcome.result(timeout=120)
 
             assert settled is not None, 'the run never settled its outcome'
-            assert not settled.merged, (
+            assert settled.artifact_path is None, (
                 f'a run that captured one of two channels reported a merge: {settled}'
             )
             assert settled.artifact_path is None, (
@@ -154,13 +154,15 @@ class TestAChannelThatCapturesNothing:
                 f'channel: {_record_rows(run_dir)}'
             )
             # Asserted last so the facts above are checked either way. The
-            # code is the post-processor's own: 'post_processing_failed' is
-            # a build whose every group failed, and the runner relays it as
-            # is. The runner's 'merge_failed' is only the fallback for a
-            # result that carries no reason at all, so a caller seeing it
-            # here would mean the specific code was lost on the way.
-            assert settled.merge_reason == 'post_processing_failed', (
-                f'the outcome named the failure {settled.merge_reason!r}; the '
+            # merge failed with the post-processor's own outcome:
+            # 'post_processing_failed' is a build whose every group failed,
+            # and the runner carries it as the failure beside the merge's
+            # own 'merge_raised', so the specific code is not lost.
+            assert (settled.merge_reason, settled.merge_failure) == (
+                'merge_raised',
+                'post_processing_failed',
+            ), (
+                f'the outcome named the failure {settled.merge_failure!r}; the '
                 f'code is what a REST or SDK caller maps to a response, so it '
                 f'is part of the contract, not prose'
             )
@@ -180,7 +182,6 @@ class TestAChannelThatCapturesNothing:
         settings = headless_settings(tmp_path, acquiring=('BF', _FAILING))
         with open_composite_session(settings) as (_session, runner):
             runner.start_composite(
-                sequence_name='no_file',
                 parent_dir=str(tmp_path),
                 events=_fail_these_channels(
                     _session.scope._camera_driver, ('BF', _FAILING), {_FAILING}
@@ -207,14 +208,13 @@ class TestAChannelThatCapturesNothing:
         with open_composite_session(settings) as (_session, runner):
             with pytest.raises(CaptureError) as excinfo:
                 runner.run_composite(
-                    sequence_name='typed_raise',
                     parent_dir=str(tmp_path),
                     events=_fail_these_channels(
                         _session.scope._camera_driver, ('BF', _FAILING), {_FAILING}
                     ),
                 )
 
-            assert excinfo.value.reason == 'merge_error'
+            assert excinfo.value.reason == 'merge_raised'
             assert excinfo.value.merge_failure == 'post_processing_failed', (
                 f'the raise carried {excinfo.value.merge_failure!r}, not the '
                 f"post-processor's code for a build whose every group failed"
@@ -229,15 +229,19 @@ class TestAChannelThatCapturesNothing:
         settings = headless_settings(tmp_path, acquiring=step_colors)
         with open_composite_session(settings) as (_session, runner):
             outcome = runner.start_composite(
-                sequence_name='two_of_three',
                 parent_dir=str(tmp_path),
-                events=_fail_these_channels(_session.scope._camera_driver, step_colors, {_FAILING}),
+                events=_fail_these_channels(
+                    _session.scope._camera_driver, get_composite_channels(settings), {_FAILING}
+                ),
             )
             settled = outcome.result(timeout=120)
 
-            assert settled is not None and not settled.merged, settled
+            assert settled is not None and settled.artifact_path is None, settled
             assert settled.artifact_path is None, settled
-            assert settled.merge_reason == 'post_processing_failed', settled
+            assert (settled.merge_reason, settled.merge_failure) == (
+                'merge_raised',
+                'post_processing_failed',
+            ), settled
             assert settled.status == 'incomplete', settled
 
             run_dir = single_run_dir(tmp_path)
@@ -265,12 +269,12 @@ class TestTheThreeStrikeFatalAbort:
             # still produces the failures this abort counts.
             session.scope._camera_driver.grab_new_capture = lambda timeout_s: None
 
-            outcome = runner.start_composite(sequence_name='fatal', parent_dir=str(tmp_path))
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
             settled = outcome.result(timeout=120)
 
             assert settled is not None, 'the aborted run never settled its outcome'
             assert outcome.files.result(timeout=120) is not None, 'the run never finished its files'
-            assert not settled.merged, f'an aborted run reported a merge: {settled}'
+            assert settled.artifact_path is None, f'an aborted run reported a merge: {settled}'
             # The two vocabularies, separated. status says the RUN failed;
             # reason says what killed it. Before they shared one field the
             # best a caller could read was the word 'failed', which is also
@@ -281,7 +285,7 @@ class TestTheThreeStrikeFatalAbort:
                 f'the outcome named the cause {settled.reason!r}; a caller '
                 f'cannot tell a dead camera from a failed merge that way'
             )
-            assert settled.merge_reason == '', (
+            assert settled.merge_reason is None, (
                 'the run died before any merge, so there is no merge verdict to report'
             )
 
@@ -308,11 +312,9 @@ class TestTheThreeStrikeFatalAbort:
             # still produces the failures this abort counts.
             session.scope._camera_driver.grab_new_capture = lambda timeout_s: None
 
-            runner.start_composite(sequence_name='released', parent_dir=str(tmp_path)).result(
-                timeout=120
-            )
+            runner.start_composite(parent_dir=str(tmp_path)).result(timeout=120)
 
-            assert session.activity_claim.run_holder is None, (
+            assert session._activity_claim.run_holder is None, (
                 'the aborted run still held the activity claim after settling'
             )
 
@@ -329,7 +331,9 @@ class TestTheThreeStrikeFatalAbort:
             # PC is an LED layer this run does not acquire, so it can only
             # be lit at the end by the return-to-original restore.
             session.scope.illumination.led_on('PC', 30.0)
-            assert led_board.read_led_current(session.scope.illumination.color2ch('PC')) > 0, (
+            assert (
+                led_board.read_led_current(session.scope.illumination.led_address_of('PC')) > 0
+            ), (
                 'the pre-run channel never lit, so the restore this test '
                 'exists to override was never armed'
             )
@@ -339,9 +343,7 @@ class TestTheThreeStrikeFatalAbort:
             # delivered and saved, so only a grab that returns nothing
             # still produces the failures this abort counts.
             session.scope._camera_driver.grab_new_capture = lambda timeout_s: None
-            runner.start_composite(sequence_name='dark', parent_dir=str(tmp_path)).result(
-                timeout=120
-            )
+            runner.start_composite(parent_dir=str(tmp_path)).result(timeout=120)
 
             lit = {
                 channel: led_board.read_led_current(channel)
@@ -369,9 +371,7 @@ class TestTheFormatTheCompositeFollows:
         with open_composite_session(settings) as (_session, runner):
             with caplog.at_level(logging.INFO):
                 artifact = pathlib.Path(
-                    runner.run_composite(
-                        sequence_name='live_jpg', parent_dir=str(tmp_path)
-                    ).artifact_path
+                    runner.run_composite(parent_dir=str(tmp_path)).artifact_path
                 )
 
             run_dir = single_run_dir(tmp_path)
@@ -399,9 +399,7 @@ class TestTheFormatTheCompositeFollows:
         with open_composite_session(settings) as (_session, runner):
             with caplog.at_level(logging.INFO):
                 artifact = pathlib.Path(
-                    runner.run_composite(
-                        sequence_name='coerced', parent_dir=str(tmp_path)
-                    ).artifact_path
+                    runner.run_composite(parent_dir=str(tmp_path)).artifact_path
                 )
 
             assert artifact.name.endswith('.ome.tiff'), (

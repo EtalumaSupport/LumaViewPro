@@ -119,7 +119,7 @@ def _fragile_pin_counts():
 # Pinned at 132d09a9 (beta35). Lower a value in the same commit that moves
 # the assertion to a seam or justifies the read; never raise one.
 _FRAGILE_PIN = {
-    'tests/test_audit_fixes.py': 53,
+    'tests/test_audit_fixes.py': 45,
     # 2 -> 1: the read of lumaviewpro.py's banner call went with the call;
     # the session's bring-up writing the banner is driven in a real process
     # by tests/test_every_session_host_logs_its_environment_once.py.
@@ -137,14 +137,15 @@ _FRAGILE_PIN = {
     'tests/test_histogram_display_gating.py': 1,
     'tests/test_image_mode.py': 2,
     'tests/test_installer_log_capture.py': 1,
-    'tests/test_issue_629_zproj_picker.py': 1,
     'tests/test_issue_684_jpg_quality_row.py': 1,
     'tests/test_issue_691_video_duration.py': 1,
     'tests/test_issue_697_nav_led_sweep.py': 3,
-    'tests/test_issue_749_color2ch_contract.py': 1,
-    'tests/test_least_astonishment_fixes.py': 7,
+    'tests/test_issue_749_led_address_of_contract.py': 1,
+    # 7 -> 4: the z-projection picker's shape went with the helper; where a
+    # build's folder is asked for is driven through the member by
+    # tests/test_a_build_asks_for_its_folder_where_its_captures_are.py.
+    'tests/test_least_astonishment_fixes.py': 4,
     'tests/test_led_ack_and_tsr_filename.py': 1,
-    'tests/test_logger_bundle_single_owner.py': 1,
     'tests/test_manual_recording_controller.py': 1,
     'tests/test_popup_close_button.py': 2,
     'tests/test_protocol_modules.py': 1,
@@ -153,7 +154,6 @@ _FRAGILE_PIN = {
     'tests/test_record_path_buffer_reuse.py': 1,
     'tests/test_root_logging_capture.py': 1,
     'tests/test_run_encoding_ssot.py': 1,
-    'tests/test_single_instance_popup_focus.py': 1,
     'tests/test_stitcher.py': 2,
     'tests/test_tsr_cluster_fix.py': 3,
 }

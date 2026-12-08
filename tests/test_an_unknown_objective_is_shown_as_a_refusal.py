@@ -40,7 +40,7 @@ def _assert_shown_once_as_a_refusal(centre_posts, popups, caplog, error):
     from _lumascope.modules.notification_center import REFUSAL_OPERATION_KEY, Severity
 
     shown = [n for n in centre_posts if n.severity in (Severity.WARNING, Severity.ERROR)]
-    assert [(n.severity.name.lower(), n.message) for n in shown] == [('warning', str(error))]
+    assert [(n.severity.name.lower(), n.detail) for n in shown] == [('warning', str(error))]
     assert shown[0].solicited is True
     assert shown[0].operation_key == REFUSAL_OPERATION_KEY
     assert popups == []
@@ -67,9 +67,10 @@ class TestNewProtocol:
             # The panel's redraw runs whatever the outcome; it draws nothing here.
             update_step_ui=lambda: None,
             # The protocol on screen, whose schedule New starts from.
-            _protocol=SimpleNamespace(period_s=lambda: None, duration_s=lambda: None),
+            _protocol=SimpleNamespace(period_s=None, duration_s=None),
         )
-        return ps.ProtocolSettings.new_protocol, stand, refused.value
+        # The build New runs once nothing unsaved stands in the way.
+        return ps.ProtocolSettings._new_protocol, stand, refused.value
 
     def test_an_unknown_objective_is_shown_once_as_a_refusal(
         self, panel, centre_posts, popups, caplog

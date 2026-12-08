@@ -8,20 +8,22 @@ the live display worker.
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import re
-import uuid
 from dataclasses import asdict, dataclass
 from collections.abc import Callable
 
 import cv2
 import numpy as np
 
+from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.lvp_logger import logger
-from _lumascope.modules import image_mode, image_utils, wall_time
-from _lumascope.modules.layer_record import GREY, ChannelColors, Color, stored_key
+from _lumascope.modules import image_mode, image_utils, path_utils, wall_time
+from _lumascope.modules.channel_record import GRAY, ChannelColors, image_color
+from _lumascope.modules.common_utils import causes_in_words, room_to_write
+from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.exceptions import (
+    InputFramesUnusableError,
     PostProcessingFailedError,
     PostProcessingOperation,
     PostProcessingRefusedError,
@@ -39,16 +41,46 @@ QUANTITATIVE_USE_WARNING = (
 MAX_IMAGE_PIXELS = 100_000_000
 
 
-@dataclass(frozen=True)
-class QuickEnhanceSettings:
-    """Fixed, non-AI recipe for deterministic visual enhancement."""
+def recipe_of(image_path: pathlib.Path) -> pathlib.Path:
+    """Where the recipe of *image_path* is, were it an enhance's copy.
 
+    An enhance names its copy and the copy's recipe from one stem, so the
+    recipe beside an image is what makes it a copy.
+    """
+    return image_path.with_name(f'{image_utils.name_without_format(image_path)}.recipe.json')
+
+
+@dataclass(frozen=True, kw_only=True)
+class QuickEnhanceSettings:
+    """Fixed, non-AI recipe for deterministic visual enhancement.
+
+    Each step runs on its own switch. The switches are the user's, stored in
+    the live settings under ``quick_enhance``, and have no default here: the
+    settings template is their one home, so every construction names them.
+    The numbers are the recipe's own and are fixed.
+    """
+
+    auto_levels_enabled: bool
+    gamma_enabled: bool
+    illumination_correction_enabled: bool
+    denoise_enabled: bool
+    sharpen_enabled: bool
     low_percentile: float = 1.0
     high_percentile: float = 99.0
     gamma: float = 0.9
-    illumination_correction_enabled: bool = True
-    denoise_enabled: bool = False
+    # The upper share of the sampled brightness left out of the plane's fit,
+    # so the objects themselves do not pull the plane toward them.
+    illumination_fit_excludes_upper_percentile: float = 10.0
+    # The fit samples the image on a stride of ceil(sqrt(size / target)), so
+    # its sample count is near this number, not capped by it.
+    illumination_fit_sample_target: int = 100_000
     denoise_kernel_size: int = 3
+    sharpen_sigma_px: float = 1.0
+    sharpen_gain: float = 0.65
+    # Sharpening is gated to the signal: none at or below the background
+    # percentile, full from the top percentile up.
+    sharpen_gate_background_percentile: float = 65.0
+    sharpen_gate_top_percentile: float = 95.0
 
 
 class QuickEnhancer:
@@ -65,17 +97,39 @@ class QuickEnhancer:
         if dtype not in (np.dtype(np.uint8), np.dtype(np.uint16)):
             errors.append('Quick Enhance supports uint8 and uint16 images only.')
         container_bits = dtype.itemsize * 8
-        if (
-            not isinstance(significant_bits, (int, np.integer))
-            or not 1 <= significant_bits <= container_bits
-        ):
+        if not is_integer_number(significant_bits) or not 1 <= significant_bits <= container_bits:
             errors.append(f'Significant bits must be between 1 and {container_bits}.')
         if not 0 <= settings.low_percentile < settings.high_percentile <= 100:
             errors.append('Low percentile must be below high percentile, within 0 to 100.')
         if not 0.5 <= settings.gamma <= 2.0:
             errors.append('Gamma must be between 0.5 and 2.0.')
-        if settings.denoise_kernel_size not in (3, 5, 7):
-            errors.append('Denoise kernel must be 3, 5, or 7 pixels.')
+        # The denoise runs on float pixels, which OpenCV's median filter takes
+        # only at kernel 3 or 5; above 5 it requires 8-bit input and asserts.
+        if settings.denoise_kernel_size not in (3, 5):
+            errors.append('Denoise kernel must be 3 or 5 pixels.')
+        if not 0 <= settings.illumination_fit_excludes_upper_percentile < 100:
+            errors.append('The illumination fit must exclude from 0 to below 100 percent.')
+        if (
+            not is_integer_number(settings.illumination_fit_sample_target)
+            or settings.illumination_fit_sample_target < 1
+        ):
+            errors.append(
+                'The illumination fit sample target must be a whole number of at least 1.'
+            )
+        if not settings.sharpen_sigma_px > 0:
+            errors.append('Sharpen sigma must be above 0 pixels.')
+        if not settings.sharpen_gain >= 0:
+            errors.append('Sharpen gain must be 0 or more.')
+        if not (
+            0
+            <= settings.sharpen_gate_background_percentile
+            < settings.sharpen_gate_top_percentile
+            <= 100
+        ):
+            errors.append(
+                'Sharpen gate background percentile must be below its top percentile, '
+                'within 0 to 100.'
+            )
         return errors
 
     @staticmethod
@@ -125,31 +179,25 @@ class QuickEnhancer:
         return None
 
     @staticmethod
-    def _channel_color(channel: str | None, channel_colors: ChannelColors) -> Color:
-        """The colour a derived image of ``channel`` is shown in: a layer's
-        colour in ``channel_colors`` (a stored old name's is its stock key's),
-        and grey for a source that names none (a foreign file, a composite,
-        an unrecognised token)."""
-        return channel_colors.get(stored_key(channel), GREY)
-
-    @staticmethod
     def colorize_mono_for_visual_output(
         image: np.ndarray, channel: str | None, channel_colors: ChannelColors
     ) -> np.ndarray:
-        """Return RGB false color for a mono derived image of a coloured channel.
+        """Return RGB false color for a mono derived image of a colored channel.
 
         Quick Enhance is a visual-export path. It retains mono images of a
-        grey channel (transmitted light, an unknown source) as mono, while
-        a coloured channel receives its display color only in the derived
+        gray channel (transmitted light, an unknown source) as mono, while
+        a colored channel receives its display color only in the derived
         output.
         """
-        color = QuickEnhancer._channel_color(channel, channel_colors)
-        if image.ndim == 2 and color != GREY:
+        color = image_color(channel, channel_colors)
+        if image.ndim == 2 and color != GRAY:
             return image_utils.mono_to_rgb_falsecolor(image, color)
         return image
 
     @staticmethod
-    def _apply_guarded_unsharp(channels: np.ndarray, is_mono: bool) -> np.ndarray:
+    def _apply_guarded_unsharp(
+        channels: np.ndarray, is_mono: bool, settings: QuickEnhanceSettings
+    ) -> np.ndarray:
         """Sharpen signal edges without amplifying the dark background."""
         if min(channels.shape[:2]) < 3:
             return channels
@@ -157,21 +205,23 @@ class QuickEnhancer:
         finite = intensity[np.isfinite(intensity)]
         if finite.size == 0:
             return channels
-        background = float(np.percentile(finite, 65.0))
-        signal_top = float(np.percentile(finite, 95.0))
+        background = float(np.percentile(finite, settings.sharpen_gate_background_percentile))
+        signal_top = float(np.percentile(finite, settings.sharpen_gate_top_percentile))
         if signal_top <= background:
             signal_top = float(finite.max())
         if signal_top <= background:
             return channels
 
-        blurred = cv2.GaussianBlur(intensity.astype(np.float32, copy=False), (0, 0), 1.0)
+        blurred = cv2.GaussianBlur(
+            intensity.astype(np.float32, copy=False), (0, 0), settings.sharpen_sigma_px
+        )
         signal_gate = np.clip(
             (intensity - background) / max(signal_top - background, 1.0 / 65535.0),
             0.0,
             1.0,
         )
         sharpened_intensity = np.clip(
-            intensity + 0.65 * (intensity - blurred) * signal_gate,
+            intensity + settings.sharpen_gain * (intensity - blurred) * signal_gate,
             0.0,
             1.0,
         )
@@ -213,8 +263,10 @@ class QuickEnhancer:
         channels = source_channels.copy()
         intensity = channels if is_mono else channels.mean(axis=2)
 
-        if settings.illumination_correction_enabled and min(image.shape) >= 3:
-            illumination = self._global_illumination_plane(intensity)
+        # The size gates read the spatial size alone: a colour image's channel
+        # axis is not a dimension a kernel or a fit runs along.
+        if settings.illumination_correction_enabled and min(image.shape[:2]) >= 3:
+            illumination = self._global_illumination_plane(intensity, settings)
             # The global plane corrects field-scale illumination drift without
             # following individual objects, so it cannot add dark edge halos.
             # The reference restores the scene's overall brightness.
@@ -232,21 +284,28 @@ class QuickEnhancer:
             gain = intensity / np.maximum(original_intensity, 1.0 / 65535.0)
             channels = np.clip(source_channels * gain[..., np.newaxis], 0.0, 1.0)
 
-        if settings.denoise_enabled and min(image.shape) >= settings.denoise_kernel_size:
+        if settings.denoise_enabled and min(image.shape[:2]) >= settings.denoise_kernel_size:
             channels = cv2.medianBlur(channels, int(settings.denoise_kernel_size))
 
-        levels_source = channels if is_mono else channels.mean(axis=2)
-        finite = levels_source[np.isfinite(levels_source)]
-        if finite.size == 0:
-            return image.copy()
-        black, white = np.percentile(
-            finite, (float(settings.low_percentile), float(settings.high_percentile))
-        )
-        if white > black:
-            channels = np.clip((channels - black) / (white - black), 0.0, 1.0)
-            if settings.gamma != 1.0:
-                channels = np.power(channels, float(settings.gamma), dtype=np.float32)
-        channels = self._apply_guarded_unsharp(channels, is_mono)
+        # Gamma follows the stretch: a flat image, which auto-levels leaves as
+        # it is, gamma leaves as it is too. With auto-levels off, gamma runs
+        # on the image's own values.
+        levels_found_a_range = True
+        if settings.auto_levels_enabled:
+            levels_source = channels if is_mono else channels.mean(axis=2)
+            finite = levels_source[np.isfinite(levels_source)]
+            if finite.size == 0:
+                return image.copy()
+            black, white = np.percentile(
+                finite, (float(settings.low_percentile), float(settings.high_percentile))
+            )
+            levels_found_a_range = white > black
+            if levels_found_a_range:
+                channels = np.clip((channels - black) / (white - black), 0.0, 1.0)
+        if settings.gamma_enabled and levels_found_a_range and settings.gamma != 1.0:
+            channels = np.power(channels, float(settings.gamma), dtype=np.float32)
+        if settings.sharpen_enabled:
+            channels = self._apply_guarded_unsharp(channels, is_mono, settings)
 
         restored = image.copy()
         enhanced_channels = np.rint(np.clip(channels, 0.0, 1.0) * source_max).astype(
@@ -258,16 +317,22 @@ class QuickEnhancer:
         return restored
 
     @staticmethod
-    def _global_illumination_plane(intensity: np.ndarray) -> np.ndarray:
+    def _global_illumination_plane(
+        intensity: np.ndarray, settings: QuickEnhanceSettings
+    ) -> np.ndarray:
         """Fit a robust field-scale illumination plane, never a local object map."""
         height, width = intensity.shape
-        stride = max(1, int(np.ceil(np.sqrt(intensity.size / 100_000))))
+        stride = max(
+            1, int(np.ceil(np.sqrt(intensity.size / settings.illumination_fit_sample_target)))
+        )
         sample = intensity[::stride, ::stride]
         values = sample.reshape(-1)
         finite = np.isfinite(values)
         if finite.sum() < 3:
             return np.full_like(intensity, float(np.nanmedian(intensity)))
-        cutoff = np.percentile(values[finite], 90.0)
+        cutoff = np.percentile(
+            values[finite], 100 - settings.illumination_fit_excludes_upper_percentile
+        )
         fit_mask = finite & (values <= cutoff)
         if fit_mask.sum() < 3:
             fit_mask = finite
@@ -308,25 +373,30 @@ class QuickEnhancer:
             'significant_bits': int(significant_bits),
             'operations': {
                 'auto_levels': {
-                    'enabled': True,
+                    'enabled': settings.auto_levels_enabled,
                     'low_percentile': settings.low_percentile,
                     'high_percentile': settings.high_percentile,
                 },
-                'gamma': {'enabled': settings.gamma != 1.0, 'value': settings.gamma},
+                'gamma': {'enabled': settings.gamma_enabled, 'value': settings.gamma},
                 'illumination_correction': {
                     'enabled': settings.illumination_correction_enabled,
                     'method': 'global_plane_normalization',
-                    'fit_excludes_upper_percentile': 10.0,
+                    'fit_excludes_upper_percentile': (
+                        settings.illumination_fit_excludes_upper_percentile
+                    ),
+                    'fit_sample_target': settings.illumination_fit_sample_target,
                 },
                 'denoise': {
                     'enabled': settings.denoise_enabled,
                     'kernel_size': settings.denoise_kernel_size,
                 },
                 'sharpen': {
-                    'enabled': True,
+                    'enabled': settings.sharpen_enabled,
                     'method': 'signal_gated_unsharp_mask',
-                    'sigma_px': 1.0,
-                    'gain': 0.65,
+                    'sigma_px': settings.sharpen_sigma_px,
+                    'gain': settings.sharpen_gain,
+                    'gate_background_percentile': settings.sharpen_gate_background_percentile,
+                    'gate_top_percentile': settings.sharpen_gate_top_percentile,
                 },
             },
             'settings': asdict(settings),
@@ -341,6 +411,16 @@ class QuickEnhancer:
         *,
         channel_colors: ChannelColors,
     ) -> dict:
+        """Enhance *source_path* to its own derived file and recipe beside it.
+
+        Raises:
+            PostProcessingRefusedError: ``'image_unreadable'``, the source cannot
+                be read as an image.
+            PostProcessingFailedError: the disk has no room for the enhanced
+                file (``common_utils.room_to_write``); nothing was written.
+                Its one ``errors`` pair is the source's name and why.
+            OSError: the enhanced file or its recipe could not be written.
+        """
         source_path = pathlib.Path(source_path)
         try:
             # The white is not used: the enhance stretches its output across
@@ -353,8 +433,10 @@ class QuickEnhancer:
             # is the file the caller chose, not the enhance.
             raise PostProcessingRefusedError(
                 operation=QUICK_ENHANCE_OPERATION,
-                reason='unreadable',
-                message=f'{source_path.name} cannot be enhanced: {e}.',
+                reason='image_unreadable',
+                # The reader's refusal is a sentence of its own, its period kept.
+                message=f'{source_path.name} cannot be enhanced: {e}',
+                detail=e.detail if isinstance(e, InputFramesUnusableError) else None,
             ) from e
         legacy_channel = self._legacy_false_color_channel(source_pixels)
         image = (
@@ -365,40 +447,46 @@ class QuickEnhancer:
         output = self.apply(image, settings, significant_bits)
         output_path, recipe_path = self._next_output_paths(source_path)
 
-        temp_output = output_path.with_name(f'.{output_path.stem}.{uuid.uuid4().hex}.tmp.tif')
-        temp_recipe = recipe_path.with_name(f'.{recipe_path.name}.{uuid.uuid4().hex}.tmp')
-        try:
-            # Read once: the channel and the output's record both come from it.
-            source_record = image_utils.read_file_record(source_path)
-            channel = str(
-                self._source_channel(
-                    source_path,
-                    source_pixels=source_pixels,
-                    source_record=source_record,
-                )
-                or 'Unknown'
+        # Read once: the channel and the output's record both come from it.
+        source_record = image_utils.read_file_record(source_path)
+        channel = str(
+            self._source_channel(
+                source_path,
+                source_pixels=source_pixels,
+                source_record=source_record,
             )
-            metadata = image_utils.build_postproc_output_metadata(
-                input_records=[source_record],
-                channel=channel,
-                significant_bits=significant_bits,
-                adds_frames=False,
+            or 'Unknown'
+        )
+        metadata = image_utils.build_postproc_output_metadata(
+            input_records=[source_record],
+            channel=channel,
+            significant_bits=significant_bits,
+            adds_frames=False,
+        )
+        output_for_write = self.colorize_mono_for_visual_output(output, channel, channel_colors)
+        if output_for_write.ndim == 3 and output_for_write.shape[2] == 4:
+            # The TIFF writer supports RGB samples, not RGBA. Alpha is a
+            # display-only component for these composite inputs, so retain
+            # the enhanced RGB data and preserve the Composite metadata.
+            output_for_write = output_for_write[..., :3]
+        # Judged as a run's write is, on the pixels it will write, before
+        # anything is: a disk short of room for this image is short for the
+        # images after it too.
+        no_room = room_to_write(
+            output_path.parent,
+            f'the enhanced {source_path.name}',
+            output_for_write.nbytes / (1024**2),
+        )
+        if no_room is not None:
+            raise PostProcessingFailedError(
+                operation=QUICK_ENHANCE_OPERATION,
+                missing=no_room,
+                errors=[(source_path.name, no_room)],
             )
-            output_for_write = self.colorize_mono_for_visual_output(output, channel, channel_colors)
-            if output_for_write.ndim == 3 and output_for_write.shape[2] == 4:
-                # The TIFF writer supports RGB samples, not RGBA. Alpha is a
-                # display-only component for these composite inputs, so retain
-                # the enhanced RGB data and preserve the Composite metadata.
-                output_for_write = output_for_write[..., :3]
-            if not image_utils.is_tiff(source_path) and output_for_write.ndim == 3:
-                # cv2 loads PNG/JPEG in BGR(A), whereas TIFF metadata and the
-                # project's TIFF writer are RGB-native. Convert the alpha-free
-                # display payload so a Composite PNG cannot reintroduce RGBA.
-                output_for_write = cv2.cvtColor(
-                    output_for_write,
-                    cv2.COLOR_BGR2RGB,
-                )
-            render_color = self._channel_color(channel, channel_colors)
+
+        # The recipe takes its name first, inside the image's block.
+        with path_utils.written_whole(output_path) as temp_output:
+            render_color = image_color(channel, channel_colors)
             image_utils.write_tiff(
                 data=output_for_write,
                 file_loc=temp_output,
@@ -418,16 +506,8 @@ class QuickEnhancer:
                 output_dtype=output.dtype,
                 significant_bits=significant_bits,
             )
-            temp_recipe.write_text(json.dumps(recipe, indent=2), encoding='utf-8')
-            os.replace(temp_recipe, recipe_path)
-            os.replace(temp_output, output_path)
-        except (OSError, ValueError, cv2.error, MemoryError):
-            for temporary in (temp_output, temp_recipe):
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    logger.warning('[QuickEnhance] Could not remove temporary file %s', temporary)
-            raise
+            with path_utils.written_whole(recipe_path) as temp_recipe:
+                temp_recipe.write_text(json.dumps(recipe, indent=2), encoding='utf-8')
 
         if display_callback is not None:
             try:
@@ -450,24 +530,37 @@ class QuickEnhancer:
     ) -> dict:
         """Enhance every supported image in *folder*, each to its own derived file.
 
-        Returns only when every image was enhanced.
+        An enhance's own copy, the image with its recipe beside it
+        (``recipe_of``), is not enhanced again.
+
+        Returns only when every image was enhanced. An image that cannot be
+        read, enhanced or written is skipped and the next is tried; the first
+        the disk has no room for stops the folder there.
 
         Raises:
-            PostProcessingRefusedError: The folder holds no image this can
+            PostProcessingRefusedError: ``'no_images'``, the folder holds no
+                image file to enhance; ``'no_data'``, none of its images is one this can
                 enhance.
-            PostProcessingFailedError: Some images could not be enhanced;
-                what was saved rides along.
+            PostProcessingFailedError: Some images could not be enhanced, or
+                the enhance stopped at an image the disk had no room for,
+                naming it and how many were not reached; what was saved
+                rides along.
         """
         folder = pathlib.Path(folder)
         files = sorted(
             path
             for path in folder.iterdir()
-            if path.is_file()
-            and image_utils.is_image(path)
-            and '_enhanced' not in path.stem.lower()
+            if path.is_file() and image_utils.is_image(path) and not recipe_of(path).is_file()
         )
+        if not files:
+            raise PostProcessingRefusedError(
+                operation=QUICK_ENHANCE_OPERATION,
+                reason='no_images',
+                message='The folder holds no image Quick Enhance can read.',
+            )
         created = []
         skipped = []
+        stopped = None
         total = len(files)
         for completed, source_path in enumerate(files, start=1):
             try:
@@ -479,17 +572,42 @@ class QuickEnhancer:
                         channel_colors=channel_colors,
                     )
                 )
+            except PostProcessingFailedError as no_room:
+                # Raised below, after what was saved is gathered.
+                stopped = no_room
+                break
             except (PostProcessingRefusedError, OSError, ValueError, cv2.error, MemoryError) as exc:
                 logger.warning('[QuickEnhance] Skipping %s: %s', source_path, exc, exc_info=True)
                 skipped.append(
                     {
                         'source_path': source_path,
-                        'error': str(exc),
+                        'error': cause_in_words(exc),
                         'refused': isinstance(exc, PostProcessingRefusedError),
                     }
                 )
             if progress_callback is not None:
                 progress_callback(completed, total, source_path)
+        failures = [(item['source_path'].name, item['error']) for item in skipped]
+        if stopped is not None:
+            produced = [str(item['output_path']) for item in created]
+            ((stopped_at, no_room_words),) = stopped.errors
+            not_reached = total - len(created) - len(skipped) - 1
+            skipped_note = (
+                f' {len(skipped)} image(s) could not be enhanced: {causes_in_words(failures)}.'
+                if skipped
+                else ''
+            )
+            raise PostProcessingFailedError(
+                operation=QUICK_ENHANCE_OPERATION,
+                missing=(
+                    f'{len(created)} of {total} image(s) were enhanced, and it stopped at '
+                    f'{stopped_at}: {no_room_words} {not_reached} image(s) were not reached.'
+                    f'{skipped_note}'
+                ),
+                produced_paths=produced,
+                output_folder=str(folder),
+                errors=[*failures, *stopped.errors],
+            ) from stopped
         # Nothing enhanced and nothing failed in the enhance itself: the
         # folder holds no image this can read, as the cell count says of it.
         if not created and all(item['refused'] for item in skipped):
@@ -497,19 +615,21 @@ class QuickEnhancer:
                 operation=QUICK_ENHANCE_OPERATION,
                 reason='no_data',
                 message=(
-                    f'None of the {total} image(s) in the folder can be read by Quick Enhance.'
-                    if files
-                    else 'The folder holds no image Quick Enhance can read.'
+                    f'None of the {total} image(s) in the folder can be read by Quick '
+                    f'Enhance: {causes_in_words(failures)}.'
                 ),
             )
         if skipped:
             produced = [str(item['output_path']) for item in created]
             raise PostProcessingFailedError(
                 operation=QUICK_ENHANCE_OPERATION,
-                missing=f'{len(skipped)} of {total} image(s) could not be enhanced.',
+                missing=(
+                    f'{len(skipped)} of {total} image(s) could not be enhanced: '
+                    f'{causes_in_words(failures)}.'
+                ),
                 produced_paths=produced,
-                output_root=str(folder),
-                errors=[f'{item["source_path"].name}: {item["error"]}' for item in skipped],
+                output_folder=str(folder),
+                errors=failures,
             )
         return {
             'status': True,
@@ -538,22 +658,24 @@ class QuickEnhancer:
         only the last suffix, so ``exp1.5uM_BF.tiff`` keeps its ``.5uM``. A
         name is taken while the image in either format or the recipe exists,
         so ``a.tiff`` and ``a.ome.tiff`` in one folder never share a recipe.
+        A taken name moves to ``<name>_enhanced_001`` and on
+        (``path_utils.free_stem``).
+
+        Raises:
+            FileExistsError: ``<name>_enhanced`` and its first
+                ``path_utils.MAX_COLLISION_SUFFIX`` numbered variants are all
+                taken.
         """
+        base = image_utils.name_without_format(source_path)
         if image_utils.is_ome_tiff(source_path):
-            base = source_path.name[: -len(''.join(source_path.suffixes[-2:]))]
             output_format = image_mode.OutputFormat.OME_TIFF
         else:
-            base = source_path.stem
             output_format = image_mode.OutputFormat.TIFF
         suffix = image_utils.derived_file_suffix(output_format)
-        for index in range(1, 10_002):
-            stem = f'{base}_enhanced' if index == 1 else f'{base}_enhanced_{index}'
-            taken = (f'{stem}.ome.tiff', f'{stem}.tiff', f'{stem}.recipe.json')
-            if not any(source_path.with_name(name).exists() for name in taken):
-                return (
-                    source_path.with_name(f'{stem}{suffix}'),
-                    source_path.with_name(f'{stem}.recipe.json'),
-                )
-        raise FileExistsError(
-            f'Could not choose a derived filename for {source_path.name}: too many existing exports.'
+        stem = path_utils.free_stem(
+            source_path.parent, f'{base}_enhanced', ('.ome.tiff', '.tiff', '.recipe.json')
+        )
+        return (
+            source_path.with_name(f'{stem}{suffix}'),
+            source_path.with_name(f'{stem}.recipe.json'),
         )

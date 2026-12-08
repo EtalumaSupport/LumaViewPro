@@ -11,10 +11,13 @@ from fractions import Fraction
 # a different container and codec.
 import av
 import numpy as np
+from av.error import FFmpegError
 
 import _lumascope.modules.image_utils as image_utils
+import _lumascope.modules.path_utils as path_utils
 import _lumascope.modules.wall_time as wall_time
-from _lumascope.modules.layer_record import GREY, Color
+from _lumascope.modules.channel_record import GRAY, Color
+from _lumascope.modules.exceptions import VideoNotFinishedError
 from _lumascope.lvp_logger import logger
 
 
@@ -51,12 +54,12 @@ class VideoWriter:
         width: int | None = None,
         height: int | None = None,
         *,
-        color: Color = GREY,
+        color: Color = GRAY,
         include_timestamp_overlay: bool = False,
         vfr: bool = False,
     ):
         """Encode a video file. Accepts mono frames + applies false-color
-        internally when `color` is not grey; also accepts pre-colored RGB input.
+        internally when `color` is not gray; also accepts pre-colored RGB input.
 
         When both ``width`` and ``height`` are given the encoder eager-
         initializes in __init__. Otherwise it lazy-initializes from the
@@ -71,8 +74,8 @@ class VideoWriter:
                 timing.
             width: Frame width in pixels. Optional; None defers to first frame.
             height: Frame height in pixels. Optional; None defers to first frame.
-            color: The colour mono frames are shown in (``layer_record.Color``).
-                ``GREY`` encodes grayscale (gray pixfmt).
+            color: The color mono frames are shown in (``channel_record.Color``).
+                ``GRAY`` encodes grayscale (gray pixfmt).
             include_timestamp_overlay: Overlay frame timestamps via image_utils.
             vfr: Variable-frame-rate timing: each frame's presentation
                 time comes from its real capture timestamp, so a delivery
@@ -81,12 +84,15 @@ class VideoWriter:
 
         Raises:
             ValueError: If ``fps`` is None outside VFR mode.
+            FileExistsError: ``output_path`` and its first
+                ``path_utils.MAX_COLLISION_SUFFIX`` numbered variants are all
+                taken (``path_utils.free_stem``).
         """
         if fps is None and not vfr:
             raise ValueError(
                 'fps is required unless vfr=True: a constant-rate video has no other timing'
             )
-        self._output_path = pathlib.Path(output_path)
+        self._output_path = self._free_output_path(pathlib.Path(output_path))
         self._fps = fps
         self._color = color
         self._include_timestamp_overlay = include_timestamp_overlay
@@ -95,15 +101,8 @@ class VideoWriter:
         self._vfr_origin_s: float | None = None
         self._shape = (height, width) if (width is not None and height is not None) else None
         self._frame_count = 0
-        # Frames the encoder accepted but failed to write -- counted so the
-        # caller can warn the user that the output is short rather than
-        # delivering a silently-truncated video.
-        self._dropped_frames = 0
         # Protects _frame_count + encoder state for REST queries
         self._frame_lock = threading.Lock()
-
-        if not self._output_path.parent.exists():
-            self._output_path.parent.mkdir(parents=True)
 
         self._container = None  # PyAV container
         self._stream = None  # PyAV video stream
@@ -120,45 +119,47 @@ class VideoWriter:
             self._init_pyav(width, height, True)
 
     def _colors_output(self) -> bool:
-        """True when the colour is not grey: grey mono input stays mono and
+        """True when the color is not gray: gray mono input stays mono and
         gets a gray encode instead of a 3-channel replica.
         """
-        return self._color != GREY
+        return self._color != GRAY
 
     @property
     def output_path(self) -> pathlib.Path:
         """The authoritative save location -- read this back when recording.
 
-        May differ from the path the caller requested: a collision adds a
-        numeric suffix. A record built from the requested path would
-        attribute the wrong file to the capture whenever that applies.
+        Fixed when the writer is made, before any frame, and may differ from
+        the path the caller requested: a collision moves it to the next free
+        numbered name. A record built from the requested path would attribute
+        the wrong file to the capture whenever that applies, and a cleanup
+        that removed the requested path could remove an earlier video.
         """
         return self._output_path
 
-    def _resolve_collision_free_output(self):
-        """Never silently overwrite an existing output.
+    @staticmethod
+    def _free_output_path(requested: pathlib.Path) -> pathlib.Path:
+        """*requested*, or the next free numbered name beside it: never an
+        existing file.
 
-        Runs at encoder init, immediately before the container opens, so
-        the check and the open cannot disagree about the path. The plain
-        name is kept when free; a numeric suffix is added only on actual
-        collision, so happy-path filenames are unchanged.
+        Picked when the writer is made, so ``output_path`` names this video's
+        file from the start, whatever color defers the container's open to
+        the first frame. Checked, not reserved, which holds because no two
+        writers in this process are made for one name at once: a run writes
+        into its own fresh folder with the scan in every name and refuses two
+        steps of one name at its start; manual recordings are taken one at a
+        time under the activity claim; the video builds run on the one
+        post-processing lane.
         """
-        if not self._output_path.exists():
-            return
-        requested_path = self._output_path
-        n = 1
-        while True:
-            candidate = requested_path.with_name(
-                f'{requested_path.stem}_{n:06d}{requested_path.suffix}'
-            )
-            if not candidate.exists():
-                break
-            n += 1
+        requested.parent.mkdir(parents=True, exist_ok=True)
+        stem = path_utils.free_stem(requested.parent, requested.stem, (requested.suffix,))
+        if stem == requested.stem:
+            return requested
+        chosen = requested.with_name(f'{stem}{requested.suffix}')
         logger.warning(
-            f'Video filename collision: {requested_path.name} already '
-            f'exists; saving as {candidate.name} instead.'
+            f'Video filename collision: {requested.name} already '
+            f'exists; saving as {chosen.name} instead.'
         )
-        self._output_path = candidate
+        return chosen
 
     @staticmethod
     def _timestamp_seconds(timestamp) -> float:
@@ -192,10 +193,10 @@ class VideoWriter:
 
         A failed open propagates to the caller: there is no fallback
         backend, and swallowing the error here would silently produce no
-        video at all.
+        video at all. The container is named, never guessed from the file's
+        name: a build writes under a ``.tmp`` name (``path_utils.written_whole``).
         """
-        self._resolve_collision_free_output()
-        self._container = av.open(str(self._output_path), mode='w')
+        self._container = av.open(str(self._output_path), mode='w', format='mp4')
         # libx264 honors the fractional rate, so a true sub-1 fps recording
         # (timelapse / long-exposure) keeps its real duration -- see
         # _encoder_rate for why an int floor would lose it.
@@ -263,7 +264,7 @@ class VideoWriter:
         """Add a frame to the video.
 
         Accepts mono 2D (H, W) input when `color` was set at __init__; the
-        writer applies the layer false-color before the encoder boundary.
+        writer applies the channel false-color before the encoder boundary.
         Also accepts pre-colored RGB input for back-compat callers that
         produce their own RGB.
 
@@ -284,8 +285,15 @@ class VideoWriter:
         timestamp raises immediately rather than silently degrading the
         file's timing.
 
+        A closed writer takes no frame and says nothing.
+
         Raises:
             ValueError: VFR mode and ``timestamp`` is None.
+            OSError: The file refused the frame's packets (a full disk, a
+                drive that went away).
+            av.error.FFmpegError: The encoder refused the frame. The caller
+                decides what the loss costs: one frame of a recording, or a
+                whole build.
         """
         if self._vfr and timestamp is None:
             raise ValueError(
@@ -333,49 +341,54 @@ class VideoWriter:
                 image = image_utils.mono_to_rgb_falsecolor(image, self._color)
 
             # Timestamp last -- after false-color -- so the text stays
-            # neutral white instead of being tinted by the layer color map.
+            # neutral white instead of being tinted by the channel color map.
             if self._include_timestamp_overlay:
                 text = overlay_text(timestamp)
                 if text is not None:
                     image = image_utils.add_timestamp(image=image, timestamp_str=text)
 
-            # Per-frame failure policy: an encode error costs exactly that
-            # frame -- counted as dropped and surfaced by the caller --
-            # never the whole recording.
-            try:
-                # PyAV expects RGB for color, gray for mono.
-                if image.ndim == 3:
-                    frame = av.VideoFrame.from_ndarray(image, format='rgb24')
-                else:
-                    frame = av.VideoFrame.from_ndarray(image, format='gray')
-                if self._vfr:
-                    ts_s = self._timestamp_seconds(timestamp)
-                    if self._vfr_origin_s is None:
-                        self._vfr_origin_s = ts_s
-                    frame.pts = round((ts_s - self._vfr_origin_s) / VFR_TIME_BASE)
-                    frame.time_base = VFR_TIME_BASE
-                for packet in self._stream.encode(frame):
-                    self._container.mux(packet)
-                self._frame_count += 1
-            except Exception as e:
-                logger.error(f'VideoWriter: PyAV encode error: {e}')
-                self._dropped_frames += 1
+            # PyAV expects RGB for color, gray for mono.
+            if image.ndim == 3:
+                frame = av.VideoFrame.from_ndarray(image, format='rgb24')
+            else:
+                frame = av.VideoFrame.from_ndarray(image, format='gray')
+            if self._vfr:
+                ts_s = self._timestamp_seconds(timestamp)
+                if self._vfr_origin_s is None:
+                    self._vfr_origin_s = ts_s
+                frame.pts = round((ts_s - self._vfr_origin_s) / VFR_TIME_BASE)
+                frame.time_base = VFR_TIME_BASE
+            for packet in self._stream.encode(frame):
+                self._container.mux(packet)
+            self._frame_count += 1
 
     def close(self) -> None:
-        """Flush encoder and close the container. Idempotent."""
+        """Flush encoder and close the container. Idempotent.
+
+        Raises:
+            VideoNotFinishedError: The flush or the close failed (a full
+                disk, a drive lost at the close), so the file may not open.
+                The file is released either way.
+        """
         with self._frame_lock:
             if self._finished:
                 return
             self._finished = True
         if self._container is not None:
             try:
-                # Flush encoder
-                for packet in self._stream.encode():
-                    self._container.mux(packet)
-                self._container.close()
-                logger.info(f'VideoWriter: H.264 video closed ({self._frame_count} frames)')
-            except Exception as e:
-                logger.error(f'VideoWriter: PyAV close failed: {e}')
+                try:
+                    # Flush encoder
+                    for packet in self._stream.encode():
+                        self._container.mux(packet)
+                finally:
+                    # Closed whatever the flush did: the flag above makes a
+                    # second close a no-op, so a flush that raised would
+                    # otherwise hold the file open for the writer's life,
+                    # and Windows cannot remove or replace an open file.
+                    self._container.close()
+            except (OSError, FFmpegError) as failed:
+                raise VideoNotFinishedError(self._output_path, failed) from failed
+            logger.info(f'VideoWriter: H.264 video closed ({self._frame_count} frames)')
         else:
             # Reached only when the encoder was never opened -- _init_pyav
             # creates the container eagerly, so a recording that ran and
@@ -389,9 +402,3 @@ class VideoWriter:
         """Frames successfully encoded into the container so far."""
         with self._frame_lock:
             return self._frame_count
-
-    @property
-    def dropped_frames(self) -> int:
-        """Frames the encoder failed to write during this recording."""
-        with self._frame_lock:
-            return self._dropped_frames

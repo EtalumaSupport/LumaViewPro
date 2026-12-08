@@ -28,11 +28,13 @@ import shutil
 import threading
 import time
 
+import numpy as np
 import pytest
 import tifffile as tf
 
+import _lumascope.modules.image_utils as image_utils
 from _lumascope.modules.caller import Caller, calling
-from _lumascope.modules.image_mode import OutputFormat
+from _lumascope.modules.image_mode import ImageMode, OutputFormat
 from _lumascope.modules.run_events import RunEvents
 from tests.protocol_drives import wait_until_not_running
 from tests.scope_fakes import home_sim_scope
@@ -68,9 +70,9 @@ def headless_settings(
     settings['image_output_format']['live'] = live_format
     for layer in settings:
         if isinstance(settings[layer], dict) and 'acquire' in settings[layer]:
-            settings[layer]['composite_brightness_threshold'] = 25
+            settings[layer]['composite_brightness_threshold_pct'] = 25
     settings['live_folder'] = str(tmp_path)
-    settings['stage_offset'] = {'x': 0.0, 'y': 0.0}
+    settings['stage_offset'] = {'x': 5500.0, 'y': 4000.0}
     # A turreted scope: the session completes this hand-built dict from
     # the shipped template, whose model is the LS850 with no turret, so
     # the model a two-objective run needs is said here.
@@ -86,7 +88,7 @@ def headless_settings(
 
 
 @contextlib.contextmanager
-def open_composite_session(settings, source_path='.', engineering_mode=False):
+def open_composite_session(settings, installation_path='.', engineering_mode=False):
     """A headless session on simulated hardware, ready to run a composite.
 
     Yields ``(session, runner)`` with the executors started and the scope
@@ -94,7 +96,7 @@ def open_composite_session(settings, source_path='.', engineering_mode=False):
     build their own settings and open the session through this, so there
     is exactly one description of what a ready headless scope is.
 
-    ``source_path`` is the installation root the session resolves its data
+    ``installation_path`` is the installation root the session resolves its data
     files against, and ``engineering_mode`` the mode the session records
     itself as built in; both default to what ``create`` defaults
     to, so a caller with no opinion is unaffected. A caller that HAS one
@@ -104,7 +106,10 @@ def open_composite_session(settings, source_path='.', engineering_mode=False):
     from _lumascope.modules.scope_session import ScopeSession
 
     session = ScopeSession.create(
-        settings, source_path=source_path, engineering_mode=engineering_mode, simulate=True
+        settings,
+        installation_path=installation_path,
+        engineering_mode=engineering_mode,
+        simulate=True,
     )
 
     scope = session.scope
@@ -113,7 +118,7 @@ def open_composite_session(settings, source_path='.', engineering_mode=False):
     scope._camera_driver.set_timing_mode('fast')
     home_sim_scope(scope)
 
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     try:
         yield session, runner
     finally:
@@ -143,7 +148,7 @@ class TestCompositeRunEndToEnd:
         # composite landed beside protocol data.
         _session, runner, tmp_path = composite_session
 
-        artifact = pathlib.Path(runner.run_composite(sequence_name='unplaced').artifact_path)
+        artifact = pathlib.Path(runner.run_composite().artifact_path)
 
         assert artifact.exists()
         assert (tmp_path / 'Manual' / 'Composites') in artifact.parents, artifact
@@ -151,7 +156,7 @@ class TestCompositeRunEndToEnd:
     def test_the_returned_path_is_a_readable_composite(self, composite_session):
         _session, runner, tmp_path = composite_session
 
-        artifact = runner.run_composite(sequence_name='e2e', parent_dir=str(tmp_path)).artifact_path
+        artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
 
         assert isinstance(artifact, pathlib.Path), (
             f'run_composite returned {artifact!r}, not a path, for a run that succeeded'
@@ -172,7 +177,7 @@ class TestCompositeRunEndToEnd:
         # are part of the contract, not an implementation detail.
         _session, runner, tmp_path = composite_session
 
-        runner.run_composite(sequence_name='e2e', parent_dir=str(tmp_path))
+        runner.run_composite(parent_dir=str(tmp_path))
 
         run_dir = single_run_dir(tmp_path)
         frames = sorted(p.name for p in run_dir.glob('*.tiff'))
@@ -189,9 +194,7 @@ class TestCompositeRunEndToEnd:
         # composite ends up beside the NEXT run's frames.
         _session, runner, tmp_path = composite_session
 
-        artifact = pathlib.Path(
-            runner.run_composite(sequence_name='e2e', parent_dir=str(tmp_path)).artifact_path
-        )
+        artifact = pathlib.Path(runner.run_composite(parent_dir=str(tmp_path)).artifact_path)
 
         assert single_run_dir(tmp_path) in artifact.parents, (
             f'{artifact} is not inside the run directory that produced it'
@@ -203,14 +206,14 @@ class TestCompositeRunEndToEnd:
         # run would otherwise be refused for writes it was never told about.
         session, runner, tmp_path = composite_session
 
-        runner.run_composite(sequence_name='e2e', parent_dir=str(tmp_path))
+        runner.run_composite(parent_dir=str(tmp_path))
 
-        assert session.activity_claim.run_holder is None, (
+        assert session._activity_claim.run_holder is None, (
             'run_composite returned while the run still held the activity claim'
         )
         outcome = runner._executor._last_run().operation
         settled = outcome.result(timeout=0)
-        assert settled is not None and settled.merged, (
+        assert settled is not None and settled.artifact_path is not None, (
             f'the merge outcome was not resolved-merged at return: {settled}'
         )
 
@@ -238,9 +241,7 @@ class TestCompositeRunEndToEnd:
         monkeypatch.setattr(piw, 'save_image', _slow_save)
 
         _session, runner, tmp_path = composite_session
-        artifact = pathlib.Path(
-            runner.run_composite(sequence_name='e2e', parent_dir=str(tmp_path)).artifact_path
-        )
+        artifact = pathlib.Path(runner.run_composite(parent_dir=str(tmp_path)).artifact_path)
 
         run_dir = single_run_dir(tmp_path)
         frames = sorted(p.name for p in run_dir.glob('*.tiff'))
@@ -257,12 +258,8 @@ class TestCompositeRunEndToEnd:
         # the second, and only a real run exercises that reset.
         _session, runner, tmp_path = composite_session
 
-        first = pathlib.Path(
-            runner.run_composite(sequence_name='e2e_1', parent_dir=str(tmp_path)).artifact_path
-        )
-        second = pathlib.Path(
-            runner.run_composite(sequence_name='e2e_2', parent_dir=str(tmp_path)).artifact_path
-        )
+        first = pathlib.Path(runner.run_composite(parent_dir=str(tmp_path)).artifact_path)
+        second = pathlib.Path(runner.run_composite(parent_dir=str(tmp_path)).artifact_path)
 
         assert first != second, 'the second composite overwrote the first'
         assert first.exists() and second.exists(), (
@@ -285,11 +282,10 @@ class TestStartComposite:
         held_by = []
         with calling(Caller.GUI):
             outcome = runner.start_composite(
-                sequence_name='start_token',
                 parent_dir=str(tmp_path),
                 events=RunEvents(
                     scan_started=lambda *_scan: held_by.append(
-                        session.activity_claim.holder.run_started_by
+                        session._activity_claim.holder.run_started_by
                     )
                 ),
             )
@@ -297,7 +293,7 @@ class TestStartComposite:
         assert held_by == [Caller.GUI]
 
         assert wait_until_not_running(session), 'the run never released the claim'
-        assert session.activity_claim.holder is None, (
+        assert session._activity_claim.holder is None, (
             'the claim answers for the run HOLDING the scope; nothing holds it now'
         )
 
@@ -308,9 +304,8 @@ class TestStartComposite:
         _session, runner, tmp_path = composite_session
         heard = []
         outcome = runner.start_composite(
-            sequence_name='run_ended',
             parent_dir=str(tmp_path),
-            events=RunEvents(run_ended=lambda outcome, run_dir, protocol: heard.append(outcome)),
+            events=RunEvents(run_ended=lambda ended: heard.append(ended.outcome)),
         )
         settled = outcome.result(timeout=120)
 
@@ -318,7 +313,7 @@ class TestStartComposite:
         assert heard == [settled], (
             'wait() returned before run_ended, or it was not the settled outcome'
         )
-        assert settled.merged and settled.artifact_path, settled
+        assert settled.artifact_path is not None, settled
 
     def test_each_run_gets_the_outcome_it_started(self, composite_session):
         # The outcome used to be read back off the executor after start
@@ -328,15 +323,15 @@ class TestStartComposite:
         # start is what makes that unrepresentable.
         _session, runner, tmp_path = composite_session
 
-        first = runner.start_composite(sequence_name='own_1', parent_dir=str(tmp_path))
+        first = runner.start_composite(parent_dir=str(tmp_path))
         first_settled = first.result(timeout=120)
-        second = runner.start_composite(sequence_name='own_2', parent_dir=str(tmp_path))
+        second = runner.start_composite(parent_dir=str(tmp_path))
         second_settled = second.result(timeout=120)
 
         assert first is not second, "the second run reused the first run's outcome object"
-        assert first_settled.merged and second_settled.merged, (
-            f'both merges must succeed: {first_settled}, {second_settled}'
-        )
+        assert (
+            first_settled.artifact_path is not None and second_settled.artifact_path is not None
+        ), f'both merges must succeed: {first_settled}, {second_settled}'
         assert first_settled.artifact_path != second_settled.artifact_path
 
 
@@ -358,7 +353,7 @@ class TestTheEngineMatchesTheWorkerItReplaces:
     def test_the_merged_array_is_identical_to_the_workers(self, composite_session):
         import numpy as np
 
-        import _lumascope.modules.layer_record as layer_record
+        import _lumascope.modules.channel_record as channel_record
         from _lumascope.modules.composite_builder import (
             CompositeChannel,
             TransmittedBase,
@@ -368,9 +363,7 @@ class TestTheEngineMatchesTheWorkerItReplaces:
 
         _session, runner, tmp_path = composite_session
 
-        artifact = pathlib.Path(
-            runner.run_composite(sequence_name='equiv', parent_dir=str(tmp_path)).artifact_path
-        )
+        artifact = pathlib.Path(runner.run_composite(parent_dir=str(tmp_path)).artifact_path)
         run_dir = single_run_dir(tmp_path)
 
         frames = {}
@@ -393,7 +386,7 @@ class TestTheEngineMatchesTheWorkerItReplaces:
         bits = 8 if transmitted.dtype == np.uint8 else 12
         expected = build_composite(
             channels={
-                name: CompositeChannel(arr, layer_record.release_color(name), bits, None)
+                name: CompositeChannel(arr, channel_record.release_color(name), bits, None)
                 for name, arr in fluorescence.items()
             },
             transmitted=TransmittedBase(transmitted, bits, None),
@@ -405,6 +398,45 @@ class TestTheEngineMatchesTheWorkerItReplaces:
             'does from the same on-disk frames; the orchestrators disagree '
             'about depth, channel selection, or threshold scale'
         )
+
+
+@pytest.mark.parametrize(
+    'mode',
+    [ImageMode.SCIENTIFIC, ImageMode.SCALED, ImageMode.FALSE_COLOR_RGB],
+    ids=['scientific', 'scaled', 'false_color_rgb'],
+)
+def test_a_composite_keeps_the_image_modes_depth_in_its_per_channel_files(tmp_path, mode):
+    """A composite's per-channel files are data the user keeps, so they are
+    taken and saved in the stored Image Mode like a scan's; only the merged
+    image is the 8-bit RGB viewing product. Each 12-bit mode saves its own
+    encoding, so each is a case: right-aligned, MSB-aligned, false-colour RGB.
+
+    On the default simulated camera (Mono8 and Mono12), Sum 1: the right-aligned
+    file states its 12 bits; the MSB-aligned and RGB files are stamped at their
+    16-bit container. A per-channel file cut to 8 bits fails here, and so does
+    a composite that produced nothing.
+    """
+    settings = headless_settings(tmp_path)
+    settings['image_mode'] = mode
+    with open_composite_session(settings) as (_session, runner):
+        artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
+
+    expected_bits = 12 if mode is ImageMode.SCIENTIFIC else 16
+    run_dir = single_run_dir(tmp_path)
+    for channel in _ACQUIRING:
+        (path,) = [p for p in run_dir.glob('*.tiff') if channel in p.name]
+        image, significant_bits, _white = image_utils.load_pixels(
+            path, collapse_legacy_false_color=False
+        )
+        assert (image.dtype, significant_bits) == (np.uint16, expected_bits), (
+            f'{mode}: the {channel} file holds {image.dtype} at {significant_bits} bits, '
+            f"not the mode's uint16 at {expected_bits}"
+        )
+
+    merged = tf.imread(str(artifact))
+    assert (merged.dtype, merged.ndim, merged.shape[-1]) == (np.uint8, 3, 3), (
+        f'the merged composite is {merged.dtype} {merged.shape}, not 8-bit RGB'
+    )
 
 
 def test_a_composite_runs_merge_is_built_on_the_post_processing_lane(tmp_path, monkeypatch):
@@ -421,7 +453,7 @@ def test_a_composite_runs_merge_is_built_on_the_post_processing_lane(tmp_path, m
 
     monkeypatch.setattr(CompositeGeneration, 'load_folder', _load)
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
-        runner.run_composite(sequence_name='on_the_lane', parent_dir=str(tmp_path))
+        runner.run_composite(parent_dir=str(tmp_path))
         lane = session.post_processing.lane.executor_name
 
     assert merged_on == [lane]
@@ -471,8 +503,8 @@ class TestTheMergeReadsTheSessionsOwnDataRoot:
         )
 
         settings = headless_settings(tmp_path)
-        with open_composite_session(settings, source_path=str(tmp_path)) as (session, runner):
-            runner.run_composite(sequence_name='data_root', parent_dir=str(tmp_path))
+        with open_composite_session(settings, installation_path=str(tmp_path)) as (session, runner):
+            runner.run_composite(parent_dir=str(tmp_path))
             grids = session.scope.protocols.tiling_grids()
 
         assert len(loads) == 1, f'expected exactly one merge for one run; got {len(loads)}'

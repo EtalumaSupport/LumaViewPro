@@ -60,7 +60,7 @@ def _advanced_panel(monkeypatch, widget_id, widget, stored):
         _commit_video_limit = staticmethod(advanced_settings.AdvancedSettings._commit_video_limit)
 
     context = type(
-        'C', (), {'settings': stored, 'update_settings': staticmethod(settings_writer(stored))}
+        'C', (), {'settings': stored, 'set_setting': staticmethod(settings_writer(stored))}
     )()
     monkeypatch.setattr(advanced_settings._app_ctx, 'ctx', context)
     return _Panel()
@@ -113,7 +113,7 @@ def test_a_capture_root_records_and_stores_what_was_typed(emitted, monkeypatch):
 
         typed = [v for n, v in emitted if n == 'CAPTURE_ROOT']
         assert typed == ['my/run:1'], f'what the user typed is recorded once: {emitted}'
-        assert panel._protocol.capture_root() == 'my/run:1'
+        assert panel._protocol.file_name_prefix == 'my/run:1'
         assert widget.text == 'my/run:1', 'the field shows what was typed'
     finally:
         session.shutdown()
@@ -161,14 +161,14 @@ class _Microscope(ms.MicroscopeSettings):
         self.ids = {
             'image_mode_spinner': _Spinner('Select', self.select_image_mode),
             'live_image_output_format_spinner': _Spinner(
-                'Select', self.select_live_image_output_format
+                'Select', lambda: self.pick_control('live_image_output_format_spinner')
             ),
             'sequenced_image_output_format_spinner': _Spinner(
-                'Select', self.select_sequenced_image_output_format
+                'Select', lambda: self.pick_control('sequenced_image_output_format_spinner')
             ),
-            # kv text 'Select' with text_autoupdate, which takes the first
-            # value on construction: the spinner reads 'mp4' before any restore.
-            'video_recording_format_spinner': _Spinner('mp4', self.select_video_recording_format),
+            'video_recording_format_spinner': _Spinner(
+                'Select', lambda: self.pick_control('video_recording_format_spinner')
+            ),
             'binning_spinner': _Spinner('Select', self.select_binning_size),
             'jpg_quality_slider': SimpleNamespace(value=0),
             'jpg_quality_value_label': SimpleNamespace(text=''),
@@ -198,6 +198,22 @@ class _Microscope(ms.MicroscopeSettings):
         pass
 
 
+class _ZStack(ZStack):
+    """The real z-stack panel, its boxes and reference spinner as the kv starts them."""
+
+    def __init__(self):
+        # a stand-in by design: Kivy is stubbed in the test process; the subject is the handler's record
+        self.ids = {
+            name: SimpleNamespace(focus=False, text='', values=[])
+            for name in (
+                'zstack_spinner',
+                'zstack_stepsize_id',
+                'zstack_range_id',
+                'zstack_steps_id',
+            )
+        }
+
+
 @pytest.fixture
 def cold_start(tmp_path, monkeypatch, caplog):
     """Run the panel's settings load as the app's start does, and return
@@ -208,28 +224,17 @@ def cold_start(tmp_path, monkeypatch, caplog):
         ids={'gain_slider': SimpleNamespace(max=0), 'exp_slider': SimpleNamespace(max=0)},
         sync_widgets_from_settings=lambda: None,
     )
-    zstack = SimpleNamespace(
-        ids={
-            name: SimpleNamespace(focus=False, text='')
-            for name in (
-                'zstack_spinner',
-                'zstack_stepsize_id',
-                'zstack_range_id',
-                'zstack_steps_id',
-            )
-        }
-    )
-    zstack.show_settings = lambda: ZStack.show_settings(zstack)
+    zstack = _ZStack()
     # a stand-in by design: Kivy is stubbed in the test process; the subject is the handler's record
     ctx = SimpleNamespace(
         session=session,
         settings=session.settings,
-        update_settings=session.update_settings,
+        set_setting=session.set_setting,
         lumaview=SimpleNamespace(scope=session.scope),
         scope=session.scope,
         initializing=True,
         camera_executor=None,
-        source_path=str(tmp_path),
+        installation_path=str(tmp_path),
         scope_display=SimpleNamespace(image_mode=None),
         stage=SimpleNamespace(full_redraw=lambda: None, show_protocol_steps=lambda enable: None),
         motion_settings=SimpleNamespace(
@@ -241,10 +246,10 @@ def cold_start(tmp_path, monkeypatch, caplog):
             }
         ),
         image_settings=SimpleNamespace(
-            layer_lookup=lambda layer: layer_widget,
-            set_layer_exposure_ranges=lambda: None,
-            reconcile_layers_to_camera_caps=lambda: None,
+            channel_control_lookup=lambda channel: layer_widget,
+            sync_camera_capability_ranges=lambda: None,
         ),
+        quick_enhance_controls=SimpleNamespace(show_controls=lambda: None),
     )
     monkeypatch.setattr(_app_ctx, 'ctx', ctx)
     microscope = _Microscope()

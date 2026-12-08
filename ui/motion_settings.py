@@ -10,13 +10,13 @@ from _lumascope.modules import gui_logger
 from _lumascope.modules.debounce import debounce
 from ui.image_settings import AccordionItemXyStageControl
 from _lumascope.modules.coord_transformations import PlateLocation
+from _lumascope.modules.gui_request import run_reported
 from ui.ui_helpers import (
     go_to_bookmark,
     move_home,
     jog,
     move_to_plate,
     resort_accordion,
-    run_reported,
     typed_number,
 )
 
@@ -35,11 +35,9 @@ class MotionSettings(BoxLayout):
     # Canonical top-to-bottom display order for the LEFT-side accordion
     # (the right-side accordion derives its order from the release layer
     # catalogue instead; these items are panels, not layers, so the
-    # order is authored here). Used by _resort_accordion() so live
-    # scope-model transitions (LS850 <-> LS820 <-> LS620, etc.) keep the
-    # accordion items in canonical order regardless of which were
-    # hidden / re-shown along the way.
-    _LAYER_DISPLAY_ORDER = (
+    # order is authored here). Used by _resort_accordion() to put the XY
+    # stage item, added only when the scope has a stage, in its place.
+    _PANEL_DISPLAY_ORDER = (
         'microscope',
         'objective',
         'xystage',
@@ -70,7 +68,7 @@ class MotionSettings(BoxLayout):
     def enable_ui_features_for_engineering_mode(self):
         ENGINEERING_MODE = _app_ctx.ctx.session.engineering_mode
         if ENGINEERING_MODE:
-            # for layer in common_utils.get_layers():
+            # for layer in common_utils.get_channels():
             ps = _app_ctx.ctx.motion_settings.ids['protocol_settings_id']
             ps.ids['protocol_disable_image_saving_box_id'].opacity = 1
             ps.ids['protocol_disable_image_saving_box_id'].height = '30dp'
@@ -149,30 +147,30 @@ class MotionSettings(BoxLayout):
             )
 
     def _resort_accordion(self):
-        """Put the left accordion back in canonical order after a model switch.
+        """Put the left accordion in canonical order once the XY stage item is added.
 
-        Called from every ``_show_*`` path after its add_widget: a live
-        scope-model switch (LS850 <-> LS620 <-> LS820) re-adds a hidden item
-        out of order. Any item not named here, such as the engineering
+        Called after the stage item's add_widget, which runs once at startup
+        when the scope has a stage; a model chosen later is saved for the next
+        start and adds nothing here. Any item not named here, such as the engineering
         plugin's tab, goes to the bottom (Eric, 2026-05-03: auxiliary
         surfaces, not primary navigation).
         """
         accordion = self.ids.get('motionsettings_accordion_id') if hasattr(self, 'ids') else None
         if accordion is None:
             return
-        widget_for_layer = {
+        widget_for_panel = {
             'microscope': self.ids.get('motionsettings_microscope_accordion_id'),
             'objective': self.ids.get('objective_control_accordion_id'),
             'xystage': self._accordion_item_xystagecontrol,
             'protocol': self.ids.get('motionsettings_protocol_accordion_id'),
             'postproc': self.ids.get('motionsettings_postprocessing_accordion_id'),
         }
-        shown_for_layer = {'xystage': self._accordion_item_xystagecontrol_visible}
+        shown_for_panel = {'xystage': self._accordion_item_xystagecontrol_visible}
         resort_accordion(
             accordion,
             [
-                (widget_for_layer[layer], shown_for_layer.get(layer, True))
-                for layer in self._LAYER_DISPLAY_ORDER
+                (widget_for_panel[panel], shown_for_panel.get(panel, True))
+                for panel in self._PANEL_DISPLAY_ORDER
             ],
         )
 
@@ -185,7 +183,7 @@ class MotionSettings(BoxLayout):
 
     def set_focus_control_visibility(self, visible: bool) -> None:
         vert_control = self.ids['verticalcontrol_id']
-        for focus_id in ('adjust_focus_label', 'focus_block', 'autofocus_id', 'zstack_id'):
+        for focus_id in ('adjust_focus_label', 'focus_block', 'focus_runs_box', 'zstack_id'):
             vert_control.ids[focus_id].visible = visible
 
     def set_tiling_control_visibility(self, visible: bool) -> None:
@@ -267,7 +265,7 @@ class XYStageControl(BoxLayout):
         current-position reads still answer its last number.
         """
         scope = _app_ctx.ctx.lumaview.scope
-        stage = scope.motion.axis_positions()
+        stage = scope.motion.axis_positions
         x_um, y_um = stage['X'].position_um, stage['Y'].position_um
         if x_um is None or y_um is None:
             return None
@@ -397,6 +395,7 @@ class XYStageControl(BoxLayout):
         gui_logger.button('HOME_XY')
         logger.info('[LVP Main  ] XYStageControl.home()')
         # The home's display shows every axis, the turret included: the
-        # firmware's home returns the turret to position 1. With no motor
-        # controller the home's own refusal is what the person is shown.
+        # home leaves it on position 1, or back on its slot when the
+        # restore setting is on. With no motor controller the home's own
+        # refusal is what the person is shown.
         run_reported(lambda: move_home(axis='ALL'), None, 'HOME_XY')

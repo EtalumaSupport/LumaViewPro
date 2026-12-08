@@ -6,8 +6,8 @@ A backup is named from the file name alone: ``lumaviewpro.log.1`` becomes
 that does not exist whenever a folder above the log had ``.log`` in its name
 (a Windows user ``j.logan``), and from that rollover on every record was lost.
 
-The suite's conftest stands a MagicMock in for ``lvp_logger``, so each test
-runs the real module in a child process.
+Logging starts once per process, and the suite's has declined its files
+(``tests/conftest.py``), so each test starts it in a child process.
 """
 
 import json
@@ -27,11 +27,31 @@ def _run(code: str):
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
+def test_a_file_whose_index_is_no_whole_number_is_left_alone_and_the_logs_open(tmp_path):
+    # A superscript two is a digit to str.isdigit and not to int: read as an index, it
+    # raised before any log opened, at every launch while the file was there.
+    log_dir = tmp_path / 'logs' / 'LVP_Log'
+    log_dir.mkdir(parents=True)
+    (log_dir / 'lumaviewpro.\u00b2.log').write_text('x')
+    code = (
+        'import _lumascope.lvp_logger\n'
+        '_lumascope.lvp_logger.start_program_logging()\n'
+        "_lumascope.lvp_logger.logger.info('opened')\n"
+        'print(0)\n'
+    )
+
+    _run_with_data_root(tmp_path, code)
+
+    assert 'opened' in (log_dir / 'lumaviewpro.log').read_text(encoding='utf-8')
+    assert (log_dir / 'lumaviewpro.\u00b2.log').exists()
+
+
 def test_a_log_under_a_folder_named_with_log_keeps_its_backups_and_its_newest_record(tmp_path):
     log_dir = tmp_path / 'j.logan' / 'logs' / 'LVP_Log'
     log_dir.mkdir(parents=True)
     code = (
         'import json, logging, pathlib, _lumascope.lvp_logger\n'
+        '_lumascope.lvp_logger.start_program_logging()\n'
         'from logging.handlers import RotatingFileHandler\n'
         f'log_dir = pathlib.Path({str(log_dir)!r})\n'
         "handler = RotatingFileHandler(log_dir / 'lumaviewpro.log', maxBytes=2000, backupCount=5)\n"
@@ -55,15 +75,17 @@ def test_a_log_under_a_folder_named_with_log_keeps_its_backups_and_its_newest_re
 def test_every_shipped_log_names_its_backups_by_the_one_namer():
     code = (
         'import json, _lumascope.lvp_logger\n'
+        '_lumascope.lvp_logger.start_program_logging()\n'
         'from logging.handlers import RotatingFileHandler\n'
         'handlers = [v for v in vars(_lumascope.lvp_logger).values() if isinstance(v, RotatingFileHandler)]\n'
         "namer = getattr(_lumascope.lvp_logger, 'rotated_log_name', None)\n"
-        'print(json.dumps([len(handlers), all(h.namer is namer for h in handlers)]))\n'
+        'print(json.dumps([len(handlers), len(_lumascope.lvp_logger.LOG_CAPS),'
+        ' all(h.namer is namer for h in handlers)]))\n'
     )
 
-    count, one_namer = _run(code)
+    count, rows, one_namer = _run(code)
 
-    assert count == 10
+    assert count == rows
     assert one_namer
 
 
@@ -91,6 +113,7 @@ def _run_with_data_root(data_root: pathlib.Path, code: str):
 def test_every_log_rotates_at_its_row_of_the_one_cap_table(tmp_path):
     code = (
         'import json, os, _lumascope.lvp_logger\n'
+        '_lumascope.lvp_logger.start_program_logging()\n'
         'from logging.handlers import RotatingFileHandler\n'
         'handlers = [v for v in vars(_lumascope.lvp_logger).values() if isinstance(v, RotatingFileHandler)]\n'
         'print(json.dumps([\n'
@@ -110,6 +133,7 @@ def test_every_log_is_written_as_utf8_whatever_the_platform(tmp_path):
     written here."""
     code = (
         'import json, os, _lumascope.lvp_logger\n'
+        '_lumascope.lvp_logger.start_program_logging()\n'
         'from logging.handlers import RotatingFileHandler\n'
         'handlers = [v for v in vars(_lumascope.lvp_logger).values() if isinstance(v, RotatingFileHandler)]\n'
         'print(json.dumps([\n'
@@ -135,7 +159,7 @@ def test_every_log_at_its_cap_fits_the_bundle_budget(tmp_path):
     assert whole <= budget, f'the logs at every cap hold {whole} bytes, past the {budget} budget'
 
 
-def test_a_backup_past_its_logs_count_is_removed_when_the_logger_loads(tmp_path):
+def test_a_backup_past_its_logs_count_is_removed_when_the_log_starts(tmp_path):
     log_dir = tmp_path / 'logs' / 'LVP_Log'
     log_dir.mkdir(parents=True)
     planted = [f'{stem}.{n}.log' for stem in ('lumaviewpro', 'autofocus') for n in range(1, 6)]
@@ -143,6 +167,7 @@ def test_a_backup_past_its_logs_count_is_removed_when_the_logger_loads(tmp_path)
         (log_dir / name).write_text('x')
     code = (
         'import json, os, _lumascope.lvp_logger\n'
+        '_lumascope.lvp_logger.start_program_logging()\n'
         'from logging.handlers import RotatingFileHandler\n'
         'counts = {\n'
         '    os.path.basename(v.baseFilename): v.backupCount\n'

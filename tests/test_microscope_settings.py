@@ -14,14 +14,16 @@ zeros back to disk, corrupting the settings file for future sessions.
 Structural fix (4.1): the camera's limits (`capabilities.camera_limits`)
 are `None` (not 0.0) when no camera is connected, so callers can
 distinguish "camera missing" from a real driver value. The exposure slider's
-maximum is the session's answer (`ScopeSession.channel_slider_maxima`, pinned in
-tests/test_the_slider_maxima_are_the_sessions.py), None with no camera, which
+maximum is the session's answer (`ScopeSession.channel_sliders`, pinned in
+tests/test_the_slider_spans_are_the_sessions.py), None with no camera, which
 the slider leaves alone.
 """
 
 from unittest.mock import MagicMock
 
 import pytest
+
+from _lumascope.modules.scope_capabilities import FrameSize
 
 
 class TestCoalescingApplier:
@@ -283,7 +285,8 @@ class TestTheFramingRedrawShowsTheStore:
 
     def _refresh_fov(self, monkeypatch, fov):
         """Run the refresh against a scope whose field of view is ``fov``
-        (None when it cannot say one); returns the two label texts."""
+        (the refusal that says why when it cannot say one); returns the two
+        label texts."""
         from types import SimpleNamespace
 
         import _lumascope.modules.app_context as app_context
@@ -292,7 +295,9 @@ class TestTheFramingRedrawShowsTheStore:
         # a stand-in by design: the widget's subject is the display of the
         # scope's answer, which the scope's own test pins on the simulator
         ctx = SimpleNamespace(
-            scope=SimpleNamespace(runtime_state=SimpleNamespace(get_field_of_view=lambda: fov))
+            scope=SimpleNamespace(
+                runtime_state=SimpleNamespace(optics_status=SimpleNamespace(field_of_view=fov))
+            )
         )
         monkeypatch.setattr(app_context, 'ctx', ctx)
         fn = _compile_ms_method(
@@ -315,7 +320,10 @@ class TestTheFramingRedrawShowsTheStore:
     def test_a_field_of_view_the_scope_cannot_say_reads_unknown(self, monkeypatch):
         # No objective, no camera report, no optics: the readout says so
         # rather than keep a stale value or compute one from a guess.
-        assert self._refresh_fov(monkeypatch, None) == ('unknown', 'unknown')
+        from _lumascope.modules.exceptions import PixelSizeUnknownError
+
+        unknown = PixelSizeUnknownError('binning_unread')
+        assert self._refresh_fov(monkeypatch, unknown) == ('unknown', 'unknown')
 
 
 class TestSelectBinningHandler:
@@ -342,7 +350,7 @@ class TestSelectBinningHandler:
         from types import SimpleNamespace
 
         import _lumascope.modules.binning as binning_real
-        from ui.ui_helpers import refused_in_this_input, run_reported
+        from _lumascope.modules.gui_request import refused_in_this_input, run_reported
 
         submits = []
         previews = []
@@ -352,7 +360,7 @@ class TestSelectBinningHandler:
             previews.append(size)
             if preview_refusal is not None:
                 raise preview_refusal
-            return {'width': 960, 'height': 600}
+            return FrameSize(960, 600)
 
         # A stand-in by design: the subject is the handler's answer to what
         # the camera API says; its own refusal is pinned against the
@@ -441,8 +449,11 @@ class TestSelectBinningHandler:
         submit['call']()
         assert applies == [2]
 
-    def test_a_refused_preview_is_reported_once_and_sends_no_apply(self, _reported):
+    def test_a_refused_preview_is_reported_once_and_sends_no_apply(self, _reported, monkeypatch):
         from _lumascope.modules.exceptions import CameraSettingUnsupportedError
+
+        # The GUI's input: the pick, its refused preview and the apply it skips are one.
+        monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: 41)
 
         settings = {'binning': {'size': '1x1'}, 'frame': {'width': 1920, 'height': 1200}}
         refusal = CameraSettingUnsupportedError('binning', 2, [1], message='not offered')
@@ -703,14 +714,14 @@ class TestTheImageModeSelectorRendersTheApi:
             assert LABEL_TO_IMAGE_MODE[label] == mode
 
     def test_every_output_format_has_one_label_and_reads_back_from_it(self):
-        """Every format has a label, and the label maps back to it, so a pick
-        stores the format the selector showed."""
+        """The sequenced selector offers every format, and each label reads
+        back to its format, so a pick stores the format the selector showed."""
         from _lumascope.modules.image_mode import OutputFormat
-        from ui.microscope_settings import LABEL_TO_OUTPUT_FORMAT, OUTPUT_FORMAT_LABELS
+        from ui.setting_controls import MICROSCOPE_SETTINGS
 
-        assert set(OUTPUT_FORMAT_LABELS) == set(OutputFormat)
-        for fmt, label in OUTPUT_FORMAT_LABELS.items():
-            assert LABEL_TO_OUTPUT_FORMAT[label] == fmt
+        (row,) = [r for r in MICROSCOPE_SETTINGS if r.path == 'image_output_format.run']
+        assert set(row.choices) == set(OutputFormat)
+        assert [row.value_of(row.label(fmt)) for fmt in row.choices] == list(row.choices)
 
     def test_the_mode_labels_differ_in_their_first_word(self):
         """A spinner shortens text too wide for it from the right, so labels that
@@ -734,7 +745,7 @@ class TestTheImageModeSelectorRendersTheApi:
 
         import _lumascope.modules.image_mode as image_mode_real
 
-        settings = {'image_mode': mode, 'image_output_format': {'live': live, 'sequenced': 'TIFF'}}
+        settings = {'image_mode': mode, 'image_output_format': {'live': live, 'run': 'TIFF'}}
         from _lumascope.modules import gui_logger
 
         fn = _compile_ms_method(
@@ -749,46 +760,44 @@ class TestTheImageModeSelectorRendersTheApi:
         fn(panel)
         assert panel.jpg_depth_hint_active is shown
 
-    @pytest.mark.parametrize(
-        ('handler', 'spinner'),
-        [
-            ('select_live_image_output_format', 'live_image_output_format_spinner'),
-            ('select_sequenced_image_output_format', 'sequenced_image_output_format_spinner'),
-        ],
+
+def test_a_stored_format_redraws_the_jpg_hint(monkeypatch):
+    """The JPG hint follows the stored formats, whoever wrote them: a format's
+    change routes to the capture redraw, which asks the API's predicate again."""
+    from types import SimpleNamespace
+
+    import ui.listener_bridge as listener_bridge
+    from ui.microscope_settings import MicroscopeSettings
+
+    refreshed = []
+
+    class _Capture(MicroscopeSettings):
+        def __init__(self):
+            # a stand-in by design: Kivy is stubbed in the test process; the subject is the redraw
+            self.ids = {
+                'jpg_quality_slider': SimpleNamespace(value=None),
+                'jpg_quality_value_label': SimpleNamespace(text=''),
+                'enable_scale_bar_btn': SimpleNamespace(state=''),
+            }
+
+        def show_controls(self):
+            pass
+
+        def _refresh_jpg_depth_hint(self):
+            refreshed.append(True)
+
+    panel = _Capture()
+    settings = {'jpg_quality': 90, 'scale_bar': {'enabled': False}, 'show_tooltips': True}
+    ctx = SimpleNamespace(
+        settings=settings, motion_settings=SimpleNamespace(ids={'microscope_settings_id': panel})
     )
-    def test_a_format_pick_refreshes_the_jpg_hint(self, handler, spinner):
-        from types import SimpleNamespace
+    import _lumascope.modules.app_context as _app_ctx
 
-        import _lumascope.modules.image_mode as image_mode_real
-        from ui.microscope_settings import LABEL_TO_OUTPUT_FORMAT
-
-        settings = {'image_output_format': {'live': 'TIFF', 'sequenced': 'TIFF'}}
-        refreshed = []
-
-        def update_settings(path, value):
-            section, key = path.split('.')
-            settings[section][key] = value
-
-        fn = _compile_ms_method(
-            handler,
-            {
-                '_app_ctx': SimpleNamespace(
-                    ctx=SimpleNamespace(settings=settings, update_settings=update_settings)
-                ),
-                'gui_logger': SimpleNamespace(select=lambda *a: None),
-                'image_mode': image_mode_real,
-                'LABEL_TO_OUTPUT_FORMAT': LABEL_TO_OUTPUT_FORMAT,
-                'run_reported': lambda fn, on_done, name: fn(),
-            },
-        )
-        fn(
-            SimpleNamespace(
-                ids={spinner: SimpleNamespace(text='JPG')},
-                _refresh_jpg_depth_hint=lambda: refreshed.append(True),
-                show_capture_settings=lambda: None,
-            )
-        )
-        assert refreshed == [True]
+    monkeypatch.setattr(_app_ctx, 'ctx', ctx)
+    for path in ('image_output_format.live', 'image_output_format.run'):
+        for redraw, _channel in listener_bridge._routed(path):
+            redraw(ctx, path)
+    assert refreshed == [True, True]
 
 
 def test_a_mode_redraw_refreshes_the_jpg_hint():

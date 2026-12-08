@@ -74,9 +74,11 @@ class _Protocols(ps.ProtocolSettings):
             'acquire_zstack_id': SimpleNamespace(active=False),
             'step_name_input': SimpleNamespace(text=''),
         }
+        # Unchanged since it was saved, so New asks nothing first.
         self._protocol = SimpleNamespace(
-            period_s=lambda: 20 * 60.0,
-            duration_s=lambda: 48 * 3600.0,
+            period_s=20 * 60.0,
+            duration_s=48 * 3600.0,
+            has_unsaved_changes=False,
         )
 
     def update_step_ui(self):
@@ -93,6 +95,8 @@ def test_a_binning_the_session_refuses_is_still_recorded(session, monkeypatch, c
     submitted = []
     monkeypatch.setattr(notifications, 'report_outcome', lambda exc, **_kw: reported.append(exc))
     monkeypatch.setattr(ms, 'submit_reported', lambda *args, **kwargs: submitted.append(args))
+    # The GUI's input: the pick, its refused preview and the apply it skips are one.
+    monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: 41)
     monkeypatch.setattr(
         _app_ctx,
         'ctx',
@@ -128,7 +132,7 @@ def test_a_new_protocol_the_session_refuses_is_still_recorded(session, monkeypat
     that asked for it is in the record, and nothing was built."""
     with pytest.raises(ProtocolRunRefusedError) as refused:
         session.new_protocol()
-    assert refused.value.reason == 'no_acquiring_layer'
+    assert refused.value.reason == 'no_acquiring_channel'
     monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session))
     caplog.clear()
 

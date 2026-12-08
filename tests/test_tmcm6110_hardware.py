@@ -389,7 +389,7 @@ def _drive_to_switch(board, axis, toward_reference):
     # The board's positive direction drives toward the reference, on every axis.
     sense = 1 if toward_reference else -1
     distance_um = board.motorconfig.travel_limit_um(axis) + PAST_TRAVEL_UM[axis]
-    steps = sense * board._um2ustep(axis, distance_um)
+    steps = sense * board.position_to_steps(axis, distance_um)
     started = time.monotonic()
     try:
         with board._lock:
@@ -478,7 +478,7 @@ def test_row5_a_home_from_the_far_corner(board):
         # The far limit is the one away from the index position: X's
         # minimum, Y's and Z's maximum.
         index = board.motorconfig.index_position_um(axis)
-        far = max(board.get_axis_limits(axis).values(), key=lambda limit: abs(limit - index))
+        far = max(board.axis_limits(axis).values(), key=lambda limit: abs(limit - index))
         board.move_abs_pos(axis, index + (far - index) * fraction)
         _wait_arrived(board, axis)
     start = {axis: _registers(board, axis) for axis in MOTORS}

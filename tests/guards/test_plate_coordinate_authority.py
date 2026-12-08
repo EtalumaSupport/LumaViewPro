@@ -27,21 +27,22 @@ from _lumascope.modules.coord_transformations import (
     PlateLocation,
     StageOffset,
 )
-from _lumascope.modules.exceptions import PositionOutOfRangeError
+from _lumascope.modules.exceptions import Limits, PositionOutOfRangeError
 from tests.ast_seams import REPO_ROOT, tracked_files
 
-# The shipped 96-well geometry and a stock LS850T's travel. The reachable
-# plate band these produce -- X 2.26-122.26, Y 1.48-81.48 -- is the
+# The shipped 96-well geometry and a stock LS850T's limits (its stated
+# travel less the travel margin). The reachable
+# plate band these produce -- X 5.26-122.26, Y 4.48-81.48 -- is the
 # quantity under test, so these are written out rather than read back: a
 # defaults change should fail this file loudly, not silently retarget it.
 PLATE_DIMENSIONS = {'x': 127.76, 'y': 85.48}
 STAGE_OFFSET = StageOffset(x_um=5500.0, y_um=4000.0)
 AXIS_TRAVEL = {
-    'X': AxisLimits(min_um=0.0, max_um=120000.0),
-    'Y': AxisLimits(min_um=0.0, max_um=80000.0),
+    'X': AxisLimits(min_um=0.0, max_um=117000.0),
+    'Y': AxisLimits(min_um=0.0, max_um=77000.0),
 }
 
-REACHABLE = {'X': (2.26, 122.26), 'Y': (1.48, 81.48)}
+REACHABLE = {'X': (5.26, 122.26), 'Y': (4.48, 81.48)}
 
 
 @pytest.fixture(scope='module')
@@ -56,14 +57,14 @@ class TestTheScopeCarriesTheGeometryTheBandsAssume:
         to any of them fails here, by name, before a band case fails by number."""
         labware = scope.runtime_state.get_labware()
         assert {'x': labware.width_mm, 'y': labware.height_mm} == PLATE_DIMENSIONS
-        assert scope.runtime_state.get_stage_offset() == STAGE_OFFSET
-        assert {axis: scope.motion.get_axis_limits(axis) for axis in AXIS_TRAVEL} == (AXIS_TRAVEL)
+        assert scope.runtime_state.stage_offset == STAGE_OFFSET
+        assert {axis: scope.motion.axis_limits(axis) for axis in AXIS_TRAVEL} == (AXIS_TRAVEL)
 
 
 class TestRefusalNamesWhatTheUserTyped:
     def test_out_of_plate_entry_reports_the_typed_number(self, scope):
         """The message carries 180, not the -98520.0 it converts to, and Y stays."""
-        target_before = scope.motion.get_target_positions()['Y']
+        target_before = scope.motion.target_positions['Y']
 
         with pytest.raises(PositionOutOfRangeError) as exc:
             scope.motion.move_to_plate(_y(180.0))
@@ -72,7 +73,21 @@ class TestRefusalNamesWhatTheUserTyped:
         assert '-98520' not in str(exc.value)
         assert exc.value.bound == 'reachable range'
         assert exc.value.quantity == 'plate position'
-        assert scope.motion.get_target_positions()['Y'] == target_before
+        assert scope.motion.target_positions['Y'] == target_before
+
+    def test_a_clicked_coordinate_is_stated_as_the_range_is(self, scope):
+        """A plate point from a click is a float of sixteen digits; the
+        sentence states it to two decimals, as it states the band, and the
+        published request keeps it exact."""
+        clicked = 1.4752919691773196
+
+        with pytest.raises(PositionOutOfRangeError) as exc:
+            scope.motion.move_to_plate(PlateLocation(x_mm=clicked, y_mm=None, z_um=None))
+
+        assert str(exc.value) == (
+            'X plate position 1.48 is outside the reachable range 5.26 to 122.26.'
+        )
+        assert exc.value.requested == clicked
 
     def test_the_bound_is_reachable_not_the_labware_extent(self, scope):
         """85.0 is ON the plate (extent 85.48) and past what Y can reach.
@@ -84,13 +99,13 @@ class TestRefusalNamesWhatTheUserTyped:
             scope.motion.move_to_plate(_y(85.0))
 
         assert exc.value.bound == 'reachable range'
-        assert exc.value.limits == REACHABLE['Y']
+        assert exc.value.limits == Limits(*REACHABLE['Y'])
 
     def test_a_reachable_coordinate_converts(self, scope):
         """40 mm is inside the band and the stage goes to its stage um."""
         scope.motion.move_to_plate(_y(40.0))
 
-        assert scope.motion.get_target_positions()['Y'] == pytest.approx(41480.0)
+        assert scope.motion.target_positions['Y'] == pytest.approx(41480.0)
 
 
 class TestEquivalentToTheTravelCheck:
@@ -122,6 +137,90 @@ class TestEquivalentToTheTravelCheck:
             )
 
 
+# The template's offset, and two a unit's calibration can give: at 5503 and
+# 5496 um an edge of the band rounded to nearest converts back 3-4 um outside
+# travel, so the band's words and the travel's judgment part.
+# parametrize-justified: each offset needs its own bring-up.
+@pytest.fixture(scope='module', params=[5500.0, 5503.0, 5496.0], ids=lambda um: f'offset{um:.0f}')
+def offset_scope(request, tmp_path_factory):
+    """A homed simulated LS850T with the template's plate, at the stage offset ``request.param`` on X (Y 1500 um less)."""
+    from _lumascope.modules.scope_session import ScopeSession
+    from tests.scope_fakes import home_sim_scope
+    from tests.settings_fixtures import complete_settings
+
+    settings = complete_settings(
+        microscope='LS850T',
+        stage_offset={'x': request.param, 'y': request.param - 1500.0},
+        live_folder=str(tmp_path_factory.mktemp('offset')),
+    )
+    session = ScopeSession.create(settings, simulate=True)
+    home_sim_scope(session.scope)
+    yield session.scope
+    session.shutdown()
+
+
+def _on(axis: str, plate_mm: float) -> PlateLocation:
+    return PlateLocation(
+        x_mm=plate_mm if axis == 'X' else None,
+        y_mm=plate_mm if axis == 'Y' else None,
+        z_um=None,
+    )
+
+
+class TestTheStatedRangeIsTheAcceptedOne:
+    @pytest.mark.parametrize('axis', ['X', 'Y'])
+    def test_every_edge_a_refusal_states_is_reached_at_any_offset(self, offset_scope, axis):
+        """A refusal states the band; typing either of its edges then
+        moves there, and a hundredth past either is refused in plate mm."""
+        motion = offset_scope.motion
+        with pytest.raises(PositionOutOfRangeError) as exc:
+            motion.move_to_plate(_on(axis, 9999.0))
+        low, high = exc.value.limits.min, exc.value.limits.max
+
+        for edge in (low, high):
+            motion.move_to_plate(_on(axis, edge))
+        for past in (round(low - 0.01, 2), round(high + 0.01, 2)):
+            with pytest.raises(PositionOutOfRangeError) as exc:
+                motion.move_to_plate(_on(axis, past))
+            assert (exc.value.bound, exc.value.limits) == ('reachable range', Limits(low, high))
+
+
+class TestAPickedPointGoesAsNearAsTheStageReaches:
+    """``move_to_plate_nearest``, the plate click's move: a point past the
+    travel is not refused, the stage goes to the nearest point it reaches."""
+
+    @pytest.mark.parametrize(
+        'far', [-50.0, 500.0], ids=['past_the_low_corner', 'past_the_high_corner']
+    )
+    def test_a_point_past_both_axes_goes_to_the_travels_corner(self, offset_scope, far):
+        """The plate frame inverts both axes: a plate point below the plate is
+        past the travel's maximum, one beyond it below its minimum."""
+        motion = offset_scope.motion
+        limits = {axis: motion.axis_limits(axis) for axis in ('X', 'Y')}
+        corner = {
+            axis: (limit.max_um if far < 0 else limit.min_um) for axis, limit in limits.items()
+        }
+
+        went = motion.move_to_plate_nearest(PlateLocation(x_mm=far, y_mm=far, z_um=None))
+
+        targets = motion.target_positions
+        assert (targets['X'], targets['Y']) == (corner['X'], corner['Y'])
+        on_plate = offset_scope.runtime_state.stage_to_plate(corner['X'], corner['Y'])
+        assert went == PlateLocation(x_mm=on_plate.x_mm, y_mm=on_plate.y_mm, z_um=None)
+
+    def test_a_point_it_reaches_is_gone_to_exactly(self, offset_scope):
+        """Inside the travel the move is ``move_to_plate``'s, and it states
+        the point asked, not its round trip through the stage frame."""
+        motion = offset_scope.motion
+        asked = PlateLocation(x_mm=40.123456789, y_mm=None, z_um=None)
+
+        went = motion.move_to_plate_nearest(asked)
+
+        assert went == asked
+        expected = offset_scope.runtime_state.plate_to_stage(asked.x_mm, asked.x_mm).x_um
+        assert motion.target_positions['X'] == expected
+
+
 def _y(plate_mm: float) -> PlateLocation:
     return PlateLocation(x_mm=None, y_mm=plate_mm, z_um=None)
 
@@ -143,7 +242,7 @@ class TestHatchesAndBoundaries:
         scope = build_scope(simulate=True)
 
         with pytest.raises(ConfigError, match='stage_offset'):
-            scope.runtime_state.get_stage_offset()
+            _ = scope.runtime_state.stage_offset
 
 
 class TestEnumeratorsKeepTheirValue:

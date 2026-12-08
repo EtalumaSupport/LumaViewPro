@@ -21,7 +21,7 @@ import threading
 from collections.abc import Mapping
 from typing import ClassVar
 
-from _lumascope.drivers.exceptions import PartAbsentError
+from _lumascope.drivers.exceptions import _PartAbsentError
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.motorconfig import read_only_axes_config
 
@@ -111,7 +111,7 @@ class NullMotionBoard:
         Raises:
             HardwareError: there is no motor board.
         """
-        raise PartAbsentError(f'target_pos({axis}): no motor board')
+        raise _PartAbsentError(f'target_pos({axis}): no motor board')
 
     def current_pos(self, axis: str) -> float:
         """Null implementation: raises, as a board that cannot be read does.
@@ -119,7 +119,7 @@ class NullMotionBoard:
         Raises:
             HardwareError: there is no motor board.
         """
-        raise PartAbsentError(f'current_pos({axis}): no motor board')
+        raise _PartAbsentError(f'current_pos({axis}): no motor board')
 
     def target_pos_steps(self, axis: str) -> int:
         """Null implementation: raises, as a board that cannot be read does.
@@ -127,7 +127,7 @@ class NullMotionBoard:
         Raises:
             HardwareError: there is no motor board.
         """
-        raise PartAbsentError(f'target_pos_steps({axis}): no motor board')
+        raise _PartAbsentError(f'target_pos_steps({axis}): no motor board')
 
     def current_pos_steps(self, axis: str) -> int:
         """Null implementation: raises, as a board that cannot be read does.
@@ -135,7 +135,7 @@ class NullMotionBoard:
         Raises:
             HardwareError: there is no motor board.
         """
-        raise PartAbsentError(f'current_pos_steps({axis}): no motor board')
+        raise _PartAbsentError(f'current_pos_steps({axis}): no motor board')
 
     def steps_to_position(self, axis: str, steps: int) -> float:
         """Null implementation: raises, as its position reads do.
@@ -143,7 +143,15 @@ class NullMotionBoard:
         Raises:
             HardwareError: there is no motor board.
         """
-        raise PartAbsentError(f'steps_to_position({axis}): no motor board')
+        raise _PartAbsentError(f'steps_to_position({axis}): no motor board')
+
+    def position_to_steps(self, axis: str, position: float) -> int:
+        """Null implementation: raises, as its position reads do.
+
+        Raises:
+            HardwareError: there is no motor board.
+        """
+        raise _PartAbsentError(f'position_to_steps({axis}): no motor board')
 
     # ------------------------------------------------------------------
     # Status
@@ -272,7 +280,7 @@ class NullMotionBoard:
         """
         return self.axes_config
 
-    def get_axis_limits(self, axis: str) -> Mapping[str, float] | None:
+    def axis_limits(self, axis: str) -> Mapping[str, float] | None:
         """Return travel limits for an axis, or None if no limits defined.
 
         Args:
@@ -283,6 +291,14 @@ class NullMotionBoard:
         """
         cfg = self.axes_config.get(axis, {})
         return cfg.get('limits')
+
+    def floor_focus_z_um(self) -> float:
+        """No board, so no Z and no stage floor.
+
+        Raises:
+            HardwareError: always.
+        """
+        raise _PartAbsentError('No motor board: no stage floor')
 
     # ------------------------------------------------------------------
     # Acceleration (no-ops)
@@ -303,7 +319,7 @@ class NullMotionBoard:
         """
         return {}
 
-    def set_acceleration_limit(self, axis, parameter, val_pct) -> None:
+    def set_acceleration_limit_pct(self, axis: str, parameter: str, val_pct: int) -> None:
         """Null implementation: no-op."""
         pass
 
@@ -336,73 +352,6 @@ class NullMotionBoard:
             str: Always empty string.
         """
         return ''
-
-    # ------------------------------------------------------------------
-    # Coordinate transforms (no axes, so none)
-    # ------------------------------------------------------------------
-    def z_ustep2um(self, ustep: int) -> float:
-        """No board, so no Z axis to convert for.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        raise RuntimeError('no motor board: no Z axis to convert for')
-
-    def z_um2ustep(self, um: float) -> int:
-        """No board, so no Z axis to convert for.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        raise RuntimeError('no motor board: no Z axis to convert for')
-
-    def xy_ustep2um(self, ustep: int) -> float:
-        """No board, so no XY axis to convert for.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        raise RuntimeError('no motor board: no XY axis to convert for')
-
-    def xy_um2ustep(self, um: float) -> int:
-        """No board, so no XY axis to convert for.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        raise RuntimeError('no motor board: no XY axis to convert for')
-
-    def t_ustep2deg(self, ustep: int) -> float:
-        """No board, so no turret to convert for.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        raise RuntimeError('no motor board: no turret to convert for')
-
-    def t_ustep2pos(self, ustep: int) -> int:
-        """No board, so no turret to convert for.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        raise RuntimeError('no motor board: no turret to convert for')
-
-    def t_deg2ustep(self, degrees: float) -> int:
-        """No board, so no turret to convert for.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        raise RuntimeError('no motor board: no turret to convert for')
-
-    def t_pos2ustep(self, position: int) -> int:
-        """No board, so no turret to convert for.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        raise RuntimeError('no motor board: no turret to convert for')
 
     # ------------------------------------------------------------------
     # Firmware / serial (no-ops)
@@ -449,65 +398,6 @@ class NullMotionBoard:
 
     def supports_diagnostics(self) -> bool:
         """No motor hardware: no command family is supported."""
-        return False
-
-    # ------------------------------------------------------------------
-    # Raw REPL (no-ops)
-    # ------------------------------------------------------------------
-    def enter_raw_repl(self, **kwargs) -> bool:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bool: Always False.
-        """
-        return False
-
-    def exit_raw_repl(self, serial_port=None) -> bool:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bool: Always False.
-        """
-        return False
-
-    def repl_exec(self, code, **kwargs) -> tuple[bytes, bytes]:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            tuple[bytes, bytes]: Empty ``(stdout, stderr)`` tuple.
-        """
-        return (b'', b'')
-
-    def repl_list_files(self, **kwargs) -> list:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            list: Always empty.
-        """
-        return []
-
-    def repl_read_file(self, remote_path, **kwargs) -> bytes:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bytes: Always empty.
-        """
-        return b''
-
-    def repl_write_file(self, remote_path, data, **kwargs) -> bool:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bool: Always False.
-        """
-        return False
-
-    def verify_firmware_running(self, **kwargs) -> bool:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bool: Always False.
-        """
         return False
 
     # ------------------------------------------------------------------

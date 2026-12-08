@@ -19,12 +19,15 @@ reported, and a driver that simply completes is still fine.
 
 import pytest
 
-from tests.scope_fakes import build_scope
+from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
 
 @pytest.fixture
 def scope():
-    return build_scope(simulate=True)
+    # Bound as a session binds it: the limit the board takes is stored there.
+    scope = build_scope(simulate=True)
+    bind_settings_like_a_session(scope)
+    return scope
 
 
 def test_a_driver_refusal_is_raised_to_the_caller(scope, monkeypatch):
@@ -36,7 +39,7 @@ def test_a_driver_refusal_is_raised_to_the_caller(scope, monkeypatch):
     monkeypatch.setattr(scope._motion_driver, 'set_acceleration_limits', refuse)
 
     with pytest.raises(ValueError):
-        scope.motion.set_acceleration_limit(limit_pct=500)
+        scope.motion.set_acceleration_limit_pct(limit_pct=500)
 
 
 def test_firmware_without_the_command_still_completes(scope, monkeypatch):
@@ -50,6 +53,6 @@ def test_firmware_without_the_command_still_completes(scope, monkeypatch):
         scope._motion_driver, 'set_acceleration_limits', lambda val_pct: calls.append(val_pct)
     )
 
-    scope.motion.set_acceleration_limit(limit_pct=50)
+    scope.motion.set_acceleration_limit_pct(limit_pct=50)
 
     assert calls == [50]

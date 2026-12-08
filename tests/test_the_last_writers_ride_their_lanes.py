@@ -46,11 +46,11 @@ def _lane_now():
 # (the member, the call, the driver slot, the driver method it transmits through, its lane)
 _GATED = [
     (
-        'set_acceleration_limit',
-        lambda sc: sc.motion.set_acceleration_limit(limit_pct=50),
+        'set_acceleration_limit_pct',
+        lambda sc: sc.motion.set_acceleration_limit_pct(limit_pct=50),
         '_motion_driver',
         'set_acceleration_limits',
-        'io',
+        'motion',
     ),
     (
         'restore_led_state',
@@ -78,7 +78,7 @@ _GATED = [
         lambda sc: sc.diagnostics.set_motor_fan_duty(0),
         '_motion_driver',
         'set_fan_duty',
-        'io',
+        'motion',
     ),
     (
         'enter_led_engineering_mode',
@@ -128,7 +128,9 @@ def _spy(sc, slot, method):
         lanes.append(_lane_now())
         return real(*a, **k)
 
-    return patch.object(driver, method, side_effect=_record), lanes
+    # A plain function, not a mock: the lane reads the action's declared
+    # budget off it, and a mock answers every attribute.
+    return patch.object(driver, method, _record), lanes
 
 
 @pytest.mark.parametrize(
@@ -140,7 +142,7 @@ class TestAGatedMember:
     ):
         sc = sim_session.scope
         spy, lanes = _spy(sc, slot, method)
-        held = sim_session.activity_claim.try_claim('diagnostic')
+        held = sim_session._activity_claim.try_claim('diagnostic')
         try:
             with spy, pytest.raises(HardwareCommandRefusedError) as refused:
                 call(sc)
@@ -154,7 +156,7 @@ class TestAGatedMember:
     ):
         sc = sim_session.scope
         spy, lanes = _spy(sc, slot, method)
-        expected = sim_session.io_executor if lane == 'io' else sim_session.camera_executor
+        expected = getattr(sim_session, f'{lane}_executor')
         with sim_session.diagnostic_claim() as held, acting(held), spy:
             call(sc)
         assert lanes, f'{member} under the holder never reached the driver'
@@ -165,7 +167,7 @@ class TestAGatedMember:
 
 class TestThePylonProbe:
     def test_a_non_holder_is_refused(self, sim_session):
-        held = sim_session.activity_claim.try_claim('diagnostic')
+        held = sim_session._activity_claim.try_claim('diagnostic')
         try:
             with pytest.raises(HardwareCommandRefusedError):
                 sim_session.scope.diagnostics.run_pylon_diagnostic_probe(duration_s=0.1)
@@ -178,12 +180,12 @@ class TestTheTemperatureRead:
     def test_a_hold_does_not_refuse_it_and_it_runs_on_the_camera_lane(self, sim_session, kind):
         sc = sim_session.scope
         spy, lanes = _spy(sc, '_camera_driver', 'get_all_temperatures')
-        held = sim_session.activity_claim.try_claim(
+        held = sim_session._activity_claim.try_claim(
             kind, run=run_identity() if kind == 'protocol' else None
         )
         try:
             with spy:
-                temps = sc.diagnostics.get_camera_temperatures_degc()
+                temps = sc.diagnostics.read_camera_temperatures_degc()
         finally:
             held.release()
         assert temps, 'the temperature read was refused or returned nothing during a hold'
@@ -191,10 +193,10 @@ class TestTheTemperatureRead:
 
     def test_it_passes_a_runs_protocol_fence(self, sim_session):
         sc = sim_session.scope
-        held = sim_session.activity_claim.try_claim('protocol', run=run_identity())
+        held = sim_session._activity_claim.try_claim('protocol', run=run_identity())
         sim_session.camera_executor.protocol_start(held)
         try:
-            assert sc.diagnostics.get_camera_temperatures_degc()
+            assert sc.diagnostics.read_camera_temperatures_degc()
         finally:
             sim_session.camera_executor.protocol_end()
             held.release()
@@ -208,27 +210,13 @@ class TestAcceleration:
         monkeypatch.setattr(type(sc), 'motor_connected', property(lambda self: False))
         spy, lanes = _spy(sc, '_motion_driver', 'set_acceleration_limits')
         with spy, pytest.raises(HardwareCommandRefusedError):
-            sc.motion.set_acceleration_limit(limit_pct=50)
+            sc.motion.set_acceleration_limit_pct(limit_pct=50)
         assert lanes == []
-
-
-class TestConfigureScope:
-    @pytest.mark.parametrize('kind', ['protocol', 'diagnostic', 'recording'])
-    def test_it_is_refused_while_the_scope_is_held(self, sim_session, kind):
-        held = sim_session.activity_claim.try_claim(
-            kind, run=run_identity() if kind == 'protocol' else None
-        )
-        try:
-            with pytest.raises(HardwareCommandRefusedError) as refused:
-                sim_session.configure_scope()
-        finally:
-            held.release()
-        assert refused.value.holder == kind
 
 
 class TestBringUp:
     def test_the_camera_is_streaming_after_create(self, sim_session):
-        assert sim_session.scope.imaging.is_streaming()
+        assert sim_session.scope.imaging.read_streaming()
 
 
 class TestTheSupportReportDuringARun:
@@ -243,7 +231,7 @@ class TestTheSupportReportDuringARun:
         led_multi, led_multi_sent = _spy(sc, '_led_driver', 'exchange_multiline')
         motor_cmd, motor_sent = _spy(sc, '_motion_driver', 'exchange_command')
         motor_multi, motor_multi_sent = _spy(sc, '_motion_driver', 'exchange_multiline')
-        run = sim_session.activity_claim.try_claim('protocol', run=run_identity())
+        run = sim_session._activity_claim.try_claim('protocol', run=run_identity())
         try:
             with led_cmd, led_multi, motor_cmd, motor_multi:
                 sn = report._run_scope_steps(tmp_path, lambda pct, msg: None, include_bw=False)
@@ -252,12 +240,12 @@ class TestTheSupportReportDuringARun:
 
         assert led_sent == [] and led_multi_sent == [], 'an LED command went out during a run'
         assert motor_sent == [] and motor_multi_sent == [], 'a motor command went out during a run'
-        assert sn == sc.diagnostics.get_motor_info().serial_number
+        assert sn == sc.diagnostics.motor_info.serial_number
         motor_info = (tmp_path / 'firmware_info' / 'motor_info.txt').read_text()
         assert sn in motor_info and 'SKIPPED' in motor_info
         for rel in (
             'firmware_configs/config_backup.txt',
-            'hardware_checks/tmc5072_registers.txt',
+            'hardware_checks/motor_driver_registers.txt',
             'hardware_checks/serial_latency.txt',
         ):
             text = (tmp_path / rel).read_text()

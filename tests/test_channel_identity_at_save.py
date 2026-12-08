@@ -31,7 +31,7 @@ import tifffile as tf
 from _lumascope.modules import image_save, image_utils
 from tests.frame_records import frame_record, plate, write_recorded
 from tests.scope_fakes import bind_settings_like_a_session
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED1
 
 
@@ -109,20 +109,26 @@ def _run_manual_capture(tmp_path, scope, *, false_color_active, use_crosshairs):
     settings = complete_settings(
         live_folder=str(tmp_path),
         separate_folder_per_channel=False,
-        image_output_format={'live': 'TIFF', 'sequenced': 'TIFF'},
+        image_output_format={'live': 'TIFF', 'run': 'TIFF'},
         image_mode='8bit',
     )
-    settings[LAYER].update({'exposure_ms': 10, 'sum': 1, 'illumination_ma': 100})
+    settings[LAYER].update(
+        {
+            'exposure_ms': 10,
+            'frames_summed': 1,
+            'illumination_ma': 100,
+            'false_color': false_color_active,
+        }
+    )
     capture = ManualCaptureController(
+        on_saved=lambda folder: None,
         scope=scope,
         settings_snapshot=lambda: settings,
-        shown_layer=lambda: LAYER,
-        # No layer is put on this camera, so the still's hold writes nothing.
-        layer_camera_request=lambda layer: None,
+        shown_channel=lambda: LAYER,
         engineering_mode=lambda: False,
         channel_colors=release_colors,
     )
-    capture.capture(false_color_on=false_color_active, crosshairs=use_crosshairs).result(timeout=30)
+    capture.start_save_still(crosshairs=use_crosshairs).result(timeout=30)
 
     return sorted((tmp_path / 'Manual').glob('*.tiff'))
 

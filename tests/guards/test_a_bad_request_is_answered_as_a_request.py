@@ -38,8 +38,12 @@ from tests.settings_fixtures import complete_settings
 # (the path checks, the request reads), so posting it adds minutes and no
 # member: the support report and the logs zip (a whole bundle), the camera
 # bandwidth test, the close's drain (a step of a session ending), and the
-# engineering members (raw board commands).
-_NOT_WALKED = re.compile(r'discard_close_drain|bandwidth|support_report|logs_zip|engineering')
+# engineering members (raw board commands). The live view's stream is not
+# read either: given a width it takes, it never ends, and its width is
+# judged as the snapshot's and a preview's are, which are walked.
+_NOT_WALKED = re.compile(
+    r'discard_pending_video|bandwidth|support_report|logs_zip|engineering|/live$'
+)
 
 _FAULTS = '/api/v1/scope/simulation/'
 
@@ -61,6 +65,17 @@ def _schema(schema: dict, document: dict) -> dict:
     if '$ref' in schema:
         schema = document['components']['schemas'][schema['$ref'].split('/')[-1]]
     return schema
+
+
+def _parameter(document: dict):
+    """How to read a route's parameter: its own, or the shared one it references."""
+
+    def read(parameter: dict) -> dict:
+        if '$ref' in parameter:
+            return document['components']['parameters'][parameter['$ref'].split('/')[-1]]
+        return parameter
+
+    return read
 
 
 def _wrong_value(schema: dict, document: dict, variant: int) -> object:
@@ -101,7 +116,7 @@ def session(tmp_path):
     s = ScopeSession.create(complete_settings(live_folder=str(live)), simulate=True)
     home_sim_scope(s.scope)
     # A protocol has steps, so a step's members reach their own checks.
-    s.set_channel_acquire('BF', 'image')
+    s.set_channel_settings('BF', acquire='image')
     yield s
     s.shutdown()
 
@@ -114,8 +129,7 @@ def test_no_route_answers_a_bad_request_as_a_fault(session):
     with TestClient(build_app(session), raise_server_exceptions=False) as client:
         document = client.get('/api/v1/openapi.json').json()
         protocol = client.post('/api/v1/new_protocol').json()['handle']
-        runner = client.post('/api/v1/protocol_runner').json()['handle']
-        handles = {'/Protocol/': protocol, '/ProtocolRunner/': runner}
+        handles = {'/Protocol/': protocol}
         walked = 0
         paths = document['paths']
         # A simulated fault a route injects is what every later route meets
@@ -125,7 +139,11 @@ def test_no_route_answers_a_bad_request_as_a_fault(session):
             (p.startswith(_FAULTS), p, m) for p in paths for m in paths[p]
         ):
             operations = paths[route]
-            asked = [p for p in operations[method].get('parameters', []) if p['in'] == 'query']
+            asked = [
+                p
+                for p in map(_parameter(document), operations[method].get('parameters', []))
+                if p['in'] == 'query'
+            ]
             if not (method in ('post', 'put') or asked) or _NOT_WALKED.search(route):
                 continue
             walked += 1
@@ -165,7 +183,7 @@ def test_no_route_answers_a_bad_request_as_a_fault(session):
                     )
             # A run a route started is ended before the next route is posted,
             # so no route is refused for an activity the walk itself left.
-            session.protocol_runner().sequenced_capture_runner.wait_for_run_idle(1)
+            session._sequenced_capture_runner.wait_for_run_idle(1)
     # Each operation: the POSTs, the PUTs, and the reads that take arguments.
     assert walked >= 120, f'the walk reached only {walked} routes'
     assert not wrong, '\n'.join(wrong)

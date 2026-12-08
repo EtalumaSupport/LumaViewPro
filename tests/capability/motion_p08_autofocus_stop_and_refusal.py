@@ -8,7 +8,6 @@ start returned.
 
 from harness import REPO, check, run
 from _lumascope.modules.caller import Caller
-from _lumascope.modules.protocol_runner import ProtocolRunner
 from _lumascope.modules.run_events import RunEvents
 
 
@@ -17,7 +16,7 @@ def body(s):
     m.home('ALL')
     s.select_labware('96 well microplate')
     m.move_z(3000.0)
-    runner = ProtocolRunner(s)
+    runner = s.protocol_runner
 
     # A first autofocus, run to its end: its handle is the stale one below.
     earlier = runner.start_autofocus(channel='BF')
@@ -27,11 +26,11 @@ def body(s):
     #     starting thread, a script ('api') where none did.
     seen = {}
 
-    def on_ended(outcome, run_dir, protocol):
+    def on_ended(_ended):
         seen['ended'] = True
 
     pending = runner.start_autofocus(channel='BF', events=RunEvents(run_ended=on_ended))
-    holder = s.activity_claim.holder
+    holder = s._activity_claim.holder
     src = holder.run_started_by if holder is not None else None
     check(
         "an unstamped caller's run is started by the API, not the GUI",
@@ -56,7 +55,9 @@ def body(s):
     )
 
     # --- a STOP after the run ended does nothing and raises nothing ---
-    check('the run let go of the scope when its wait returned', s.activity_claim.run_holder is None)
+    check(
+        'the run let go of the scope when its wait returned', s._activity_claim.run_holder is None
+    )
     late_stop = pending.stop()
     check(
         'a STOP naming a run that has ended returns None',

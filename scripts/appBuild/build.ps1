@@ -1,7 +1,8 @@
 # LumaViewPro Build Script
 #
 # SETUP (one time):
-#   1. Install tools: Python 3.12+, Git, WiX 6.x
+#   1. Install tools: Python 3.12 or 3.13, Git, WiX 6.x
+#      The installer is built on 3.13; 3.14 is not yet a build Python.
 #      (dotnet tool install --global wix --version 6.0.0)
 #      The version is required, not advisory: this script refuses anything
 #      but 6.x, because a v7-built bundle installs fine on the build box
@@ -11,13 +12,24 @@
 # USAGE:
 #   .\build.ps1                          # interactive branch selection
 #   .\build.ps1 -Branch 4.0.0-beta      # specific branch
+#   .\build.ps1 -Sign                    # a signed build (thumbprint.txt)
+#   .\build.ps1 -SignClassicDriver       # sign the Classic driver package in
+#                                        # the branch's fresh clone and leave
+#                                        # it in exe_artifacts; no build
+#   .\build.ps1 -SignCommittedBinaries   # sign the Windows binaries the
+#                                        # branch commits (a rebuilt libusb)
+#                                        # in its fresh clone and leave them
+#                                        # in exe_artifacts; no build
 #
-# Output: <build_dir>\exe_artifacts\LumaViewPro-X.X.X\
+# Output: <build_dir>\exe_artifacts\LumaViewPro-X.X.X_<yyyyMMdd_HHmmss>\
 
 param(
     [string]$Branch = "",
     [ValidateSet("Dev", "Release")]
-    [string]$BuildType = ""
+    [string]$BuildType = "",
+    [switch]$Sign,
+    [switch]$SignClassicDriver,
+    [switch]$SignCommittedBinaries
 )
 
 $ErrorActionPreference = "Stop"
@@ -70,7 +82,73 @@ $ErrorActionPreference = "Stop"
 # with a signed catalog. The MSI no longer installs the driver (the app's
 # Repair does, where Windows can ask the person); it only uninstalls it. A v7
 # build of this branch ships an unsigned package that never installs.
-$script_version = 8
+#
+# v9: the setup bundle runs a one-file build of the driver step after the
+# MSI, which takes the Lumascope Classic's USB identities at install, and
+# names LumaViewPro's install folder once for the MSI and that step. A v8
+# build of this branch signs and carries the package but chains no step, so
+# a Classic PC is left on LumaView's driver until Repair. -SignClassicDriver
+# <checkout> signs the Classic driver package in a local checkout, for
+# commit, and builds nothing.
+#
+# v10: a build is signed only when asked (-Sign, or yes at the question an
+# interactive run asks when thumbprint.txt is present); v9 signed every build
+# while the file was on the box, spending signatures on every bench build.
+# -SignClassicDriver is a switch that signs the package in the build's own
+# clone of the selected branch, verifies it, and leaves it in exe_artifacts,
+# where v9 needed a checkout kept by hand and left its INF dated after a
+# failed signature.
+#
+# v11: every way out of a run closes its transcript. v10 closed it only on
+# its two success paths, so after a failed run the commands typed next in the
+# same window were recorded into that run's log. A v10 copy still builds this
+# branch correctly, so MIN_BUILD_SCRIPT_VERSION is unchanged.
+#
+# v12: -SignClassicDriver writes the driver's own version, the committed
+# INF's raised by one, and names its folder for it; v11 passed the branch's
+# installer version, which the writer now refuses as an argument, so
+# MIN_BUILD_SCRIPT_VERSION is 12.
+#
+# v13: the signed Lumascope Classic driver package is committed, and every
+# build, signed or not, carries it as committed after checking that its INF
+# is the one its catalog was signed over; no build stamps or signs it any
+# more, and only -SignClassicDriver needs Inf2Cat. A v12 copy would stamp an
+# INF that no longer holds the placeholder (a signed build fails) or leave
+# the driver out (an unsigned one), so MIN_BUILD_SCRIPT_VERSION is 13.
+#
+# v14: a signed build refuses a certificate that is not Etaluma's before it
+# signs anything (-SignClassicDriver asks instead), and reads back every
+# signature it makes, stopping on one Windows would not trust, and logs each
+# file it verified; v13 checked only signtool's exit code, and its log held
+# no line from signtool. A v13 copy still builds this branch correctly, so
+# MIN_BUILD_SCRIPT_VERSION is unchanged.
+#
+# v15: each build's output folder is named for its version and the time it
+# started, so no build writes into a folder an earlier one filled; v14 named
+# it for the version alone and never emptied it, so a second build of one
+# version left the first one's files beside its own. A v14 copy still builds
+# this branch correctly, so MIN_BUILD_SCRIPT_VERSION is unchanged.
+#
+# v16: the MSI adds the Lumascope Classic driver with Windows' pnputil, and
+# the setup bundle runs no driver step: the spec builds no one-file step, so
+# no build signs or passes lvp_fx2_driver_step_setup.exe, and a signed build
+# signs five files. A v15 copy stops on that exe not being built, so
+# MIN_BUILD_SCRIPT_VERSION is 16.
+#
+# v17: -SignCommittedBinaries signs, in the branch's own clone, each Windows
+# binary the branch commits into the app that does not already carry
+# Etaluma's timestamped signature, and leaves them in exe_artifacts for
+# commit. Smart App Control refuses an unsigned file only Etaluma ships,
+# and -SignClassicDriver cannot carry them: it re-signs the driver's catalog
+# with a new DriverVer every run. A v16 copy still builds this branch
+# correctly, so MIN_BUILD_SCRIPT_VERSION is unchanged.
+#
+# v18: the build's Python is 3.12 or 3.13, whichever candidate offers it;
+# v17 took any 3.12 or newer, so a box whose only Python is 3.14 (all
+# python.org offers now) built the installer on 3.14 and said nothing.
+# A v17 copy on such a box builds this branch on 3.14, so
+# MIN_BUILD_SCRIPT_VERSION is 18.
+$script_version = 18
 
 $repo_url = "https://github.com/EtalumaSupport/LumaViewPro.git"
 $script_dir = Split-Path -Parent $PSCommandPath
@@ -95,7 +173,7 @@ function Get-BuildPython {
             $minor = [int]$info.version[1]
             $patch = [int]$info.version[2]
 
-            if ($major -eq 3 -and $minor -ge 12) {
+            if ($major -eq 3 -and $minor -ge 12 -and $minor -le 13) {
                 return [PSCustomObject]@{
                     Label = $candidate.Label
                     Command = $candidate.Command
@@ -110,6 +188,34 @@ function Get-BuildPython {
     }
 
     return $null
+}
+
+# The installer's four-part Major.Minor.Patch.Revision version, from
+# version.txt's first line, for the Bundle's ProductVersion and the MSI's
+# Version. Burn compares all four fields to tell an upgrade of the bundle:
+# without a unique 4th component every beta gets version "4.0.0" and
+# beta3 -> beta6 is invisible to it (related-bundle Detect doesn't fire).
+# Windows Installer compares only the first three, so the MSI's MajorUpgrade
+# carries AllowSameVersionUpgrades (Package.wxs) to remove the older beta
+# itself.
+# Encoding rules:
+#
+#   X.Y.Z-betaN     -> X.Y.Z.N    (beta number in revision slot)
+#   X.Y.Z           -> X.Y.Z.99   (release > any beta in same series)
+#   X.Y.Z-<other>   -> X.Y.Z.0    (dev/rc/etc -- lowest, never shipped)
+#
+# When the next major series (4.1.0) starts shipping, X.Y.Z.99 of the older
+# series stays below 4.1.0.* automatically, so no transition logic needed.
+function Get-InstallerVersion([string]$version) {
+    if ($version -match '^(\d+\.\d+\.\d+)-beta(\d+)$') {
+        return "$($matches[1]).$($matches[2])"
+    } elseif ($version -match '^(\d+\.\d+\.\d+)$') {
+        return "$($matches[1]).99"
+    } elseif ($version -match '^(\d+\.\d+\.\d+)-') {
+        return "$($matches[1]).0"
+    }
+    Write-Host "ERROR: Can't derive installer version from version.txt: $version"
+    Exit 1
 }
 
 # ---------------------------------------------------------------------------
@@ -134,21 +240,40 @@ if ($change -eq "y" -or $change -eq "Y") {
 # Save preference
 Set-Content $config_file $build_dir
 
-$build_type_prompt = $BuildType
-if (-not $build_type_prompt) {
-    Write-Host "`nPackage type:"
-    Write-Host "  [1] Dev package (reuse cached build environment when possible)"
-    Write-Host "  [2] Release package (recreate build environment from scratch)"
-    $build_type_choice = Read-Host -Prompt "Select package type [1/2] (default 1)"
-
-    switch ($build_type_choice) {
-        "2" { $build_type_prompt = "Release" }
-        default { $build_type_prompt = "Dev" }
-    }
+# The package type and the signing choice belong to a build: a signing
+# mode builds nothing and asks neither. $BuildType is assigned only a value
+# its ValidateSet accepts; an empty assignment to it throws.
+if ($SignClassicDriver -and $SignCommittedBinaries) {
+    Write-Host "ERROR: -SignClassicDriver and -SignCommittedBinaries are separate runs; give one."
+    Exit 1
 }
+$signing_mode = $SignClassicDriver -or $SignCommittedBinaries
+$signing_file = Join-Path $script_dir "dependencies\signing\thumbprint.txt"
+$sign_build = [bool]$Sign
+if (-not $signing_mode) {
+    $build_type_given = [bool]$BuildType
+    if (-not $build_type_given) {
+        Write-Host "`nPackage type:"
+        Write-Host "  [1] Dev package (reuse cached build environment when possible)"
+        Write-Host "  [2] Release package (recreate build environment from scratch)"
+        $build_type_choice = Read-Host -Prompt "Select package type [1/2] (default 1)"
 
-$BuildType = $build_type_prompt
-Write-Host "Package type: $BuildType"
+        switch ($build_type_choice) {
+            "2" { $BuildType = "Release" }
+            default { $BuildType = "Dev" }
+        }
+    }
+    Write-Host "Package type: $BuildType"
+
+    # Each signed build spends signatures from the certificate's monthly
+    # allowance, so an interactive run asks, default no; a run given its
+    # package type on the command line is signed only by -Sign.
+    if (-not $sign_build -and -not $build_type_given -and (Test-Path $signing_file)) {
+        $sign_choice = Read-Host -Prompt "Sign this build? [y/N]"
+        $sign_build = $sign_choice -match '^(y|yes)$'
+    }
+    Write-Host "Signed build: $(if ($sign_build) {'yes'} else {'no'})"
+}
 
 # All build paths relative to build_dir
 $tmp = Join-Path $build_dir "_tmp"
@@ -171,15 +296,21 @@ Set-Location $build_dir
 $build_log_ts = (Get-Date -Format 'yyyyMMdd_HHmmss')
 if (-not (Test-Path $artifacts)) { New-Item -ItemType Directory -Path $artifacts -Force | Out-Null }
 $build_log = Join-Path $artifacts "build_$build_log_ts.log"
-# If a prior build.ps1 invocation in this PowerShell session crashed without
-# reaching its Stop-Transcript, an orphan transcript is still active and the
-# next Start-Transcript silently writes to nothing. Drain any stale transcript
-# stack before opening this run's log.
+# A transcript left recording in this PowerShell session -- by a copy of this
+# script older than v11, or by anything else -- makes the next Start-Transcript
+# silently write to nothing. Drain any stale transcript stack before opening
+# this run's log.
 while ($true) {
     try { Stop-Transcript -ErrorAction Stop | Out-Null }
     catch { break }
 }
 Start-Transcript -Path $build_log -IncludeInvocationHeader | Out-Null
+
+# Everything from here to the end runs inside this try, left unindented, so
+# its finally closes the transcript on every way out: each Exit, a terminating
+# error, and Ctrl+C. An exit that skipped the close left the transcript
+# recording whatever was typed next in the same window.
+try {
 
 function Write-Phase {
     param([string]$Name)
@@ -316,10 +447,10 @@ if ($ids_files) {
 }
 
 # The FX2's driver package (LS460/LS560/LS620/LS720) is not a dependency here:
-# its INF is in the repo (build_exe\fx2_driver\) and is stamped and carried
-# by every build, after the installer version is known. Its libusb library
-# comes from the libusb-package wheel, with the firmware hex, through the
-# release spec, which refuses a build without either.
+# the signed INF and catalog are in the repo (build_exe\fx2_driver\), checked
+# and carried by every build. Its libusb library is the driver's own
+# (src\_lumascope\drivers\libusb_windows\), with the firmware hex, through
+# the release spec, which refuses a build without either.
 $fx2_dir = Join-Path $deps "fx2"
 
 # VC++ Redistributable (x64). REQUIRED for the bundle: the app no longer
@@ -366,16 +497,16 @@ if ($ids_files -and -not $ids_peak_iss) {
     }
 }
 # An INF in either place was the old route and is now read by nothing:
-# the build carries the repo's INF, stamped.
+# the build carries the repo's signed INF and catalog.
 foreach ($f in @(Get-ChildItem -Path @($deps, $fx2_dir) -File -ErrorAction SilentlyContinue |
                  Where-Object { $_.Name -match '(?i)\.inf$' })) {
     $near_misses += "$($f.FullName) is no longer bundled: the FX2's INF ships from the repo (scripts\appBuild\build_exe\fx2_driver\). Remove the file"
 }
 # A libusb DLL in either place was the old route and is now read by nothing:
-# the build takes the library from the libusb-package wheel.
+# the build takes the library from the driver's libusb_windows folder.
 foreach ($f in @(Get-ChildItem -Path @($deps, $fx2_dir) -File -ErrorAction SilentlyContinue |
                  Where-Object { $_.Name -match '(?i)^libusb.*\.dll$' })) {
-    $near_misses += "$($f.FullName) is no longer bundled: the FX2's libusb comes from the libusb-package wheel (requirements.txt). Remove the file"
+    $near_misses += "$($f.FullName) is no longer bundled: the FX2's libusb comes from the repo (src\_lumascope\drivers\libusb_windows\). Remove the file"
 }
 
 if ($near_misses.Count -gt 0) {
@@ -430,35 +561,59 @@ try { $v = & git --version 2>&1; Write-Host "  Git: $v" } catch { Write-Host "ER
 
 $python = Get-BuildPython
 if (-not $python) {
-    Write-Host "ERROR: Python 3.12+ not found. Install Python 3.12 or 3.13 and make sure it is available via py, python, or python3."
+    Write-Host "ERROR: Python 3.12 or 3.13 not found. The installer is built on 3.13; 3.14 is not yet a build Python, and the signing modes need it too. Install Python 3.13 and make sure it is available via py, python, or python3."
     Exit 1
 }
 Write-Host "  Build Python: $($python.Version) [$($python.Executable)]"
 $wix_exe = (Get-Command wix).Source
 
 # ---------------------------------------------------------------------------
-# Code signing (optional)
+# Code signing (when asked)
 # ---------------------------------------------------------------------------
 # A certificate is configured by its SHA-1 thumbprint in
 # dependencies\signing\thumbprint.txt; the certificate and its key are in the
 # build account's certificate store, where the CA's cloud signing tool puts
-# them. With one, every file Windows checks the publisher of is signed and the
-# installer carries the Lumascope Classic driver, as it carries Basler's and
-# IDS's. Without one, the build is unsigned and leaves the Classic driver out,
-# since Windows accepts a driver package only with a signed catalog: no build
-# requires the certificate.
+# them. The file is read only for a signed run (-Sign, the yes above,
+# -SignClassicDriver or -SignCommittedBinaries): a configured box still
+# builds unsigned unless asked.
+# A signed build signs every file Windows checks the publisher of; every build,
+# signed or not, carries the Lumascope Classic driver as committed, its
+# catalog signed once by -SignClassicDriver, so no build requires the
+# certificate. Only -SignClassicDriver makes a catalog, so only it needs
+# Inf2Cat.
 $signing_thumbprint = ""
 $signtool = ""
 $inf2cat = ""
 $timestamp_url = "http://timestamp.digicert.com"
-$signing_file = Join-Path $deps "signing\thumbprint.txt"
-if (Test-Path $signing_file) {
+# The publisher Windows shows for every file a build signs: the name on
+# Etaluma's certificate.
+$publisher_name = "Etaluma, Inc."
+$signing_name = ""
+$signed_count = 0
+if ($sign_build -or $signing_mode) {
+    if (-not (Test-Path $signing_file)) {
+        Write-Host "ERROR: signing was asked for and dependencies\signing\thumbprint.txt is not there. Put the certificate's thumbprint in it, or build unsigned."
+        Exit 1
+    }
     $signing_thumbprint = ([System.IO.File]::ReadAllText($signing_file) -replace '\s', '').ToUpper()
     $signing_cert = Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\My -ErrorAction SilentlyContinue |
         Where-Object { $_.Thumbprint -eq $signing_thumbprint -and $_.HasPrivateKey } | Select-Object -First 1
     if (-not $signing_cert) {
-        Write-Host "ERROR: dependencies\signing\thumbprint.txt names $signing_thumbprint, and no certificate with that thumbprint and its key is in CurrentUser\My or LocalMachine\My. Sign in to the CA's signing tool, or remove the file for an unsigned build."
+        Write-Host "ERROR: dependencies\signing\thumbprint.txt names $signing_thumbprint, and no certificate with that thumbprint and its key is in CurrentUser\My or LocalMachine\My. Sign in to the CA's signing tool, or build unsigned."
         Exit 1
+    }
+    # A certificate trusted on this box alone (a test certificate) signs
+    # files every other PC shows as "Unknown publisher", so a build stops on
+    # one before spending a signature. -SignClassicDriver may sign a test
+    # pair on purpose, so it asks.
+    $signing_name = $signing_cert.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+    if ($signing_name -ne $publisher_name) {
+        if (-not $SignClassicDriver) {
+            Write-Host "ERROR: dependencies\signing\thumbprint.txt names a certificate issued to '$signing_name', not '$publisher_name'. Put Etaluma's thumbprint in it, or build unsigned."
+            Exit 1
+        }
+        $sign_anyway = Read-Host -Prompt "The certificate is issued to '$signing_name', not '$publisher_name'. Sign the Classic driver with it? [y/N]"
+        if ($sign_anyway -notmatch '^(y|yes)$') { Write-Host "Not signed: the certificate is not $publisher_name's."; Exit 1 }
     }
     # Newest SDK and Driver Kit first: their version folders sort by name.
     $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
@@ -466,17 +621,21 @@ if (Test-Path $signing_file) {
         Where-Object { $_.FullName -like '*\x64\*' } | Sort-Object FullName -Descending | Select-Object -First 1).FullName
     $inf2cat = (Get-ChildItem $kits -Recurse -Filter Inf2Cat.exe -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1).FullName
-    if (-not $signtool) { Write-Host "ERROR: signing is configured and signtool.exe is not under $kits. Install the Windows SDK (its Signing Tools)."; Exit 1 }
-    if (-not $inf2cat) { Write-Host "ERROR: signing is configured and Inf2Cat.exe is not under $kits. Install the Windows Driver Kit."; Exit 1 }
+    if (-not $signtool) { Write-Host "ERROR: signing was asked for and signtool.exe is not under $kits. Install the Windows SDK (its Signing Tools)."; Exit 1 }
+    if ($SignClassicDriver -and -not $inf2cat) { Write-Host "ERROR: -SignClassicDriver needs Inf2Cat.exe, and it is not under $kits. Install the Windows Driver Kit."; Exit 1 }
     Write-Host "  Signing: $($signing_cert.Subject) ($signing_thumbprint)"
     Write-Host "  signtool: $signtool"
-    Write-Host "  Inf2Cat: $inf2cat"
+    if ($SignClassicDriver) { Write-Host "  Inf2Cat: $inf2cat" }
 } else {
-    Write-Host "  Signing: none (no dependencies\signing\thumbprint.txt) - unsigned build, Lumascope Classic driver NOT included"
+    Write-Host "  Signing: not asked for - unsigned build"
 }
 
 # A configured certificate that fails to sign a file stops the build: an
-# installer half signed is worse than one plainly unsigned.
+# installer half signed is worse than one plainly unsigned. Each signature
+# is then read back as Windows reads it on a customer's PC: a chain this
+# box trusts, the configured certificate, and a timestamp, without which the
+# signature lapses when the certificate's year ends. The transcript records
+# no output of signtool's, so the verified file is written to it here.
 function Invoke-Sign([string]$path) {
     & $signtool sign /sha1 $signing_thumbprint /fd sha256 /tr $timestamp_url /td sha256 $path
     if ($LASTEXITCODE -ne 0) {
@@ -484,6 +643,14 @@ function Invoke-Sign([string]$path) {
         Set-Location $build_dir
         Exit 1
     }
+    $signature = Get-AuthenticodeSignature -FilePath $path
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $signing_thumbprint -or -not $signature.TimeStamperCertificate) {
+        Write-Host "ERROR: $path did not verify after signing: $($signature.Status) ($($signature.StatusMessage)); signer $($signature.SignerCertificate.Subject); timestamp $(if ($signature.TimeStamperCertificate) {'present'} else {'none'})"
+        Set-Location $build_dir
+        Exit 1
+    }
+    $script:signed_count += 1
+    Write-Host "  Signed and verified: $path ($signing_name, timestamped)"
 }
 
 # ---------------------------------------------------------------------------
@@ -556,6 +723,88 @@ if (-not $git_sha) {
 $ver_raw = (Get-Content "$clone\version.txt" -TotalCount 1).Trim()
 if ($ver_raw -match '^\S+') { $version = $matches[0] } else { Write-Host "ERROR: Can't parse version.txt"; Exit 1 }
 
+# ---------------------------------------------------------------------------
+# -SignClassicDriver: the Lumascope Classic driver package signed for commit
+# ---------------------------------------------------------------------------
+# Run when the INF changes. The package is signed in this run's own clone,
+# which the next run deletes, so a failed signature leaves nothing behind:
+# the INF's DriverVer is written with today's date and the driver's own
+# version (the committed INF's with its last part raised by one), whatever
+# the app's version, its catalog is made and signed with a timestamp, which
+# keeps it valid after the certificate's year ends, and the pair is verified.
+# Only a verified pair is copied out, the catalog named as the INF's
+# CatalogFile names it (Inf2Cat writes the name in lower case), into its own
+# folder under exe_artifacts, for commit.
+if ($SignClassicDriver) {
+    Write-Phase "Lumascope Classic driver package"
+    $fx2_package_dir = Join-Path $clone "scripts\appBuild\build_exe\fx2_driver"
+    $fx2_package_inf = Join-Path $fx2_package_dir "Lumascope_Classic.inf"
+    $fx2_package_cat = Join-Path $fx2_package_dir "Lumascope_Classic.cat"
+    $fx2_driver_ver = & $python.Command @($python.Args + @(
+        (Join-Path $clone "scripts\appBuild\config\fx2_driver_package.py"), "sign", $fx2_package_inf))
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the Classic driver's DriverVer was not written"; Exit 1 }
+    Write-Host "  DriverVer: $fx2_driver_ver"
+    $fx2_driver_version = ($fx2_driver_ver -split ',')[1]
+    & $inf2cat "/driver:$fx2_package_dir" "/os:10_X64"
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Inf2Cat could not make the Classic driver's catalog (exit $LASTEXITCODE)"; Exit 1 }
+    Invoke-Sign $fx2_package_cat
+    # The signer's chain and the timestamp, which no check off Windows can
+    # read: the catalog holds the INF's hashes signed or not.
+    & $signtool verify /pa /tw /hash SHA256 /c $fx2_package_cat $fx2_package_inf
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the signed Classic driver package did not verify (signtool exit $LASTEXITCODE)"; Exit 1 }
+    $fx2_package_out = Join-Path $artifacts "classic_driver_$($fx2_driver_version)_$build_log_ts"
+    New-Item $fx2_package_out -ItemType Directory -Force | Out-Null
+    Copy-Item $fx2_package_inf -Destination (Join-Path $fx2_package_out "Lumascope_Classic.inf")
+    Copy-Item $fx2_package_cat -Destination (Join-Path $fx2_package_out "Lumascope_Classic.cat")
+    Write-Host "Signed and verified: commit Lumascope_Classic.inf and Lumascope_Classic.cat from $fx2_package_out"
+    Copy-Item $build_log -Destination (Join-Path $fx2_package_out "sign.log") -Force
+    Exit 0
+}
+
+# ---------------------------------------------------------------------------
+# -SignCommittedBinaries: the Windows binaries the branch commits, signed
+# ---------------------------------------------------------------------------
+# Run when a binary is committed or rebuilt (the Classic's libusb). Smart App
+# Control refuses to load an unsigned file the cloud has never seen, and a
+# binary only Etaluma ships is always one, so each ships with Etaluma's
+# signature and a timestamp, which keeps it valid after the certificate's
+# year ends. committed_binaries.py finds them by their header under the
+# clone's src\, the folder laid out at the install's root. Each is signed in
+# this run's own clone, which the next run deletes; one already carrying
+# Etaluma's timestamped signature is not signed again, since each signature
+# spends the certificate's monthly allowance. Only verified files are copied
+# out, each at its path under src\, into their own folder under
+# exe_artifacts, for commit.
+if ($SignCommittedBinaries) {
+    Write-Phase "Committed Windows binaries"
+    $committed = @(& $python.Command @($python.Args + @(
+        (Join-Path $clone "scripts\appBuild\config\committed_binaries.py"), $clone)))
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the committed Windows binaries could not be listed"; Exit 1 }
+    if ($committed.Count -eq 0) { Write-Host "No Windows binary is committed under src\: nothing to sign."; Exit 0 }
+    $binaries_out = Join-Path $artifacts "committed_binaries_$build_log_ts"
+    $binaries_signed = 0
+    foreach ($relative in $committed) {
+        $binary = Join-Path $clone "src\$($relative -replace '/', '\')"
+        $signature = Get-AuthenticodeSignature -FilePath $binary
+        $signer = if ($signature.SignerCertificate) {
+            $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+        } else { '' }
+        if ($signature.Status -eq 'Valid' -and $signer -eq $publisher_name -and $signature.TimeStamperCertificate) {
+            Write-Host "  Already signed by $publisher_name, timestamped: src\$relative"
+            continue
+        }
+        Invoke-Sign $binary
+        $binary_out = Join-Path $binaries_out "src\$($relative -replace '/', '\')"
+        New-Item (Split-Path -Parent $binary_out) -ItemType Directory -Force | Out-Null
+        Copy-Item $binary -Destination $binary_out
+        $binaries_signed += 1
+    }
+    if ($binaries_signed -eq 0) { Write-Host "Every committed Windows binary is already signed: nothing to commit."; Exit 0 }
+    Write-Host "Signed and verified: commit the $binaries_signed file(s) under $binaries_out\src\ at the same paths under src\"
+    Copy-Item $build_log -Destination (Join-Path $binaries_out "sign.log") -Force
+    Exit 0
+}
+
 # Stamp a real BUILD identity. version.txt lines 2-3 are written by the
 # pre-commit hook and identify a COMMIT (line 3's "GUID" is random per
 # commit, not per build), so every rebuild of one SHA produced banners
@@ -601,8 +850,8 @@ $product = "LumaViewPro-$version"
 # Two names, because they answer different questions.
 #
 # $product identifies an ARTIFACT and carries the version: the output
-# folder, the .msi and the -setup.exe. Two builds must never overwrite
-# each other on disk, and a returned installer has to be attributable to
+# folder (with the build's start time), the .msi and the -setup.exe. Two
+# builds must never overwrite each other on disk, and a returned installer has to be attributable to
 # the build that produced it.
 #
 # $product_installed identifies the INSTALLED PRODUCT and must never
@@ -625,35 +874,14 @@ $product_installed = "LumaViewPro"
 # The per-build output folder, established here rather than at the MSI step
 # because the diagnostics written during PyInstaller belong in it too. It
 # holds one build's complete record -- installer, bundle, log, PyInstaller
-# warn file and TOC manifests -- and everything in it is overwritten as a
-# unit by the next build of the same version, so the folder is always
-# internally consistent: the log and manifests describe the installer
-# sitting beside them.
-$output_dir = Join-Path $artifacts $product
+# warn file and TOC manifests -- and is named for the time the build started,
+# the same stamp as its log, so no other build writes into it: the log and
+# manifests describe the installer sitting beside them, and every earlier
+# build's folder is kept as it was.
+$output_dir = Join-Path $artifacts "$($product)_$build_log_ts"
 New-Item $output_dir -ItemType Directory -Force | Out-Null
 
-# Build a 4-part Major.Minor.Patch.Revision installer version. WiX Bundle
-# ProductVersion + MSI ProductVersion are what Windows Installer compares to
-# decide upgrade-vs-no-op. Without a unique 4th component every beta gets
-# version "4.0.0" and beta3 -> beta6 is invisible to the upgrade engine
-# (related-bundle Detect doesn't fire). Encoding rules:
-#
-#   X.Y.Z-betaN     -> X.Y.Z.N    (beta number in revision slot)
-#   X.Y.Z           -> X.Y.Z.99   (release > any beta in same series)
-#   X.Y.Z-<other>   -> X.Y.Z.0    (dev/rc/etc — lowest, never shipped)
-#
-# When the next major series (4.1.0) starts shipping, X.Y.Z.99 of the older
-# series stays below 4.1.0.* automatically, so no transition logic needed.
-if ($version -match '^(\d+\.\d+\.\d+)-beta(\d+)$') {
-    $wix_ver = "$($matches[1]).$($matches[2])"
-} elseif ($version -match '^(\d+\.\d+\.\d+)$') {
-    $wix_ver = "$($matches[1]).99"
-} elseif ($version -match '^(\d+\.\d+\.\d+)-') {
-    $wix_ver = "$($matches[1]).0"
-} else {
-    Write-Host "ERROR: Can't derive installer version from version.txt: $version"
-    Exit 1
-}
+$wix_ver = Get-InstallerVersion $version
 Write-Host "Installer version (4-part): $wix_ver"
 
 Write-Host "`n======================================="
@@ -840,7 +1068,7 @@ foreach ($toc in Get-ChildItem ".\build\lumaviewpro\*.toc" -ErrorAction Silently
 # a client machine otherwise. Folder presence covers the binary halves;
 # the spec asserts the pure-Python halves inside the frozen archive.
 Write-Host "--- Dist camera-stack census (.\dist\lumaviewpro) ---"
-$critical_pkgs = @('pypylon', 'ids_peak', 'ids_peak_ipl', 'ids_peak_afl', 'ids_peak_icv')
+$critical_pkgs = @('pypylon', 'ids_peak', 'ids_peak_ipl')
 $census_missing = @()
 foreach ($pkg in $critical_pkgs) {
     if (Test-Path ".\dist\lumaviewpro\$pkg") {
@@ -866,7 +1094,7 @@ if ($census_missing.Count -gt 0) {
 # pypylon is deliberately NOT content-checked: its PyInstaller hook prunes
 # files legitimately, so a venv diff would false-fail; folder presence
 # above still covers it.
-$content_pkgs = @('ids_peak', 'ids_peak_ipl', 'ids_peak_afl', 'ids_peak_icv')
+$content_pkgs = @('ids_peak', 'ids_peak_ipl')
 $content_bad = @()
 foreach ($pkg in $content_pkgs) {
     $src_dir = Join-Path $venv "Lib\site-packages\$pkg"
@@ -1010,23 +1238,17 @@ $msi_args = @(
     '-d', "ProductName=$product_installed",
     '-d', "Version=$wix_ver"
 )
-# The FX2 driver package, in a signed build only: its DriverVer stamped with
-# today's date and the installer version (Windows ranks equally signed
-# packages for one device by that date, so the stamp is what lets ours
-# outrank an older Zadig binding), then its catalog made and signed.
-if ($signing_thumbprint) {
-    $fx2_dir_out = Join-Path $output_dir "fx2_driver"
-    $fx2_inf = & $venv_python (Join-Path $src "scripts\appBuild\config\fx2_driver_package.py") `
-        (Join-Path $src "scripts\appBuild\build_exe\fx2_driver\Lumascope_Classic.inf") `
-        $fx2_dir_out $wix_ver
-    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the FX2 driver package could not be stamped"; Set-Location $build_dir; Exit 1 }
-    & $inf2cat "/driver:$fx2_dir_out" "/os:10_X64"
-    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Inf2Cat could not make the FX2 driver's catalog (exit $LASTEXITCODE)"; Set-Location $build_dir; Exit 1 }
-    $fx2_cat = Join-Path $fx2_dir_out "Lumascope_Classic.cat"
-    Invoke-Sign $fx2_cat
-    Write-Host "FX2 driver package: $fx2_inf, $fx2_cat"
-    $msi_args += @('-d', "Fx2InfPath=$fx2_inf", '-d', "Fx2CatPath=$fx2_cat")
-}
+# The Lumascope Classic driver package, in every build, as committed: signed
+# once by -SignClassicDriver, so an unsigned build carries the same signed
+# catalog. Checked first: the INF is the one its catalog was signed over,
+# since Windows refuses a package whose INF has changed.
+$fx2_package = Join-Path $src "scripts\appBuild\build_exe\fx2_driver"
+$fx2_driver_ver = & $venv_python (Join-Path $src "scripts\appBuild\config\fx2_driver_package.py") check $fx2_package
+if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the Lumascope Classic driver package failed its check"; Set-Location $build_dir; Exit 1 }
+$fx2_inf = Join-Path $fx2_package "Lumascope_Classic.inf"
+$fx2_cat = Join-Path $fx2_package "Lumascope_Classic.cat"
+Write-Host "Lumascope Classic driver package: DriverVer $fx2_driver_ver"
+$msi_args += @('-d', "Fx2InfPath=$fx2_inf", '-d', "Fx2CatPath=$fx2_cat")
 $msi_args += @('-out', $msi, 'Package.wxs', 'Folders.wxs')
 & $wix_exe @msi_args
 
@@ -1154,10 +1376,10 @@ $dep_receipt = @(
     "Pylon=$(if ($pylon_msi) {'bundled'} else {'NOT BUNDLED'})"
     "VCRedist=$(if ($vc_redist_exe) {'bundled'} else {'NOT BUNDLED'})"
     "IDS=$(if ($ids_peak_exe -and $ids_peak_iss) {'bundled'} else {'NOT BUNDLED'})"
-    "ClassicDriver=$(if ($signing_thumbprint) {'bundled'} else {'NOT BUNDLED (no signing certificate)'})"
+    "ClassicDriver=bundled (DriverVer $fx2_driver_ver)"
 ) -join '  '
 Write-Host "  Drivers:  $dep_receipt"
-Write-Host "  Signed:   $(if ($signing_thumbprint) {"yes ($signing_thumbprint)"} else {'NO'})"
+Write-Host "  Signed:   $(if ($signing_thumbprint) {"yes, $signed_count files verified ($signing_name, $signing_thumbprint)"} else {'NO'})"
 Write-Host "  Log:      $build_log"
 Write-Host "  Ended:    $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 Write-Host "======================================="
@@ -1168,9 +1390,8 @@ Write-Host "======================================="
 # The transcript cannot be written there directly -- it opens at the top of
 # the run, and $output_dir's name depends on $version, which is not known
 # until the clone succeeds. So the log starts at the $artifacts root and is
-# copied here at the end. That root copy is deliberately kept: it is
-# timestamped rather than overwritten, and is the only record that survives
-# a rebuild of the same version.
+# copied here at the end. That root copy is kept as well: it is the only
+# record of a run that stopped before the output folder was made.
 if (Test-Path $output_dir) {
     try {
         Copy-Item $build_log -Destination (Join-Path $output_dir "build.log") -Force
@@ -1179,13 +1400,15 @@ if (Test-Path $output_dir) {
     }
 }
 
-Stop-Transcript | Out-Null
+} finally {
+    Stop-Transcript | Out-Null
+}
 
 # Non-zero ONLY when a bundle was attempted and failed. A deliberate MSI-only
 # build never attempted one and still exits 0, which several documented
 # workflows rely on.
 #
-# Placed after Stop-Transcript deliberately: every Exit above this point
-# bypasses both the transcript close and the build.log copy, so exiting at the
-# failure site would destroy the log for the one run that most needs it.
+# Placed after the build.log copy deliberately: every Exit above it skips that
+# copy, so exiting at the failure site would leave the output folder without
+# the log of the one run that most needs it.
 if ($bundle_failed) { Exit 1 }

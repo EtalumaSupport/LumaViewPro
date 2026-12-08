@@ -19,7 +19,7 @@ import pytest
 
 from _lumascope.modules import post_derivation
 from _lumascope.modules.video_builder import VideoBuilder
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import GRAY, release_colors
 
 
 def _frame_name(n):
@@ -33,16 +33,17 @@ def _consumed_order(tmp_path, frame_numbers):
     order the builder consumed them (writer and file reads stubbed)."""
     shuffled = list(frame_numbers)
     random.Random(42).shuffle(shuffled)
-    df = pd.DataFrame({'Filepath': [_frame_name(n) for n in shuffled]})
+    # Every record row carries its time; a recording's frames with none have
+    # the empty string the loader fills a missing one with.
+    df = pd.DataFrame({'Filepath': [_frame_name(n) for n in shuffled], 'Timestamp': ''})
 
     consumed = []
 
     def _record_frame(self, writer, image_path, **kwargs):
         consumed.append(int(image_path.name.rsplit('_', 1)[1].split('.')[0]))
-        return True
+        return True, None, None
 
     writer = MagicMock()
-    writer.dropped_frames = 0
     with (
         patch.object(VideoBuilder, '_add_source_frame', _record_frame),
         patch('_lumascope.modules.video_builder.VideoWriter', return_value=writer),
@@ -52,9 +53,10 @@ def _consumed_order(tmp_path, frame_numbers):
             path=tmp_path,
             df=df,
             frame_rate_fps=10,
+            vfr=False,
             enable_timestamp_overlay=False,
             output_file_loc=pathlib.Path('out.mp4'),
-            channel_colors=release_colors(),
+            color=GRAY,
         )
     return consumed
 
@@ -81,9 +83,10 @@ def test_unparseable_frame_name_fails_loudly(tmp_path):
             path=tmp_path,
             df=df,
             frame_rate_fps=10,
+            vfr=False,
             enable_timestamp_overlay=False,
             output_file_loc=pathlib.Path('out.mp4'),
-            channel_colors=release_colors(),
+            color=GRAY,
         )
 
 
@@ -130,7 +133,7 @@ def _protocol_df(rows):
         {
             'Well': ['A1'] * n,
             'Label': [''] * n,
-            'Color': ['BF'] * n,
+            'channel': ['BF'] * n,
             'Objective': [''] * n,
             'X': [1.0] * n,
             'Y': [2.0] * n,
@@ -177,7 +180,7 @@ class TestMultiScanVideoGrouping:
         builder = VideoBuilder(has_turret=False)
         names = {
             builder._generate_filename(
-                df=group.reset_index(drop=True), post=('video',), capture_root=None
+                df=group.reset_index(drop=True), post=('video',), file_name_prefix=None
             )
             for _, group in VideoBuilder._get_groups(df)
         }
@@ -198,6 +201,6 @@ class TestMultiScanVideoGrouping:
         builder = VideoBuilder(has_turret=False)
         ((_, group),) = groups
         name = builder._generate_filename(
-            df=group.reset_index(drop=True), post=('video',), capture_root=None
+            df=group.reset_index(drop=True), post=('video',), file_name_prefix=None
         )
         assert name == 'A1_BF_video.mp4'

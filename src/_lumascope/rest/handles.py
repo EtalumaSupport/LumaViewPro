@@ -1,21 +1,19 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The live objects a client has been handed, each by one id.
 
-A live object -- a protocol, a run, a move in flight, the session's
-protocol runner -- crosses the wire as ``{"handle": <id>, "type": <class
-name>}``; its members are at ``/api/v1/handles/<type>/<id>/<member>``, and
-a client passes it as an argument by its id. One object has one id, so
-two clients handed the same run hold the same id. An id stays until a
-client forgets it; forgetting an id lets go of the
-id, never of the object: a run goes on, and its stop is its own member.
+A live object -- a protocol, a run, a move in flight -- crosses the wire
+as ``{"handle": <id>, "type": <class name>}``; its members are at
+``/api/v1/handles/<type>/<id>/<member>``, and a client passes it as an
+argument by its id. One object has one id, so two clients handed the
+same run hold the same id. An id stays until a client forgets it;
+forgetting an id lets go of the id, never of the object: a run goes on,
+and its stop is its own member.
 """
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
 
-from _lumascope.modules.exceptions import ServerRefusedError
 from _lumascope.rest import problems
 
 # The most handles held at once. A call whose answer can carry a new
@@ -27,6 +25,10 @@ LIMIT = 1000
 RETRY_AFTER_S = 5
 
 
+def _not_held(handle: str, cls: type) -> str:
+    return f'No {cls.__name__} handle {handle} is held.'
+
+
 class HandleRegistry:
     """The ids of the live objects clients have been handed.
 
@@ -34,15 +36,8 @@ class HandleRegistry:
     Thread-safe: a call's answer is encoded on the call's own thread.
     """
 
-    def __init__(self, *, kept: Callable[[object], bool]) -> None:
-        """Make an empty registry.
-
-        Args:
-            kept: Whether an object's id is never forgotten -- one every
-                client shares and finds by asking again, such as the
-                session's one protocol runner.
-        """
-        self._kept = kept
+    def __init__(self) -> None:
+        """Make an empty registry."""
         self._lock = threading.Lock()
         self._objects: dict[str, object] = {}
         self._ids: dict[int, str] = {}
@@ -75,30 +70,40 @@ class HandleRegistry:
         return {'handle': handle, 'type': type(obj).__name__}
 
     def get(self, handle: str, cls: type) -> object:
-        """The live object of class *cls* with id *handle*.
+        """The live object of class *cls* with id *handle*, the handle a route's URL names.
 
         Raises:
             ServerRefusedError: ``not_found``, no such id is held for that class.
         """
+        obj = self._held(handle, cls)
+        if obj is None:
+            raise problems.not_found(_not_held(handle, cls))
+        return obj
+
+    def passed(self, handle: str, cls: type, loc: tuple[str, ...]) -> object:
+        """The live object of class *cls* with id *handle*, sent as the argument at *loc*.
+
+        Raises:
+            ServerRefusedError: ``invalid_request``, no such id is held for
+                that class, its ``errors`` naming the argument.
+        """
+        obj = self._held(handle, cls)
+        if obj is None:
+            raise problems.not_held(loc, _not_held(handle, cls))
+        return obj
+
+    def _held(self, handle: str, cls: type) -> object | None:
         with self._lock:
             obj = self._objects.get(handle)
-        if obj is None or not isinstance(obj, cls):
-            raise problems.not_found(f'No {cls.__name__} handle {handle} is held.')
-        return obj
+        return obj if isinstance(obj, cls) else None
 
     def forget(self, handle: str, cls: type) -> None:
         """Let go of the id *handle*, never of its object.
 
         Raises:
-            ServerRefusedError: ``not_found``, no such id is held for that class;
-                ``handle_shared`` (422), the id is one every client shares.
+            ServerRefusedError: ``not_found``, no such id is held for that class.
         """
         obj = self.get(handle, cls)
-        if self._kept(obj):
-            raise ServerRefusedError(
-                'handle_shared',
-                f'{cls.__name__} handle {handle} is shared by every client and is kept.',
-            )
         with self._lock:
             if self._objects.pop(handle, None) is not None:
                 del self._ids[id(obj)]

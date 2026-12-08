@@ -47,8 +47,9 @@ from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from tests.scope_fakes import build_scope, home_sim_scope, swap_lanes
 from tests.scope_fakes import configure_turret_like_bringup
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.protocol_fixtures import protocol_of
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 COMPLETION_TIMEOUT = 60  # seconds -- a real AF sweep runs in sim time
 
@@ -66,7 +67,7 @@ def _make_af_step_protocol():
         'Y': 20.0,
         'Z': 5000.0,
         'Auto_Focus': True,
-        'Color': 'BF',
+        'channel': 'BF',
         'False_Color': False,
         'Illumination': 1.0,
         'Gain': 1.0,
@@ -82,7 +83,6 @@ def _make_af_step_protocol():
         'Z-Stack Group ID': 0,
         'Acquire': 'image',
         'Video Config': {'duration': 1},
-        'Stim_Config': {},
         'Step Index': 0,
         'Label': 'AF_test',
         'Channel Group ID': 0,
@@ -96,7 +96,7 @@ def _make_af_step_protocol():
         'period': datetime.timedelta(minutes=1.0),
         'duration': datetime.timedelta(hours=1.0),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -128,7 +128,7 @@ class _AfRig:
 
         # The data root is the scope's, given at construction; a runner over a
         # bare scope reads its catalogues and tiling config from it.
-        self.scope = home_sim_scope(build_scope(simulate=True, source_path='.'))
+        self.scope = home_sim_scope(build_scope(simulate=True, installation_path='.'))
         # A bare scope skipped bring-up, which fills the turret from the
         # persisted slots; an empty turret addresses no glass at all.
         configure_turret_like_bringup(self.scope)
@@ -156,12 +156,18 @@ class _AfRig:
         self.af_thread.start()
 
         swap_lanes(self.scope, io=self.io_executor, camera=self.camera_executor)
+        # One claim for the scope and its runner, as a session composes them:
+        # the run's halt is admitted only under the scope's own claim.
+        claim = ActivityClaim()
+        self.scope.set_activity_claim(claim)
         self.runner = SequencedCaptureRunner(
+            on_saved=lambda folder: None,
+            set_channel_settings=lambda channel, **fields: None,
             scope=self.scope,
             protocol_thread=self.protocol_thread,
             file_io_executor=self.file_io_executor,
             autofocus_thread=self.af_thread,
-            activity_claim=ActivityClaim(),
+            activity_claim=claim,
             autofocus_runner=self.af_runner,
             channel_colors=release_colors,
             post_processing=no_post_run_builds(),
@@ -194,13 +200,10 @@ class _AfRig:
         return self.runner.prepare(
             protocol=_make_af_step_protocol(),
             run_mode=run_mode,
-            sequence_name='autofocus',
             image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-            autogain_settings={
-                'target_brightness': 0.3,
-                'min_gain_db': 0.0,
-                'max_gain_db': 20.0,
-            },
+            autogain_settings=AutoGainSettings(
+                target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+            ),
             parent_dir=parent_dir,
             enable_image_saving=False,
             disable_saving_artifacts=True,
@@ -249,15 +252,15 @@ class TestOutcomeReportsDeliveredAutofocusData:
         finally:
             rig.close()
 
-        assert outcome.af_data_saved is True, (
+        assert outcome.autofocus_data_path is not None, (
             'an AF run asked to save characterization data must report that it did'
         )
-        assert isinstance(outcome.af_data_path, pathlib.Path), outcome.af_data_path
-        written = outcome.af_data_path
+        assert isinstance(outcome.autofocus_data_path, pathlib.Path), outcome.autofocus_data_path
+        written = outcome.autofocus_data_path
         # Reading the file is the assertion: a path that merely exists as
         # a string, or one naming the eagerly-created folder, is the exact
         # answer this field exists to replace.
-        assert written.is_file(), f'af_data_path must name a file that exists: {written}'
+        assert written.is_file(), f'autofocus_data_path must name a file that exists: {written}'
         assert written.suffix == '.csv'
         assert written.read_text().strip(), 'the reported characterization file is empty'
         assert char_dir in written.parents
@@ -275,7 +278,7 @@ class TestOutcomeReportsDeliveredAutofocusData:
         char_dir = tmp_path / 'Autofocus Characterization'
         try:
             first = rig.run_autofocus(char_dir, save_data=True)
-            assert first.af_data_saved is True, 'precondition: run one delivers'
+            assert first.autofocus_data_path is not None, 'precondition: run one delivers'
             second = rig.run_autofocus(char_dir, save_data=False)
         finally:
             rig.close()
@@ -283,41 +286,10 @@ class TestOutcomeReportsDeliveredAutofocusData:
         assert list(char_dir.rglob('*.csv')), (
             "precondition: run one's data is still on disk when run two settles"
         )
-        assert second.af_data_saved is False, (
+        assert second.autofocus_data_path is None, (
             'a run that saved no characterization data must not report the '
             "previous run's file as its own"
         )
-        assert second.af_data_path is None
-
-
-class TestTheTwoFieldsCannotDisagree:
-    """The flag is derived from the path, so 'saved with nowhere to look'
-    is unconstructible rather than merely undocumented."""
-
-    def test_a_path_makes_it_saved(self):
-        outcome = RunOutcome.from_ending(
-            _ending(),
-            merged=False,
-            artifact_path=None,
-            merge_reason='',
-            captures=None,
-            cleanup_failures=None,
-            af_data_path=pathlib.Path('/tmp/a.csv'),
-        )
-        assert outcome.af_data_saved is True
-        assert outcome.af_data_path == pathlib.Path('/tmp/a.csv')
-
-    def test_no_path_makes_it_unsaved(self):
-        outcome = RunOutcome.from_ending(
-            _ending(),
-            merged=False,
-            artifact_path=None,
-            merge_reason='',
-            captures=None,
-            cleanup_failures=None,
-        )
-        assert outcome.af_data_saved is False
-        assert outcome.af_data_path is None
 
 
 class TestEverySettlePathCarriesTheRecordedData:
@@ -329,33 +301,30 @@ class TestEverySettlePathCarriesTheRecordedData:
         pending.record_autofocus_data(pathlib.Path('/tmp/af.csv'))
         assert pending.resolve_if_pending(_ending()) is True
         outcome = pending.wait(timeout_s=1.0)
-        assert (outcome.af_data_saved, outcome.af_data_path) == (True, pathlib.Path('/tmp/af.csv'))
+        assert outcome.autofocus_data_path == pathlib.Path('/tmp/af.csv')
 
     def test_teardowns_force_resolve_carries_it(self):
         pending = PendingRunOutcome()
         pending.record_autofocus_data(pathlib.Path('/tmp/af.csv'))
-        assert pending.force_resolve('shutdown', fallback=_ending('failed')) is True
+        assert pending.force_resolve('settling_raised', fallback=_ending('failed')) is True
         outcome = pending.wait(timeout_s=1.0)
-        assert (outcome.af_data_saved, outcome.af_data_path) == (True, pathlib.Path('/tmp/af.csv'))
+        assert outcome.autofocus_data_path == pathlib.Path('/tmp/af.csv')
 
     def test_the_merge_threads_resolver_carries_it(self):
         pending = PendingRunOutcome()
         pending.record_autofocus_data(pathlib.Path('/tmp/af.csv'))
         token = pending.arm(_ending())
         assert token is not None
-        assert (
-            pending.resolve(token, merged=True, artifact_path='/tmp/merged.tiff', merge_reason='')
-            is True
-        )
+        assert pending.resolve(token, artifact_path='/tmp/merged.tiff', merge_reason=None) is True
         outcome = pending.wait(timeout_s=1.0)
-        assert (outcome.af_data_saved, outcome.af_data_path) == (True, pathlib.Path('/tmp/af.csv'))
-        assert outcome.merged is True
+        assert outcome.autofocus_data_path == pathlib.Path('/tmp/af.csv')
+        assert outcome.artifact_path is not None
 
     def test_a_run_that_records_nothing_reports_nothing(self):
         pending = PendingRunOutcome()
         assert pending.resolve_if_pending(_ending()) is True
         outcome = pending.wait(timeout_s=1.0)
-        assert (outcome.af_data_saved, outcome.af_data_path) == (False, None)
+        assert outcome.autofocus_data_path is None
 
 
 class TestTheSweepDoesNotReturnBeforeItsWriteLands:
@@ -497,7 +466,7 @@ class TestARunUnderALentClaim:
             )
             with pytest.raises(ProtocolRunRefusedError) as excinfo:
                 rig.prepare_autofocus(tmp_path, save_data=False)
-            assert excinfo.value.reason == 'exclusive_activity_running', excinfo.value.reason
+            assert excinfo.value.reason == 'scope_held', excinfo.value.reason
             assert excinfo.value.holder == 'diagnostic'
             pending.result(timeout=COMPLETION_TIMEOUT)
             assert rig.runner.wait_for_run_idle(COMPLETION_TIMEOUT)
@@ -527,17 +496,18 @@ class TestARunUnderALentClaim:
             diagnostic.release()
             rig.close()
 
-    def test_a_borrow_whose_lender_has_released_is_refused(self, tmp_path):
-        from _lumascope.modules.exceptions import ProtocolRunRefusedError
+    def test_a_borrow_whose_lender_has_released_is_refused_as_ended(self, tmp_path):
+        """A run lent a claim its lender has let go is told its activity ended, not that another holds the scope."""
+        from _lumascope.modules.exceptions import HardwareCommandRefusedError
 
         rig = _AfRig()
         diagnostic = rig.runner._activity_claim.try_claim('diagnostic')
         borrow = diagnostic.lend()
         diagnostic.release()
         try:
-            with pytest.raises(ProtocolRunRefusedError) as excinfo:
+            with pytest.raises(HardwareCommandRefusedError) as excinfo:
                 rig.start_autofocus(tmp_path, save_data=False, borrowed_claim=borrow)
-            assert excinfo.value.reason == 'exclusive_activity_running'
+            assert excinfo.value.reason == 'activity_ended'
             assert rig.runner._activity_claim.owner is None, (
                 'a refused borrowed start took the claim'
             )
@@ -584,8 +554,8 @@ class TestTheOutcomeSaysWhetherAutofocusFoundFocus:
         finally:
             rig.close()
         assert outcome.status == 'completed'
-        assert outcome.af_focus_z_um is not None, 'a sweep that focused reported no focus'
-        assert abs(outcome.af_focus_z_um - stage_z) < 1.0, (outcome.af_focus_z_um, stage_z)
+        assert outcome.autofocus_z_um is not None, 'a sweep that focused reported no focus'
+        assert abs(outcome.autofocus_z_um - stage_z) < 1.0, (outcome.autofocus_z_um, stage_z)
 
     def test_a_flat_curve_ends_the_run_failed_told_once_by_autofocus(self, tmp_path, monkeypatch):
         import _lumascope.modules.autofocus_functions as autofocus_functions
@@ -605,8 +575,8 @@ class TestTheOutcomeSaysWhetherAutofocusFoundFocus:
             'autofocus_failed',
             'Autofocus Failed',
         ), outcome
-        assert outcome.message == str(AutofocusFailedError('flat_focus_curve'))
-        assert outcome.af_focus_z_um is None
+        assert outcome.message == str(AutofocusFailedError('no_focus_scores'))
+        assert outcome.autofocus_z_um is None
         assert [type(told) for told in reported] == [AutofocusFailedError], (
             'autofocus tells its failure once, and the run ending does not tell it again'
         )
@@ -644,16 +614,20 @@ class TestTheOutcomeSaysWhetherAutofocusFoundFocus:
 
         rig = _AfRig()
         lost = {}
-        real = rig.scope.motion.axes_without_position
+        real = type(rig.scope.motion).axes_without_position.fget
 
         def flat_and_losing_z(**kwargs):
             # a stand-in by design: the simulator cannot yet lose Z on the
             # failed sweep's restore, so the sweep's first score loses it.
-            lost['Z'] = 'UNKNOWN'
+            lost['Z'] = 'unknown'
             return 0.0
 
         monkeypatch.setattr(autofocus_functions, 'autofocus_score', flat_and_losing_z)
-        monkeypatch.setattr(rig.scope.motion, 'axes_without_position', lambda: dict(lost) or real())
+        monkeypatch.setattr(
+            type(rig.scope.motion),
+            'axes_without_position',
+            property(lambda self: dict(lost) or real(self)),
+        )
         try:
             outcome = rig.run_autofocus(tmp_path, save_data=False)
         finally:
@@ -666,25 +640,25 @@ class TestEverySettlePathCarriesTheRecordedFocus:
         pending = PendingRunOutcome()
         pending.record_autofocus_focus(4321.5)
         assert pending.resolve_if_pending(_ending()) is True
-        assert pending.wait(timeout_s=1.0).af_focus_z_um == 4321.5
+        assert pending.wait(timeout_s=1.0).autofocus_z_um == 4321.5
 
     def test_teardowns_force_resolve_carries_it(self):
         pending = PendingRunOutcome()
         pending.record_autofocus_focus(4321.5)
-        assert pending.force_resolve('shutdown', fallback=_ending('failed')) is True
-        assert pending.wait(timeout_s=1.0).af_focus_z_um == 4321.5
+        assert pending.force_resolve('settling_raised', fallback=_ending('failed')) is True
+        assert pending.wait(timeout_s=1.0).autofocus_z_um == 4321.5
 
     def test_the_merge_threads_resolver_carries_it(self):
         pending = PendingRunOutcome()
         pending.record_autofocus_focus(4321.5)
         token = pending.arm(_ending())
-        assert pending.resolve(token, merged=False, artifact_path=None, merge_reason='') is True
-        assert pending.wait(timeout_s=1.0).af_focus_z_um == 4321.5
+        assert pending.resolve(token, artifact_path=None, merge_reason=None) is True
+        assert pending.wait(timeout_s=1.0).autofocus_z_um == 4321.5
 
     def test_a_run_that_records_no_focus_reports_none(self):
         pending = PendingRunOutcome()
         assert pending.resolve_if_pending(_ending()) is True
-        assert pending.wait(timeout_s=1.0).af_focus_z_um is None
+        assert pending.wait(timeout_s=1.0).autofocus_z_um is None
 
 
 def test_the_reported_focus_is_a_plain_float(tmp_path):
@@ -696,8 +670,8 @@ def test_the_reported_focus_is_a_plain_float(tmp_path):
         outcome = rig.run_autofocus(tmp_path, save_data=False)
     finally:
         rig.close()
-    assert type(outcome.af_focus_z_um) is float, type(outcome.af_focus_z_um)
-    assert json.loads(json.dumps(outcome.af_focus_z_um)) == outcome.af_focus_z_um
+    assert type(outcome.autofocus_z_um) is float, type(outcome.autofocus_z_um)
+    assert json.loads(json.dumps(outcome.autofocus_z_um)) == outcome.autofocus_z_um
 
 
 def test_the_autofocus_data_is_not_counted_an_image(tmp_path):
@@ -709,5 +683,5 @@ def test_the_autofocus_data_is_not_counted_an_image(tmp_path):
         batch = rig.runner.write_batch()
     finally:
         rig.close()
-    assert outcome.af_data_saved is True, 'the data this test counts was never written'
+    assert outcome.autofocus_data_path is not None, 'the data this test counts was never written'
     assert (batch.written, batch.not_written) == (0, 0), (batch.written, batch.not_written)

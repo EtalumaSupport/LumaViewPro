@@ -59,17 +59,17 @@ def test_nav_drives_no_camera_and_no_led_itself(stepnav_env, preview_on):
     button, sends no LED command of its own (a led_off of its own killed the
     preview) and makes no settings apply of its own."""
     session = stepnav_env.session
-    session.update_settings('protocol_led_on', preview_on)
+    session.set_setting('protocol_led_on', preview_on)
 
     _run_manual_nav(stepnav_env)
 
-    lit = [r.name for r in session.scope.illumination.get_led_states() if r.state is LedState.LIT]
+    lit = [r.channel for r in session.scope.illumination.led_states if r.state is LedState.LIT]
     assert lit == (['BF'] if preview_on else [])
     if preview_on:
         bf = channel_reading(session.scope.illumination, 'BF')
-        assert bf.illumination_ma == session.get_setting('BF.illumination_ma')
-    stepnav_env.layer_obj.apply_settings.assert_not_called()
-    assert stepnav_env.layer_obj.ids['enable_led_btn'].state == 'normal'
+        assert bf.illumination_ma == session.channel_settings('BF').illumination_ma
+    stepnav_env.channel_control.apply_settings.assert_not_called()
+    assert stepnav_env.channel_control.ids['enable_led_btn'].state == 'normal'
 
 
 # ---------------------------------------------------------------------------

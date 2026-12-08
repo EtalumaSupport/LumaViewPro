@@ -39,7 +39,7 @@ This test is expected to FAIL until #671 is fixed.
 
 from __future__ import annotations
 from _lumascope.lib.log_helpers import VERBOSE
-from tests.protocol_drives import no_post_run_builds
+from tests.protocol_drives import a_claim_its_scope_asks, no_post_run_builds
 
 import datetime
 import logging
@@ -49,9 +49,8 @@ from unittest.mock import MagicMock
 import pytest
 
 
-from _lumascope.modules.activity_claim import ActivityClaim
 from _lumascope.modules.image_mode import ImageCaptureConfig
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.scope_fakes import build_scope, home_sim_scope, swap_lanes
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.run_events import RunEvents
@@ -66,6 +65,7 @@ from tests.scope_fakes import configure_turret_like_bringup
 from _lumascope.modules.coord_transformations import PlateLocation
 from tests.stock_channels import LED0, LED1, LED2
 from tests.protocol_fixtures import protocol_of
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 # A1 / A2 / added-location PLATE coordinates in mm (from RedStaysOn.tsv).
@@ -88,7 +88,7 @@ def _step_dict(name, x, y, z, color, idx):
         'Y': y,
         'Z': z,
         'Auto_Focus': False,
-        'Color': color,
+        'channel': color,
         'False_Color': color != 'BF',
         'Illumination': CHANNEL_ILLUMINATION[color],
         'Gain': CHANNEL_GAIN[color],
@@ -104,7 +104,6 @@ def _step_dict(name, x, y, z, color, idx):
         'Z-Stack Group ID': -1,
         'Acquire': 'image',
         'Video Config': {'duration': 5},
-        'Stim_Config': {},
         'Step Index': idx,
         'Label': '',
         'Channel Group ID': 0,
@@ -136,7 +135,7 @@ def _build_tsv_only_protocol():
         'period': datetime.timedelta(minutes=20.0),
         'duration': datetime.timedelta(hours=48.0),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -156,23 +155,22 @@ def _add_3rd_location_via_insert_step(protocol):
             channel_group_id=protocol.new_channel_group_id(),
             turret_slot=-1,
             step_name=f'added_{color}',
-            layer=color,
-            layer_config={
+            channel=color,
+            channel_config={
                 'autofocus': False,
                 'false_color': color != 'BF',
                 'illumination_ma': CHANNEL_ILLUMINATION[color],
                 'gain_db': CHANNEL_GAIN[color],
                 'auto_gain': False,
                 'exposure_ms': CHANNEL_EXPOSURE[color],
-                'sum': 1,
+                'frames_summed': 1,
                 'acquire': 'image',
-                'video_config': {'duration': 5},
+                'video_duration_s': 5,
             },
             plate_position=PlateLocation(x_mm=ADDED_X, y_mm=ADDED_Y, z_um=ADDED_Z),
             objective_id='4x Oly',
-            stim_configs={},
             before_step_index=None,
-            after_step_index=protocol.num_steps() - 1,
+            after_step_index=protocol.num_steps - 1,
         )
 
 
@@ -185,7 +183,7 @@ def _add_3rd_location_via_insert_step(protocol):
 def scope():
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = home_sim_scope(build_scope(simulate=True, source_path='.'))
+    s = home_sim_scope(build_scope(simulate=True, installation_path='.'))
     # A bare scope skipped bring-up, which fills the turret from the
     # persisted slots; an empty turret addresses no glass at all.
     configure_turret_like_bringup(s)
@@ -238,11 +236,13 @@ def executor(scope, executors):
 
     swap_lanes(scope, io=executors['io'], camera=executors['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=executors['protocol'],
         file_io_executor=executors['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
         autofocus_runner=mock_af,
@@ -270,20 +270,17 @@ def _run_protocol(executor, protocol, tmp_path):
     done = threading.Event()
     result_holder: dict = {}
 
-    def on_ended(outcome, run_dir, protocol):
-        result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
         done.set()
 
     plan = executor.prepare(
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='issue_671_repro',
         image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-        autogain_settings={
-            'target_brightness': 0.3,
-            'min_gain_db': 0.0,
-            'max_gain_db': 20.0,
-        },
+        autogain_settings=AutoGainSettings(
+            target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+        ),
         parent_dir=tmp_path / 'output',
         max_scans=1,
         events=RunEvents(run_ended=on_ended),
@@ -318,8 +315,8 @@ class TestAddedLocationLedOrdering:
     def test_leds_off_precedes_move_at_added_location_boundary(self, executor, tmp_path):
         protocol = _build_tsv_only_protocol()
         _add_3rd_location_via_insert_step(protocol)
-        assert protocol.num_steps() == 12, (
-            f'setup error: expected 12 steps (8 TSV + 4 added), got {protocol.num_steps()}'
+        assert protocol.num_steps == 12, (
+            f'setup error: expected 12 steps (8 TSV + 4 added), got {protocol.num_steps}'
         )
 
         # Sanity-check the added steps are at the 3rd X/Y.

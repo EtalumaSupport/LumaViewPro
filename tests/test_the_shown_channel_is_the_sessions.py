@@ -26,7 +26,7 @@ def session():
 
 
 def _lit(session) -> set[str]:
-    return {r.name for r in session.scope.illumination.get_led_states() if r.state is LedState.LIT}
+    return {r.channel for r in session.scope.illumination.led_states if r.state is LedState.LIT}
 
 
 def test_the_session_comes_up_showing_bf_dark(session):
@@ -35,7 +35,7 @@ def test_the_session_comes_up_showing_bf_dark(session):
 
 def test_showing_a_channel_keeps_it_dark_until_it_is_lit(session):
     heard = []
-    session.add_shown_channel_listener(lambda layer, lit: heard.append((layer, lit)))
+    session.add_shown_channel_listener(lambda shown: heard.append((shown.channel, shown.lit)))
 
     assert session.show_channel(LED0) == ShownChannel(LED0, lit=False)
     assert _lit(session) == set()
@@ -62,19 +62,19 @@ def test_a_lit_shown_channel_moves_its_light_to_the_next_layer(session):
 
 def test_a_refused_light_turns_nothing_off(session):
     """The diff judges its whole target before it writes: BF stays lit
-    when the light that would replace it is out of the board's range."""
+    when the light that would replace it is refused (a current below zero)."""
     session.light_shown_channel(True)
     illumination = session.scope.illumination
     with pytest.raises(ArgumentRefusedError) as refused:
         illumination.apply_transition(
             LedTransition.MANUAL_STEP,
             LedTransitionCtx(
-                channel=illumination.color2ch(LED0),
-                illumination_ma=session.scope.capabilities.led_max_ma + 1,
+                led_address=illumination.led_address_of(LED0),
+                illumination_ma=-1,
                 preview_on=True,
             ),
         )
-    assert refused.value.reason == 'illumination_out_of_range'
+    assert refused.value.reason == 'out_of_range'
     assert _lit(session) == {'BF'}
 
 
@@ -91,12 +91,12 @@ def test_a_runs_step_shows_its_layer_lit_only_when_its_led_is(tmp_path):
     try:
         home_sim_scope(built.scope)
         heard = []
-        built.add_shown_channel_listener(lambda layer, lit: heard.append((layer, lit)))
+        built.add_shown_channel_listener(lambda shown: heard.append((shown.channel, shown.lit)))
         lumi = dict(_make_single_step_protocol(color='Lumi').step_row(step_index=0))
         bf = {**dict(_make_single_step_protocol(color='BF').step_row(step_index=0)), 'Name': 'b'}
         bf['Step Index'] = 1
 
-        run = built.protocol_runner().start_single_scan(
+        run = built.protocol_runner.start_single_scan(
             protocol=_build_real_protocol([lumi, bf]), parent_dir=str(tmp_path)
         )
         assert run.result(timeout=COMPLETION_TIMEOUT).status == 'completed'
@@ -111,23 +111,14 @@ def test_lighting_the_shown_channel_leaves_the_camera_on_its_layer(session):
     shown); lighting the shown layer puts the camera back on the shown
     layer's settings."""
     camera = session.scope.camera
-    session.update_settings(f'{LED0}.exposure_ms', 88.0)
-    session.apply_layer_camera(LED0)
-    assert camera.get_held_layer() == LED0
+    session.set_channel_settings(LED0, exposure_ms=88.0)
+    session.apply_channel_camera(LED0)
+    assert camera.get_held_channel() == LED0
 
     session.light_shown_channel(True)
 
-    assert camera.get_held_layer() == 'BF'
+    assert camera.get_held_channel() == 'BF'
     assert round(camera.read_exposure_ms(), 3) == session.settings['BF']['exposure_ms']
-
-
-def test_bring_up_again_shows_bf_dark(session):
-    session.show_channel(LED0)
-    session.light_shown_channel(True)
-
-    session.configure_scope()
-
-    assert session.shown_channel == ShownChannel('BF', lit=False)
 
 
 def _run_one_blue_step(built, tmp_path):
@@ -135,15 +126,15 @@ def _run_one_blue_step(built, tmp_path):
     from tests.test_run_refusal_contract import _build_real_protocol, _make_single_step_protocol
 
     blue = dict(_make_single_step_protocol(color=LED0).step_row(step_index=0))
-    run = built.protocol_runner().start_single_scan(
+    run = built.protocol_runner.start_single_scan(
         protocol=_build_real_protocol([blue]), parent_dir=str(tmp_path)
     )
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
-    # A red names why: a capture's own cause tells a slow host from a fault.
+    # A red names why: a capture's own message tells a slow host from a fault.
     failed = outcome.captures.failed if outcome.captures else ()
     assert outcome.status == 'completed', (
         f'{outcome.status} {outcome.reason}: {outcome.message}; '
-        f'failed captures {[capture.cause for capture in failed]}'
+        f'failed captures {[capture.message for capture in failed]}'
     )
 
 
@@ -171,7 +162,7 @@ def test_a_runs_end_shows_the_layer_shown_before_it(tmp_path):
         _run_one_blue_step(built, tmp_path)
 
         assert built.shown_channel.channel == 'BF'
-        assert built.scope.camera.get_held_layer() == 'BF'
+        assert built.scope.camera.get_held_channel() == 'BF'
         assert round(built.scope.camera.read_exposure_ms(), 3) == 2.0
     finally:
         built.shutdown()
@@ -180,9 +171,9 @@ def test_a_runs_end_shows_the_layer_shown_before_it(tmp_path):
 def test_a_write_during_a_run_to_the_layer_shown_before_it_is_on_the_camera_after(tmp_path):
     built = _session_showing_bf(tmp_path)
 
-    def write_while_the_step_is_lit(layer, _lit):
-        if layer == LED0:
-            built.update_settings('BF.exposure_ms', 7.0)
+    def write_while_the_step_is_lit(shown):
+        if shown.channel == LED0:
+            built.set_channel_settings('BF', exposure_ms=7.0)
 
     built.add_shown_channel_listener(write_while_the_step_is_lit)
     try:
@@ -198,12 +189,12 @@ def test_showing_another_layer_during_a_recording_is_refused_and_changes_nothing
     from _lumascope.modules.exceptions import HardwareCommandRefusedError
 
     session.light_shown_channel(True)
-    recording = session.manual_recording.start(false_color_on=False)
+    recording = session.manual_recording.start()
     try:
         with pytest.raises(HardwareCommandRefusedError) as refused:
             session.show_channel(LED0)
         assert (refused.value.reason, refused.value.holder) == (
-            'exclusive_activity_running',
+            'scope_held',
             'recording',
         )
         assert session.shown_channel == ShownChannel('BF', lit=True)
@@ -214,7 +205,7 @@ def test_showing_another_layer_during_a_recording_is_refused_and_changes_nothing
 
 
 def test_showing_the_shown_layer_during_a_recording_is_no_change(session):
-    recording = session.manual_recording.start(false_color_on=False)
+    recording = session.manual_recording.start()
     try:
         assert session.show_channel('BF') == ShownChannel('BF', lit=False)
     finally:
@@ -249,7 +240,7 @@ class TestTheShownChannelsLitIsTheLed:
         session.light_shown_channel(True)
         session.scope.illumination.leds_off()
 
-        session.update_settings('BF.illumination_ma', 80.0)
+        session.set_channel_settings('BF', illumination_ma=80.0)
 
         assert _lit(session) == set()
 
@@ -257,7 +248,7 @@ class TestTheShownChannelsLitIsTheLed:
         """The stale lit asked for a light the recording refuses; dark, showing
         the recording's own layer is no change."""
         session.light_shown_channel(True)
-        recording = session.manual_recording.start(false_color_on=False)
+        recording = session.manual_recording.start()
         try:
             session.scope.illumination.leds_off()
 
@@ -303,4 +294,4 @@ def test_putting_a_layer_on_the_camera_is_not_a_rest_route():
     names = {route.member.name for route in rest_routes.routes(ScopeSession, handed_out=handed_out)}
 
     assert 'show_channel' in names
-    assert 'apply_layer_camera' not in names
+    assert 'apply_channel_camera' not in names

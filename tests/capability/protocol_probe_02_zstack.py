@@ -14,20 +14,19 @@ import time
 
 from harness import make_session, banner
 
-ZS = {'step_size': 5.0, 'range': 20.0, 'position': 'center'}
+ZS = {'step_size_um': 5.0, 'range_um': 20.0, 'position': 'center'}
 
 session, live = make_session('zstack', home=True, zstack=dict(ZS))
 try:
     import pathlib as _pl
 
     import _lumascope.modules.config_helpers as config_helpers
-    from _lumascope.modules.protocol_runner import ProtocolRunner
     from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
     from _lumascope.modules.zstack_config import ZStackConfig
 
-    runner = ProtocolRunner(session)
-    settings = session.settings
-    engine = session.sequenced_capture_runner
+    runner = session.protocol_runner
+    settings = session.settings_snapshot
+    engine = session._sequenced_capture_runner
 
     captured = {}
 
@@ -52,22 +51,22 @@ try:
     objective_id, _ = session.scope.runtime_state.resolve_current_objective()
     zstack_params = config_helpers.get_zstack_params_from_settings(settings)
     zc = ZStackConfig(
-        range=zstack_params['range'],
-        step_size=zstack_params['step_size'],
+        range=zstack_params['range_um'],
+        step_size=zstack_params['step_size_um'],
         current_z_reference=zstack_params['z_reference'],
         current_z_value=session.scope.motion.get_current_position('Z'),
     )
     zstack_positions_valid = zc.number_of_steps() > 0
     print('zstack positions valid:', zstack_positions_valid, 'slices:', zc.number_of_steps())
 
-    active_layer = 'BF'
-    active_layer_config = config_helpers.get_layer_configs(
-        settings, specific_layers=[active_layer]
-    )[active_layer]
+    active_channel = 'BF'
+    active_layer_config = config_helpers.get_channel_configs(
+        settings, specific_channels=[active_channel]
+    )[active_channel]
     active_layer_config['acquire'] = 'image'
     active_layer_config['autofocus'] = False
 
-    curr_position = session.get_current_plate_position()
+    curr_position = session.plate_position
     zstack_position = {
         'x': curr_position.x_mm,
         'y': curr_position.y_mm,
@@ -83,29 +82,27 @@ try:
             'zstack_params': zstack_params,
             'use_zstacking': True,
             'tiling': tiling_config.no_tiling_label(),
-            'tiling_overlap_percent': 0.0,
-            'layer_configs': {active_layer: active_layer_config},
+            'tiling_overlap_pct': 0.0,
+            'channel_configs': {active_channel: active_layer_config},
             'period': None,
             'duration': None,
             'frame_dimensions': config_helpers.get_frame_dimensions_from_settings(settings),
-            'binning_size': config_helpers.get_binning_from_settings(settings),
-            'stim_config': config_helpers.get_stim_configs(settings),
+            'binning': config_helpers.get_binning_from_settings(settings),
             'current_z': curr_position.z_um,
         }
     )
     gui_seq = session.scope.protocols.create_protocol(input_config=gui_cfg)
-    print('GUI-lane protocol steps:', gui_seq.num_steps())
+    print('GUI-lane protocol steps:', gui_seq.num_steps)
 
     gui_kwargs = dict(
         protocol=gui_seq,
         run_mode=SequencedCaptureRunMode.SINGLE_ZSTACK,
         max_scans=1,
-        sequence_name='zstack',
         parent_dir=_pl.Path(settings['live_folder']).resolve() / 'Manual' / 'Z-Stacks',
         enable_image_saving=True,  # not ProtocolSettings.saving_disabled -- GUI checkbox
         autogain_settings=config_helpers.get_auto_gain_settings(settings),
         events="RunEvents(the GUI button's four handlers)",
-        return_to_position=session.get_current_plate_position(),
+        return_to_position=session.plate_position,
         engineering_mode=session.engineering_mode,
         **config_helpers.get_sequenced_run_settings(
             settings, run_mode=SequencedCaptureRunMode.SINGLE_ZSTACK
@@ -139,7 +136,7 @@ try:
         g = captured['gui'].get(k, '<ABSENT>')
         a = captured['api'].get(k, '<ABSENT>')
         if k == 'protocol':
-            gs, as_ = g.num_steps(), a.num_steps()
+            gs, as_ = g.num_steps, a.num_steps
             same = gs == as_
             print(f'  protocol.num_steps  GUI={gs} API={as_} {"SAME" if same else "DIFFER"}')
             gcols = g.steps()
@@ -159,14 +156,14 @@ try:
 
     # ---------------- Part B: actually run it ----------------
     banner('B. start_zstack for real, assert slices on disk')
-    outcome = runner.start_zstack(channel='BF', sequence_name='probe_zstack')
+    outcome = runner.start_zstack(channel='BF')
     settled = outcome.result(timeout=300)
     print('status :', settled.status, settled.reason)
     run_dir = outcome.progress().run_dir
     print('run_dir:', run_dir)
-    deadline = time.time() + 90
+    deadline = time.monotonic() + 90
     # Until the run has let go of the scope AND its files have landed.
-    while time.time() < deadline and session.controls_lock.run_lockout:
+    while time.monotonic() < deadline and session.controls_lock.run_lockout:
         time.sleep(0.5)
     files = sorted(p for p in pathlib.Path(run_dir).rglob('*') if p.is_file())
     imgs = [p for p in files if p.suffix.lower() in ('.tiff', '.tif')]

@@ -2,8 +2,8 @@
 """Save and the layer-settings restore are Session members, as a pair.
 
 A protocol file carries a Layer Settings block: each acquiring layer's
-acquire mode, illumination, gain, auto-gain, exposure, false colour, sum
-and stimulation switch. The GUI composed the block from the store on Save
+acquire mode, illumination, gain, auto-gain, exposure, false colour and
+sum. The GUI composed the block from the store on Save
 and put it back into the store on Load, so a script could neither save a
 protocol the GUI would restore nor restore one the GUI had saved.
 ``ScopeSession.save_protocol`` writes the block and ``apply_channel_settings``
@@ -20,8 +20,9 @@ import pytest
 
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.exceptions import ArgumentRefusedError, ProtocolNotSavedError
-from _lumascope.modules.layer_record import release_catalogue
-from _lumascope.modules.protocol import ChannelSettings, ProtocolFormatError
+from _lumascope.modules.channel_record import release_catalog
+from _lumascope.modules.protocol import ChannelSettings, ProtocolFormatError, StoredNames
+from tests.protocol_fixtures import protocol_from_file
 from tests.scope_fakes import home_sim_scope
 from tests.test_labware_name_resolution import _STEP_HEADER, _STEP_ROW, _protocol_file
 from tests.test_loading_a_protocol_puts_the_scope_on_its_plate import (  # noqa: F401 -- pytest fixture
@@ -52,8 +53,9 @@ def _file_with_block(tmp_path, *rows, header=BLOCK_HEADER):
 
 
 def _set_layer(session, layer, **values):
-    with session.settings_lock:
-        session.settings[layer].update(values)
+    # Through the writer a caller uses, the channel resource, each value by
+    # its field, which is the key it is stored at.
+    session.set_channel_settings(layer, **values)
 
 
 def _layer_fields(session, layer):
@@ -64,13 +66,13 @@ def _layer_fields(session, layer):
         'auto_gain',
         'exposure_ms',
         'false_color',
-        'sum',
+        'frames_summed',
     )
     return {key: session.settings[layer][key] for key in keys}
 
 
 def _only_bf_acquiring(session):
-    for layer in release_catalogue():
+    for layer in release_catalog():
         if layer in session.settings:
             _set_layer(session, layer, acquire=None)
     _set_layer(
@@ -82,7 +84,7 @@ def _only_bf_acquiring(session):
         auto_gain=False,
         exposure_ms=12.0,
         false_color=False,
-        sum=2,
+        frames_summed=2,
     )
 
 
@@ -101,15 +103,15 @@ class TestSaveThenRestore:
         protocol = session.new_protocol()
         written = session.save_protocol(protocol, tmp_path / 'plate.tsv')
 
-        _set_layer(session, 'BF', illumination_ma=99.0, sum=1)
+        _set_layer(session, 'BF', illumination_ma=99.0, frames_summed=1)
         _set_layer(session, LED1, acquire='image')
         loaded = session.load_protocol(written)
         session.apply_channel_settings(loaded)
 
-        assert loaded.num_steps() == protocol.num_steps()
-        assert (loaded.period_s(), loaded.duration_s()) == (
-            protocol.period_s(),
-            protocol.duration_s(),
+        assert loaded.num_steps == protocol.num_steps
+        assert (loaded.period_s, loaded.duration_s) == (
+            protocol.period_s,
+            protocol.duration_s,
         )
         assert _layer_fields(session, 'BF') == saved_bf
         assert session.settings[LED1]['acquire'] is None, (
@@ -179,13 +181,68 @@ class TestSaveThenRestore:
         assert [m for m in warned if 'Infrared' in m], 'the dropped layer is named in the log'
 
 
+class TestASaveIsTheProtocolsLayerSettings:
+    """``save_protocol``: the block written becomes the protocol's Layer Settings.
+
+    The protocol kept the block it was loaded with, so after a save the
+    protocol, a run's copy of its file and ``apply_channel_settings``
+    answered settings the saved file did not hold.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _homed(self, session):
+        # New images an unfocused layer at the current Z, which needs a Z
+        # the scope knows.
+        home_sim_scope(session.scope)
+
+    def test_the_protocol_a_run_and_the_restore_read_the_saved_block(self, session, tmp_path):
+        _only_bf_acquiring(session)
+        protocol = session.load_protocol(
+            session.save_protocol(session.new_protocol(), tmp_path / 'loaded.tsv')
+        )
+        _set_layer(session, 'BF', gain_db=9.0)
+
+        session.save_protocol(protocol, tmp_path / 'saved.tsv')
+
+        assert protocol.channel_settings['BF'].gain_db == 9.0
+        # A run writes its copy of the protocol into its folder this way
+        # (``SequencedCaptureRunner._initialize_run_dir``).
+        run_copy = tmp_path / 'run' / 'saved.tsv'
+        protocol.copy_for_execution().to_file(file_path=run_copy)
+        assert session.load_protocol(run_copy).channel_settings['BF'].gain_db == 9.0
+        _set_layer(session, 'BF', gain_db=4.0)
+        session.apply_channel_settings(protocol)
+        assert session.settings['BF']['gain_db'] == 9.0
+
+    def test_a_new_protocol_saved_holds_the_block_its_file_holds(self, session, tmp_path):
+        _only_bf_acquiring(session)
+        protocol = session.new_protocol()
+
+        written = session.save_protocol(protocol, tmp_path / 'plate.tsv')
+
+        assert protocol.has_saved_channel_settings()
+        assert protocol.channel_settings == session.load_protocol(written).channel_settings
+
+    def test_a_save_that_writes_no_block_leaves_the_protocol_none(self, session, tmp_path):
+        _only_bf_acquiring(session)
+        protocol = session.load_protocol(
+            session.save_protocol(session.new_protocol(), tmp_path / 'loaded.tsv')
+        )
+        _set_layer(session, 'BF', acquire=None)
+
+        written = session.save_protocol(protocol, tmp_path / 'saved.tsv')
+
+        assert not session.load_protocol(written).has_saved_channel_settings()
+        assert not protocol.has_saved_channel_settings()
+
+
 class TestTheBlockIsTypedAtLoad:
     def test_a_saved_block_comes_back_typed(self, session, tmp_path):
         tsv = _file_with_block(
             tmp_path, f'{LED2}\timage\t350.0\t20.0\tTrue\t200.0\tTrue\t1\tFalse\n'
         )
 
-        row = session.load_protocol(tsv).channel_settings()[LED2]
+        row = session.load_protocol(tsv).channel_settings[LED2]
 
         assert row == ChannelSettings(
             acquire='image',
@@ -195,7 +252,6 @@ class TestTheBlockIsTypedAtLoad:
             exposure_ms=200.0,
             false_color=True,
             frames_summed=1,
-            stim_enabled=False,
         )
 
     def test_a_loaded_acquire_is_an_acquire_mode(self, session, tmp_path):
@@ -205,12 +261,12 @@ class TestTheBlockIsTypedAtLoad:
 
         protocol = session.load_protocol(tsv)
 
-        assert protocol.channel_settings()[LED2].acquire is AcquireMode.VIDEO
-        assert type(protocol.step_records()[0].acquire) is AcquireMode
+        assert protocol.channel_settings[LED2].acquire is AcquireMode.VIDEO
+        assert type(protocol.step_records[0].acquire) is AcquireMode
 
     def test_a_row_built_with_a_word_that_is_no_mode_is_refused(self):
         with pytest.raises(ArgumentRefusedError) as refused:
-            ChannelSettings('still', None, None, None, None, None, None, None)
+            ChannelSettings('still', None, None, None, None, None, None)
 
         assert (refused.value.reason, refused.value.argument, refused.value.offered) == (
             'not_offered',
@@ -219,9 +275,9 @@ class TestTheBlockIsTypedAtLoad:
         )
 
     def test_a_blank_cell_is_none(self, session, tmp_path):
-        tsv = _file_with_block(tmp_path, 'BF\timage\t5.0\t0.0\tFalse\t2.0\tFalse\t1\t\n')
+        tsv = _file_with_block(tmp_path, 'BF\timage\t5.0\t0.0\tFalse\t2.0\tFalse\t\t\n')
 
-        assert session.load_protocol(tsv).channel_settings()['BF'].stim_enabled is None
+        assert session.load_protocol(tsv).channel_settings['BF'].frames_summed is None
 
     @pytest.mark.parametrize(
         'row',
@@ -240,6 +296,20 @@ class TestTheBlockIsTypedAtLoad:
             session.load_protocol(tsv)
 
         assert refused.value.file == tsv
+
+    def test_post_processing_refuses_a_block_cell_its_column_cannot_hold(self, tmp_path):
+        """A run's record read back for post-processing types its block as a
+        step cell is typed: a cell that is neither blank nor its column's type
+        refuses the file, naming it, the layer and the column."""
+        tsv = _file_with_block(tmp_path, 'BF\timage\tbright\t0.0\tFalse\t2.0\tFalse\t1\t\n')
+
+        with pytest.raises(ProtocolFormatError) as refused:
+            protocol_from_file(tsv, unit=StoredNames.KEPT)
+
+        words = str(refused.value)
+        assert refused.value.file == tsv
+        assert 'Illumination' in words
+        assert 'BF' in words
 
     def test_a_block_with_no_layer_column_is_refused_not_inferred(self, session, tmp_path):
         tsv = _file_with_block(
@@ -262,7 +332,7 @@ class TestTheBlockIsTypedAtLoad:
             session.load_protocol(tsv)
 
     def test_a_file_with_no_block_is_inferred_typed(self, session, tmp_path):
-        row = session.load_protocol(_protocol_file(tmp_path, PLATE)).channel_settings()['BF']
+        row = session.load_protocol(_protocol_file(tmp_path, PLATE)).channel_settings['BF']
 
         assert row == ChannelSettings(
             acquire='image',
@@ -272,7 +342,6 @@ class TestTheBlockIsTypedAtLoad:
             exposure_ms=40.0,
             false_color=False,
             frames_summed=1,
-            stim_enabled=None,
         )
 
 

@@ -26,14 +26,14 @@ def body(session):
         (options.x_axes, options.y_axes) == (('count', 'mean_area'),) * 2,
         f'{options}',
     )
-    harness.check('the pair offers a Linear trendline', 'Linear' in options.trendlines)
+    harness.check('the pair offers a Linear trendline', 'linear' in options.trendlines)
 
     saved = session.post_processing.graph(
         results,
         f'{live}/graphs/g.png',
         x='count',
         y='mean_area',
-        trendline='Linear',
+        trendline='linear',
         title='Area by count',
     )
     harness.check('a script can graph a results CSV', saved.path.is_file(), saved.message)

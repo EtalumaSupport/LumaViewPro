@@ -21,19 +21,17 @@ from _lumascope.drivers.exceptions import (
     LedFirmwareWedgedError,
 )
 from _lumascope.drivers.simulated_fx2 import SimulatedFX2
-from _lumascope.modules.lumascope_api.diagnostics import (
-    ERROR_PREFIX,
-    LedCommandSet,
-    NO_REPLY,
-    NO_RESPONSE,
-    NOT_CONNECTED,
-    is_board_reply,
-)
+from _lumascope.modules.lumascope_api.diagnostics import LedCommandSet
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules import tech_support_report
-from _lumascope.modules.exceptions import HardwareCommandRefusedError, SessionClosingError
+from _lumascope.modules.exceptions import (
+    HardwareCommandRefusedError,
+    MissingPart,
+    MoveFaultError,
+    SessionClosingError,
+)
+from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.tech_support_report import FirmwareDiagnostics, TechSupportReport
-from tests.scope_fakes import spec_scope
 from tests.settings_fixtures import complete_settings
 
 NOT_ON_THIS_BOARD = 'Not supported on this LED board'
@@ -54,24 +52,17 @@ def fx2_led():
     return fx2driver.FX2LEDController(connection=SimulatedFX2().connect())
 
 
-def test_the_channels_stand_ins_are_not_replies():
-    for stand_in in (NOT_CONNECTED, NO_REPLY, NO_RESPONSE, f'{ERROR_PREFIX}timeout', '', None):
-        assert not is_board_reply(stand_in), stand_in
-    assert is_board_reply('Etaluma LED Controller v2.0.1')
-    assert is_board_reply(['line one', 'line two'])
-
-
 def test_a_v2_board_carries_every_led_command(session):
-    assert session.scope.diagnostics.get_led_info().command_set == LedCommandSet.V2
+    assert session.scope.diagnostics.led_info.command_set == LedCommandSet.V2
 
 
 def test_a_pre_v2_board_keeps_its_info_and_says_what_it_cannot_do(session, monkeypatch):
     monkeypatch.setattr(session.scope._led_driver, 'firmware_version', '1.4')
-    assert session.scope.diagnostics.get_led_info().command_set == LedCommandSet.LEGACY
+    assert session.scope.diagnostics.led_info.command_set == LedCommandSet.LEGACY
 
     diag = FirmwareDiagnostics(scope=session.scope)
     info = diag.get_led_info()
-    assert is_board_reply(info) and 'Not supported' not in str(info), info
+    assert not str(info).startswith(('not read', 'Not supported')), info
     for answer in (diag.run_led_selftest(), diag.get_i2c_scan(), diag.get_led_readings()):
         assert 'needs v2' in answer, answer
     leakage = diag.check_led_leakage()
@@ -81,7 +72,7 @@ def test_a_pre_v2_board_keeps_its_info_and_says_what_it_cannot_do(session, monke
 def test_an_fx2_led_board_is_not_asked_for_text_commands(session, monkeypatch, fx2_led, tmp_path):
     monkeypatch.setattr(session.scope, '_led_driver', fx2_led)
     try:
-        assert session.scope.diagnostics.get_led_info().command_set is None
+        assert session.scope.diagnostics.led_info.command_set is None
         diag = FirmwareDiagnostics(scope=session.scope)
         for answer in (
             diag.get_led_info(),
@@ -97,7 +88,7 @@ def test_an_fx2_led_board_is_not_asked_for_text_commands(session, monkeypatch, f
         report = TechSupportReport(session)
         report._step_serial_latency(tmp_path)
         latency = (tmp_path / 'hardware_checks' / 'serial_latency.txt').read_text()
-        led_block = latency.split('--- LED Board')[1].split('--- Motor Board')[0]
+        led_block = latency.split('--- LED Controller')[1].split('--- Motor Controller')[0]
         assert NOT_ON_THIS_BOARD in led_block and 'Mean' not in led_block, latency
     finally:
         monkeypatch.undo()
@@ -166,17 +157,40 @@ def test_a_leaking_channel_warns(session, monkeypatch):
     assert leakage['channels']['CH1']['status'] == 'WARN'
 
 
-def test_a_board_that_does_not_answer_is_not_timed(session, monkeypatch):
-    # The API answers at once for a board it cannot reach; that is no round trip.
-    monkeypatch.setattr(session.scope._led_driver, 'found', False)
-    latency = FirmwareDiagnostics(scope=session.scope).measure_serial_latency('led', 'INFO')
-    assert 'min_ms' not in latency and 'All' in latency['error'], latency
+def test_a_board_that_does_not_answer_is_not_timed(session):
+    # A read that timed out took the timeout, not a round trip.
+    session.scope.simulation.drop_replies('motor', count=None, command='INFO')
+    latency = FirmwareDiagnostics(scope=session.scope).measure_serial_latency(
+        'motor', 'INFO', iterations=3
+    )
+    assert latency == {'error': 'All 3 calls failed', 'errors': 3}
 
 
-def test_a_fullinfo_that_timed_out_is_not_a_serial_number():
-    scope = spec_scope()
-    scope.diagnostics.send_diagnostic_command.return_value = NO_REPLY
-    assert FirmwareDiagnostics(scope=scope).get_serial_number() == 'UNKNOWN'
+def test_a_lost_motor_board_is_written_in_the_refusals_words_and_the_report_goes_on(tmp_path):
+    # Each motor read is refused once the loss is found; the report writes
+    # the refusal where the reading would have gone, never a stand-in. The
+    # firmware tier: its board is lost as a cable pull loses it.
+    lost = ScopeSession.create(
+        complete_settings(
+            live_folder=str(tmp_path / 'live'), simulator_tier='firmware', microscope='LS850T'
+        ),
+        simulate=True,
+    )
+    try:
+        lost.scope.motion.home()
+        lost.scope.simulation.unplug('motor')
+        with pytest.raises(MoveFaultError):
+            lost.scope.motion.move_z(0.0)
+        report = TechSupportReport(lost)
+        report._step_firmware_info(tmp_path)
+    finally:
+        lost.shutdown()
+
+    words = MissingPart(Part.MOTOR).sentence
+    for rel in ('firmware_info/motor_info.txt', 'firmware_info/motor_status.txt'):
+        text = (tmp_path / rel).read_text()
+        assert f'not read: {words}' in text, (rel, text)
+        assert 'Board not connected' not in text and ': None' not in text, (rel, text)
 
 
 def test_a_board_that_does_not_enter_engineering_mode_is_not_measured(session, monkeypatch):
@@ -192,11 +206,15 @@ def test_a_board_that_does_not_enter_engineering_mode_is_not_measured(session, m
     assert 'SELFTEST was not run' in selftest and 'no Y/N prompt seen' in selftest
 
 
-def test_with_no_led_board_the_api_reads_nothing_and_names_no_command_set(session, monkeypatch):
+def test_with_no_led_board_the_api_refuses_a_current_read_and_names_no_command_set(
+    session, monkeypatch
+):
     monkeypatch.setattr(type(session.scope), 'led_connected', property(lambda self: False))
     monkeypatch.setattr(session.scope._led_driver, 'is_connected', lambda: False)
-    assert session.scope.diagnostics.read_led_currents_ma() == {}
-    assert session.scope.diagnostics.get_led_info().command_set is None
+    with pytest.raises(HardwareCommandRefusedError) as refused:
+        session.scope.diagnostics.read_led_currents_ma()
+    assert (refused.value.reason, refused.value.missing) == ('not_connected', MissingPart(Part.LED))
+    assert session.scope.diagnostics.led_info.command_set is None
 
 
 def _raising(error):
@@ -227,7 +245,7 @@ def test_an_exit_that_fails_after_a_good_read_keeps_the_read(session, monkeypatc
 @pytest.mark.parametrize(
     'refusal',
     [
-        HardwareCommandRefusedError('exclusive_activity_running', 'enter_led_engineering_mode'),
+        HardwareCommandRefusedError('scope_held', 'enter_led_engineering_mode'),
         SessionClosingError('diagnostic'),
     ],
     ids=['held', 'closing'],
@@ -290,3 +308,22 @@ def test_the_bandwidth_summary_states_only_what_the_test_measured(session, monke
     summary = (tmp_path / 'bandwidth_test' / 'summary.txt').read_text()
     assert '?' not in summary, summary
     assert 'Configured FPS' not in summary, summary
+
+
+def test_a_camera_lost_during_the_bandwidth_test_is_written_and_the_step_returns(
+    session, monkeypatch, tmp_path
+):
+    # The case the test exists to diagnose: the camera leaving under load.
+    # Its refusal escaped the step, and the report saved nothing at all.
+    # A stand-in by design, as above: three frames of the same API test,
+    # the camera leaving the bus as the test starts.
+    def _lost_under_load(self, progress_callback=None):
+        session.scope.simulation.remove_camera()
+        return session.scope.diagnostics.run_camera_bandwidth_test(num_frames=3)
+
+    monkeypatch.setattr(tech_support_report.CameraBandwidthTest, 'run', _lost_under_load)
+    report = TechSupportReport(session)
+    report._step_bandwidth(tmp_path, lambda *_: None)
+
+    summary = (tmp_path / 'bandwidth_test' / 'summary.txt').read_text()
+    assert MissingPart(Part.CAMERA).sentence in summary, summary

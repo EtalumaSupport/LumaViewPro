@@ -1,0 +1,35 @@
+{
+  "board": "led",
+  "build": "00197205",
+  "micropython": "v1.19.1",
+  "files": {
+    "build_id.mpy": {
+      "size": 64,
+      "sha256": "ce6115c758f6f65fba56adf707c7f56fafd74b7ca0c45fb5ca019855faf5a98a"
+    },
+    "commands.mpy": {
+      "size": 1861,
+      "sha256": "d172cdafd465eaa301fcc8ddea626ea35337defad2ab17ebbb16987a5a896ab7"
+    },
+    "led.mpy": {
+      "size": 1951,
+      "sha256": "d0550b6a7ce1331677687db17db2c525a80003b6785eafc83bda0a67d9163f6c"
+    },
+    "main.py": {
+      "size": 32,
+      "sha256": "c020c3deb074edc47fb2b26e3ef75c97fdb1eb2b2c03dee860e8c89c82891ac0"
+    },
+    "motor.mpy": {
+      "size": 6892,
+      "sha256": "e00956548ebe0eac4f153b86563f3c75adb6491b54accb6f944490f891845943"
+    },
+    "parts.mpy": {
+      "size": 1381,
+      "sha256": "804fbf6cbaca6684d574841f9eac43c9839b7f37ed8f589f165a0b165dd0c452"
+    },
+    "wire.mpy": {
+      "size": 2007,
+      "sha256": "569476a0a5aa5c43d295056178ca771a2064e685df75cca5820bac98ca71317d"
+    }
+  }
+}

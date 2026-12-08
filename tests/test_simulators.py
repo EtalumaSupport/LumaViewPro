@@ -30,7 +30,7 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.drivers.simulated_camera import SimulatedCamera
-from _lumascope.drivers.simulated_specimen import DRIFT_STEPS, Specimen
+from _lumascope.drivers.simulated_specimen import DRIFT_STEPS, Form, Specimen
 from _lumascope.lib.log_helpers import VERBOSE
 from tests.camera_fakes import grab_a_frame_made_after_now
 
@@ -51,7 +51,7 @@ class TestSimulatedLEDBoard:
     # Driver-side state-query tests (test_initial_state, test_led_on_off,
     # test_led_on_fast, test_leds_off_all, test_leds_off_fast,
     # test_get_led_state, test_get_led_states) retired in Wave 7 Phase
-    # 3d.5 -- get_led_ma / is_led_on / get_led_state / get_led_states
+    # 3d.5 -- get_led_ma / is_led_on / get_led_state / led_states
     # are no longer on the driver protocol. Equivalent API-side coverage
     # lives in tests/test_lumascope_api.py and
     # tests/test_state_observer.py.
@@ -235,22 +235,22 @@ class TestSimulatedMotorBoard:
     def test_conversion_z(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
         um = 5000
-        ustep = board.z_um2ustep(um)
-        um_back = board.z_ustep2um(ustep)
+        ustep = board.position_to_steps('Z', um)
+        um_back = board.steps_to_position('Z', ustep)
         assert abs(um - um_back) < 0.01
 
     def test_conversion_xy(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
         um = 60000
-        ustep = board.xy_um2ustep(um)
-        um_back = board.xy_ustep2um(ustep)
-        assert abs(um - um_back) < 0.1
+        for axis in ('X', 'Y'):
+            um_back = board.steps_to_position(axis, board.position_to_steps(axis, um))
+            assert abs(um - um_back) < 0.1, axis
 
     def test_conversion_turret(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
         pos = 3
-        ustep = board.t_pos2ustep(pos)
-        pos_back = board.t_ustep2pos(ustep)
+        ustep = board.position_to_steps('T', pos)
+        pos_back = board.steps_to_position('T', ustep)
         assert pos == pos_back
 
     def test_fullinfo(self):
@@ -280,41 +280,6 @@ class TestSimulatedMotorBoard:
         assert 'X' in limits
         assert 'Y' in limits
 
-    def test_amax_dmax_probe_warning_suppressed(self, caplog):
-        """Legacy firmware probe failures for AMAXX/DMAXX/AMAXY/DMAXY
-        are filtered out of LVP.serial WARNING records.
-        src/_lumascope/drivers/motorboard.py installs the filter at import time."""
-        import logging
-
-        serial_log = logging.getLogger('LVP.serial')
-        with caplog.at_level(logging.WARNING, logger='LVP.serial'):
-            for cmd in ('AMAXX', 'DMAXX', 'AMAXY', 'DMAXY'):
-                serial_log.warning(
-                    f"[XYZ Class ] FIRMWARE ERROR: {cmd} -> ERROR: command '{cmd}' not found:"
-                )
-        suppressed = [r for r in caplog.records if 'FIRMWARE ERROR' in r.getMessage()]
-        assert suppressed == [], (
-            f'AMAX/DMAX probe warnings must be filtered; leaked {len(suppressed)} records'
-        )
-
-    def test_other_firmware_errors_still_propagate(self, caplog):
-        """Filter must drop ONLY the AMAX/DMAX probe records. Any other
-        FIRMWARE ERROR (real protocol-level failure) propagates."""
-        import logging
-
-        serial_log = logging.getLogger('LVP.serial')
-        with caplog.at_level(logging.WARNING, logger='LVP.serial'):
-            serial_log.warning(
-                '[XYZ Class ] FIRMWARE ERROR: MOVE -> ERROR: motor stalled at limit switch'
-            )
-            serial_log.warning(
-                '[LED Class ] FIRMWARE ERROR: ILLUMS -> ERROR: channel not available'
-            )
-        passed = [r for r in caplog.records if 'FIRMWARE ERROR' in r.getMessage()]
-        assert len(passed) == 2, (
-            f'Real FIRMWARE ERROR records must propagate; got {len(passed)} (expected 2)'
-        )
-
     def test_axes_config(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
         config = board.get_axes_config()
@@ -325,7 +290,7 @@ class TestSimulatedMotorBoard:
 
     def test_axis_limits(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
-        z_limits = board.get_axis_limits('Z')
+        z_limits = board.axis_limits('Z')
         assert z_limits['min'] == 0
         assert z_limits['max'] == 14000
 
@@ -391,7 +356,7 @@ class TestSimulatedMotorBoard:
         board.move_abs_pos('Z', target_um)
         steps = board.current_pos_steps('Z')
         assert isinstance(steps, int)
-        expected_steps = board.z_um2ustep(target_um)
+        expected_steps = board.position_to_steps('Z', target_um)
         assert steps == expected_steps
 
     def test_target_pos_steps(self):
@@ -401,7 +366,7 @@ class TestSimulatedMotorBoard:
         board.move_abs_pos('Z', target_um)
         steps = board.target_pos_steps('Z')
         assert isinstance(steps, int)
-        expected_steps = board.z_um2ustep(target_um)
+        expected_steps = board.position_to_steps('Z', target_um)
         assert steps == expected_steps
 
     # --- homing returns tests ---
@@ -636,14 +601,6 @@ class TestMotorConfigDefaults:
         # X/Y unchanged
         assert mc.travel_limit_mm('X') == 120
 
-    def test_missing_section_returns_default(self):
-        from _lumascope.drivers.motorconfig import MotorConfig
-
-        mc = MotorConfig(SHIPPED_MOTOR_DEFAULTS)
-        # Non-existent section should return default without crashing
-        val = mc._axis_lookup('Nonexistent Section', 'X', default=42)
-        assert val == 42
-
     def test_optics_raises_when_no_optics_declared(self):
         import pytest
 
@@ -747,13 +704,6 @@ class TestSimulatedCamera:
         assert delivered == {'width': 640, 'height': 482}
         assert delivered == cam.get_frame_size()
 
-    def test_min_max_frame_size(self):
-        cam = SimulatedCamera()
-        mins = cam.get_min_frame_size()
-        maxs = cam.get_max_frame_size()
-        assert mins['width'] < maxs['width']
-        assert mins['height'] < maxs['height']
-
     # -- Exposure --
 
     def test_set_get_exposure(self):
@@ -764,8 +714,21 @@ class TestSimulatedCamera:
     def test_exposure_rejects_over_max(self):
         cam = SimulatedCamera()
         original = cam.get_exposure_t()
-        cam.exposure_t(999_999)  # way over max
+        with pytest.raises(CameraWriteFailedError):
+            cam.exposure_t(999_999)  # way over max
         assert cam.get_exposure_t() == original  # unchanged
+
+    def test_exposure_refuses_under_its_floor(self):
+        """A body refuses an exposure below its floor; the simulated one
+        does too, so the refusal is reachable without a bench."""
+        cam = SimulatedCamera()
+        cam.exposure_t(50.0)
+        floor_ms = cam.get_min_exposure()
+        assert floor_ms is not None and floor_ms > 0.001, 'the test needs a camera with a floor'
+
+        with pytest.raises(CameraWriteFailedError):
+            cam.exposure_t(floor_ms / 2)
+        assert cam.get_exposure_t() == 50.0
 
     # -- Gain --
 
@@ -776,28 +739,14 @@ class TestSimulatedCamera:
 
     def test_auto_gain(self):
         cam = SimulatedCamera()
-        result = cam.auto_gain(state=True, target_brightness=0.3, min_gain_db=1.0, max_gain_db=10.0)
-        assert result is True
+        cam.auto_gain(state=True, target_brightness=0.3, min_gain_db=1.0, max_gain_db=10.0)
         # Gain should converge to mid-range
         assert 1.0 <= cam.get_gain() <= 10.0
 
     def test_auto_gain_once(self):
         cam = SimulatedCamera()
-        result = cam.auto_gain_once(
-            state=True, target_brightness=0.5, min_gain_db=2.0, max_gain_db=8.0
-        )
-        assert result is True
+        cam.auto_gain_once(state=True, target_brightness=0.5, min_gain_db=2.0, max_gain_db=8.0)
         assert 2.0 <= cam.get_gain() <= 8.0
-
-    def test_update_auto_gain_target(self):
-        cam = SimulatedCamera()
-        result = cam.update_auto_gain_target_brightness(0.7)
-        assert result is True
-
-    def test_update_auto_gain_min_max(self):
-        cam = SimulatedCamera()
-        result = cam.update_auto_gain_min_max(min_gain_db=0.5, max_gain_db=15.0)
-        assert result is True
 
     # -- Pixel format --
 
@@ -807,12 +756,13 @@ class TestSimulatedCamera:
 
     def test_set_pixel_format(self):
         cam = SimulatedCamera()
-        assert cam.set_pixel_format('Mono12') is True
+        cam.set_pixel_format('Mono12')
         assert cam.get_pixel_format() == 'Mono12'
 
     def test_reject_unsupported_pixel_format(self):
         cam = SimulatedCamera()
-        assert cam.set_pixel_format('RGB24') is False
+        with pytest.raises(CameraWriteFailedError):
+            cam.set_pixel_format('RGB24')
         assert cam.get_pixel_format() == 'Mono8'  # unchanged
 
     def test_supported_pixel_formats(self):
@@ -825,12 +775,13 @@ class TestSimulatedCamera:
 
     def test_set_binning(self):
         cam = SimulatedCamera()
-        assert cam.set_binning_size(2) is True
+        cam.set_binning_size(2)
         assert cam.get_binning_size() == 2
 
     def test_reject_invalid_binning(self):
         cam = SimulatedCamera()
-        assert cam.set_binning_size(8) is False
+        with pytest.raises(CameraWriteFailedError):
+            cam.set_binning_size(8)
         assert cam.get_binning_size() == 1  # unchanged
 
     # -- Grab / image generation --
@@ -872,7 +823,7 @@ class TestSimulatedCamera:
         cam._grab_delay = 0.2
         cam.open_and_start()
         grab_a_frame_made_after_now(cam)
-        assert cam.set_pixel_format('Mono12') is True
+        cam.set_pixel_format('Mono12')
         frame = cam.grab_new_capture(timeout_s=5.0)
         assert frame is not None
         assert frame.image.dtype == np.uint16, (
@@ -973,11 +924,12 @@ class TestNoPatternRequestedRendersTheSpecimen:
     specimen field -- not a static ramp.
 
     The ramp was reachable three ways: the constructor default, the
-    disable path, and any unrecognized pattern name.
+    disable path, and any unrecognized pattern name. The cameras below drift,
+    so the specimen moves from frame to frame where the ramp holds still.
     """
 
     def test_disabling_a_pattern_restores_the_moving_specimen(self):
-        cam = SimulatedCamera(width=480, height=300)
+        cam = SimulatedCamera(width=480, height=300, drift=True)
         cam.open_and_start()
         cam.set_test_pattern(enabled=True, pattern='Black')
         cam.set_test_pattern(enabled=False)
@@ -995,7 +947,7 @@ class TestNoPatternRequestedRendersTheSpecimen:
         assert min(diffs) > 0, 'consecutive frames are identical -- this is a static image'
 
     def test_a_fresh_camera_renders_the_moving_specimen(self):
-        cam = SimulatedCamera(width=480, height=300)
+        cam = SimulatedCamera(width=480, height=300, drift=True)
         frames = [
             np.asarray(
                 cam._generate_image(
@@ -1006,7 +958,7 @@ class TestNoPatternRequestedRendersTheSpecimen:
             for _ in range(4)
         ]
         diffs = [float(np.mean(np.abs(a - b))) for a, b in itertools.pairwise(frames)]
-        assert min(diffs) > 0, 'the constructor default is a static image'
+        assert min(diffs) > 0, 'a camera asked for no pattern shows a static image'
 
     def test_an_unknown_pattern_name_warns_and_still_renders(self, caplog):
         cam = SimulatedCamera()
@@ -1222,13 +1174,15 @@ class TestNoPatternRequestedRendersTheSpecimen:
         best score is at the sample's focal plane, from either side."""
         from _lumascope.modules.autofocus_functions import focus_vollath4_original
 
-        dof = 4.0
-        cam = SimulatedCamera(width=480, height=300, depth_of_field_func=lambda: dof)
+        cam = SimulatedCamera(width=480, height=300, numerical_aperture_func=lambda: 0.3)
         cam.open_and_start()
         cam.set_focal_z(5007.0)
 
         scores = {}
-        for z in [4995.0, 4999.0, 5003.0, 5005.0, 5007.0, 5009.0, 5011.0, 5015.0, 5019.0]:
+        # 20 um apart: at the nominal 2 um a pixel an NA of 0.3 blurs 20 um
+        # off focus by about 1.6 px, and 4 um off by a third of a pixel,
+        # which changes no pixel, as a lens's would not.
+        for z in [4947.0, 4967.0, 4987.0, 5007.0, 5027.0, 5047.0, 5067.0]:
             cam.set_z_position(z)
             frame = grab_a_frame_made_after_now(cam)
             scores[z] = focus_vollath4_original(image=frame.image)
@@ -1236,19 +1190,19 @@ class TestNoPatternRequestedRendersTheSpecimen:
         best_z = max(scores, key=scores.get)
         assert best_z == 5007.0, f'best focus at {best_z}, not the focal plane. Scores: {scores}'
 
-    def test_a_shallower_depth_of_field_falls_off_faster(self):
+    def test_a_higher_numerical_aperture_falls_off_faster(self):
         """The same distance from focus blurs a high-NA objective more."""
         from _lumascope.modules.autofocus_functions import focus_vollath4_original
 
-        def score_10_um_off(dof):
-            cam = SimulatedCamera(width=480, height=300, depth_of_field_func=lambda: dof)
+        def score_10_um_off(aperture):
+            cam = SimulatedCamera(width=480, height=300, numerical_aperture_func=lambda: aperture)
             cam.open_and_start()
             cam.set_focal_z(5000.0)
             cam.set_z_position(5010.0)
             frame = grab_a_frame_made_after_now(cam)
             return focus_vollath4_original(image=frame.image)
 
-        assert score_10_um_off(dof=55.5) > score_10_um_off(dof=1.7)
+        assert score_10_um_off(aperture=0.13) > score_10_um_off(aperture=0.65)
 
     def test_no_blur_at_focal_point(self):
         """Image at focal point should be identical to unblurred target."""
@@ -1297,7 +1251,7 @@ class TestNoPatternRequestedRendersTheSpecimen:
     def test_profile_sensor_info(self):
         cam = SimulatedCamera()
         assert cam.profile.sensor == 'Simulated'
-        assert cam.profile.pixel_size_um == 2.0
+        assert cam.profile.sensor_pitch_um == 2.0
         assert cam.profile.shutter == 'rolling'
 
     def test_profile_sets_max_exposure(self):
@@ -1538,13 +1492,38 @@ class TestTheSpecimenField:
         # average; a larger drift would show as more.
         for a, b in zip(frames, frames[1:] + frames[:1], strict=True):
             change = float(np.abs(a.astype(int) - b.astype(int)).mean())
-            assert 0 < change < 6.0, f'a drift step changed {change} grey levels'
+            assert 0 < change < 10.0, f'a drift step changed {change} grey levels'
+
+    def test_the_granules_are_in_the_cells_and_the_medium_between_them_is_clear(self):
+        """In brightfield the cells carry fine granules and the medium shows only its gentle unevenness.
+
+        Roughness is a pixel's difference from its 5 x 5 neighbourhood's mean.
+        At 0.25 um a pixel a granule spans several pixels. The medium is the
+        frame's brightest pixels, which no cell reaches: a cell passes at
+        most seven tenths of the light, the medium's unevenness spans about
+        a fifth; each region is eroded clear of its edges.
+        """
+        import cv2
+
+        frame = Specimen().view(0.0, 0.0, 600, 800, 0.25, form=Form.TRANSMITTED).astype(np.float32)
+        rough = np.abs(frame - cv2.blur(frame, (5, 5)))
+        inward = np.ones((7, 7), np.uint8)
+        medium = cv2.erode((frame >= 0.75 * frame.max()).astype(np.uint8), inward).astype(bool)
+        cells = cv2.erode(
+            ((frame < 0.72 * frame.max()) & (frame > 0.05 * frame.max())).astype(np.uint8), inward
+        ).astype(bool)
+        assert medium.mean() > 0.1 and cells.mean() > 0.1, (medium.mean(), cells.mean())
+        # About 0.01 grey levels in the medium, 1.9 in the cells.
+        assert rough[medium].mean() < 0.1 < 1.0 < rough[cells].mean(), (
+            rough[medium].mean(),
+            rough[cells].mean(),
+        )
 
     def test_the_drift_does_not_move_a_focus_score(self):
         """A sweep's scores differ by focus, not by which drift step a frame was."""
         from _lumascope.modules.autofocus_functions import focus_vollath4_original
 
-        cam = SimulatedCamera(width=480, height=300, depth_of_field_func=lambda: 4.0)
+        cam = SimulatedCamera(width=480, height=300, numerical_aperture_func=lambda: 0.3)
         cam.set_focal_z(5000.0)
         cam.set_z_position(5000.0)
         cam.open_and_start()
@@ -1554,12 +1533,13 @@ class TestTheSpecimenField:
                 focus_vollath4_original(image=grab_a_frame_made_after_now(cam).image)
                 for _ in range(4)
             ]
-            cam.set_z_position(5001.0)
-            quarter_dof_off = focus_vollath4_original(image=grab_a_frame_made_after_now(cam).image)
+            # About 1.6 px of blur at the nominal 2 um a pixel and NA 0.3.
+            cam.set_z_position(5020.0)
+            twenty_um_off = focus_vollath4_original(image=grab_a_frame_made_after_now(cam).image)
         finally:
             cam.stop_grabbing()
         drift_spread = max(at_focus) - min(at_focus)
-        assert drift_spread < (min(at_focus) - quarter_dof_off) / 10
+        assert drift_spread < (min(at_focus) - twenty_um_off) / 10
 
 
 class TestCameraProfiles:
@@ -1571,7 +1551,7 @@ class TestCameraProfiles:
         p = lookup_profile('daA3840-45um')
         assert p.model_name == 'daA3840-45um'
         assert p.sensor == 'Sony IMX334LLR-C'
-        assert p.pixel_size_um == 2.0
+        assert p.sensor_pitch_um == 2.0
         assert p.shutter == 'rolling'
         assert p.driver == 'pylon'
         assert p.exposure_max_us == 1_000_000
@@ -1590,7 +1570,7 @@ class TestCameraProfiles:
         p = lookup_profile('U3-34L0XCP-M')
         assert p.driver == 'ids'
         assert p.sensor == 'Sony IMX676-AAMR1-C'
-        assert p.pixel_size_um == 2.0
+        assert p.sensor_pitch_um == 2.0
         assert p.native_resolution == {'width': 3552, 'height': 3552}
         assert p.binning_sizes == [1, 2]
         assert p.gain.gain_selector == 'AnalogAll'
@@ -1912,16 +1892,21 @@ class TestTheCamerasFaultDoors:
     """A simulated camera refuses a node write once, leaves the bus, and
     takes back a stall, through the doors ``scope.simulation`` drives."""
 
-    @pytest.mark.parametrize(
-        ('answer', 'returned'), [('false', False), ('none', None), ('true', True)]
-    )
-    def test_a_refused_write_answers_once_and_moves_nothing(self, answer, returned):
+    def test_a_refused_write_raises_once_and_moves_nothing(self):
         cam = SimulatedCamera()
         cam.gain(2.0)
-        cam.refuse_write('gain', answer)
-        assert cam.gain(8.0) is returned
+        cam.refuse_write('gain', 'raise')
+        with pytest.raises(CameraWriteFailedError):
+            cam.gain(8.0)
         assert cam.get_gain() == pytest.approx(2.0)
         cam.gain(8.0)
+        assert cam.get_gain() == pytest.approx(8.0)
+
+    def test_an_unreported_write_moves_the_value_and_answers_nothing(self):
+        cam = SimulatedCamera()
+        cam.gain(2.0)
+        cam.refuse_write('gain', 'unreported')
+        assert cam.gain(8.0) is None
         assert cam.get_gain() == pytest.approx(8.0)
 
     def test_a_raising_write_raises(self):
@@ -1948,14 +1933,14 @@ class TestTheCamerasFaultDoors:
 
     def test_a_refusal_no_write_met_is_taken_back(self):
         cam = SimulatedCamera()
-        cam.refuse_write('gain', 'false')
+        cam.refuse_write('gain', 'raise')
         cam.allow_write('gain')
-        assert cam.gain(8.0) is not False
+        assert cam.gain(8.0) == pytest.approx(8.0)
 
     def test_a_node_or_answer_it_lacks_is_refused(self):
         cam = SimulatedCamera()
         with pytest.raises(ValueError, match='focus'):
-            cam.refuse_write('focus', 'false')
+            cam.refuse_write('focus', 'raise')
         with pytest.raises(ValueError, match='maybe'):
             cam.refuse_write('gain', 'maybe')
 

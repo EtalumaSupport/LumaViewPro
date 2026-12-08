@@ -28,8 +28,9 @@ import pytest
 from _lumascope.modules import image_utils
 from _lumascope.modules.cell_count_method import CellCountMethod
 import ui.post_processing as panel_module
-from _lumascope.modules.exceptions import PostProcessingRefusedError
-from _lumascope.modules.layer_record import release_color
+from _lumascope.modules.exceptions import PostProcessingOperation, PostProcessingRefusedError
+from _lumascope.modules.graph_analysis import Trendline
+from _lumascope.modules.channel_record import release_color
 from _lumascope.modules.lumascope_api.frame_record import TimestampSource
 from _lumascope.modules.post_processing import (
     PostProcessing,
@@ -39,6 +40,7 @@ from _lumascope.modules.post_processing import (
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 from tests.stock_channels import LED1
+from tests.installation_fixtures import shipped_grids
 
 
 _PST = datetime.timezone(datetime.timedelta(hours=-8))
@@ -79,7 +81,9 @@ def _counted_folder(tmp_path):
     bare = np.zeros((64, 64), dtype=np.uint8)
     bare[10:30, 10:30] = 200
     Image.fromarray(bare).save(tmp_path / 'bare.png')
-    PostProcessing().apply_cell_count_to_folder(path=str(tmp_path), method=CellCountMethod())
+    PostProcessing().apply_cell_count_to_folder(
+        path=str(tmp_path), method=CellCountMethod(), tiling_grids=shipped_grids()
+    )
     return tmp_path / 'results.csv'
 
 
@@ -177,7 +181,7 @@ def test_a_file_that_cannot_be_graphed_is_refused_naming_it(tmp_path, content, w
         path.write_bytes(content)
     with pytest.raises(PostProcessingRefusedError) as raised:
         read_cell_count_results(path)
-    assert raised.value.operation == 'Graphing'
+    assert raised.value.operation == PostProcessingOperation.GRAPHING
     assert raised.value.reason == 'results_unreadable'
     assert str(path) in str(raised.value)
     assert words in str(raised.value)
@@ -214,10 +218,10 @@ def _graph() -> SimpleNamespace:
         _results='first.csv',
         _x_axes=[],
         _y_axes=[],
-        _trendline_kinds=('Linear',),
+        _trendline_kinds=(Trendline.LINEAR,),
         selected_x_axis='num_cells',
         selected_y_axis='total_object_area (um2)',
-        _trendline_kind='Linear',
+        _trendline_kind=Trendline.LINEAR,
         _figure=object(),
         shown=0,
     )

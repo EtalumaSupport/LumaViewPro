@@ -39,6 +39,7 @@ from _lumascope.modules.sequential_io_executor import (
 from tests.test_audit_fixes import _bare_protocol_writer, _protocol_step
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
 from tests.frame_records import frame_record
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 @pytest.fixture
@@ -125,7 +126,7 @@ def test_writer_capture_paces_to_full_queue_without_drop_row(tmp_path, monkeypat
         image=np.zeros((4, 4), dtype=np.uint8), record=frame_record(saturated_fraction=0.0)
     )
     protocol = MagicMock()
-    protocol.capture_root.return_value = ''
+    protocol.file_name_prefix = ''
 
     try:
         release = _park_worker(ex)
@@ -224,7 +225,7 @@ def test_wedged_writer_declares_stall_notifies_and_aborts(tmp_path, monkeypatch)
         image=np.zeros((4, 4), dtype=np.uint8), record=frame_record(saturated_fraction=0.0)
     )
     protocol = MagicMock()
-    protocol.capture_root.return_value = ''
+    protocol.file_name_prefix = ''
 
     fired = []
     # remove_listener unregisters by identity, so the exact same callable
@@ -415,7 +416,7 @@ def test_prepare_refusal_names_stalled_writer(tmp_path):
     lane = runner.file_io_executor
     lane.put.return_value = ENQUEUED
     lane.in_flight_task_stalled.return_value = True
-    lane.describe_running_task.return_value = "write_capture 'B2_BF' 45s in flight"
+    lane.running_work.return_value = ('B2_BF', 45.0)
     # The last run ended with one write still to land: its files are draining.
     last_run = RunWriteBatch(lane)
     last_run.submit(lambda: None, {}, what='The image B2_BF', pace_until=None)
@@ -426,9 +427,10 @@ def test_prepare_refusal_names_stalled_writer(tmp_path):
         runner.prepare(
             protocol=MagicMock(),
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='t',
             image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-            autogain_settings={},
+            autogain_settings=AutoGainSettings(
+                target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+            ),
             parent_dir=tmp_path,
         )
 

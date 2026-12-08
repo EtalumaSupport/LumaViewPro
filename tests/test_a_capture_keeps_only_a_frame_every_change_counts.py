@@ -16,14 +16,15 @@ import pytest
 from _lumascope.drivers.exceptions import CameraReadFailedError
 from _lumascope.modules.exceptions import CaptureFailedError
 from _lumascope.modules.frame_validity import FrameValidity
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
-AUTO_GAIN = {
-    'target_brightness': 0.5,
-    'min_gain_db': 0.0,
-    'max_gain_db': 20.0,
-    'max_exposure_ms': 100.0,
-    'min_exposure_ms': 0.1,
-}
+AUTO_GAIN = AutoGainSettings(
+    target_brightness=0.5,
+    min_gain_db=0.0,
+    max_gain_db=20.0,
+    max_exposure_ms=100.0,
+    min_exposure_ms=0.1,
+)
 
 
 def _judgment(record, source: str):
@@ -46,7 +47,7 @@ def test_a_latch_failing_on_a_later_cycle_leaves_the_arm_re_armed(sim_scope, mon
     """A standing auto-gain arm is locked on the first cycle, which then runs
     again; a latch failing at the top of that cycle fails the capture with
     its own error and puts the arm back, so the live view keeps adjusting."""
-    sim_scope.camera.set_auto_gain(True, AUTO_GAIN)
+    sim_scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
     driver = sim_scope._camera_driver
     latches = []
     real_latch = driver.latch_clock
@@ -72,7 +73,7 @@ def test_a_capture_no_frame_counts_for_raises_naming_the_change(sim_scope, monke
     bound passes with none counting the capture raises ``no_fresh_frame``
     naming the change's source, its words saying the change as a person
     does, never returning the old frame."""
-    frame_validity = sim_scope.imaging.frame_validity
+    frame_validity = sim_scope.imaging._frame_validity
     sim_scope.motion.home()
     sim_scope.motion.move_z(sim_scope.motion.get_current_position('Z') + 50.0)
     judgments = frame_validity.judgments
@@ -97,7 +98,7 @@ def test_a_capture_no_frame_counts_for_raises_naming_the_change(sim_scope, monke
 def test_a_frame_an_excluded_change_does_not_count_for_is_kept(sim_scope, monkeypatch):
     """A capture that excludes a source keeps a frame that change does not
     count for: the frame can predate it, as the exclusion says."""
-    frame_validity = sim_scope.imaging.frame_validity
+    frame_validity = sim_scope.imaging._frame_validity
     sim_scope.motion.home()
     sim_scope.motion.move_z(sim_scope.motion.get_current_position('Z') + 50.0)
     judgments = frame_validity.judgments

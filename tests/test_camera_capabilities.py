@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from _lumascope.drivers.camera import Camera
-from _lumascope.drivers.camera_profiles import GainInfo
+from _lumascope.drivers.camera_profiles import CameraProfile, GainInfo
 from _lumascope.drivers.fx2driver import FX2Camera
 from _lumascope.drivers.idscamera import IDSCamera
 from _lumascope.drivers.pyloncamera import PylonCamera
@@ -111,13 +111,10 @@ class TestScopeCapabilitiesIntegration:
             significant_bits_for_format=lambda name: int(re.search(r'(\d+)', name).group(1)),
             # The base driver's SDK label (none), which a real driver inherits.
             get_sdk_info=lambda: Camera.get_sdk_info(None),
-            profile=SimpleNamespace(
-                sensor=None,
-                shutter=None,
-                has_auto_gain=False,
-                has_auto_exposure=False,
-                pixel_formats=('Mono8',),
-                binning_sizes=(1,),
+            # The base driver's maps of named settings (none), which a real driver inherits.
+            node_maps=lambda: Camera.node_maps(None),
+            profile=CameraProfile(
+                pixel_formats=['Mono8'],
                 exposure_max_us=10000,
                 gain=GainInfo(),
             ),
@@ -127,9 +124,9 @@ class TestScopeCapabilitiesIntegration:
 
     def test_mono_camera_surfaces_defaults(self):
         caps = capabilities_of(self._stub_camera())
-        assert caps.is_color_native is False
+        assert caps.camera_is_color is False
         assert caps.buffer_bit_depth == 16
-        assert caps.camera_max_significant_bits == 8
+        assert caps.max_camera_significant_bits == 8
 
     def test_an_8bit_buffer_camera_surfaces_8(self):
         caps = capabilities_of(self._stub_camera(native_bit_depth=8))
@@ -140,16 +137,16 @@ class TestScopeCapabilitiesIntegration:
         reports is_color_native=True. Phase 1 ships the flag plumbing
         so Phase 2 can flip the flag without touching capabilities."""
         caps = capabilities_of(self._stub_camera(is_color_native=True))
-        assert caps.is_color_native is True
+        assert caps.camera_is_color is True
 
     def test_no_camera_safe_defaults(self):
         """``camera=None`` (headless / disconnected) yields mono / 16-bit
         defaults rather than raising. Matches the empty-default
         contract on the rest of ScopeCapabilities."""
         caps = capabilities_of(None)
-        assert caps.is_color_native is False
+        assert caps.camera_is_color is False
         assert caps.buffer_bit_depth == 16
-        assert caps.camera_max_significant_bits is None
+        assert caps.max_camera_significant_bits is None
         assert caps.camera_supports_black_level is False
 
 

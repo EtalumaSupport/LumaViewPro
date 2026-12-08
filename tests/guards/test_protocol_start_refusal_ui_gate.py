@@ -44,7 +44,7 @@ from tests.ast_seams import REPO_ROOT, parse_module, tracked_files
 
 # The UI code that kicks off a sequenced run: the protocol panel's one
 # press, the inputs it reads for each of its three runs, the z-stack and the
-# autofocus.
+# focus buttons' one press.
 UI_STARTERS = (
     ('ui/protocol_settings.py', 'ProtocolSettings', '_press_panel_run'),
     ('ui/protocol_settings.py', 'ProtocolSettings', '_scan_start'),
@@ -52,7 +52,7 @@ UI_STARTERS = (
     ('ui/protocol_settings.py', 'ProtocolSettings', '_autofocus_scan_start'),
     ('ui/protocol_settings.py', 'ProtocolSettings', '_sequenced_capture_start'),
     ('ui/zstack.py', 'ZStack', 'run_zstack_acquire_from_ui'),
-    ('ui/vertical_control.py', 'VerticalControl', 'run_autofocus_from_ui'),
+    ('ui/vertical_control.py', 'VerticalControl', '_press_focus_button'),
 )
 
 # The presses that hand a start and a Stop to the boundary.
@@ -60,7 +60,7 @@ BOUNDARY_PRESSES = (
     ('ui/protocol_settings.py', 'ProtocolSettings', '_press_panel_run'),
     ('ui/composite_capture.py', 'CompositeCapture', 'composite_capture'),
     ('ui/zstack.py', 'ZStack', 'run_zstack_acquire_from_ui'),
-    ('ui/vertical_control.py', 'VerticalControl', 'run_autofocus_from_ui'),
+    ('ui/vertical_control.py', 'VerticalControl', '_press_focus_button'),
 )
 
 # A control's one submit, where it marks its request in flight before
@@ -68,7 +68,7 @@ BOUNDARY_PRESSES = (
 # through its control's own.
 SUBMIT_HELPERS = (
     ('ui/protocol_settings.py', 'ProtocolSettings', '_submit_panel_request'),
-    ('ui/vertical_control.py', 'VerticalControl', '_submit_autofocus_request'),
+    ('ui/vertical_control.py', 'VerticalControl', '_submit_focus_request'),
 )
 _SUBMITTERS = {'submit_reported'} | {name for _, _, name in SUBMIT_HELPERS}
 
@@ -107,11 +107,9 @@ def _calls_named(node: ast.AST, func_name: str) -> list[ast.Call]:
     ]
 
 
-def test_the_panels_start_runs_through_the_api_then_names_the_folder():
+def test_the_panels_start_runs_through_the_api():
     """The call the panel hands the pool is the runner member a script
-    calls, then the save folder -- so a refusal (raised by the member)
-    never points the save folder at the previous run, and the panel holds
-    no second prepare-and-start of its own."""
+    calls, and the panel holds no second prepare-and-start of its own."""
     path = REPO_ROOT / 'ui' / 'protocol_settings.py'
     method = _method_node(path, 'ProtocolSettings', '_sequenced_capture_start')
     assert _calls_named(method, 'start_run'), (
@@ -123,11 +121,6 @@ def test_the_panels_start_runs_through_the_api_then_names_the_folder():
             'ProtocolRunner.start_protocol / start_single_scan are the one way to start a run'
         )
 
-    src = ast.unparse(method)
-    assert src.index('start_run(') < src.index('set_last_save_folder'), (
-        'start, then set_last_save_folder: the folder must name only a run that started'
-    )
-
     for starter, member in (
         ('_scan_start', 'start_single_scan'),
         ('_protocol_start', 'start_protocol'),
@@ -137,7 +130,7 @@ def test_the_panels_start_runs_through_the_api_then_names_the_folder():
         )
         assert [
             ast.unparse(kw.value) for c in handed for kw in c.keywords if kw.arg == 'start_run'
-        ] == [f'ctx.session.protocol_runner().{member}'], (
+        ] == [f'ctx.session.protocol_runner.{member}'], (
             f'{starter} must hand the panel start ProtocolRunner.{member}'
         )
 
@@ -348,9 +341,10 @@ def test_a_refused_teardown_is_reported_once():
 
 
 def test_the_autofocus_redraw_never_aborts_autofocus():
-    """The Autofocus button's redraw draws the button. Nothing else.
+    """The focus buttons' redraw draws the buttons. Nothing else.
 
-    draw_autofocus_button runs after each of the button's own requests,
+    draw_focus_button runs after each of a button's own requests (the
+    done callback inside _submit_focus_request),
     whatever the outcome -- including a Stop the engine REFUSED -- and on
     every run-state edge. An abort in there would kill the autofocus of a
     run the caller had just been told it did not own, as the old reset
@@ -363,9 +357,9 @@ def test_the_autofocus_redraw_never_aborts_autofocus():
         node
         for node in ast.walk(tree)
         if isinstance(node, ast.FunctionDef)
-        and node.name in ('draw_autofocus_button', '_autofocus_request_done')
+        and node.name in ('draw_focus_buttons', 'draw_focus_button', '_submit_focus_request')
     ]
-    assert len(redraws) == 2, 'ui/vertical_control.py: the autofocus redraw path drifted'
+    assert len(redraws) == 3, 'ui/vertical_control.py: the autofocus redraw path drifted'
 
     aborts = [
         ast.unparse(node)

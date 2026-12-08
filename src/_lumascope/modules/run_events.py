@@ -44,10 +44,18 @@ class VideoPhase(enum.StrEnum):
 class VideoProgress:
     """Where a video step is, as its ``video_progress`` event says.
 
-    ``phase`` is ``RECORDING`` (``elapsed_s`` of ``total_s``), ``WRITING``
-    (``progress_pct`` of the recorded frames written) or ``ENDED``, which follows
-    once any recording or writing phase on every path that had one; a step
-    that ends before it records sends no phase and no ``ENDED``.
+    A step that ends before it records sends no phase and no ``ENDED``.
+
+    Attributes:
+        phase: ``RECORDING``, ``WRITING`` or ``ENDED``. ``ENDED`` is sent
+            once, after the last ``RECORDING`` or ``WRITING`` event, however
+            the step ends.
+        elapsed_s: Seconds recorded so far, never past ``total_s``; None
+            outside ``RECORDING``.
+        total_s: The step's recording duration in seconds; None outside
+            ``RECORDING``.
+        progress_pct: The percentage of the recorded frames written so far;
+            None outside ``WRITING``.
     """
 
     phase: VideoPhase
@@ -59,7 +67,14 @@ class VideoProgress:
 @api_fields('scan_index', 'scans_remaining', 'period_s')
 @dataclasses.dataclass(frozen=True)
 class ScanStarted:
-    """A ``scan_started`` event: the scan's index from 0, the scans left with it, the period in seconds."""
+    """A ``scan_started`` event, sent as a scan begins.
+
+    Attributes:
+        scan_index: The scan's index, from 0.
+        scans_remaining: How many scans remain, this one included.
+        period_s: How often the run scans, in seconds; None for a run of
+            one scan, whatever its protocol's schedule.
+    """
 
     scan_index: int
     scans_remaining: int
@@ -69,7 +84,14 @@ class ScanStarted:
 @api_fields('scan_index', 'scans_remaining', 'period_s')
 @dataclasses.dataclass(frozen=True)
 class ScanEnded:
-    """A ``scan_ended`` event: the scan's index from 0, the scans left after it, the period in seconds."""
+    """A ``scan_ended`` event, sent as a scan ends, a stopped one included.
+
+    Attributes:
+        scan_index: The index of the scan that ended, from 0.
+        scans_remaining: How many scans remain after it.
+        period_s: How often the run scans, in seconds; None for a run of
+            one scan, whatever its protocol's schedule.
+    """
 
     scan_index: int
     scans_remaining: int
@@ -79,38 +101,67 @@ class ScanEnded:
 @api_fields('step_index')
 @dataclasses.dataclass(frozen=True)
 class StepStarted:
-    """A ``step_started`` event: the index of the step beginning."""
+    """A ``step_started`` event, sent as each step begins, step 0 included.
+
+    Attributes:
+        step_index: The index of the step beginning, from 0.
+    """
 
     step_index: int
 
 
-@api_fields('image', 'frames_summed', 'frame_significant_bits')
+@api_fields('image', 'frames_summed', 'frame_significant_bits', 'channel')
 @dataclasses.dataclass(frozen=True)
 class FrameCaptured:
-    """A ``frame_captured`` event: the frame as its file gets it, how many summed, its bits."""
+    """A ``frame_captured`` event, sent for each frame whose write the run's writer has taken.
+
+    Attributes:
+        image: The frame as its file gets it, a sum when summing; read-only.
+        frames_summed: How many frames are summed into ``image``; 1 for a
+            single frame.
+        frame_significant_bits: The depth each summed frame was delivered
+            at; with ``frames_summed`` it gives the sum's depth and full scale.
+        channel: The key name of the channel the frame was taken for, the
+            step's.
+    """
 
     image: np.ndarray
     frames_summed: int
     frame_significant_bits: int
+    channel: str
 
 
 @api_fields('outcome', 'run_dir', 'protocol')
 @dataclasses.dataclass(frozen=True)
 class RunEnded:
-    """A ``run_ended`` event: the outcome, the run's folder (None when it saved nothing), its protocol."""
+    """A ``run_ended`` event, sent once the run has let go of the scope and its outcome has settled.
+
+    Attributes:
+        outcome: How the run ended.
+        run_dir: The run's folder; None for a run that saved nothing.
+        protocol: The copy of the protocol the run executed, a live object;
+            the event stream leaves it out.
+    """
 
     outcome: RunOutcome
     run_dir: pathlib.Path | None
     protocol: Protocol
 
 
-@api_fields('run_dir', 'files')
+@api_fields('run_dir', 'status')
 @dataclasses.dataclass(frozen=True)
 class FilesWritten:
-    """A ``files_written`` event: the run's folder, and what became of its images."""
+    """A ``files_written`` event, sent once the run's last image write has landed.
+
+    Attributes:
+        run_dir: The run's folder; None for a run that saved nothing.
+        status: ``WRITTEN``, or ``INCOMPLETE`` when some of the run's images
+            are not on disk: the run's files' status, as ``RunFiles.status``
+            names it.
+    """
 
     run_dir: pathlib.Path | None
-    files: FilesOutcome
+    status: FilesOutcome
 
 
 @api_fields(
@@ -125,7 +176,7 @@ class FilesWritten:
 )
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class RunEvents:
-    """The handlers a run calls as it goes, each optional; a misspelt one fails here.
+    """The handlers a run calls as it goes, each optional; a misspelled one raises ``TypeError`` here.
 
     Every event but ``frame_captured`` arrives on the thread that sends it,
     unless ``on_ui_thread`` is set: then through the process's UI dispatcher
@@ -139,75 +190,75 @@ class RunEvents:
     the run's scope, and a ``run_ended`` or ``files_written`` failure is
     shown. No handler needs to guard itself.
 
+    Each handler is called with one argument, its event's record, so a
+    field the record gains later reaches every handler unchanged.
+
     Attributes:
-        scan_started: ``(scan_index, scans_remaining, period_s)`` as a scan
-            begins: the scan's index from 0, how many scans remain with
-            this one, and the protocol's period in seconds.
-        scan_ended: ``(scan_index, scans_remaining, period_s)`` as a scan
-            ends, a stopped one included: how many remain after it.
-        step_started: ``(step_index)`` as each step begins, step 0 included,
-            the index read at the step.
-        frame_captured: ``(image, frames_summed, frame_significant_bits)``
-            for each captured frame whose write was handed to the run's
-            writer, once it was: the frame as the file gets it (a sum when
-            summing), read-only. Delivered on the run's own thread, which
-            waits for it, so it must not block; a GUI renders and shows it.
-        video_progress: ``(progress)``, a ``VideoProgress``, as a video step
-            records and writes.
-        run_ended: ``(outcome, run_dir, protocol)`` once the run has let go
-            of the scope and its outcome has settled: for every run at the
+        scan_started: Handed a ``ScanStarted`` as a scan begins.
+        scan_ended: Handed a ``ScanEnded`` as a scan ends, a stopped one
+            included.
+        step_started: Handed a ``StepStarted`` as each step begins, step 0
+            included.
+        frame_captured: Handed a ``FrameCaptured`` for each captured frame
+            whose write was handed to the run's writer, once it was.
+            Delivered on the run's own thread, which waits for it, so it
+            must not block; a GUI renders and shows it.
+        video_progress: Handed a ``VideoProgress`` as a video step records
+            and writes.
+        run_ended: Handed a ``RunEnded`` once the run has let go of the
+            scope and its outcome has settled: for every run at the
             release, for a composite once its merge settles, which may be
-            before or after its ``files_written``. ``run_dir`` is None for a run that
-            saved nothing.
-        files_written: ``(run_dir, files)`` once the run's last image write
-            has landed: ``files`` is ``FilesOutcome.WRITTEN``, or
-            ``INCOMPLETE`` when some of its images are not on disk.
+            before or after its ``files_written``.
+        files_written: Handed a ``FilesWritten`` once the run's last image
+            write has landed.
         on_ui_thread: Whether the handlers above but ``frame_captured``
             run on the UI dispatcher's thread. A GUI sets it for handlers
             that draw; the default runs each on the sending thread.
 
-    Each handler field declares its event's record (``ScanStarted``, ...), whose
-    fields name the handler's arguments in order; a host that carries the
-    event elsewhere builds the record from them.
+    Each handler field declares its event's record (``ScanStarted``, ...),
+    the one argument its handler is handed; a host that carries the event
+    elsewhere sends that record.
     """
 
-    scan_started: Callable[[int, int, float | None], object] | None = dataclasses.field(
+    scan_started: Callable[[ScanStarted], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(ScanStarted)
     )
-    scan_ended: Callable[[int, int, float | None], object] | None = dataclasses.field(
+    scan_ended: Callable[[ScanEnded], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(ScanEnded)
     )
-    step_started: Callable[[int], object] | None = dataclasses.field(
+    step_started: Callable[[StepStarted], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(StepStarted)
     )
-    frame_captured: Callable[[np.ndarray, int, int], object] | None = dataclasses.field(
+    frame_captured: Callable[[FrameCaptured], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(FrameCaptured)
     )
     video_progress: Callable[[VideoProgress], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(VideoProgress)
     )
-    run_ended: Callable[[RunOutcome, pathlib.Path | None, Protocol], object] | None = (
-        dataclasses.field(default=None, metadata=event_metadata(RunEnded))
+    run_ended: Callable[[RunEnded], object] | None = dataclasses.field(
+        default=None, metadata=event_metadata(RunEnded)
     )
-    files_written: Callable[[pathlib.Path | None, FilesOutcome], object] | None = dataclasses.field(
+    files_written: Callable[[FilesWritten], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(FilesWritten)
     )
     on_ui_thread: bool = False
 
 
-def _report(event: str, ex: Exception) -> None:
+def _handle(handler: Callable[[object], object], event: str, record: object) -> None:
+    """Call ``handler(record)``; a raise is reported under the event's name."""
     from _lumascope.modules.notification_center import notifications
 
-    notifications.report_outcome(ex, solicited=False, category=event)
+    notifications.reported(lambda: handler(record), category=event)
 
 
 def deliver(
     events: RunEvents,
     event: str,
-    *args: object,
+    record: object,
+    *,
     delivery: contextlib.AbstractContextManager = contextlib.nullcontext(),
 ) -> None:
-    """Call *events*' ``event`` handler with ``args`` where the run asked; report its exception once.
+    """Hand *events*' ``event`` handler its ``record`` where the run asked; report its exception once.
 
     On the sending thread, or through the UI dispatcher when *events* says
     ``on_ui_thread``. The one reporter of a handler's failure, whatever the
@@ -227,10 +278,7 @@ def deliver(
 
     def _deliver(dt: float) -> None:
         with delivery:
-            try:
-                handler(*args)
-            except Exception as ex:
-                _report(event, ex)
+            _handle(handler, event, record)
 
     if not events.on_ui_thread:
         _deliver(0)
@@ -243,11 +291,8 @@ def deliver(
         raise
 
 
-def deliver_here(handler: Callable[..., object] | None, event: str, *args: object) -> None:
-    """Call ``handler(*args)`` on this thread; report its exception once."""
+def deliver_here(handler: Callable[[object], object] | None, event: str, record: object) -> None:
+    """Hand ``handler`` its ``record`` on this thread; report its exception once."""
     if handler is None:
         return
-    try:
-        handler(*args)
-    except Exception as ex:
-        _report(event, ex)
+    _handle(handler, event, record)

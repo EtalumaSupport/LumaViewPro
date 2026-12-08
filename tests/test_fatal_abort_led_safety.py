@@ -47,6 +47,8 @@ _MODULES_DIR = pathlib.Path(__file__).resolve().parents[1] / 'src/_lumascope/mod
 
 
 from _lumascope.modules.run_outcome import RunEnding
+from _lumascope.modules.protocol_recording import VideoStepEnd
+from _lumascope.modules.image_mode import RecordingFormat
 from tests.scope_fakes import swap_lanes
 from tests.stock_channels import LED2
 
@@ -71,7 +73,7 @@ def test_wedge_funnel_order_abort_then_dark_then_notify(monkeypatch, centre_post
     monkeypatch.setattr('_lumascope.modules.protocol_image_writer.WRITE_STALL_FATAL_S', 0.0)
     file_io_executor = MagicMock()
     file_io_executor.in_flight_task_stalled.return_value = True
-    file_io_executor.describe_running_task.return_value = "write_capture 'x' 32s in flight"
+    file_io_executor.running_work.return_value = ('x', 32.0)
 
     record = MagicMock()
     record.mark_target_unresponsive.side_effect = lambda: _event('latch')
@@ -174,7 +176,7 @@ def _run_cleanup_capture_led_ctx(*, forced_dark, led_end_policy):
         led_end_policy=led_end_policy,
         original_led_states=(LedReading(2, LED2, LedState.LIT, 42.0),),
         saved_camera_state=None,
-        show_pre_run_layer_fn=None,
+        show_pre_run_channel_fn=None,
         return_to_position=None,
         scope=scope,
         apply_led_transition_fn=lambda transition, ctx: applied.append((transition, ctx)),
@@ -186,7 +188,8 @@ def _run_cleanup_capture_led_ctx(*, forced_dark, led_end_policy):
         record_cleanup_failures=lambda steps: None,
         failed_before=(),
         video_save_wait_s=None,
-        video_as_frames=False,
+        recording_format=RecordingFormat.MP4,
+        videos_end=VideoStepEnd(),
     )
     run_end = [ctx for t, ctx in applied if t is LedTransition.RUN_END]
     assert len(run_end) == 1

@@ -8,17 +8,18 @@ carrying the applied value, missed the 2.0 us tolerance by 4 us, and was
 rejected -- ten captures in a row, with no value the camera would ever produce
 that could close the gate.
 
-The clamp is correct and stays. What must hold is that the target follows the
-applied value through it. The tests set the exposure through the public
-setter on a simulated scope and read the real owner, ``FrameValidity``,
-through ``target`` and ``chunk_match``. The simulated camera applies every
-in-range request exactly, so each test scripts the driver's answer on the
-scope's own camera.
+No driver clamps an exposure now, but a body still applies something other
+than the request when it quantizes onto an increment or a row grid. What must
+hold is that the target follows the applied value. The tests set the
+exposure through the public setter on a simulated scope and read the real
+owner, ``FrameValidity``, through ``target`` and ``chunk_match``. The
+simulated camera applies every in-range request exactly, so each test
+scripts the driver's answer on the scope's own camera.
 """
 
 import pytest
 
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
 # Inside the simulated camera's declared exposure range, so the request
@@ -44,27 +45,28 @@ def test_clamped_write_targets_the_applied_value_not_the_request(sim_camera, mon
 
     camera.set_exposure_ms(REQUEST_MS)
 
-    assert camera.frame_validity.target('exposure') == 50.0, (
+    assert camera._frame_validity.target('exposure') == 50.0, (
         'the chunk target must be the applied microseconds; recording the '
         'request is what rejected every frame at the bench'
     )
-    assert camera.frame_validity.chunk_match('exposure', 50.0), (
+    assert camera._frame_validity.chunk_match('exposure', 50.0), (
         'a frame carrying the applied exposure must pass the gate'
     )
 
 
 def test_refused_write_records_no_target(sim_camera, monkeypatch):
-    """A driver that refused did not move the hardware: the prior target stands."""
+    """A refusal may have landed part of the write, so it claims no target:
+    the next capture settles by frame count."""
     camera, _cam, simulation = sim_camera
     camera.set_exposure_ms(2.5)
-    simulation.refuse_camera_write('exposure', 'false')
+    simulation.refuse_camera_write('exposure', 'raise')
 
-    with pytest.raises(CameraSettingRejected) as caught:
+    with pytest.raises(CameraSettingFailedError) as caught:
         camera.set_exposure_ms(REQUEST_MS)
 
     assert caught.value.setting == 'exposure_ms'
-    assert camera.frame_validity.target('exposure') == 2500.0, (
-        'a refused write must not claim a target the camera never took'
+    assert camera._frame_validity.target('exposure') is None, (
+        'a refused write must not claim a target the camera may not hold'
     )
 
 
@@ -77,17 +79,4 @@ def test_driver_reporting_no_value_falls_back_to_the_request(sim_camera, monkeyp
 
     camera.set_exposure_ms(REQUEST_MS)
 
-    assert camera.frame_validity.target('exposure') == REQUEST_US
-
-
-def test_a_bare_true_is_not_mistaken_for_microseconds(sim_camera, monkeypatch):
-    """bool is an int subclass; a driver reporting True must not stamp 1.0 us."""
-    camera, cam, _simulation = sim_camera
-    # a stand-in by design: a driver that confirms with a bare True; the simulator reports microseconds
-    monkeypatch.setattr(cam, 'exposure_t', lambda exposure_ms: True)
-
-    camera.set_exposure_ms(REQUEST_MS)
-
-    assert camera.frame_validity.target('exposure') == REQUEST_US, (
-        'True is applied-but-unknown, not a 1 microsecond exposure'
-    )
+    assert camera._frame_validity.target('exposure') == REQUEST_US

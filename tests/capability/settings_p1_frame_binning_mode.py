@@ -16,7 +16,7 @@ s, live = _common.make_session()
 im_camera = s.scope.camera
 try:
     caps = s.scope.capabilities
-    native = caps.camera_limits.frame_max
+    native = caps.camera_limits.max_frame
     print('largest frame         :', native)
     print('available binning     :', caps.camera_binning_sizes)
     print('supported pix formats :', caps.camera_pixel_formats)
@@ -37,21 +37,16 @@ try:
     print('frame_size            :', im_camera.frame_size.to_dict())
 
     # --- frame size, OUT OF RANGE (the 13414 shape) ----------------------
-    from _lumascope.modules.exceptions import (
-        CameraSettingOutOfRangeError,
-        CameraSettingUnsupportedError,
-    )
+    from _lumascope.modules.exceptions import CameraSettingUnsupportedError
 
-    try:
-        out = im_camera.set_frame_size(13414, 13414)
-        print('set_frame_size(13414,13414) RETURNED:', out)
-        _common.check(
-            '13414 refused (not silently clamped)',
-            False,
-            f'clamped to {out} and returned as delivered -- no raise',
-        )
-    except CameraSettingOutOfRangeError as e:
-        _common.check('13414 refused (not silently clamped)', True, str(e))
+    largest = s.scope.capabilities.camera_limits.max_frame
+    out = im_camera.set_frame_size(13414, 13414)
+    print('set_frame_size(13414,13414) RETURNED:', out)
+    _common.check(
+        '13414 set at the largest frame',
+        out == im_camera.frame_size and out.width <= largest.width and out.height <= largest.height,
+        f'{out} against {largest}',
+    )
     print(
         'after oversize, read-back:',
         im_camera.read_frame_size().width,
@@ -105,7 +100,7 @@ try:
         _common.ok('bogus image mode refused', True, f'{type(e).__name__}: {e}')
 
     # --- is the image MODE (8/12-bit display mode) an API concept? -------
-    snap = s.get_settings_snapshot()
+    snap = s.settings_snapshot
     print("settings['image_mode'] :", snap.get('image_mode'))
     print('camera has set_image_mode?', hasattr(im_camera, 'set_image_mode'))
 finally:

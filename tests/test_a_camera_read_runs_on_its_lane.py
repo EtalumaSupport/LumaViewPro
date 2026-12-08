@@ -63,7 +63,7 @@ def test_a_fresh_read_waits_for_the_lanes_task_and_is_not_refused_by_a_control_s
     sim_session,
 ):
     gate = _lane_held(sim_session)
-    session_id = sim_session.take_control('bench')
+    session_id = sim_session.take_control('bench').control_session_id
     try:
         reader, out = _reading(sim_session.scope.camera.read_gain_db)
         _until(lambda: sim_session.camera_executor.queue_size() == 1, 'the read queues')
@@ -82,7 +82,7 @@ def test_a_fresh_read_waits_for_the_lanes_task_and_is_not_refused_by_a_control_s
 def test_a_camera_read_behind_a_task_longer_than_five_seconds_answers(sim_session):
     gate = _lane_held(sim_session)
     try:
-        reader, out = _reading(sim_session.scope.diagnostics.get_camera_temperatures_degc)
+        reader, out = _reading(sim_session.scope.diagnostics.read_camera_temperatures_degc)
         _until(lambda: sim_session.camera_executor.queue_size() == 1, 'the read queues')
         # Past the 5 s the diagnostics' reads once waited.
         time.sleep(5.5)
@@ -219,4 +219,4 @@ def test_a_scope_disconnected_under_the_run_starts_snapshot_is_a_disconnect(tmp_
         outcome = _run(runner, tmp_path / 'runs', [_step('C0', 0, x=20.0, gain=1.0)])
 
     assert unplugging.is_set(), 'the run never read the camera'
-    assert (outcome.status, outcome.reason) == ('failed_at_start', 'hardware_disconnected'), outcome
+    assert (outcome.status, outcome.reason) == ('failed_at_start', 'camera_disconnected'), outcome

@@ -18,15 +18,19 @@ import _lumascope.modules.lumascope_api._lumascope as lumascope_module
 
 from _lumascope.drivers.null_ledboard import NullLEDBoard
 from _lumascope.drivers.null_motorboard import NullMotionBoard
-from _lumascope.modules.layer_record import load_scope_models, model_axes
+from _lumascope.modules.channel_record import entry_axes, load_scope_models
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
-from tests.scope_fakes import build_scope, simulated_camera_on_a_real_scope
+from tests.scope_fakes import (
+    build_scope,
+    simulated_camera_on_a_real_scope,
+    stand_in_startup_motion,
+)
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 
 MODELS = load_scope_models()
-MANUAL = sorted(model for model in MODELS if not model_axes(MODELS, model))
+MANUAL = sorted(model for model in MODELS if not entry_axes(MODELS[model]))
 
 TIERS = [
     'fast',
@@ -53,8 +57,8 @@ def test_the_fast_tier_reports_every_catalogue_models_axes(model):
         register_atexit=False,
     )
     try:
-        assert set(scope.capabilities.axes) == model_axes(MODELS, model)
-        if not model_axes(MODELS, model):
+        assert set(scope.capabilities.axes) == entry_axes(MODELS[model])
+        if not entry_axes(MODELS[model]):
             assert isinstance(scope._motion_driver, NullMotionBoard)
     finally:
         scope.disconnect()
@@ -71,19 +75,24 @@ def _session(model: str, tier: str) -> ScopeSession:
 @pytest.mark.parametrize('tier', TIERS)
 # parametrize-justified: each model and tier brings up its own session
 @pytest.mark.parametrize('model', MANUAL)
-def test_a_manual_scope_starts_without_a_home_and_is_admitted(model, tier, centre_posts):
+def test_a_manual_scope_starts_without_a_home_and_is_admitted(
+    model, tier, centre_posts, monkeypatch
+):
     session = _session(model, tier)
     try:
         scope = session.scope
-        assert scope.motion_expected is False
+        assert scope.has_motor_board is False
         assert not scope.motor_connected
         assert scope.are_all_connected()
 
         homes = []
-        session.run_application_session(
-            home_fn=lambda axis: homes.append(axis),
-            turret_fn=lambda slot: homes.append(('T', slot)),
+        stand_in_startup_motion(
+            monkeypatch,
+            session,
+            home=homes.append,
+            turret=lambda slot: homes.append(('T', slot)),
         )
+        session.startup_motion()
         assert homes == []
         assert [n.title for n in centre_posts if n.severity == Severity.ERROR] == []
     finally:
@@ -97,7 +106,7 @@ def test_a_motorized_scope_without_its_board_is_still_disconnected(tier):
     session = _session('LS850T', tier)
     try:
         scope = session.scope
-        assert scope.motion_expected is True
+        assert scope.has_motor_board is True
         scope._motion_driver = NullMotionBoard()
         assert not scope.are_all_connected()
     finally:
@@ -153,6 +162,6 @@ def test_a_real_scope_asks_the_registry_for_real_led_drivers_only(monkeypatch):
         register_atexit=False,
     )
     try:
-        assert asked == [('auto', {'debug_wire': False})]
+        assert asked == [('auto', {})]
     finally:
         scope.disconnect()

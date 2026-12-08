@@ -11,6 +11,7 @@ import time
 import traceback
 
 import harness
+from _lumascope.modules.scope_parts import Board
 from harness import HARDWARE, check, figure, hardware_session, report
 
 N = 5
@@ -26,7 +27,7 @@ def body(session):
             sizes = []
             for _ in range(N):
                 t = time.perf_counter()
-                fut = session.manual_capture.capture(false_color_on=False)
+                fut = session.manual_capture.start_save_still()
                 stills = fut.result(timeout=60)
                 samples.append(time.perf_counter() - t)
                 sizes.append(stills[0].file.stat().st_size)
@@ -46,7 +47,7 @@ def body(session):
 
 def main():
     if HARDWARE:
-        with hardware_session() as (session, _runner):
+        with hardware_session(needs=(Board.CAMERA,)) as (session, _runner):
             body(session)
         sys.exit(report())
     from tests.scope_fakes import TEST_TURRET_OBJECTIVES

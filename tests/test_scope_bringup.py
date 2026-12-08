@@ -9,29 +9,22 @@ the session drives can never be left service-less.
 The INVARIANT pins (real sim scope + recording lanes) assert that a
 session composed around a scope leaves its dispatch on the scope's lane.
 
-Also pinned: shutdown() ownership (owns_scope decides the hardware
-teardown; the bundle the session holds always stops).
+Also pinned: shutdown() stops everything the session holds, the scope
+included.
 """
-
-from unittest.mock import MagicMock
 
 import pytest
 
 from tests.settings_fixtures import complete_settings
 
 from _lumascope.modules.scope_session import ScopeSession
-from tests.scope_fakes import build_scope, real_executor_bundle, spec_scope, swap_lanes
+from tests.scope_fakes import (
+    build_scope,
+    construct_session,
+    real_executor_bundle,
+    swap_lanes,
+)
 from tests.test_scope_api import _RecordingExecutor
-
-
-def _make_spec_session(**kwargs):
-    defaults = {
-        'settings': {},
-        'scope': spec_scope(),
-        'executor_bundle': MagicMock(),
-    }
-    defaults.update(kwargs)
-    return ScopeSession(**defaults)
 
 
 # Real executors run real worker threads and real sim scopes hold
@@ -55,6 +48,7 @@ def _teardown_live_rigs():
 
 
 def _real_scope():
+    """A simulated scope no session has composed yet: the session binds it."""
     scope = build_scope(simulate=True)
     _LIVE.append(('scope', scope))
     return scope
@@ -74,43 +68,25 @@ def _real_executor(name):
 
 class TestDispatchInvariant:
     def test_construction_services_the_scope_for_dispatch(self):
-        io_ex = _real_executor('BRINGUP_IO2')
-        cam_ex = _real_executor('BRINGUP_CAM2')
-        scope = swap_lanes(_real_scope(), io=io_ex, camera=cam_ex)
-        ScopeSession(settings={}, scope=scope, executor_bundle=real_executor_bundle())
+        motion_ex = _real_executor('BRINGUP_MOTION2')
+        scope = swap_lanes(_real_scope(), motion=motion_ex)
+        construct_session(settings={}, scope=scope, executor_bundle=real_executor_bundle())
 
-        scope.motion.home('Z')
-        assert io_ex.submitted, (
+        # The plain home: the session here holds no settings to read the
+        # restore from, and the lane it runs on is all this test asks.
+        scope.motion.home('Z', restore=False)
+        assert motion_ex.submitted, (
             "a session-composed scope must dispatch through the scope's own "
             'lane; the session composing around it must not reroute it'
         )
 
 
 # ===========================================================================
-# shutdown(): ownership is the explicit fact, not bundle-presence
+# shutdown(): a session stops everything it holds, its scope included
 # ===========================================================================
 
 
-class TestShutdownOwnership:
-    def test_a_session_stops_the_bundle_it_holds_and_leaves_a_callers_scope(self, monkeypatch):
-        # The bundle is the session's whoever built it: a caller that hands
-        # one to the constructor hands it over. The scope's lanes are the
-        # scope's, and a scope passed in is the caller's, so they run on.
-        bundle = real_executor_bundle()
-        monkeypatch.setattr(bundle, 'shutdown', MagicMock(wraps=bundle.shutdown))
-        af = MagicMock()
-        session = _make_spec_session(
-            executor_bundle=bundle,
-            autofocus_thread=af,
-        )
-        session.shutdown()
-
-        bundle.shutdown.assert_called_once()
-        af.stop.assert_called_once()
-        session.scope.io_lane.return_value.shutdown.assert_not_called()
-        session.scope.camera_lane.return_value.shutdown.assert_not_called()
-        session.scope.disconnect.assert_not_called()
-
+class TestShutdownStopsWhatTheSessionHolds:
     def test_factory_session_shutdown_still_tears_down_its_bundle(self):
         # A factory-built session stops everything it built: the bundle's
         # threads and, through the scope's disconnect, the scope's lanes.
@@ -120,15 +96,20 @@ class TestShutdownOwnership:
         session.shutdown()
 
         # The scope is the factory's too: the same call disconnects it.
-        assert session.scope.imaging.is_streaming() is False
+        assert session.scope.imaging.read_streaming() is False
         assert session.scope.motor_connected is False
-        for wrapper in (bundle.protocol_thread, bundle.scope_display_thread):
+        for wrapper in (
+            bundle.protocol_thread,
+            bundle.scope_display_thread,
+            session.autofocus_thread,
+        ):
             thread = wrapper._thread
             assert thread is None or not thread.is_alive(), (
                 f'{type(wrapper).__name__} still running after shutdown()'
             )
         for executor in (
             bundle.io_executor,
+            bundle.motion_executor,
             bundle.camera_executor,
             bundle.file_io_executor,
         ):

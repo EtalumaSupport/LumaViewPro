@@ -17,7 +17,7 @@ from __future__ import annotations
 import pytest
 
 from _lumascope.modules.exceptions import AxisMovingError
-from _lumascope.modules.lumascope_api.motion import AxisState
+from _lumascope.modules.axes import AxisState
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -31,7 +31,7 @@ _HOLD_WAIT_S = 10.0
 def session(tmp_path):
     settings = complete_settings(live_folder=str(tmp_path))
     settings['BF']['acquire'] = 'image'
-    settings['BF']['focus'] = 5000.0
+    settings['BF']['focus_z_um'] = 5000.0
     s = ScopeSession.create(settings, simulate=True)
     try:
         home_sim_scope(s.scope)
@@ -44,12 +44,12 @@ def session(tmp_path):
 def _held_move(session, axis):
     """Start a move on ``axis`` and return it once it has halted part of the way."""
     motion = session.scope.motion
-    reached = session.scope.simulation.hold_axis(axis)
+    reached = session.scope.simulation.start_hold_axis(axis)
     if axis == 'Z':
         move = motion.start_move_z(motion.get_current_position('Z') + 1000.0)
     else:
         move = motion.start_move_xy(x_um=motion.get_current_position('X') + 10000.0)
-    assert reached.wait(_HOLD_WAIT_S), 'the move never got part of the way'
+    reached.result(_HOLD_WAIT_S)
     assert motion.get_axis_state(axis) == AxisState.MOVING
     return move
 
@@ -62,17 +62,17 @@ def _arrive(session, move):
 def test_every_member_that_keeps_the_live_position_refuses_while_z_moves(session):
     protocol = session.create_empty_protocol()
     session.add_step(protocol)
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     before = {
         'bookmark': session.bookmark,
-        'focus': session.saved_focus_z_um('BF'),
+        'focus_z_um': session.channel_settings('BF').focus_z_um,
         'steps': protocol.steps().to_dict('records'),
     }
     keepers = {
-        'get_current_plate_position': session.get_current_plate_position,
+        'plate_position': lambda: session.plate_position,
         'save_bookmark': lambda: session.save_bookmark(('Z',)),
         'save_all_bookmarks': session.save_all_bookmarks,
-        'save_focus': lambda: session.save_focus(protocol, 'BF'),
+        'save_focus': lambda: session.save_focus('BF'),
         'apply_focus_to_channel_steps': lambda: session.apply_focus_to_channel_steps(
             protocol, 'BF'
         ),
@@ -101,9 +101,9 @@ def test_every_member_that_keeps_the_live_position_refuses_while_z_moves(session
 
     assert offenders == {}
     assert session.bookmark == before['bookmark']
-    assert session.saved_focus_z_um('BF') == before['focus']
+    assert session.channel_settings('BF').focus_z_um == before['focus_z_um']
     assert protocol.steps().to_dict('records') == before['steps']
-    assert not runner.sequenced_capture_runner.run_in_progress()
+    assert not runner.session._sequenced_capture_runner.run_in_progress()
 
 
 def test_a_z_bookmark_is_saved_while_x_moves_and_an_x_bookmark_is_not(session):
@@ -116,7 +116,7 @@ def test_a_z_bookmark_is_saved_while_x_moves_and_an_x_bookmark_is_not(session):
         _arrive(session, move)
 
     assert saved.z_um == pytest.approx(
-        session.scope.motion.axis_positions()['Z'].position_um, abs=0.01
+        session.scope.motion.axis_positions['Z'].position_um, abs=0.01
     )
     assert refused.value.reason == 'axis_moving'
     assert refused.value.axes == ['X']
@@ -124,11 +124,11 @@ def test_a_z_bookmark_is_saved_while_x_moves_and_an_x_bookmark_is_not(session):
 
 def test_once_the_move_has_ended_each_save_keeps_where_the_axis_stopped(session):
     _arrive(session, _held_move(session, 'Z'))
-    at_rest = session.scope.motion.axis_positions()['Z']
+    at_rest = session.scope.motion.axis_positions['Z']
     assert at_rest.state == AxisState.IDLE
 
     assert session.save_bookmark(('Z',)).z_um == pytest.approx(at_rest.position_um, abs=0.01)
-    assert session.get_current_plate_position().z_um == pytest.approx(at_rest.position_um, abs=0.01)
+    assert session.plate_position.z_um == pytest.approx(at_rest.position_um, abs=0.01)
     assert session.scope.protocols.focus_z_um(then='save the focus') == pytest.approx(
         at_rest.position_um, abs=0.01
     )

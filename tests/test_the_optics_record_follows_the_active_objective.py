@@ -67,7 +67,7 @@ def test_a_turret_move_records_the_new_objective_once(turret_session, recorded):
 
 def test_answering_the_question_records_the_answer(turret_session, recorded):
     turret_session.scope.motion.move_turret(3)
-    question = turret_session.objective_question()
+    question = turret_session.objective_question
     assert question is not None and question.turret_slot == 3
 
     turret_session.confirm_objective('20x Oly', slot=question.turret_slot)
@@ -86,7 +86,7 @@ def test_a_scope_with_no_camera_records_no_image_scale(caplog):
         complete_settings(microscope='LS850'),
         simulate=True,
         warn_pre_release=False,
-        simulated=SimulatedScope(camera_present=False),
+        simulated_scope=SimulatedScope(camera_present=False),
     )
     try:
         assert not session.scope.camera_connected

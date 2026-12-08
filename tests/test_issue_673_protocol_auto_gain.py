@@ -1,5 +1,5 @@
 """Regression test for #673 -- Auto_Gain protocol steps must fire
-``set_auto_gain(state=True, ...)``.
+``set_auto_gain(CameraAutoMode.CONTINUOUS, ...)``.
 
 Before the fix at LVP `<commit>` (commit message references #673), the
 `else` branch of `protocol_image_writer.capture()`'s
@@ -8,10 +8,10 @@ Before the fix at LVP `<commit>` (commit message references #673), the
     else:
         logger.warning(f"[CAPTURE DIAG] SKIPPING camera settings -- Auto_Gain is truthy: {_ag!r}")
 
-Combined with the gate at `ui/layer_control.py::apply_settings`
+Combined with the gate at `ui/channel_control.py::apply_settings`
 (`if not protocol_running_global.is_set():`) which short-circuits the
 only other call site for `camera.apply`, no code path
-ever fired `set_auto_gain(state=True, ...)` during a protocol scan.
+ever fired `set_auto_gain(CameraAutoMode.CONTINUOUS, ...)` during a protocol scan.
 The result: every Auto_Gain protocol step inherited the previous
 step's / live-mode's gain + exposure (frequently overexposed).
 
@@ -28,7 +28,7 @@ protocol's `save_camera_state -> restore_camera_state` window.
 
 from __future__ import annotations
 from _lumascope.lib.log_helpers import VERBOSE
-from tests.protocol_drives import no_post_run_builds
+from tests.protocol_drives import a_claim_its_scope_asks, no_post_run_builds
 
 import datetime
 import logging
@@ -38,7 +38,6 @@ from unittest.mock import MagicMock
 import pytest
 
 
-from _lumascope.modules.activity_claim import ActivityClaim
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from tests.scope_fakes import build_scope, home_sim_scope, swap_lanes
 from _lumascope.modules.protocol import Protocol
@@ -51,8 +50,9 @@ from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from tests.scope_fakes import configure_turret_like_bringup
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 from tests.protocol_fixtures import protocol_of
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 def _build_single_step_ag_protocol(color='BF', auto_gain=True):
@@ -69,7 +69,7 @@ def _build_single_step_ag_protocol(color='BF', auto_gain=True):
         'Y': 24.0,
         'Z': 6247.4,
         'Auto_Focus': False,
-        'Color': color,
+        'channel': color,
         'False_Color': color != 'BF',
         'Illumination': 50.0,
         'Gain': 5.0,
@@ -85,7 +85,6 @@ def _build_single_step_ag_protocol(color='BF', auto_gain=True):
         'Z-Stack Group ID': -1,
         'Acquire': 'image',
         'Video Config': {'duration': 5},
-        'Stim_Config': {},
         'Step Index': 0,
         'Label': f'A1_{color}_AG',
         'Channel Group ID': 0,
@@ -101,7 +100,7 @@ def _build_single_step_ag_protocol(color='BF', auto_gain=True):
         'period': datetime.timedelta(minutes=20.0),
         'duration': datetime.timedelta(hours=1.0),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -116,7 +115,7 @@ def _build_single_step_ag_protocol(color='BF', auto_gain=True):
 def scope():
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = home_sim_scope(build_scope(simulate=True, source_path='.'))
+    s = home_sim_scope(build_scope(simulate=True, installation_path='.'))
     # A bare scope skipped bring-up, which fills the turret from the
     # persisted slots; an empty turret addresses no glass at all.
     configure_turret_like_bringup(s)
@@ -169,11 +168,13 @@ def executor(scope, executors):
 
     swap_lanes(scope, io=executors['io'], camera=executors['camera'])
     exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
         scope=scope,
         protocol_thread=executors['protocol'],
         file_io_executor=executors['file_io'],
         autofocus_thread=MagicMock(in_flight_sweep=None),
-        activity_claim=ActivityClaim(),
+        activity_claim=a_claim_its_scope_asks(scope),
         autofocus_runner=mock_af,
         channel_colors=release_colors,
         post_processing=no_post_run_builds(),
@@ -198,20 +199,17 @@ def _run_protocol(executor, protocol, tmp_path):
     done = threading.Event()
     result_holder: dict = {}
 
-    def on_ended(outcome, run_dir, protocol):
-        result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
         done.set()
 
     plan = executor.prepare(
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='issue_673_repro',
         image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-        autogain_settings={
-            'target_brightness': 0.3,
-            'min_gain_db': 0.0,
-            'max_gain_db': 20.0,
-        },
+        autogain_settings=AutoGainSettings(
+            target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
+        ),
         parent_dir=tmp_path / 'output',
         max_scans=1,
         events=RunEvents(run_ended=on_ended),
@@ -229,7 +227,7 @@ def _run_protocol(executor, protocol, tmp_path):
 
 class TestProtocolAutoGainFires:
     """When a protocol step has Auto_Gain=True, the capture path must
-    fire `set_auto_gain(state=True, ...)` (via camera.apply).
+    fire `set_auto_gain(CameraAutoMode.CONTINUOUS, ...)` (via camera.apply).
     The pre-fix codebase silently SKIPPED the camera settings on the
     Auto_Gain branch, leaving the camera at inherited gain/exposure.
     """

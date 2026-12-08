@@ -32,7 +32,6 @@ SERIAL_CMD_OVERHEAD_S = 0.003  # ~3ms per serial round-trip
 # ---------------------------------------------------------------------------
 # LED / camera constants
 # ---------------------------------------------------------------------------
-LED_SETTLE_S = 0.005  # 5ms LED settle after led_on
 LED_SERIAL_S = 0.003  # ~3ms serial round-trip for LED command
 FRAME_DRAIN_COUNT = 2  # stale frames drained after parameter change
 MIN_FRAME_TIME_S = 0.05  # minimum frame time (50ms)
@@ -146,11 +145,11 @@ class ProtocolTimeEstimator:
         """Estimate total protocol execution time."""
         scan_estimate = self._estimate_scan(protocol)
 
-        period_s = protocol.period_s()
-        duration_s = protocol.duration_s()
+        period_s = protocol.period_s
+        duration_s = protocol.duration_s
         # The protocol's own count, divided exactly, so the estimate counts
         # the scans the run will take.
-        num_scans = protocol.num_scans()
+        num_scans = protocol.num_scans
 
         scan_time = scan_estimate.total_s
         scan_fits = scan_time <= period_s
@@ -203,8 +202,8 @@ class ProtocolTimeEstimator:
         # Movement
         move_time = self._estimate_movement(step, prev_step)
 
-        # LED switching + settle
-        led_time = LED_SETTLE_S + LED_SERIAL_S
+        # LED switching; its settle is in the capture's frame drain
+        led_time = LED_SERIAL_S
 
         # Autofocus
         af_time = 0.0
@@ -269,8 +268,8 @@ class ProtocolTimeEstimator:
     ) -> float:
         """Estimate autofocus duration in seconds."""
         af_range = float(objective_info.autofocus_half_range_um)
-        af_max = float(objective_info.autofocus_step_max_um)
-        af_min = float(objective_info.autofocus_step_min_um)
+        af_max = float(objective_info.max_autofocus_step_um)
+        af_min = float(objective_info.min_autofocus_step_um)
 
         if af_max <= 0 or af_min <= 0:
             return 0.0

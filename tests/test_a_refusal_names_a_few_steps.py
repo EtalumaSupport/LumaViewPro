@@ -21,7 +21,7 @@ import pytest
 
 import _lumascope.modules.protocol as protocol_module
 from _lumascope.modules.coord_transformations import AxisLimits, StageOffset
-from _lumascope.modules.exceptions import ProtocolRunRefusedError
+from _lumascope.modules.exceptions import ProtocolRunRefusedError, ValueClampedNotice
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.objectives_loader import ObjectiveLoader
 from tests.test_protocol_execution import _make_multi_step_protocol, scope  # noqa: F401
@@ -31,7 +31,7 @@ from tests.log_capture import messages, records_of
 
 # Text order and protocol order differ: sorted, 'W10' comes before 'W2'.
 _LABELS = ['W2', 'W10', 'W1', 'W11', 'W3', 'W12', 'W4', 'W13']
-_STACK = {'range': 100.0, 'step_size': 20.0, 'z_reference': 'center'}  # 4950..5050
+_STACK = {'range_um': 100.0, 'step_size_um': 20.0, 'z_reference': 'center'}  # 4950..5050
 
 
 def test_a_short_list_is_named_whole():
@@ -47,6 +47,24 @@ def test_a_long_list_names_five_in_the_given_order_then_the_rest():
     items = [f'item{n}' for n in (9, 3, 7, 1, 5, 8, 2)]
     assert first_few(items, separator=', ') == 'item9, item3, item7, item1, item5, and 2 more'
     assert first_few(items, separator='\n').endswith('item5\nand 2 more')
+
+
+def test_one_cause_of_many_items_is_said_once_with_its_count():
+    from _lumascope.modules.common_utils import causes_in_words
+
+    full = 'No space left on device'
+    told = causes_in_words([('a', full), ('b', 'Permission denied.'), ('c', full), ('d', full)])
+    assert told == 'No space left on device (3: a, c, d); Permission denied (b)'
+
+
+def test_many_causes_name_five_in_the_order_met_then_the_rest():
+    from _lumascope.modules.common_utils import causes_in_words
+
+    told = causes_in_words([(f'item{n}', f'cause {n}') for n in range(7)])
+    assert told == (
+        'cause 0 (item0); cause 1 (item1); cause 2 (item2); cause 3 (item3); '
+        'cause 4 (item4); and 2 more'
+    )
 
 
 def _stack_refusal(proto):
@@ -71,24 +89,23 @@ def test_a_stack_refusal_names_five_steps_in_protocol_order():
     assert names[5] not in message
 
 
-def test_a_camera_range_refusal_names_five_steps_then_the_rest(scope):
-    maximum = scope.capabilities.camera_limits.gain_max_db
+def test_a_run_clamp_names_five_steps_then_the_rest(scope):
+    maximum = scope.camera.setting_limits.max_gain_db
     proto = _make_multi_step_protocol(
         [{'name': f'Step {n}', 'gain_db': maximum + 10.0, 'well': f'A{n}'} for n in range(1, 9)]
-    )
+    ).copy_for_execution()
 
-    with pytest.raises(ProtocolRunRefusedError) as refusal:
-        scope.protocols.refuse_camera_values_out_of_range(proto.steps())
+    clamped = scope.protocols.hold_run_copy_to_hardware(proto)
 
-    lines = str(refusal.value).split('\n')
-    assert [line.split('"')[1] for line in lines[:5]] == [f'Step {n}' for n in range(1, 6)]
-    assert lines[5] == 'and 3 more'
-    assert 'Step 6' not in str(refusal.value)
+    told = str(ValueClampedNotice(clamped))
+    assert len(clamped) == 8
+    assert [f'Step {n}' in told for n in range(1, 9)] == [True] * 5 + [False] * 3
+    assert told.endswith('; and 3 more.')
 
 
 @pytest.fixture
 def protocol_log(caplog):
-    caplog.set_level(logging.INFO, logger='lvp_logger')
+    caplog.set_level(logging.INFO, logger='LVP')
     return caplog
 
 

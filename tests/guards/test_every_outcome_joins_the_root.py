@@ -12,9 +12,13 @@ reporter asks about first.
 The umbrellas (each class that names ``_Umbrella`` among its bases, such as
 ``ConfigError``) name a subject, not a kind: each child states its own.
 
-Discovered, not listed: every class in ``src/_lumascope/modules/``, ``src/_lumascope/drivers/`` and
-``src/_lumascope/rest/`` whose bases reach a built-in exception. The simulator walker's two
-(``ui/``) never reach an API caller and are not read.
+Discovered, not listed: every class in ``src/_lumascope/lib/``,
+``src/_lumascope/modules/``, ``src/_lumascope/drivers/`` and
+``src/_lumascope/rest/`` whose bases reach a built-in exception. The
+simulator walker's two (``ui/``) never reach an API caller and are not read, and neither does the
+simulated boards' MicroPython side (``src/_lumascope/drivers/sim_wire/mp/``), which runs
+in the board's own process and imports what only MicroPython has. One class
+is named outside the root: the Python-floor refusal (``OUTSIDE_THE_ROOT``).
 """
 
 from __future__ import annotations
@@ -46,12 +50,29 @@ _BUILTIN_EXCEPTIONS = {
     if isinstance(value, type) and issubclass(value, BaseException)
 }
 
+_MICROPYTHON_SIDE = REPO_ROOT / 'src/_lumascope/drivers/sim_wire/mp'
+# lib holds the root and the outcomes raised before modules/ can load (the
+# package's own import refuses a run whose packages are not as pinned).
+LAYERS = (
+    'src/_lumascope/lib',
+    'src/_lumascope/modules',
+    'src/_lumascope/drivers',
+    'src/_lumascope/rest',
+)
+# The one exception the API raises outside the root: the Python-floor
+# refusal is raised before the root's module can load (it imports StrEnum,
+# which an older Python lacks), so it is a plain exception by construction
+# (Eric, 2026-12-06).
+OUTSIDE_THE_ROOT = {('_lumascope.lib.python_floor', 'PythonBelowFloorError')}
+
 
 def _exception_classes():
     """(module name, class name) for every exception class the API's layers define."""
     found = []
-    for layer in ('src/_lumascope/modules', 'src/_lumascope/drivers', 'src/_lumascope/rest'):
+    for layer in LAYERS:
         for path in [REPO_ROOT / rel for rel in tracked_files((layer,))]:
+            if path.is_relative_to(_MICROPYTHON_SIDE):
+                continue
             tree = ast.parse(path.read_text(encoding='utf-8'))
             classes = {
                 node.name: [ast.unparse(base).split('.')[-1] for base in node.bases]
@@ -59,7 +80,11 @@ def _exception_classes():
                 if isinstance(node, ast.ClassDef)
             }
             module = module_name(path.relative_to(REPO_ROOT).as_posix())
-            found.extend((module, name) for name, bases in classes.items() if bases)
+            found.extend(
+                (module, name)
+                for name, bases in classes.items()
+                if bases and (module, name) not in OUTSIDE_THE_ROOT
+            )
     return found
 
 
@@ -67,8 +92,8 @@ def _resolved():
     classes = []
     for module, name in _exception_classes():
         cls = getattr(importlib.import_module(module), name, None)
-        # The kinds and the umbrella mixin sit on the root; none is an outcome.
-        if cls in KINDS or cls is _Umbrella:
+        # The root, the kinds and the umbrella mixin; none is an outcome.
+        if cls in KINDS or cls is _Umbrella or cls is LumascopeError:
             continue
         if isinstance(cls, type) and issubclass(cls, BaseException):
             classes.append(cls)
@@ -82,7 +107,16 @@ UMBRELLAS = tuple(cls for cls in EXCEPTION_CLASSES if _Umbrella in cls.__bases__
 def test_the_discovery_finds_the_api_s_exceptions():
     assert len(EXCEPTION_CLASSES) >= 100, 'the AST walk drifted and found too few classes'
     names = {cls.__name__ for cls in EXCEPTION_CLASSES}
-    assert {'HardwareError', 'ProtocolRunRefusedError', 'ServerRefusedError'} <= names
+    # One from each layer the walk reads.
+    assert {
+        'HardwareError',
+        'PackagesNotAsPinnedError',
+        'ProtocolRunRefusedError',
+        'ServerRefusedError',
+    } <= names
+    # The exemption names a class that exists, so a rename cannot leave it naming nothing.
+    for module, name in OUTSIDE_THE_ROOT:
+        assert isinstance(getattr(importlib.import_module(module), name, None), type)
 
 
 def _named(classes):
@@ -214,7 +248,7 @@ def test_a_defect_s_words_are_shown_only_where_they_are_written_for_the_person()
     from _lumascope.modules.notification_center import outcome_of
 
     assert outcome_of(ConfigurationDefectError('settings_not_prepared', 'x')).for_person is False
-    assert outcome_of(ConfigurationDefectError('layers_unresolved', 'x')).for_person is True
+    assert outcome_of(ConfigurationDefectError('channels_unresolved', 'x')).for_person is True
     assert outcome_of(CaptureFailedError('no_frame')).for_person is True
     assert outcome_of(CaptureFailedError('unknown_save_encoding', encoding='x')).for_person is False
 
@@ -255,7 +289,7 @@ RAISABLE = tuple(
 )
 
 
-_OURS = ('_lumascope.modules.', '_lumascope.drivers.', '_lumascope.rest.')
+_OURS = tuple(layer.removeprefix('src/').replace('/', '.') + '.' for layer in LAYERS)
 
 
 def _ours(cls):
@@ -289,16 +323,17 @@ def _init_sets_reason(cls):
 
 
 def test_every_raisable_outcome_has_a_title_on_its_type():
-    """A title is the class's, or its table's by reason: never chosen where it is raised."""
+    """A title is the class's, or its table's by reason: never chosen where it is raised.
+
+    The root's own ``title`` reads ``titles``; a class that reaches it with
+    no ``titles`` has no title at all."""
     untitled = [
         cls
         for cls in RAISABLE
-        if not isinstance(getattr(cls, 'title', None), str)
-        # A _WORDS table holds each reason's title beside its words.
-        and not any(hasattr(cls, table) for table in ('_TITLES', '_WORDS'))
+        if _owner(cls, 'title') in (None, LumascopeError) and getattr(cls, 'titles', None) is None
     ]
     assert untitled == [], (
-        f'state a title in the class body, or a _TITLES table keyed by reason: {_named(untitled)}'
+        f'state a title in the class body, or titles keyed by reason: {_named(untitled)}'
     )
 
 
@@ -319,22 +354,23 @@ def test_every_title_is_the_class_s_own():
     """A title a class only inherits passes the title guard above on its
     parent's value, so a class that lost its own declaration answered with
     its parent's heading and every guard stayed green. Each is declared in
-    the class's own body, or read from the class's own reason-keyed table; a
+    the class's own body, or read by the root from the class's ``titles``; a
     class that shares its parent's says so in one line (``title =
     Parent.title``). Its reasons are held the same way by
     ``test_every_refusal_states_its_reason.py``."""
     inherited = [
         f'{cls.__qualname__}.title <- {_owner(cls, "title").__qualname__}'
         for cls in RAISABLE
-        if _owner(cls, 'title') not in (None, cls)
-        and not any(table in vars(cls) for table in ('_TITLES', '_WORDS'))
+        if _owner(cls, 'title') not in (None, cls, LumascopeError)
     ]
     assert inherited == [], f'declare it in the class, or read it from its own table: {inherited}'
 
 
 def test_no_outcome_sets_a_title_per_instance():
-    """``self.title`` is assigned only from a table, so a title cannot be chosen per raise."""
-    from_a_table = ('self._TITLES[', 'self._WORDS[', 'ENDING_TITLES[', 'type(self)._TITLES[')
+    """No outcome's constructor assigns ``self.title``, so a title cannot be chosen per raise.
+
+    The root refuses the write on a class with ``titles``; on a class with a
+    title in its body the write would land, so this is what holds it there."""
     per_instance = []
 
     def names_self_title(target):
@@ -352,13 +388,13 @@ def test_no_outcome_sets_a_title_per_instance():
             continue
         tree = ast.parse(textwrap.dedent(inspect.getsource(init)))
         for node in ast.walk(tree):
-            # A tuple target too: ``self.title, message = self._WORDS[reason]``.
+            # A tuple target too: ``self.title, message = ...``.
             sets_title = isinstance(node, ast.Assign) and any(
                 names_self_title(t) for t in node.targets
             )
-            if sets_title and not ast.unparse(node.value).startswith(from_a_table):
+            if sets_title:
                 per_instance.append(f'{cls.__qualname__}: {ast.unparse(node)}')
-    assert per_instance == [], f'a title set per instance, not read from a table: {per_instance}'
+    assert per_instance == [], f'a title set per instance: {per_instance}'
 
 
 def test_no_production_call_passes_a_title_to_an_outcome():
@@ -378,7 +414,7 @@ def test_no_production_call_passes_a_title_to_an_outcome():
 
 _REASON_TABLES = MemberNames(
     ('src/_lumascope/modules/exceptions.py', 'src/_lumascope/drivers/exceptions.py'),
-    {'_TITLES', '_WORDS', '_SENTENCES', '_ADVICE', '_WHY'},
+    {'titles', '_WORDS', '_SENTENCES', '_ADVICE', '_WHY'},
 )
 
 
@@ -390,8 +426,8 @@ def test_every_reason_keyed_table_holds_every_reason_its_class_declares():
     short = []
     for cls in RAISABLE:
         # A table keyed by anything but plain reason strings is keyed by
-        # something else: PostProcessingRefusedError's _WORDS is its headings,
-        # by operation and (operation, reason).
+        # something else: PostProcessingRefusedError's _ADVICE is keyed by
+        # (operation, reason).
         for name in _REASON_TABLES:
             table = vars(cls).get(name)
             if table is None or not all(type(key) is str for key in table):

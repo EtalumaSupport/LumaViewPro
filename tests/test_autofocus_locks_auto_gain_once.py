@@ -90,10 +90,10 @@ def test_restore_re_arms_on_every_exit_of_the_bracket(sim_scope):
     from tests.af_drives import af_runner_on, sweep
 
     runner = af_runner_on(sim_scope, pattern='white')
-    sim_scope.camera.set_auto_gain(True, dict(AG_SETTINGS_TRANSMITTED), resume_after_capture=True)
+    sim_scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS_TRANSMITTED)
     with pytest.raises(AutofocusFailedError) as failed:
         sweep(runner, sim_scope)
-    assert failed.value.reason == 'flat_focus_curve'
+    assert failed.value.reason == 'no_focus_scores'
     assert sim_scope.camera.auto_gain is CameraAutoMode.CONTINUOUS, (
         'a failed sweep must put the live-view arm it locked back'
     )
@@ -109,7 +109,9 @@ def test_lock_and_resume_pair_on_the_api():
     assert cam._auto_gain_enabled is False
     for _ in range(3):
         record = imaging._capture_still_impl(member='capture_still', timeout_s=1.0).record
-        assert record.auto_gain is None, 'a capture inside the bracket locked on its own'
+        assert record.auto_gain_convergence is None, (
+            'a capture inside the bracket locked on its own'
+        )
         assert cam._auto_gain_enabled is False
     camera._resume_auto_gain_impl(lock)
     assert cam._auto_gain_enabled is True
@@ -151,7 +153,7 @@ def test_sweep_scans_at_the_locks_values():
 
     runner = _runner_with_step_targets(1.0, 2.0)
     runner._apply_sweep_camera_targets(
-        AutoGainLock(AutoGainConvergence.MAXED, exposure_ms=50.0, gain_db=6.72)
+        AutoGainLock(AutoGainConvergence.AT_MAXIMUM, exposure_ms=50.0, gain_db=6.72)
     )
     assert runner._scope.camera.writes == []
     assert (runner._camera_gain, runner._camera_exposure) == (6.72, 50.0)
@@ -179,7 +181,7 @@ def test_half_populated_lock_is_unconstructible():
 
 
 def test_a_lock_carries_values_exactly_when_its_state_reached_them():
-    """A lock that reached values (CONVERGED, MAXED, AT_MINIMUM) carries
+    """A lock that reached values (CONVERGED, AT_MAXIMUM, AT_MINIMUM) carries
     both; a FAILED lock, or one with no arm, carries neither. The session's
     store and the sweep each ask only whether the values are there, so a
     lock whose values disagree with its state cannot be built."""
@@ -189,6 +191,6 @@ def test_a_lock_carries_values_exactly_when_its_state_reached_them():
         AutoGainLock(AutoGainConvergence.FAILED, exposure_ms=5.0, gain_db=1.0)
     with pytest.raises(ValueError, match='exactly when it reached them'):
         AutoGainLock(None, exposure_ms=5.0, gain_db=1.0)
-    for state in ('CONVERGED', 'MAXED', 'AT_MINIMUM'):
+    for state in ('converged', 'at_maximum', 'at_minimum'):
         with pytest.raises(ValueError, match='exactly when it reached them'):
             AutoGainLock(state)

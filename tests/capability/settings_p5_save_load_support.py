@@ -22,7 +22,7 @@ if out.exists():
 s, live = _common.make_session(settings_file=str(out))
 try:
     # --- an accepted write is saved, a window after it --------------------
-    s.update_settings('video.max_fps', 17)
+    s.set_setting('video.max_fps', 17)
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline and not out.exists():
         time.sleep(0.1)

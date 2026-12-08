@@ -20,7 +20,14 @@
   <Package Name="$(var.ProductName)" Manufacturer="$(var.Manufacturer)" Version="$(var.Version)" Compressed="yes" UpgradeCode="90907569-ca5a-4e20-b393-2e042e9f8b93" InstallerVersion="500" Scope="perMachine">
     <!-- Embed cabinet files inside the MSI so it's a single file for distribution -->
     <MediaTemplate EmbedCab="yes" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed. Please uninstall the newer version before installing this version." />
+    <!-- Windows Installer compares only the first three fields of a product
+         version, and every beta and the release of one series is X.Y.Z.n
+         (build.ps1 Get-InstallerVersion), so without AllowSameVersionUpgrades
+         the new MSI finds no older product to remove and Burn removes the old
+         MSI as a plain uninstall, which runs UninstallFx2Driver and deletes the
+         Classic's driver package from the store. With it, the old MSI is
+         removed inside this install, with UPGRADINGPRODUCTCODE set. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed. Please uninstall the newer version before installing this version." />
 	  <DirectoryRef Id="INSTALLFOLDER">
 		  <!-- 
 		  INSTALLFOLDER goes to ProgramFiles LVP folder.
@@ -85,6 +92,18 @@
 						IconIndex="0"/>
 			  <RegistryValue Root="HKCU" Key="Software\Etaluma\LumaViewPro" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
 		  </Component>
+		  <!-- The user manual, rendered into docs\ by the release spec
+		       (config\manual_bundle.py, INSTALLED_PATH) and harvested with
+		       the install folder. Its own component and registry KeyPath,
+		       for the reason above; this GUID is permanent. -->
+		  <Component Id="ManualDesktopShortcut" Guid="a4f48628-d874-408e-baca-7a488ffe01fb">
+			  <Shortcut Id="ManualDesktopShortcut"
+						Name="$(var.ProductName) Manual"
+						Description="The LumaViewPro user manual"
+						Target="[INSTALLFOLDER]docs\LumaViewPro-Manual.pdf"
+						WorkingDirectory="INSTALLFOLDER"/>
+			  <RegistryValue Root="HKCU" Key="Software\Etaluma\LumaViewPro" Name="ManualDesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
+		  </Component>
 	  </StandardDirectory>
 	  
 	  <Component Id="pathComponentLVPInstall" Guid="e2ae148c-3520-454f-9cf7-4f5aca7ca6bd" KeyPath="yes">
@@ -97,7 +116,7 @@
 		  <RegistryValue
 			Root="HKCU"
 			Key="Software\Microsoft\DirectX\UserGpuPreferences"
-			Name="[INSTALLFOLDER]LumaViewPro.exe"
+			Name="[INSTALLFOLDER]lumaviewpro.exe"
 			Type="string"
 			Value="GpuPreference=2;"
 			Action="write" />
@@ -105,27 +124,43 @@
 
 	  <!--
 	    The FX2 WinUSB driver package for the Lumascope Classic (LS460/LS560/
-	    LS620/LS720), installed to drivers\fx2\, in a signed build only: build.ps1
-	    defines Fx2InfPath (the INF it stamped, fx2_driver_package.py) and
-	    Fx2CatPath (its signed catalog) only when a signing certificate is
-	    configured, since Windows accepts a driver package only with a signed
-	    catalog.
+	    LS620/LS720), installed to drivers\fx2\, in every build: build.ps1
+	    defines Fx2InfPath and Fx2CatPath as the repo's signed pair
+	    (scripts\appBuild\build_exe\fx2_driver\), signed once and committed,
+	    after checking that the INF is the one its catalog was signed over
+	    (fx2_driver_package.py).
 
-	    The installer does not bind it. LumaViewPro's Repair runs the driver
-	    step (lvp_fx2_driver_step.exe, src/_lumascope/modules/fx2_driver_step.py) on the
-	    person's desktop, where Windows asks whether to install software from
-	    Etaluma; an installer action runs as SYSTEM with no desktop to ask on.
-	    Uninstall runs the step deferred and as SYSTEM, which removing a
-	    package needs and no prompt does: it removes our package and restores
-	    what Repair exported, logging to logs\driver_uninstall_<version>_<time>.log
-	    under the install folder. Return="ignore": an installer action cannot
-	    tell the person anything.
+	    Install, upgrade and repair add it to Windows' driver store with
+	    Windows' own pnputil, deferred and as SYSTEM, which adding a driver
+	    needs, on every PC: Windows binds it to both of the scope's USB
+	    identities, present and past, and it outranks LumaView's package by
+	    its newer date, so nothing else is removed. WiX has no driver install
+	    of its own (DifxApp is gone from WiX, and Microsoft's DIFx actions
+	    cannot install a package for Windows 8.1 or later); both point to
+	    pnputil. Return="ignore": pnputil exits 259 on every PC with no device
+	    to update, which an action cannot tell from a failure, and an
+	    installer action cannot tell the person anything. A package that did
+	    not go in is met at the scope's first connect, which names the driver
+	    it found and offers LumaViewPro's Repair (the installed
+	    lvp_fx2_driver_step.exe, src/_lumascope/modules/fx2_driver_step.py,
+	    run on the person's desktop), and Windows' record of the add is in
+	    the support report's setupapi excerpt.
 
-	    The uninstall step is skipped when a newer version is removing this one
-	    (UPGRADINGPRODUCTCODE): an upgrade leaves our driver installed and
-	    working, and only a full uninstall removes it.
+	    A rolled-back install leaves the package in the store: the oem<N>.inf
+	    name pnputil publishes it under is not known when the script is
+	    written, so no rollback action can name it; the package is ours,
+	    binds only the scope's identities, and the next uninstall removes it.
+
+	    Uninstall runs the step deferred and as SYSTEM: it removes our
+	    packages and restores nothing, so the scope falls back to any other
+	    package still in the store (LumaView's, on a PC that had it) or has
+	    no driver until LumaViewPro is installed again, logging to
+	    logs\driver_uninstall_<version>_<time>.log under the install folder.
+	    It is skipped when a newer version is removing this one
+	    (UPGRADINGPRODUCTCODE), one beta over another included, through the
+	    MajorUpgrade's AllowSameVersionUpgrades: an upgrade leaves our driver
+	    installed and working, and only a full uninstall removes it.
 	  -->
-	  <?ifdef Fx2InfPath ?>
 	  <DirectoryRef Id="INSTALLFOLDER">
 	    <Directory Id="Fx2DriverDir" Name="drivers">
 	      <Directory Id="Fx2DriverSubDir" Name="fx2">
@@ -143,6 +178,13 @@
 	    </Directory>
 	  </DirectoryRef>
 
+	  <CustomAction Id="InstallFx2Driver"
+	                Directory="INSTALLFOLDER"
+	                ExeCommand="&quot;[System64Folder]pnputil.exe&quot; /add-driver &quot;[#Fx2WinUSBInf]&quot; /install"
+	                Execute="deferred"
+	                Impersonate="no"
+	                Return="ignore" />
+
 	  <CustomAction Id="UninstallFx2Driver"
 	                Directory="INSTALLFOLDER"
 	                ExeCommand="&quot;[INSTALLFOLDER]lvp_fx2_driver_step.exe&quot; uninstall"
@@ -151,9 +193,9 @@
 	                Return="ignore" />
 
 	  <InstallExecuteSequence>
+	    <Custom Action="InstallFx2Driver" After="InstallFiles" Condition="NOT REMOVE=&quot;ALL&quot;" />
 	    <Custom Action="UninstallFx2Driver" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
 	  </InstallExecuteSequence>
-	  <?endif ?>
 
   </Package>
 </Wix>

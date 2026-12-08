@@ -2,7 +2,7 @@
 """The server closes the session with its clients connected (``_lumascope.rest.server``).
 
 On SIGINT or SIGTERM, or its host's ``close()``, a new connection is
-refused and a member asked on an open one is refused ``server_closing``,
+refused and a member asked on an open one is refused ``session_closing``,
 while jobs and the stream are still served; the host's shutdown closes the
 session while the stream carries what the close reports; then ``closing``
 ends every stream, a client still waiting on a job is answered what the job
@@ -27,6 +27,7 @@ import httpx
 import pytest
 import uvicorn
 
+from _lumascope.modules.live_work import SessionLifecycle
 import _lumascope.rest.app
 import _lumascope.rest.jobs
 import _lumascope.rest.server
@@ -140,16 +141,19 @@ def test_a_signal_closes_the_session_with_its_clients_connected(session):
         finally:
             release.set()
 
-    assert (refused.status_code, refused.json()['reason']) == (503, 'server_closing')
+    assert (refused.status_code, refused.json()['reason']) == (503, 'session_closing')
+    assert refused.json()['title'] == 'Closing', (
+        'the session closing, whichever door it reaches first'
+    )
     assert jobs.status_code == 200
     # The close's own report reached the stream before closing: the LED it turned off.
-    assert {'address': 0, 'name': LED0, 'state': 'dark', 'illumination_ma': None} in [
+    assert {'address': 0, 'channel': LED0, 'state': 'dark', 'illumination_ma': None} in [
         e['data'] for e in told if e['event'] == 'led'
     ]
     assert after == []
     assert not server.force_exit
-    assert server.close_failed is None
-    assert session.live_work.closed
+    assert server.close_error is None
+    assert session.live_work.lifecycle == SessionLifecycle.CLOSED
 
 
 def test_the_close_names_a_call_still_running_and_joins_it_once_it_ends(session, monkeypatch):
@@ -174,18 +178,23 @@ def test_the_close_names_a_call_still_running_and_joins_it_once_it_ends(session,
     assert ended == []
 
 
+@pytest.mark.filterwarnings('error::pytest.PytestUnhandledThreadExceptionWarning')
 def test_a_client_waiting_on_a_job_is_answered_when_the_close_finishes(session, monkeypatch):
     """A long-poll open at the close is answered what its job is then; it does not hold the exit.
 
     The job is a call the session's close does not wait for, as a call hung
     in a driver would be: the close finishes the session's own work first,
-    and waits for the call's thread no longer than its bound.
+    and waits for the call's thread no longer than its bound. The call,
+    ending after the server's loop has closed, tells no one and ends its
+    thread without an exception.
     """
     monkeypatch.setattr(_lumascope.rest.server, 'JOIN_S', 0.1)
     release = threading.Event()
     real = session.scope.camera.read_gain_db
+    call_threads = []
 
     def hung():
+        call_threads.append(threading.current_thread())
         assert release.wait(30)
         return real()
 
@@ -223,6 +232,9 @@ def test_a_client_waiting_on_a_job_is_answered_when_the_close_finishes(session, 
             assert not polling.is_alive()
     finally:
         release.set()
+    (call_thread,) = call_threads
+    call_thread.join(10)
+    assert not call_thread.is_alive()
 
     (answered,) = answers
     assert (answered.status_code, answered.json()['status']) == (200, 'running')
@@ -276,12 +288,12 @@ def test_the_hosts_close_closes_the_session_through_the_server_with_its_clients_
 
     assert answered == [True]
     assert len(shut) == 1 and shut[0] is not closer
-    assert {'address': 0, 'name': LED0, 'state': 'dark', 'illumination_ma': None} in [
+    assert {'address': 0, 'channel': LED0, 'state': 'dark', 'illumination_ma': None} in [
         e['data'] for e in told if e['event'] == 'led'
     ]
     assert after == []
     assert not server.serving
-    assert session.live_work.closed
+    assert session.live_work.lifecycle == SessionLifecycle.CLOSED
 
 
 def test_the_close_asked_from_two_threads_at_once_runs_once(session):
@@ -396,7 +408,7 @@ def test_a_failed_shutdown_is_raised_to_the_close_that_ran_it(session):
 
     (raised,) = answered
     assert isinstance(raised, RuntimeError) and str(raised) == 'the scope did not disconnect'
-    assert server.close_failed is raised
+    assert server.close_error is raised
     assert not server.serving
 
 

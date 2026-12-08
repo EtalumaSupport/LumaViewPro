@@ -11,6 +11,8 @@ writing the finished run's files, idle.
 """
 
 import concurrent.futures
+import datetime
+import pathlib
 import sys
 import types
 from types import SimpleNamespace
@@ -50,12 +52,12 @@ for _name, _attr in (
 
 import _lumascope.modules.app_context as _app_ctx
 import ui.protocol_settings as ps
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules import common_utils, live_work
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.caller import Caller, current_caller
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
-from _lumascope.modules.live_work import LiveWork, WorkItem
+from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem
+from _lumascope.modules.run_events import RunEnded, ScanEnded
 from _lumascope.modules.run_outcome import PendingRunOutcome
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.sequenced_capture_runner import EngineRun, RunProgress
@@ -82,8 +84,11 @@ class _Panel(ps.ProtocolSettings):
             'protocol_disable_image_saving_id': SimpleNamespace(active=saving_disabled),
         }
         self._protocol = MagicMock()
+        # The run is named for the file the panel's protocol is saved in.
+        self._protocol.file_path = pathlib.Path('/data/plate')
         self._runs_started_here = {}
         self._drain_tick_trigger = MagicMock()
+        self._countdown_tick = None
         self.scan_pending = False
         self.protocol_pending = False
         self.autofocus_scan_pending = False
@@ -118,21 +123,28 @@ class _Session(SimpleNamespace):
     def __init__(self, member):
         super().__init__(
             files_draining=False,
-            protocol_files_stalled=False,
+            files_stuck_write=None,
             files_left=0,
             # Nothing holds the scope.
             held_by_other=lambda run: False,
-            protocol_runner=lambda: member,
+            protocol_runner=member,
         )
 
     @property
     def live_work(self):
         files = (
-            (WorkItem(live_work.WorkKind.RUN_FILES, "A run's images", left=self.files_left),)
+            (
+                WorkItem(
+                    live_work.WorkKind.RUN_FILES,
+                    "A run's images",
+                    left=self.files_left,
+                    stuck_write=self.files_stuck_write,
+                ),
+            )
             if self.files_draining
             else ()
         )
-        return LiveWork(work=files, closing=False, closed=False)
+        return LiveWork(work=files, lifecycle=SessionLifecycle.OPEN)
 
 
 @pytest.fixture
@@ -156,7 +168,7 @@ def app_ctx(session, held, tmp_path, monkeypatch):
         return ENQUEUED
 
     pool.put.side_effect = _put
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     _app_ctx.ctx = SimpleNamespace(
         session=session,
         settings={'live_folder': str(tmp_path)},
@@ -179,6 +191,8 @@ def _live(
     last=None,
     scans_remaining=None,
     period_s=None,
+    is_scanning=False,
+    next_scan_at=None,
 ):
     """The engine's progress record of each run: live for *runs*, ended for every other.
 
@@ -197,6 +211,8 @@ def _live(
             num_steps=1 if live else None,
             scans_remaining=scans_remaining if live else None,
             period_s=period_s if live else None,
+            is_scanning=is_scanning and live,
+            next_scan_at=next_scan_at if live else None,
         )
 
     engine._progress_of.side_effect = _progress_of
@@ -221,12 +237,11 @@ def test_a_press_starts_its_run_through_the_apis_runner(
 
     getattr(panel, press)()
 
-    member = getattr(session.protocol_runner(), member_name)
+    member = getattr(session.protocol_runner, member_name)
     member.assert_called_once()
     kwargs = member.call_args.kwargs
     assert starters == [Caller.GUI], 'the press reaches the API stamped as the GUI'
     assert 'engineering_mode' not in kwargs, "the mode is the session's; the panel states none"
-    assert kwargs['sequence_name'] == 'plate', 'the file name is read on the GUI thread'
     assert member.call_args.args[0] is panel._protocol.copy_for_execution.return_value, (
         "the run gets the copy taken at the click; the panel's protocol is the person's"
     )
@@ -250,7 +265,7 @@ def test_a_ticked_disable_image_saving_box_starts_a_run_that_saves_none(
 
     getattr(_Panel(saving_disabled=True), press)()
 
-    member = getattr(session.protocol_runner(), member_name)
+    member = getattr(session.protocol_runner, member_name)
     assert member.call_args.kwargs['enable_image_saving'] is False
 
 
@@ -273,7 +288,7 @@ def test_a_refused_start_is_shown_once_and_the_button_draws_idle(app_ctx, engine
 def test_an_empty_protocol_is_the_engines_refusal_not_the_panels(app_ctx, engine, centre_posts):
     engine.prepare.side_effect = ProtocolRunRefusedError('empty_protocol', 'Protocol has no steps.')
     panel = _Panel()
-    panel._protocol.num_steps.return_value = 0
+    panel._protocol.num_steps = 0
 
     panel.run_protocol_from_ui()
 
@@ -306,15 +321,75 @@ def test_a_started_run_draws_running(app_ctx, engine):
     assert (button.state, button.text) == ('down', 'Abort One Scan')
 
 
-def test_the_full_protocol_button_counts_the_live_runs_own_scans(app_ctx, engine):
+_NOW = datetime.datetime(2026, 11, 23, 14, 0, 0, 250_000, tzinfo=datetime.UTC)
+
+
+@pytest.mark.parametrize(
+    ('is_scanning', 'next_scan_at', 'scans_remaining', 'what_it_says'),
+    [
+        (True, _NOW + datetime.timedelta(minutes=20), 3, 'Scanning'),
+        (True, None, 1, 'Scanning'),
+        (False, _NOW + datetime.timedelta(minutes=4, seconds=5), 3, 'Next scan in 4m 05s'),
+        (False, _NOW + datetime.timedelta(hours=1, minutes=4), 3, 'Next scan in 1h 04m'),
+        (False, _NOW - datetime.timedelta(seconds=30), 2, 'Next scan starting now'),
+    ],
+    ids=['a scan running', 'the last scan running', 'waiting', 'waiting an hour', 'overran'],
+)
+def test_the_full_protocol_button_states_the_runs_own_scans_and_next_start(
+    app_ctx, engine, monkeypatch, is_scanning, next_scan_at, scans_remaining, what_it_says
+):
+    """The count and the schedule are the run's record; the button counts down to its instant.
+
+    No period is multiplied: a 20-minute period with three scans left states
+    no hour remaining.
+    """
+    monkeypatch.setattr(ps.wall_time, 'now', lambda: _NOW)
     panel = _Panel()
     run = _run(engine)
     engine.start.return_value = run.operation
-    _live(engine, run, scans_remaining=3, period_s=20 * 60.0)
+    _live(
+        engine,
+        run,
+        scans_remaining=scans_remaining,
+        period_s=20 * 60.0,
+        is_scanning=is_scanning,
+        next_scan_at=next_scan_at,
+    )
 
     panel.run_protocol_from_ui()
 
-    assert panel.ids['run_protocol_btn'].text == '3 scans (1h 0m) remaining.\nPress to ABORT'
+    scans = f'{scans_remaining} scan{"" if scans_remaining == 1 else "s"} remaining'
+    assert panel.ids['run_protocol_btn'].text == f'{scans}\n{what_it_says}\nPress to ABORT'
+
+
+def test_the_countdown_ticks_while_the_full_protocol_run_is_live(app_ctx, engine, monkeypatch):
+    """Nothing else redraws the button while a run waits: the tick does, and stops with the run."""
+    ticks = []
+    unscheduled = []
+    monkeypatch.setattr(
+        ps, 'schedule_ui_interval', lambda cb, interval_s, label: ticks.append(cb) or cb
+    )
+    # A stand-in by design: Kivy's Clock, whose unschedule the test observes.
+    monkeypatch.setattr(ps, 'Clock', SimpleNamespace(unschedule=unscheduled.append))
+    monkeypatch.setattr(ps.wall_time, 'now', lambda: _NOW)
+    panel = _Panel()
+    run = _run(engine)
+    engine.start.return_value = run.operation
+    next_at = _NOW + datetime.timedelta(seconds=10)
+    _live(engine, run, scans_remaining=2, period_s=60.0, next_scan_at=next_at)
+
+    panel.run_protocol_from_ui()
+    panel.draw_protocol_buttons()
+    assert len(ticks) == 1, 'one tick, however many redraws'
+
+    monkeypatch.setattr(ps.wall_time, 'now', lambda: _NOW + datetime.timedelta(seconds=3))
+    ticks[0](1.0)
+    assert 'Next scan in 0m 07s' in panel.ids['run_protocol_btn'].text
+
+    _live(engine)
+    ticks[0](1.0)
+    assert unscheduled == [ticks[0]]
+    assert panel.ids['run_protocol_btn'].text == 'Run Full Protocol'
 
 
 def test_a_second_press_stops_its_own_run_ahead_of_queued_work(app_ctx, engine):
@@ -380,12 +455,12 @@ def test_a_finished_runs_drain_shows_its_count(app_ctx, engine, session):
     assert panel.ids['run_scan_btn'].text == 'Run One Scan'
     panel._drain_tick_trigger.assert_called_once()
 
-    session.protocol_files_stalled = True
+    session.files_stuck_write = "write_capture 'A1_BF' 45s in flight"
     panel.draw_protocol_buttons()
     assert panel.ids['run_protocol_btn'].text == 'File writer stalled'
 
     session.files_draining = False
-    session.protocol_files_stalled = False
+    session.files_stuck_write = None
     panel.draw_protocol_buttons()
     assert panel.ids['run_protocol_btn'].text == 'Run Full Protocol'
 
@@ -445,7 +520,7 @@ def test_a_stalled_drain_opens_no_offer_of_its_own(app_ctx, session, monkeypatch
     )
     panel = _Panel()
     session.files_draining = True
-    session.protocol_files_stalled = True
+    session.files_stuck_write = "write_capture 'A1_BF' 45s in flight"
 
     panel._drain_tick(0)
     panel._drain_tick(0)
@@ -461,7 +536,7 @@ def test_a_scan_between_iterations_redraws_rather_than_drawing_idle(app_ctx, eng
     panel.run_scan_from_ui()
     scan_ended = engine.prepare.call_args.kwargs['events'].scan_ended
 
-    scan_ended(1, 1, 300.0)
+    scan_ended(ScanEnded(scan_index=1, scans_remaining=1, period_s=300.0))
 
     button = panel.ids['run_scan_btn']
     assert (button.state, button.text) == ('down', 'Abort One Scan'), (
@@ -563,22 +638,21 @@ def _one_step_protocol(z_um):
         channel_group_id=protocol.new_channel_group_id(),
         turret_slot=-1,
         step_name=None,
-        layer='BF',
-        layer_config={
+        channel='BF',
+        channel_config={
             'autofocus': False,
             'false_color': False,
             'illumination_ma': 100.0,
             'gain_db': 0.0,
             'auto_gain': False,
             'exposure_ms': 10.0,
-            'sum': 1,
+            'frames_summed': 1,
             'acquire': 'image',
-            'video_config': {},
-            'focus': None,
+            'video_duration_s': 5,
+            'focus_z_um': None,
         },
         plate_position=PlateLocation(x_mm=0.0, y_mm=0.0, z_um=z_um),
         objective_id='10x Oly',
-        stim_configs={},
         after_step_index=-1,
     )
     return protocol
@@ -606,20 +680,23 @@ def test_the_step_editor_shows_the_focus_an_autofocus_scan_wrote(
     drawer = MagicMock(ids={'autofocus': SimpleNamespace(state='normal')})
     monkeypatch.setattr(app_ctx, 'stage', MagicMock(), raising=False)
     monkeypatch.setattr(
-        app_ctx, 'image_settings', SimpleNamespace(layer_lookup=lambda layer: drawer), raising=False
+        app_ctx,
+        'image_settings',
+        SimpleNamespace(channel_control_lookup=lambda channel: drawer),
+        raising=False,
     )
-    for layer in common_utils.get_layers():
+    for layer in common_utils.get_channels():
         app_ctx.settings[layer] = {'autofocus': False}
     engine.start.return_value = _run(engine).operation
     panel.update_step_ui()
     assert panel.ids['step_focus_z_label'].text == '5005 um'
 
     panel.run_autofocus_scan_from_ui()
-    events = session.protocol_runner().start_autofocus_all_steps.call_args.kwargs['events']
+    events = session.protocol_runner.start_autofocus_all_steps.call_args.kwargs['events']
     # The scan's write, as the runner makes it before run_ended is sent.
     scanned = protocol.copy_for_execution()
     scanned.modify_step_z_height(step_index=0, z=4991.0)
     protocol.adopt_focus_from(scanned)
-    events.run_ended(MagicMock(), None, protocol)
+    events.run_ended(RunEnded(outcome=MagicMock(), run_dir=None, protocol=protocol))
 
     assert panel.ids['step_focus_z_label'].text == '4991 um'

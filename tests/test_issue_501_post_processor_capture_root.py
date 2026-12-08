@@ -4,7 +4,7 @@
 Two guarantees, both faces of the same bug:
 
 1. CAPTURE_ROOT -- composite / stitch / z-proj / video / stack outputs must
-   carry the protocol's capture_root prefix (the per-image saves do). The
+   carry the protocol's file_name_prefix prefix (the per-image saves do). The
    prefix is threaded into kwargs by ProtocolPostProcessor.load_folder (the
    only caller of _generate_filename); each subclass reads it from kwargs,
    never from the dormant, never-written "Custom Root" DataFrame column.
@@ -59,7 +59,7 @@ def _method_node(path: pathlib.Path, class_name: str, method_name: str) -> ast.F
 
 
 # ---------------------------------------------------------------------------
-# 1. capture_root threading (behavioral, pinned via AST: UI deps block exec)
+# 1. file_name_prefix threading (behavioral, pinned via AST: UI deps block exec)
 # ---------------------------------------------------------------------------
 
 
@@ -67,13 +67,13 @@ def test_base_load_folder_threads_capture_root_into_kwargs():
     """ProtocolPostProcessor.load_folder must read protocol.capture_prefix(),
     the prefix the image writer named the files with, and put it into kwargs
     before _generate_filename runs."""
-    # The folder-processing body (where capture_root threads into kwargs)
+    # The folder-processing body (where file_name_prefix threads into kwargs)
     # lives in _load_folder_inner; the public load_folder is the lifecycle
     # wrapper around it.
     method = _method_node(BASE_PATH, 'ProtocolPostProcessor', '_load_folder_inner')
     src = ast.unparse(method)
-    assert 'capture_root' in src, (
-        'ProtocolPostProcessor.load_folder must thread capture_root into kwargs.'
+    assert 'file_name_prefix' in src, (
+        'ProtocolPostProcessor.load_folder must thread file_name_prefix into kwargs.'
     )
     assert '.capture_prefix()' in src, (
         'ProtocolPostProcessor.load_folder must call protocol.capture_prefix() to source the prefix.'
@@ -85,19 +85,19 @@ def test_base_load_folder_threads_capture_root_into_kwargs():
         unparsed = ast.unparse(stmt)
         if (
             assign_idx == -1
-            and 'capture_root' in unparsed
+            and 'file_name_prefix' in unparsed
             and ('kwargs' in unparsed or 'setdefault' in unparsed)
         ):
             assign_idx = i
         if 'self._planned_output' in unparsed or 'self._generate_filename' in unparsed:
             call_idx = i
             break
-    assert assign_idx >= 0, 'capture_root must be assigned into kwargs in load_folder.'
+    assert assign_idx >= 0, 'file_name_prefix must be assigned into kwargs in load_folder.'
     assert call_idx >= 0, (
         '_generate_filename call not found in load_folder; test needs updating for the new shape.'
     )
     assert assign_idx < call_idx, (
-        f'capture_root must be threaded into kwargs at statement '
+        f'file_name_prefix must be threaded into kwargs at statement '
         f'{assign_idx} BEFORE the _generate_filename call site (which '
         f'leads to the per-group loop at statement {call_idx}).'
     )
@@ -107,11 +107,11 @@ def _assert_subclass_prefixes_via_capture_root(class_name: str, path: pathlib.Pa
     method = _method_node(path, class_name, '_generate_filename')
     src = ast.unparse(method)
     # Each subclass prefixes the output through the shared base helper, which is
-    # the single place capture_root is read from kwargs (required access). A
+    # the single place file_name_prefix is read from kwargs (required access). A
     # subclass must not re-read the dormant, never-written "Custom Root" column.
-    assert '_prepend_capture_root' in src, (
+    assert '_prepend_file_name_prefix' in src, (
         f'{class_name}._generate_filename must prefix the output filename via '
-        f'the shared _prepend_capture_root helper.'
+        f'the shared _prepend_file_name_prefix helper.'
     )
     assert "'Custom Root'" not in src and '"Custom Root"' not in src, (
         f'{class_name}._generate_filename must NOT read the dormant '
@@ -125,18 +125,18 @@ def test_all_post_processors_prefix_via_capture_root_helper():
 
 
 def test_capture_root_helper_reads_required_kwarg():
-    # The single owner of the capture_root contract reads it as a required key
+    # The single owner of the file_name_prefix contract reads it as a required key
     # (load_folder always threads it; a missing key is a caller bug that fails
     # loud) and never from the dormant "Custom Root" column.
-    method = _method_node(BASE_PATH, 'ProtocolPostProcessor', '_prepend_capture_root')
+    method = _method_node(BASE_PATH, 'ProtocolPostProcessor', '_prepend_file_name_prefix')
     src = ast.unparse(method)
-    reads_required = "kwargs['capture_root']" in src or 'kwargs["capture_root"]' in src
+    reads_required = "kwargs['file_name_prefix']" in src or 'kwargs["file_name_prefix"]' in src
     assert reads_required, (
-        '_prepend_capture_root must read capture_root as a required kwarg, '
+        '_prepend_file_name_prefix must read file_name_prefix as a required kwarg, '
         'failing loud if a caller forgot to thread it.'
     )
     assert "'Custom Root'" not in src and '"Custom Root"' not in src, (
-        '_prepend_capture_root must not read the dormant "Custom Root" column.'
+        '_prepend_file_name_prefix must not read the dormant "Custom Root" column.'
     )
 
 
@@ -154,7 +154,7 @@ def test_single_channel_stitch_drops_tile_keeps_channel():
     row = {
         'Well': 'A1',
         'Label': '',
-        'Color': 'BF',
+        'channel': 'BF',
         'Tile': 'A1',
         'Z-Slice': '',
         'Name': 'A1_BF_TA1',
@@ -171,7 +171,7 @@ def test_composite_stitch_drops_tile_and_channel():
     row = {
         'Well': 'A1',
         'Label': '',
-        'Color': 'Composite',
+        'channel': 'Composite',
         'Tile': 'A1',
         'Z-Slice': '',
         'Name': 'A1_BF_TA1',
@@ -186,7 +186,14 @@ def test_stitch_drops_tile_even_when_tile_column_empty():
     # still carries 'TA1'. The old strip helper keyed on the empty column and
     # no-op'd, leaking the token. Setting tile=None omits it by construction,
     # and the stale Name token is never re-parsed (Well is set).
-    row = {'Well': 'A1', 'Label': '', 'Color': 'BF', 'Tile': '', 'Z-Slice': '', 'Name': 'A1_BF_TA1'}
+    row = {
+        'Well': 'A1',
+        'Label': '',
+        'channel': 'BF',
+        'Tile': '',
+        'Z-Slice': '',
+        'Name': 'A1_BF_TA1',
+    }
     name = _build(row, tile=None, scan_count=0, post=('stitched',))
     assert name == 'A1_BF_0000_stitched'
     assert '_TA1' not in name
@@ -199,7 +206,7 @@ def test_hyperstack_drops_channel_and_z_keeps_tile():
     row = {
         'Well': 'A1',
         'Label': '',
-        'Color': 'BF',
+        'channel': 'BF',
         'Tile': 'A1',
         'Z-Slice': 3,
         'Name': 'A1_BF_TA1_Z3',
@@ -216,7 +223,7 @@ def test_zprojection_drops_z_keeps_channel_and_tile():
     row = {
         'Well': 'A1',
         'Label': '',
-        'Color': 'BF',
+        'channel': 'BF',
         'Tile': 'A1',
         'Z-Slice': 3,
         'Name': 'A1_BF_TA1_Z3',
@@ -233,7 +240,7 @@ def test_chained_post_outputs_carry_both_suffixes():
     row = {
         'Well': 'A1',
         'Label': '',
-        'Color': 'BF',
+        'channel': 'BF',
         'Tile': 'A1',
         'Z-Slice': 3,
         'Name': 'A1_BF_TA1_Z3',

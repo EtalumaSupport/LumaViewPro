@@ -19,7 +19,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from _lumascope.modules.lumascope_api import AxisPosition, AxisState, TurretStatus
+from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
+from _lumascope.modules.axes import AxisState
+from _lumascope.modules.lumascope_api.motion import PositionChanged, TurretChanged
 from tests.ast_seams import iter_package_modules
 from tests.scope_fakes import home_sim_scope
 from ui.listener_bridge import UIListenerBridge
@@ -112,23 +114,21 @@ def test_a_finished_move_redraws_the_arrived_z(control, monkeypatch):
 
 
 def test_a_redraw_shows_no_z_while_the_api_does_not_know_it(gui_ctx, monkeypatch):
-    """Unhomed, Z is UNKNOWN while its target still answers a number (the
-    position cache's seed): the text says Z is not known, never that number,
-    and the slider shows the target. A scope comes up this way, and a failed
-    home leaves Z the same."""
+    """Unhomed, Z is UNKNOWN and has no target: the text says Z is not known,
+    and the slider is left where it stands, set to no number. A scope comes
+    up this way, and a failed home leaves Z the same."""
     motion = gui_ctx.scope.motion
-    assert motion.axis_positions()['Z'] == AxisPosition(AxisState.UNKNOWN, None)
-    target = motion.get_target_positions()['Z']
-    assert target is not None
+    assert motion.axis_positions['Z'] == AxisPosition(AxisState.UNKNOWN, None)
+    assert motion.target_positions['Z'] is None
     ctrl = VerticalControl.__new__(VerticalControl)
     ctrl.ids = {'z_position_id': _Box(), 'obj_position': _Slider()}
-    ctrl.ids['obj_position'].value = target + 100.0
+    ctrl.ids['obj_position'].value = 1234.0
     _draw_now(monkeypatch)
 
     ctrl.update_gui()
 
     assert ctrl.ids['z_position_id'].text == '--'
-    assert ctrl.ids['obj_position'].value == target
+    assert ctrl.ids['obj_position'].value == 1234.0
 
 
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS620'}], indirect=True)
@@ -161,7 +161,7 @@ def bridge():
 def test_a_z_change_draws_the_z_display_with_the_polled_position(bridge):
     b, z_ctrl, _ = bridge
 
-    b._on_position_change('Z', AxisPosition(AxisState.MOVING, 1234.5))
+    b._on_position_change(PositionChanged('Z', AxisPosition(AxisState.MOVING, 1234.5)))
 
     z_ctrl.show_z.assert_called_once_with(1234.5)
 
@@ -169,7 +169,7 @@ def test_a_z_change_draws_the_z_display_with_the_polled_position(bridge):
 def test_a_homing_z_draws_the_z_display_with_no_position(bridge):
     b, z_ctrl, _ = bridge
 
-    b._on_position_change('Z', AxisPosition(AxisState.HOMING, None))
+    b._on_position_change(PositionChanged('Z', AxisPosition(AxisState.HOMING, None)))
 
     z_ctrl.show_z.assert_called_once_with(None)
 
@@ -177,7 +177,7 @@ def test_a_homing_z_draws_the_z_display_with_no_position(bridge):
 def test_a_turret_change_draws_the_turret_without_asking_the_objective(bridge):
     b, z_ctrl, _ = bridge
 
-    b._on_turret_change(TurretStatus(AxisState.IDLE, 2))
+    b._on_turret_change(TurretChanged(TurretStatus(AxisState.IDLE, 2)))
 
     z_ctrl.show_turret_state.assert_called_once_with(prompt=False)
 
@@ -185,7 +185,7 @@ def test_a_turret_change_draws_the_turret_without_asking_the_objective(bridge):
 def test_an_xy_change_draws_the_stage_and_not_the_z_display(bridge):
     b, z_ctrl, ctx = bridge
 
-    b._on_position_change('X', AxisPosition(AxisState.IDLE, 10.0))
+    b._on_position_change(PositionChanged('X', AxisPosition(AxisState.IDLE, 10.0)))
 
     ctx.motion_settings.update_xy_stage_control_gui.assert_called_once_with()
     z_ctrl.show_z.assert_not_called()

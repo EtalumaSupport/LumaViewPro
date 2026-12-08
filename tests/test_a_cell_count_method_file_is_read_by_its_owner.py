@@ -14,19 +14,27 @@ and the panel stores a method only from that answer.
 from __future__ import annotations
 
 import dataclasses
+import errno
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
 
 import ui.post_processing as panel_module
+from _lumascope.modules import post_processing
 from _lumascope.modules.cell_count_method import (
     CellCountFilters,
     CellCountMethod,
     FilterBounds,
     saved_form,
 )
-from _lumascope.modules.exceptions import LiveFolderPathRefusedError, PostProcessingRefusedError
+from _lumascope.modules.exceptions import (
+    PathRefusedError,
+    PostProcessingFailedError,
+    PostProcessingRefusedError,
+)
+from _lumascope.modules.notification_center import outcome_of
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -56,7 +64,7 @@ def test_a_saved_method_loads_back_as_it_was(post, tmp_path):
         fluorescent_mode=False,
         threshold_pct=35,
         filters=CellCountFilters(
-            area_um2=FilterBounds(10, 500), intensity_mean_pct=FilterBounds(5, 90)
+            area_um2=FilterBounds(10, 500), mean_intensity_pct=FilterBounds(5, 90)
         ),
     )
     path = tmp_path / 'method.json'
@@ -78,10 +86,44 @@ def test_a_folder_at_the_path_is_refused_and_left_as_it_was(post, tmp_path):
     folder = tmp_path / 'method.json'
     folder.mkdir()
     (folder / 'kept.txt').write_text('kept')
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         post.save_cell_count_method(CellCountMethod(), folder)
     assert refused.value.reason == 'not_a_file'
     assert [p.name for p in folder.iterdir()] == ['kept.txt']
+
+
+def test_a_save_that_fails_partway_leaves_the_method_saved_before(post, tmp_path, monkeypatch):
+    path = tmp_path / 'method.json'
+    post.save_cell_count_method(CellCountMethod(pixels_per_um=2.5), path)
+    before = path.read_bytes()
+    real_open = open
+
+    # a stand-in by design: a disk that fills partway through the write,
+    # which no folder in a test produces.
+    def cut_short(file, mode='r', *args, **kwargs):
+        handle = real_open(file, mode, *args, **kwargs)
+        if 'w' in mode:
+            handle.write('{"context": {"pixels_per')
+            handle.close()
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), file)
+        return handle
+
+    monkeypatch.setattr(post_processing, 'open', cut_short, raising=False)
+    with pytest.raises(PostProcessingFailedError) as raised:
+        post.save_cell_count_method(CellCountMethod(pixels_per_um=4.0), path)
+
+    # A fault the person is told in the disk's words, never an undeclared
+    # OSError, which is shown as LumaViewPro's own internal fault.
+    assert raised.value.reason == 'post_processing_failed'
+    assert raised.value.__cause__.errno == errno.ENOSPC
+    told = outcome_of(raised.value).shown_words
+    assert os.strerror(errno.ENOSPC) in told
+    assert str(path) in told
+    assert '.tmp' not in told
+    assert path.read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith('method.json')] == [
+        'method.json'
+    ]
 
 
 def _without(saved: dict, *path: str) -> dict:
@@ -162,7 +204,7 @@ def _panel(method: CellCountMethod | None = None) -> SimpleNamespace:
             'slider_cell_count_perimeter_id': SimpleNamespace(max=100),
         },
         _method=method or CellCountMethod(),
-        _preview_source_image=None,
+        _preview_source=None,
         _preview_pixel_size_um=None,
         _size_scale=None,
         _set_ui_to_method=shown.append,

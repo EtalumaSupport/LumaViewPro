@@ -20,8 +20,12 @@ import pandas as pd
 import pytest
 
 import ui.post_processing as panel_module
-from _lumascope.modules.exceptions import ArgumentRefusedError, PostProcessingRefusedError
-from _lumascope.modules.graph_analysis import fit_trendline, trendline_kinds
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    PostProcessingOperation,
+    PostProcessingRefusedError,
+)
+from _lumascope.modules.graph_analysis import Trendline, fit_trendline, trendline_kinds
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -37,33 +41,33 @@ Y = _series('area', [2, 4, 6, 8])
 @pytest.mark.parametrize(
     ('kind', 'x', 'y', 'words'),
     [
-        ('Exponential', X, _series('area', [0, 4, 6, 8]), '1 of the 4 area values is 0 or below'),
-        ('Power', X, _series('area', [0, 4, 6, 8]), '1 of the 4 area values is 0 or below'),
+        ('exponential', X, _series('area', [0, 4, 6, 8]), '1 of the 4 area values is 0 or below'),
+        ('power', X, _series('area', [0, 4, 6, 8]), '1 of the 4 area values is 0 or below'),
         (
-            'Power',
+            'power',
             _series('num_cells', [0, 2, 3, 4]),
             Y,
             '1 of the 4 num_cells values is 0 or below',
         ),
         (
-            'Logarithmic',
+            'logarithmic',
             _series('num_cells', [0, 2, 3, 4]),
             Y,
             '1 of the 4 num_cells values is 0 or below',
         ),
-        ('Quadratic', _series('num_cells', [1, 1, 2, 2]), Y, 'num_cells has 2 distinct value(s)'),
-        ('Linear', _series('num_cells', [3, 3, 3, 3]), Y, 'num_cells has 1 distinct value(s)'),
+        ('quadratic', _series('num_cells', [1, 1, 2, 2]), Y, 'num_cells has 2 distinct value(s)'),
+        ('linear', _series('num_cells', [3, 3, 3, 3]), Y, 'num_cells has 1 distinct value(s)'),
     ],
 )
 def test_values_the_curve_cannot_take_are_refused_naming_them(kind, x, y, words):
     with pytest.raises(PostProcessingRefusedError) as raised:
         fit_trendline(kind, x, y)
-    assert raised.value.operation == 'Trendline'
+    assert raised.value.operation == PostProcessingOperation.TRENDLINE
     assert raised.value.reason == 'fit_impossible'
     assert words in str(raised.value)
 
 
-@pytest.mark.parametrize('kind', ['Linear', 'Quadratic', 'Exponential', 'Power', 'Logarithmic'])
+@pytest.mark.parametrize('kind', ['linear', 'quadratic', 'exponential', 'power', 'logarithmic'])
 def test_a_missing_value_is_refused_for_every_kind(kind):
     with pytest.raises(PostProcessingRefusedError, match='1 of the 4 area values is missing'):
         fit_trendline(kind, X, _series('area', [2, np.nan, 6, 8]))
@@ -76,14 +80,14 @@ def test_a_time_x_takes_only_the_kinds_that_use_x_as_it_is():
         pd.to_datetime(['2026-10-02 10:00', '2026-10-02 10:01', '2026-10-02 10:02']), name='time'
     )
     y = _series('area', [1, 2, 3])
-    assert trendline_kinds(times, y) == ('Linear', 'Quadratic', 'Exponential')
-    assert trendline_kinds(X, Y) == ('Linear', 'Quadratic', 'Exponential', 'Power', 'Logarithmic')
+    assert trendline_kinds(times, y) == ('linear', 'quadratic', 'exponential')
+    assert trendline_kinds(X, Y) == ('linear', 'quadratic', 'exponential', 'power', 'logarithmic')
     with pytest.raises(ArgumentRefusedError) as refused:
-        fit_trendline('Power', times, y)
+        fit_trendline('power', times, y)
     assert (refused.value.reason, refused.value.argument, refused.value.offered) == (
         'not_offered',
         'trendline',
-        ('Linear', 'Quadratic', 'Exponential'),
+        ('linear', 'quadratic', 'exponential'),
     )
 
 
@@ -91,7 +95,7 @@ def test_a_time_x_is_fitted_in_seconds_from_its_first_value_and_drawn_as_times()
     times = pd.Series(
         pd.to_datetime(['2026-10-02 10:02', '2026-10-02 10:00', '2026-10-02 10:01']), name='time'
     )
-    curve = fit_trendline('Linear', times, _series('area', [120, 0, 60]))
+    curve = fit_trendline('linear', times, _series('area', [120, 0, 60]))
     assert curve.x.tolist() == sorted(times.tolist())
     np.testing.assert_allclose(curve.y, [0, 60, 120], atol=1e-6)
 
@@ -99,11 +103,11 @@ def test_a_time_x_is_fitted_in_seconds_from_its_first_value_and_drawn_as_times()
 @pytest.mark.parametrize(
     ('kind', 'y'),
     [
-        ('Linear', [2, 4, 6, 8]),
-        ('Quadratic', [1, 4, 9, 16]),
-        ('Exponential', [np.e, np.e**2, np.e**3, np.e**4]),
-        ('Power', [1, 8, 27, 64]),
-        ('Logarithmic', list(np.log([1, 2, 3, 4]))),
+        ('linear', [2, 4, 6, 8]),
+        ('quadratic', [1, 4, 9, 16]),
+        ('exponential', [np.e, np.e**2, np.e**3, np.e**4]),
+        ('power', [1, 8, 27, 64]),
+        ('logarithmic', list(np.log([1, 2, 3, 4]))),
     ],
 )
 def test_each_kind_draws_its_curve_through_data_of_its_shape(kind, y):
@@ -156,7 +160,7 @@ def _graph(tmp_path):
         _results=str(results),
         _x_axes=['num_cells', 'area', 'perimeter'],
         _y_axes=['num_cells', 'area', 'perimeter'],
-        _trendline_kinds=('Linear',),
+        _trendline_kinds=(Trendline.LINEAR,),
         selected_x_axis='num_cells',
         selected_y_axis='area',
         _trendline_kind='None',
@@ -243,7 +247,7 @@ def test_an_axis_change_after_a_refused_pick_asks_for_no_fit_again(
     graph.ids.trendline_spinner.text = 'Exponential'
     graph.ids.graphing_x_axis_spinner.text = 'perimeter'
     assert len(boundary) == 1
-    assert graph.drawn.count('Exponential') == 1
+    assert graph.drawn.count('exponential') == 1
     assert _trendline_shown(graph) is None
     assert records == []
 
@@ -251,12 +255,12 @@ def test_an_axis_change_after_a_refused_pick_asks_for_no_fit_again(
 def test_a_pick_fits_once_and_an_axis_change_fits_once_more(session, tmp_path, boundary, records):
     graph = _graph(tmp_path)
     graph.ids.trendline_spinner.text = 'Linear'
-    assert (graph.drawn, boundary) == (['Linear'], [])
+    assert (graph.drawn, boundary) == (['linear'], [])
     graph.ids.graphing_y_axis_spinner.text = 'perimeter'
-    assert graph.drawn == ['Linear', 'Linear']
+    assert graph.drawn == ['linear', 'linear']
     table = pd.read_csv(graph._results)
     assert list(_trendline_shown(graph).get_ydata()) == pytest.approx(
-        fit_trendline('Linear', table['num_cells'], table['perimeter']).y.tolist()
+        fit_trendline('linear', table['num_cells'], table['perimeter']).y.tolist()
     )
 
 
@@ -273,7 +277,7 @@ def test_a_kind_picked_before_both_axes_waits_for_them(session, tmp_path, bounda
     graph.selected_y_axis = None
     graph.ids.graphing_y_axis_spinner._text = 'Y-Axis'
     graph.ids.trendline_spinner.text = 'Linear'
-    assert (boundary, graph._trendline_kind) == ([], 'Linear')
+    assert (boundary, graph._trendline_kind) == ([], 'linear')
     assert _trendline_shown(graph) is None
     graph.ids.graphing_y_axis_spinner.text = 'perimeter'
     assert boundary == []

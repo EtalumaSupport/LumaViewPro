@@ -34,32 +34,31 @@ def _make_tiled_protocol(overlap_percent, capabilities):
         'labware_id': '96 well microplate',
         'objective_id': '10x Oly',
         'zstack_params': {
-            'range': 0,
-            'step_size': 0,
+            'range_um': 0,
+            'step_size_um': 0,
             'z_reference': 'center',
         },
         'use_zstacking': False,
         'tiling': '2x2',
-        'tiling_overlap_percent': overlap_percent,
-        'layer_configs': {
+        'tiling_overlap_pct': overlap_percent,
+        'channel_configs': {
             'BF': {
                 'acquire': 'image',
-                'focus': 5000.0,
+                'focus_z_um': 5000.0,
                 'autofocus': False,
                 'false_color': False,
                 'illumination_ma': 50.0,
-                'sum': 1,
+                'frames_summed': 1,
                 'gain_db': 1.0,
                 'auto_gain': False,
                 'exposure_ms': 10.0,
-                'video_config': {},
+                'video_duration_s': 5,
             }
         },
         'period': datetime.timedelta(minutes=1),
         'duration': datetime.timedelta(hours=1),
         'frame_dimensions': {'width': 1920, 'height': 1080},
-        'binning_size': 1,
-        'stim_config': {},
+        'binning': 1,
     }
     protocol = Protocol.from_config(
         input_config=input_config,
@@ -71,7 +70,7 @@ def _make_tiled_protocol(overlap_percent, capabilities):
     protocol.apply_tiling(
         tiling=input_config['tiling'],
         frame_dimensions=input_config['frame_dimensions'],
-        binning_size=input_config['binning_size'],
+        binning_size=input_config['binning'],
         axis_limits=_WIDE_XY,
         labware=WellPlateLoader().get_plate(input_config['labware_id']),
         stage_offset=StageOffset(x_um=0.0, y_um=0.0),
@@ -181,7 +180,7 @@ class TestTileCentersWithoutScale:
     Grids with real spacing must still refuse."""
 
     # A scope that honestly reports no optics.
-    _NO_OPTICS = SimpleNamespace(pixel_size_um=None, lens_focal_length_mm=None)
+    _NO_OPTICS = SimpleNamespace(sensor_pitch_um=None, lens_focal_length_mm=None)
 
     def test_1x1_layout_needs_no_field_of_view(self):
         tiling_config = shipped_grids()

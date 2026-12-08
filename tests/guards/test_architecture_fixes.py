@@ -387,7 +387,7 @@ def _ui_except_counts():
 # call site disappears when, and only when, the GUI stops answering.
 _UI_ANSWERER_CALL_PIN = {
     'ui/advanced_settings.py': 1,
-    'ui/microscope_settings.py': 1,
+    'ui/microscope_settings.py': 0,
     'ui/ui_helpers.py': 1,
 }
 
@@ -426,9 +426,9 @@ _UI_EXCEPT_PIN = {
     ('ui/histogram.py', 'AttributeError, KeyError'): 0,
     ('ui/image_settings.py', 'Exception'): 0,
     ('ui/image_settings.py', 'KeyError'): 0,
-    ('ui/layer_control.py', 'Exception'): 0,
-    ('ui/layer_control.py', 'ProtocolError'): 0,
-    ('ui/layer_control.py', 'TypeError, ValueError'): 0,
+    ('ui/channel_control.py', 'Exception'): 0,
+    ('ui/channel_control.py', 'ProtocolError'): 0,
+    ('ui/channel_control.py', 'TypeError, ValueError'): 0,
     ('ui/listener_bridge.py', 'Exception'): 0,
     ('ui/main_display.py', 'Exception'): 0,
     ('ui/microscope_settings.py', 'Exception'): 1,
@@ -438,18 +438,24 @@ _UI_EXCEPT_PIN = {
     ('ui/post_processing.py', 'Exception'): 0,
     ('ui/post_processing.py', 'FileNotFoundError, ValueError'): 0,
     ('ui/protocol_settings.py', 'ConfigError'): 0,
-    ('ui/protocol_settings.py', 'Exception'): 1,
+    ('ui/protocol_settings.py', 'Exception'): 0,
     ('ui/protocol_settings.py', 'TypeError, ValueError'): 0,
     ('ui/protocol_settings.py', 'ValueError'): 0,
     ('ui/scope_display.py', 'Exception'): 0,
     ('ui/shader.py', 'Exception'): 0,
+    # The startup window's own failures before the API exists (no tkinter,
+    # no display, the install script not started), each returned as one
+    # line for its caller to report; not API outcomes (Eric, 2026-11-18).
+    ('ui/startup_window.py', 'ImportError'): 1,
+    ('ui/startup_window.py', 'OSError'): 1,
+    ('ui/startup_window.py', 'TclError'): 1,
     ('ui/stage.py', 'Exception'): 0,
     ('ui/step_navigation.py', 'ProtocolRunRefusedError'): 0,
-    # The sim walk driver's own stop (a step it cannot perform, or a fault it
+    # The walk driver's own stop (a step it cannot perform, or a fault it
     # injected refused), not an API outcome; one catch where the driver runs
     # a step (Eric, 2026-10-04; the refusal folded in, 2026-10-30).
-    ('ui/sim_walk.py', 'Refusal, WalkStepError'): 1,
-    ('ui/ui_helpers.py', 'Exception'): 1,
+    ('ui/walk.py', 'Refusal, WalkStepError'): 1,
+    ('ui/ui_helpers.py', 'Exception'): 0,
     ('ui/ui_helpers.py', 'ValueError'): 1,
     ('ui/vertical_control.py', 'Exception'): 0,
     ('ui/zstack.py', 'Exception'): 0,
@@ -471,7 +477,13 @@ _ORCHESTRATION_MEMBERS = MemberNames(
         'src/_lumascope/modules/lumascope_api/imaging.py',
         'src/_lumascope/modules/lumascope_api/motion.py',
     ),
-    {'initialize', 'enable_streaming', 'disable_streaming', 'disconnect', 'set_acceleration_limit'},
+    {
+        'initialize',
+        'enable_streaming',
+        'disable_streaming',
+        'disconnect',
+        'set_acceleration_limit_pct',
+    },
 )
 _ORCHESTRATION_CONSTRUCTORS = MemberNames(
     (

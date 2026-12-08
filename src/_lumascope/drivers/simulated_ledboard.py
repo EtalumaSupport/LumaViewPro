@@ -20,7 +20,10 @@ from typing import ClassVar
 from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.drivers import host_clock
-from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError
+from _lumascope.drivers.exceptions import (
+    BoardNoReplyError,
+    BoardPortFailedError,
+)
 from _lumascope.drivers.ledboard import FIRMWARE_LED_CH_MAX_MA, firmware_commanded_ma
 from _lumascope.drivers.registry import led_registry
 
@@ -36,6 +39,9 @@ _serial_log = logging.getLogger('LVP.serial')
 class SimulatedLEDBoard:
     # Whether the diagnostic door may send it text commands.
     takes_text_commands: ClassVar[bool] = True
+    # What the board is when it is another driver's (`LEDBoard`'s member,
+    # which the registry reads): the simulated board is always this driver's.
+    another_drivers_board: ClassVar[None] = None
     TIMING_INSTANT: ClassVar[dict] = {'delay': 0.0}  # Zero delay -- for unit tests only
     TIMING_FAST: ClassVar[dict] = {'delay': 0.001}  # 1ms minimum -- nothing returns instantly
     TIMING_REALISTIC: ClassVar[dict] = {
@@ -50,6 +56,10 @@ class SimulatedLEDBoard:
 
     def max_ma(self) -> int:
         return self._MAX_MA
+
+    def max_total_ma(self) -> int | None:
+        # As the field firmware it emulates: no limit across the channels.
+        return None
 
     def commanded_ma(self, mA: float) -> float:
         return firmware_commanded_ma(mA)
@@ -242,18 +252,6 @@ class SimulatedLEDBoard:
         """
         return self.exchange_command(command)
 
-    def _write_command_fast(self, command: str):
-        with self._lock:
-            t_start = host_clock.steady_ns()
-            if self.driver is None:
-                raise BoardPortFailedError(f'{command}: the port is closed')
-
-            # No delay on fast path
-            elapsed_ms = (host_clock.steady_ns() - t_start) / 1e6
-            logger.debug(f'[LED Sim   ] _write_command_fast({command})')
-            # SIM-SERIAL-LOG: write-only path -> mark as TX with no response
-            _serial_log.log(VERBOSE, f'[LED Sim] {command} -> TX (write_fast, {elapsed_ms:.1f}ms)')
-
     def _close_driver(self):
         self.driver = None
 
@@ -347,13 +345,15 @@ class SimulatedLEDBoard:
     # State-query methods have been retired; see ledboard.py for
     # rationale.
 
-    def led_on(self, channel: int, mA: int, block: bool = False) -> None:
+    def led_on(self, channel: int, mA: int, block: bool = False, timeout_s: float = 5.0) -> None:
         """Turn on the LED on a channel at a given current.
 
         Args:
             channel: LED address (0-7).
             mA: Drive current in milliamps.
             block: Accepted for API parity; ignored by the simulator.
+            timeout_s: Accepted as the real board's; the simulator's write
+                does not wait.
         """
         if mA == 0:
             # As the real board does: 0 is sent as the board's off.
@@ -371,36 +371,11 @@ class SimulatedLEDBoard:
         self._channel_states[channel] = 0
         self.exchange_command(f'LED{int(channel)}_OFF')
 
-    def led_on_fast(self, channel: int, mA: int) -> None:
-        """Fast write-only version of led_on for time-critical toggling.
-
-        Args:
-            channel: LED address (0-7).
-            mA: Drive current in milliamps.
-        """
-        self._channel_states[channel] = mA
-        self._write_command_fast(f'LED{int(channel)}_{int(mA)}')
-
-    def led_off_fast(self, channel: int) -> None:
-        """Fast write-only version of led_off for time-critical toggling.
-
-        Args:
-            channel: LED address (0-7).
-        """
-        self._channel_states[channel] = 0
-        self._write_command_fast(f'LED{int(channel)}_OFF')
-
     def leds_off(self) -> None:
         """Turn off every LED channel. Clears the cached per-channel state."""
         for ch in self._channel_states:
             self._channel_states[ch] = 0
         self.exchange_command('LEDS_OFF')
-
-    def leds_off_fast(self) -> None:
-        """Fast write-only version of leds_off."""
-        for ch in self._channel_states:
-            self._channel_states[ch] = 0
-        self._write_command_fast('LEDS_OFF')
 
     # ------------------------------------------------------------------
     # Engineering mode and diagnostics (match LEDBoard API)
@@ -479,73 +454,3 @@ class SimulatedLEDBoard:
         if ch in self._channel_states:
             return float(self._channel_states[ch])
         return 0.0
-
-    # ------------------------------------------------------------------
-    # Raw REPL stubs (match SerialBoard API surface)
-    # ------------------------------------------------------------------
-    def enter_raw_repl(self) -> bool:
-        """Stub: simulated raw REPL entry always succeeds.
-
-        Returns:
-            bool: Always True.
-        """
-        return True
-
-    def exit_raw_repl(self) -> None:
-        """Stub: simulated raw REPL exit is a no-op."""
-        pass
-
-    def repl_exec(self, code: str, timeout: int = 10) -> tuple[bytes, bytes]:
-        """Stub: pretend to execute code in raw REPL.
-
-        Args:
-            code: Source code to run (accepted but unused).
-            timeout: Execution timeout (accepted but unused).
-
-        Returns:
-            tuple[bytes, bytes]: Empty ``(stdout, stderr)`` tuple.
-        """
-        return (b'', b'')
-
-    def repl_list_files(self) -> list:
-        """Stub: simulator has no on-board filesystem.
-
-        Returns:
-            list: Always empty.
-        """
-        return []
-
-    def repl_read_file(self, filename: str, verify: bool = True):
-        """Stub: simulator has no on-board filesystem.
-
-        Args:
-            filename: File name (accepted but unused).
-            verify: SHA256 verify flag (accepted but unused).
-
-        Returns:
-            None: Always.
-        """
-        return None
-
-    def repl_write_file(self, filename: str, data) -> bool:
-        """Stub: simulator pretends every write succeeds.
-
-        Args:
-            filename: File name (accepted but unused).
-            data: File contents (accepted but unused).
-
-        Returns:
-            bool: Always True.
-        """
-        return True
-
-    def verify_firmware_running(self, timeout: int = 10) -> str:
-        """Stub: simulator firmware always reports running.
-
-        Args:
-            timeout: Maximum wait time in seconds (accepted but unused).
-
-        Returns:
-            str: Always ``'Simulated firmware running'``.
-        """
-        return 'Simulated firmware running'

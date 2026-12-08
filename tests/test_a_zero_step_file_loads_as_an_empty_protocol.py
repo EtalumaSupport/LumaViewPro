@@ -46,11 +46,11 @@ def test_the_shipped_default_loads_as_an_empty_protocol_carrying_the_files_own_f
     protocol = _load(SHIPPED_DEFAULT)
 
     assert isinstance(protocol, Protocol)
-    assert protocol.num_steps() == 0
-    assert (protocol.period_s(), protocol.duration_s()) == (20 * 60, 2 * 24 * 3600)
-    assert protocol.labware_id() == '96 well microplate'
-    assert protocol.capture_root() == ''
-    assert protocol.validate_steps(ObjectiveLoader().objectives, led_max_ma=1000) == []
+    assert protocol.num_steps == 0
+    assert (protocol.period_s, protocol.duration_s) == (20 * 60, 2 * 24 * 3600)
+    assert protocol.labware_id == '96 well microplate'
+    assert protocol.file_name_prefix == ''
+    assert protocol.validate_steps(ObjectiveLoader().objectives) == []
 
 
 def test_the_per_row_columns_keep_their_type_at_zero_rows():
@@ -61,7 +61,6 @@ def test_the_per_row_columns_keep_their_type_at_zero_rows():
     assert steps['Auto_Named'].dtype == bool
     assert pd.api.types.is_string_dtype(steps['Name'])
     assert steps['Video Config'].dtype == object
-    assert steps['Stim_Config'].dtype == object
 
 
 def test_a_zero_step_load_logs_nothing_for_a_step_that_does_not_exist(caplog):

@@ -20,10 +20,10 @@ import pytest
 from _lumascope.modules.exceptions import ArgumentRefusedError
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_session import ScopeSession
-from tests.scope_fakes import home_sim_scope
+from tests.scope_fakes import home_sim_scope, stand_in_startup_motion
 from tests.settings_fixtures import complete_settings
 from tests.frame_records import frame_record, plate
-from _lumascope.modules.layer_record import release_colors
+from _lumascope.modules.channel_record import release_colors
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ class TestAFactorySessionIsConfigured:
             == session.settings['objective_id']
         )
         assert session.scope.runtime_state.get_labware() is not None
-        assert session.scope.imaging.is_streaming()
+        assert session.scope.imaging.read_streaming()
 
     def test_a_bare_session_captures_and_saves(self, session, tmp_path):
         from _lumascope.modules.image_save import save_image
@@ -97,9 +97,34 @@ class TestSettingsHandedToAFactory:
         with pytest.raises(ArgumentRefusedError) as refused:
             ScopeSession.create(
                 ScopeSession.load_user_settings(str(tmp_path)),
-                source_path=str(tmp_path),
+                installation_path=str(tmp_path),
                 simulate=True,
             )
+        assert (refused.value.reason, refused.value.value) == ('not_an_installation', str(tmp_path))
+
+    def test_a_handed_root_without_a_template_is_the_callers_from_create_too(self, tmp_path):
+        """A folder the caller names that holds no template is not an installation.
+
+        The caller named the wrong folder: refused as theirs, from ``create``
+        as from ``load_user_settings``, never as an installation file to
+        reinstall."""
+        with pytest.raises(ArgumentRefusedError) as refused:
+            ScopeSession.create(
+                complete_settings(live_folder=str(tmp_path)),
+                installation_path=str(tmp_path),
+                simulate=True,
+            )
+        assert (refused.value.reason, refused.value.value) == ('not_an_installation', str(tmp_path))
+
+    def test_a_root_holding_settings_but_no_template_is_not_an_installation(self, tmp_path):
+        # A user's current.json alone (a folder copied by hand, say) does not
+        # make an installation: the template is what every key is merged from.
+        (tmp_path / 'data').mkdir()
+        (tmp_path / 'data' / 'current.json').write_text('{}', encoding='utf-8')
+
+        with pytest.raises(ArgumentRefusedError) as refused:
+            ScopeSession.load_user_settings(str(tmp_path))
+
         assert (refused.value.reason, refused.value.value) == ('not_an_installation', str(tmp_path))
 
 
@@ -115,26 +140,24 @@ class TestARefusingFactoryLeavesNothingBehind:
 
 
 class TestDisableHomingIsNoStartupMotion:
-    """`disable_homing=True` means no startup motion on any axis: the
+    """`skip_motion=True` means no startup motion on any axis: the
     turret is left where it is, like the stage, and no turret position
     is recorded. Positioning the turret without a home would drive an
     absolute move against a reference the caller asked us not to
     establish."""
 
-    def test_neither_the_home_nor_the_turret_move_is_issued(self, session):
+    def test_neither_the_home_nor_the_turret_move_is_issued(self, session, monkeypatch):
         attempts = []
-        session.settings['turret_position'] = 3
-
-        session.run_application_session(
-            disable_homing=True,
-            home_fn=lambda axis: attempts.append(('home', axis)),
-            turret_fn=lambda slot: attempts.append(('turret', slot)),
+        stand_in_startup_motion(
+            monkeypatch,
+            session,
+            home=lambda target: attempts.append(('home', target)),
+            turret=lambda slot: attempts.append(('turret', slot)),
         )
 
-        assert attempts == [], f'homing disabled must issue no motion, got {attempts}'
-        assert session.settings['turret_position'] == 3, (
-            'the recorded turret position must be left as it was'
-        )
+        session.startup_motion(skip_motion=True)
+
+        assert attempts == [], f'a skipped motion must issue no motion, got {attempts}'
 
     def test_the_stage_is_not_placed_at_the_sample_either(self, session):
         """No startup motion means none, including the simulator's own
@@ -145,29 +168,27 @@ class TestDisableHomingIsNoStartupMotion:
         rather than guessing where it is. Skipping the home therefore has
         to skip the placement too, and this pins that they stay together.
         """
-        session.run_application_session(disable_homing=True)
+        session.startup_motion(skip_motion=True)
 
         assert session.scope.motion.get_current_position('Z') == pytest.approx(0.0, abs=1.0), (
-            'homing disabled must leave the stage untouched at its unhomed origin'
+            'a skipped motion must leave the stage untouched at its unhomed origin'
         )
 
 
 class TestTheSimulatorStartsWhereItsSampleIs:
     """Bring-up leaves a simulated stage at the height its own camera says
-    the sample sits at, not at the floor where homing leaves it.
+    the sample sits at, not where homing leaves it.
 
-    Homing to the bottom of travel is correct and shared with the real
-    instrument. The difference is what happens next: a real operator
-    focuses, and in the simulator nobody did, so every session started
-    5 mm from the specimen -- far enough that a z-stack asked for slices
-    below zero and an autofocus sweep began on nothing.
+    Where the board's home ends Z is shared with the real instrument. The
+    difference is what happens next: a real operator focuses, and in the
+    simulator nobody did, so every session started away from the specimen,
+    where an autofocus sweep began on nothing.
     """
 
-    def test_bringup_leaves_z_off_the_floor_and_near_the_sample(self, session):
-        session.run_application_session()
+    def test_bringup_leaves_z_near_the_sample(self, session):
+        session.startup_motion()
 
         z = session.scope.motion.get_current_position('Z')
-        assert z > 0.0, 'bring-up left the stage at the bottom of travel, where no sample is'
 
         # Read from the camera rather than restated here: the point is that
         # one simulated scene holds one idea of where the sample is, so a
@@ -185,7 +206,7 @@ class TestTheSimulatorStartsWhereItsSampleIs:
         s = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            simulated=SimulatedScope(focal_spread_um=25.0),
+            simulated_scope=SimulatedScope(focal_spread_um=25.0),
         )
         try:
             camera = s.scope._camera_driver
@@ -194,13 +215,32 @@ class TestTheSimulatorStartsWhereItsSampleIs:
             s.shutdown()
             s.scope.disconnect()
 
+    def test_a_focal_spread_that_is_no_distance_is_refused_as_the_record_is_built(self):
+        # An infinite spread drew a NaN focus for the sample; whichever host
+        # builds the record, the record is the one judge.
+        wrong = []
+        for spread, reason in (
+            (float('inf'), 'not_a_number'),
+            (float('nan'), 'not_a_number'),
+            (-5.0, 'fault_bound'),
+        ):
+            try:
+                SimulatedScope(focal_spread_um=spread)
+            except ArgumentRefusedError as refused:
+                if (refused.reason, refused.argument) != (reason, 'focal_spread_um'):
+                    wrong.append(f'{spread!r}: {refused.reason!r} {refused.argument!r}')
+            else:
+                wrong.append(f'{spread!r}: was not refused')
+        assert not wrong, '\n'.join(wrong)
+        assert SimulatedScope(focal_spread_um=0).focal_spread_um == 0
+
     def test_a_focal_spread_is_refused_on_a_real_scope(self, tmp_path):
         with pytest.raises(ArgumentRefusedError) as refused:
             ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path)),
-                simulated=SimulatedScope(focal_spread_um=25.0),
+                simulated_scope=SimulatedScope(focal_spread_um=25.0),
             )
         assert (refused.value.reason, refused.value.argument) == (
             'needs_simulated_scope',
-            'simulated',
+            'simulated_scope',
         )

@@ -41,11 +41,11 @@ def _record(illumination_ma=None):
         exposure_ms=12.5,
         gain_db=3.0,
         black_level=4.0,
-        illumination_ma={3: 40.0} if illumination_ma is None else illumination_ma,
+        illumination_by_address_ma={3: 40.0} if illumination_ma is None else illumination_ma,
         frames_summed=2,
         frame_significant_bits=12,
         camera_timestamp_ticks=1000,
-        camera_tick_hz=1_000_000_000,
+        camera_timestamp_tick_hz=1_000_000_000,
         frame_id=7,
         camera_model='simulated',
     )
@@ -72,12 +72,12 @@ def test_the_builder_records_its_frame_with_the_live_scope_unreachable(sim_scope
         fallback_focus=None,
     )
 
-    assert metadata['exposure_time_ms'] == 12.5
+    assert metadata['exposure_ms'] == 12.5
     assert metadata['gain_db'] == 3.0
     assert metadata['black_level'] == 4.0
     assert metadata['illumination_ma'] == 40.0
     assert metadata['frames_summed'] == 2
-    assert metadata['plate']['well_label'] == 'A1'
+    assert metadata['labware']['well_label'] == 'A1'
     assert metadata['timestamp_iso'] == (
         datetime.datetime(2026, 9, 29, 12, 0, 0, 123456).astimezone().isoformat()
     )
@@ -111,10 +111,10 @@ def test_a_frame_whose_led_was_off_records_no_current(sim_scope):
     )
 
     assert 'illumination_ma' not in metadata
-    assert 'well_label' not in metadata['plate']
+    assert 'well_label' not in metadata['labware']
 
 
 def test_a_record_cannot_be_changed_after_the_capture():
     record = _record()
     with pytest.raises(TypeError):
-        record.illumination_ma[3] = 0.0
+        record.illumination_by_address_ma[3] = 0.0

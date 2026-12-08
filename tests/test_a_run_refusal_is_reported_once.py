@@ -44,7 +44,7 @@ def _refuse_through_the_protocols_api():
 @pytest.mark.parametrize('refuse', [_refuse_through_the_runner, _refuse_through_the_protocols_api])
 def test_a_funnel_refusal_is_one_warning_line_naming_its_reason(centre_posts, caplog, refuse):
     """Raised by the funnel, reported by the GUI's boundary a person's press sits behind."""
-    from ui.ui_helpers import run_reported
+    from _lumascope.modules.gui_request import run_reported
 
     refused = []
 
@@ -74,7 +74,7 @@ def test_a_funnel_refusal_is_one_warning_line_naming_its_reason(centre_posts, ca
 
 def test_a_refusals_words_are_its_sentence():
     run = ProtocolRunRefusedError(reason='already_running', message='Stop it first.')
-    recording = RecordingRefusedError(reason='camera_exposure_unknown', message='No exposure.')
+    recording = RecordingRefusedError(reason='other_led_lit', message='Another LED is lit.')
     for refusal in (run, recording):
         assert isinstance(refusal, Refusal)
         assert str(refusal) == refusal.message, 'str() must be the sentence, not reason: message'
@@ -103,5 +103,5 @@ def test_a_crashed_check_is_one_error_with_both_tracebacks(centre_posts, caplog)
     )
     assert len(centre_posts) == 1
     assert centre_posts[0].severity == Severity.ERROR
-    assert centre_posts[0].title == 'Cannot validate protocol'
-    assert centre_posts[0].message == 'Pre-run validation could not run.'
+    assert centre_posts[0].title == 'Cannot Validate Protocol'
+    assert centre_posts[0].detail == 'Pre-run validation could not run.'

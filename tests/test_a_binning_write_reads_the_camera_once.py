@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from tests.camera_fakes import bare_ids_camera, bare_pylon_camera
+from tests.camera_fakes import IDS_NODES_A_BARE_BODY_LACKS, bare_ids_camera, bare_pylon_camera
 
 
 def test_pylon_reads_the_binning_once_and_the_frame_not_at_all():
@@ -25,7 +25,7 @@ def test_pylon_reads_the_binning_once_and_the_frame_not_at_all():
     for node in ('BinningVertical', 'BinningHorizontal'):
         getattr(cam.active, node).GetValue.return_value = 1
 
-    assert cam.set_binning_size(2) is True
+    cam.set_binning_size(2)
 
     reads = {
         node: getattr(cam.active, node).GetValue.call_count
@@ -46,9 +46,10 @@ def test_ids_reads_the_binning_once_and_the_frame_not_at_all():
         return nodes[name]
 
     cam.remote_nodemap = MagicMock()
+    cam.remote_nodemap.HasNode.side_effect = lambda name: name not in IDS_NODES_A_BARE_BODY_LACKS
     cam.remote_nodemap.FindNode.side_effect = find
 
-    assert cam.set_binning_size(2) is True
+    cam.set_binning_size(2)
 
     reads = {
         node: nodes[node].Value.call_count if node in nodes else 0

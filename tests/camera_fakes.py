@@ -12,13 +12,15 @@ constructible in the first place.
 from __future__ import annotations
 
 import dataclasses
-import queue as _queue_mod
+import logging
+import threading
 import time
 from types import MappingProxyType
-from unittest.mock import MagicMock
+from unittest.mock import DEFAULT, MagicMock
 
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import Camera, Frame, ImageHandlerBase
+from tests.pypylon_stub import PlaceholderParameter
 
 
 def _base_state(cam):
@@ -28,10 +30,18 @@ def _base_state(cam):
     gains reaches every fake; hand-kept copies drifted (the Pylon fake
     lacked ``_device_removed``, so its disconnect at GC raised inside
     whichever test was running).
+
+    The fake is disconnected when the test that built it ends. One left
+    connected is disconnected by its ``__del__`` at a later collection, and
+    a fake marked removed, or with a handle that lacks a teardown call,
+    logs a WARNING then, inside whichever test is running.
     """
+    from tests.scope_fakes import disconnect_when_the_test_ends
+
     cam.connect = lambda: None
     Camera.__init__(cam)
     del cam.connect
+    disconnect_when_the_test_ends(cam)
     return cam
 
 
@@ -52,14 +62,95 @@ def bare_pylon_camera():
     cam = _base_state(pyloncamera.PylonCamera.__new__(pyloncamera.PylonCamera))
     cam.active = MagicMock()
     cam.active.IsGrabbing.return_value = False
-    # Set by __init__, which __new__ skips: no pixel format read yet.
+    # Set by __init__, which __new__ skips: no pixel format read yet, and
+    # no PYLON_CAMEMU, so a real Basler.
     cam._pixel_format_cache = None
+    cam._use_camera_emulation = False
+    cam._grab_strategy_name = pyloncamera._DEFAULT_GRAB_STRATEGY
     cam._mark_disconnected = MagicMock()
     # At GC, __del__ calls disconnect(), which blocks up to 2s in
     # _wait_for_acquisition_idle against the MagicMock; stub it so plain
     # fakes tear down fast.
     cam._wait_for_acquisition_idle = MagicMock(return_value=True)
+    from pypylon import genicam
+
+    # The body's reverse nodes, typed; a name removed is a node it lacks,
+    # for which pypylon's GetNode answers a placeholder.
+    cam.reverse_nodes = _reverse_nodes(genicam.IBoolean)
+    reverses = tuple(cam.reverse_nodes)
+
+    # The body's gain and exposure nodes, answering a daA3840's ranges in
+    # Mono8 (0-48 dB, 14 us - 10 s), so a range read meets numbers, as on a
+    # real body. A test replaces one to give another range.
+    cam.range_nodes = {
+        'Gain': _float_node(genicam, 0.0, 48.0),
+        'ExposureTime': _float_node(genicam, 14.0, 10_000_000.0),
+    }
+    for name, node in cam.range_nodes.items():
+        setattr(cam.active, name, node)
+
+    # Any other name is the camera attribute's node, as on pypylon, where
+    # ``camera.<Name>`` and ``GetNodeMap().GetNode('<Name>')`` are one node:
+    # a test sets a node's answer on the attribute and the driver's lookup
+    # finds it.
+    def get_node(name):
+        if name in reverses and name not in cam.reverse_nodes:
+            return PlaceholderParameter(name)
+        if name in cam.range_nodes:
+            return cam.range_nodes[name]
+        if name in cam.reverse_nodes:
+            return cam.reverse_nodes[name]
+        return getattr(cam.active, name)
+
+    cam.active.GetNodeMap.return_value.GetNode.side_effect = get_node
+    for getter in _NODE_MAP_GETTERS:
+        contains_what_get_node_answers(getattr(cam.active, getter).return_value)
     return cam
+
+
+# The instant camera's node maps, each a MagicMock on the fake handle.
+_NODE_MAP_GETTERS = (
+    'GetNodeMap',
+    'GetTLNodeMap',
+    'GetStreamGrabberNodeMap',
+    'GetInstantCameraNodeMap',
+)
+
+
+def contains_what_get_node_answers(nodemap: MagicMock) -> None:
+    """Make a MagicMock node map's ``Contains`` answer as pypylon's does: True
+    unless its ``GetNode`` answers a placeholder for the name.
+
+    It follows whatever ``GetNode`` answers at the time, so a test that sets
+    a new ``side_effect`` keeps the map's ``Contains`` in step; a ``GetNode``
+    with no function behind it (a fixed node, or a raise) is a map holding
+    every name, and its ``GetNode`` answers the lookup.
+    """
+
+    def contains(name):
+        answer = nodemap.GetNode.side_effect
+        if not callable(answer):
+            return True
+        return not isinstance(answer(name), PlaceholderParameter)
+
+    nodemap.Contains.side_effect = contains
+
+
+def _float_node(genicam, low: float, high: float) -> MagicMock:
+    """A float node reporting ``low`` to ``high``, with no fixed increment."""
+    node = MagicMock()
+    node.GetMin.return_value = low
+    node.GetMax.return_value = high
+    node.GetIncMode.return_value = genicam.noIncrement
+    return node
+
+
+def _reverse_nodes(boolean_node) -> dict:
+    """A body's ``ReverseY`` and ``ReverseX``: typed, writable, holding False,
+    as the connect-time orientation meets a real body's. A test replaces one
+    (an absent node is a name removed, for the Pylon map; a read-only one is
+    built ``writable=False``)."""
+    return {name: boolean_node(False, writable=True) for name in ('ReverseY', 'ReverseX')}
 
 
 def disconnectable_pylon_camera():
@@ -104,14 +195,6 @@ def init_configurable_pylon_camera():
     return cam
 
 
-def fake_trigger_entry(symbolic: str, available: bool = True):
-    """One TriggerSelector.GetEntries() element for init-config tests."""
-    entry = MagicMock()
-    entry.IsAvailable.return_value = available
-    entry.GetSymbolic.return_value = symbolic
-    return entry
-
-
 class FakeDiagNode:
     """Nodemap node returning a queued sequence of values (last repeats)."""
 
@@ -127,20 +210,25 @@ class FakeDiagNode:
 class RecordingNodeMap:
     """GetNode-style nodemap that records every requested node name.
 
-    Missing names return None (the camera-nodemap missing-node shape);
-    present names return a FakeDiagNode. Pass FakeDiagNode instances as
-    values for multi-read sequences (e.g. pre/post counter reads).
+    A missing name is one ``Contains`` answers False for and ``GetNode`` a
+    placeholder for, as pypylon's map does; present names return a
+    FakeDiagNode. A name is recorded when the map is asked whether it holds
+    it. Pass FakeDiagNode instances as values for multi-read sequences
+    (e.g. pre/post counter reads).
     """
 
     def __init__(self, values=None):
         self.requested = []
         self._values = dict(values or {})
 
-    def GetNode(self, name):
+    def Contains(self, name):
         self.requested.append(name)
+        return self._values.get(name) is not None
+
+    def GetNode(self, name):
         value = self._values.get(name)
         if value is None:
-            return None
+            return PlaceholderParameter(name)
         return value if isinstance(value, FakeDiagNode) else FakeDiagNode(value)
 
 
@@ -157,13 +245,25 @@ def diag_snapshot_pylon_camera(camera_values=None, grabber_values=None):
     return cam, nodemap, grabber_nodemap
 
 
+def nodemaps_answer_attributes(cam):
+    """Make the fake camera's device and stream-grabber nodemaps hand back
+    the nodes its attributes hold, as pypylon's do: ``camera.<Name>`` and
+    ``camera.GetNodeMap().GetNode('<Name>')`` are one node, as are
+    ``camera.StreamGrabber.<Name>`` and the stream grabber map's. A test
+    then sets a node's answer on the attribute and the driver finds it by
+    either path."""
+    cam.active.GetNodeMap.return_value.GetNode.side_effect = lambda name: getattr(cam.active, name)
+    cam.active.GetStreamGrabberNodeMap.return_value.GetNode.side_effect = lambda name: getattr(
+        cam.active.StreamGrabber, name
+    )
+    return cam
+
+
 def stats_poll_pylon_camera():
     """bare_pylon_camera prepared so one REAL _stats_poller_loop cycle
-    runs deterministically: the one-shot validation walk is skipped and
-    the live fps / temperature reads return plain values (tests override
-    per-node mocks as needed)."""
-    cam = bare_pylon_camera()
-    cam._pylon_self_validation_done = True
+    runs deterministically: the live fps / temperature reads return plain
+    values (tests override per-node mocks as needed)."""
+    cam = nodemaps_answer_attributes(bare_pylon_camera())
     cam.active.BslResultingAcquisitionFrameRate.GetValue.return_value = 30.0
     cam.active.TemperatureState.GetValue.return_value = 'Ok'
     return cam
@@ -179,16 +279,13 @@ def run_one_stats_poll(cam):
 
 
 class WriteRecorderNode:
-    """Chunk-config style node recording every ``.Value = x`` write."""
+    """Chunk-config style node recording every value written to it."""
 
     def __init__(self):
-        object.__setattr__(self, 'writes', [])
+        self.writes = []
 
-    def __setattr__(self, name, value):
-        if name == 'Value':
-            self.writes.append(value)
-        else:
-            object.__setattr__(self, name, value)
+    def SetValue(self, value):
+        self.writes.append(value)
 
 
 def chunk_config_pylon_camera(advertised):
@@ -199,16 +296,9 @@ def chunk_config_pylon_camera(advertised):
     cam = bare_pylon_camera()
     cam.is_grabbing = lambda: False
     fake = cam.active
-    entries = []
-    for name in advertised:
-        entry = MagicMock()
-        entry.GetSymbolic.return_value = name
-        entries.append(entry)
-    selector_node = MagicMock()
-    selector_node.GetEntries.return_value = entries
-    fake.GetNodeMap.return_value.GetNode.return_value = selector_node
     fake.ChunkModeActive = WriteRecorderNode()
     fake.ChunkSelector = WriteRecorderNode()
+    fake.ChunkSelector.GetSymbolics = lambda: list(advertised)
     fake.ChunkEnable = WriteRecorderNode()
     return cam
 
@@ -242,21 +332,31 @@ class FakeAutoRoiCamera:
         self._roi_h_cap = roi_h_cap if roi_h_cap is not None else sensor_h
 
         class _Sensor:
+            Min = 0
+
             def __init__(self, maximum):
                 self.Max = maximum
 
         class _Recorder:
             def __init__(self, name):
                 self._name = name
+                # No value yet: no write is skipped as already made.
+                self._value = float('nan')
 
             def SetValue(self, value):
                 cam.calls.append((self._name, value))
+                self._value = value
+
+            def GetValue(self):
+                return self._value
 
         class _GainLimit(_Recorder):
             Min = 0.0
             Max = 24.0
 
         class _WidthNode:
+            Min = 0
+
             @property
             def Max(self):
                 return min(cam._roi_w_cap, cam._sensor_w - cam._off_x)
@@ -270,6 +370,8 @@ class FakeAutoRoiCamera:
                 cam.calls.append(('AutoFunctionROIWidth', value))
 
         class _HeightNode:
+            Min = 0
+
             @property
             def Max(self):
                 return min(cam._roi_h_cap, cam._sensor_h - cam._off_y)
@@ -283,6 +385,8 @@ class FakeAutoRoiCamera:
                 cam.calls.append(('AutoFunctionROIHeight', value))
 
         class _OffsetXNode:
+            Min = 0
+
             @property
             def Max(self):
                 return cam._sensor_w - cam._roi_w
@@ -296,6 +400,8 @@ class FakeAutoRoiCamera:
                 cam.calls.append(('AutoFunctionROIOffsetX', value))
 
         class _OffsetYNode:
+            Min = 0
+
             @property
             def Max(self):
                 return cam._sensor_h - cam._roi_h
@@ -319,6 +425,54 @@ class FakeAutoRoiCamera:
         self.AutoFunctionROIHeight = _HeightNode()
         self.AutoFunctionROIOffsetX = _OffsetXNode()
         self.AutoFunctionROIOffsetY = _OffsetYNode()
+        self.AutoFunctionROIUseBrightness = _Recorder('AutoFunctionROIUseBrightness')
+
+        class _ExposureLimit(_Recorder):
+            """An AutoExposureTime limit, in us, refusing a value that would
+            put the lower limit above the upper, as the SDK refuses it."""
+
+            Min = 20.0
+            Max = 10_000_000.0
+
+            def __init__(self, name, value, below=None):
+                super().__init__(name)
+                self._value = value
+                self._below = below
+
+            def SetValue(self, value):
+                lower, upper = (
+                    (value, self._partner._value) if self._below else (self._partner._value, value)
+                )
+                if lower > upper:
+                    raise RuntimeError(
+                        f'{self._name}.SetValue({value}) out of range: lower {lower} '
+                        f'above upper {upper}'
+                    )
+                super().SetValue(value)
+
+        # Held from an earlier arm: the sensor minimum and a 0.5 ms ceiling.
+        self.AutoExposureTimeLowerLimit = _ExposureLimit(
+            'AutoExposureTimeLowerLimit', 20.0, below=True
+        )
+        self.AutoExposureTimeUpperLimit = _ExposureLimit('AutoExposureTimeUpperLimit', 500.0)
+        self.AutoExposureTimeLowerLimit._partner = self.AutoExposureTimeUpperLimit
+        self.AutoExposureTimeUpperLimit._partner = self.AutoExposureTimeLowerLimit
+        self.GainAuto = _Recorder('GainAuto')
+        self.ExposureAuto = _Recorder('ExposureAuto')
+
+    def GetNodeMap(self):
+        """The camera's node map: its attributes are its nodes, as pypylon's
+        ``camera.<Name>`` and ``GetNodeMap().GetNode('<Name>')`` are one node."""
+        camera = self
+
+        class _NodeMap:
+            def Contains(self, name):
+                return hasattr(camera, name)
+
+            def GetNode(self, name):
+                return getattr(camera, name)
+
+        return _NodeMap()
 
     @property
     def roi(self):
@@ -332,6 +486,12 @@ def auto_roi_pylon_camera(**kwargs):
     cam = bare_pylon_camera()
     cam.active = FakeAutoRoiCamera(**kwargs)
     return cam
+
+
+# The nodes a bare IDS body lacks, though its stand-in nodemap answers every
+# other name: the conversion-gain node, as firmware 3.93 lacks it, so a
+# readout write has no mode to keep unless a test plants the node.
+IDS_NODES_A_BARE_BODY_LACKS = frozenset({'HighConversionGain'})
 
 
 def bare_ids_camera():
@@ -367,6 +527,19 @@ def bare_ids_camera():
     # get_frame_size run against real state.
     cam._sensor_max = None
     cam._offset_min = (0, 0)
+    from ids_peak import ids_peak
+
+    # The body's reverse nodes, typed; a name removed is a node it lacks.
+    cam.reverse_nodes = _reverse_nodes(ids_peak.BooleanNode)
+    reverses = tuple(cam.reverse_nodes)
+    cam.remote_nodemap.HasNode.side_effect = lambda name: (
+        name in cam.reverse_nodes
+        if name in reverses
+        else False
+        if name in IDS_NODES_A_BARE_BODY_LACKS
+        else DEFAULT
+    )
+    cam.remote_nodemap.FindNode.side_effect = lambda name: cam.reverse_nodes.get(name, DEFAULT)
     return cam
 
 
@@ -411,7 +584,7 @@ def bare_grab_worker():
     parent = bare_pylon_camera()
     base = ImageHandlerBase()
     base._record_failure = MagicMock(return_value=False)
-    worker = pyloncamera._PylonImageGrabWorker(parent, base, _queue_mod.Queue(maxsize=1))
+    worker = pyloncamera._PylonImageGrabWorker(parent, base)
     return worker, base
 
 
@@ -444,6 +617,7 @@ def delivered_frame(
     chunks=None,
     *,
     seq: int = 1,
+    stored: int | None = None,
     significant_bits: int | None = None,
     arrived_ns: int | None = None,
     wall_ns: int | None = None,
@@ -452,7 +626,8 @@ def delivered_frame(
 
     Built the way ``ImageHandlerBase._store_frame`` builds one: read-only
     pixels (a read-only view, so the caller's array stays its own) and
-    read-only chunks. ``significant_bits`` defaults to the container width;
+    read-only chunks. ``stored`` defaults to ``seq`` (every frame handed
+    over was stored); ``significant_bits`` to the container width;
     ``arrived_ns`` and ``wall_ns`` to the host's clocks now.
     """
     view = image.view()
@@ -460,6 +635,7 @@ def delivered_frame(
     return Frame(
         image=view,
         seq=seq,
+        stored=stored if stored is not None else seq,
         arrived_ns=arrived_ns if arrived_ns is not None else host_clock.steady_ns(),
         wall_ns=wall_ns if wall_ns is not None else host_clock.wall_ns(),
         significant_bits=(
@@ -489,12 +665,11 @@ def frames_carrying(monkeypatch, driver, pixels) -> None:
     A stand-in by design for content the simulator cannot be told to make (a
     dark frame, a blown one, a sequence): the frame is still the camera's own
     -- its arrival number, times, depth and chunks -- with only its image
-    swapped, read-only as a stored image is. Both grab paths are covered, the
-    capture's ``grab_new_capture`` and the buffered ``grab``; a test that
-    runs the preview or an auto-gain lock beside it would draw from
-    ``pixels`` too.
+    swapped, read-only as a stored image is. Only ``grab`` is swapped: the
+    simulated camera's ``grab_new_capture`` reads its frame through it, so a
+    swap of both would draw two arrays for one frame. A test that runs the
+    preview or an auto-gain lock beside it would draw from ``pixels`` too.
     """
-    real_new_capture = driver.grab_new_capture
     real_grab = driver.grab
 
     def carrying(frame):
@@ -504,7 +679,75 @@ def frames_carrying(monkeypatch, driver, pixels) -> None:
         image.flags.writeable = False
         return dataclasses.replace(frame, image=image)
 
-    monkeypatch.setattr(
-        driver, 'grab_new_capture', lambda timeout_s: carrying(real_new_capture(timeout_s))
-    )
     monkeypatch.setattr(driver, 'grab', lambda: carrying(real_grab()))
+
+
+class _StreamStopped(logging.Handler):
+    """Set when the simulated camera says its stream has stopped.
+
+    The sensor loop says so at the top of its first stalled pass, after any
+    frame it had in hand is stored, so from then on the buffer holds one
+    frame until the stall ends.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.stopped = threading.Event()
+
+    def emit(self, record):
+        if 'simulated stall: frames stopped' in record.getMessage():
+            self.stopped.set()
+
+
+@dataclasses.dataclass(frozen=True)
+class BufferedAtCapture:
+    """The frame the stall's capture took, and the buffer's sequence number read straight after it."""
+
+    captured: object
+    seq: int
+
+
+def stall_with_a_frame_buffered(
+    scope, for_s: float = 600.0, wait_s: float = 10.0
+) -> BufferedAtCapture:
+    """Stall a simulated scope's stream with a frame in its buffer, which then stays put.
+
+    A capture first, so the buffer holds a frame; then the stall, returned
+    from once the sensor says it has stopped. ``scope.simulation.clear()``
+    lifts it. What the capture took and the buffer held then are returned,
+    so a test reading the buffer later can say whether it found that frame,
+    an earlier one, or one delivered after the capture.
+    """
+    captured = scope.imaging.capture_image(force_to_8bit=False)
+    _image, frame = scope.imaging.buffered_image(force_to_8bit=False)
+    at_capture = BufferedAtCapture(captured, frame.seq)
+    watcher = _StreamStopped()
+    logger = logging.getLogger('LVP')
+    logger.addHandler(watcher)
+    try:
+        scope.simulation.stall_stream(0.0, for_s)
+        assert watcher.stopped.wait(wait_s), 'the simulated stream never stopped'
+    finally:
+        logger.removeHandler(watcher)
+    return at_capture
+
+
+def bundled_libusb_in_use(monkeypatch) -> None:
+    """The FX2's gate decided with the bundled libusb in use, for a test that stands in for pyusb and usb1.
+
+    The tests' stub pyusb loads no library, so a gate decided in the test
+    process reads it refused; a test whose stand-in libraries play a host
+    where it loaded says so here, before its first library call.
+    """
+    from _lumascope.drivers import fx2driver
+
+    monkeypatch.setattr(
+        fx2driver,
+        '_FX2_GATE',
+        fx2driver._Fx2Gate(
+            library_path='/stand-in/libusb-1.0.dylib',
+            library_refusal=None,
+            refusal_words=None,
+            library_version=None,
+        ),
+    )

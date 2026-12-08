@@ -27,6 +27,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.scope_session import ScopeSession
 from tests.test_a_command_for_absent_motion_hardware_is_refused import _session
 from tests.test_run_refusal_contract import _make_single_step_protocol
+from _lumascope.modules.lumascope_api.camera import CameraAutoMode
 
 
 @pytest.fixture(scope='module')
@@ -56,10 +57,10 @@ def test_a_number_reaches_the_member_as_the_python_number_it_means(session):
 
 
 def test_a_setting_written_as_a_numpy_number_is_stored_as_the_python_one(session):
-    session.update_settings('video.max_fps', np.int64(25))
-    assert type(session.get_setting('video.max_fps')) is int
-    session.update_settings('video.max_fps', np.float64(30.0))
-    assert type(session.get_setting('video.max_fps')) is float
+    session.set_setting('video.max_fps', np.int64(25))
+    assert type(session.setting('video.max_fps')) is int
+    session.set_setting('video.max_fps', np.float64(30.0))
+    assert type(session.setting('video.max_fps')) is float
 
 
 def test_a_numpy_index_reaches_a_protocol_step_as_an_int():
@@ -94,17 +95,21 @@ def test_a_float_is_not_a_whole_number(session):
 
 def test_none_is_taken_only_where_the_signature_says_so(session):
     refused = _refused(
-        lambda: session.scope.motion.start_home(None), 'MotionAPI.start_home', 'axis'
+        lambda: session.scope.motion.start_home(None), 'MotionAPI.start_home', 'target'
     )
     assert refused.declared == 'HomeTarget'
-    _refused(lambda: session.saved_focus_z_um(None), 'ScopeSession.saved_focus_z_um', 'channel')
+    _refused(
+        lambda: session.channel_settings(None),
+        'ScopeSession.channel_settings',
+        'channel',
+    )
 
 
 @pytest.mark.parametrize('member', ['start_zstack', 'start_autofocus'])
 def test_a_run_given_no_layer_is_told_none_is_selected(session, member):
     """The GUI hands the open drawer's channel, None when no drawer is open:
     these two take None and answer it by name, naming the argument."""
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     with pytest.raises(ArgumentRefusedError) as refused:
         getattr(runner, member)(channel=None)
     assert refused.value.reason == 'no_channel_selected'
@@ -134,7 +139,7 @@ def test_a_union_takes_each_of_its_types_and_nothing_else():
 
 
 def test_a_class_is_taken_only_as_itself(session):
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     _refused(
         lambda: runner.start_single_scan(protocol=MagicMock()),
         'ProtocolRunner.start_single_scan',
@@ -144,7 +149,7 @@ def test_a_class_is_taken_only_as_itself(session):
 
 def test_a_dictionary_a_callable_and_a_duration_are_held_to_their_kinds(session):
     _refused(
-        lambda: session.scope.camera.set_auto_gain(True, ['not', 'a', 'dict']),
+        lambda: session.scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, ['not', 'a', 'dict']),
         'CameraAPI.set_auto_gain',
         'settings',
     )
@@ -154,15 +159,15 @@ def test_a_dictionary_a_callable_and_a_duration_are_held_to_their_kinds(session)
         'listener',
     )
     protocol = _make_single_step_protocol()
-    before = protocol.period_s()
+    before = protocol.period_s
     _refused(
         lambda: session.set_protocol_schedule(
-            protocol, period_s='5', duration_s=protocol.duration_s()
+            protocol, period_s='5', duration_s=protocol.duration_s
         ),
         'ScopeSession.set_protocol_schedule',
         'period_s',
     )
-    assert protocol.period_s() == before
+    assert protocol.period_s == before
 
 
 def test_the_refusal_says_which_member_takes_what(session):
@@ -175,6 +180,14 @@ def test_the_refusal_says_which_member_takes_what(session):
     assert str(refused) == (
         "ScopeSession.select_labware takes labware_id as str; ['96 well microplate'] is a list."
     )
+
+
+def test_the_refusal_names_the_type_given_with_its_own_article(session):
+    """The type is named as a person reads it: "an int", not "a int"."""
+    refused = _refused(
+        lambda: session.select_labware(96), 'ScopeSession.select_labware', 'labware_id'
+    )
+    assert str(refused) == 'ScopeSession.select_labware takes labware_id as str; 96 is an int.'
 
 
 def test_a_member_with_nothing_to_check_is_the_one_marked():
@@ -199,7 +212,9 @@ def test_a_static_and_a_class_member_are_still_reached_through_the_class(tmp_pat
         ScopeSession.load_user_settings(tmp_path)
     assert refused.value.reason == 'not_an_installation'
     _refused(
-        lambda: ScopeSession.load_user_settings(7), 'ScopeSession.load_user_settings', 'source_path'
+        lambda: ScopeSession.load_user_settings(7),
+        'ScopeSession.load_user_settings',
+        'installation_path',
     )
     _refused(
         lambda: ScopeSession.create(settings=7, simulate=True), 'ScopeSession.create', 'settings'

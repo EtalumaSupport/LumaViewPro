@@ -8,16 +8,16 @@ emailing to support@etaluma.com.
 
 A report is made by ``ScopeSession.make_support_report``, the one way every
 client makes one: the GUI's "Generate Support Report" button, REST, the SDK
-and a script. The report is built on that session and its scope.
+and a script. The report is built on that session and its scope, and every
+folder it collects from is that session's: the captures from its live
+folder, the data and the logs from its installation (``scope.installation_path``),
+the logs from this process's own log folder too. A script's session may run
+on an installation that is not the process's.
 
 Config file retrieval:
   - Uses MicroPython raw REPL to read files directly from the RP2040
     filesystem (similar to Thonny). No custom firmware command needed.
     Temporarily interrupts firmware, reads files, then soft-resets.
-
-Recent protocols list (reusable from GUI):
-    from _lumascope.modules.tech_support_report import get_recent_protocols
-    protocols = get_recent_protocols(10)
 """
 
 import contextlib
@@ -36,16 +36,25 @@ import sys
 import tempfile
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
-import platformdirs
-
+from _lumascope.lib.real_numbers import is_finite_number, is_integer_number, whole_number_in
+from _lumascope.drivers import motorconfig
 from _lumascope.drivers.exceptions import CameraUsbLookupFailedError, HardwareError
-from _lumascope.drivers.usb_driver_binding import DeviceBinding
-from _lumascope.lvp_logger import collect_installed_packages
-from _lumascope.modules import recording_frames, settings_init
+from _lumascope.drivers.usb_census import CensusDevice, read_device_list
+from _lumascope.drivers.usb_driver_binding import (
+    BoundDriver,
+    DeviceBinding,
+    UsbIdentityState,
+    setupapi_log_excerpt,
+    signing_facts,
+    store_inf_folder,
+)
+from _lumascope.lvp_logger import collect_installed_packages, logging_started
+from _lumascope.modules import recording_frames
 from _lumascope.modules import wall_time
+from _lumascope.modules import windows_update
 from _lumascope.modules.exceptions import (
     HARDWARE_STATE_REASONS,
     AxisStateUnknownError,
@@ -57,19 +66,18 @@ from _lumascope.modules.exceptions import (
     MoveNotCompletedError,
     SupportReportNotSavedError,
 )
-from _lumascope.modules.lumascope_api.bring_up import CAUSE_PHRASES
-from _lumascope.modules.lumascope_api.diagnostics import (
-    LedCommandSet,
-    NOT_CONNECTED,
-    is_board_reply,
-)
+from _lumascope.modules.lumascope_api.bring_up import REASON_PHRASES
+from _lumascope.modules.lumascope_api.diagnostics import LedCommandSet
 from _lumascope.modules.path_utils import (
-    desktop_folder,
+    CaptureLocationError,
     folder_to_make,
     get_log_dir,
-    get_source_root,
+    require_capture_location,
+    resolve_data_file,
+    written_whole,
 )
 from _lumascope.modules.protocol import Protocol
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules.api_surface import ProgressCallback, api, api_fields
 
@@ -77,7 +85,10 @@ if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.illumination import IlluminationAPI
     from _lumascope.modules.lumascope_api.motion import MotionAPI
 
-logger = logging.getLogger(__name__)
+# Under LVP, never ``__name__``: a session's logging hangs the bundle on
+# LumaViewPro's own logger, LVP, so a logger named for this
+# module would write nowhere a support bundle collects.
+logger = logging.getLogger('LVP.support_report')
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -85,15 +96,13 @@ logger = logging.getLogger(__name__)
 
 REPORT_VERSION = '1.0.0'
 
-# Config files to exclude when reading from board filesystem
-FIRMWARE_EXCLUDE_FILES = {'main.py', 'boot.py'}
-FIRMWARE_CONFIG_EXTENSIONS = {'.json', '.ini'}
-
 RECENT_PROTOCOL_COUNT = 10
 
 RECENT_VIDEO_RECEIPT_COUNT = 20
 
-BACKLASH_FOLDER_PATTERNS = ['backlash', 'Backlash', 'BACKLASH']
+# What a section holds in place of what it collects when the live folder is
+# not there to read.
+LIVE_FOLDER_NOT_READ = 'LIVE_FOLDER_NOT_READ.txt'
 
 LOG_DELIMITER = (
     '\n'
@@ -133,25 +142,19 @@ TMC5072_DIAG_REGISTERS = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Path helpers -- mirrors platformdirs conventions
-# ---------------------------------------------------------------------------
-
-
-def _get_user_documents():
-    """Return the user's Documents directory.
-
-    Uses platformdirs to honor localized folder names (e.g. "Dokumente"
-    on a German Windows install) and match the resolvers used by
-    app_environment.init_environment and path_utils.get_source_root.
-    """
-    return pathlib.Path(platformdirs.user_documents_dir())
-
-
 # The value of an ``"api_key"`` member in a settings file, on its bytes: a
 # string -- escapes allowed, and cut off by a truncation -- or a bare value
 # up to its delimiter. Bytes, not text: a rejected file may not decode.
 _API_KEY_VALUE = re.compile(rb'("api_key"\s*:\s*)("(?:[^"\\]|\\.)*(?:"|\\?\Z)|[^,}\]\s]+)', re.S)
+
+# Each ZIP's name: the token after the serial number, and the word in the
+# serial's place when the motor board stated none at connect. A full report
+# carries "TSR" so support can tell it at a glance from the logs-only zip a
+# user sends with an error report (`SNlogs-<ts>.zip`, `SN<sn>-<ts>.zip`).
+_ZIP_NAMES = {
+    'tsr': ('-TSR-', 'UNKNOWN'),
+    'logs_only': ('-', 'logs'),
+}
 
 
 def _without_api_keys(data: bytes) -> bytes:
@@ -165,64 +168,67 @@ def _without_api_keys(data: bytes) -> bytes:
     )
 
 
-def _get_lvp_data_dir():
-    """Return the LVP data/ directory (settings.json, scopes.json, etc.)."""
-    return get_source_root() / 'data'
+# The one part of an installation's data folder a report leaves out: the
+# GUI's pictures, which every installation of a release holds byte for byte.
+DATA_FOLDER_NOT_COPIED = ('icons',)
+
+# What the report says of each state of a Classic USB identity, above its devices.
+_IDENTITY_STATE_WORDS = {
+    UsbIdentityState.NO_DEVICE: 'no device plugged in',
+    UsbIdentityState.OURS_STARTED: "on LumaViewPro's driver, started",
+    UsbIdentityState.NOT_USABLE: (
+        "NOT usable: not on LumaViewPro's driver, or not started (each device says)"
+    ),
+}
 
 
-def _get_lvp_logs_dir():
-    """Return the LVP logs/ directory, the log folder's parent, or None."""
-    logs_dir = get_log_dir().parent
-    return logs_dir if logs_dir.is_dir() else None
+def _data_folder_not_copied(
+    data_dir: pathlib.Path, unread: list[str]
+) -> Callable[[str, list[str]], set[str]]:
+    """``copytree``'s ignore for ``data_dir``: bytecode anywhere; at its top ``DATA_FOLDER_NOT_COPIED`` and every unread file.
 
-
-def _get_capture_dir():
-    """Return the capture output directory (from settings or defaults).
-
-    The configured directory is the canonical live_folder key, read
-    current.json-first via _resolve_settings_path -- current.json holds the
-    absolute path the load stored, while settings.json may still carry the
-    relative './capture' default, which is the data root's (``stored_path``).
+    A file at the top of ``data_dir`` that its reader reads from elsewhere
+    (``resolve_data_file`` answers the build's on an installed build) is a
+    copy an earlier build of the version left there: it is named in
+    ``unread`` instead of carried as if it were read.
     """
-    try:
-        data_root = str(_get_lvp_data_dir().parent)
-        settings_file = settings_init._resolve_settings_path(data_root)
-        settings = settings_init.read_settings_json(settings_file)
-        live_folder = settings.get('live_folder', '')
-        if live_folder:
-            resolved = pathlib.Path(settings_init.stored_path(live_folder, data_root))
-            if resolved.is_dir():
-                return resolved
-    except (FileNotFoundError, settings_init.SettingsFileError, OSError):
-        pass
-    # Fallback: common locations
-    docs = _get_user_documents()
-    for name in ['EtalumaCaptures', 'Etaluma', 'LumaViewPro']:
-        candidate = docs / name
-        if candidate.is_dir():
-            return candidate
-    return docs
+    bytecode = shutil.ignore_patterns('__pycache__', '*.pyc')
+    root = data_dir.parent
+
+    def ignore(folder: str, names: list[str]) -> set[str]:
+        skipped = set(bytecode(folder, names))
+        if pathlib.Path(folder) == data_dir:
+            skipped.update(name for name in names if name in DATA_FOLDER_NOT_COPIED)
+            elsewhere = sorted(
+                name
+                for name in names
+                if name not in skipped
+                and resolve_data_file(name, installation_path=root) != data_dir / name
+            )
+            unread.extend(elsewhere)
+            skipped.update(elsewhere)
+        return skipped
+
+    return ignore
 
 
 # ---------------------------------------------------------------------------
-# Recent Protocols -- reusable from GUI "Recent Protocols" menu
+# Recent Protocols
 # ---------------------------------------------------------------------------
 
 
-def get_recent_protocols(n: int = RECENT_PROTOCOL_COUNT) -> list[dict]:
-    """Return the N most recently modified protocol files.
+def get_recent_protocols(
+    folders: Iterable[pathlib.Path], n: int = RECENT_PROTOCOL_COUNT
+) -> list[dict]:
+    """Return the N most recently modified protocol files under ``folders``.
 
     Returns list of dicts sorted by mtime descending::
 
         [{'path': Path, 'modified': datetime, 'name': str, 'size': int}, ...]
 
-    This is decoupled from the report generator so the GUI can call it
-    directly for a "Recent Protocols" menu.
+    A folder that is not there is not searched.
     """
-    search_dirs = set()
-    for d in [_get_lvp_data_dir(), _get_capture_dir()]:
-        if d and d.is_dir():
-            search_dirs.add(d)
+    search_dirs = {d for d in folders if d.is_dir()}
 
     protocol_files = []
     seen = set()
@@ -362,6 +368,105 @@ def find_execution_record(recording_dir: pathlib.Path, max_up: int = 3):
     return None
 
 
+def _run(args: list[str], timeout: float = 10) -> str:
+    """What a host command said, for the report: its output, or why there is none.
+
+    A command that prints nothing -- a type its OS no longer has, a refusal
+    written only to stderr -- is said as such, with its exit status and its
+    stderr, so an empty answer never reaches the report as an empty field.
+    """
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, errors='replace', timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f'Error: {e}'
+    out = r.stdout.strip()
+    if out:
+        return out
+    said = f'`{" ".join(args)}` answered nothing (exit {r.returncode})'
+    err = r.stderr.strip()
+    return f'{said}: {err}' if err else said
+
+
+# What the report reads of a Windows host through WMI: each field's class and
+# the properties written for it, in this order. Read in-process, not through
+# `wmic`, which current Windows 11 no longer has.
+_WINDOWS_SYSTEM_CLASSES = {
+    'cpu_detail': (
+        'Win32_Processor',
+        ('Name', 'NumberOfCores', 'NumberOfLogicalProcessors', 'MaxClockSpeed'),
+    ),
+    'ram_detail': ('Win32_PhysicalMemory', ('Capacity', 'Speed', 'Manufacturer')),
+    'ram_total': ('Win32_ComputerSystem', ('TotalPhysicalMemory',)),
+    'disk_drives': ('Win32_DiskDrive', ('Model', 'Size', 'InterfaceType', 'MediaType', 'Status')),
+    'disk_partitions': (
+        'Win32_LogicalDisk',
+        ('DeviceID', 'Size', 'FreeSpace', 'FileSystem', 'VolumeName'),
+    ),
+    'display': (
+        'Win32_VideoController',
+        ('Name', 'CurrentHorizontalResolution', 'CurrentVerticalResolution', 'CurrentRefreshRate'),
+    ),
+}
+
+
+def _read_windows_system_classes() -> dict[str, str]:
+    """Each Windows field of the report, by its key: its value, or why it has none.
+
+    A class Windows refuses, or one with no instances, says so in its own
+    field and the others are still read; when WMI cannot be reached at all,
+    every field says why.
+    """
+    try:
+        import pythoncom
+        import pywintypes
+        import win32com.client
+    except ImportError as e:
+        return dict.fromkeys(_WINDOWS_SYSTEM_CLASSES, f'WMI not read: {type(e).__name__}: {e}')
+    try:
+        pythoncom.CoInitialize()
+    except pywintypes.com_error as e:
+        return dict.fromkeys(_WINDOWS_SYSTEM_CLASSES, f'WMI not read: COM not started: {e}')
+    try:
+        return _wmi_texts(win32com.client.GetObject, pywintypes.com_error)
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def _wmi_texts(get_object, com_error) -> dict[str, str]:
+    """Each Windows field's text, read through WMI.
+
+    Windows reports on the console a COM object released after COM is left,
+    so the WMI object lives only in this call, gone before the caller leaves
+    COM.
+    """
+    try:
+        wmi = get_object('winmgmts:')
+    except com_error as e:
+        return dict.fromkeys(_WINDOWS_SYSTEM_CLASSES, f'WMI not read: {e}')
+    return {
+        key: _wmi_class_text(wmi, wmi_class, properties, com_error)
+        for key, (wmi_class, properties) in _WINDOWS_SYSTEM_CLASSES.items()
+    }
+
+
+def _wmi_class_text(wmi, wmi_class: str, properties: tuple[str, ...], com_error) -> str:
+    """One class's instances as ``Property=Value`` lines, a blank line between them.
+
+    A null is written ``Property=`` with nothing after it, as `wmic` wrote one.
+    """
+    try:
+        instances = [
+            '\n'.join(
+                f'{name}={"" if (value := getattr(instance, name)) is None else value}'
+                for name in properties
+            )
+            for instance in wmi.ExecQuery(f'SELECT {", ".join(properties)} FROM {wmi_class}')
+        ]
+    except com_error as e:
+        return f'{wmi_class} not read: {e}'
+    return '\n\n'.join(instances) if instances else f'{wmi_class}: no instances'
+
+
 def _collect_system_info():
     """Collect OS, CPU, RAM, disks, power/sleep config."""
     info = {
@@ -375,27 +480,13 @@ def _collect_system_info():
         'cpu': platform.processor() or 'Unknown',
     }
 
-    def _run(args, timeout=10):
-        try:
-            r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
-            return r.stdout.strip()
-        except Exception as e:
-            return f'Error: {e}'
-
     is_win = platform.system() == 'Windows'
     is_mac = platform.system() == 'Darwin'
+    windows = _read_windows_system_classes() if is_win else None
 
     # CPU detail
     if is_win:
-        info['cpu_detail'] = _run(
-            [
-                'wmic',
-                'cpu',
-                'get',
-                'Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed',
-                '/format:list',
-            ]
-        )
+        info['cpu_detail'] = windows['cpu_detail']
     elif is_mac:
         info['cpu_detail'] = _run(['sysctl', '-n', 'machdep.cpu.brand_string'])
         info['cpu_cores'] = _run(['sysctl', '-n', 'hw.ncpu'])
@@ -408,18 +499,14 @@ def _collect_system_info():
 
     # RAM
     if is_win:
-        info['ram_detail'] = _run(
-            ['wmic', 'memorychip', 'get', 'Capacity,Speed,Manufacturer', '/format:list']
-        )
-        info['ram_total'] = _run(
-            ['wmic', 'computersystem', 'get', 'TotalPhysicalMemory', '/format:list']
-        )
+        info['ram_detail'] = windows['ram_detail']
+        info['ram_total'] = windows['ram_total']
     elif is_mac:
-        try:
-            mem_bytes = int(_run(['sysctl', '-n', 'hw.memsize']))
-            info['ram_total_gb'] = f'{mem_bytes / (1024**3):.1f} GB'
-        except (ValueError, TypeError):
-            pass
+        mem = _run(['sysctl', '-n', 'hw.memsize'])
+        ram_bytes = whole_number_in(mem)
+        info['ram_total_gb'] = (
+            f'{ram_bytes / (1024**3):.1f} GB' if ram_bytes is not None else f'not read: {mem}'
+        )
     else:
         try:
             with open('/proc/meminfo', encoding='utf-8') as f:
@@ -429,24 +516,8 @@ def _collect_system_info():
 
     # Disks
     if is_win:
-        info['disk_drives'] = _run(
-            [
-                'wmic',
-                'diskdrive',
-                'get',
-                'Model,Size,InterfaceType,MediaType,Status',
-                '/format:list',
-            ]
-        )
-        info['disk_partitions'] = _run(
-            [
-                'wmic',
-                'logicaldisk',
-                'get',
-                'DeviceID,Size,FreeSpace,FileSystem,VolumeName',
-                '/format:list',
-            ]
-        )
+        info['disk_drives'] = windows['disk_drives']
+        info['disk_partitions'] = windows['disk_partitions']
     elif is_mac:
         info['disk_usage'] = _run(['df', '-h'])
         info['disk_drives'] = _run(['diskutil', 'list'], timeout=15)[:3000]
@@ -493,17 +564,8 @@ def _collect_system_info():
 
     # Screen resolution and DPI scaling (Kivy rendering issues)
     if is_win:
-        info['display'] = _run(
-            [
-                'wmic',
-                'path',
-                'Win32_VideoController',
-                'get',
-                'Name,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate',
-                '/format:list',
-            ]
-        )
-        # DPI scaling -- reg query is more reliable than wmic here
+        info['display'] = windows['display']
+        # DPI scaling -- read from the registry
         info['dpi_scaling'] = _run(
             ['reg', 'query', r'HKCU\Control Panel\Desktop\WindowMetrics', '/v', 'AppliedDPI'],
             timeout=5,
@@ -555,9 +617,9 @@ def _collect_system_info():
     # Camera SDK versions (separate from Python bindings)
     # Basler Pylon
     try:
-        import pypylon.pylon as pylon
+        from _lumascope.drivers.pyloncamera import pylon_versions
 
-        info['pylon_version'] = pylon.GetPylonVersion()
+        info['pylon_version'] = pylon_versions()['version']
     except Exception as e:
         # The import failure text is the diagnostic (a bundling gap in a
         # frozen build names its missing module/DLL here); the registry
@@ -602,65 +664,32 @@ def _collect_system_info():
     return info
 
 
+def _census_line(device) -> str:
+    """A published census device in the census's own words, as bring-up logs it."""
+    fields = {
+        f.name: getattr(device, f.name) for f in dataclasses.fields(device) if f.name != 'driver'
+    }
+    driver = None if device.driver is None else BoundDriver(**dataclasses.asdict(device.driver))
+    return CensusDevice(**fields, driver=driver).describe()
+
+
 def _collect_usb_devices():
-    """List all USB devices. Returns list of (label, text_content) tuples."""
+    """The OS's own USB dump off Windows, and the serial ports. Returns (label, text_content) tuples.
+
+    Windows' own view, Device Manager's whole list, is written beside the
+    USB census (``_step_usb_census``), read through the same walk.
+    """
     devices = []
 
-    def _run(args, timeout=15):
-        try:
-            r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
-            return r.stdout
-        except Exception as e:
-            return f'Error: {e}'
-
-    is_win = platform.system() == 'Windows'
-
-    if is_win:
-        # PnP entities: USB devices, cameras, COM ports
-        devices.append(
-            (
-                'PnP_USB_Camera_Ports',
-                _run(
-                    [
-                        'wmic',
-                        'path',
-                        'Win32_PnPEntity',
-                        'where',
-                        "PNPClass='USB' or PNPClass='USBDevice' or PNPClass='Camera' or PNPClass='Ports'",
-                        'get',
-                        'Name,DeviceID,Status,PNPClass',
-                        '/format:list',
-                    ]
-                ),
-            )
-        )
-        devices.append(
-            (
-                'USB_Hubs',
-                _run(
-                    ['wmic', 'path', 'Win32_USBHub', 'get', 'Name,DeviceID,Status', '/format:list']
-                ),
-            )
-        )
-        devices.append(
-            (
-                'USB_Controllers',
-                _run(
-                    [
-                        'wmic',
-                        'path',
-                        'Win32_USBController',
-                        'get',
-                        'Name,DeviceID,Status',
-                        '/format:list',
-                    ]
-                ),
-            )
-        )
-    elif platform.system() == 'Darwin':
-        devices.append(('SPUSBDataType', _run(['system_profiler', 'SPUSBDataType'])))
-    else:
-        devices.append(('lsusb', _run(['lsusb', '-v'])[:5000]))
+    system = platform.system()
+    if system == 'Darwin':
+        # macOS 26 has SPUSBHostDataType alone, with every device under its
+        # bus; the macOS 14 floor may have SPUSBDataType alone. Both are asked,
+        # and the one a host lacks says it answered nothing.
+        for data_type in ('SPUSBHostDataType', 'SPUSBDataType'):
+            devices.append((data_type, _run(['system_profiler', data_type], timeout=15)))
+    elif system != 'Windows':
+        devices.append(('lsusb', _run(['lsusb', '-v'], timeout=15)[:5000]))
 
     # pyserial port enumeration (always)
     try:
@@ -688,39 +717,6 @@ def _collect_usb_devices():
     return devices
 
 
-def _collect_device_manager_full():
-    """Full Device Manager dump (Windows only, CSV)."""
-    if platform.system() != 'Windows':
-        return None
-    try:
-        r = subprocess.run(
-            [
-                'wmic',
-                'path',
-                'Win32_PnPEntity',
-                'get',
-                'Name,DeviceID,Status,PNPClass,Manufacturer',
-                '/format:csv',
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        return r.stdout
-    except Exception as e:
-        return f'Error: {e}'
-
-
-# ---------------------------------------------------------------------------
-# Raw REPL file transfer (Thonny-style) -- delegated to _lumascope.drivers.raw_repl
-# ---------------------------------------------------------------------------
-
-
-# Raw REPL file operations are accessed through the board's production
-# driver methods (board.enter_raw_repl(), board.repl_list_files(), etc.)
-# rather than importing raw_repl functions directly.
-
-
 # ---------------------------------------------------------------------------
 # Motorconfig Validator
 # ---------------------------------------------------------------------------
@@ -729,10 +725,15 @@ def _collect_device_manager_full():
 def validate_motorconfig(config_data: bytes | str | dict) -> dict:
     """Validate motorconfig.json for syntax and sanity.
 
+    Each figure the file states is judged by the rules LVP reads it by
+    (``motorconfig.figure_problem``), and each refusal is an error; a
+    figure the file does not state is not judged.
+
     Args:
         config_data: bytes, str, or dict.
 
-    Returns dict: {'valid': bool, 'warnings': [], 'errors': [], 'parsed': dict|None}
+    Returns dict: {'valid': bool, 'warnings': [], 'errors': [], 'parsed': dict|None};
+    ``valid`` is False when there is any error.
     """
     result = {'valid': True, 'warnings': [], 'errors': [], 'parsed': None}
 
@@ -754,11 +755,13 @@ def validate_motorconfig(config_data: bytes | str | dict) -> dict:
         return result
 
     result['parsed'] = parsed
+    if not isinstance(parsed, dict):
+        result['valid'] = False
+        result['errors'].append(f'Not a JSON object: {type(parsed).__name__}')
+        return result
 
-    # Required keys
-    for key in ['Model', 'Serial Number']:
-        if key not in parsed:
-            result['warnings'].append(f"Missing expected key: '{key}'")
+    if 'Serial Number' not in parsed:
+        result['warnings'].append("Missing expected key: 'Serial Number'")
 
     sn = parsed.get('Serial Number', '')
     if sn and not isinstance(sn, str):
@@ -766,34 +769,33 @@ def validate_motorconfig(config_data: bytes | str | dict) -> dict:
     elif isinstance(sn, str) and len(sn) < 2:
         result['warnings'].append(f"Serial Number seems too short: '{sn}'")
 
-    # Axis configs
-    for axis_name in ['X Axis', 'Y Axis', 'Z Axis', 'Turret']:
-        axis = parsed.get(axis_name, {})
-        if not isinstance(axis, dict):
+    # Each figure the file states, by the rules LVP reads it by. A board's
+    # file states few of them; one it leaves out is the shipped default's.
+    for section in motorconfig.JUDGED_SECTIONS:
+        if section not in parsed:
             continue
-        for field in ['Steps Per mm', 'Steps Per Rev', 'Travel mm', 'Initial Position after home']:
-            val = axis.get(field)
-            if val is not None:
-                if not isinstance(val, (int, float)):
-                    result['errors'].append(
-                        f'{axis_name}.{field}: expected number, got {type(val).__name__}'
-                    )
-                elif val < 0 and field != 'Initial Position after home':
-                    result['warnings'].append(f'{axis_name}.{field}: negative ({val})')
-
-        travel = axis.get('Travel mm')
-        if isinstance(travel, (int, float)):
-            if axis_name in ('X Axis', 'Y Axis') and travel > 200:
-                result['warnings'].append(f'{axis_name}: Travel {travel}mm seems very large')
-            elif axis_name == 'Z Axis' and travel > 50:
-                result['warnings'].append(f'{axis_name}: Z Travel {travel}mm seems large')
-
-    # Fan
-    fan = parsed.get('Fan', {})
-    if isinstance(fan, dict):
-        fan_type = fan.get('Type', '')
-        if fan_type and fan_type not in ('PWM', 'HILO', 'HiLo'):
-            result['warnings'].append(f"Fan Type '{fan_type}' unrecognized")
+        figures = parsed[section]
+        if not isinstance(figures, dict):
+            result['errors'].append(f'{section}: not a mapping, got {type(figures).__name__}')
+            continue
+        for key, figure in figures.items():
+            problem = motorconfig.figure_problem(section, figure)
+            if problem is not None:
+                result['errors'].append(f'{section}.{key}: {problem}')
+    travel = parsed.get(motorconfig.TRAVEL)
+    margin = parsed.get(motorconfig.MARGIN)
+    if isinstance(travel, dict) and isinstance(margin, dict):
+        for axis in motorconfig.LIMITED_AXES:
+            if axis not in travel or axis not in margin:
+                continue
+            pair = (travel[axis], margin[axis])
+            # A figure refused alone is already written above.
+            if motorconfig.figure_problem(motorconfig.TRAVEL, pair[0]) is None and (
+                motorconfig.figure_problem(motorconfig.MARGIN, pair[1]) is None
+            ):
+                problem = motorconfig.unusable_travel(*pair)
+                if problem is not None:
+                    result['errors'].append(f'{axis} travel limit: {problem}')
 
     # Teststand should not be active on customer units
     ts = parsed.get('Teststand', {})
@@ -802,6 +804,7 @@ def validate_motorconfig(config_data: bytes | str | dict) -> dict:
             'Teststand mode is ENABLED -- should not be active on customer units'
         )
 
+    result['valid'] = not result['errors']
     return result
 
 
@@ -853,6 +856,25 @@ class MotorBoardPresence(enum.Enum):
 # What a motor text section says on a board that has no text channel.
 NO_MOTOR_TEXT = 'Not supported on this motor board (no text command channel)'
 
+# What a typed motor read writes when the board's firmware does not offer it.
+NOT_OFFERED = 'not offered by this motor firmware'
+
+
+def _firmware_version_line(version: str | None) -> str:
+    """A board file's firmware version line: the version the board stated at connect.
+
+    Read at connect, so a board with no text command channel, which the
+    report cannot send INFO, still has its firmware named.
+    """
+    return f'Firmware version (read at connect): {version or "not known"}\n'
+
+
+def _serial_line(serial: str | None) -> str:
+    """The motor file's serial number line: the one the board stated at connect, or that it stated none."""
+    if serial is None:
+        return 'Serial Number: not stated at connect\n'
+    return f'Serial Number: {serial}\n'
+
 
 def _write_axis_section(f, heading: str, entries: dict, show=str) -> None:
     """Write one per-axis section, or the one statement standing for it."""
@@ -864,10 +886,35 @@ def _write_axis_section(f, heading: str, entries: dict, show=str) -> None:
         f.write(f'  {ax}: {show(value)}\n')
 
 
+def _driver_status(value) -> str:
+    """An axis's driver status as written: its DRV_STATUS word in hex, as the
+    register read writes it, a read that did not go through, or that the
+    firmware does not offer it."""
+    if value is None:
+        return NOT_OFFERED
+    if is_integer_number(value):
+        return f'0x{value:08X}'
+    return str(value)
+
+
 def _unread_text(unread: dict) -> str:
     """The one statement an ``_unread_*`` entry makes, for a step that writes text."""
     (text,) = unread.values()
     return text
+
+
+@dataclasses.dataclass(frozen=True)
+class _NotRead:
+    """A board or camera read that did not go through, in the hardware's words.
+
+    A type of its own, never a string, so a step that times, parses or
+    counts a reply tells it from one by what it is.
+    """
+
+    words: str
+
+    def __str__(self) -> str:
+        return f'not read: {self.words}'
 
 
 @dataclasses.dataclass(frozen=True)
@@ -878,12 +925,32 @@ class _SkippedStep:
     consequence: str
 
 
-def _camera_reading(read: Callable[[], object]) -> object:
-    """A camera read's answer, or ``'not read: '`` and the camera's words when
-    the camera did not answer it (``FirmwareDiagnostics._what_the_hardware_said``)."""
+def _hardware_reading(read: Callable[[], object]) -> object:
+    """One hardware read of a step: its answer, or ``_NotRead`` with the hardware's words.
+
+    The report's one catch for a read (``FirmwareDiagnostics._what_the_hardware_said``):
+    a board or camera that did not answer, is not there or cannot carry the
+    command is written in the report, never lost with the whole report.
+    """
     answer = []
     said = FirmwareDiagnostics._what_the_hardware_said(lambda: answer.append(read()))
-    return answer[0] if said is None else f'not read: {said}'
+    return answer[0] if said is None else _NotRead(said)
+
+
+def _register_word(reply: object) -> object:
+    """A 32-bit register read's reply as its unsigned word in hex, ``0x81060029``.
+
+    The EL-0940's field firmware writes the word as a signed decimal, so a
+    register with bit 31 set reads negative; the chip's datasheet and every
+    fault decode work in the unsigned word. A reply that is not a 32-bit
+    word in decimal is returned as the board sent it.
+    """
+    if not isinstance(reply, str) or not re.fullmatch(r'-?\d+', reply.strip()):
+        return reply
+    value = int(reply)
+    if not -(2**31) <= value < 2**32:
+        return reply
+    return f'0x{value % 2**32:08X}'
 
 
 class FirmwareDiagnostics:
@@ -930,12 +997,12 @@ class FirmwareDiagnostics:
     def motor_board_presence(self) -> MotorBoardPresence:
         """Whether this scope's motor board is connected, missing, or never fitted.
 
-        The scope's ``motion_expected`` tells a manual scope from one whose
+        The scope's ``has_motor_board`` tells a manual scope from one whose
         board did not come up.
         """
         if self._scope.motor_connected:
             return MotorBoardPresence.CONNECTED
-        if not self._scope.motion_expected:
+        if not self._scope.has_motor_board:
             return MotorBoardPresence.NOT_ON_THIS_MODEL
         return MotorBoardPresence.MISSING
 
@@ -964,7 +1031,7 @@ class FirmwareDiagnostics:
         unread = self._unread_motor_board()
         if unread is not None:
             return unread
-        if self._scope.diagnostics.get_motor_info().command_set is None:
+        if self._scope.diagnostics.motor_info.command_set is None:
             return {'not_applicable': NO_MOTOR_TEXT}
         return None
 
@@ -990,7 +1057,7 @@ class FirmwareDiagnostics:
         """
         if not self._led_ok():
             return {'error': 'LED board not connected'}
-        command_set = self._scope.diagnostics.get_led_info().command_set
+        command_set = self._scope.diagnostics.led_info.command_set
         if command_set is None:
             return {'not_applicable': 'Not supported on this LED board (no text command channel)'}
         if needs_v2 and command_set != LedCommandSet.V2:
@@ -1044,7 +1111,7 @@ class FirmwareDiagnostics:
             logger.error(f'[TSR] LED engineering mode exit failed: {failed}')
 
     def _cmd(self, target, command, timeout_s=None):
-        """Send command and return response string, or error string.
+        """Send command and return the board's reply, or ``_NotRead``.
 
         Args:
             target: 'led' or 'motor' (or, for backward compat, a board
@@ -1052,24 +1119,21 @@ class FirmwareDiagnostics:
                 target string by introspection).
             command: Firmware command string.
             timeout_s: Per-call serial timeout in seconds.
-
-        Returns:
-            str: Response, or the diagnostics channel's stand-in for one.
         """
         target_str = self._target_str(target)
-        if target_str is None:
-            return NOT_CONNECTED
-        return self._scope.diagnostics.send_diagnostic_command(
-            target_str, command, timeout_s=timeout_s
+        return _hardware_reading(
+            lambda: self._scope.diagnostics.send_diagnostic_command(
+                target_str, command, timeout_s=timeout_s
+            )
         )
 
     def _read_multiline(self, target, command, timeout_s=60, end_markers=None):
-        """Send command and read multi-line response (for SELFTEST etc.)."""
+        """Send command and read multi-line response (for SELFTEST etc.), or ``_NotRead``."""
         target_str = self._target_str(target)
-        if target_str is None:
-            return NOT_CONNECTED
-        return self._scope.diagnostics.send_diagnostic_command_multiline(
-            target_str, command, timeout_s=timeout_s, end_markers=end_markers
+        return _hardware_reading(
+            lambda: self._scope.diagnostics.send_diagnostic_command_multiline(
+                target_str, command, timeout_s=timeout_s, end_markers=end_markers
+            )
         )
 
     def _target_str(self, target):
@@ -1112,59 +1176,15 @@ class FirmwareDiagnostics:
         return self._cmd(self.motor_board, 'INFO')
 
     def get_motor_fullinfo(self) -> str:
-        """Fetch motor-board FULLINFO with per-instance cache.
+        """The motor board's FULLINFO, asked now, for the report's motor section.
 
-        FULLINFO is a static, multi-line dump of model/serial/firmware/
-        homing status -- it doesn't change during a tech-support run.
-        Pre-cache fix, the first sim run at 2026-05-03 showed FULLINFO
-        firing twice ~2 ms apart during a single report generation:
-        once via ``get_serial_number()`` (called for the report
-        filename) and once via ``_step_motor_diagnostics()`` (called
-        for the report body). Caching avoids the duplicate serial round
-        trip and slightly speeds up tech-support runs.
+        The report's name does not come from here: the serial number is the
+        one the board stated at connect, ``motor_info.serial_number``.
         """
         no_text = self._no_motor_text()
         if no_text is not None:
             return no_text
-        if not hasattr(self, '_cached_motor_fullinfo'):
-            self._cached_motor_fullinfo = self._cmd(self.motor_board, 'FULLINFO')
-        return self._cached_motor_fullinfo
-
-    def get_serial_number(self) -> str:
-        """Extract serial number from FULLINFO.
-
-        Old firmware returns everything on one line:
-          Etaluma Motor Controller Board EL-0923 Firmware: 2023-05-30 Model: LS850 Serial: 12006 X homed: True ...
-        New firmware uses multi-line with 'Serial Number = ...'
-
-        A board without text gives the serial number its driver read at
-        connect, or ``'UNKNOWN'``.
-        """
-        if self._no_motor_text() is not None:
-            return self._scope.diagnostics.get_motor_info().serial_number or 'UNKNOWN'
-        fullinfo = self.get_motor_fullinfo()
-        if not is_board_reply(fullinfo):
-            return 'UNKNOWN'
-        text = str(fullinfo)
-
-        # Try "Serial Number = <value>" (new firmware, multi-line)
-        m = re.search(r'Serial\s*Number\s*[=:]\s*(\S+)', text)
-        if m:
-            return m.group(1)
-
-        # Try "Serial: <value>" or "Serial = <value>" (old firmware, one-line)
-        m = re.search(r'Serial\s*[=:]\s*(\S+)', text, re.IGNORECASE)
-        if m:
-            return m.group(1)
-
-        # Try "SN: <value>" or "SN = <value>"
-        m = re.search(r'\bSN\s*[=:]\s*(\S+)', text, re.IGNORECASE)
-        if m:
-            return m.group(1)
-
-        # Fallback: return cleaned first chunk
-        clean = text.strip().split('\n')[0][:30]
-        return clean if clean else 'UNKNOWN'
+        return self._cmd(self.motor_board, 'FULLINFO')
 
     def run_led_selftest(self) -> str | list[str]:
         """Run SELFTEST on LED board (v2.0+). Returns full output."""
@@ -1177,7 +1197,7 @@ class FirmwareDiagnostics:
                 return (
                     f'The LED board did not enter engineering mode; SELFTEST was not run: {failed}'
                 )
-            return self._read_multiline(self.led_board, 'SELFTEST', timeout_s=90)
+            return _hardware_reading(lambda: self._scope.diagnostics.run_led_selftest(timeout_s=90))
         finally:
             self._exit_engineering()
 
@@ -1195,16 +1215,17 @@ class FirmwareDiagnostics:
     def get_driver_status_all(self) -> dict:
         """DRVSTAT for all 4 axes (raw 32-bit register values).
 
-        Returns ``{axis: int | None}``. None means firmware does not
-        support DRVSTAT_<axis> on this axis (legacy firmware). A board with
-        no text channel has no TMC5072 to ask: ``{'not_applicable': ...}``.
+        Returns ``{axis: int | None | _NotRead}``. None means the firmware
+        does not offer DRVSTAT_<axis> (legacy firmware). A board with no
+        text channel has no driver status to ask: ``{'not_applicable': ...}``.
         """
-        if not self._scope:
-            return dict.fromkeys('XYZT')
         no_text = self._no_motor_text()
         if no_text is not None:
             return {'not_applicable': no_text}
-        return {ax: self._scope.diagnostics.read_motor_drv_status(ax) for ax in 'XYZT'}
+        return {
+            ax: _hardware_reading(lambda ax=ax: self._scope.diagnostics.read_motor_drv_status(ax))
+            for ax in 'XYZT'
+        }
 
     def get_motor_positions_all(self) -> dict:
         """Actual/target/status for all 4 axes.
@@ -1224,18 +1245,19 @@ class FirmwareDiagnostics:
             }
         return result
 
-    def get_fan_status(self) -> int | str | None:
+    def get_fan_status(self) -> int | str | _NotRead:
         """Read fan tachometer RPM via the diagnostics sub-API.
 
-        Returns int RPM, or None if firmware does not support FANSPEED,
-        or the statement that a board with no text channel reports none.
+        Returns int RPM, ``_NotRead`` when the read did not go through, or
+        the words for why there is none: a board with no text channel
+        reports none, and other firmware may not offer FANSPEED.
         """
-        if not self._scope:
-            return None
-        rpm = self._scope.diagnostics.read_motor_fan_rpm()
-        if rpm is None and self._no_motor_text() is not None:
+        if self._no_motor_text() is not None:
             return 'Not applicable: this motor board reports no fan speed'
-        return rpm
+        rpm = _hardware_reading(self._scope.diagnostics.read_motor_fan_rpm)
+        if rpm is not None:
+            return rpm
+        return NOT_OFFERED
 
     def get_i2c_scan(self) -> str:
         unread = self._unread_led(needs_v2=True)
@@ -1243,55 +1265,15 @@ class FirmwareDiagnostics:
             return _unread_text(unread)
         return self._cmd(self.led_board, 'I2CSCAN')
 
-    def read_config_files(self, board, label=''):
-        """Read config files from a board via raw REPL (Thonny-style).
+    def read_config_files(self, board: object, label: str = '') -> dict[str, bytes] | None:
+        """A board's config files as {filename: bytes}; None when they were
+        not read, which is every board today.
 
-        Uses the production driver's raw REPL methods (enter_raw_repl,
-        repl_list_files, repl_read_file, exit_raw_repl) instead of
-        accessing the serial port directly.
-
-        Interrupts running firmware, reads config files, then soft-resets.
-        Returns dict of {filename: bytes} or None.
+        A board's files are read through a file session on its port
+        (`board_files`), which opens the port itself and restarts the
+        firmware; no driver a scope holds has a way to its files.
         """
-        if board is None:
-            return None
-        if not hasattr(board, 'enter_raw_repl'):
-            return None
-
-        result = {}
-        try:
-            if not board.enter_raw_repl():
-                logger.warning(f'Could not enter raw REPL on {label} board')
-                return None
-
-            files = board.repl_list_files()
-            logger.info(f'Files on {label} board: {files}')
-
-            for fname in files:
-                if fname in FIRMWARE_EXCLUDE_FILES:
-                    continue
-                ext = os.path.splitext(fname)[1].lower()
-                if ext not in FIRMWARE_CONFIG_EXTENSIONS:
-                    continue
-                content = board.repl_read_file(fname)
-                if content is not None:
-                    result[fname] = content
-                    logger.info(f'  Read {label}/{fname} ({len(content)} bytes)')
-
-        except Exception as e:
-            logger.warning(f'Raw REPL file read error ({label}): {e}')
-        finally:
-            board.exit_raw_repl()
-            # Verify firmware restarted after raw REPL exit -- the serial
-            # state may be dirty and normal commands (LED on/off) would
-            # fail silently without this check.
-            try:
-                board.verify_firmware_running(timeout=10)
-                logger.info(f'{label} board firmware verified after raw REPL')
-            except Exception as e:
-                logger.warning(f'{label} board firmware not responding after raw REPL: {e}')
-
-        return result if result else None
+        return None
 
     # -- New hardware diagnostics --
 
@@ -1300,9 +1282,9 @@ class FirmwareDiagnostics:
     ) -> dict:
         """Send a command N times and measure round-trip latency.
 
-        Only a board's reply is timed: the channel answers at once when no
-        board is there or a read times out, and timing that answer would
-        report a fast link that never carried a byte.
+        Only a board's reply is timed: a command refused with no board
+        there, or a read that timed out, would report a fast link that
+        never carried a byte.
 
         Returns dict with min/max/mean/std_dev in milliseconds, plus
         the raw timings list.
@@ -1313,10 +1295,10 @@ class FirmwareDiagnostics:
             t0 = time.monotonic()
             resp = self._cmd(target, command)
             t1 = time.monotonic()
-            if is_board_reply(resp):
-                timings.append((t1 - t0) * 1000)  # ms
-            else:
+            if isinstance(resp, _NotRead):
                 errors += 1
+            else:
+                timings.append((t1 - t0) * 1000)  # ms
         if not timings:
             return {'error': f'All {iterations} calls failed', 'errors': errors}
         return {
@@ -1329,10 +1311,13 @@ class FirmwareDiagnostics:
             'timings_ms': [round(t, 2) for t in timings],
         }
 
-    def read_tmc5072_registers(self) -> dict:
-        """Read key TMC5072 diagnostic registers via raw SPI commands.
+    def read_motor_driver_registers(self) -> dict:
+        """Read the motor driver chips' key diagnostic registers via raw SPI commands.
 
-        Returns dict per chip (XY, ZT) with register values.
+        Only an EL-0940's TMC5072 pair answers them; a board without a text
+        channel says so. Returns dict per chip (XY, ZT), each register its
+        unsigned word in hex (``_register_word``), or the reply as the board
+        sent it when the reply is not a word.
         Uses the firmware's SPI<axis>0x<addr><payload> command.
         """
         unread = self._unread_motor_text()
@@ -1348,8 +1333,7 @@ class FirmwareDiagnostics:
                 # Format: SPI<axis>0x<addr>00000000 (32-bit read)
                 read_addr = addr & 0x7F
                 cmd = f'SPI{axis}0x{read_addr:02X}00000000'
-                resp = self._cmd(self.motor_board, cmd)
-                chip[reg_name] = resp
+                chip[reg_name] = _register_word(self._cmd(self.motor_board, cmd))
             results[chip_label] = chip
         return results
 
@@ -1388,18 +1372,18 @@ class FirmwareDiagnostics:
         if not currents:
             return {'error': 'The LED board reported no channels to read', 'passed': False}
 
-        channels = {}
-        for ch in sorted(currents):
-            reading = currents[ch]
+        by_address = {}
+        for address in sorted(currents):
+            reading = currents[address]
             if reading is None:
                 status = 'NOT MEASURED'
             elif abs(reading) > LED_LEAKAGE_WARN_MA:
                 status = 'WARN'
             else:
                 status = 'PASS'
-            channels[f'CH{ch}'] = {'i_sens_mA': reading, 'status': status}
-        passed = all(c['status'] == 'PASS' for c in channels.values())
-        return {'channels': channels, 'passed': passed}
+            by_address[f'CH{address}'] = {'i_sens_mA': reading, 'status': status}
+        passed = all(c['status'] == 'PASS' for c in by_address.values())
+        return {'channels': by_address, 'passed': passed}
 
     def verify_fan_tachometer(self) -> dict:
         """Set fan to known duty, wait, read tachometer.
@@ -1426,14 +1410,16 @@ class FirmwareDiagnostics:
             'tests': [],
             'note': 'Informational only -- many units lack tachometer hardware',
         }
-        spin = fan.motor_fan_spin_times()
+        spin = fan.motor_fan_spin_times
 
         # Test 1: Set fan to ~50% duty, read RPM
         failed = self._what_the_hardware_said(lambda: fan.set_motor_fan_duty(50))
         if failed is not None:
             return {**results, 'supported': False, 'error': failed}
         time.sleep(spin['spin_up_s'])
-        rpm_50 = fan.read_motor_fan_rpm()
+        rpm_50 = _hardware_reading(fan.read_motor_fan_rpm)
+        if isinstance(rpm_50, _NotRead):
+            return {**results, 'supported': False, 'error': rpm_50.words}
 
         has_tach = rpm_50 is not None and rpm_50 > 100
         results['tests'].append(
@@ -1449,7 +1435,9 @@ class FirmwareDiagnostics:
         if failed is not None:
             return {**results, 'supported': False, 'error': failed}
         time.sleep(spin['spin_down_s'])
-        rpm_off = fan.read_motor_fan_rpm()
+        rpm_off = _hardware_reading(fan.read_motor_fan_rpm)
+        if isinstance(rpm_off, _NotRead):
+            return {**results, 'supported': False, 'error': rpm_off.words}
 
         results['tests'].append(
             {
@@ -1488,7 +1476,9 @@ class FirmwareDiagnostics:
 
         def _home(axis):
             try:
-                motion.home(axis)
+                # The plain home: the report reads the axes where the home
+                # left them, whatever the person's restore setting says.
+                motion.home(axis, restore=False)
             except (HomingFailedError, MoveNotCompletedError, AxisStateUnknownError) as e:
                 # A move is the turret home's Z park or restore, whose outcome
                 # is the turret's result; the turret home is refused while an
@@ -1551,30 +1541,38 @@ class FirmwareDiagnostics:
 
 
 class SupportReportKind(enum.StrEnum):
-    """Which ZIP a support request saved: the full support report, or the logs alone."""
+    """Which ZIP a support request saved: the full support report, or the logs alone.
 
-    SUPPORT_REPORT = 'support report'
-    LOGS_ZIP = 'logs zip'
+    Each member carries the phrase a sentence names it by and the title
+    its saved notice is shown under.
+    """
+
+    phrase: str
+    notice_title: str
+
+    def __new__(cls, value: str, phrase: str, notice_title: str) -> 'SupportReportKind':
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.phrase = phrase
+        member.notice_title = notice_title
+        return member
+
+    SUPPORT_REPORT = 'support_report', 'support report', 'Support Report Saved'
+    LOGS_ZIP = 'logs_zip', 'logs zip', 'Logs Zip Saved'
 
 
-_REPORT_TITLES = {
-    SupportReportKind.SUPPORT_REPORT: 'Support Report Saved',
-    SupportReportKind.LOGS_ZIP: 'Logs Zip Saved',
-}
-
-
-@api_fields('path', 'report')
+@api_fields('path', 'kind')
 @dataclasses.dataclass(frozen=True)
 class SupportReportSaved:
     """A support report or logs zip that was saved, and the words that say where.
 
     Attributes:
         path: The ZIP.
-        report: Which ZIP it is.
+        kind: Which ZIP it is.
     """
 
     path: pathlib.Path
-    report: SupportReportKind
+    kind: SupportReportKind
 
     @api
     @property
@@ -1584,7 +1582,7 @@ class SupportReportSaved:
         Raises:
             Nothing.
         """
-        return _REPORT_TITLES[self.report]
+        return self.kind.notice_title
 
     @api
     @property
@@ -1626,6 +1624,24 @@ class TechSupportReport:
         """True when the scope's camera is connected."""
         return self.scope.camera_connected
 
+    def _live_folder(self, section: pathlib.Path, skipped: str) -> pathlib.Path | None:
+        """The session's live folder, or None with why written into ``section``.
+
+        A live folder that is not there (an unplugged drive, a deleted
+        folder) is said, by name, in each section that would have read it;
+        nothing is collected from anywhere in its place.
+        """
+        try:
+            return require_capture_location(self._session.setting('live_folder'))
+        except CaptureLocationError as e:
+            section.mkdir(exist_ok=True)
+            (section / LIVE_FOLDER_NOT_READ).write_text(f'{skipped}: {e}\n')
+            return None
+
+    def _data_folder(self) -> pathlib.Path:
+        """The data folder of the session's installation."""
+        return self.scope.installation_path / 'data'
+
     def generate(
         self,
         callback: Callable[[int, str], None] | None = None,
@@ -1636,14 +1652,16 @@ class TechSupportReport:
         """Make the full report and return the ZIP's path.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before the report starts.
             SupportReportNotSavedError: no ZIP was saved; chained from the
-                failure, whose words it carries. A step that fails inside
-                the report is written into the report and does not raise,
-                except the data folder's copy: it is where a stored API key
-                is blanked, so a copy that went wrong is not shipped as if
-                it had not.
+                failure, whose words it carries. What the hardware says
+                when it fails (a board fault, a refusal for its state or a
+                part the scope lacks) is written into the report and does
+                not raise. A step's other failures are written in by some
+                steps and raise from others; a failed copy of the data
+                folder raises: it is where a stored API key is blanked, so
+                a copy that went wrong is not shipped as if it had not.
         """
         output_dir = folder_to_make(output_dir)
         cb = callback or (lambda pct, msg: None)
@@ -1666,41 +1684,20 @@ class TechSupportReport:
             cb(49, 'Collecting system information...')
             self._step_system_info(tmp)
 
-            # 11b. Hardware-free diagnostics  (52%)
-            self._run_hardware_free_steps(tmp, cb, 52)
-
             # 12. USB devices  (52-55%)
             cb(53, 'Scanning USB devices...')
             self._step_usb_devices(tmp)
-            self._step_camera_usb_bindings(tmp)
 
             # 13. Disk speed test  (55-60%)
             cb(56, 'Testing disk write speed...')
             self._step_disk_speed(tmp)
 
-            # 14. Data folder  (60-63%)
-            cb(61, 'Copying data folder...')
-            self._step_data_folder(tmp)
-
-            # 15. Logs  (63-66%)
-            cb(64, 'Copying log files...')
-            self._step_logs(tmp)
-
-            # 16. Backlash results  (66-69%)
-            cb(67, 'Collecting backlash test results...')
-            self._step_backlash(tmp)
-
-            # 17. Recent protocols  (69-71%)
-            cb(70, 'Collecting recent protocols...')
-            self._step_protocols(tmp)
-
-            # 17b. Video recording receipts  (71-72%)
-            cb(71, 'Collecting video recording receipts...')
-            self._step_video_receipts(tmp)
+            # 14-17. What every bundle carries  (60-72%)
+            self._run_every_bundles_steps(tmp, cb, 60, 72)
 
             # 20. Metadata + ZIP  (94-100%)
             cb(95, 'Writing metadata...')
-            self._step_metadata(tmp, sn)
+            self._step_metadata(tmp, sn, 'tsr')
 
             cb(97, 'Creating ZIP file...')
             zip_path = self._create_zip(tmp, sn, output_dir)
@@ -1718,26 +1715,33 @@ class TechSupportReport:
 
         led_info = self.diag.get_led_info()
         with open(d / 'led_info.txt', 'w', encoding='utf-8') as f:
-            f.write(f'LED Board INFO:\n{led_info}\n')
+            f.write(f'{Board.LED.label} INFO:\n{led_info}\n\n')
+            f.write(_firmware_version_line(self.scope.diagnostics.led_info.firmware_version))
 
         if self._no_motor_board_on_this_model():
             motor_info = fan = MotorBoardPresence.NOT_ON_THIS_MODEL.value
-            sn = 'UNKNOWN'
-            self._write_no_motor_board(d, sn)
+            sn = None
+            self._write_no_motor_board(d)
         else:
             motor_info = self.diag.get_motor_info()
             fullinfo = self.diag.get_motor_fullinfo()
-            sn = self.diag.get_serial_number()
+            # Read at connect, so a board with no text channel, which INFO
+            # and FULLINFO cannot ask, still states its firmware and serial.
+            identity = self.scope.diagnostics.motor_info
+            sn = identity.serial_number
             with open(d / 'motor_info.txt', 'w', encoding='utf-8') as f:
-                f.write(f'Motor Board INFO:\n{motor_info}\n\n')
-                f.write(f'Motor Board FULLINFO:\n{fullinfo}\n\n')
-                f.write(f'Serial Number: {sn}\n')
+                f.write(f'{Board.MOTOR.label} INFO:\n{motor_info}\n\n')
+                f.write(f'{Board.MOTOR.label} FULLINFO:\n{fullinfo}\n\n')
+                f.write(_firmware_version_line(identity.firmware_version))
+                f.write(_serial_line(sn))
 
             positions = self.diag.get_motor_positions_all()
             drvstat = self.diag.get_driver_status_all()
             with open(d / 'motor_status.txt', 'w', encoding='utf-8') as f:
-                _write_axis_section(f, 'Motor Positions', positions, json.dumps)
-                _write_axis_section(f, '\nTMC5072 Driver Status', drvstat)
+                _write_axis_section(
+                    f, 'Motor Positions', positions, lambda v: json.dumps(v, default=str)
+                )
+                _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
             fan = self.diag.get_fan_status()
 
         i2c = self.diag.get_i2c_scan()
@@ -1762,28 +1766,28 @@ class TechSupportReport:
         """
         d = tmp / 'firmware_info'
         d.mkdir()
-        led_info = self.scope.diagnostics.get_led_info().to_dict()
+        led_info = self.scope.diagnostics.led_info.to_dict()
         skipped = (
             f'SKIPPED board queries: {skip.reason}\n'
             'The microscope was in use; these are the values cached at connect.\n'
         )
         with open(d / 'led_info.txt', 'w', encoding='utf-8') as f:
-            f.write(f'LED Board (cached at connect):\n{led_info}\n\n{skipped}')
+            f.write(f'{Board.LED.label} (cached at connect):\n{led_info}\n\n{skipped}')
         if self._no_motor_board_on_this_model():
             motor_info = fan = MotorBoardPresence.NOT_ON_THIS_MODEL.value
-            sn = 'UNKNOWN'
-            self._write_no_motor_board(d, sn)
+            sn = None
+            self._write_no_motor_board(d)
         else:
-            motor_info = self.scope.diagnostics.get_motor_info().to_dict()
-            sn = motor_info['serial_number'] or 'UNKNOWN'
+            motor_info = self.scope.diagnostics.motor_info.to_dict()
+            sn = motor_info['serial_number']
             with open(d / 'motor_info.txt', 'w', encoding='utf-8') as f:
-                f.write(f'Motor Board (cached at connect):\n{motor_info}\n\n')
-                f.write(f'Serial Number: {sn}\n\n{skipped}')
+                f.write(f'{Board.MOTOR.label} (cached at connect):\n{motor_info}\n\n')
+                f.write(f'{_serial_line(sn)}\n{skipped}')
             drvstat = self.diag.get_driver_status_all()
             with open(d / 'motor_status.txt', 'w', encoding='utf-8') as f:
                 f.write('Motor Positions: not read.\n')
                 f.write(skipped)
-                _write_axis_section(f, '\nTMC5072 Driver Status', drvstat)
+                _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
             fan = self.diag.get_fan_status()
         with open(d / 'peripherals.txt', 'w', encoding='utf-8') as f:
             f.write(f'Fan: {fan}\n\n')
@@ -1896,81 +1900,98 @@ class TechSupportReport:
 
             # 2. Config files from both boards via raw REPL  (5-10%)
             cb(6, 'Backing up firmware config files...')
-            if skip is None:
-                self._step_configbackup(tmp)
-            else:
-                self._record_skipped(
-                    tmp / 'firmware_configs', 'config_backup.txt', 'Config Backup', skip
-                )
+            self._run_or_record_skipped(
+                skip,
+                lambda: self._step_configbackup(tmp),
+                tmp / 'firmware_configs',
+                'config_backup.txt',
+                'Config Backup',
+            )
 
             # 3. LED selftest  (10-15%)
             cb(11, 'Running LED selftest...')
-            if skip is None:
-                self._step_firmware_tests(tmp)
-            else:
-                self._record_skipped(
-                    tmp / 'firmware_tests', 'led_selftest.txt', 'LED SELFTEST', skip
-                )
+            self._run_or_record_skipped(
+                skip,
+                lambda: self._step_firmware_tests(tmp),
+                tmp / 'firmware_tests',
+                'led_selftest.txt',
+                'LED SELFTEST',
+            )
 
             # 4. LED leakage check  (15-18%)
             cb(16, 'Checking LED leakage...')
-            if skip is None:
-                self._step_led_checks(tmp)
-            else:
-                self._record_skipped(
-                    tmp / 'hardware_checks', 'led_leakage.txt', 'LED Leakage Check', skip
-                )
+            self._run_or_record_skipped(
+                skip,
+                lambda: self._step_led_checks(tmp),
+                tmp / 'hardware_checks',
+                'led_leakage.txt',
+                'LED Leakage Check',
+            )
 
-            # 5. TMC5072 register dump  (18-20%)
+            # 5. Motor driver register dump  (18-20%)
             cb(19, 'Reading motor driver registers...')
-            if skip is None:
-                self._step_tmc_registers(tmp)
-            else:
-                self._record_skipped(
-                    tmp / 'hardware_checks', 'tmc5072_registers.txt', 'TMC5072 Registers', skip
-                )
+            self._run_or_record_skipped(
+                skip,
+                lambda: self._step_motor_driver_registers(tmp),
+                tmp / 'hardware_checks',
+                'motor_driver_registers.txt',
+                'Motor Driver Registers',
+            )
 
             # 6. Fan tachometer verification  (20-23%)
             cb(21, 'Testing fan...')
-            if skip is None:
-                self._step_fan_test(tmp)
-            else:
-                self._record_skipped(tmp / 'hardware_checks', 'fan_test.txt', 'Fan Test', skip)
+            self._run_or_record_skipped(
+                skip,
+                lambda: self._step_fan_test(tmp),
+                tmp / 'hardware_checks',
+                'fan_test.txt',
+                'Fan Test',
+            )
 
             # 7. Serial latency measurement  (23-27%)
             cb(24, 'Measuring serial latency...')
-            if skip is None:
-                self._step_serial_latency(tmp)
-            else:
-                self._record_skipped(
-                    tmp / 'hardware_checks', 'serial_latency.txt', 'Serial Latency', skip
-                )
+            self._run_or_record_skipped(
+                skip,
+                lambda: self._step_serial_latency(tmp),
+                tmp / 'hardware_checks',
+                'serial_latency.txt',
+                'Serial Latency',
+            )
 
             # 8. Homing test  (27-35%)
             cb(28, 'Homing all axes...')
-            if skip is None:
-                self._step_homing_test(tmp)
-            else:
-                self._record_skipped(tmp / 'motion_tests', 'homing_test.txt', 'Homing Test', skip)
+            self._run_or_record_skipped(
+                skip,
+                lambda: self._step_homing_test(tmp),
+                tmp / 'motion_tests',
+                'homing_test.txt',
+                'Homing Test',
+            )
 
             # 9. Camera diagnostics (temp)  (38-41%)
             cb(39, 'Checking camera...')
             self._step_camera_diagnostics(tmp)
 
             # 10. Bandwidth test (optional)  (41-48%)
+            # With no camera, camera_info/no_camera.txt says why there is no test.
             if include_bw:
                 cb(41, 'Running camera bandwidth test (this takes a while)...')
-                if skip is not None:
-                    self._record_skipped(
-                        tmp / 'bandwidth_test', 'summary.txt', 'Camera Bandwidth Test', skip
+                if skip is not None or self._camera_active():
+                    self._run_or_record_skipped(
+                        skip,
+                        lambda: self._step_bandwidth(tmp, cb),
+                        tmp / 'bandwidth_test',
+                        'summary.txt',
+                        'Camera Bandwidth Test',
                     )
-                elif self._camera_active():
-                    self._step_bandwidth(tmp, cb)
         return sn
 
     @staticmethod
-    def _record_skipped(directory, filename, title, skip):
-        """Write a skipped step's file where its result would have gone."""
+    def _run_or_record_skipped(skip, run, directory, filename, title):
+        """Run a step that drives the hardware, or, when ``skip`` says the scope is in use, write why it did not where its result would have gone."""
+        if skip is None:
+            run()
+            return
         directory.mkdir(exist_ok=True)
         with open(directory / filename, 'w', encoding='utf-8') as f:
             f.write(f'{title}\n' + '=' * 40 + '\n\n')
@@ -1981,11 +2002,11 @@ class TechSupportReport:
         return self.diag.motor_board_presence() is MotorBoardPresence.NOT_ON_THIS_MODEL
 
     @staticmethod
-    def _write_no_motor_board(directory, sn):
+    def _write_no_motor_board(directory):
         """The motor files of a scope built without a motor board: one statement each."""
         absent = f'{MotorBoardPresence.NOT_ON_THIS_MODEL.value}.\n'
         with open(directory / 'motor_info.txt', 'w', encoding='utf-8') as f:
-            f.write(f'{absent}\nSerial Number: {sn}\n')
+            f.write(absent)
         with open(directory / 'motor_status.txt', 'w', encoding='utf-8') as f:
             f.write(absent)
 
@@ -2029,14 +2050,14 @@ class TechSupportReport:
                 f.write(f'\nOverall: {overall}\n')
                 f.write(f'(Threshold: {LED_LEAKAGE_WARN_MA} mA)\n')
 
-    def _step_tmc_registers(self, tmp):
-        """Dump key TMC5072 diagnostic registers."""
+    def _step_motor_driver_registers(self, tmp):
+        """Dump the motor driver chips' key diagnostic registers."""
         d = tmp / 'hardware_checks'
         d.mkdir(exist_ok=True)
 
-        regs = self.diag.read_tmc5072_registers()
-        with open(d / 'tmc5072_registers.txt', 'w', encoding='utf-8') as f:
-            f.write('TMC5072 Register Dump\n' + '=' * 40 + '\n\n')
+        regs = self.diag.read_motor_driver_registers()
+        with open(d / 'motor_driver_registers.txt', 'w', encoding='utf-8') as f:
+            f.write('Motor Driver Registers\n' + '=' * 40 + '\n\n')
             if 'not_applicable' in regs:
                 f.write(f'{regs["not_applicable"]}.\n')
             elif 'error' in regs:
@@ -2047,16 +2068,7 @@ class TechSupportReport:
                     for reg_name, value in registers.items():
                         f.write(f'  {reg_name:16s}: {value}\n')
                     f.write('\n')
-                f.write('Key flags in DRV_STATUS:\n')
-                f.write('  Bit 0-1: SG_RESULT (StallGuard)\n')
-                f.write('  Bit 24: s2ga (short to GND coil A)\n')
-                f.write('  Bit 25: s2gb (short to GND coil B)\n')
-                f.write('  Bit 26: ola (open load A -- motor disconnected?)\n')
-                f.write('  Bit 27: olb (open load B -- motor disconnected?)\n')
-                f.write('  Bit 25: ot (overtemperature shutdown)\n')
-                f.write('  Bit 26: otpw (overtemperature pre-warning)\n')
-                f.write('  Bit 31: stst (standstill indicator)\n')
-        with open(d / 'tmc5072_registers.json', 'w', encoding='utf-8') as f:
+        with open(d / 'motor_driver_registers.json', 'w', encoding='utf-8') as f:
             json.dump(regs, f, indent=2, default=str)
 
     def _step_fan_test(self, tmp):
@@ -2090,17 +2102,17 @@ class TechSupportReport:
 
         # Run latency test once per board, write both text and JSON from same data
         results = {
-            'LED': self.diag._unread_led(needs_v2=False)
+            Board.LED: self.diag._unread_led(needs_v2=False)
             or self.diag.measure_serial_latency('led', 'INFO')
         }
-        results['Motor'] = self.diag._unread_motor_text() or self.diag.measure_serial_latency(
+        results[Board.MOTOR] = self.diag._unread_motor_text() or self.diag.measure_serial_latency(
             'motor', 'INFO'
         )
 
         with open(d / 'serial_latency.txt', 'w', encoding='utf-8') as f:
             f.write('Serial Round-Trip Latency\n' + '=' * 40 + '\n\n')
-            for label, latency in results.items():
-                f.write(f'--- {label} Board ({SERIAL_LATENCY_ITERATIONS}x INFO) ---\n')
+            for board, latency in results.items():
+                f.write(f'--- {board.label} ({SERIAL_LATENCY_ITERATIONS}x INFO) ---\n')
                 if 'not_applicable' in latency:
                     f.write(f'  {latency["not_applicable"]}.\n\n')
                 elif 'error' in latency:
@@ -2125,8 +2137,8 @@ class TechSupportReport:
 
         with open(d / 'serial_latency.json', 'w', encoding='utf-8') as f:
             summary = {
-                label: {k: v for k, v in lat.items() if k != 'timings_ms'}
-                for label, lat in results.items()
+                board: {k: v for k, v in lat.items() if k != 'timings_ms'}
+                for board, lat in results.items()
             }
             json.dump(summary, f, indent=2, default=str)
 
@@ -2164,7 +2176,6 @@ class TechSupportReport:
 
         camera = self.scope.camera
         capabilities = self.scope.capabilities
-        limits = capabilities.camera_limits
 
         def frame_size() -> str:
             size = camera.read_frame_size()
@@ -2176,15 +2187,23 @@ class TechSupportReport:
         # always had.
         info: dict = {
             'model': capabilities.camera_model,
-            'resolution': _camera_reading(frame_size),
-            'pixel_format': _camera_reading(camera.read_pixel_format),
-            'gain_db': _camera_reading(camera.read_gain_db),
-            'exposure_ms': _camera_reading(camera.read_exposure_ms),
-            'max_gain_db': limits.gain_max_db if limits else None,
-            'max_exposure_ms': limits.exposure_max_ms if limits else None,
+            'resolution': _hardware_reading(frame_size),
+            'pixel_format': _hardware_reading(camera.read_pixel_format),
+            'gain_db': _hardware_reading(camera.read_gain_db),
+            'exposure_ms': _hardware_reading(camera.read_exposure_ms),
+            'max_gain_db': _hardware_reading(
+                lambda: getattr(camera.setting_limits, 'max_gain_db', None)
+            ),
+            'max_exposure_ms': _hardware_reading(
+                lambda: getattr(camera.setting_limits, 'max_exposure_ms', None)
+            ),
+            # Whether the camera was power-cycled since a fault: a fault that
+            # survives a reconnect clears only on a power cycle or a reset. On
+            # a Basler USB camera it counts from LumaViewPro's reset at connect.
+            'uptime_s': _hardware_reading(self.scope.diagnostics.read_camera_uptime_s),
         }
-        temperatures = _camera_reading(self.scope.diagnostics.get_camera_temperatures_degc)
-        if isinstance(temperatures, str):
+        temperatures = _hardware_reading(self.scope.diagnostics.read_camera_temperatures_degc)
+        if isinstance(temperatures, _NotRead):
             info['Temperatures'] = temperatures
         else:
             for name, temp_c in (temperatures or {}).items():
@@ -2197,7 +2216,7 @@ class TechSupportReport:
                 label = key.replace('get_', '').replace('_', ' ').title()
                 f.write(f'  {label}: {val}\n')
                 # Flag hot cameras
-                if 'temperature' in key.lower() and isinstance(val, (int, float)):
+                if 'temperature' in key.lower() and is_finite_number(val):
                     if val > 60:
                         f.write(
                             f'    ** WARNING: sensor temperature {val}degC '
@@ -2216,9 +2235,9 @@ class TechSupportReport:
         d = tmp / 'disk_speed'
         d.mkdir()
 
-        capture_dir = _get_capture_dir()
-        # Use the capture directory's drive for the test
-        test_dir = capture_dir if capture_dir and capture_dir.is_dir() else desktop_folder()
+        test_dir = self._live_folder(d, 'Disk speed not tested')
+        if test_dir is None:
+            return
 
         results = {
             'test_directory': str(test_dir),
@@ -2420,10 +2439,31 @@ class TechSupportReport:
             with open(d / f'{safe}.txt', 'w', encoding='utf-8') as f:
                 f.write(content if isinstance(content, str) else str(content))
 
-        devmgr = _collect_device_manager_full()
-        if devmgr and 'Error' not in str(devmgr)[:20]:
-            with open(d / 'device_manager_full.csv', 'w', encoding='utf-8') as f:
-                f.write(devmgr)
+    def _step_usb_census(self, tmp):
+        """What is on the USB bus of each vendor a Lumascope is built from, read now.
+
+        The census bring-up logs, read again through the API: each device,
+        its port, its driver and whether Windows started it, its speed and
+        its port's; or why the bus could not be read. On Windows, Device
+        Manager's whole list beside it, from the same walk: every present
+        device, its class, status and problem code.
+        """
+        d = tmp / 'usb_census'
+        d.mkdir()
+        census = self.scope.diagnostics.read_usb_census()
+        lines = [f'USB census, read through {census.source}', '=' * 40, '']
+        if census.unreadable is not None:
+            lines.append(f'Unreadable: {census.unreadable}')
+        lines.extend(_census_line(device) for device in census.devices)
+        if census.unreadable is None and not census.devices:
+            lines.append('No device of a Lumascope vendor is on the bus.')
+        (d / 'usb_census.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        with open(d / 'usb_census.json', 'w', encoding='utf-8') as f:
+            json.dump(census.to_dict(), f, indent=2)
+        if platform.system() == 'Windows':
+            (d / 'device_list.txt').write_text(
+                '\n'.join(read_device_list()) + '\n', encoding='utf-8'
+            )
 
     def _step_camera_usb_bindings(self, tmp):
         """Which driver Windows has bound to each USB identity of a Lumascope Classic.
@@ -2435,7 +2475,7 @@ class TechSupportReport:
         d.mkdir()
         lines = ['Lumascope Classic USB driver bindings', '=' * 40, '']
         try:
-            bindings = self.scope.diagnostics.get_camera_usb_bindings()
+            bindings = self.scope.diagnostics.read_camera_usb_bindings()
         except CameraUsbLookupFailedError as e:
             lines.append(f'The bindings could not be read: {e}')
             bindings = None
@@ -2443,10 +2483,8 @@ class TechSupportReport:
             if bindings is None:
                 lines.append('Not read: this host binds no driver to a USB device.')
         for identity in bindings or ():
-            usable = 'usable' if identity.usable else 'NOT USABLE'
             lines.append(
-                f'{identity.name} ({identity.hardware_id}): {usable}; '
-                f'needs one of {", ".join(identity.needs)}'
+                f'{identity.name} ({identity.hardware_id}): {_IDENTITY_STATE_WORDS[identity.state]}'
             )
             for device in identity.devices:
                 described = DeviceBinding(**dataclasses.asdict(device)).describe()
@@ -2458,22 +2496,65 @@ class TechSupportReport:
             with open(d / 'camera_usb_bindings.json', 'w', encoding='utf-8') as f:
                 json.dump([identity.to_dict() for identity in bindings], f, indent=2)
 
+    def _step_windows_drivers(self, tmp):
+        """What Windows decided about each driver install of a census vendor's device, and what it signs drivers by.
+
+        The newest sections of Windows' own driver install log naming a
+        Lumascope vendor's device (``setupapi_log_excerpt``), and the
+        Windows build, Secure Boot and test signing (``signing_facts``):
+        why a package did not bind or did not start is written there and
+        nowhere LumaViewPro can ask afterwards.
+        """
+        d = tmp / 'windows_drivers'
+        d.mkdir()
+        if platform.system() != 'Windows':
+            (d / 'windows_drivers.txt').write_text('Not read: this host is not Windows.\n')
+            return
+        facts = signing_facts(windows_update.read_local_machine_value)
+        (d / 'signing.txt').write_text(
+            ''.join(f'{name}: {fact}\n' for name, fact in facts.items()), encoding='utf-8'
+        )
+        (d / 'setupapi_excerpt.txt').write_text(
+            setupapi_log_excerpt(store_inf_folder()) + '\n', encoding='utf-8'
+        )
+
+    def _step_windows_update(self, tmp):
+        """What Windows says now about the updates that can stop a run: the facts ``WindowsUpdateNotice`` is judged from.
+
+        A run lost to a driver install or an update restart is read here
+        beside the PC's state; a read Windows refuses raises, and the step's
+        guard writes why.
+        """
+        d = tmp / 'windows_update'
+        d.mkdir()
+        started = time.monotonic()
+        facts = windows_update.read_windows_update()
+        text = (
+            'Not read: this host is not Windows.'
+            if facts is None
+            else windows_update.log_line(facts, time.monotonic() - started)
+        )
+        (d / 'windows_update.txt').write_text(text + '\n', encoding='utf-8')
+
     def _step_data_folder(self, tmp):
-        """Copy the data folder, every ``current.json*``'s stored ``api_key`` value blanked.
+        """Copy the installation's data folder but its icons and unread files, every ``current.json*``'s stored ``api_key`` value blanked.
 
         The live settings file, each one set aside as rejected and a
-        ``.saving`` a power cut left are all copied: support reads them
-        for what they hold, the corruption included, so the blank is made
-        on their bytes and every other byte is kept. A copy that fails
-        raises. A file gone between the listing and its copy -- the
-        settings saver renames its ``.saving`` over ``current.json`` -- is
-        not there to copy, and is named in ``NOT_COPIED.txt``.
+        temporary a power cut left (``path_utils.written_whole``, named
+        from ``current.json``) are all copied: support reads them for what
+        they hold, the corruption included, so the blank is made on their
+        bytes and every other byte is kept. A copy that fails raises. A
+        file gone between the listing and its copy -- the settings save
+        moves its temporary onto ``current.json`` -- is
+        not there to copy, and is named in ``NOT_COPIED.txt``, as is each
+        file there that is read from elsewhere (``_data_folder_not_copied``).
         """
-        data_dir = _get_lvp_data_dir()
-        if not data_dir or not data_dir.is_dir():
+        data_dir = self._data_folder()
+        if not data_dir.is_dir():
             return
         dest = tmp / 'data'
         gone = []
+        unread = []
 
         def copy(src: str, dst: str) -> None:
             try:
@@ -2493,52 +2574,74 @@ class TechSupportReport:
             data_dir,
             dest,
             dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns('__pycache__', '*.pyc'),
+            ignore=_data_folder_not_copied(data_dir, unread),
             copy_function=copy,
         )
+        notes = []
+        if unread:
+            notes.append(
+                'Read from the build, not from this folder; a copy an earlier build of the '
+                'version left here:\n' + ''.join(f'{name}\n' for name in unread)
+            )
         if gone:
-            (dest / 'NOT_COPIED.txt').write_text(
+            notes.append(
                 'Gone from the data folder between its listing and its copy:\n'
                 + ''.join(f'{name}\n' for name in gone)
             )
+        if notes:
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / 'NOT_COPIED.txt').write_text('\n'.join(notes))
+
+    def _step_live_settings(self, tmp):
+        """The settings the session is running on, its stored ``api_key`` values blanked.
+
+        Beside the data folder's ``current.json``, which is what was last
+        saved: a script's session saves nothing, a write is kept unsaved
+        while the settings are provisional, and a save follows a write by a
+        second, so the file on disk can differ from what the session runs on.
+        """
+        snapshot = json.dumps(self._session.settings_snapshot, indent=4)
+        (tmp / 'live_settings.json').write_bytes(_without_api_keys(snapshot.encode('utf-8')))
 
     def _step_logs(self, tmp):
-        logs_dir = _get_lvp_logs_dir()
-        if not logs_dir or not logs_dir.is_dir():
+        # A process that declined its log files wrote none: the folder, if
+        # there is one, is another LumaViewPro process's, and the report says
+        # so rather than pass it off as this one's.
+        if logging_started() == 'declined':
+            (tmp / 'logs').mkdir(exist_ok=True)
+            (tmp / 'logs' / 'NOT_THIS_PROCESS.txt').write_text(
+                'This process started no log files (configure_logging(log_files=False)). '
+                "Any logs here are another LumaViewPro process's.\n"
+            )
+        # This process's log files are under its own installation; the
+        # session's characterization runs and probes write under the
+        # session's (``get_log_dir(installation_path)``). One folder unless a
+        # script's session runs on another installation.
+        process_logs = get_log_dir().parent
+        self._copy_logs(process_logs, tmp / 'logs')
+        session_logs = get_log_dir(self.scope.installation_path).parent
+        if session_logs.resolve() != process_logs.resolve():
+            self._copy_logs(session_logs, tmp / 'session_installation_logs')
+
+    @staticmethod
+    def _copy_logs(logs_dir: pathlib.Path, dest: pathlib.Path) -> None:
+        if not logs_dir.is_dir():
             return
-        dest = tmp / 'logs'
         try:
             shutil.copytree(logs_dir, dest, dirs_exist_ok=True)
         except Exception as e:
             dest.mkdir(exist_ok=True)
             (dest / 'ERROR.txt').write_text(f'Copy failed: {e}\n')
 
-    def _step_backlash(self, tmp):
-        capture_dir = _get_capture_dir()
-        if not capture_dir or not capture_dir.is_dir():
-            return
-        dest = tmp / 'backlash_tests'
-        found = False
-        for pattern in BACKLASH_FOLDER_PATTERNS:
-            for match in capture_dir.glob(f'*{pattern}*'):
-                if match.is_dir():
-                    found = True
-                    try:
-                        shutil.copytree(match, dest / match.name, dirs_exist_ok=True)
-                    except Exception as e:
-                        dest.mkdir(exist_ok=True)
-                        (dest / f'{match.name}_ERROR.txt').write_text(str(e))
-        if not found:
-            dest.mkdir(exist_ok=True)
-            (dest / 'none_found.txt').write_text(
-                'No backlash test folders found in capture directory.\n'
-            )
-
     def _step_protocols(self, tmp):
         d = tmp / 'recent_protocols'
         d.mkdir()
 
-        protocols = get_recent_protocols(RECENT_PROTOCOL_COUNT)
+        folders = [self._data_folder()]
+        live = self._live_folder(d, 'Protocols in the live folder not collected')
+        if live is not None:
+            folders.append(live)
+        protocols = get_recent_protocols(folders, RECENT_PROTOCOL_COUNT)
         if not protocols:
             (d / 'none_found.txt').write_text('No protocol files found.\n')
             return
@@ -2574,11 +2677,11 @@ class TechSupportReport:
         """Video receipts: per recent recording, the manifests, a frames
         inventory, and the owning run's execution record -- enough for a
         bundle to prove delivered-vs-configured without shipping frames."""
-        capture_dir = _get_capture_dir()
-        if not capture_dir or not capture_dir.is_dir():
-            return
         d = tmp / 'video_receipts'
         d.mkdir()
+        capture_dir = self._live_folder(d, 'No video receipts collected')
+        if capture_dir is None:
+            return
         recordings = find_video_recording_dirs(capture_dir, RECENT_VIDEO_RECEIPT_COUNT)
         if not recordings:
             (d / 'none_found.txt').write_text(
@@ -2629,7 +2732,14 @@ class TechSupportReport:
             cb(41 + int(pct * 0.07), f'Bandwidth: {msg}')
 
         bw = CameraBandwidthTest(self.scope)
-        results = bw.run(progress_callback=bw_cb)
+        # A camera lost under the test's load is the case the test exists to
+        # diagnose: its words go in the summary, and the report is saved.
+        results = _hardware_reading(lambda: bw.run(progress_callback=bw_cb))
+        if isinstance(results, _NotRead):
+            with open(d / 'summary.txt', 'w', encoding='utf-8') as f:
+                f.write('Camera Bandwidth Test\n' + '=' * 40 + '\n\n')
+                f.write(f'Result: not run to its end; the camera said: {results.words}\n')
+            return
 
         with open(d / 'results.json', 'w', encoding='utf-8') as f:
             json.dump(results, f, indent=2, default=str)
@@ -2655,8 +2765,10 @@ class TechSupportReport:
                 for err in results['errors']:
                     f.write(f'  - {err}\n')
 
-    def _step_metadata(self, tmp, sn):
+    def _step_metadata(self, tmp, sn, report_type):
+        """Write the bundle's ``report_metadata.json``; ``report_type`` is ``_create_zip``'s, ``'tsr'`` or ``'logs_only'``."""
         meta = {
+            'report_type': report_type,
             'report_version': REPORT_VERSION,
             'generated_at': wall_time.now().isoformat(),
             'serial_number': sn,
@@ -2688,7 +2800,29 @@ class TechSupportReport:
             return f'{version} ({build_timestamp})' if build_timestamp else version
         return 'Unknown'
 
-    def _run_hardware_free_steps(self, tmp, cb, pct):
+    def _run_every_bundles_steps(self, tmp, cb, start, end):
+        """The steps both bundles carry, the one place either names them; progress from ``start`` to ``end``.
+
+        A step added to one entry point and not the other is missing from
+        that bundle until someone reads one and asks: a logs-only bundle
+        from the field once lacked the runtime census that way. The
+        hardware-free diagnostics run first, so what they log is in the
+        logs copied after them. A copy step raises: the data folder's copy
+        is where a stored API key is blanked.
+        """
+        steps = (
+            (lambda: self._run_hardware_free_steps(tmp), 'Recording runtime census...'),
+            (lambda: self._step_data_folder(tmp), 'Copying data folder...'),
+            (lambda: self._step_live_settings(tmp), 'Recording the live settings...'),
+            (lambda: self._step_logs(tmp), 'Copying log files...'),
+            (lambda: self._step_protocols(tmp), 'Collecting recent protocols...'),
+            (lambda: self._step_video_receipts(tmp), 'Collecting video recording receipts...'),
+        )
+        for i, (step, words) in enumerate(steps):
+            cb(start + (end - start) * i // len(steps), words)
+            step()
+
+    def _run_hardware_free_steps(self, tmp):
         """Diagnostics that touch no hardware -- run for EVERY bundle shape.
 
         The line that matters is hardware contact, not report size. A
@@ -2697,23 +2831,25 @@ class TechSupportReport:
         of them, so withholding them buys nothing and costs the reader
         the record. This member is the single home for that class: add a
         hardware-free step HERE and both bundle shapes get it, rather
-        than to one entry point and not the other.
+        than to one entry point and not the other. A copy every bundle
+        carries (logs, data, protocols) goes in ``_run_every_bundles_steps``.
 
-        Two neighbours deliberately do NOT qualify. `_step_system_info`
+        A neighbor deliberately does NOT qualify: `_step_system_info`
         duplicates the launch banner already present in every log.
-        `_step_usb_devices` issues wmic calls that are timeouts rather
-        than data on current Windows.
 
         Each step is guarded on its own: a raise out of either bundle path
         means no archive at all, so an unguarded diagnostic here could cost
         the user the very bundle it was added to enrich. A failure is recorded INTO the artifact,
         where support reads it.
         """
-        cb(pct, 'Recording runtime census...')
         for step, name in (
             (self._step_runtime_census, 'runtime_census'),
             (self._step_bring_up, 'bring_up'),
             (self._step_plugins, 'plugins'),
+            (self._step_usb_census, 'usb_census'),
+            (self._step_camera_usb_bindings, 'camera_usb_bindings'),
+            (self._step_windows_drivers, 'windows_drivers'),
+            (self._step_windows_update, 'windows_update'),
         ):
             try:
                 step(tmp)
@@ -2728,15 +2864,15 @@ class TechSupportReport:
 
         The session's record.
         """
-        record = self._session.bring_up_record()
+        record = self._session.bring_up_record
         body = dataclasses.asdict(record)
         for part in body['parts']:
-            part['cause_words'] = CAUSE_PHRASES.get(part['cause']) if part['cause'] else None
+            part['reason_words'] = REASON_PHRASES.get(part['reason']) if part['reason'] else None
         (tmp / 'bring_up.json').write_text(json.dumps(body, indent=2, default=str))
 
     def _step_plugins(self, tmp):
         """The loaded plugins, the ones that did not load and why, and their runtime errors."""
-        health = self._session.plugin_health()
+        health = self._session.plugin_health
         if health is None:
             body = {'plugins': None, 'why': 'no plugin registry on this host'}
         else:
@@ -2760,7 +2896,7 @@ class TechSupportReport:
         the full report. Returns the ZIP's path.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before the zip starts.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries.
@@ -2771,73 +2907,18 @@ class TechSupportReport:
             with tempfile.TemporaryDirectory(prefix='lvp_logs_') as tmp:
                 tmp = pathlib.Path(tmp)
 
-                cb(5, 'Copying log files...')
-                self._step_logs(tmp)
-
-                cb(35, 'Copying data folder...')
-                self._step_data_folder(tmp)
-
-                cb(70, 'Copying recent protocols...')
-                self._step_protocols(tmp)
-
-                cb(78, 'Collecting video recording receipts...')
-                self._step_video_receipts(tmp)
-                self._run_hardware_free_steps(tmp, cb, 80)
+                self._run_every_bundles_steps(tmp, cb, 5, 85)
 
                 cb(85, 'Writing metadata...')
-                # SN lookup chain:
-                # 1. motorconfig cache (populated at boot; no wire I/O).
-                # 2. FULLINFO via diag.get_serial_number() (one wire round
-                #    trip on first call per session; cached after). Same
-                #    path the full TSR uses, so an SN reachable via
-                #    FULLINFO surfaces here too.
-                # 3. 'logs' fallback only when both are unavailable
-                #    (motor not connected).
-                sn_tag = None
-                try:
-                    mb = self.diag.motor_board
-                    # A scope with no motor board has no motor configuration.
-                    motorconfig = getattr(mb, 'motorconfig', None)
-                    if motorconfig is not None:
-                        sn = motorconfig.serial_number()
-                        if sn and sn != 'Unknown':
-                            sn_tag = sn
-                except Exception:
-                    # Log + continue. Silent swallow here masked the
-                    # 2026-05-22 SNlogs regression for two days (TypeError
-                    # from timeout=/timeout_s= kwarg drift propagated up
-                    # via mb.motorconfig.serial_number's wire I/O caller
-                    # and was lost). logger.exception preserves the
-                    # traceback in the main log so future debuggers see
-                    # WHY the SN couldn't be read instead of just the
-                    # SNlogs- filename symptom.
-                    logger.exception(
-                        '[Report   ] SN lookup via motorconfig failed; '
-                        'falling through to FULLINFO path'
-                    )
-                if not sn_tag:
-                    try:
-                        sn = self.diag.get_serial_number()
-                        if sn and sn != 'UNKNOWN':
-                            sn_tag = sn
-                    except Exception:
-                        # Same reasoning as above. If BOTH paths fail
-                        # the bundle still ships under SNlogs-, but
-                        # the cause is now visible in the log.
-                        logger.exception(
-                            '[Report   ] SN lookup via FULLINFO failed; '
-                            "falling through to 'logs' last-resort"
-                        )
-                if not sn_tag:
-                    sn_tag = 'logs'
-                self._meta['report_type'] = 'logs_only'
-                self._meta['report_generated_at'] = wall_time.now().isoformat(timespec='seconds')
-                (tmp / 'metadata.json').write_text(json.dumps(self._meta, indent=2))
+                # The serial the board stated at connect: asking the board now
+                # is refused while a run or a control session holds the scope.
+                sn = self.scope.diagnostics.motor_info.serial_number
+                self._step_metadata(tmp, sn, 'logs_only')
 
                 cb(95, 'Creating ZIP file...')
                 zip_path = self._create_zip(
                     tmp,
-                    sn_tag,
+                    sn,
                     output_dir,
                     report_type='logs_only',
                 )
@@ -2846,21 +2927,19 @@ class TechSupportReport:
         except Exception as e:
             raise SupportReportNotSavedError(SupportReportKind.LOGS_ZIP, e) from e
 
-    def _create_zip(self, tmp, sn, output_dir, report_type='tsr'):
+    def _create_zip(self, tmp, sn: str | None, output_dir, report_type='tsr'):
         output_dir = pathlib.Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        clean_sn = ''.join(c for c in str(sn) if c.isalnum() or c in '-_') or 'UNKNOWN'
+        token, no_serial = _ZIP_NAMES[report_type]
+        clean_sn = ''.join(c for c in sn if c.isalnum() or c in '-_') if sn is not None else ''
         ts = wall_time.now().strftime('%Y-%m-%d-%H%M%S')
-        # Full tech-support reports carry a "TSR" token so support
-        # engineers can visually distinguish them from logs-only user
-        # dumps (`SNlogs-<ts>.zip`) that ship with manual error reports.
-        # Logs-only bundles keep the plain shape -- they ARE the
-        # SNlogs/SN<sn>-<ts>.zip dumps.
-        token = '-TSR-' if report_type == 'tsr' else '-'
-        zip_path = output_dir / f'SN{clean_sn}{token}{ts}.zip'
+        zip_path = output_dir / f'SN{clean_sn or no_serial}{token}{ts}.zip'
 
-        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+        with (
+            written_whole(zip_path) as partial,
+            zipfile.ZipFile(partial, 'w', zipfile.ZIP_DEFLATED) as zf,
+        ):
             # Include a privacy notice describing what data is collected
             zf.writestr(
                 'PRIVACY_NOTICE.txt',
