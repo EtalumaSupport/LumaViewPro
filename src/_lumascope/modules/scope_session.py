@@ -364,6 +364,20 @@ def _owner_of(member: settings_paths.SettingMember) -> type:
     return {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
 
 
+def owned_setting_read(path: str) -> tuple[settings_paths.SettingMember, str] | None:
+    """The member that owns the setting at ``path`` and the name of its read, or None.
+
+    None when ``ScopeSession.setting`` reads the path: it has no member, or
+    its member has no read (a setting only the host moves). The one answer
+    for ``setting``'s refusal and for the reference's Settings table.
+    """
+    member = settings_paths.member_for(path)
+    if member is None:
+        return None
+    read = sets_of(getattr(_owner_of(member), member.name)) or member.read
+    return None if read is None else (member, read)
+
+
 def _tell_stored_replacements(pending: list[tuple[str, object, object]]) -> None:
     """Tell, as one notice, the stored settings a load replaced, and empty ``pending``.
 
@@ -5179,7 +5193,9 @@ class ScopeSession:
         holds the stored copy of any such setting inside it:
         ``setting('scale_bar')`` answers the ``enabled`` that
         ``setting('scale_bar.enabled')`` refuses. The live folder and the
-        protocol file, which only the host moves, are read here.
+        protocol file, which only the host moves, are read here. The
+        reference's Settings table names, for every setting, the read
+        that answers it: this one, or its member's.
 
         Args:
             path: The setting's dotted path, each segment a key one level
@@ -5192,9 +5208,9 @@ class ScopeSession:
                 or the read of the action that stores it (``bookmark``,
                 ``objective_question``).
         """
-        member = settings_paths.member_for(path)
-        read = (sets_of(getattr(_owner_of(member), member.name)) or member.read) if member else None
-        if read is not None:
+        owned = owned_setting_read(path)
+        if owned is not None:
+            member, read = owned
             raise ArgumentRefusedError(
                 'has_member', argument='path', value=path, member=member.path_of(read)
             )

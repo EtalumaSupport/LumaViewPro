@@ -516,7 +516,11 @@ A setting that a member owns is written only through that member, since the
 member also applies it: `binning` is the camera's (`scope.camera.set_binning`),
 `microscope` the session's `select_model`. Writing it by path is refused
 `SettingRefusedError`, reading it `ArgumentRefusedError`, both `'has_member'`,
-`member` naming the member to call. A setting only the host changes
+`member` naming the member to call; the reference's
+[Settings](../api-reference.md#settings) table names each setting's read. A
+member's read is the setting's one answer, in the member's own shape:
+`frame.native_width` is read through `scope.camera.frame_size`, which
+answers the size after binning. A setting only the host changes
 (`live_folder`, `protocol.filepath`, `motion.acceleration_max_pct`) reads by
 path, and its write is refused `'host_only'`. A setting only the installation's
 settings file sets (`rest_api.enabled`, `debug_mode`) reads by path, and its
