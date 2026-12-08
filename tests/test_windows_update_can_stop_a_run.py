@@ -18,6 +18,7 @@ import datetime
 import sys
 import threading
 import types
+import weakref
 import zipfile
 
 import pandas as pd
@@ -112,22 +113,41 @@ class _ComError(Exception):
         self.strerror = strerror
 
 
+class _ComObject:
+    """An object COM hands out: each property answers, or Windows refuses it as win32com does, from the read."""
+
+    def __init__(self, answers, refused):
+        self._answers = answers
+        self._refused = refused
+
+    def __getattr__(self, name):
+        if name == self._refused:
+            raise _ComError(-2147024891, 'Access is denied.')
+        return self._answers[name]
+
+
 class _Com:
     """Windows' COM as the reader reaches it, answering as one PC does.
 
     A stand-in by design: pywin32 and Windows' COM do not exist in the test
-    process off Windows, and CI runs on Linux.
+    process off Windows, and CI runs on Linux. ``refuses`` names an interface
+    Windows will not hand out, or a property it refuses to read; each object
+    handed out is a new one, and ``held_at_uninitialise`` names those still
+    alive when COM is left.
     """
 
     def __init__(
         self, *, restart=False, internet=False, network=False, init_fails=None, refuses=None
     ):
         self.uninitialised = 0
+        self.held_at_uninitialise = []
+        self._handed_out = []
         self._answers = {
-            'Microsoft.Update.SystemInfo': types.SimpleNamespace(RebootRequired=restart),
-            '{DCB00C01-570F-4A9B-8D69-199FDBA5723B}': types.SimpleNamespace(
-                IsConnectedToInternet=internet, IsConnected=network
-            ),
+            'Microsoft.Update.SystemInfo': {'RebootRequired': restart},
+            '{DCB00C01-570F-4A9B-8D69-199FDBA5723B}': {
+                'IsConnectedToInternet': internet,
+                'IsConnected': network,
+            },
         }
         self._init_fails = init_fails
         self._refuses = refuses
@@ -150,11 +170,14 @@ class _Com:
 
     def _uninit(self):
         self.uninitialised += 1
+        self.held_at_uninitialise += [name for name, ref in self._handed_out if ref() is not None]
 
     def _dispatch(self, name):
         if name == self._refuses:
             raise _ComError(-2147024891, 'Access is denied.')
-        return self._answers[name]
+        handed = _ComObject(self._answers[name], self._refuses)
+        self._handed_out.append((name, weakref.ref(handed)))
+        return handed
 
 
 def _registry(values):
@@ -206,6 +229,22 @@ def test_an_interface_windows_refuses_is_an_os_error_naming_it(monkeypatch):
 
     with pytest.raises(OSError, match=r'Microsoft\.Update\.SystemInfo read: 0x80070005'):
         _REAL_READ(read_value=_registry({}))
+
+
+def test_every_com_object_the_read_takes_is_released_before_com_is_left(monkeypatch):
+    """One a frame or a refusal still holds when COM is left is released after it, which Windows reports on the console."""
+    held = {}
+    for refuses in (None, 'RebootRequired', 'IsConnectedToInternet', 'IsConnected'):
+        com = _Com(restart=True, internet=True, network=True, refuses=refuses).install(monkeypatch)
+        if refuses is None:
+            _REAL_READ(read_value=_registry({}))
+        else:
+            with pytest.raises(OSError, match='0x80070005'):
+                _REAL_READ(read_value=_registry({}))
+        if com.uninitialised != 1 or com.held_at_uninitialise:
+            held[refuses or 'the read'] = (com.uninitialised, com.held_at_uninitialise)
+
+    assert not held, held
 
 
 def test_a_thread_that_joined_com_another_way_is_read_in_its_mode_and_left_as_it_was(monkeypatch):

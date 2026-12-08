@@ -104,7 +104,6 @@ def read_windows_update(
 
     import pythoncom  # local-import: pywin32, installed on Windows only
     import pywintypes
-    import win32com.client
 
     try:
         pythoncom.CoInitializeEx(pythoncom.COINIT_MULTITHREADED)
@@ -114,18 +113,16 @@ def read_windows_update(
             raise _refused('COM', e) from e
         joined = False
     try:
-        try:
-            restart_waiting = bool(
-                win32com.client.Dispatch('Microsoft.Update.SystemInfo').RebootRequired
-            )
-        except pywintypes.com_error as e:
-            raise _refused('Microsoft.Update.SystemInfo', e) from e
-        try:
-            networks = win32com.client.Dispatch(_NETWORK_LIST_MANAGER)
-            internet = bool(networks.IsConnectedToInternet)
-            network = bool(networks.IsConnected)
-        except pywintypes.com_error as e:
-            raise _refused('NetworkListManager', e) from e
+        (restart_waiting,) = _com_read(
+            'Microsoft.Update.SystemInfo', 'RebootRequired', com_error=pywintypes.com_error
+        )
+        internet, network = _com_read(
+            _NETWORK_LIST_MANAGER,
+            'IsConnectedToInternet',
+            'IsConnected',
+            interface='NetworkListManager',
+            com_error=pywintypes.com_error,
+        )
     finally:
         if joined:
             pythoncom.CoUninitialize()
@@ -136,6 +133,39 @@ def read_windows_update(
         update_server=str(server) if server else None,
         drivers_excluded=drivers_excluded == 1,
     )
+
+
+def _com_read(
+    name: str, *properties: str, com_error: type[Exception], interface: str | None = None
+) -> tuple[bool, ...]:
+    """Each of ``properties`` of the COM object ``name`` dispatches, as a bool.
+
+    Windows reports on the console a COM object released after COM is left,
+    so the object lives only in ``_com_values``' call, and the refusal is
+    raised here, from a frame that never held it: a raised exception's
+    traceback keeps every frame it leaves, with their locals.
+
+    Raises:
+        OSError: Windows refused the dispatch or a read, naming ``interface``
+            (``name`` when not given) and its HRESULT.
+    """
+    answer = _com_values(name, properties, com_error, interface or name)
+    if isinstance(answer, OSError):
+        raise answer
+    return answer
+
+
+def _com_values(
+    name: str, properties: tuple[str, ...], com_error: type[Exception], interface: str
+) -> tuple[bool, ...] | OSError:
+    """``_com_read``'s values, or the refusal it raises, built with no link to the ``com_error``."""
+    import win32com.client  # local-import: pywin32, installed on Windows only
+
+    try:
+        com_object = win32com.client.Dispatch(name)
+        return tuple(bool(getattr(com_object, p)) for p in properties)
+    except com_error as e:
+        return _refused(interface, e)
 
 
 def _refused(interface: str, error) -> OSError:

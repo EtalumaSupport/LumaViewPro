@@ -427,16 +427,26 @@ def _read_windows_system_classes() -> dict[str, str]:
     except pywintypes.com_error as e:
         return dict.fromkeys(_WINDOWS_SYSTEM_CLASSES, f'WMI not read: COM not started: {e}')
     try:
-        try:
-            wmi = win32com.client.GetObject('winmgmts:')
-        except pywintypes.com_error as e:
-            return dict.fromkeys(_WINDOWS_SYSTEM_CLASSES, f'WMI not read: {e}')
-        return {
-            key: _wmi_class_text(wmi, wmi_class, properties, pywintypes.com_error)
-            for key, (wmi_class, properties) in _WINDOWS_SYSTEM_CLASSES.items()
-        }
+        return _wmi_texts(win32com.client.GetObject, pywintypes.com_error)
     finally:
         pythoncom.CoUninitialize()
+
+
+def _wmi_texts(get_object, com_error) -> dict[str, str]:
+    """Each Windows field's text, read through WMI.
+
+    Windows reports on the console a COM object released after COM is left,
+    so the WMI object lives only in this call, gone before the caller leaves
+    COM.
+    """
+    try:
+        wmi = get_object('winmgmts:')
+    except com_error as e:
+        return dict.fromkeys(_WINDOWS_SYSTEM_CLASSES, f'WMI not read: {e}')
+    return {
+        key: _wmi_class_text(wmi, wmi_class, properties, com_error)
+        for key, (wmi_class, properties) in _WINDOWS_SYSTEM_CLASSES.items()
+    }
 
 
 def _wmi_class_text(wmi, wmi_class: str, properties: tuple[str, ...], com_error) -> str:
