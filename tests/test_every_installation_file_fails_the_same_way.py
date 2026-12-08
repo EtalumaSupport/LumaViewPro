@@ -71,8 +71,8 @@ def test_json_no_installation_file_can_mean_is_refused_naming_what(tmp_path):
     """json.load keeps the last of two equal keys and reads NaN, Infinity and
     1e400 as floats, all without a word: a pasted plate that kept its name
     replaced the shipped one. The reader refuses each, naming the file and
-    what it holds; an integer or nesting the parser cannot hold is the same
-    error, not a ValueError or RecursionError from inside the parser."""
+    what it holds; an integer the parser cannot hold is the same error, not
+    a ValueError from inside the parser."""
     refused = {
         'a key twice': ('{"Wellplate": {}, "Wellplate": {}}', "the key 'Wellplate' twice"),
         'a key twice, nested': ('{"a": {"x": 1, "x": 2}}', "the key 'x' twice"),
@@ -81,10 +81,6 @@ def test_json_no_installation_file_can_mean_is_refused_naming_what(tmp_path):
         'Infinity': ('{"a": -Infinity}', '-Infinity, which is not a number'),
         'a number past a float': ('{"a": 1e400}', '1e400, which is not finite'),
         'an integer past the digit limit': ('{"a": ' + '9' * 5000 + '}', 'could not be parsed'),
-        'nesting past the recursion limit': (
-            '{"a": ' + '[' * 100_000 + ']' * 100_000 + '}',
-            'could not be parsed',
-        ),
     }
     path = tmp_path / 'labware.json'
     wrong = {}
@@ -100,3 +96,20 @@ def test_json_no_installation_file_can_mean_is_refused_naming_what(tmp_path):
             wrong[case] = f'{type(e).__name__}: {e}'[:200]
 
     assert wrong == {}
+
+
+def test_nesting_the_parser_cannot_hold_is_refused_naming_the_file(tmp_path):
+    """How deep the parser can nest is the interpreter's: Python 3.14 bounds
+    it by the thread's stack, so the same file is read on one thread and
+    raises RecursionError on another. Nesting it holds is read; nesting it
+    cannot hold is refused naming the file, never a RecursionError from
+    inside the parser."""
+    path = tmp_path / 'labware.json'
+    path.write_text('{"a": ' + '[' * 100_000 + ']' * 100_000 + '}', encoding='utf-8')
+
+    try:
+        contents = read_installation_file(path)
+    except InstallationFileError as e:
+        assert e.file_path == path and 'could not be parsed' in str(e), str(e)
+    else:
+        assert list(contents) == ['a']
