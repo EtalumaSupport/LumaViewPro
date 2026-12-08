@@ -106,7 +106,7 @@ class CellCount:
         }
 
         for (region_idx, region), contour in zip(
-            region_info['regions'].items(), contours, strict=False
+            region_info['regions'].items(), contours, strict=True
         ):
             if not _within_bounds(region, 'area', settings, 'area'):
                 filter_stats['area'] += 1
@@ -232,7 +232,9 @@ class CellCount:
             return_images['unfiltered_contours'] = _outlined(image, contours, color)
 
         # Labeling
-        label_map = np.zeros_like(gray_image, dtype='uint16')
+        # int32: a 16-bit label stops at 65,535 and folds every object past
+        # it into one region.
+        label_map = np.zeros_like(gray_image, dtype=np.int32)
         for i, contour in enumerate(contours):
             label_map = cv2.drawContours(label_map, [contour], -1, i + 1, -1)
 
