@@ -105,3 +105,28 @@ def test_a_quoted_catalog_name_is_read_without_its_quotes(tmp_path):
     (package,) = store_packages(FX2_FIRMWARE, str(store))
 
     assert (package.catalog, package.ours) == ('Lumascope_Classic.cat', True)
+
+
+def test_a_quoted_semicolon_and_a_continued_line_are_read_as_windows_reads_them(tmp_path):
+    # Microsoft's INF syntax: a ';' in a quoted string is the string's, and
+    # a '\' ending a line (its comment off) joins it to the next. Read
+    # otherwise, the provider was cut at its ';' and the continued model
+    # line's ID was lost, so the package was never found to be removed.
+    store = tmp_path / 'INF'
+    store.mkdir()
+    (store / 'oem7.inf').write_text(
+        '[Version]\n'
+        'Provider = "%Maker%"\n'
+        '[Manufacturer]\n'
+        '%Maker% = Devices, NTamd64\n'
+        '[Devices.NTamd64]\n'
+        'Camera = USB_Install, \\ ; the ID follows\n'
+        '    USB\\VID_04B4&PID_EA17\n'
+        '[Strings]\n'
+        'Maker = "Lab; Imaging"\n',
+        encoding='ascii',
+    )
+
+    (package,) = store_packages(FX2_FIRMWARE, str(store))
+
+    assert package.provider == 'Lab; Imaging'

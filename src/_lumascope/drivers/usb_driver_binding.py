@@ -436,16 +436,48 @@ def _inf_sections(text: str) -> dict[str, list[tuple[str, str]]]:
     """
     sections: dict[str, list[tuple[str, str]]] = {}
     current: list[tuple[str, str]] | None = None
-    for line in text.splitlines():
-        line = line.split(';', 1)[0].strip()
-        if not line:
-            continue
+    for line in _inf_entries(text):
         if line.startswith('[') and line.endswith(']'):
             current = sections.setdefault(line[1:-1].strip().lower(), [])
         elif current is not None and '=' in line:
             key, value = line.split('=', 1)
             current.append((key.strip().lower(), value.strip()))
     return sections
+
+
+def _inf_entries(text: str) -> list[str]:
+    """The INF's entries, each without its comment, continued lines joined, empty ones left out.
+
+    By Microsoft's "General Syntax Rules for INF Files": a ``;`` starts a
+    comment unless it is inside a ``"quoted string"`` (a quote in one
+    written ``""``) or a ``%strkey%`` token, and a ``\\`` ending a line, its
+    comment taken off, continues the entry on the next line, the two joined
+    where it stood.
+    """
+    entries = []
+    pending = ''
+    for line in text.splitlines():
+        quoted = in_strkey = False
+        end = len(line)
+        for i, char in enumerate(line):
+            if char == '"' and not in_strkey:
+                quoted = not quoted
+            elif char == '%' and not quoted:
+                in_strkey = not in_strkey
+            elif char == ';' and not quoted and not in_strkey:
+                end = i
+                break
+        line = line[:end].rstrip()
+        if line.endswith('\\') and not quoted:
+            pending += line[:-1]
+            continue
+        entry = (pending + line).strip()
+        pending = ''
+        if entry:
+            entries.append(entry)
+    if pending.strip():
+        entries.append(pending.strip())
+    return entries
 
 
 def _first_values(lines: list[tuple[str, str]]) -> dict[str, str]:
