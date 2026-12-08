@@ -117,7 +117,7 @@ _STACKED_CHANNELS = ('BF', 'Ex405', 'Ex488', 'Ex589')
 @pytest.mark.slow
 @pytest.mark.parametrize(
     'sim_session',
-    [{'zstack': {'step_size': 1.0, 'range': 199.0, 'position': 'center'}}],
+    [{'zstack': {'step_size_um': 1.0, 'range_um': 199.0, 'position': 'center'}}],
     indirect=True,
 )
 def test_a_protocol_of_the_size_a_customer_asked_for_is_saved_and_reopened(sim_session, tmp_path):

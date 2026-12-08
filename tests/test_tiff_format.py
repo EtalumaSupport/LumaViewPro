@@ -1396,7 +1396,7 @@ def _a_full_still(
         camera_timestamp_ticks=123,
         camera_timestamp_tick_hz=1_000_000_000,
         frame_id=7,
-        binning_size=2,
+        binning=2,
         camera_model='daA3840-45um',
         saturated_fraction=0.25,
         dark=False,
@@ -1463,7 +1463,7 @@ def test_every_key_a_save_records_reads_back_from_the_file(
     read = image_utils.read_file_record(path)
     lost = sorted(set(recorded) - set(read) - set(_IN_THE_FILE_AS))
     assert lost == [], f'recorded but not in the file: {lost}'
-    assert (read['binning_size'], read['held_a_channel'], read['held_channel']) == (
+    assert (read['binning'], read['held_a_channel'], read['held_channel']) == (
         2,
         True,
         'BF',

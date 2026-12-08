@@ -180,7 +180,7 @@ a word say, is refused `'not_a_number'` too.
 Over REST a number that is not finite is refused before the member runs
 (`'invalid_request'`). A number outside its fixed rule is `'out_of_range'` at
 either door, with `limits` when the rule includes both its ends. A rule with
-one end, or an end the value must be past (`protocol.autogain.target_brightness`,
+one end, or an end the value must be past (`auto_gain.target_brightness`,
 above 0 and at most 1), leaves `limits` null: the rule is in the `detail`'s
 words, and an argument's refusal also says it in `takes`.
 
@@ -470,7 +470,7 @@ its `data/current.json`, with LumaViewPro and the REST server closed.
 ### Settings by path
 
 A setting is named by its dotted path into the settings
--- `video.max_fps`, `zstack.range` -- and read and written through the
+-- `video.max_fps`, `zstack.range_um` -- and read and written through the
 session. A write is judged before it is stored: a value outside its range is
 refused, and the refusal names the path and the range. A value past a limit of
 the attached hardware is set at that limit and reported instead
@@ -544,11 +544,10 @@ assert ('video.max_fps',) in [c.paths for c in changed]
 session.remove_settings_listener(changed.append)
 ```
 
-A channel's fields are heard under the settings file's keys, not the
-`ChannelSettings` field names: `frames_summed` as `<channel>.sum`,
-`focus_z_um` as `<channel>.focus`, `video_duration_s` as
-`<channel>.video_config.duration`. The reference's
-[Settings table](../api-reference.md#settings) pairs each key with its field.
+A channel's fields are heard under their `ChannelSettings` names:
+`frames_summed` as `<channel>.frames_summed`, `focus_z_um` as
+`<channel>.focus_z_um`. The reference's
+[Settings table](../api-reference.md#settings) lists every path.
 
 ### Intent and what was delivered
 
@@ -591,8 +590,8 @@ each is read from its owner.
 
 An argument's or field's unit is the last part of its name: `z_um`,
 `exposure_ms`, `gain_db`, `illumination_ma`, `period_s`, `arrived_ns`. A time
-whose name says no unit, a `timeout`, is seconds. A setting path may name no
-unit: `zstack.range` and `zstack.step_size` are micrometers.
+whose name says no unit, a `timeout`, is seconds. A setting path follows the
+same rule: `zstack.range_um`, `protocol.period_minutes`.
 
 ### Two frames
 

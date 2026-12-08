@@ -70,7 +70,7 @@ def headless_settings(
     settings['image_output_format']['live'] = live_format
     for layer in settings:
         if isinstance(settings[layer], dict) and 'acquire' in settings[layer]:
-            settings[layer]['composite_brightness_threshold'] = 25
+            settings[layer]['composite_brightness_threshold_pct'] = 25
     settings['live_folder'] = str(tmp_path)
     settings['stage_offset'] = {'x': 5500.0, 'y': 4000.0}
     # A turreted scope: the session completes this hand-built dict from

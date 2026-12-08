@@ -80,21 +80,21 @@ def count_scope(tmp_path_factory):
                 lambda: runner.start_single_scan(protocol=protocol(), **launch),
             )
         }
-        session.set_setting('image_output_format.sequenced', OutputFormat.JPG)
+        session.set_setting('image_output_format.run', OutputFormat.JPG)
         runs['jpg'] = _saved(
             live,
             lambda: runner.start_single_scan(protocol=protocol(), **launch),
         )
-        session.set_setting('image_output_format.sequenced', OutputFormat.TIFF)
+        session.set_setting('image_output_format.run', OutputFormat.TIFF)
         # Minutes and hours, as the protocol settings hold them: two scans a second apart.
-        session.set_setting('protocol.period_min', 1 / 60)
-        session.set_setting('protocol.duration_h', 2 / 3600)
+        session.set_setting('protocol.period_minutes', 1 / 60)
+        session.set_setting('protocol.duration_hours', 2 / 3600)
         runs['plate'] = _saved(
             live,
             lambda: runner.start_protocol(protocol=protocol('2x2', wells=2), **launch),
         )
-        session.set_setting('zstack.step_size', 10.0)
-        session.set_setting('zstack.range', 20.0)
+        session.set_setting('zstack.step_size_um', 10.0)
+        session.set_setting('zstack.range_um', 20.0)
         _over_a_well(session)
         runs['zstack'] = _saved(live, lambda: runner.start_zstack(channel='BF'))
         yield session, runs

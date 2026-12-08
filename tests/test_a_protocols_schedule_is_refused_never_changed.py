@@ -228,7 +228,7 @@ class TestAValueInItsUnits:
     def test_the_settings_reader_raises_no_period_to_a_second(self):
         with pytest.raises(ProtocolScheduleRefusedError):
             config_helpers.get_protocol_time_params_from_settings(
-                {'protocol': {'period_min': 0.001, 'duration_h': 1}}
+                {'protocol': {'period_minutes': 0.001, 'duration_hours': 1}}
             )
 
 
@@ -248,8 +248,8 @@ class TestTheSession:
 
     def test_new_with_no_schedule_takes_the_stored_default(self, session):
         _acquire_only_bf(session)
-        session.set_setting('protocol.period_min', 4)
-        session.set_setting('protocol.duration_h', 6)
+        session.set_setting('protocol.period_minutes', 4)
+        session.set_setting('protocol.duration_hours', 6)
 
         protocol = session.new_protocol()
 
@@ -281,16 +281,16 @@ class TestTheSession:
 
         # The writer's one refusal, carrying the protocol's own words.
         with pytest.raises(SettingRefusedError) as refused:
-            session.set_setting('protocol.period_min', 0.005)
+            session.set_setting('protocol.period_minutes', 0.005)
 
         assert refused.value.reason == 'out_of_range'
         assert isinstance(refused.value.__cause__, ProtocolScheduleRefusedError)
         assert session.settings['protocol'] == before
 
     def test_a_runnable_stored_default_is_written(self, session):
-        session.set_setting('protocol.period_min', 3)
+        session.set_setting('protocol.period_minutes', 3)
 
-        assert session.settings['protocol']['period_min'] == 3
+        assert session.settings['protocol']['period_minutes'] == 3
 
     def test_the_protocol_block_is_not_written_whole(self, session):
         with pytest.raises(ConfigError):
@@ -342,7 +342,10 @@ class TestAStoredDefaultOutOfRange:
             logging.getLogger(__name__), root, fall_back_to_template=False
         )
 
-        assert (settings['protocol']['period_min'], settings['protocol']['duration_h']) == (0, 0)
+        assert (settings['protocol']['period_minutes'], settings['protocol']['duration_hours']) == (
+            0,
+            0,
+        )
         assert settings_init.take_stored_replacements() == []
 
 

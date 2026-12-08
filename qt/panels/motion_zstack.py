@@ -75,8 +75,10 @@ class ZStack(QWidget):
         # Numbers as Python writes them, whatever the system's locale.
         number = QDoubleValidator(self)
         number.setLocale(QLocale.c())
-        self.step_size = self._box('Z-stack slice spacing', number, 'step_size', 'ZSTACK_STEP_SIZE')
-        self.range = self._box('Total stack depth', number, 'range', 'ZSTACK_RANGE')
+        self.step_size = self._box(
+            'Z-stack slice spacing', number, 'step_size_um', 'ZSTACK_STEP_SIZE'
+        )
+        self.range = self._box('Total stack depth', number, 'range_um', 'ZSTACK_RANGE')
         self.slices = QLineEdit('0')
         self.slices.setToolTip('Resulting number of slices in the stack')
         self.slices.setEnabled(False)
@@ -192,8 +194,8 @@ class ZStack(QWidget):
             return
         stack = self.session.setting('zstack')
         reference = ZStackReference(stack['position'])
-        self.step_size.show_text(str(stack['step_size']))
-        self.range.show_text(str(stack['range']))
+        self.step_size.show_text(str(stack['step_size_um']))
+        self.range.show_text(str(stack['range_um']))
         self.reference.setCurrentIndex(self.reference.findData(reference.value))
         self.slices.setText(str(self.session.zstack_slice_count))
 

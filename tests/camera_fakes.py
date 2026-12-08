@@ -488,6 +488,12 @@ def auto_roi_pylon_camera(**kwargs):
     return cam
 
 
+# The nodes a bare IDS body lacks, though its stand-in nodemap answers every
+# other name: the conversion-gain node, as firmware 3.93 lacks it, so a
+# readout write has no mode to keep unless a test plants the node.
+IDS_NODES_A_BARE_BODY_LACKS = frozenset({'HighConversionGain'})
+
+
 def bare_ids_camera():
     """IDSCamera analog of bare_pylon_camera: fake remote_nodemap +
     data_stream.
@@ -527,7 +533,11 @@ def bare_ids_camera():
     cam.reverse_nodes = _reverse_nodes(ids_peak.BooleanNode)
     reverses = tuple(cam.reverse_nodes)
     cam.remote_nodemap.HasNode.side_effect = lambda name: (
-        name in cam.reverse_nodes if name in reverses else DEFAULT
+        name in cam.reverse_nodes
+        if name in reverses
+        else False
+        if name in IDS_NODES_A_BARE_BODY_LACKS
+        else DEFAULT
     )
     cam.remote_nodemap.FindNode.side_effect = lambda name: cam.reverse_nodes.get(name, DEFAULT)
     return cam

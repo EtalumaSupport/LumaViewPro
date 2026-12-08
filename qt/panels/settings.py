@@ -439,8 +439,8 @@ class MicroscopeSettingsPanel(Panel):
 
         self._rows.show()
         live = session.setting('image_output_format.live')
-        sequenced = session.setting('image_output_format.sequenced')
-        jpg_chosen = 'JPG' in (live, sequenced)
+        run = session.setting('image_output_format.run')
+        jpg_chosen = 'JPG' in (live, run)
         show_row(self._jpg_quality_row, jpg_chosen)
         self._jpg_quality.blockSignals(True)
         self._jpg_quality.setValue(int(session.setting('jpg_quality')))
@@ -450,7 +450,7 @@ class MicroscopeSettingsPanel(Panel):
 
         mode = scope.camera.image_mode
         binning_hint = image_mode.depth_truncation_warning_active(scope.camera.binning, mode)
-        jpg_hint = image_mode.jpg_depth_warning_active(mode, (live, sequenced))
+        jpg_hint = image_mode.jpg_depth_warning_active(mode, (live, run))
         # Recorded by the logger only when what is shown changes.
         gui_logger.display('BINNING_DEPTH_HINT', binning_hint)
         gui_logger.display('JPG_DEPTH_HINT', jpg_hint)

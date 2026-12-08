@@ -279,7 +279,7 @@ class ProtocolsAPI:
             objective; routed through Protocol.create_empty.
         The protocol is built against the scope's tiling grids. The
         configuration is judged whole before anything is built: every key
-        the build reads, present and of its kind.
+        the build reads, present and of its kind, and no key it does not.
 
         Args:
             input_config: A protocol's configuration, or None.
@@ -293,8 +293,10 @@ class ProtocolsAPI:
                 exactly one source was given; ``'missing_key'``,
                 ``'wrong_kind'``, ``'not_a_number'``,
                 ``'not_offered'`` (the z-stack's reference or a channel's acquire
-                mode) or ``'channel_unknown'``, a key of the configuration,
-                named by its path in ``argument``.
+                mode), ``'channel_unknown'`` or ``'not_read'`` (a key the
+                build does not read, ``takes`` the keys its level is read
+                for), a key of the configuration, named by its path in
+                ``argument``.
             CatalogNameRefusedError: the configuration names a plate or an
                 objective the installation's catalogs do not hold.
             ProtocolRunRefusedError: the configuration cannot be built --
@@ -346,7 +348,7 @@ class ProtocolsAPI:
                 axis_limits=self._travel_limits(),
                 labware=self._scope.wellplate_loader.get_plate(labware_id=protocol.labware_id),
                 stage_offset=self._scope.runtime_state.stage_offset,
-                overlap_percent=input_config.get('tiling_overlap_percent', 0.0),
+                overlap_percent=input_config.get('tiling_overlap_pct', 0.0),
                 capabilities=self._scope.capabilities,
                 objective_helper=self._scope.objective_helper,
             )
@@ -400,7 +402,7 @@ class ProtocolsAPI:
         they follow the last step, which is what a script building a
         protocol one add at a time means by "add".
 
-        ``zstack_params`` (``range``, ``step_size``, ``z_reference``) makes
+        ``zstack_params`` (``range_um``, ``step_size_um``, ``z_reference``) makes
         each added step a z-stack around the live Z, built as
         ``apply_zstacking`` builds one; the protocol's other steps are left as
         they are, where they are. The stack is judged before anything is
@@ -834,8 +836,8 @@ class ProtocolsAPI:
         self.refuse_missing_positions(protocol.steps(), then='stack them')
         protocol.apply_zstacking(
             zstack_params={
-                'range': range_um,
-                'step_size': step_size_um,
+                'range_um': range_um,
+                'step_size_um': step_size_um,
                 'z_reference': z_reference,
             },
             axis_limits=self._travel_limits(),
@@ -1423,7 +1425,7 @@ class ProtocolsAPI:
                     limits.max_exposure_ms if limits else None,
                 ),
                 'illumination_ma': (None, self._scope.capabilities.max_led_ma),
-                'sum': (None, SUM_COUNT_RANGE[1]),
+                'frames_summed': (None, SUM_COUNT_RANGE[1]),
             }
         )
 

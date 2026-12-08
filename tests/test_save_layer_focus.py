@@ -46,34 +46,34 @@ def test_a_z_inside_the_travel_is_stored_as_the_layers_focus(session):
 
     session.set_channel_settings('BF', focus_z_um=z)
 
-    assert session.settings['BF']['focus'] == z
+    assert session.settings['BF']['focus_z_um'] == z
 
 
 @pytest.mark.parametrize('kind', ['below', 'above'])
 def test_a_z_the_focus_cannot_reach_is_refused_and_nothing_written(session, kind):
     low, high = _z_limits(session)
     session.set_channel_settings('BF', focus_z_um=(low + high) / 2)
-    before = session.settings['BF']['focus']
+    before = session.settings['BF']['focus_z_um']
     z = {'below': low - 1.0, 'above': high + 1.0}[kind]
 
     with pytest.raises(PositionOutOfRangeError) as refused:
         session.set_channel_settings('BF', focus_z_um=z)
 
     assert refused.value.axis == 'Z'
-    assert session.settings['BF']['focus'] == before
+    assert session.settings['BF']['focus_z_um'] == before
 
 
 @pytest.mark.parametrize('z', [math.nan, math.inf])
 def test_a_z_that_is_not_a_number_is_refused_as_one_and_nothing_written(session, z):
     low, high = _z_limits(session)
     session.set_channel_settings('BF', focus_z_um=(low + high) / 2)
-    before = session.settings['BF']['focus']
+    before = session.settings['BF']['focus_z_um']
 
     with pytest.raises(SettingRefusedError) as refused:
         session.set_channel_settings('BF', focus_z_um=z)
 
-    assert (refused.value.reason, refused.value.path) == ('not_a_number', 'BF.focus')
-    assert session.settings['BF']['focus'] == before
+    assert (refused.value.reason, refused.value.path) == ('not_a_number', 'BF.focus_z_um')
+    assert session.settings['BF']['focus_z_um'] == before
 
 
 def test_a_layer_this_scope_does_not_have_is_refused(session):

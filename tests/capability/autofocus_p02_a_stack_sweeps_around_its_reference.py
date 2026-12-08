@@ -112,8 +112,8 @@ def main():
 
             protocol = session.create_empty_protocol()
             session.add_step(protocol, channels=[args.layer], at=at)
-            session.set_setting('zstack.range', 2 * args.step)
-            session.set_setting('zstack.step_size', args.step)
+            session.set_setting('zstack.range_um', 2 * args.step)
+            session.set_setting('zstack.step_size_um', args.step)
             session.set_setting('zstack.position', 'center')
             session.apply_zstacking(protocol)
             before = _ladder(protocol)

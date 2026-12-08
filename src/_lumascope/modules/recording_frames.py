@@ -252,7 +252,7 @@ class RecordingCamera(NamedTuple):
     """The camera facts every frame of one recording shares, read as it
     starts: the binning cannot change while a recording runs."""
 
-    binning_size: int
+    binning: int
     camera_model: str | None
     camera_timestamp_tick_hz: int | None
 
@@ -266,7 +266,7 @@ def recording_camera(scope: 'Lumascope') -> RecordingCamera:
     """
     camera = scope.capabilities
     return RecordingCamera(
-        binning_size=scope.camera.binning or scope.camera.read_binning(),
+        binning=scope.camera.binning or scope.camera.read_binning(),
         camera_model=camera.camera_model,
         camera_timestamp_tick_hz=camera.camera_timestamp_tick_hz,
     )
@@ -319,7 +319,7 @@ def arrival(
             frame_significant_bits=frame.significant_bits,
             lit=dict(snapshot_lit_pairs(readings)),
             held_channel=scope.camera.get_held_channel(),
-            binning_size=camera.binning_size,
+            binning=camera.binning,
             camera_model=camera.camera_model,
             camera_timestamp_tick_hz=camera.camera_timestamp_tick_hz,
         ),

@@ -40,7 +40,7 @@ def frame_record(**overrides) -> FrameRecord:
         'camera_timestamp_ticks': None,
         'camera_timestamp_tick_hz': None,
         'frame_id': None,
-        'binning_size': 1,
+        'binning': 1,
         'camera_model': None,
         'clock_mapping': None,
         'judgments': (),

@@ -12,6 +12,7 @@ import platform
 import subprocess
 import sys
 import types
+import weakref
 
 import pytest
 
@@ -67,7 +68,12 @@ class _ComError(Exception):
 
 
 class _Wmi:
-    """WMI's answer to a query: each class's instances, or the error Windows raises for it."""
+    """WMI's answer to a query: each class's instances, or the error Windows raises for it.
+
+    A refusal is raised as a new error each time, as pywin32 raises one: the
+    answer's own instance, raised, would carry a traceback holding this
+    object for as long as the answers live.
+    """
 
     def __init__(self, answers):
         self._answers = answers
@@ -75,7 +81,7 @@ class _Wmi:
     def ExecQuery(self, query):
         answer = self._answers[query.rsplit(' FROM ', 1)[1]]
         if isinstance(answer, Exception):
-            raise answer
+            raise type(answer)(*answer.args)
         return [types.SimpleNamespace(**instance) for instance in answer]
 
 
@@ -95,9 +101,21 @@ def ran(monkeypatch):
 
 
 def _windows_with_wmi(monkeypatch, answers):
+    """Install WMI answering ``answers``; the list returned gains, when COM is left, whether a WMI object handed out was still alive."""
     # a stand-in by design: this host has no Windows, so no COM and no WMI.
+    handed_out = []
+    held_at_uninitialise = []
+
+    def get_object(_moniker):
+        wmi = _Wmi(answers)
+        handed_out.append(weakref.ref(wmi))
+        return wmi
+
+    def uninitialise():
+        held_at_uninitialise.append(any(ref() is not None for ref in handed_out))
+
     client = types.ModuleType('win32com.client')
-    client.GetObject = lambda moniker: _Wmi(answers)
+    client.GetObject = get_object
     package = types.ModuleType('win32com')
     package.client = client
     monkeypatch.setitem(sys.modules, 'win32com', package)
@@ -105,9 +123,10 @@ def _windows_with_wmi(monkeypatch, answers):
     monkeypatch.setitem(
         sys.modules,
         'pythoncom',
-        types.SimpleNamespace(CoInitialize=lambda: None, CoUninitialize=lambda: None),
+        types.SimpleNamespace(CoInitialize=lambda: None, CoUninitialize=uninitialise),
     )
     monkeypatch.setitem(sys.modules, 'pywintypes', types.SimpleNamespace(com_error=_ComError))
+    return held_at_uninitialise
 
 
 def test_each_field_is_its_classs_instances_and_no_wmic_runs(monkeypatch, ran):
@@ -148,6 +167,21 @@ def test_a_class_windows_refuses_says_so_and_the_others_are_read(monkeypatch, ra
     assert info['ram_detail'] == 'Win32_PhysicalMemory not read: Access denied'
     assert info['ram_total'] == 'TotalPhysicalMemory=17054613504'
     assert info['cpu_detail'].startswith('Name=Intel(R) Core(TM)')
+
+
+def test_the_wmi_object_is_released_before_com_is_left(monkeypatch, ran):
+    """One still alive when COM is left is released after it, which Windows reports on the console."""
+    held = {}
+    for case, answers in (
+        ('the read', _ANSWERS),
+        ('a class refused', {**_ANSWERS, 'Win32_PhysicalMemory': _ComError('Access denied')}),
+    ):
+        held_at_uninitialise = _windows_with_wmi(monkeypatch, answers)
+        tech_support_report._collect_system_info()
+        if held_at_uninitialise != [False]:
+            held[case] = held_at_uninitialise
+
+    assert not held, held
 
 
 def test_a_class_with_no_instances_says_so(monkeypatch, ran):

@@ -26,10 +26,7 @@ try:
     s.set_channel_settings(lay, stim_enabled=True)  # the GUI forbids this pair
     s.set_channel_settings(LED1, acquire='image')
     snap = s.settings_snapshot[lay]
-    print(
-        f'1: stored pair -> acquire={snap["acquire"]!r} '
-        f'stim.enabled={snap["stim_config"]["enabled"]!r}'
-    )
+    print(f'1: stored pair -> acquire={snap["acquire"]!r} stim_enabled={snap["stim_enabled"]!r}')
     print('2: session.get_channel_configs:', s.get_channel_configs([lay])[lay]['acquire'])
     cfg = config_helpers.get_composite_capture_config_from_settings(
         s.settings_snapshot, s.scope.objective_helper, position=s.plate_position

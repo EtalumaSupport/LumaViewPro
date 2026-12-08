@@ -20,7 +20,7 @@ WAIT_S = 60
 
 def test_the_stage_ends_where_the_stack_was_centred(tmp_path):
     settings = headless_settings(tmp_path)
-    settings['zstack'] = {'step_size': 2, 'range': 10, 'position': 'center'}
+    settings['zstack'] = {'step_size_um': 2, 'range_um': 10, 'position': 'center'}
     with open_composite_session(settings) as (session, runner):
         motion = session.scope.motion
         centre = dict(motion.target_positions)

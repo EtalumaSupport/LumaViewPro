@@ -428,7 +428,7 @@ class ProtocolVideoStep:
             bit_depth=self._capture_config.capture_depth,
             output_dir=self._output_dir,
             filename_template=protocol_frame_filename_template(
-                self._name, self._capture_config.output_format_sequenced
+                self._name, self._capture_config.output_format_run
             ),
             timestamp_overlay=self._timestamp_overlay,
             timestamp_source=(

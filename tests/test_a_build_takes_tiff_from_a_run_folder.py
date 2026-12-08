@@ -40,7 +40,7 @@ def runs(tmp_path_factory):
         runner = session.protocol_runner
 
         def run(name: str, fmt: OutputFormat, save: bool = True):
-            session.set_setting('image_output_format.sequenced', fmt)
+            session.set_setting('image_output_format.run', fmt)
             config = session.get_sequenced_capture_config(tiling='1x1', use_zstacking=False)
             config['positions'] = _over_a_well(session)
             protocol = session.scope.protocols.create_protocol(input_config=config)

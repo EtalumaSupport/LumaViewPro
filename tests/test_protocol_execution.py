@@ -1461,9 +1461,7 @@ class TestOmeTiffHyperstackFormat:
 
     def test_completes_with_hyperstack_format(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(color='BF')
-        config = ImageCaptureConfig.from_image_mode(
-            '8bit', output_format_sequenced='OME-TIFF Hyperstack'
-        )
+        config = ImageCaptureConfig.from_image_mode('8bit', output_format_run='OME-TIFF Hyperstack')
         completed, _ = _run_and_wait(executor, protocol, tmp_path, image_capture_config=config)
         assert completed
 

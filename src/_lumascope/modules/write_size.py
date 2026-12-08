@@ -87,7 +87,7 @@ class FrameSizing:
             capture_depth=capture_config.capture_depth,
             save_encoding=capture_config.save_encoding,
             channel_colors=dict(channel_colors),
-            stacked=capture_config.output_format_sequenced == image_mode.OutputFormat.HYPERSTACK,
+            stacked=capture_config.output_format_run == image_mode.OutputFormat.HYPERSTACK,
         )
 
     def _shown_in_color(self, channel: str, false_color_on: bool) -> bool:

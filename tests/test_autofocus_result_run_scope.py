@@ -16,7 +16,7 @@ consumers read it across that gap:
 * ``ui/vertical_control.py`` did not read it at all. It sampled
   ``get_current_position('Z')`` while the non-blocking pre-autofocus
   restore was still in flight and committed that in-transit coordinate to
-  ``settings[layer]['focus']``, which persists to ``current.json``. The
+  ``settings[layer]['focus_z_um']``, which persists to ``current.json``. The
   bench trace on #816 shows the stored value equal to the in-transit
   coordinate to the last digit.
 * ``src/_lumascope/modules/protocol_step_runner.py`` gated "skip this channel's
@@ -213,7 +213,7 @@ class TestStartAutofocusSavesTheFocusItChose:
         it chose as the focus of the channel it focused, before its result
         is returned, and says so."""
         with _session_over_a_focus_target(tmp_path) as (session, runner):
-            stored = session.settings['BF']['focus']
+            stored = session.settings['BF']['focus_z_um']
 
             outcome = runner.start_autofocus(channel='BF').result(timeout=60)
 
@@ -228,12 +228,12 @@ class TestStartAutofocusSavesTheFocusItChose:
         """#816's abort path, kept: no Z chosen, no focus saved, and the
         outcome says the save it was asked for did not happen."""
         with _session_over_a_focus_target(tmp_path, in_focus=False) as (session, runner):
-            stored = session.settings['BF']['focus']
+            stored = session.settings['BF']['focus_z_um']
 
             outcome = runner.start_autofocus(channel='BF').result(timeout=60)
 
             assert outcome.autofocus_z_um is None, f'precondition: no focus chosen; {outcome}'
-            assert session.settings['BF']['focus'] == stored
+            assert session.settings['BF']['focus_z_um'] == stored
             assert outcome.focus_written is False, outcome
 
     def test_a_stopped_run_saves_exactly_the_z_it_reports(self, tmp_path, monkeypatch):
@@ -242,7 +242,7 @@ class TestStartAutofocusSavesTheFocusItChose:
         import _lumascope.modules.autofocus_functions as autofocus_functions
 
         with _session_over_a_focus_target(tmp_path) as (session, runner):
-            stored = session.settings['BF']['focus']
+            stored = session.settings['BF']['focus_z_um']
             score = autofocus_functions.autofocus_score
             started = []
 
@@ -260,7 +260,7 @@ class TestStartAutofocusSavesTheFocusItChose:
 
             assert outcome.status == 'aborted', f'precondition: the stop ended it; {outcome}'
             expected = stored if outcome.autofocus_z_um is None else outcome.autofocus_z_um
-            assert session.settings['BF']['focus'] == expected
+            assert session.settings['BF']['focus_z_um'] == expected
             assert outcome.focus_written is (outcome.autofocus_z_um is not None), outcome
 
     def test_a_refused_save_is_reported_once_and_the_scope_is_released(self, tmp_path, monkeypatch):
@@ -271,7 +271,7 @@ class TestStartAutofocusSavesTheFocusItChose:
         from tests.test_autofocus_all_steps_writes_the_focus import _reports_of
 
         with _session_over_a_focus_target(tmp_path) as (session, runner):
-            stored = session.settings['BF']['focus']
+            stored = session.settings['BF']['focus_z_um']
             # A stand-in by design: the simulator's sweep never chooses a Z
             # outside Z's travel, so the refusal is made by asking the real
             # channel write for one.
@@ -287,7 +287,7 @@ class TestStartAutofocusSavesTheFocusItChose:
             assert outcome.autofocus_z_um is not None, f'precondition: a Z was chosen; {outcome}'
             assert len(reported) == 1, reported
             assert outcome.focus_written is False, outcome
-            assert session.settings['BF']['focus'] == stored
+            assert session.settings['BF']['focus_z_um'] == stored
             assert runner.start_autofocus(channel='BF').result(timeout=60) is not None
 
     def test_a_run_under_a_diagnostics_claim_saves_nothing(self, tmp_path):
@@ -295,7 +295,7 @@ class TestStartAutofocusSavesTheFocusItChose:
         what it keeps is the diagnostic's call: the channel's focus stays as
         it was, and the run was asked to save none."""
         with _session_over_a_focus_target(tmp_path) as (session, runner):
-            stored = session.settings['BF']['focus']
+            stored = session.settings['BF']['focus_z_um']
 
             with session.diagnostic_claim() as claim:
                 outcome = runner.start_autofocus(channel='BF', claim=claim).result(timeout=60)
@@ -303,7 +303,7 @@ class TestStartAutofocusSavesTheFocusItChose:
             assert outcome.autofocus_z_um is not None, (
                 f'precondition: the sweep chose a focus; got {outcome}'
             )
-            assert session.settings['BF']['focus'] == stored
+            assert session.settings['BF']['focus_z_um'] == stored
             assert outcome.focus_written is None, outcome
 
 

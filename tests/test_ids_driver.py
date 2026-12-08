@@ -39,6 +39,7 @@ from _lumascope.drivers.exceptions import (
     CameraStreamStartFailedError,
     CameraWriteFailedError,
 )
+from _lumascope.modules.lumascope_api.camera import ImageMode
 from tests.camera_fakes import bare_ids_camera
 from tests.log_capture import records_of
 
@@ -2139,9 +2140,13 @@ class _SdkNode:
     """One remote node: a value, its range, and the accesses the camera does
     not answer.
 
-    ``unanswered`` names the methods that time out. ``unanswered_reads``
-    times the value reads out only ``'before'`` the node is first written or
-    only ``'after'`` it, to tell a read ahead of a write from a read-back.
+    ``unanswered`` names the methods that time out, ``refused`` the ones
+    the camera refuses. ``unanswered_reads`` times the value reads out only
+    ``'before'`` the node is first written or only ``'after'`` it, to tell a
+    read ahead of a write from a read-back. ``resets`` is a node a write of
+    this one turns False, as a readout write resets the U3-34L's
+    HighConversionGain; which readout node does it on the body is not
+    recorded, so a test names it, and none does it by default.
     """
 
     def __init__(
@@ -2154,6 +2159,8 @@ class _SdkNode:
         entries=(),
         unanswered=(),
         unanswered_reads=None,
+        refused=(),
+        resets=None,
     ):
         self.name = name
         self.value = value
@@ -2161,11 +2168,21 @@ class _SdkNode:
         self._entries = entries
         self.unanswered = set(unanswered)
         self.unanswered_reads = unanswered_reads
+        self.refused = set(refused)
+        self.resets = resets
         self.writes = []
 
     def _ask(self, method):
         if method in self.unanswered:
             raise _unanswered()
+        if method in self.refused:
+            raise ids_peak.BadAccessException(f'GC_ERR_ACCESS_DENIED: {self.name} refused')
+
+    def _written(self, v):
+        self.writes.append(v)
+        self.value = v
+        if self.resets is not None:
+            self.resets.value = False
 
     def _read(self, method):
         self._ask(method)
@@ -2199,13 +2216,11 @@ class _SdkNode:
 
     def SetValue(self, v):
         self._ask('SetValue')
-        self.writes.append(v)
-        self.value = v
+        self._written(v)
 
     def SetCurrentEntry(self, entry):
         self._ask('SetCurrentEntry')
-        self.writes.append(entry)
-        self.value = entry
+        self._written(entry)
 
     def IsReadable(self):
         return True
@@ -2471,3 +2486,118 @@ class TestConversionGain:
         cam.remote_nodemap.HasNode.side_effect = ids_peak.Exception('peak: probe failed')
         with pytest.raises(CameraReadFailedError, match='HighConversionGain probe failed'):
             cam.supports_conversion_gain_mode()
+
+
+def _ids_scope(*overrides: _SdkNode):
+    """The camera API over the real IDS driver on a U3-34L body whose nodes
+    answer, but for the ones overridden, bound to the template's settings."""
+    from _lumascope.drivers import camera_profiles
+    from _lumascope.modules.lumascope_api import Lumascope
+    from tests.scope_fakes import (
+        bind_settings_like_a_session,
+        give_camera_and_imaging,
+        give_camera_capabilities,
+        give_stub_lanes,
+    )
+
+    cam = _camera_answering_except(
+        _SdkEnumNode('PixelFormat', value='Mono10g40IDS', entries=('Mono10g40IDS', 'Mono12g24IDS')),
+        *overrides,
+    )
+    cam.profile = camera_profiles.lookup_profile('U3-34L0XCP-M')
+    cam.cam_image_handler = None
+    cam._device_removed = False
+    # A readout write that resets the conversion gain is the U3-34L's.
+    # a stand-in by design: a fault the simulated camera cannot produce (a simulator gap)
+    scope = Lumascope.__new__(Lumascope)
+    scope._camera_driver = cam
+    give_stub_lanes(scope)
+    give_camera_capabilities(scope, cam)
+    camera = give_camera_and_imaging(scope)
+    bind_settings_like_a_session(scope)
+    return camera, cam
+
+
+# The readout writes, each with the nodes it writes: the binning frames
+# after it, so it writes the window's nodes too.
+_READOUT_WRITES = {
+    'set_image_mode': (
+        lambda camera: camera.set_image_mode(ImageMode.SCIENTIFIC),
+        ('PixelFormat',),
+    ),
+    'set_binning': (
+        lambda camera: camera.set_binning(2),
+        ('OffsetX', 'OffsetY', 'BinningVertical', 'BinningHorizontal', 'Width', 'Height'),
+    ),
+    'set_frame_size': (
+        lambda camera: camera.set_frame_size(1000, 1000),
+        ('OffsetX', 'OffsetY', 'Width', 'Height'),
+    ),
+}
+
+
+class TestHighConversionGainAcrossAReadoutWrite:
+    """``CameraAPI`` on the IDS driver: an image-mode, binning or frame write
+    leaves high conversion gain as it was, on a body that resets the mode
+    when a readout node is written (the U3-34L, firmware 4.0, ids_peak 1.17);
+    where the mode cannot be put back, the write is refused and the API holds
+    the mode not known."""
+
+    def test_every_readout_write_keeps_the_mode_whichever_node_resets_it(self):
+        offenders = []
+        for writer, (write, nodes) in _READOUT_WRITES.items():
+            for node_name in nodes:
+                hcg = _SdkNode('HighConversionGain', value=False)
+                camera, cam = _ids_scope(hcg)
+                cam.remote_nodemap.nodes[node_name].resets = hcg
+                camera.set_high_conversion_gain(True)
+                write(camera)
+                if hcg.value is not True:
+                    offenders.append(
+                        f'{writer}, reset by {node_name}: the camera holds {hcg.value}'
+                    )
+                if camera.high_conversion_gain is not True:
+                    offenders.append(
+                        f'{writer}, reset by {node_name}: the API holds '
+                        f'{camera.high_conversion_gain}'
+                    )
+        assert offenders == []
+
+    def test_a_readout_write_refused_or_not_put_back_holds_the_mode_not_known(self):
+        """Refused at its own node, a readout write may have reset the mode
+        before it; landed and the mode refused after it, the mode is off."""
+        from _lumascope.modules.exceptions import CameraSettingFailedError
+
+        offenders = []
+        for case, refused_node, method in (
+            ('the binning refused', 'BinningHorizontal', 'SetValue'),
+            ('the mode not put back', 'HighConversionGain', 'SetValue'),
+        ):
+            hcg = _SdkNode('HighConversionGain', value=False)
+            camera, cam = _ids_scope(hcg)
+            cam.remote_nodemap.nodes['BinningVertical'].resets = hcg
+            camera.set_high_conversion_gain(True)
+            cam.remote_nodemap.nodes[refused_node].refused.add(method)
+            try:
+                camera.set_binning(2)
+            except CameraSettingFailedError as refused:
+                if refused.reason != 'camera_rejected':
+                    offenders.append(f'{case}: reason {refused.reason!r}')
+            else:
+                offenders.append(f'{case}: not refused')
+            if camera.high_conversion_gain is not None:
+                offenders.append(f'{case}: the API holds {camera.high_conversion_gain}')
+        assert offenders == []
+
+    def test_a_refused_readout_write_on_a_body_without_the_mode_keeps_it_off(self):
+        from _lumascope.modules.exceptions import CameraSettingFailedError
+
+        camera, cam = _ids_scope()
+        # Off held, as bring-up applies the stored setting.
+        camera.set_high_conversion_gain(False)
+        assert camera.high_conversion_gain is False
+        cam.remote_nodemap.nodes['BinningHorizontal'].refused.add('SetValue')
+        with pytest.raises(CameraSettingFailedError) as refused:
+            camera.set_binning(2)
+        assert refused.value.reason == 'camera_rejected'
+        assert camera.high_conversion_gain is False

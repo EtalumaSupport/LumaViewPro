@@ -39,7 +39,7 @@ _KNOWN_OBJECTIVES = ['10x', '4x', '20x']
 
 
 # Canonical (components -> rendered name) cases spanning every dimension and the
-# fixed token order: base, channel, tile (T<tile>), objective, turret (Turret<n>),
+# fixed token order: base, channel, tile (T<tile>), objective, turret (Slot<n>),
 # z (Z<n>), scan (4+ digits), then the post-suffix chain. Each expected string is
 # the contract a step-name filename must keep; a builder change that shifts a
 # token order or format breaks one of these.
@@ -48,7 +48,7 @@ _CANONICAL_CASES = [
     (StepNameComponents(well='A1', channel=LED1), f'A1_{LED1}'),
     (StepNameComponents(well='H12', channel=LED2, tile='A1'), f'H12_{LED2}_TA1'),
     (StepNameComponents(well='A1', channel='BF', objective='10x'), 'A1_BF_10x'),
-    (StepNameComponents(well='A1', channel='BF', turret_position=2), 'A1_BF_Turret2'),
+    (StepNameComponents(well='A1', channel='BF', turret_position=2), 'A1_BF_Slot2'),
     (StepNameComponents(well='A1', channel='BF', z_index=5), 'A1_BF_Z5'),
     (StepNameComponents(well='A1', channel='BF', tile='B2', z_index=3), 'A1_BF_TB2_Z3'),
     (StepNameComponents(well='A1', channel='BF', scan_count=0), 'A1_BF_0000'),
@@ -85,7 +85,9 @@ _CANONICAL_CASES = [
     (StepNameComponents(well='A1'), 'A1'),  # bare well, no channel yet
 ]
 
-_FRESH_CASES = [c for c, _ in _CANONICAL_CASES]
+# The legacy parse reads names only an earlier build wrote, whose slot is
+# 'Turret<n>' (TestTheSlotToken); a name with today's 'Slot<n>' never reaches it.
+_FRESH_CASES = [c for c, _ in _CANONICAL_CASES if c.turret_position is None]
 
 
 class TestCanonicalOutput:
@@ -182,70 +184,51 @@ class TestTileOmittedNotStripped:
         assert build_step_name(c) == 'A1_Composite_stitched'
 
 
-class TestTurretToken:
-    """The turret token shares its leading 'T' with the tile token, so a loose
-    tile match ('any segment starting with T') swallowed 'Turret<n>': the turret
-    position was lost and surfaced as a bogus tile ('urret<n>'). Parsing must
-    keep the two distinct in every combination, and the round-trip must hold."""
+class TestTheSlotToken:
+    """A file name carries the turret slot as 'Slot<n>', which shares no
+    leading letter with the tile's 'T<tile>'. A file an earlier build named
+    spells it 'Turret<n>', which shares the tile's 'T': a loose tile match
+    ('any segment starting with T') once swallowed it, losing the slot as a
+    bogus tile ('urret<n>'), so the legacy parse keeps the two distinct."""
 
-    def test_turret_only_round_trips(self):
-        name = build_step_name(StepNameComponents(well='A1', channel='BF', turret_position=3))
-        assert name == 'A1_BF_Turret3'
-        c = parse_legacy_step_name(
-            name, known_channels=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
-        )
-        assert c.turret_position == 3
-        assert c.tile is None
-        assert build_step_name(c) == name
-
-    def test_turret_with_objective_round_trips(self):
-        # Objective and turret are distinct tokens; the loose tile match also
-        # reordered them by stealing the turret segment first.
-        name = build_step_name(
-            StepNameComponents(
+    def test_a_slot_is_written_slot_n(self):
+        written = {
+            'A1_BF_Slot3': StepNameComponents(well='A1', channel='BF', turret_position=3),
+            'A1_BF_10x_Slot3_Z0': StepNameComponents(
                 well='A1', channel='BF', objective='10x', turret_position=3, z_index=0
-            )
-        )
-        assert name == 'A1_BF_10x_Turret3_Z0'
-        c = parse_legacy_step_name(
-            name, known_channels=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
-        )
-        assert c.objective == '10x'
-        assert c.turret_position == 3
-        assert c.tile is None
-        assert build_step_name(c) == name
+            ),
+            'A1_BF_TB2_Slot4_Z1': StepNameComponents(
+                well='A1', channel='BF', tile='B2', turret_position=4, z_index=1
+            ),
+        }
+        wrong = {
+            name: build_step_name(c) for name, c in written.items() if build_step_name(c) != name
+        }
+        assert not wrong, wrong
 
-    def test_turret_with_tile_keeps_both(self):
-        name = build_step_name(
-            StepNameComponents(well='A1', channel='BF', tile='B2', turret_position=4, z_index=1)
-        )
-        assert name == 'A1_BF_TB2_Turret4_Z1'
-        c = parse_legacy_step_name(
-            name, known_channels=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
-        )
-        assert c.tile == 'B2'
-        assert c.turret_position == 4
-        assert build_step_name(c) == name
-
-    def test_full_name_with_all_tokens_round_trips(self):
-        name = build_step_name(
-            StepNameComponents(
-                well='A1',
-                channel=LED1,
-                tile='C3',
-                objective='20x',
-                turret_position=2,
-                z_index=4,
-                scan_count=7,
+    def test_a_legacy_turret_token_reads_back_its_slot(self):
+        # (a name an earlier build wrote, its tile, objective and slot, today's name for it)
+        legacy = [
+            ('A1_BF_Turret3', None, None, 3, 'A1_BF_Slot3'),
+            ('A1_BF_10x_Turret3_Z0', None, '10x', 3, 'A1_BF_10x_Slot3_Z0'),
+            ('A1_BF_TB2_Turret4_Z1', 'B2', None, 4, 'A1_BF_TB2_Slot4_Z1'),
+            (
+                f'A1_{LED1}_TC3_20x_Turret2_Z4_0007',
+                'C3',
+                '20x',
+                2,
+                f'A1_{LED1}_TC3_20x_Slot2_Z4_0007',
+            ),
+        ]
+        wrong = []
+        for name, tile, objective, slot, rebuilt in legacy:
+            c = parse_legacy_step_name(
+                name, known_channels=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
             )
-        )
-        c = parse_legacy_step_name(
-            name, known_channels=_KNOWN_LAYERS, known_objectives=_KNOWN_OBJECTIVES
-        )
-        assert build_step_name(c) == name
-        assert c.tile == 'C3'
-        assert c.turret_position == 2
-        assert c.objective == '20x'
+            read = (c.tile, c.objective, c.turret_position, build_step_name(c))
+            if read != (tile, objective, slot, rebuilt):
+                wrong.append(f'{name}: read {read}')
+        assert not wrong, wrong
 
 
 class TestLargeMosaicTile:

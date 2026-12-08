@@ -1765,7 +1765,7 @@ class SequencedCaptureRunner:
                 return_to_position, protocol.labware_id
             )
         stage_offset = self._scope.runtime_state.stage_offset
-        ag_ae_max_exposure_ms = self._scope.read_setting('ag_ae_max_exposure_ms')
+        ag_ae_max_exposure_ms = self._scope.read_setting('auto_gain.max_exposure_ms')
 
         # A gate about where the run SAVES rather than about the instrument,
         # after every instrument gate. Without it a bad save location is
@@ -2996,7 +2996,7 @@ class SequencedCaptureRunner:
         if config is None:
             return None
         acquired = self._protocol.steps()['Acquire']
-        stills = config.output_format_sequenced == image_mode.OutputFormat.HYPERSTACK and bool(
+        stills = config.output_format_run == image_mode.OutputFormat.HYPERSTACK and bool(
             (acquired != AcquireMode.VIDEO).any()
         )
         recordings = self._recording_format.builds_stack and bool(

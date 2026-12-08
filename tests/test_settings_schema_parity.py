@@ -47,10 +47,13 @@ RUNTIME_ONLY_TOP_LEVEL: set[str] = set()
 #   bring-up.
 # - every retired top-level setting (``settings_init._RETIRED_PATHS``, the
 #   one list of them): removed at load whatever it holds.
+# - every renamed top-level setting's old name (``settings_init._RENAMED_PATHS``):
+#   moved at load to its new path.
 MIGRATED_TOP_LEVEL = {
     'manual_video',
     *(old.name for old in release_old_names()),
     *(path for path in settings_init._RETIRED_PATHS if '.' not in path),
+    *(old for old, _new in settings_init._RENAMED_PATHS if '.' not in old),
 }
 
 # Per-layer (nested dict) keys that exist ONLY in current.json, on purpose,
@@ -67,14 +70,16 @@ RUNTIME_ONLY_PER_LAYER: dict[str, set[str]] = {}
 # them at load, and normalize_loaded_settings drops the retired ones. Like
 # MIGRATED_TOP_LEVEL they must never come back in settings.json, where they
 # would resurrect the retired schema:
-# - ill_ma / exp_ms: renamed to illumination_ma / exposure_ms when the
-#   storage dict became the L2 API surface and its keys became the names
-#   callers write.
+# - every renamed key of every layer (a ``*.<key>`` row of
+#   ``settings_init._RENAMED_PATHS``), each a ChannelSettings field's name now.
 # - every retired key of every layer (a ``*.<key>`` row of
 #   ``settings_init._RETIRED_PATHS``).
 MIGRATED_PER_LAYER = {
-    'ill_ma',
-    'exp_ms',
+    *(
+        old.removeprefix('*.')
+        for old, _new in settings_init._RENAMED_PATHS
+        if old.startswith('*.') and old.count('.') == 1
+    ),
     *(
         path.removeprefix('*.')
         for path in settings_init._RETIRED_PATHS
@@ -92,11 +97,13 @@ for _path in settings_init._RETIRED_PATHS:
     if _parent and '*' not in _parent:
         RETIRED_PER_LAYER.setdefault(_parent, set()).add(_leaf)
 
-# Nested keys a load renames for their units, under the same terms: every
-# old name of ``settings_init._RENAMED_BLOCK_KEYS``, keyed by its block.
-RENAMED_PER_LAYER = {
-    block: set(mapping) for block, mapping in settings_init._RENAMED_BLOCK_KEYS.items()
-}
+# Nested keys a load renames, under the same terms: every old path of
+# ``settings_init._RENAMED_PATHS`` below a named entry, keyed by that entry.
+RENAMED_PER_LAYER: dict[str, set[str]] = {}
+for _old, _new in settings_init._RENAMED_PATHS:
+    _parent, _, _leaf = _old.rpartition('.')
+    if _parent and '*' not in _parent:
+        RENAMED_PER_LAYER.setdefault(_parent, set()).add(_leaf)
 
 
 requires_current_json = pytest.mark.skipif(

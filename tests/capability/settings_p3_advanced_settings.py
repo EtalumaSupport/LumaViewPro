@@ -94,7 +94,7 @@ try:
     # refused.
     for key, good, bad, is_refused in (
         ('live_view_fps', 15, -3, True),
-        ('tiling_overlap_percent', 15.0, 999.0, True),
+        ('tiling_overlap_pct', 15.0, 999.0, True),
         ('protocol_led_on', True, 'maybe', True),
         ('keep_led_between_steps', True, None, True),
         ('show_step_locations', True, 'x', True),
@@ -119,7 +119,7 @@ try:
         _common.ok('TilingGrids refuses 999% overlap', False)
     except Exception as e:
         _common.ok('TilingGrids refuses 999% overlap', True, f'{type(e).__name__}: {e}')
-    was_refused, detail = refused('tiling_overlap_percent', 999.0)
+    was_refused, detail = refused('tiling_overlap_pct', 999.0)
     _common.ok('the settings writer refuses 999% overlap', was_refused, detail)
 
     # scope model change: what does the GUI do that a script cannot?

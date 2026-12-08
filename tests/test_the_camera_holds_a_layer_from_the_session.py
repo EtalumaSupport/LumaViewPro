@@ -64,9 +64,7 @@ def _two_step_protocol(session):
         session.set_channel_settings(layer, acquire=None)
     session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
     session.set_channel_settings(LED0, acquire=AcquireMode.IMAGE)
-    protocol = session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    protocol = session.create_empty_protocol()
     session.add_step(protocol, before_step_index=0)
     colors = [protocol.step_row(step_index=i)['channel'] for i in range(protocol.num_steps)]
     return protocol, colors.index('BF'), colors.index(LED0)
@@ -244,7 +242,7 @@ class TestTheMember:
         assert _camera(session) == before
 
     def test_the_auto_gain_cap_carries_the_installations_override(self, session, monkeypatch):
-        session.set_setting('ag_ae_max_exposure_ms.fluorescence', 123.0)
+        session.set_setting('auto_gain.max_exposure_ms.fluorescence', 123.0)
         applied = MagicMock(return_value=None)
         # a stand-in by design: the simulated camera accepts the auto-exposure
         # ceiling for interface parity and keeps none, so the request is read
@@ -319,8 +317,8 @@ class TestTheHeldLayer:
     def test_an_inverted_auto_gain_range_does_not_stop_a_layer_that_does_not_arm_it(self, session):
         # Two writes each bound allows leave the range inverted; it is the
         # arm's to refuse, and a layer with auto-gain off arms nothing.
-        session.set_setting('protocol.autogain.max_gain_db', 2.0)
-        session.set_setting('protocol.autogain.min_gain_db', 10.0)
+        session.set_setting('auto_gain.max_gain_db', 2.0)
+        session.set_setting('auto_gain.min_gain_db', 10.0)
 
         session.apply_channel_camera(LED0)
 

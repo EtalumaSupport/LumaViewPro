@@ -28,8 +28,8 @@ _REMOVERS = MemberNames(
     {
         # The one routine over the retired list.
         '_remove_retired_paths',
-        # A key renamed: the old name moves to the new.
-        '_migrate_renamed_keys',
+        # A key renamed: the old path moves to the new.
+        '_move_one_path',
         'migrate_video_settings_dict',
         # A channel's block under an older release's name, folded to its key.
         'take_old_channel_blocks',

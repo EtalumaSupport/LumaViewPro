@@ -43,7 +43,12 @@ from _lumascope.modules.finite_number import (
 )
 from _lumascope.modules.python_values import python_values
 from _lumascope.modules.channel_record import refuse_unknown_channel
-from _lumascope.modules.request_fields import key_path, refuse_unless_kind, required
+from _lumascope.modules.request_fields import (
+    key_path,
+    refuse_unless_kind,
+    refuse_unread_keys,
+    required,
+)
 import _lumascope.modules.labware_loader as labware_loader
 from _lumascope.modules.tiling_config import TilingGrids
 from _lumascope.modules.zstack_config import ZStackConfig, ZStackReference
@@ -183,16 +188,47 @@ def _refuse_unless_tiling_offered(tiling_grids: TilingGrids, tiling: str) -> Non
 # What a channel's settings must hold for the build to make its step; a channel
 # that acquires nothing is read for its acquire mode only.
 _ACQUIRING_CHANNEL_KINDS: tuple[tuple[str, str, bool], ...] = (
-    ('focus', 'number', True),
+    ('focus_z_um', 'number', True),
     ('autofocus', 'bool', False),
     ('false_color', 'bool', False),
     ('illumination_ma', 'number', False),
-    ('sum', 'whole', False),
+    ('frames_summed', 'whole', False),
     ('gain_db', 'number', False),
     ('auto_gain', 'bool', False),
     ('exposure_ms', 'number', False),
-    ('video_config', 'dict', False),
+    ('video_duration_s', 'number', False),
 )
+
+# The keys the build reads at each level of a configuration; any other is
+# refused at the door, since the build would be made without it.
+_EMPTY_CONFIG_KEYS = ('labware_id', 'period', 'duration', 'frame_dimensions', 'binning_size')
+_CONFIG_KEYS = (
+    *_EMPTY_CONFIG_KEYS,
+    'objective_id',
+    'tiling',
+    'tiling_overlap_pct',
+    'current_z',
+    'previous_well_z',
+    'use_zstacking',
+    'zstack_params',
+    'channel_configs',
+    'positions',
+)
+_FRAME_KEYS = ('width', 'height')
+_ZSTACK_KEYS = ('range_um', 'step_size_um', 'z_reference')
+_CHANNEL_KEYS = ('acquire', *(key for key, _, _ in _ACQUIRING_CHANNEL_KINDS))
+# None where the scope has no motor for the axis: no position.
+_POSITION_KINDS: tuple[tuple[str, str, bool], ...] = (
+    ('x', 'number', True),
+    ('y', 'number', True),
+    ('z', 'number', True),
+    ('name', 'str', False),
+)
+
+
+def _video_config_cell(channel_config: Mapping) -> dict:
+    """The Video Config cell a step built from ``channel_config`` holds: the protocol file's ``duration``."""
+    return {'duration': channel_config['video_duration_s']}
 
 
 def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool) -> None:
@@ -203,15 +239,17 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
     build never reads the frame or the binning, so a check at the read
     would leave them unjudged there. ``empty`` judges the five keys an
     empty protocol takes. The schedule (``period``, ``duration``) is judged
-    by the protocol itself, as it is for a file.
+    by the protocol itself, as it is for a file. A key the build does not
+    read, at any level, is refused: the protocol would be built without it.
 
     Raises:
         ArgumentRefusedError: ``'missing_key'``, ``'wrong_kind'``,
             ``'not_a_number'``, ``'not_offered'`` (the z-stack's reference
-            or a channel's acquire mode), ``'channel_unknown'``; each names the
-            key's path inside ``argument``.
+            or a channel's acquire mode), ``'channel_unknown'``,
+            ``'not_read'``; each names the key's path inside ``argument``.
     """
     refuse_unless_kind(config, 'dict', argument)
+    refuse_unread_keys(config, _EMPTY_CONFIG_KEYS if empty else _CONFIG_KEYS, argument)
 
     def read(mapping, key, kind, path, *, nullable=False):
         value = required(mapping, key, path)
@@ -222,17 +260,19 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
     required(config, 'period', argument)
     required(config, 'duration', argument)
     frame = read(config, 'frame_dimensions', 'dict', argument)
-    for side in ('width', 'height'):
-        read(frame, side, 'number', key_path(argument, 'frame_dimensions'))
+    frame_path = key_path(argument, 'frame_dimensions')
+    refuse_unread_keys(frame, _FRAME_KEYS, frame_path)
+    for side in _FRAME_KEYS:
+        read(frame, side, 'number', frame_path)
     read(config, 'binning_size', 'whole', argument)
     if empty:
         return
 
     read(config, 'objective_id', 'str', argument, nullable=True)
     read(config, 'tiling', 'str', argument)
-    if 'tiling_overlap_percent' in config:
+    if 'tiling_overlap_pct' in config:
         refuse_unless_kind(
-            config['tiling_overlap_percent'], 'number', key_path(argument, 'tiling_overlap_percent')
+            config['tiling_overlap_pct'], 'number', key_path(argument, 'tiling_overlap_pct')
         )
     if config.get('current_z') is not None:
         refuse_unless_kind(config['current_z'], 'number', key_path(argument, 'current_z'))
@@ -244,10 +284,11 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
             refuse_unless_kind(z, 'number', key_path(tuned_path, well), nullable=True)
 
     zstack = read(config, 'zstack_params', 'dict', argument)
+    zstack_path = key_path(argument, 'zstack_params')
+    refuse_unread_keys(zstack, _ZSTACK_KEYS, zstack_path)
     if read(config, 'use_zstacking', 'bool', argument):
-        zstack_path = key_path(argument, 'zstack_params')
-        read(zstack, 'range', 'number', zstack_path)
-        read(zstack, 'step_size', 'number', zstack_path)
+        read(zstack, 'range_um', 'number', zstack_path)
+        read(zstack, 'step_size_um', 'number', zstack_path)
         refuse_unless_offered(
             ZStackReference,
             required(zstack, 'z_reference', zstack_path),
@@ -260,6 +301,7 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
         refuse_unknown_channel(channel, channel_configs_path)
         channel_path = key_path(channel_configs_path, channel)
         refuse_unless_kind(channel_config, 'dict', channel_path)
+        refuse_unread_keys(channel_config, _CHANNEL_KEYS, channel_path)
         acquire = required(channel_config, 'acquire', channel_path)
         if acquire is None:
             continue
@@ -274,11 +316,9 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
         for index, position in enumerate(positions):
             position_path = key_path(positions_path, index)
             refuse_unless_kind(position, 'dict', position_path)
-            # None where the scope has no motor for the axis: no position.
-            read(position, 'x', 'number', position_path, nullable=True)
-            read(position, 'y', 'number', position_path, nullable=True)
-            read(position, 'z', 'number', position_path, nullable=True)
-            read(position, 'name', 'str', position_path)
+            refuse_unread_keys(position, tuple(key for key, _, _ in _POSITION_KINDS), position_path)
+            for key, kind, nullable in _POSITION_KINDS:
+                read(position, key, kind, position_path, nullable=nullable)
 
 
 def _fill_factor_or_refuse(overlap_percent: object) -> float:
@@ -292,7 +332,7 @@ def _fill_factor_or_refuse(overlap_percent: object) -> float:
         ArgumentRefusedError: ``'not_a_number'``.
         ProtocolRunRefusedError: ``'overlap_out_of_range'``, outside 0-50.
     """
-    refuse_unless_finite_number(overlap_percent, 'tiling_overlap_percent')
+    refuse_unless_finite_number(overlap_percent, 'tiling_overlap_pct')
     if not 0.0 <= overlap_percent <= 50.0:
         _refuse_build(
             reason='overlap_out_of_range',
@@ -312,14 +352,14 @@ def _refuse_unless_zstack_has_extent(zstack_params: dict) -> None:
         ArgumentRefusedError: ``'not_a_number'``, the range or the step size
             is not a finite number, which a comparison with zero would pass.
     """
-    for key in ('range', 'step_size'):
+    for key in ('range_um', 'step_size_um'):
         refuse_unless_finite_number(zstack_params[key], f'z-stack {key}')
-    if zstack_params['range'] <= 0 or zstack_params['step_size'] <= 0:
+    if zstack_params['range_um'] <= 0 or zstack_params['step_size_um'] <= 0:
         _refuse_build(
             reason='zstack_not_configured',
             message=(
-                f'Z-stack range ({zstack_params["range"]}) and step size '
-                f'({zstack_params["step_size"]}) must both be greater than zero.'
+                f'Z-stack range ({zstack_params["range_um"]}) and step size '
+                f'({zstack_params["step_size_um"]}) must both be greater than zero.'
             ),
         )
 
@@ -1068,7 +1108,7 @@ class ChannelSettings:
     (``focus_z_um`` onwards): applied, the channel keeps what it holds.
 
     A field's range is its setting's row in the reference's Settings table
-    (``stim_frequency_hz`` is ``<channel>.stim_config.frequency``); a value
+    (``stim_frequency_hz`` is ``<channel>.stim_frequency_hz``); a value
     outside it is refused where it is written.
 
     Attributes:
@@ -1112,30 +1152,6 @@ class ChannelSettings:
     stim_frequency_hz: float | None = None
     stim_pulse_width_ms: float | None = None
     stim_pulse_count: int | None = None
-
-
-# Each ChannelSettings field and the key under a channel's settings block it
-# is stored at: the one place a field maps to the store, for the session's
-# read and write and a protocol's Layer Settings alike.
-CHANNEL_SETTING_KEYS: tuple[tuple[str, str], ...] = (
-    ('acquire', 'acquire'),
-    ('illumination_ma', 'illumination_ma'),
-    ('gain_db', 'gain_db'),
-    ('auto_gain', 'auto_gain'),
-    ('exposure_ms', 'exposure_ms'),
-    ('false_color', 'false_color'),
-    ('frames_summed', 'sum'),
-    ('focus_z_um', 'focus'),
-    ('autofocus', 'autofocus'),
-    ('display_color', 'display_color'),
-    ('composite_brightness_threshold_pct', 'composite_brightness_threshold'),
-    ('video_duration_s', 'video_config.duration'),
-    ('stim_enabled', 'stim_config.enabled'),
-    ('stim_illumination_ma', 'stim_config.illumination_ma'),
-    ('stim_frequency_hz', 'stim_config.frequency'),
-    ('stim_pulse_width_ms', 'stim_config.pulse_width'),
-    ('stim_pulse_count', 'stim_config.pulse_count'),
-)
 
 
 class _NotThisField:
@@ -1217,15 +1233,13 @@ def _channel_settings(row: dict) -> ChannelSettings:
     return ChannelSettings(**typed)
 
 
-# Each step column a channel range holds, and the channel setting it is stored as.
-_STEP_CHANNEL_VALUES = (
-    ('Exposure', 'exposure_ms'),
-    ('Illumination', 'illumination_ma'),
-    ('Gain', 'gain_db'),
-    ('Sum', 'sum'),
+# Each step column a channel range holds, and its ChannelSettings field: the
+# key the channel stores it at.
+_STEP_CHANNEL_VALUES = tuple(
+    (column, field)
+    for column, field, _ in _CHANNEL_SETTINGS_CELLS
+    if column in ('Exposure', 'Illumination', 'Gain', 'Sum')
 )
-
-_VIDEO_KEYS = ('duration',)
 
 
 def step_channel_values_refused(step: Mapping) -> list[tuple[str, SettingRefusedError]]:
@@ -1244,10 +1258,9 @@ def step_channel_values_refused(step: Mapping) -> list[tuple[str, SettingRefused
     video = step.get('Video Config')
     if isinstance(video, dict) or step['Acquire'] == AcquireMode.VIDEO:
         video = video if isinstance(video, dict) else {}
-        for part in _VIDEO_KEYS:
-            if part in video or step['Acquire'] == AcquireMode.VIDEO:
-                values[f'video_config.{part}'] = video.get(part)
-                columns[f'video_config.{part}'] = f'Video Config {part}'
+        if 'duration' in video or step['Acquire'] == AcquireMode.VIDEO:
+            values['video_duration_s'] = video.get('duration')
+            columns['video_duration_s'] = 'Video Config duration'
     return [
         (columns[r.path.partition('.')[2]], r)
         for r in refused_channel_values(step['channel'], values)
@@ -1266,13 +1279,12 @@ def channel_settings_values_refused(
     from _lumascope.modules.settings_paths import refused_channel_values
 
     columns = {key: column for column, key in _STEP_CHANNEL_VALUES}
-    fields = {column: field for column, field, _ in _CHANNEL_SETTINGS_CELLS}
     refused = []
     for name, row in rows.items():
         values = {
-            key: getattr(row, fields[column])
-            for column, key in _STEP_CHANNEL_VALUES
-            if getattr(row, fields[column]) is not None
+            key: getattr(row, key)
+            for _, key in _STEP_CHANNEL_VALUES
+            if getattr(row, key) is not None
         }
         refused.extend(
             (f'{name} {columns[r.path.partition(".")[2]]}', r)
@@ -2870,7 +2882,7 @@ class Protocol:
         For a run's own copy (``copy_for_execution``), so the run and the
         records it writes use what the hardware takes while the person's
         protocol keeps what it says. ``limits`` maps a channel setting
-        (``'gain_db'``, ``'exposure_ms'``, ``'illumination_ma'``, ``'sum'``)
+        (``'gain_db'``, ``'exposure_ms'``, ``'illumination_ma'``, ``'frames_summed'``)
         to its (floor, ceiling), an end None where the hardware declares
         none; a setting not named is left as it is. The steps' kinds and
         signs are already judged (``validate_steps``); a blank cell asks for
@@ -3144,11 +3156,11 @@ class Protocol:
             'Gain': channel_config['gain_db'],
             'Auto_Gain': channel_config['auto_gain'],
             'Exposure': channel_config['exposure_ms'],
-            'Sum': channel_config['sum'],
+            'Sum': channel_config['frames_summed'],
             'Objective': objective_id,
             'Turret Slot': turret_slot,
             'Acquire': channel_config['acquire'],
-            'Video Config': channel_config['video_config'],
+            'Video Config': _video_config_cell(channel_config),
         }
         typed = {column: self._typed_value(column, value) for column, value in values.items()}
         if label is not None:
@@ -3250,7 +3262,7 @@ class Protocol:
             gain=channel_config['gain_db'],
             auto_gain=channel_config['auto_gain'],
             exp=channel_config['exposure_ms'],
-            sum=channel_config['sum'],
+            sum=channel_config['frames_summed'],
             objective=objective_id,
             well=well,
             tile=tile,
@@ -3259,7 +3271,7 @@ class Protocol:
             tile_group_id=tile_group_id,
             zstack_group_id=zstack_group_id,
             acquire=channel_config['acquire'],
-            video_config=channel_config['video_config'],
+            video_config=_video_config_cell(channel_config),
             auto_named=auto_named,
             channel_group_id=channel_group_id,
             turret_slot=turret_slot,
@@ -3569,8 +3581,8 @@ class Protocol:
         total = 0
         for name, z in stacks:
             positions = ZStackConfig(
-                range=zstack_params['range'],
-                step_size=zstack_params['step_size'],
+                range=zstack_params['range_um'],
+                step_size=zstack_params['step_size_um'],
                 current_z_reference=zstack_params['z_reference'],
                 current_z_value=z,
             ).step_positions()
@@ -3660,8 +3672,8 @@ class Protocol:
                 block_at = len(new_steps)
 
             zstack_config = ZStackConfig(
-                range=zstack_params['range'],
-                step_size=zstack_params['step_size'],
+                range=zstack_params['range_um'],
+                step_size=zstack_params['step_size_um'],
                 current_z_reference=zstack_params['z_reference'],
                 current_z_value=orig_step['Z'],
             )
@@ -3730,8 +3742,8 @@ class Protocol:
                 new_steps[block_at:block_at] = block
             self._set_steps(pd.DataFrame.from_dict(new_steps))
         logger.info(
-            f'[Protocol] Z-stack applied (range {zstack_params["range"]} um, step '
-            f'{zstack_params["step_size"]} um): {num_steps} -> {self.num_steps} steps'
+            f'[Protocol] Z-stack applied (range {zstack_params["range_um"]} um, step '
+            f'{zstack_params["step_size_um"]} um): {num_steps} -> {self.num_steps} steps'
         )
 
     @classmethod
@@ -3750,7 +3762,7 @@ class Protocol:
         # channel focus for matching steps. New Protocol does NOT populate it by
         # default -- the carry-over was removed (see
         # ProtocolSettings.new_protocol); this path is kept dormant for a
-        # future opt-in. Empty / missing falls back to channel_config['focus'].
+        # future opt-in. Empty / missing falls back to channel_config['focus_z_um'].
         previous_well_z = input_config.get('previous_well_z') or {}
 
         # Stored under the catalogue's key: a plate renamed since the caller
@@ -3852,8 +3864,8 @@ class Protocol:
                     z = tuned_z
                 elif pos['z'] is not None:
                     z = pos['z']
-                elif channel_config['focus'] is not None:
-                    z = channel_config['focus']
+                elif channel_config['focus_z_um'] is not None:
+                    z = channel_config['focus_z_um']
                 elif current_z is not None:
                     z = current_z
                 else:
@@ -3874,14 +3886,14 @@ class Protocol:
                     channel_config['illumination_ma'],
                     common_utils.max_decimal_precision('illumination'),
                 )
-                sum = int(channel_config['sum'])
+                sum = int(channel_config['frames_summed'])
                 gain = round(channel_config['gain_db'], common_utils.max_decimal_precision('gain'))
                 auto_gain = common_utils.to_bool(channel_config['auto_gain'])
                 exposure = round(
                     channel_config['exposure_ms'],
                     common_utils.max_decimal_precision('exposure'),
                 )
-                video_config = channel_config['video_config']
+                video_config = _video_config_cell(channel_config)
 
                 well_label = pos['name']
                 if position_source == 'from_labware':
@@ -3957,7 +3969,7 @@ class Protocol:
         # No steps and one tile: nothing to stamp an objective into, so none
         # is read -- the protocol can be created before the objective is known.
         objective_id = None
-        zstack_params = {'range': 0, 'step_size': 0}
+        zstack_params = {'range_um': 0, 'step_size_um': 0}
         use_zstacking = False
         tiling = TilingGrids.no_tiling_label()
         channel_configs = {}

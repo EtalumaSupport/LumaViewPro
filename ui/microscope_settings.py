@@ -310,7 +310,7 @@ class MicroscopeSettings(BoxLayout, SettingControls):
             settings['image_mode'],
             (
                 settings['image_output_format']['live'],
-                settings['image_output_format']['sequenced'],
+                settings['image_output_format']['run'],
             ),
         )
         gui_logger.display('JPG_DEPTH_HINT', self.jpg_depth_hint_active)

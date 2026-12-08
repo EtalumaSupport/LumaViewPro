@@ -209,15 +209,15 @@ class TestLiveCaptureConfigSeam:
 
         channel_config = {
             'acquire': None,
-            'video_config': {},
+            'video_duration_s': 5,
             'autofocus': False,
             'false_color': False,
             'illumination_ma': 100.0,
-            'sum': 1,
+            'frames_summed': 1,
             'gain_db': 0.0,
             'auto_gain': False,
             'exposure_ms': 33.0,
-            'focus': 0.0,
+            'focus_z_um': 0.0,
         }
         schema = set(
             config_helpers.get_channel_configs({'BF': channel_config}, specific_channels=['BF'])[

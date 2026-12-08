@@ -38,9 +38,9 @@ def _layer(focus):
         'gain_db': 1.0,
         'auto_gain': False,
         'exposure_ms': 10.0,
-        'sum': 1,
-        'focus': focus,
-        'video_config': {'duration': 30},
+        'frames_summed': 1,
+        'focus_z_um': focus,
+        'video_duration_s': 30,
     }
 
 
@@ -48,7 +48,7 @@ def _input_config(**extra):
     cfg = {
         'labware_id': '6 well microplate',
         'objective_id': '4x Oly',
-        'zstack_params': {'range': 0, 'step_size': 0, 'z_reference': 'center'},
+        'zstack_params': {'range_um': 0, 'step_size_um': 0, 'z_reference': 'center'},
         'use_zstacking': False,
         'tiling': '1x1',
         'channel_configs': {'BF': _layer(5998.6), LED0: _layer(None)},
@@ -76,32 +76,32 @@ def _from_config(cfg, capabilities):
 def test_the_template_saves_no_focus_for_any_layer():
     template = shipped_template()
 
-    assert {layer: template[layer]['focus'] for layer in get_channels()} == dict.fromkeys(
+    assert {layer: template[layer]['focus_z_um'] for layer in get_channels()} == dict.fromkeys(
         get_channels()
     )
 
 
 def test_a_stored_shipped_focus_is_read_as_never_saved():
-    stored = {layer: {'focus': 4950.0} for layer in get_channels()}
-    stored['BF']['focus'] = 5998.6357435197815
+    stored = {layer: {'focus_z_um': 4950.0} for layer in get_channels()}
+    stored['BF']['focus_z_um'] = 5998.6357435197815
 
     forgotten = settings_init.forget_shipped_focus(stored)
 
-    assert stored['BF']['focus'] == 5998.6357435197815
+    assert stored['BF']['focus_z_um'] == 5998.6357435197815
     assert forgotten == [layer for layer in get_channels() if layer != 'BF']
-    assert all(stored[layer]['focus'] is None for layer in forgotten)
+    assert all(stored[layer]['focus_z_um'] is None for layer in forgotten)
 
 
 def test_the_files_retirements_read_a_stored_shipped_focus_as_never_saved(caplog):
     import logging
 
-    stored = {LED0: {'focus': 4950.0}, 'BF': {'focus': 5998.6}}
+    stored = {LED0: {'focus_z_um': 4950.0}, 'BF': {'focus_z_um': 5998.6}}
 
     with caplog.at_level(logging.INFO):
         settings_init._retire_shipped_values(logging.getLogger('test'), stored)
 
-    assert stored[LED0]['focus'] is None
-    assert stored['BF']['focus'] == 5998.6
+    assert stored[LED0]['focus_z_um'] is None
+    assert stored['BF']['focus_z_um'] == 5998.6
     assert f'No focus was ever saved for {LED0}' in caplog.text
 
 

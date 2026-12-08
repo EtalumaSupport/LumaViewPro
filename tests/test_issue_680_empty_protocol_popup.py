@@ -32,16 +32,16 @@ def _from_config_input(acquire_by_layer: dict[str, str]) -> dict:
             'gain_db': 1.0,
             'auto_gain': False,
             'exposure_ms': 10.0,
-            'sum': 1,
-            'focus': 100.0,
-            'video_config': {'duration': 30},
+            'frames_summed': 1,
+            'focus_z_um': 100.0,
+            'video_duration_s': 30,
         }
         for layer, acquire in acquire_by_layer.items()
     }
     return {
         'labware_id': '96 well microplate',
         'objective_id': '4x Oly',
-        'zstack_params': {'range': 0, 'step_size': 0, 'z_reference': 'center'},
+        'zstack_params': {'range_um': 0, 'step_size_um': 0, 'z_reference': 'center'},
         'use_zstacking': False,
         'tiling': '1x1',
         'channel_configs': channel_configs,

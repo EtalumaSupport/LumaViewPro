@@ -172,7 +172,7 @@ class TestPulseCountSliderWritesInt:
 
         pulse_count_handler(fake)
 
-        stored = settings[LED0]['stim_config']['pulse_count']
+        stored = settings[LED0]['stim_pulse_count']
         assert type(stored) is int, (
             f'slider wrote {type(stored).__name__} ({stored!r}); '
             f'expected int. Float would desync from text-path cast=int.'
@@ -189,7 +189,7 @@ class TestPulseWidthSliderWritesInt:
 
         pulse_width_handler(fake)
 
-        stored = settings[LED0]['stim_config']['pulse_width']
+        stored = settings[LED0]['stim_pulse_width_ms']
         assert type(stored) is int
         assert stored == int(slider_val)
 
@@ -214,23 +214,23 @@ class TestCrossPathConsistency:
         fake.ids['stim_pulse_count_slider'] = _make_slider_mock(7.9)
 
         pulse_count_handler(fake)
-        assert type(settings[LED0]['stim_config']['pulse_count']) is int
+        assert type(settings[LED0]['stim_pulse_count']) is int
 
         # Simulate the text path's final write (cast=int, see
         # _validate_and_apply_text_input lines 119+127 in channel_control.py)
-        settings[LED0]['stim_config']['pulse_count'] = int(float('12'))
-        assert type(settings[LED0]['stim_config']['pulse_count']) is int
+        settings[LED0]['stim_pulse_count'] = int(float('12'))
+        assert type(settings[LED0]['stim_pulse_count']) is int
 
     def test_simulated_text_then_slider(self, settings, pulse_width_handler):
         # Text path first (simulated cast=int write)
-        settings[LED0]['stim_config']['pulse_width'] = int(float('15'))
-        assert type(settings[LED0]['stim_config']['pulse_width']) is int
+        settings[LED0]['stim_pulse_width_ms'] = int(float('15'))
+        assert type(settings[LED0]['stim_pulse_width_ms']) is int
 
         fake = _make_fake_self(LED0)
         fake.ids['stim_pulse_width_slider'] = _make_slider_mock(22.7)
         pulse_width_handler(fake)
-        assert type(settings[LED0]['stim_config']['pulse_width']) is int
-        assert settings[LED0]['stim_config']['pulse_width'] == 22
+        assert type(settings[LED0]['stim_pulse_width_ms']) is int
+        assert settings[LED0]['stim_pulse_width_ms'] == 22
 
 
 # ---------------------------------------------------------------------------

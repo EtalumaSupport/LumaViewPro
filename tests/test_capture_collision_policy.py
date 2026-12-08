@@ -163,9 +163,9 @@ def _insert_layer_config():
         'gain_db': 10.0,
         'auto_gain': False,
         'exposure_ms': 5.0,
-        'sum': 1,
+        'frames_summed': 1,
         'acquire': 'image',
-        'video_config': {'duration': 5},
+        'video_duration_s': 5,
     }
 
 

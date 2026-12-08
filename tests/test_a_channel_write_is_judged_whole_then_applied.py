@@ -90,8 +90,8 @@ def _bf_led_ma(session):
 
 
 def _invert_the_gain_range(session):
-    session.set_setting('protocol.autogain.max_gain_db', 1.0)
-    session.set_setting('protocol.autogain.min_gain_db', 5.0)
+    session.set_setting('auto_gain.max_gain_db', 1.0)
+    session.set_setting('auto_gain.min_gain_db', 5.0)
 
 
 class TestALoadedLayerIsAppliedLikeAnyWrite:
@@ -159,7 +159,7 @@ class TestALoadedLayerIsAppliedLikeAnyWrite:
         session.apply_channel_settings(_layers(**{STIM_CHANNEL: _row()}))
 
         assert session.settings[STIM_CHANNEL]['acquire'] == AcquireMode.IMAGE
-        assert session.settings[STIM_CHANNEL]['stim_config']['enabled'] is False
+        assert session.settings[STIM_CHANNEL]['stim_enabled'] is False
 
 
 def test_a_step_above_the_led_board_is_stored_at_its_maximum_and_told(session, centre_posts):
@@ -259,8 +259,8 @@ class TestAWriteHeldBackByAnActivityIsAppliedAtItsEnd:
     ):
         # OP-67: the run's end relit the LED at its pre-run current.
         _lit_shown_bf(session, illumination_ma=37.0)
-        session.set_setting('zstack.range', 20.0)
-        session.set_setting('zstack.step_size', 10.0)
+        session.set_setting('zstack.range_um', 20.0)
+        session.set_setting('zstack.step_size_um', 10.0)
         entered, release = threading.Event(), threading.Event()
         driver = session.scope._motion_driver
         real = driver.move_abs_pos
@@ -315,19 +315,19 @@ def test_an_auto_gain_bound_the_shown_camera_takes_during_a_home_is_refused(sess
     # is refused during a home as the channel's own fields are.
     session.show_channel('BF')
     session.set_channel_settings('BF', auto_gain=True)
-    before = session.setting('protocol.autogain.max_gain_db')
+    before = session.setting('auto_gain.max_gain_db')
     held = _HeldHome(session.scope, monkeypatch)
     home = session.scope.motion.start_home('ALL')
     try:
         assert held.entered.wait(HOME_S)
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            session.set_setting('protocol.autogain.max_gain_db', before - 1.0)
+            session.set_setting('auto_gain.max_gain_db', before - 1.0)
         assert refused.value.reason == 'scope_held'
     finally:
         held.release.set()
         home.exception(timeout=HOME_S)
 
-    assert session.setting('protocol.autogain.max_gain_db') == before
+    assert session.setting('auto_gain.max_gain_db') == before
 
 
 def _shown_bf_at(session, gain_db=9.0, exposure_ms=30.0):
@@ -397,8 +397,8 @@ class TestAValueTheCameraRefusesIsNotStored:
 
         with pytest.raises(CameraSettingFailedError):
             session.set_setting(
-                'protocol.autogain.max_gain_db',
-                session.setting('protocol.autogain.max_gain_db') - 1.0,
+                'auto_gain.max_gain_db',
+                session.setting('auto_gain.max_gain_db') - 1.0,
             )
 
         assert session.settings_snapshot == before

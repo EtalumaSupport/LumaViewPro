@@ -53,13 +53,15 @@ def _legacy_current(data_dir):
     for key in set(common_utils.get_fluorescence_channels()) - set(STOCK_FLUORESCENCE):
         current.pop(key)
 
+    del current['image_output_format']['run']
     current['image_output_format']['sequenced'] = 'ImageJ Hyperstack'
     current['disable_protocol_accordions'] = True
     current.pop('video', None)
     current['manual_video'] = {'max_fps': 10}
     # absent entirely, the way a file older than the video feature has it
-    current['BF'].pop('video_config', None)
+    current['BF'].pop('video_duration_s')
     current['BF']['acquire'] = 'stack'
+    del current[_OLD_NAME[LED1]]['video_duration_s']
     current[_OLD_NAME[LED1]]['video_config'] = {'duration': 12, 'fps': 30}
     # a plate the catalogue renamed after this file was written
     current['protocol']['labware'] = 'Center Dish'
@@ -81,19 +83,21 @@ def test_legacy_file_is_fully_prepared(tmp_path):
 
     assert rejected is None
     # the retired spinner label names a reader, not the format it writes
-    assert prepared['image_output_format']['sequenced'] == 'OME-TIFF Hyperstack'
+    assert prepared['image_output_format']['run'] == 'OME-TIFF Hyperstack'
     # the section rename, which only the GUI boot used to apply
     assert 'manual_video' not in prepared
     assert prepared['video']['max_fps'] == 10
     # a preference for a toggle nothing reads any more
     assert 'disable_protocol_accordions' not in prepared
+    # a recording length the file never held, which the merge fills
+    assert prepared['BF']['video_duration_s'] == 5
     # present-but-unusable values, which the default merge cannot see
-    assert prepared['BF']['video_config'] == {'duration': 5}
     assert prepared['BF']['acquire'] is None
     # a layer's own recording rate, which every step it made recorded at
     # below the one global limit, dropped without losing the duration beside
     # it -- the merge cannot do this, nothing is missing
-    assert prepared[LED1]['video_config'] == {'duration': 12}
+    assert prepared[LED1]['video_duration_s'] == 12
+    assert 'video_config' not in prepared[LED1]
     # the old channel names, each block read as its LED's key
     assert not set(_OLD_NAME.values()) & set(prepared)
     # a retired plate name, folded to its catalogue key so the one store
@@ -147,7 +151,7 @@ def test_a_stored_channel_field_of_the_wrong_kind_is_replaced_and_told(tmp_path)
         'acquire': 3,
         'autofocus': 'yes',
         'false_color': 5,
-        'focus': 'x',
+        'focus_z_um': 'x',
     }
     current['BF'].update(wrong)
     (data_dir / 'current.json').write_text(json.dumps(current))
@@ -195,10 +199,10 @@ def test_a_headless_session_gets_the_same_preparation(tmp_path, monkeypatch):
         simulate=True,
     )
 
-    assert session.settings['image_output_format']['sequenced'] == 'OME-TIFF Hyperstack'
+    assert session.settings['image_output_format']['run'] == 'OME-TIFF Hyperstack'
     assert 'manual_video' not in session.settings
     assert 'disable_protocol_accordions' not in session.settings
-    assert session.settings[LED1]['video_config'] == {'duration': 12}
+    assert session.settings[LED1]['video_duration_s'] == 12
     assert 'stimulation_enabled' in session.settings
 
 
@@ -305,7 +309,7 @@ def test_the_gui_comes_up_on_the_template_and_reports_what_it_set_aside(tmp_path
         logger, str(tmp_path), fall_back_to_template=True
     )
 
-    assert prepared['image_output_format']['sequenced'] is not None
+    assert prepared['image_output_format']['run'] is not None
     assert rejected is not None
     rejected_path, _reason = rejected
     assert rejected_path.endswith('current.json')
@@ -371,7 +375,7 @@ def test_normalization_reports_whether_it_changed_anything():
     assert settings_init.normalize_loaded_settings(copy.deepcopy(shipped)) is False
 
     legacy = copy.deepcopy(shipped)
-    legacy['image_output_format']['sequenced'] = 'ImageJ Hyperstack'
+    legacy['image_output_format']['run'] = 'ImageJ Hyperstack'
     assert settings_init.normalize_loaded_settings(legacy) is True
 
     renamed_plate = copy.deepcopy(shipped)

@@ -149,8 +149,8 @@ def test_an_inverted_auto_gain_range_does_not_stop_a_still_whose_layer_does_not_
     # Two writes each bound allows leave the range inverted; a still named for
     # its layer holds it, and the hold arms nothing on a layer with auto-gain
     # off.
-    session.set_setting('protocol.autogain.max_gain_db', 2.0)
-    session.set_setting('protocol.autogain.min_gain_db', 10.0)
+    session.set_setting('auto_gain.max_gain_db', 2.0)
+    session.set_setting('auto_gain.min_gain_db', 10.0)
 
     still = session.capture_still(channel='BF')
 

@@ -48,7 +48,7 @@ def test_a_nested_setting_is_written(session):
     session.set_setting('video.max_fps', 25)
     assert session.settings['video']['max_fps'] == 25
     session.set_channel_settings('BF', frames_summed=3)
-    assert session.settings['BF']['sum'] == 3
+    assert session.settings['BF']['frames_summed'] == 3
 
 
 def test_a_leaf_with_no_shipped_value_takes_the_kind_it_holds_when_set(session):
@@ -68,15 +68,15 @@ def test_a_leaf_with_no_shipped_value_takes_the_kind_it_holds_when_set(session):
         # argument is refused for it.
         ('video.max_fps', '30', 'not_a_number'),
         ('video.max_fps', True, 'not_a_number'),
-        ('zstack.range', [1], 'not_a_number'),
-        ('zstack.range', '5', 'not_a_number'),
+        ('zstack.range_um', [1], 'not_a_number'),
+        ('zstack.range_um', '5', 'not_a_number'),
         # Another kind of setting given a value of another kind.
         ('show_tooltips', 1, 'wrong_kind'),
-        ('zstack.step_size', -1, 'out_of_range'),
+        ('zstack.step_size_um', -1, 'out_of_range'),
         # NaN and an infinity are not numbers to the writer, ranged or not:
         # every range compares, and a comparison with NaN passes.
-        ('zstack.range', math.nan, 'not_a_number'),
-        ('zstack.range', math.inf, 'not_a_number'),
+        ('zstack.range_um', math.nan, 'not_a_number'),
+        ('zstack.range_um', math.inf, 'not_a_number'),
         ('video.max_fps', 201, 'out_of_range'),
         ('live_view_fps', 61, 'out_of_range'),
         # Whole seconds, 1 to 10: none is outside the range; a fraction, and
@@ -86,7 +86,7 @@ def test_a_leaf_with_no_shipped_value_takes_the_kind_it_holds_when_set(session):
         ('capture_shown_s', 2.5, 'wrong_kind'),
         ('capture_shown_s', 2.0, 'wrong_kind'),
         ('video.max_duration_s', 0, 'out_of_range'),
-        ('tiling_overlap_percent', 75.0, 'out_of_range'),
+        ('tiling_overlap_pct', 75.0, 'out_of_range'),
         ('image_output_format.live', 'BMP', 'not_offered'),
         # A format of the set the live selector does not offer.
         ('image_output_format.live', 'OME-TIFF Hyperstack', 'not_offered'),
@@ -192,7 +192,7 @@ def test_how_long_a_capture_is_shown_is_stored_at_each_end_of_its_range(session)
             'has_member',
         ),
         (
-            f'{LED0}.stim_config.frequency',
+            f'{LED0}.stim_frequency_hz',
             ScopeSession,
             'set_channel_settings',
             'ScopeSession.set_channel_settings',
@@ -301,18 +301,18 @@ def test_a_live_folder_the_os_will_not_create_is_refused(session, tmp_path):
 
 def test_a_protocol_schedule_no_protocol_can_run_is_refused(session):
     # The protocol's own range, refused in the writer's one vocabulary.
-    before = session.settings['protocol']['period_min']
+    before = session.settings['protocol']['period_minutes']
     with pytest.raises(SettingRefusedError) as refused:
-        session.set_setting('protocol.period_min', 0.001)
-    assert (refused.value.reason, refused.value.path) == ('out_of_range', 'protocol.period_min')
-    assert session.settings['protocol']['period_min'] == before
+        session.set_setting('protocol.period_minutes', 0.001)
+    assert (refused.value.reason, refused.value.path) == ('out_of_range', 'protocol.period_minutes')
+    assert session.settings['protocol']['period_minutes'] == before
 
 
 def test_a_refusal_whose_judge_says_no_numbers_says_what_the_setting_takes(session):
     # Another owner's judge, and a rule with logic of its own: neither row
     # carries numbers, so each says what it takes, and its refusal says it.
     with pytest.raises(SettingRefusedError) as judged:
-        session.set_setting('protocol.period_min', 0.001)
+        session.set_setting('protocol.period_minutes', 0.001)
     with pytest.raises(SettingRefusedError) as ruled:
         session.set_setting('logging.default.level', 'LOUD')
     assert judged.value.takes == '0 (one scan) or at least 1/60 (one second)'
@@ -342,11 +342,11 @@ def test_a_minimum_gain_left_above_the_maximum_is_refused_at_the_arm_and_not_sto
     try:
         layer = s.shown_channel.channel
         s.set_channel_settings(layer, auto_gain=True)
-        earlier = s.setting('protocol.autogain.min_gain_db')
+        earlier = s.setting('auto_gain.min_gain_db')
         with pytest.raises(ArgumentRefusedError) as refused:
-            s.set_setting('protocol.autogain.min_gain_db', 30.0)
+            s.set_setting('auto_gain.min_gain_db', 30.0)
         assert refused.value.reason == 'gain_range_inverted'
-        assert s.setting('protocol.autogain.min_gain_db') == earlier
+        assert s.setting('auto_gain.min_gain_db') == earlier
     finally:
         s.shutdown()
 
@@ -417,7 +417,7 @@ def test_a_copy_of_the_live_settings_is_a_plain_dict_its_holder_may_edit(session
     session.set_channel_settings('BF', frames_summed=2)
 
     copied = copy.deepcopy(session.settings['BF'])
-    copied['sum'] = 7
+    copied['frames_summed'] = 7
 
     assert type(copied) is dict
     assert session.channel_settings('BF').frames_summed == 2
@@ -427,7 +427,7 @@ def test_a_write_into_a_channel_config_changes_no_setting(session):
     session.set_channel_settings('BF', video_duration_s=5)
 
     configs = session.get_channel_configs(['BF'])
-    configs['BF']['video_config']['duration'] = 999
+    configs['BF']['video_duration_s'] = 999
 
     assert session.channel_settings('BF').video_duration_s == 5
 
@@ -577,5 +577,5 @@ def test_set_all_bookmarks_sets_the_focus_of_the_scopes_own_channels_and_nothing
     expected = copy.deepcopy(before)
     expected['bookmark']['z'] = z
     for channel in on_scope:
-        expected[channel]['focus'] = z
+        expected[channel]['focus_z_um'] = z
     assert session.settings_snapshot == expected

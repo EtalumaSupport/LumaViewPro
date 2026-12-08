@@ -73,14 +73,14 @@ def body(s):
     after = s.settings_snapshot
     check(
         'a script can stamp every layer focus (the Set-All half)',
-        all(abs(after[layer]['focus'] - z) < 1e-6 for layer in on_scope),
+        all(abs(after[layer]['focus_z_um'] - z) < 1e-6 for layer in on_scope),
         f'focus={z}',
     )
     changed = sorted(
         f'{layer}.{key}'
         for layer in on_scope
         for key in before[layer].keys() | after[layer].keys()
-        if key != 'focus' and before[layer].get(key) != after[layer].get(key)
+        if key != 'focus_z_um' and before[layer].get(key) != after[layer].get(key)
     )
     check('Set ALL bookmarks keeps every other layer setting', not changed, f'changed: {changed}')
 

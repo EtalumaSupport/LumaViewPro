@@ -401,65 +401,6 @@ class NullMotionBoard:
         return False
 
     # ------------------------------------------------------------------
-    # Raw REPL (no-ops)
-    # ------------------------------------------------------------------
-    def enter_raw_repl(self, **kwargs) -> bool:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bool: Always False.
-        """
-        return False
-
-    def exit_raw_repl(self, serial_port=None) -> bool:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bool: Always False.
-        """
-        return False
-
-    def repl_exec(self, code, **kwargs) -> tuple[bytes, bytes]:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            tuple[bytes, bytes]: Empty ``(stdout, stderr)`` tuple.
-        """
-        return (b'', b'')
-
-    def repl_list_files(self, **kwargs) -> list:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            list: Always empty.
-        """
-        return []
-
-    def repl_read_file(self, remote_path, **kwargs) -> bytes:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bytes: Always empty.
-        """
-        return b''
-
-    def repl_write_file(self, remote_path, data, **kwargs) -> bool:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bool: Always False.
-        """
-        return False
-
-    def verify_firmware_running(self, **kwargs) -> bool:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            bool: Always False.
-        """
-        return False
-
-    # ------------------------------------------------------------------
     # Disconnect hook (no-op)
     # ------------------------------------------------------------------
     def _on_disconnect(self) -> None:

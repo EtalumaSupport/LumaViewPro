@@ -1,8 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 import atexit
+import contextlib
 import math
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any, ClassVar, NoReturn
 
 # ids_peak_ipl first: its package __init__ registers the DLL directory the
@@ -37,6 +39,7 @@ from _lumascope.drivers.camera import (
     orientation_owed,
 )
 from _lumascope.drivers.exceptions import (
+    CameraNoAnswerError,
     CameraReadFailedError,
     CameraSetupFailedError,
     CameraStreamStartFailedError,
@@ -2075,12 +2078,14 @@ class IDSCamera(Camera):
 
         Raises:
             CameraWriteFailedError: The camera did not take a write, or no
-                camera is open.
-            CameraReadFailedError: The grab-state read the config guard needs
-                failed; nothing was written.
+                camera is open; or the high conversion gain was not put back
+                after the window landed (``_keeping_conversion_gain``).
+            CameraReadFailedError: The grab-state read the config guard needs,
+                or the read of the conversion gain it keeps, failed; nothing
+                was written.
             CameraNoAnswerError: the camera did not answer one of the writes.
         """
-        with self.update_camera_config():
+        with self.update_camera_config(), self._keeping_conversion_gain():
             # Zero the offsets first so Width/Height range over the full
             # sensor (an AOI's max width shrinks as its X offset grows).
             self.write_node('OffsetX', 0)
@@ -2234,9 +2239,11 @@ class IDSCamera(Camera):
                 camera offers (e.g. an 8-bit image mode asks for Mono8 on the
                 IMX676, which exposes only Mono10/12), or the camera did not
                 take it. The camera is not marked disconnected: removal is
-                the DeviceLost callback's.
-            CameraReadFailedError: The read of the supported formats, or the
-                grab state the write needs, failed; nothing was written.
+                the DeviceLost callback's. Also the high conversion gain not
+                put back after the format landed (``_keeping_conversion_gain``).
+            CameraReadFailedError: The read of the supported formats, the
+                grab state the write needs or the conversion gain it keeps
+                failed; nothing was written.
             CameraNoAnswerError: the camera did not answer the read of its
                 formats or the write.
         """
@@ -2259,7 +2266,7 @@ class IDSCamera(Camera):
                 f'(logical-to-camera mapping)'
             )
 
-        with self.update_camera_config():
+        with self.update_camera_config(), self._keeping_conversion_gain():
             self.write_node('PixelFormat', resolved)
             # Update the cache INSIDE the config guard, while the grab loop
             # is still paused. update_camera_config()'s __exit__ restarts
@@ -2603,9 +2610,11 @@ class IDSCamera(Camera):
 
         Raises:
             CameraWriteFailedError: ``size`` is past the ceiling, or the camera
-                did not take a write.
-            CameraReadFailedError: The grab-state read the config guard needs
-                failed; nothing was written.
+                did not take a write; or the high conversion gain was not put
+                back after the binning landed (``_keeping_conversion_gain``).
+            CameraReadFailedError: The grab-state read the config guard needs,
+                or the read of the conversion gain it keeps, failed; nothing
+                was written.
             CameraNoAnswerError: the camera did not answer one of the writes.
         """
         if size < 1 or size > self._max_binning:
@@ -2613,7 +2622,7 @@ class IDSCamera(Camera):
                 f'Binning {size} is not offered (1 to {self._max_binning}); nothing was written'
             )
         logger.debug(f'[CAM Class ] Binning -> {size}')
-        with self.update_camera_config():
+        with self.update_camera_config(), self._keeping_conversion_gain():
             # Zero the offsets first: frames pass at the full binned AOI until
             # set_frame_size re-centers, and a leftover centering offset
             # would make the next live read of Width.Maximum() = sensor -
@@ -2783,6 +2792,47 @@ class IDSCamera(Camera):
         _cam_log.info(f'ids HighConversionGain.SetValue({mode == "High"})')
         with self.update_camera_config():
             self.write_node('HighConversionGain', mode == 'High')
+
+    @contextlib.contextmanager
+    def _keeping_conversion_gain(self) -> Iterator[None]:
+        """Leave HighConversionGain as it was across a readout write.
+
+        The U3-34L (firmware 4.0, ids_peak 1.17) resets the node to False
+        when its pixel format is written, and across a binning write; which
+        of the binning's and the window's nodes does it is not recorded, so
+        the window's write keeps the mode too. Without this, a camera held at
+        high conversion gain would image at low while every reader says high.
+        The mode is read before the write and the value read is written back
+        once after it lands; nothing is stored. A body without the node is
+        left alone. A write that raises goes out as it is, with nothing more
+        written.
+
+        Raises:
+            CameraReadFailedError: The node's read failed, holds no value or
+                does not read as a boolean; nothing was written.
+            CameraWriteFailedError: The readout write landed and the camera
+                did not take the mode back, or did not answer it.
+        """
+        held = self.read_node('HighConversionGain', 'device')
+        if held is None:
+            yield
+            return
+        if isinstance(held, CameraNodeHasNoValue) or not isinstance(held.value, bool):
+            raise CameraReadFailedError(
+                f'HighConversionGain, read to keep it across the write, answered '
+                f'{held if isinstance(held, CameraNodeHasNoValue) else repr(held.value)}, '
+                f'not a boolean; nothing was written'
+            )
+        yield
+        try:
+            self.write_node('HighConversionGain', held.value)
+        except (CameraWriteFailedError, CameraNoAnswerError) as e:
+            # A write failure, never a no-answer: the readout write's own
+            # cache is updated, so a resend of it would send nothing.
+            raise CameraWriteFailedError(
+                f'The readout write landed, and HighConversionGain was not put back '
+                f'to {held.value}: {e}'
+            ) from e
 
     # BlackLevel is a float in DN of the current pixel format; the SDK rescales
     # it on a format change. Written to the IDS peak documentation, unbenched.

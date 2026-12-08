@@ -211,7 +211,7 @@ def test_pre_v7_compose_and_compare_recovers_flag_per_row(tmp_path):
 # T5: tiling / z-stack expansion children inherit the parent label.
 # ---------------------------------------------------------------------------
 
-_ZSTACK = {'range': 100.0, 'step_size': 20.0, 'z_reference': 'center'}
+_ZSTACK = {'range_um': 100.0, 'step_size_um': 20.0, 'z_reference': 'center'}
 _WIDE_Z = {'Z': AxisLimits(min_um=0.0, max_um=10000.0)}
 
 
@@ -631,9 +631,9 @@ def test_modify_step_refuses_label_that_sanitizes_to_empty():
         'gain_db': 10.0,
         'auto_gain': False,
         'exposure_ms': 5.0,
-        'sum': 1,
+        'frames_summed': 1,
         'acquire': 'image',
-        'video_config': {'duration': 5},
+        'video_duration_s': 5,
     }
     with pytest.raises(ProtocolError):
         proto.modify_step(
@@ -660,9 +660,9 @@ def test_insert_step_refuses_name_that_sanitizes_to_empty():
         'gain_db': 10.0,
         'auto_gain': False,
         'exposure_ms': 5.0,
-        'sum': 1,
+        'frames_summed': 1,
         'acquire': 'image',
-        'video_config': {'duration': 5},
+        'video_duration_s': 5,
     }
     with pytest.raises(ProtocolError):
         proto.insert_step(

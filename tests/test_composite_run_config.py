@@ -43,13 +43,13 @@ def _layer(acquire=None, focus=0.0):
     # the template, as a scope would, so BF is not lit ten times past it.
     return {
         'acquire': acquire,
-        'video_config': {},
+        'video_duration_s': 5,
         'stim_config': {'enabled': False},
         'autofocus': False,
         'false_color': True,
         'auto_gain': False,
-        'sum': 1,
-        'focus': focus,
+        'frames_summed': 1,
+        'focus_z_um': focus,
     }
 
 
@@ -70,7 +70,7 @@ def _settings(acquiring=(), sequenced_format=OutputFormat.TIFF, focus_by_layer=N
             'frame': {'width': 800, 'height': 600},
             'stage_offset': {'x': 0.0, 'y': 0.0},
             'motion': {'acceleration_max_pct': 100},
-            'image_output_format': {'live': OutputFormat.TIFF, 'sequenced': sequenced_format},
+            'image_output_format': {'live': OutputFormat.TIFF, 'run': sequenced_format},
             'live_folder': '.',
             'protocol': {
                 'labware': '96 well microplate',
@@ -150,8 +150,8 @@ class TestCompositeConfigShape:
                 focus_by_layer={'BF': 1000.0, LED0: 2000.0},
             )
         )
-        assert config['channel_configs']['BF']['focus'] == 1000.0
-        assert config['channel_configs'][LED0]['focus'] == 2000.0
+        assert config['channel_configs']['BF']['focus_z_um'] == 1000.0
+        assert config['channel_configs'][LED0]['focus_z_um'] == 2000.0
 
     def test_no_zstacking_and_no_tiling(self):
         # A composite is one frame per channel at one point: z-stacking or
@@ -161,7 +161,7 @@ class TestCompositeConfigShape:
         assert config['use_zstacking'] is False
         assert config['zstack_params'] == {}
         assert config['tiling'] == '1x1'
-        assert config['tiling_overlap_percent'] == 0.0
+        assert config['tiling_overlap_pct'] == 0.0
 
     def test_is_a_single_shot_run(self):
         config = _assemble(_settings(acquiring=('BF', LED0)))
@@ -254,7 +254,7 @@ class TestCompositeOutputFormat:
         config = config_helpers.get_composite_image_capture_config_from_settings(
             _settings(acquiring=('BF', LED0), sequenced_format=user_format)
         )
-        assert config.output_format_sequenced == user_format
+        assert config.output_format_run == user_format
 
     @pytest.mark.parametrize(
         'user_format',
@@ -265,7 +265,7 @@ class TestCompositeOutputFormat:
         config = config_helpers.get_composite_image_capture_config_from_settings(
             _settings(acquiring=('BF', LED0), sequenced_format=user_format)
         )
-        assert config.output_format_sequenced == OutputFormat.OME_TIFF
+        assert config.output_format_run == OutputFormat.OME_TIFF
 
     @pytest.mark.parametrize(
         'user_format',
@@ -289,7 +289,7 @@ class TestCompositeOutputFormat:
         config = config_helpers.get_composite_image_capture_config_from_settings(
             _settings(acquiring=('BF', LED0), sequenced_format=OutputFormat.HYPERSTACK)
         )
-        assert config.output_format_sequenced != OutputFormat.HYPERSTACK
+        assert config.output_format_run != OutputFormat.HYPERSTACK
 
     def test_the_composite_captures_in_the_stored_image_mode(self):
         # The per-channel files are kept data, and the merge reads each at

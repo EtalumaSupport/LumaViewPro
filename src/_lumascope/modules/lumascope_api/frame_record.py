@@ -175,7 +175,7 @@ class LightTiming(enum.StrEnum):
 @api_fields(
     'auto_gain_convergence',
     'black_level',
-    'binning_size',
+    'binning',
     'camera_model',
     'camera_timestamp_tick_hz',
     'camera_timestamp_ticks',
@@ -231,7 +231,7 @@ class FrameRecord:
         camera_timestamp_tick_hz: Ticks per second of that clock
             (``ScopeCapabilities.camera_timestamp_tick_hz``).
         frame_id: The camera's frame counter for the frame.
-        binning_size: Binning the frame was delivered at.
+        binning: Binning the frame was delivered at.
         camera_model: The camera that took it.
         clock_mapping: The camera's clock mapped onto the host's, latched
             by the capture at the top of the cycle that grabbed the frame,
@@ -274,7 +274,7 @@ class FrameRecord:
     camera_timestamp_ticks: int | None
     camera_timestamp_tick_hz: int | None
     frame_id: int | None
-    binning_size: int
+    binning: int
     camera_model: str | None
     clock_mapping: ClockMapping | None
     judgments: tuple[Judgment, ...] | None
@@ -343,7 +343,7 @@ def grab_record(
     lit: Mapping[int, float],
     frames_summed: int,
     frame_significant_bits: int,
-    binning_size: int,
+    binning: int,
     camera_model: str | None,
     camera_timestamp_tick_hz: int | None,
     clock_mapping: ClockMapping | None,
@@ -385,7 +385,7 @@ def grab_record(
         camera_timestamp_ticks=facts.ticks,
         camera_timestamp_tick_hz=camera_timestamp_tick_hz,
         frame_id=facts.frame_id,
-        binning_size=binning_size,
+        binning=binning,
         camera_model=camera_model,
         clock_mapping=clock_mapping,
         judgments=judgments,
@@ -403,7 +403,7 @@ def delivered_frame_record(
     frame_significant_bits: int,
     lit: Mapping[int, float],
     held_channel: str | None,
-    binning_size: int,
+    binning: int,
     camera_model: str | None,
     camera_timestamp_tick_hz: int | None,
 ) -> FrameRecord:
@@ -434,7 +434,7 @@ def delivered_frame_record(
         camera_timestamp_ticks=facts.ticks,
         camera_timestamp_tick_hz=camera_timestamp_tick_hz,
         frame_id=facts.frame_id,
-        binning_size=binning_size,
+        binning=binning,
         camera_model=camera_model,
         clock_mapping=None,
         judgments=None,

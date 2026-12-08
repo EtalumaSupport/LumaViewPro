@@ -2,7 +2,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Firmware management tools -- config backup, INI push, homing validation.
 
-All tools use the production driver stack (SerialBoard/MotorBoard/LEDBoard).
+All tools use the production driver stack (SerialBoard/MotorBoard/LEDBoard,
+and BoardFiles for a board's files).
 For firmware flashing (UF2), use src/_lumascope/drivers/firmware_updater.py directly.
 
 Usage:
@@ -23,9 +24,10 @@ from pathlib import Path
 _LVP_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_LVP_ROOT / 'src'))
 
+from _lumascope.drivers.board_files import BoardFiles
 from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.drivers.motorboard import MotorBoard
-from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL
 from _lumascope.drivers.serialboard import SerialBoard
 from _lumascope.modules.motor_defaults import read_motor_defaults
 from _lumascope.modules.path_utils import resolve_data_file
@@ -52,18 +54,15 @@ def _connect_motor_board():
     return board
 
 
-def _connect_serial_board(label='[Tool]', timeout=5, write_timeout=5):
-    """Connect a raw SerialBoard (for raw REPL operations without MotorBoard overhead)."""
+def _motor_board_port(label):
+    """The motor board's port, found by its USB identity and not opened: a
+    file session opens the port itself."""
     vid, pid = EL0940_MOTOR_USB_ID
-    board = SerialBoard(vid, pid, label, timeout=timeout, write_timeout=write_timeout)
+    board = SerialBoard(vid, pid, label)
     if not board.found:
         print(f'ERROR: Board not found (VID=0x{vid:04X}, PID=0x{pid:04X})')
         sys.exit(1)
-    board.connect()
-    if not board.is_connected():
-        print('ERROR: Failed to connect')
-        sys.exit(1)
-    return board
+    return board.port
 
 
 # ---------------------------------------------------------------------------
@@ -89,8 +88,10 @@ def cmd_info(args):
 
 
 def cmd_backup(args):
-    """Backup all config files from motor board via raw REPL."""
-    board = _connect_serial_board(label='[Backup]')
+    """Backup all config files from motor board through a file session.
+
+    Exits 1, saying what failed, when the session or a read fails."""
+    port = _motor_board_port('[Backup]')
 
     # Create backup directory
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -98,45 +99,35 @@ def cmd_backup(args):
     backup_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        print('Entering raw REPL...')
-        if not board.enter_raw_repl():
-            print('ERROR: Failed to enter raw REPL')
-            sys.exit(1)
+        print('Opening a file session...')
+        with BoardFiles(PYSERIAL, port, '[Backup]') as files:
+            on_board = files.names()
+            print(f'Files on board: {on_board}')
 
-        # List files
-        files = board.repl_list_files()
-        print(f'Files on board: {files}')
+            # Backup each file
+            config_files = [
+                'motorconfig.json',
+                'xymotorconfig.ini',
+                'ztmotorconfig.ini',
+                'ztmotorconfig2.ini',
+                'main.py',
+            ]
+            backed_up = []
+            for filename in config_files:
+                if filename not in on_board:
+                    print(f'  {filename}: not present, skipping')
+                    continue
+                data = files.read(filename)
+                out_path = backup_dir / filename
+                out_path.write_bytes(data)
+                print(f'  {filename}: {len(data)} bytes -> {out_path}')
+                backed_up.append(filename)
+    except HardwareError as e:
+        print(f'ERROR: Backup failed: {e}')
+        sys.exit(1)
 
-        # Backup each file
-        config_files = [
-            'motorconfig.json',
-            'xymotorconfig.ini',
-            'ztmotorconfig.ini',
-            'ztmotorconfig2.ini',
-            'main.py',
-        ]
-        backed_up = []
-        for filename in config_files:
-            if filename not in files:
-                print(f'  {filename}: not present, skipping')
-                continue
-            data = board.repl_read_file(filename)
-            if data is None:
-                print(f'  {filename}: read failed')
-                continue
-            out_path = backup_dir / filename
-            out_path.write_bytes(data)
-            print(f'  {filename}: {len(data)} bytes -> {out_path}')
-            backed_up.append(filename)
-
-        print(f'\nBackup complete: {len(backed_up)} files -> {backup_dir}')
-
-    finally:
-        board.exit_raw_repl()
-        resp = board.verify_firmware_running()
-        if resp:
-            print(f'Firmware running: {resp[:60]}')
-        board.disconnect()
+    print(f'Firmware running: {" ".join(files.answered)[:60]}')
+    print(f'\nBackup complete: {len(backed_up)} files -> {backup_dir}')
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +136,10 @@ def cmd_backup(args):
 
 
 def cmd_push_ini(args):
-    """Push latest INI files from data/firmware/ to motor board."""
+    """Push latest INI files from data/firmware/ to motor board.
+
+    Exits 1, saying what failed, when the session or a write fails; a file
+    the board's hash does not confirm is a failed write."""
     ini_dir = _LVP_ROOT / 'data' / 'firmware'
     ini_files = ['xymotorconfig.ini', 'ztmotorconfig.ini', 'ztmotorconfig2.ini']
 
@@ -159,42 +153,21 @@ def cmd_push_ini(args):
             print(f'ERROR: Source file not found: {src}')
             sys.exit(1)
 
-    board = _connect_serial_board(label='[INI Push]')
+    port = _motor_board_port('[INI Push]')
 
     try:
-        print('Entering raw REPL...')
-        if not board.enter_raw_repl():
-            print('ERROR: Failed to enter raw REPL')
-            sys.exit(1)
+        print('Opening a file session...')
+        with BoardFiles(PYSERIAL, port, '[INI Push]') as files:
+            for name in ini_files:
+                data = (ini_dir / name).read_bytes()
+                print(f'Writing {name} ({len(data)} bytes)...')
+                files.write(name, data)
+                print(f'  {name}: OK (hashed on the board)')
+    except HardwareError as e:
+        print(f'ERROR: Push failed: {e}')
+        sys.exit(1)
 
-        for name in ini_files:
-            src = ini_dir / name
-            data = src.read_bytes()
-            print(f'Writing {name} ({len(data)} bytes)...')
-            ok = board.repl_write_file(name, data)
-            if ok:
-                print(f'  {name}: OK (SHA256 verified)')
-            else:
-                print(f'  {name}: FAILED')
-
-        # Verify files are readable
-        print('\nVerifying...')
-        for name in ini_files:
-            readback = board.repl_read_file(name)
-            src_data = (ini_dir / name).read_bytes()
-            if readback == src_data:
-                print(f'  {name}: verified')
-            else:
-                print(f'  {name}: MISMATCH')
-
-    finally:
-        board.exit_raw_repl()
-        resp = board.verify_firmware_running()
-        if resp:
-            print(f'Firmware running: {resp[:60]}')
-        else:
-            print('WARNING: Firmware not responding after raw REPL exit')
-        board.disconnect()
+    print(f'Firmware running: {" ".join(files.answered)[:60]}')
 
 
 # ---------------------------------------------------------------------------

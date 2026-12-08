@@ -268,8 +268,8 @@ def main() -> None:
         panel.disable_saving.click()
 
         # The stored z-stack (Objective Control's), then Apply Z-Stacking: each step becomes a stack of 3.
-        session.set_setting('zstack.step_size', 10.0)
-        session.set_setting('zstack.range', 20.0)
+        session.set_setting('zstack.step_size_um', 10.0)
+        session.set_setting('zstack.range_um', 20.0)
         opens_before = len(channel_panel_opens)
         panel.apply_zstack_button.click()
         pump_until(settled, 20)

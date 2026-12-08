@@ -66,7 +66,7 @@ def _one_set(session, runner, live, args, overlap, here):
     from _lumascope.modules.exceptions import CaptureError
 
     name = f'{args.specimen}_{args.tiling}_{overlap:g}pct'
-    session.set_setting('tiling_overlap_percent', overlap)
+    session.set_setting('tiling_overlap_pct', overlap)
     # Each set under its own parent: the run folder is found as the first
     # protocol record beneath it.
     parent = live / name
@@ -138,7 +138,7 @@ def main():
             motion.move_z(args.z if args.z is not None else 1000.0)
         motion.wait_until_finished_moving(timeout_s=60)
         before = session.settings_snapshot
-        overlap_before = before['tiling_overlap_percent']
+        overlap_before = before['tiling_overlap_pct']
         acquiring_before = {
             layer: stored['acquire']
             for layer, stored in before.items()
@@ -156,13 +156,13 @@ def main():
             for overlap in args.overlaps:
                 _one_set(session, runner, live, args, overlap, here)
         finally:
-            session.set_setting('tiling_overlap_percent', overlap_before)
+            session.set_setting('tiling_overlap_pct', overlap_before)
             for layer, mode in acquiring_before.items():
                 session.set_channel_settings(layer, acquire=AcquireMode(mode))
         after = session.settings_snapshot
         check(
             'the overlap and every layer acquiring are put back',
-            after['tiling_overlap_percent'] == overlap_before
+            after['tiling_overlap_pct'] == overlap_before
             and all(after[layer]['acquire'] == mode for layer, mode in acquiring_before.items()),
         )
     harness.assert_no_ui()

@@ -115,7 +115,7 @@ def test_a_sum_above_100_runs_at_100_as_a_whole_number(executor, scope, tmp_path
 
     held = plan.protocol.step_row(step_index=0)['Sum']
     assert (held, type(held)) == (100, int)
-    assert plan.clamped == [(_WHERE, 'sum', 150, 100)]
+    assert plan.clamped == [(_WHERE, 'frames_summed', 150, 100)]
 
 
 def test_values_within_every_limit_are_left_as_they_are(executor, scope, tmp_path):

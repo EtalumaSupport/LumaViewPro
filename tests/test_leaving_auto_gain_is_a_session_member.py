@@ -66,7 +66,7 @@ def _stored(session, layer):
 )
 def test_turning_off_stores_what_the_lock_reached(sim_session, exposure_ms, state):
     if exposure_ms is None:
-        exposure_ms = sim_session.setting('ag_ae_max_exposure_ms.transmitted')
+        exposure_ms = sim_session.setting('auto_gain.max_exposure_ms.transmitted')
     _armed(sim_session, exposure_ms=exposure_ms)
 
     sim_session.set_channel_settings('BF', auto_gain=False)
@@ -83,8 +83,8 @@ def test_turning_off_stores_what_the_lock_reached(sim_session, exposure_ms, stat
 
 
 def test_the_stored_values_carry_the_settings_resolution(sim_session):
-    sim_session.set_setting('protocol.autogain.min_gain_db', 2.06)
-    sim_session.set_setting('protocol.autogain.max_gain_db', 2.5)
+    sim_session.set_setting('auto_gain.min_gain_db', 2.06)
+    sim_session.set_setting('auto_gain.max_gain_db', 2.5)
     _armed(sim_session, exposure_ms=5.0049)
 
     sim_session.set_channel_settings('BF', auto_gain=False)

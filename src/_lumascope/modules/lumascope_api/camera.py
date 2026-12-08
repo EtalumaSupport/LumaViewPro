@@ -242,7 +242,7 @@ class AutoGainSettings:
 
     @classmethod
     def of_stored(cls, block: Mapping[str, object]) -> AutoGainSettings:
-        """The settings a stored ``protocol.autogain`` block holds, with no exposure bound."""
+        """The settings a stored ``auto_gain`` block holds, with no exposure bound."""
         return cls(
             target_brightness=block['target_brightness'],
             min_gain_db=block['min_gain_db'],
@@ -253,7 +253,7 @@ class AutoGainSettings:
         """These settings with ``channel``'s exposure ceiling, floor and profile.
 
         The one composition of a channel's arm: the ceiling its channel class
-        takes from ``ceilings``, the stored ``ag_ae_max_exposure_ms`` map,
+        takes from ``ceilings``, the stored ``auto_gain.max_exposure_ms`` map,
         its class's floor, so an arm's lock can say whether the exposure
         bottomed out of the usable range, and its class's profile, the axis
         the loop moves first.
@@ -818,7 +818,7 @@ def _refuse_unless_auto_gain_settings(settings: AutoGainSettings, argument: str)
     this holds each field to its rule.
 
     The three gain fields are judged by the rule the stored
-    ``protocol.autogain`` setting of the same name holds, so the record and
+    ``auto_gain`` setting of the same name holds, so the record and
     the stored block take the same values. An exposure bound is a time,
     above 0; None is no bound.
 
@@ -836,7 +836,7 @@ def _refuse_unless_auto_gain_settings(settings: AutoGainSettings, argument: str)
         value = getattr(settings, key)
         refuse_unless_kind(value, 'number', key_path(argument, key))
         try:
-            settings_paths.refuse_outside_range(f'protocol.autogain.{key}', value)
+            settings_paths.refuse_outside_range(f'auto_gain.{key}', value)
         except SettingRefusedError as e:
             raise ArgumentRefusedError(
                 'out_of_range',
@@ -3241,7 +3241,7 @@ class CameraAPI:
             member='set_frame_size',
             refusal=_refused,
             force_invalidate=(FrameValiditySource.FRAME_SIZE,),
-            holds=('frame_size',),
+            holds=('frame_size', *self._reset_by_a_readout_write()),
         )
         delivered_size = {'width': int(delivered['width']), 'height': int(delivered['height'])}
         self._commit_camera_writes({'frame_size': dict(delivered_size)})
@@ -3290,7 +3290,7 @@ class CameraAPI:
             cache_update={'binning': int(size)},
             # The frame follows the binning, so a binning not known leaves it
             # not known, and a refused one has it read.
-            holds=('frame_size',),
+            holds=('frame_size', *self._reset_by_a_readout_write()),
         )
         # The delivered frame size is binning-dependent: it halves at 2x, so
         # the size held before the write no longer describes the camera and
@@ -3339,7 +3339,22 @@ class CameraAPI:
             refusal=_refused,
             invalidates=(FrameValiditySource.PIXEL_FORMAT,),
             cache_update={'pixel_format': pixel_format},
+            holds=self._reset_by_a_readout_write(),
         )
+
+    def _reset_by_a_readout_write(self) -> tuple[str, ...]:
+        """The held toggles a refused image-mode, binning or frame write leaves not known.
+
+        A camera may reset its conversion gain when its readout is written
+        (the IDS U3-34L does), and its driver puts the mode back once the
+        write lands; a write refused midway may have reset it and not put it
+        back, so the API holds it None rather than say the camera holds it.
+        A camera without the mode has nothing to reset and keeps its False;
+        one whose probe failed at bring-up (None) may have it.
+        """
+        if self._scope.capabilities.camera_supports_high_conversion_gain is False:
+            return ()
+        return ('high_conversion_gain',)
 
     def _set_high_conversion_gain_impl(self, enabled: bool) -> None:
         """Set the camera sensor's high conversion gain on or off.
@@ -4780,7 +4795,7 @@ class CameraAPI:
 
         ``hold_channel`` for the settings a channel write is about to store:
         ``writing`` maps dotted settings paths (``'BF.gain_db'``,
-        ``'protocol.autogain.min_gain_db'``) to the values the write stores,
+        ``'auto_gain.min_gain_db'``) to the values the write stores,
         read over the store (``_channel_request``). The camera is asked
         before the store, so a value it refuses is never stored. The caller
         stores ``writing`` itself once this returns, so the camera holds
@@ -4818,7 +4833,7 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is no
                 channel; or the stored bounds, read under
-                ``protocol.autogain``, are ones the arm cannot read
+                ``auto_gain``, are ones the arm cannot read
                 (``_refuse_unless_auto_gain_settings``).
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope
                 has no ``channel``, naming ``member``.
@@ -4829,8 +4844,8 @@ class CameraAPI:
         scope.channel_identity.refuse_unless_on_scope(channel, member, then='be held')
         stored = _read_as_written(scope, channel, writing)
         auto_gain_settings = AutoGainSettings.of_stored(
-            _read_as_written(scope, 'protocol.autogain', writing)
-        ).for_channel(channel, _read_as_written(scope, 'ag_ae_max_exposure_ms', writing))
+            _read_as_written(scope, 'auto_gain', writing)
+        ).for_channel(channel, _read_as_written(scope, 'auto_gain.max_exposure_ms', writing))
         request = ChannelCameraRequest(
             gain_db=stored['gain_db'],
             exposure_ms=stored['exposure_ms'],
@@ -4838,7 +4853,7 @@ class CameraAPI:
             auto_gain_settings=auto_gain_settings,
         )
         if request.auto_gain:
-            _refuse_unless_auto_gain_settings(request.auto_gain_settings, 'protocol.autogain')
+            _refuse_unless_auto_gain_settings(request.auto_gain_settings, 'auto_gain')
         return request
 
     def get_held_channel(self) -> str | None:

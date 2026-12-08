@@ -4,13 +4,13 @@ Firmware updater for RP2040-based Etaluma boards.
 
 Handles the complete firmware update cycle for field-deployed instruments:
   1. Verify current firmware version
-  2. Back up all config files (via raw REPL)
+  2. Back up all config files (a file session, `board_files`)
   3. Send FWUPDATE command -> board enters BOOTSEL/UF2 mode
   4. Detect RPI-RP2 USB mass storage drive
   5. Copy UF2 file -> board auto-flashes and reboots
   6. Wait for serial port to reappear
   7. Verify new firmware version
-  8. Restore config files if needed (via raw REPL with SHA256 verification)
+  8. Restore config files if needed (a file session, each write hashed on the board)
   9. Run post-update health check
 
 Designed for RELIABILITY over speed. These instruments are deployed
@@ -53,8 +53,14 @@ import serial
 import serial.tools.list_ports as list_ports
 
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
+from _lumascope.drivers.board_files import BoardFiles, firmware_stated
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, HardwareError
-from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
+from _lumascope.drivers.serial_backend import (
+    EL0940_LED_USB_ID,
+    EL0940_MOTOR_USB_ID,
+    PYSERIAL,
+    SerialBackend,
+)
 from _lumascope.drivers.serialboard import SerialBoard
 
 # Under LVP, never ``__name__``: a session's logging hangs the bundle on
@@ -211,7 +217,7 @@ def _find_serial_port(vid, pid):
     return None
 
 
-def _create_board(config, port=None, timeout=2.0):
+def _create_board(config, backend: SerialBackend, port=None, timeout=2.0):
     """Create a connected SerialBoard for the given board config.
 
     Uses SerialBoard's production connect logic: drain stale data,
@@ -219,6 +225,7 @@ def _create_board(config, port=None, timeout=2.0):
 
     Args:
         config: BoardConfig for this board type.
+        backend: Where the port comes from.
         port: Explicit serial port path. If None, searches by VID/PID.
         timeout: Serial read/write timeout.
 
@@ -235,6 +242,7 @@ def _create_board(config, port=None, timeout=2.0):
         timeout=timeout,
         write_timeout=timeout,
         port=port,
+        backend=backend,
     )
 
     if not board.found:
@@ -253,6 +261,15 @@ def _create_board(config, port=None, timeout=2.0):
         )
 
     return board
+
+
+def _let_go(board) -> str:
+    """Disconnect ``board`` for a file session on its port, which opens the
+    port itself; the port's name to open it with, read before the
+    disconnect clears the name."""
+    port = board.port
+    board.disconnect()
+    return port
 
 
 def _parse_uf2_version(uf2_path):
@@ -476,12 +493,13 @@ def _wait_for_serial_port(vid, pid, timeout=30.0):
 # ---------------------------------------------------------------------------
 
 
-def _send_fwupdate_command(board, board_config):
+def _send_fwupdate_command(board, board_config, backend: SerialBackend):
     """Reboot board into BOOTSEL/UF2 mode.
 
     Tries FWUPDATE command first (v3.0.4+ firmware). If the firmware
     doesn't recognize FWUPDATE (old/legacy firmware), falls back to
-    entering raw REPL and running ``machine.bootloader()`` directly.
+    a file session that runs ``machine.bootloader()`` directly, opened
+    through ``backend``, the one ``board`` was built on.
 
     After this call, the board is disconnected (rebooting into BOOTSEL),
     whether it succeeded or raised.
@@ -503,10 +521,10 @@ def _send_fwupdate_command(board, board_config):
                 logger.info(f'FWUPDATE response: {text.strip()[:200]}')
 
             # If we got "not recognized" or "not found", FWUPDATE isn't
-            # supported -- fall back to raw REPL machine.bootloader()
+            # supported -- fall back to machine.bootloader() in a file session
             if 'not recognized' in text.lower() or 'not found' in text.lower():
-                logger.info('FWUPDATE not supported -- using raw REPL fallback')
-                _bootloader_via_raw_repl(board)
+                logger.info('FWUPDATE not supported -- using the file-session fallback')
+                _bootloader_by_file_session(backend, _let_go(board), board_config)
 
     except (HardwareError, serial.SerialException, OSError) as e:
         raise _UpdateError(
@@ -517,27 +535,20 @@ def _send_fwupdate_command(board, board_config):
         board.disconnect()
 
 
-def _bootloader_via_raw_repl(board):
-    """Enter BOOTSEL via raw REPL for firmware that lacks FWUPDATE command.
+def _bootloader_by_file_session(backend: SerialBackend, port: str, board_config) -> None:
+    """Enter BOOTSEL on firmware that lacks the FWUPDATE command, by running
+    ``machine.bootloader()`` at the board's raw REPL.
 
-    Used as a fallback for old/legacy firmware. Enters raw REPL (Ctrl-C,
-    Ctrl-A), then executes ``import machine; machine.bootloader()``.
+    The board leaves USB as the code runs, so the session ends without
+    reading a reply.
 
-    The board reboots into BOOTSEL mode. Serial errors after the command
-    are expected (board disconnects from USB).
+    Raises:
+        HardwareError: the session could not be opened, or the board did
+            not take the code.
     """
-    logger.info('Entering raw REPL for machine.bootloader() fallback')
-
-    if not board.enter_raw_repl(soft_reset=False):
-        raise _UpdateError(
-            'Failed to enter raw REPL for bootloader fallback',
-            stage=UpdateStage.SENDING_FWUPDATE,
-        )
-
-    # Send machine.bootloader() -- board reboots immediately
-    # repl_exec may return None if board disconnects before response
-    board.repl_exec('import machine\nmachine.bootloader()', timeout=5)
-    time.sleep(2.0)
+    logger.info('Opening a file session for the machine.bootloader() fallback')
+    files = BoardFiles(backend, port, f'[FW-{board_config.label}]')
+    files.leave_running('import machine\nmachine.bootloader()')
     logger.info('machine.bootloader() sent -- board entering BOOTSEL')
 
 
@@ -567,46 +578,44 @@ def _make_backup_dir(backup_dir):
     return backup_dir
 
 
-def _backup_configs(board, board_config, backup_dir, callback=None):
-    """Back up all config files from board via raw REPL into backup_dir,
-    which _make_backup_dir has made.
+def _backup_configs(backend: SerialBackend, port: str, board_config, backup_dir, callback=None):
+    """Back up all config files from the board on ``port``, which no driver
+    holds, through a file session, into backup_dir, which _make_backup_dir
+    has made. The session restarts the firmware and has its answer before
+    this returns.
 
     Returns dict of {filename: bytes_content}.
-    Raises _UpdateError if the board's files cannot be listed, or a file
-    exists on board but cannot be read (the board's HardwareError, chained).
+    Raises _UpdateError if the session cannot be opened, the board's files
+    cannot be listed, a file exists on board but cannot be read, or the
+    firmware does not answer afterwards (the board's HardwareError, chained).
     """
     configs = {}
 
     _report_progress(
         callback,
         UpdateStage.BACKING_UP_CONFIG,
-        f'Entering raw REPL on {board_config.label} board...',
+        f'Opening a file session on {board_config.label} board...',
         0.12,
     )
 
-    if not board.enter_raw_repl():
-        raise _UpdateError(
-            f'Failed to enter raw REPL on {board_config.label} board',
-            stage=UpdateStage.BACKING_UP_CONFIG,
-        )
-
     try:
-        # Discover what files are actually on the board
-        board_files = board.repl_list_files()
-        logger.info(f'Files on {board_config.label} board: {board_files}')
+        with BoardFiles(backend, port, f'[FW-{board_config.label}]') as files:
+            # Discover what files are actually on the board
+            on_board = files.names()
+            logger.info(f'Files on {board_config.label} board: {on_board}')
 
-        for filename in board_config.config_files:
-            if filename not in board_files:
-                logger.info(f'Config file {filename} not on board -- skipping')
-                continue
+            for filename in board_config.config_files:
+                if filename not in on_board:
+                    logger.info(f'Config file {filename} not on board -- skipping')
+                    continue
 
-            _report_progress(
-                callback, UpdateStage.BACKING_UP_CONFIG, f'Reading {filename}...', 0.14
-            )
+                _report_progress(
+                    callback, UpdateStage.BACKING_UP_CONFIG, f'Reading {filename}...', 0.14
+                )
 
-            data = board.repl_read_file(filename, verify=True)
-            configs[filename] = data
-            logger.info(f'Backed up {filename}: {len(data)} bytes')
+                data = files.read(filename)
+                configs[filename] = data
+                logger.info(f'Backed up {filename}: {len(data)} bytes')
 
     except HardwareError as failed:
         raise _UpdateError(
@@ -614,17 +623,6 @@ def _backup_configs(board, board_config, backup_dir, callback=None):
             f'({failed}). Update aborted -- config backup must succeed before flashing.',
             stage=UpdateStage.BACKING_UP_CONFIG,
         ) from failed
-    finally:
-        board.exit_raw_repl()
-
-    # Verify firmware recovered after raw REPL
-    fw_response = board.verify_firmware_running()
-    if fw_response is None:
-        raise _UpdateError(
-            f'{board_config.label} board not responding after config backup. '
-            f'Try power-cycling the system.',
-            stage=UpdateStage.BACKING_UP_CONFIG,
-        )
 
     # Save backup files to local disk; pre-flight made backup_dir
     board_dir = backup_dir / board_config.board_type.value
@@ -648,15 +646,19 @@ def _backup_configs(board, board_config, backup_dir, callback=None):
     return configs
 
 
-def _restore_configs(board, board_config, config_data, backup_dir, callback=None):
-    """Restore config files to board via raw REPL; backup_dir is the folder
-    _backup_configs wrote them to, named when a restore fails.
+def _restore_configs(
+    backend: SerialBackend, port: str, board_config, config_data, backup_dir, callback=None
+):
+    """Restore config files to the board on ``port``, which no driver holds,
+    through a file session; backup_dir is the folder _backup_configs wrote
+    them to, named when a restore fails.
 
     Only restores files that are missing or differ from the backup, each
     judged by reading it back, never by the board's listing: a flashed
     board that cannot list its files still gets every backup it lacks.
     Returns True if all files restored successfully.
-    Raises _UpdateError on failure.
+    Raises _UpdateError on failure, the firmware not answering afterwards
+    among them.
     """
     if not config_data:
         logger.info('No config files to restore')
@@ -665,55 +667,48 @@ def _restore_configs(board, board_config, config_data, backup_dir, callback=None
     _report_progress(
         callback,
         UpdateStage.RESTORING_CONFIG,
-        f'Entering raw REPL on {board_config.label} board...',
+        f'Opening a file session on {board_config.label} board...',
         0.80,
     )
 
-    if not board.enter_raw_repl():
-        raise _UpdateError(
-            'Failed to enter raw REPL for config restore',
-            stage=UpdateStage.RESTORING_CONFIG,
-        )
-
+    kept_in = backup_dir / board_config.board_type.value
     try:
-        for filename, data in config_data.items():
-            try:
-                existing = board.repl_read_file(filename, verify=True)
-            except HardwareError as unread:
-                # The board is flashed: a file it cannot give back, absent or
-                # unreadable, is written from the backup rather than left out.
-                logger.info(f'{filename} not read back ({unread}) -- restoring from backup')
-            else:
-                if existing == data:
-                    logger.info(f'{filename} survived update -- skipping restore')
-                    continue
-                logger.warning(
-                    f'{filename} exists but differs from backup -- restoring from backup'
+        with BoardFiles(backend, port, f'[FW-{board_config.label}]') as files:
+            for filename, data in config_data.items():
+                try:
+                    existing = files.read(filename)
+                except HardwareError as unread:
+                    # The board is flashed: a file it cannot give back, absent or
+                    # unreadable, is written from the backup rather than left out.
+                    logger.info(f'{filename} not read back ({unread}) -- restoring from backup')
+                else:
+                    if existing == data:
+                        logger.info(f'{filename} survived update -- skipping restore')
+                        continue
+                    logger.warning(
+                        f'{filename} exists but differs from backup -- restoring from backup'
+                    )
+
+                _report_progress(
+                    callback, UpdateStage.RESTORING_CONFIG, f'Restoring {filename}...', 0.85
                 )
 
-            _report_progress(
-                callback, UpdateStage.RESTORING_CONFIG, f'Restoring {filename}...', 0.85
-            )
+                try:
+                    files.write(filename, data)
+                except HardwareError as failed:
+                    raise _UpdateError(
+                        f'Failed to restore config: {filename} ({failed}). The backup is '
+                        f'in {kept_in}.',
+                        stage=UpdateStage.RESTORING_CONFIG,
+                    ) from failed
+                logger.info(f'Restored {filename} ({len(data)} bytes)')
 
-            if not board.repl_write_file(filename, data):
-                raise _UpdateError(
-                    f'Failed to restore config: {filename}. The backup is in '
-                    f'{backup_dir / board_config.board_type.value}.',
-                    stage=UpdateStage.RESTORING_CONFIG,
-                )
-            logger.info(f'Restored {filename} ({len(data)} bytes)')
-
-    finally:
-        board.exit_raw_repl()
-
-    # Verify firmware recovered
-    fw_response = board.verify_firmware_running()
-    if fw_response is None:
+    except HardwareError as failed:
         raise _UpdateError(
-            f'{board_config.label} board not responding after config restore. '
-            f'Try power-cycling the system.',
+            f"The {board_config.label} board's configuration could not be restored "
+            f'({failed}). The backup is in {kept_in}.',
             stage=UpdateStage.RESTORING_CONFIG,
-        )
+        ) from failed
 
     return True
 
@@ -794,17 +789,20 @@ def get_available_updates(firmware_dir, board_type):
     return files
 
 
-def check_update_needed(board_type: BoardType, uf2_path: Path) -> tuple[bool, str | None, str]:
+def check_update_needed(
+    board_type: BoardType, uf2_path: Path, *, backend: SerialBackend = PYSERIAL
+) -> tuple[bool, str | None, str]:
     """Compare board's current version against UF2 file version.
 
     Returns (needs_update, current_version, target_version).
     Returns (True, None, target_version) if board is not connected.
+    ``backend`` is where the board's port comes from.
     """
     config = BOARD_CONFIGS[board_type]
     target = _parse_uf2_version(uf2_path)
 
     try:
-        board = _create_board(config)
+        board = _create_board(config, backend)
     except _UpdateError:
         return True, None, target
 
@@ -823,6 +821,7 @@ def update_firmware(
     backup_dir: Path | str | None,
     progress_callback: Callable[[UpdateStage, str, float], object] | None = None,
     skip_post_test: bool = False,
+    backend: SerialBackend = PYSERIAL,
 ) -> UpdateResult:
     """Execute the complete firmware update sequence.
 
@@ -838,6 +837,8 @@ def update_firmware(
             the folder is the caller's, never one the updater picks.
         progress_callback: Optional (stage, message, progress) callback
         skip_post_test: Skip post-update verification
+        backend: Where the board's port comes from, for the driver and
+            for each file session on the port the driver has let go.
 
     Returns:
         UpdateResult with success/failure details.
@@ -901,7 +902,7 @@ def update_firmware(
             0.05,
         )
 
-        board = _create_board(config)
+        board = _create_board(config, backend)
 
         current_version = board.firmware_version or board.firmware_date
         result.old_version = current_version
@@ -922,8 +923,11 @@ def update_firmware(
             _report_progress(
                 progress_callback, UpdateStage.BACKING_UP_CONFIG, 'Backing up config files...', 0.10
             )
-            config_data = _backup_configs(board, config, backup_dir, progress_callback)
+            port = _let_go(board)
+            config_data = _backup_configs(backend, port, config, backup_dir, progress_callback)
             logger.info(f'Backed up {len(config_data)} config files')
+            # The session held the port itself; FWUPDATE needs a driver again
+            board = _create_board(config, backend, port=port)
         else:
             logger.info('No backup folder named -- config backup not taken')
 
@@ -931,7 +935,7 @@ def update_firmware(
         _report_progress(
             progress_callback, UpdateStage.SENDING_FWUPDATE, 'Sending FWUPDATE command...', 0.25
         )
-        _send_fwupdate_command(board, config)
+        _send_fwupdate_command(board, config, backend)
         # board is now disconnected -- rebooting into BOOTSEL
 
         # ---- Stage 5: Wait for BOOTSEL drive ----
@@ -1036,7 +1040,7 @@ def update_firmware(
         time.sleep(POST_REBOOT_SETTLE_TIME)
 
         # Create NEW SerialBoard for the rebooted board (port may have changed)
-        board2 = _create_board(config, port=new_port)
+        board2 = _create_board(config, backend, port=new_port)
 
         # ---- Stage 8: Verify new firmware version ----
         _report_progress(
@@ -1062,7 +1066,11 @@ def update_firmware(
             _report_progress(
                 progress_callback, UpdateStage.RESTORING_CONFIG, 'Restoring config files...', 0.75
             )
-            _restore_configs(board2, config, config_data, backup_dir, progress_callback)
+            port = _let_go(board2)
+            _restore_configs(backend, port, config, config_data, backup_dir, progress_callback)
+            # A driver again for the post-update test, which would otherwise
+            # report an unconnected board's errors as the new firmware's
+            board2 = _create_board(config, backend, port=port)
         else:
             logger.info('No config files to restore')
 
@@ -1107,6 +1115,8 @@ def nuke_board(
     board_type: BoardType,
     nuke_uf2_path: Path | str,
     progress_callback: Callable[[UpdateStage, str, float], object] | None = None,
+    *,
+    backend: SerialBackend = PYSERIAL,
 ) -> UpdateResult:
     """Erase all flash on a board and leave it in BOOTSEL mode.
 
@@ -1127,6 +1137,8 @@ def nuke_board(
         board_type: BoardType.LED or BoardType.MOTOR
         nuke_uf2_path: Path to flash_nuke UF2 (RP2040 or RP2350)
         progress_callback: Optional (stage, message, progress) callback
+        backend: Where the board's port comes from, for the driver and
+            for the bootloader fallback's file session.
 
     Returns:
         UpdateResult with success/failure.
@@ -1169,8 +1181,8 @@ def nuke_board(
                 progress_callback, UpdateStage.SENDING_FWUPDATE, 'Entering BOOTSEL mode...', 0.10
             )
 
-            board = _create_board(config)
-            _send_fwupdate_command(board, config)
+            board = _create_board(config, backend)
+            _send_fwupdate_command(board, config, backend)
 
             # Wait for BOOTSEL drive
             _report_progress(
@@ -1289,6 +1301,7 @@ def deploy_firmware_file(
     backup_dir: Path | str | None,
     progress_callback: Callable[[UpdateStage, str, float], object] | None = None,
     skip_post_test: bool = False,
+    backend: SerialBackend = PYSERIAL,
 ) -> UpdateResult:
     """Deploy main.py to a board via raw REPL (no UF2, no BOOTSEL).
 
@@ -1299,13 +1312,14 @@ def deploy_firmware_file(
 
     The sequence:
       1. Connect to the board via serial
-      2. Back up config files via raw REPL
-      3. Write new main.py via raw REPL (SHA256 verified, atomic)
-      4. Soft reset to boot the new firmware
-      5. Verify new firmware version
+      2. Back up config files through a file session
+      3. Write new main.py through a file session (hashed on the board,
+         swapped in only then)
+      4. Soft reset to boot the new firmware, and wait for its answer
+      5. Read the new firmware version from that answer
       6. Run post-update health check
 
-    No BOOTSEL mode is needed -- the board stays connected throughout.
+    No BOOTSEL mode is needed -- the board stays on USB throughout.
 
     Args:
         board_type: BoardType.LED or BoardType.MOTOR
@@ -1316,6 +1330,8 @@ def deploy_firmware_file(
             the folder is the caller's, never one the updater picks.
         progress_callback: Optional (stage, message, progress) callback
         skip_post_test: Skip post-update verification
+        backend: Where the board's port comes from, for the driver and
+            for each file session on the port the driver has let go.
 
     Returns:
         UpdateResult with success/failure details.
@@ -1356,12 +1372,15 @@ def deploy_firmware_file(
         )
 
         # SerialBoard.connect() handles all recovery: drain stale data,
-        # Thonny recovery (Ctrl-C/B/D), version detection, WDT-safe fallback
-        board = _create_board(config)
+        # Thonny recovery (Ctrl-C/B/D), version detection
+        board = _create_board(config, backend)
 
         current_version = board.firmware_version or board.firmware_date
         result.old_version = current_version
         logger.info(f'Current firmware: {current_version}')
+
+        # The file sessions open the port themselves, so the driver lets it go
+        port = _let_go(board)
 
         # ---- Stage 3: Back up config files ----
         config_data = {}
@@ -1369,50 +1388,54 @@ def deploy_firmware_file(
             _report_progress(
                 progress_callback, UpdateStage.BACKING_UP_CONFIG, 'Backing up config files...', 0.10
             )
-            config_data = _backup_configs(board, config, backup_dir, progress_callback)
+            config_data = _backup_configs(backend, port, config, backup_dir, progress_callback)
             logger.info(f'Backed up {len(config_data)} config files')
-            # _backup_configs already exits raw REPL and verifies firmware
         else:
             logger.info('No backup folder named -- config backup not taken')
 
-        # ---- Stage 4: Deploy firmware via raw REPL ----
+        # ---- Stage 4: Deploy firmware through a file session ----
         _report_progress(
             progress_callback, UpdateStage.RESTORING_CONFIG, 'Deploying firmware file...', 0.40
         )
 
-        # soft_reset=False: old firmware may have WDT (8388ms). Soft reset
-        # kills the Timer that feeds WDT, leaving only ~8s before reset.
-        # UART writes (57KB at 115200) take ~9s -- not enough time.
-        # Without soft reset, the Timer keeps feeding WDT during the write.
-        if not board.enter_raw_repl(soft_reset=False):
-            raise _UpdateError(
-                'Failed to enter raw REPL for firmware deploy',
-                stage=UpdateStage.RESTORING_CONFIG,
-            )
-
-        # Raw REPL is left on every exit: the write is temp-then-rename on the
-        # board, so a failed write reboots the board on its old main.py
+        # The write is temp-then-rename on the board, so a failed write
+        # restarts the board on its old main.py
         try:
-            if not board.repl_write_file('main.py', fw_data):
-                raise _UpdateError(
-                    f'Failed to write main.py ({len(fw_data)} bytes)',
-                    stage=UpdateStage.RESTORING_CONFIG,
+            files = BoardFiles(backend, port, f'[FW-{config.label}]')
+        except HardwareError as failed:
+            raise _UpdateError(
+                f'Could not open a file session for the firmware deploy: {failed}',
+                stage=UpdateStage.RESTORING_CONFIG,
+            ) from failed
+        try:
+            with files:
+                try:
+                    files.write('main.py', fw_data)
+                except HardwareError as failed:
+                    raise _UpdateError(
+                        f'Failed to write main.py ({len(fw_data)} bytes): {failed}',
+                        stage=UpdateStage.RESTORING_CONFIG,
+                    ) from failed
+                logger.info(f'Deployed main.py ({len(fw_data)} bytes, hashed on the board)')
+
+                # ---- Stage 5: Restart the firmware and read its answer ----
+                _report_progress(
+                    progress_callback, UpdateStage.VERIFYING_VERSION, 'Rebooting firmware...', 0.75
                 )
-            logger.info(f'Deployed main.py ({len(fw_data)} bytes, SHA256 verified)')
+        except HardwareError as failed:
+            # The session's close: the new main.py did not answer INFO. The
+            # file it replaced is main.py.bak on the board.
+            raise _UpdateError(
+                f'The new main.py did not start: {failed}',
+                stage=UpdateStage.VERIFYING_VERSION,
+            ) from failed
 
-            # ---- Stage 5: Exit raw REPL and verify ----
-            _report_progress(
-                progress_callback, UpdateStage.VERIFYING_VERSION, 'Rebooting firmware...', 0.75
-            )
-        finally:
-            board.exit_raw_repl()
-        time.sleep(3.0)
-
-        # Re-detect firmware version after reboot
-        board.detect_firmware_version()
-        new_version = board.firmware_version or board.firmware_date
+        new_version = firmware_stated(files.answered)
         result.new_version = new_version
         logger.info(f'New firmware version: {new_version}')
+
+        # A driver again for the post-update test
+        board = _create_board(config, backend, port=port)
 
         # ---- Stage 6: Post-update test ----
         if not skip_post_test:

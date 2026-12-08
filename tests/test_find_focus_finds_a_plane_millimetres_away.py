@@ -129,7 +129,7 @@ def test_find_focus_ends_at_a_plane_millimetres_away_and_saves_it(objective, pla
 
         assert outcome.status == 'completed', outcome
         assert settled_z(scope) == pytest.approx(plane_um, abs=final_step_um), outcome
-        assert session.settings['BF']['focus'] == pytest.approx(settled_z(scope), abs=0.01)
+        assert session.settings['BF']['focus_z_um'] == pytest.approx(settled_z(scope), abs=0.01)
         assert max(asked) == pytest.approx(ceiling_um, abs=0.01), (ceiling_um, max(asked))
 
 

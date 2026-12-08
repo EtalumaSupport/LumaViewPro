@@ -166,12 +166,12 @@ def test_a_zstack_extent_is_refused_and_the_protocol_unchanged(session, value):
         lambda: protocols.apply_zstacking(
             protocol, range_um=value, step_size_um=5.0, z_reference='center'
         ),
-        'z-stack range',
+        'z-stack range_um',
     )
     _refused(
         lambda: protocols.apply_zstacking(
             protocol, range_um=20.0, step_size_um=value, z_reference='center'
         ),
-        'z-stack step_size',
+        'z-stack step_size_um',
     )
     assert protocol.steps().equals(before)

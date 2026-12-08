@@ -13,7 +13,7 @@ recognises.
 
 Now the mode is stated once. The session holds it, the run plan freezes it
 at the run's start, and the writer takes it as a required constructor
-argument. Only the writer's canonical ``Turret<n>`` token remains.
+argument. Only the writer's canonical ``Slot<n>`` token remains.
 """
 
 import ast
@@ -38,7 +38,7 @@ from tests.protocol_drives import a_frame_sizing
 
 def _turret_token(session) -> str:
     """The token the writer renders for the turret slot in the light path."""
-    return f'Turret{session.scope.motion.turret_status.slot}'
+    return f'Slot{session.scope.motion.turret_status.slot}'
 
 
 def _saved_frames(tmp_path) -> list[str]:
@@ -69,7 +69,9 @@ class TestTheSessionRecordsTheMode:
             runner.run_composite(parent_dir=str(tmp_path))
 
         for name in _saved_frames(tmp_path):
-            assert 'Turret' not in name, f'{name} carries a turret token outside engineering mode'
+            assert not re.search(r'_(Slot|Turret)\d', name), (
+                f'{name} carries a turret token outside engineering mode'
+            )
 
 
 class TestTheModeHasOneWriter:

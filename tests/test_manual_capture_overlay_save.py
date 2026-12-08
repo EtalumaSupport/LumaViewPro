@@ -96,7 +96,7 @@ def _run_capture(ctx, sum_count=1):
     settings = complete_settings(
         live_folder=str(ctx.tmp_path), separate_folder_per_channel=False, image_mode='8bit'
     )
-    settings[LAYER].update({'exposure_ms': 100, 'sum': sum_count, 'illumination_ma': 0})
+    settings[LAYER].update({'exposure_ms': 100, 'frames_summed': sum_count, 'illumination_ma': 0})
     capture = ManualCaptureController(
         on_saved=lambda folder: None,
         scope=ctx.scope,
@@ -219,7 +219,7 @@ class TestEngineeringModeNamesTheTurretPosition:
     read off the application context two hops below this capture. That
     spelling is one no reader parses and shares its prefix with the tile
     vocabulary, and on a protocol run it duplicated the writer's own
-    ``Turret<n>``. The capture now composes its name through the same renderer
+    token, now ``Slot<n>``. The capture now composes its name through the same renderer
     the writer uses, so a manual capture and a protocol step spell the
     position the same way.
     """
@@ -231,7 +231,7 @@ class TestEngineeringModeNamesTheTurretPosition:
         save_one = _run_capture(capture_ctx)
 
         append = save_one.call_args_list[0].kwargs['append']
-        assert append == 'A1_Lumi_Turret2', append
+        assert append == 'A1_Lumi_Slot2', append
 
     def test_the_legacy_spelling_is_gone(self, capture_ctx):
         capture_ctx.engineering_mode = True
@@ -243,8 +243,8 @@ class TestEngineeringModeNamesTheTurretPosition:
         appends = [call.kwargs['append'] for call in save_one.call_args_list]
         assert appends, 'no save reached disk'
         for append in appends:
-            assert '_T2' not in append.replace('_Turret2', ''), append
-            assert append.count('Turret2') == 1, append
+            assert '_T2' not in append and 'Turret' not in append, append
+            assert append.count('Slot2') == 1, append
 
     def test_an_unknown_turret_position_adds_no_token(self, capture_ctx):
         """A scope that has not reported a turret position yet names the file

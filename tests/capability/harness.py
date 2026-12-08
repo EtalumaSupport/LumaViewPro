@@ -370,7 +370,7 @@ def headless_session(live_folder, acquiring=('BF', LED0), **extra):
         overrides[layer] = {
             # 'image' / 'none' is the stored vocabulary; a bool reads as 'off'.
             'acquire': 'image' if layer in acquiring else None,
-            'composite_brightness_threshold': 25,
+            'composite_brightness_threshold_pct': 25,
         }
     overrides['turret_objectives'] = dict(TEST_TURRET_OBJECTIVES)
     overrides.update(extra)

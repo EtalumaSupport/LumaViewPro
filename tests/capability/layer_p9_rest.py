@@ -29,13 +29,16 @@ try:
         stim_illumination_ma=77,
     )
     lc = s.get_channel_configs([lay])[lay]
-    show('sum', lc['sum'])
+    show('sum', lc['frames_summed'])
     show('autofocus', lc['autofocus'])
     show('acquire', lc['acquire'])
-    show('video duration', lc['video_config']['duration'])
+    show('video duration', lc['video_duration_s'])
     # A layer's stimulation is its settings' alone: the channel configs a
     # protocol is built from carry none.
-    show('stim params', s.settings[lay]['stim_config'])
+    show(
+        'stim params',
+        {key: value for key, value in s.settings[lay].items() if key.startswith('stim_')},
+    )
     from _lumascope.modules import config_helpers
 
     show(
@@ -48,7 +51,7 @@ try:
     z = sc.motion.get_current_position('Z')
     show('motion.get_current_position(Z)', z)
     s.set_channel_settings(lay, focus_z_um=z)  # == save_focus's layer write
-    show(f'settings[{LED0}][focus]', s.settings_snapshot[lay]['focus'])
+    show(f'settings[{LED0}][focus]', s.settings_snapshot[lay]['focus_z_um'])
     proto = sc.protocols.create_protocol(input_config=s.get_sequenced_capture_config())
     show('protocol.modify_step_z_height', proto.modify_step_z_height(step_index=0, z=z + 5))
     show('step 0 Z after modify', proto.step_row(step_index=0)['Z'])

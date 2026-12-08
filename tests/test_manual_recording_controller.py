@@ -1234,7 +1234,7 @@ def test_only_the_hyperstack_format_builds_a_recordings_stack(tmp_path):
             folder = tmp_path / f'{sequenced.name}-{recording_format}'
             folder.mkdir()
             store = make_settings(folder, recording_format=recording_format)
-            store['image_output_format']['sequenced'] = sequenced.value
+            store['image_output_format']['run'] = sequenced.value
             controller, scope, clock = make_controller(folder, settings=store, lit='BF')
             controller.start()
             feed_frames(scope, clock, 3, fps=10.0)

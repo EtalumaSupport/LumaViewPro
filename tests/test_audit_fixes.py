@@ -6415,7 +6415,7 @@ class TestTimeoutParamNamesUseSecondSuffix:
     fx2driver is explicitly exempt (pyusb-native uses int ms with
     distinct semantics; documented at the audit's Finding #49). The
     deep board-protocol-internal timeouts (serialboard, motorboard,
-    raw_repl, firmware_updater) keep bare ``timeout`` to match the
+    firmware_updater) keep bare ``timeout`` to match the
     underlying pyserial / stdlib API names."""
 
     _SECONDS_TIMEOUT_METHODS = (

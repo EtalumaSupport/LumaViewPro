@@ -62,54 +62,108 @@ class SettingsFileError(Fault, ValueError):
     )
 
 
-# Channel sub-keys whose names changed when the storage dict became the L2 API
-# surface. Old name -> new name. `stim_config.illumination` lives one level
-# down and is handled alongside; only the fluorescence channels carry a stim_config.
-_RENAMED_CHANNEL_KEYS = {
-    'ill_ma': 'illumination_ma',
-    'exp_ms': 'exposure_ms',
-}
-_RENAMED_STIM_KEYS = {
-    'illumination': 'illumination_ma',
-}
-# Keys of one settings block renamed for their units, by block. Old name -> new name.
-_RENAMED_BLOCK_KEYS = {
-    'video': {'max_duration_seconds': 'max_duration_s'},
-    'protocol': {'period': 'period_min', 'duration': 'duration_h'},
-}
+# Every setting path a release renamed, as (old dotted path, new dotted
+# path), moved in this order, so a name renamed twice is a row for each
+# rename and a file of any release reaches the running one's names. A path
+# starting ``*.`` is under a channel's block, whatever the channel is
+# called; every other path is from the top of the file. Renaming a setting
+# is a row here.
+_RENAMED_PATHS = (
+    # A channel's illumination and exposure, named for their units when the
+    # store became the L2 API surface.
+    ('*.ill_ma', '*.illumination_ma'),
+    ('*.exp_ms', '*.exposure_ms'),
+    # A channel's settings, each its ChannelSettings field's name; the
+    # recording's length and the stimulation flattened out of their dicts,
+    # which go whole at load (``_RETIRED_PATHS``).
+    ('*.sum', '*.frames_summed'),
+    ('*.focus', '*.focus_z_um'),
+    ('*.composite_brightness_threshold', '*.composite_brightness_threshold_pct'),
+    ('*.video_config.duration', '*.video_duration_s'),
+    ('*.stim_config.enabled', '*.stim_enabled'),
+    ('*.stim_config.illumination', '*.stim_config.illumination_ma'),
+    ('*.stim_config.illumination_ma', '*.stim_illumination_ma'),
+    ('*.stim_config.frequency', '*.stim_frequency_hz'),
+    ('*.stim_config.pulse_width', '*.stim_pulse_width_ms'),
+    ('*.stim_config.pulse_count', '*.stim_pulse_count'),
+    # The blocks' settings, each named for its unit.
+    ('video.max_duration_seconds', 'video.max_duration_s'),
+    ('protocol.period', 'protocol.period_min'),
+    ('protocol.period_min', 'protocol.period_minutes'),
+    ('protocol.duration', 'protocol.duration_h'),
+    ('protocol.duration_h', 'protocol.duration_hours'),
+    ('zstack.range', 'zstack.range_um'),
+    ('zstack.step_size', 'zstack.step_size_um'),
+    ('tiling_overlap_percent', 'tiling_overlap_pct'),
+    # Auto-gain's settings, in the live view and a run alike, one block of
+    # their own; the exposure ceilings a sub-block, read by kind whole.
+    ('protocol.autogain', 'auto_gain'),
+    ('ag_ae_max_exposure_ms', 'auto_gain.max_exposure_ms'),
+    # A run's image format, named for the run that saves in it.
+    ('image_output_format.sequenced', 'image_output_format.run'),
+)
 
 
-def _migrate_renamed_keys(container: dict, mapping: dict) -> bool:
-    """Move any old-named keys in one dict to their new names.
+def _move_renamed_paths(settings_dict: dict, *, channels: bool) -> bool:
+    """Move each ``_RENAMED_PATHS`` setting ``settings_dict`` holds to its new path.
+
+    ``channels`` picks the stage: the ``*.`` rows, under every top-level
+    block, or the rest, from the top.
 
     ASSIGNS rather than setdefault, and that is the whole point. A build
-    carrying this function never WRITES an old name, so finding one proves
-    an older build wrote this file more recently than whatever new-named
-    value sits beside it -- which happens when a user downgrades, changes a
-    value, and upgrades again. Keeping the new-named value there would
-    silently discard the edit they just made.
+    carrying a row never WRITES its old path, so finding one proves an
+    older build wrote this file more recently than whatever value sits at
+    the new path -- which happens when a user downgrades, changes a value,
+    and upgrades again. Keeping the value at the new path would silently
+    discard the edit they just made.
+
+    Returns:
+        True when at least one setting was moved.
     """
     moved = False
-    for old_name, new_name in mapping.items():
-        if old_name not in container:
+    for old, new in _RENAMED_PATHS:
+        if old.startswith('*.') != channels:
             continue
-        container[new_name] = container.pop(old_name)
-        moved = True
+        if channels:
+            holders = [block for block in settings_dict.values() if isinstance(block, dict)]
+            old, new = old[2:], new[2:]
+        else:
+            holders = [settings_dict]
+        for holder in holders:
+            if _move_one_path(holder, old, new):
+                moved = True
     return moved
 
 
-def migrate_channel_key_names_dict(settings_dict: dict) -> bool:
-    """Carry per-channel illumination and exposure keys to their unit-suffixed names.
+def _move_one_path(holder: dict, old: str, new: str) -> bool:
+    """Move the setting at dotted path ``old`` under ``holder`` to ``new``; False when it holds none."""
+    *parents, leaf = old.split('.')
+    source = holder
+    for segment in parents:
+        source = source.get(segment) if isinstance(source, dict) else None
+    if not isinstance(source, dict) or leaf not in source:
+        return False
+    value = source.pop(leaf)
+    *parents, leaf = new.split('.')
+    target = holder
+    for segment in parents:
+        target = target.setdefault(segment, {})
+    target[leaf] = value
+    return True
 
-    `settings[channel]['ill_ma'/'exp_ms']` -> `illumination_ma`/`exposure_ms`,
-    and `stim_config['illumination']` -> `illumination_ma`. The storage dict
-    is the L2 API surface, so its keys are the names callers write; these
-    spellings had to match what `get_channel_configs` already emitted.
+
+def migrate_channel_key_names_dict(settings_dict: dict) -> bool:
+    """Carry each channel's renamed settings to their new names: the ``*.`` rows of ``_RENAMED_PATHS``.
+
+    The storage dict is the L2 API surface, so its keys are the names
+    callers write: each a ``ChannelSettings`` field's name.
 
     Must run before the settings.json default-merge: the merge only ADDS
     missing keys, so without this fold an install carrying ill_ma = 150
     would get the shipped illumination_ma = 5.0 merged in beside it and
-    come up on the default while the real value sat unread.
+    come up on the default while the real value sat unread. And before the
+    validation's required keys and the focus retirement, which read the
+    new names.
 
     Channels are found by SHAPE, not by importing get_channels: this runs during
     logger bootstrap, where importing _lumascope.modules.common_utils raises
@@ -118,16 +172,7 @@ def migrate_channel_key_names_dict(settings_dict: dict) -> bool:
     Returns:
         True when at least one key was moved.
     """
-    moved = False
-    for value in settings_dict.values():
-        if not isinstance(value, dict):
-            continue
-        if _migrate_renamed_keys(value, _RENAMED_CHANNEL_KEYS):
-            moved = True
-        stim = value.get('stim_config')
-        if isinstance(stim, dict) and _migrate_renamed_keys(stim, _RENAMED_STIM_KEYS):
-            moved = True
-    return moved
+    return _move_renamed_paths(settings_dict, channels=True)
 
 
 def read_settings_json(
@@ -307,7 +352,7 @@ def _validate_settings(settings: dict, filepath: str, logger) -> None:
         'acquire',
         'autofocus',
         'false_color',
-        'focus',
+        'focus_z_um',
     )
     for channel in get_channels():
         if channel not in settings:
@@ -408,23 +453,20 @@ def migrate_video_settings_dict(settings_dict: dict) -> bool:
 
 
 def migrate_block_key_names_dict(settings_dict: dict) -> bool:
-    """Carry each block's renamed keys to their unit-suffixed names.
+    """Carry each block's renamed settings to their new paths: the rows of ``_RENAMED_PATHS`` not under a channel.
 
     Must run after `migrate_video_settings_dict`, so a key folded from
-    manual_video is renamed with the rest, and before the settings.json
-    default-merge, which would otherwise merge the shipped value in beside
-    the stored one under the old name (max_duration_s = 300 beside a stored
-    max_duration_seconds, period_min = 20 beside a stored period).
+    manual_video is renamed with the rest; before every repair and
+    retirement, which are spelled in the new paths; and before the
+    settings.json default-merge, which would otherwise merge the shipped
+    value in beside the stored one under the old name (max_duration_s =
+    300 beside a stored max_duration_seconds, period_minutes = 20 beside a
+    stored period).
 
     Returns:
         True when at least one key was moved.
     """
-    moved = False
-    for block_name, mapping in _RENAMED_BLOCK_KEYS.items():
-        block = settings_dict.get(block_name)
-        if isinstance(block, dict) and _migrate_renamed_keys(block, mapping):
-            moved = True
-    return moved
+    return _move_renamed_paths(settings_dict, channels=False)
 
 
 # Set when current.json could not be used and the app came up on the shipped
@@ -437,13 +479,6 @@ def migrate_block_key_names_dict(settings_dict: dict) -> bool:
 # during startup it would freeze the answer to whatever it was before the
 # settings even loaded.
 rejected_current_json = None
-
-
-# Written into a channel whose video_config arrived absent or null. The shipped
-# template carries the same value, so an untouched install never reaches
-# it; a duration the recorder cannot use is the writer's range
-# (``settings_paths._RANGES``), replaced at load and told once.
-DEFAULT_VIDEO_DURATION_SEC = 5
 
 
 # A setting a release retired, as its dotted path: nothing reads it, so a
@@ -460,7 +495,7 @@ _RETIRED_PATHS = (
     # The longest an auto-gain step waited to converge, unread since its
     # settle became a frame count: the camera's auto-gain refuses a key it
     # does not take, so a stored one would refuse every arm.
-    'protocol.autogain.max_duration_seconds',
+    'auto_gain.max_duration_seconds',
     # Seven shipped settings that nothing read: stimulation profiling, whose
     # producer is gone, and the autofocus and stage blocks, which named
     # features not built. A stored copy was readable, unwritable and never
@@ -505,10 +540,12 @@ _RETIRED_PATHS = (
     # A filename prefix every channel once shipped, which nothing reads:
     # a capture's name is built by the writer that saves it.
     '*.file_root',
-    # A channel's own recording rate, which every protocol video step it
-    # made copied and recorded at below the one global limit: a
+    # A channel's recording and stimulation dicts, flattened into its block
+    # (``_RENAMED_PATHS``): what is left of one is read by nothing, among it
+    # the recording rate every protocol video step once copied, where a
     # recording's only limit is ``video.max_fps``.
-    '*.video_config.fps',
+    '*.video_config',
+    '*.stim_config',
     # Whether a recording was saved as frames, a yes or no that left a
     # third format nowhere to go and let the Sequenced format decide whether
     # a recording was stacked: ``video_recording_format`` is the choice.
@@ -546,7 +583,7 @@ def normalize_loaded_settings(settings_dict: dict) -> bool:
 
     Distinct from the default merge, which only ADDS absent keys. These
     keys are PRESENT and hold something the app would misread: a retired
-    spinner label, a video config written as null. The merge cannot see any
+    spinner label, a format named for a reader. The merge cannot see any
     of them, because nothing is missing. A value outside a setting's range
     is not repaired here: the writer's own rule replaces it after the merge
     and reports it (``settings_paths.replace_refused_stored_values``).
@@ -564,10 +601,10 @@ def normalize_loaded_settings(settings_dict: dict) -> bool:
     changed = _remove_retired_paths(settings_dict, get_channels())
 
     output_format = settings_dict.get('image_output_format')
-    if isinstance(output_format, dict) and output_format.get('sequenced') == 'ImageJ Hyperstack':
+    if isinstance(output_format, dict) and output_format.get('run') == 'ImageJ Hyperstack':
         # The file written never changed -- it was always OME-TIFF. Only the
         # label did, because it named a reader instead of the format.
-        output_format['sequenced'] = image_mode.OutputFormat.HYPERSTACK.value
+        output_format['run'] = image_mode.OutputFormat.HYPERSTACK.value
         changed = True
 
     # The z-stack's reference was stored as the spinner's label. It is stored
@@ -610,20 +647,6 @@ def normalize_loaded_settings(settings_dict: dict) -> bool:
             protocol_settings['labware'] = folded_plate
             changed = True
 
-    for channel in get_channels():
-        channel_config = settings_dict.get(channel)
-        if not isinstance(channel_config, dict):
-            continue
-
-        video_config = channel_config.get('video_config')
-        if not isinstance(video_config, dict):
-            video_config = {}
-            channel_config['video_config'] = video_config
-            changed = True
-        if 'duration' not in video_config:
-            video_config['duration'] = DEFAULT_VIDEO_DURATION_SEC
-            changed = True
-
     return changed
 
 
@@ -651,9 +674,9 @@ def forget_shipped_focus(settings_dict: dict) -> list[str]:
         channel_config = settings_dict.get(channel)
         if (
             isinstance(channel_config, dict)
-            and channel_config.get('focus') == _RETIRED_SHIPPED_FOCUS_UM
+            and channel_config.get('focus_z_um') == _RETIRED_SHIPPED_FOCUS_UM
         ):
-            channel_config['focus'] = None
+            channel_config['focus_z_um'] = None
             forgotten.append(channel)
     return forgotten
 

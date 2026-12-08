@@ -380,7 +380,7 @@ def generate_image_metadata(
 
     pixel_size_um = common_utils.get_pixel_size(
         focal_length=objective.focal_length_mm,
-        binning_size=frame_record.binning_size,
+        binning_size=frame_record.binning,
         capabilities=scope.capabilities,
     )
     # A scope with no known pixel size writes no scale rather than an invented
@@ -478,7 +478,7 @@ def generate_image_metadata(
         # recorded frame arrived, after its exposure.
         'illumination_timing': frame_record.illumination_timing.value,
         'frames_summed': frame_record.frames_summed,
-        'binning_size': frame_record.binning_size,
+        'binning': frame_record.binning,
         'pixel_size_um': pixel_size_um,
         'timestamp_iso': captured_at.isoformat(timespec='microseconds'),
         'timestamp_source': frame_record.captured_at.source.value,

@@ -31,7 +31,7 @@ from tests.log_capture import messages, records_of
 
 # Text order and protocol order differ: sorted, 'W10' comes before 'W2'.
 _LABELS = ['W2', 'W10', 'W1', 'W11', 'W3', 'W12', 'W4', 'W13']
-_STACK = {'range': 100.0, 'step_size': 20.0, 'z_reference': 'center'}  # 4950..5050
+_STACK = {'range_um': 100.0, 'step_size_um': 20.0, 'z_reference': 'center'}  # 4950..5050
 
 
 def test_a_short_list_is_named_whole():

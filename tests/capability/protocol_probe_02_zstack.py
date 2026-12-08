@@ -14,7 +14,7 @@ import time
 
 from harness import make_session, banner
 
-ZS = {'step_size': 5.0, 'range': 20.0, 'position': 'center'}
+ZS = {'step_size_um': 5.0, 'range_um': 20.0, 'position': 'center'}
 
 session, live = make_session('zstack', home=True, zstack=dict(ZS))
 try:
@@ -51,8 +51,8 @@ try:
     objective_id, _ = session.scope.runtime_state.resolve_current_objective()
     zstack_params = config_helpers.get_zstack_params_from_settings(settings)
     zc = ZStackConfig(
-        range=zstack_params['range'],
-        step_size=zstack_params['step_size'],
+        range=zstack_params['range_um'],
+        step_size=zstack_params['step_size_um'],
         current_z_reference=zstack_params['z_reference'],
         current_z_value=session.scope.motion.get_current_position('Z'),
     )
@@ -82,7 +82,7 @@ try:
             'zstack_params': zstack_params,
             'use_zstacking': True,
             'tiling': tiling_config.no_tiling_label(),
-            'tiling_overlap_percent': 0.0,
+            'tiling_overlap_pct': 0.0,
             'channel_configs': {active_channel: active_layer_config},
             'period': None,
             'duration': None,

@@ -144,7 +144,7 @@ def test_the_format_is_the_one_every_input_shares(tmp_path):
 def test_a_composite_of_an_ome_run_is_ome_whatever_the_settings_say_when_built(session, tmp_path):
     """The files-and-readers walk's case: the setting moved to Hyperstack after an OME run."""
     folder = write_run_folder(tmp_path, LED0, ome=True)
-    session.set_setting('image_output_format.sequenced', OutputFormat.HYPERSTACK)
+    session.set_setting('image_output_format.run', OutputFormat.HYPERSTACK)
 
     built = session.post_processing.composite(folder)
 

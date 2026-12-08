@@ -145,9 +145,7 @@ _SIM_ONLY_NAME_BUDGET = {
 # divergence would still be free to appear. Keyed by (board, method) so
 # the entry survives reformatting.
 _PARAM_DIVERGENCE_ALLOWLIST = {
-    ('LEDBoard', 'enter_raw_repl'),
     ('LEDBoard', 'exchange_command'),
-    ('MotorBoard', 'enter_raw_repl'),
     ('MotorBoard', 'exchange_command'),
 }
 

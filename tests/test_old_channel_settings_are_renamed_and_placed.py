@@ -47,7 +47,7 @@ def _write_old_current_json(root: pathlib.Path, *, microscope: str) -> None:
     for gain, (stock, old) in enumerate(zip(_STOCK, _OLD, strict=True), start=3):
         block = settings.pop(stock)
         settings[old] = {**block, 'gain_db': float(gain)}
-    settings['Blue'] |= {'focus': 4950.0, 'acquire': 'image'}
+    settings['Blue'] |= {'focus_z_um': 4950.0, 'acquire': 'image'}
     settings['step_channel_order'] = _OLD_STEP_ORDER
     for key in ('Ex550', 'Ex640'):
         settings.pop(key)
@@ -79,7 +79,7 @@ def test_preparation_renames_old_blocks_to_their_stock_keys(tmp_path, monkeypatc
 
     assert rejected is None
     assert _gains(prepared, _STOCK) == [3.0, 4.0, 5.0]
-    assert prepared['Ex405']['focus'] is None
+    assert prepared['Ex405']['focus_z_um'] is None
     assert not set(_OLD) & set(prepared)
     assert 'step_channel_order' not in prepared
     assert settings_init.take_stored_replacements() == []

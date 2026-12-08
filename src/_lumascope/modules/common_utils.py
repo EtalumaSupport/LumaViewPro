@@ -72,7 +72,7 @@ class StepNameComponents:
     channel: str | None = None  # 'BF' | 'Ex488' | 'Composite' | None
     tile: str | None = None  # tile label, rendered '_T<tile>'
     objective: str | None = None  # short objective name (turret builds)
-    turret_position: int | None = None  # rendered '_Turret<n>'
+    turret_position: int | None = None  # rendered '_Slot<n>'; a legacy name's '_Turret<n>'
     z_index: int | None = None  # rendered '_Z<n>'
     scan_count: int | None = None  # rendered zero-padded to 4 digits
     # Ordered post-output suffixes. A chain, not a single value: a stitched
@@ -112,7 +112,7 @@ def build_step_name(c: StepNameComponents) -> str:
     if c.objective not in (None, '', -1):
         parts.append(c.objective)
     if c.turret_position is not None:
-        parts.append(f'Turret{c.turret_position}')
+        parts.append(f'Slot{c.turret_position}')
     if c.z_index not in (None, '', -1):
         parts.append(f'Z{c.z_index}')
     if c.scan_count not in (None, ''):
@@ -192,8 +192,12 @@ def parse_legacy_step_name(
     (recover_step_label). Each '_'-separated segment is classified by its
     shape (plus the known-channel / known-objective vocabularies), so a token
     never depends on a hard-coded segment index that silently breaks when
-    the token set shifts. Round-trips every name build_step_name produces:
-    build_step_name(parse_legacy_step_name(s)) == s.
+    the token set shifts. It reads the turret slot as the names of those
+    files spell it, 'Turret<n>', which build_step_name now writes 'Slot<n>':
+    no file this boundary reads can hold 'Slot<n>', and a person's own
+    'Slot3' in a label stays their text. So a legacy name with no turret
+    token round-trips, build_step_name(parse_legacy_step_name(s)) == s, and
+    one with a turret token comes back with the slot spelled 'Slot<n>'.
 
     A custom prefix may itself contain underscores, so leading segments that do
     not classify as a known token accrete into custom_prefix; a custom prefix

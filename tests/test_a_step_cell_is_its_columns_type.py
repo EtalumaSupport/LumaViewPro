@@ -204,9 +204,9 @@ WRITES = {
                 'gain_db': 1.0,
                 'auto_gain': False,
                 'exposure_ms': v,
-                'sum': 1,
+                'frames_summed': 1,
                 'acquire': 'image',
-                'video_config': {'duration': 5},
+                'video_duration_s': 5,
             },
             plate_position=PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0),
             objective_id='10x Oly',
@@ -323,12 +323,43 @@ def test_a_runs_copy_reads_its_cells_as_its_source_does():
                 'gain_db': 1.0,
                 'auto_gain': False,
                 'exposure_ms': 10.0,
-                'sum': 1,
+                'frames_summed': 1,
                 'acquire': 'image',
-                'video_config': {'duration': 5},
-                'focus': None,
+                'video_duration_s': 5,
+                'focus_z_um': None,
             },
             plate_position=PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0),
             objective_id='10x Oly',
             after_step_index=1,
         )
+
+
+def test_a_step_built_from_a_channel_holds_its_recording_length_as_the_files_duration():
+    """A channel's ``video_duration_s`` is the step's Video Config ``duration``.
+
+    The setting is named for its field; the protocol file's cell keeps the
+    word every saved protocol holds, so a file written before the rename and
+    one written after read the same.
+    """
+    protocol = _build_protocol(TWO_STEPS)
+
+    protocol.modify_step(
+        turret_slot=-1,
+        step_index=0,
+        channel='BF',
+        channel_config={
+            'autofocus': False,
+            'false_color': False,
+            'illumination_ma': 50.0,
+            'gain_db': 1.0,
+            'auto_gain': False,
+            'exposure_ms': 2.0,
+            'frames_summed': 1,
+            'acquire': 'video',
+            'video_duration_s': 8,
+        },
+        plate_position=PlateLocation(x_mm=1.0, y_mm=2.0, z_um=3.0),
+        objective_id='10x Oly',
+    )
+
+    assert protocol.step_row(0)['Video Config'] == {'duration': 8}

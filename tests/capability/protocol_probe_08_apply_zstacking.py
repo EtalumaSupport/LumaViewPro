@@ -6,7 +6,7 @@ Distinct from the z-stack Acquire button (one field, one layer, run now).
 
 from harness import make_session, banner
 
-ZS = {'step_size': 5.0, 'range': 20.0, 'position': 'center'}
+ZS = {'step_size_um': 5.0, 'range_um': 20.0, 'position': 'center'}
 session, live = make_session('applyzs', home=True, zstack=dict(ZS))
 try:
     import _lumascope.modules.config_helpers as config_helpers
@@ -37,8 +37,8 @@ try:
 
     banner("the zero-extent refusal is the protocol's")
     p2 = session.scope.protocols.create_protocol(input_config=cfg)
-    session.set_setting('zstack.range', 0.0)
-    session.set_setting('zstack.step_size', 0.0)
+    session.set_setting('zstack.range_um', 0.0)
+    session.set_setting('zstack.step_size_um', 0.0)
     try:
         session.apply_zstacking(p2)
         print('ASSERT refused: FAIL -- a zero-extent stack was not refused')

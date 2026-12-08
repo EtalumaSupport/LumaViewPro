@@ -129,7 +129,7 @@ def _drain_lane(session):
 
 
 def _run_protocol(runner, tmp_path, *, sequenced_format='TIFF'):
-    runner.session.set_setting('image_output_format.sequenced', sequenced_format)
+    runner.session.set_setting('image_output_format.run', sequenced_format)
     run = runner.start_protocol(
         protocol=_one_scan_protocol(),
         parent_dir=str(tmp_path / 'runs'),
@@ -413,7 +413,7 @@ class TestOneEngineeringMode:
             assert session.engineering_mode is False
             _load(session, _plugin('engineering', on_register=turn_on))
             runner.run_composite(parent_dir=str(tmp_path / 'runs'))
-            token = f'Turret{session.scope.motion.turret_status.slot}'
+            token = f'Slot{session.scope.motion.turret_status.slot}'
             still = session.manual_capture.start_save_still().result(timeout=WAIT_S)
 
         frames = sorted(p.name for p in single_run_dir(tmp_path / 'runs').glob('*.tiff'))

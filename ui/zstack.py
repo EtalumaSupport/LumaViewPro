@@ -60,8 +60,8 @@ class ZStack(FloatLayout, SettingControls):
         # range is 0 is refused when it is built, and the Steps field reads 0
         # meanwhile.
         fields = (
-            ('zstack_stepsize_id', 'step_size', 'ZSTACK_STEP_SIZE'),
-            ('zstack_range_id', 'range', 'ZSTACK_RANGE'),
+            ('zstack_stepsize_id', 'step_size_um', 'ZSTACK_STEP_SIZE'),
+            ('zstack_range_id', 'range_um', 'ZSTACK_RANGE'),
         )
         for wid, key, name in fields:
             box = self.ids[wid]
@@ -105,8 +105,8 @@ class ZStack(FloatLayout, SettingControls):
         """Show the stored z-stack: its reference, step, range and the steps they make."""
         settings = _app_ctx.ctx.settings['zstack']
         self.show_controls()
-        self.ids['zstack_stepsize_id'].text = str(settings['step_size'])
-        self.ids['zstack_range_id'].text = str(settings['range'])
+        self.ids['zstack_stepsize_id'].text = str(settings['step_size_um'])
+        self.ids['zstack_range_id'].text = str(settings['range_um'])
         self.ids['zstack_steps_id'].text = str(_app_ctx.ctx.session.zstack_slice_count)
 
     def run_zstack_acquire_from_ui(self):

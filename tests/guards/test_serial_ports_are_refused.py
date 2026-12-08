@@ -96,6 +96,34 @@ def test_a_refused_open_leaves_no_instance_for_pyserial_to_close_later():
     assert 'Exception ignored' not in done.stderr, done.stderr
 
 
+REFUSED_OPEN_BY_NAME = """
+import serial
+from tests import serial_refusal
+serial_refusal.install()
+try:
+    serial.serial_for_url('/dev/cu.usbmodem-not-a-port', do_not_open=True)
+except serial.SerialException:
+    pass
+assert serial_refusal.touches == [('open', '/dev/cu.usbmodem-not-a-port')], serial_refusal.touches
+serial.serial_for_url('loop://').close()
+assert len(serial_refusal.touches) == 1, serial_refusal.touches
+"""
+
+
+def test_an_open_by_name_is_refused_naming_the_port_and_a_url_scheme_is_not_a_port():
+    # A board's file session opens its port through serial_for_url, which
+    # builds serial.Serial with no port and names it afterwards: the touch
+    # must still say which port. A scheme (loop://) is a handler's object.
+    done = subprocess.run(
+        [sys.executable, '-c', REFUSED_OPEN_BY_NAME],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+
+
 def test_the_refuser_is_a_subclass_so_specced_mocks_keep_their_methods():
     assert serial.Serial.__qualname__ != 'Serial'
     assert issubclass(serial.Serial, serial.Serial.__mro__[1])

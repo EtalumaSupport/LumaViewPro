@@ -170,14 +170,14 @@ def test_every_row_is_redrawn_when_its_setting_changes():
 
 def test_a_tiling_overlap_off_the_choices_is_shown_as_itself_and_kept(session):
     """A REST client's 12.5 survives Advanced Settings opening: shown 12.5%, still stored 12.5."""
-    session.set_setting('tiling_overlap_percent', 12.5)
+    session.set_setting('tiling_overlap_pct', 12.5)
     session.stored.clear()
     panel = _Panel(AdvancedSettings.setting_controls)
 
     panel.show_controls()
 
     assert panel.ids['tiling_overlap_spinner'].text == '12.5%'
-    assert session.setting('tiling_overlap_percent') == 12.5
+    assert session.setting('tiling_overlap_pct') == 12.5
     assert session.stored == []
 
 

@@ -150,9 +150,7 @@ def test_the_protocol_names_the_grid_its_steps_carry(scale_capabilities):
 def _partly_tiled(session):
     """The reporter's protocol: a step tiled 2x2, then a step added untiled."""
     _only_acquiring(session, 'BF')
-    proto = session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    proto = session.create_empty_protocol()
     session.add_step(proto, at=PlateLocation(x_mm=20.0, y_mm=15.0, z_um=5000.0))
     session.apply_tiling(proto, '2x2')
     session.add_step(proto, at=PlateLocation(x_mm=40.0, y_mm=30.0, z_um=5000.0))

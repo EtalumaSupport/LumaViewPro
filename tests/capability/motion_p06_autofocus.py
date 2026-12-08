@@ -43,9 +43,9 @@ def body(s):
     )
 
     # the run saves the Z it chose as the channel's focus, as the button's did
-    focus_after = s.settings_snapshot['BF']['focus']
+    focus_after = s.settings_snapshot['BF']['focus_z_um']
     check(
-        "start_autofocus saved the Z it chose as settings['BF']['focus']",
+        "start_autofocus saved the Z it chose as settings['BF']['focus_z_um']",
         focus_after is not None
         and focus_after == outcome.autofocus_z_um
         and outcome.focus_written is True,

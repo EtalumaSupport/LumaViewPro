@@ -31,7 +31,7 @@ from tests.test_protocol_roundtrip import _build_protocol, _make_step
 
 
 # center reference at Z=5000, range 100, step 20 -> slices 4950..5050
-_ZSTACK = {'range': 100.0, 'step_size': 20.0, 'z_reference': 'center'}
+_ZSTACK = {'range_um': 100.0, 'step_size_um': 20.0, 'z_reference': 'center'}
 
 _SCHEMA_COLUMNS = list(Protocol._create_empty_steps_df().columns)
 

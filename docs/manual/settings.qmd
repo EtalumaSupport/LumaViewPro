@@ -264,7 +264,7 @@ Default: [off]{.default setting="keep_led_between_steps"}.
 *Motorized XY stage only.*
 
 [Tiling Overlap]{.guilabel} is the overlap between adjacent tiles, as a percentage of the frame: 0%, 10%,
-15% or 20%, default [0%]{.default setting="tiling_overlap_percent"}. It applies to tiles created after the change. With
+15% or 20%, default [0%]{.default setting="tiling_overlap_pct"}. It applies to tiles created after the change. With
 an overlap, stitching aligns tiles by matching image content; at 0%, tiles
 are placed by stage position alone.
 

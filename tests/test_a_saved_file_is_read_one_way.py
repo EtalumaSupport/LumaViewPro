@@ -50,7 +50,7 @@ def _a_record(**overrides) -> dict:
         'gain_db': 3.0,
         'illumination_ma': 120.0,
         'frames_summed': 2,
-        'binning_size': 1,
+        'binning': 1,
         'timestamp_iso': _A_TIME.isoformat(timespec='microseconds'),
         'timestamp_source': 'host_wallclock',
         'instrument': {'manufacturer': 'Etaluma', 'model': 'LS850', 'camera_model': 'cam'},
@@ -256,7 +256,7 @@ def test_a_hyperstack_built_from_ome_stills_states_what_a_derived_file_does(tmp_
 
     assert root.find(f'{q("Instrument")}/{q("Microscope")}').get('Model') == 'LS850'
     stated = _a_record()
-    shared = ('instrument', 'labware', 'objective', 'filterset', 'binning_size')
+    shared = ('instrument', 'labware', 'objective', 'filterset', 'binning')
     on_its_channel = ('exposure_ms', 'gain_db', 'excitation_nm', 'channel_display')
     assert {key: record.get(key) for key in shared + on_its_channel} == {
         key: image_utils.read_file_record(tmp_path / 'frame_z0.ome.tiff')[key]

@@ -45,8 +45,8 @@ from tests.objective_records import objective
 # Parametrised rather than written twice so a fix that guards only one of
 # them cannot pass.
 UNCONFIGURED = [
-    pytest.param({'range': 0.0, 'step_size': 5.0}, id='no-range'),
-    pytest.param({'range': 20.0, 'step_size': 0.0}, id='no-step-size'),
+    pytest.param({'range_um': 0.0, 'step_size_um': 5.0}, id='no-range'),
+    pytest.param({'range_um': 20.0, 'step_size_um': 0.0}, id='no-step-size'),
 ]
 
 
@@ -97,7 +97,7 @@ class TestTheBuilderRefuses:
     def test_a_configured_stack_still_builds(self, sim_scope):
         """The guard must not refuse the stacks that are fine."""
         protocol = sim_scope.protocols.create_protocol(
-            input_config=_standalone_config({'range': 20.0, 'step_size': 5.0})
+            input_config=_standalone_config({'range_um': 20.0, 'step_size_um': 5.0})
         )
 
         assert protocol.num_steps > 1, 'a configured stack is more than one plane'
@@ -128,7 +128,7 @@ class TestTheRefusalReachesTheUser:
 
     def _build(self, sim_scope):
         sim_scope.protocols.create_protocol(
-            input_config=_standalone_config({'range': 0.0, 'step_size': 5.0})
+            input_config=_standalone_config({'range_um': 0.0, 'step_size_um': 5.0})
         )
 
     def test_the_builder_raises_and_posts_nothing(self, sim_scope, centre_posts):

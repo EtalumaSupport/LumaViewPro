@@ -65,7 +65,6 @@ from _lumascope.modules.exceptions import Notice, Quiet, Refusal, ServerRefusedE
 from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.image_utils import _FORMER_KEYS_READ_BACK, FILE_FACTS, FactKind
 from _lumascope.modules.lumascope_api.frame_record import FrameRecord
-from _lumascope.modules.protocol import CHANNEL_SETTING_KEYS
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_session import ScopeSession, owned_setting_read
 from _lumascope.rest import problems
@@ -1094,7 +1093,6 @@ def _json(value: object) -> str:
 def _settings_table() -> str:
     """Every setting a new install holds: one row a path, and one a channel key for every channel's."""
     channels = common_utils.get_channels()
-    field_of = {key: field for field, key in CHANNEL_SETTING_KEYS}
     rows, by_channel_key = [], collections.defaultdict(list)
     for path, shipped in settings_paths._leaf_paths(shipped_template()):
         channel, _, key = path.partition('.')
@@ -1113,7 +1111,7 @@ def _settings_table() -> str:
         new_install = '; '.join(
             f'{", ".join(names)} `{value}`' for value, names in shipped_values.items()
         )
-        field = f'ChannelSettings.{field_of[key]}'
+        field = f'ChannelSettings.{key}'
         rows.append(
             f'| <a id="setting.channel.{key}"></a>`<channel>.{key}` | {new_install} | '
             f'{_setting_kind(f"{held[0][0]}.{key}", held[0][1])} | '

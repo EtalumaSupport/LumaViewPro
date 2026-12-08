@@ -256,12 +256,18 @@ def test_each_run_state_edge_sends_the_status_in_the_order_heard(client, session
         events = stream.until('job_ended')
 
         def last_state():
-            return [e for e in events if e.get('event') == 'status'][-1]['data']
+            return [e for e in events if e['event'] == 'status'][-1]['data']
 
-        # The run lets go before its job ends, but a file write can hold the
-        # controls a moment longer; its release is an edge of its own.
-        while last_state()['controls_lock']['run_lockout']:
-            events.append(stream.next())
+        # The run releases its claim, then goes idle, each an edge with its
+        # own status, and a file write can hold the controls a moment longer.
+        # A status is completed on the stream's reader and job_ended on
+        # another thread, so either can reach the stream first: read on until
+        # the run's last edge, the one that leaves nothing locked or at work.
+        # An edge never sent fails at the client's read timeout.
+        while last_state()['controls_lock']['run_lockout'] or last_state()['live_work']['work']:
+            event = stream.next()
+            if 'comment' not in event:
+                events.append(event)
 
     states = [e['data'] for e in events if e['event'] == 'status']
     assert {

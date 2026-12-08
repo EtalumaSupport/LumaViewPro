@@ -30,7 +30,7 @@ from tests.test_step_label_ssot import _build_protocol, _labeled_step
 from tests.test_zstack_group_identity import _WIDE_XY
 
 _PLATE = '6 well microplate'
-_STACK = {'range': 100.0, 'step_size': 20.0, 'z_reference': 'center'}  # 4950..5050
+_STACK = {'range_um': 100.0, 'step_size_um': 20.0, 'z_reference': 'center'}  # 4950..5050
 
 
 def _tile(proto, capabilities, axis_limits):
@@ -111,8 +111,8 @@ def test_a_z_stack_start_refuses_a_stack_past_the_travel(sim_session):
 
     home_sim_scope(sim_session.scope)
     z_max_um = sim_session.scope.motion.axis_limits('Z').max_um
-    sim_session.set_setting('zstack.range', 4 * z_max_um)
-    sim_session.set_setting('zstack.step_size', z_max_um)
+    sim_session.set_setting('zstack.range_um', 4 * z_max_um)
+    sim_session.set_setting('zstack.step_size_um', z_max_um)
     runner = sim_session.protocol_runner
 
     with pytest.raises(ProtocolRunRefusedError) as refusal:
@@ -127,7 +127,7 @@ def test_a_z_stack_start_refuses_a_stack_past_the_travel(sim_session):
 )
 def test_a_stack_with_no_extent_is_refused(range_um, step_um):
     proto = _build_protocol([_labeled_step(z=5000.0)])
-    params = {'range': range_um, 'step_size': step_um, 'z_reference': 'center'}
+    params = {'range_um': range_um, 'step_size_um': step_um, 'z_reference': 'center'}
     refusal = _refused(
         proto,
         lambda: proto.apply_zstacking(

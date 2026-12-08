@@ -8,7 +8,6 @@ used by LumaViewPro, the REST API, or standalone scripts.
 """
 
 import collections
-import copy
 import dataclasses
 import decimal
 import gc
@@ -92,8 +91,9 @@ def get_channel_configs(settings: dict, specific_channels: list | None = None) -
 
     Returns:
         dict of channel key -> config dict with keys:
-        acquire, video_config, autofocus, false_color,
-        illumination_ma, gain_db, auto_gain, exposure_ms, sum, focus
+        acquire, video_duration_s, autofocus, false_color,
+        illumination_ma, gain_db, auto_gain, exposure_ms, frames_summed,
+        focus_z_um: each its ``ChannelSettings`` field's name
     """
     channel_configs = {}
     for channel in common_utils.get_channels():
@@ -103,33 +103,32 @@ def get_channel_configs(settings: dict, specific_channels: list | None = None) -
         channel_config = settings[channel]
 
         acquire = channel_config['acquire']
-        # A copy: the answer is the caller's, and the block is the store's.
-        video_config = copy.deepcopy(channel_config['video_config'])
+        video_duration_s = channel_config['video_duration_s']
 
         autofocus = channel_config['autofocus']
         false_color = channel_config['false_color']
         illumination = round(
             channel_config['illumination_ma'], common_utils.max_decimal_precision('illumination')
         )
-        sum_count = channel_config['sum']
+        frames_summed = channel_config['frames_summed']
         gain = round(channel_config['gain_db'], common_utils.max_decimal_precision('gain'))
         auto_gain = common_utils.to_bool(channel_config['auto_gain'])
         exposure = round(
             channel_config['exposure_ms'], common_utils.max_decimal_precision('exposure')
         )
-        focus = channel_config['focus']
+        focus_z_um = channel_config['focus_z_um']
 
         channel_configs[channel] = {
             'acquire': acquire,
-            'video_config': video_config,
+            'video_duration_s': video_duration_s,
             'autofocus': autofocus,
             'false_color': false_color,
             'illumination_ma': illumination,
             'gain_db': gain,
             'auto_gain': auto_gain,
             'exposure_ms': exposure,
-            'sum': sum_count,
-            'focus': focus,
+            'frames_summed': frames_summed,
+            'focus_z_um': focus_z_um,
         }
 
     return channel_configs
@@ -139,7 +138,7 @@ def get_auto_gain_settings(settings: dict) -> 'AutoGainSettings':
     """The stored auto-gain settings, as the camera's auto-gain takes them, with no exposure bound."""
     from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
-    return AutoGainSettings.of_stored(settings['protocol']['autogain'])
+    return AutoGainSettings.of_stored(settings['auto_gain'])
 
 
 def get_sequenced_run_settings(settings: dict, *, run_mode: SequencedCaptureRunMode) -> dict:
@@ -214,7 +213,7 @@ def get_ag_ae_max_exposure_ms(channel: str, ceilings: dict) -> float:
     returns that class's ceiling. Unknown channels take the fluorescence cap.
 
     ``ceilings`` is the per-class map the settings hold under
-    ``ag_ae_max_exposure_ms`` (``{'fluorescence': 200.0, ...}``), handed in
+    ``auto_gain.max_exposure_ms`` (``{'fluorescence': 200.0, ...}``), handed in
     by the caller that owns the settings -- a run reads it at its prepare,
     the live view off the session. It is NOT the whole settings dict.
     """
@@ -1089,7 +1088,7 @@ def camera_max_gain_for_ui(limits: 'CameraSettingLimits | None') -> float | None
 # as the sensor allows is that channel's purpose, so its slider goes to the
 # camera's own cap (Eric, 2026-09-12).
 #
-# Deliberately NOT settings['ag_ae_max_exposure_ms']: that bounds what the AUTO
+# Deliberately NOT settings['auto_gain']['max_exposure_ms']: that bounds what the AUTO
 # loop may drive to and is set per install, so reusing it would let auto-exposure
 # tuning silently resize the manual slider.
 
@@ -1206,8 +1205,8 @@ def get_protocol_time_params_from_settings(settings: dict) -> dict:
 
     protocol = settings['protocol']
     return {
-        'period': schedule_from_units('period', protocol['period_min']),
-        'duration': schedule_from_units('duration', protocol['duration_h']),
+        'period': schedule_from_units('period', protocol['period_minutes']),
+        'duration': schedule_from_units('duration', protocol['duration_hours']),
     }
 
 
@@ -1223,7 +1222,7 @@ def get_image_capture_config_from_settings(settings: dict) -> image_mode.ImageCa
     return image_mode.ImageCaptureConfig.from_image_mode(
         mode,
         output_format_live=output_format['live'],
-        output_format_sequenced=output_format['sequenced'],
+        output_format_run=output_format['run'],
         jpg_quality=settings['jpg_quality'],
     )
 
@@ -1260,14 +1259,14 @@ def get_zstack_params_from_settings(settings: dict) -> dict:
     instead of failing.
 
     The store is prepared, so every key is read, and each holds what its
-    writer and the load allow: ``range`` and ``step_size`` a finite number,
-    ``position`` a ``ZStackReference`` value. The shipped ``step_size`` is 0,
-    so an unconfigured store reports no stack.
+    writer and the load allow: ``range_um`` and ``step_size_um`` a finite
+    number, ``position`` a ``ZStackReference`` value. The shipped
+    ``step_size_um`` is 0, so an unconfigured store reports no stack.
     """
     zstack = settings['zstack']
     return {
-        'range': float(zstack['range']),
-        'step_size': float(zstack['step_size']),
+        'range_um': float(zstack['range_um']),
+        'step_size_um': float(zstack['step_size_um']),
         'z_reference': ZStackReference(zstack['position']),
     }
 
@@ -1278,7 +1277,7 @@ def build_sequenced_capture_config(values: dict) -> dict:
 
     Single source for the key set Protocol.from_config consumes. Every source
     lane (UI / settings / zstack) routes its values through here, so no lane can
-    silently omit a key -- in particular tiling_overlap_percent, whose omission
+    silently omit a key -- in particular tiling_overlap_pct, whose omission
     used to force the settings/headless lane to a silent 0% overlap. The key is
     always present here (defaulting to 0.0) rather than relying on each lane to
     remember it. `positions` is included only when a lane supplies explicit
@@ -1291,7 +1290,7 @@ def build_sequenced_capture_config(values: dict) -> dict:
         'zstack_params': values['zstack_params'],
         'use_zstacking': values['use_zstacking'],
         'tiling': values['tiling'],
-        'tiling_overlap_percent': values.get('tiling_overlap_percent', 0.0),
+        'tiling_overlap_pct': values.get('tiling_overlap_pct', 0.0),
         'channel_configs': values['channel_configs'],
         'period': values['period'],
         'duration': values['duration'],
@@ -1348,9 +1347,9 @@ def get_composite_blend_thresholds(settings: dict) -> dict:
     run was configured with.
     """
     return {
-        channel: settings[channel]['composite_brightness_threshold']
+        channel: settings[channel]['composite_brightness_threshold_pct']
         for channel in common_utils.get_channels()
-        if 'composite_brightness_threshold' in settings[channel]
+        if 'composite_brightness_threshold_pct' in settings[channel]
     }
 
 
@@ -1370,7 +1369,7 @@ def get_composite_image_capture_config_from_settings(
     not the format they picked.
     """
     output_format = settings['image_output_format']
-    requested = output_format['sequenced']
+    requested = output_format['run']
     if requested in image_mode.MERGEABLE_SEQUENCED_FORMATS:
         resolved = requested
     else:
@@ -1381,7 +1380,7 @@ def get_composite_image_capture_config_from_settings(
         )
 
     return dataclasses.replace(
-        get_image_capture_config_from_settings(settings), output_format_sequenced=resolved
+        get_image_capture_config_from_settings(settings), output_format_run=resolved
     )
 
 
@@ -1426,7 +1425,7 @@ def get_composite_capture_config_from_settings(
             'zstack_params': {},
             'use_zstacking': False,
             'tiling': TilingGrids.no_tiling_label(),
-            'tiling_overlap_percent': 0.0,
+            'tiling_overlap_pct': 0.0,
             'channel_configs': get_channel_configs(settings, specific_channels=channels),
             'period': None,
             'duration': None,
@@ -1516,7 +1515,7 @@ def get_standalone_capture_config_from_settings(
             'zstack_params': get_zstack_params_from_settings(settings) if use_zstacking else {},
             'use_zstacking': use_zstacking,
             'tiling': TilingGrids.no_tiling_label(),
-            'tiling_overlap_percent': 0.0,
+            'tiling_overlap_pct': 0.0,
             'channel_configs': {channel: channel_config},
             'period': None,
             'duration': None,
@@ -1592,7 +1591,7 @@ def get_sequenced_capture_config_from_settings(
             # Overlap is stored top-level, not under protocol. Reading it from
             # under protocol found nothing and silently gave every headless
             # run 0% overlap regardless of what the user had configured.
-            'tiling_overlap_percent': settings['tiling_overlap_percent'],
+            'tiling_overlap_pct': settings['tiling_overlap_pct'],
             'channel_configs': get_channel_configs(settings),
             'period': time_params['period'],
             'duration': time_params['duration'],

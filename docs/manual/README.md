@@ -33,5 +33,5 @@ LumaViewPro Manual shortcut on the desktop
 - `fonts/`: TeX Gyre Heros, under the GUST Font License (`fonts/GUST-FONT-LICENSE.txt`).
 
 Mark a control `[Image Mode]{.guilabel}`, a channel drawer `[488 nm Excitation]{.channel}`
-and a setting `[protocol.autogain.target_brightness]{.setting}`.
+and a setting `[auto_gain.target_brightness]{.setting}`.
 `tests/guards/test_the_manual_names_what_the_code_has.py` checks each against the code.

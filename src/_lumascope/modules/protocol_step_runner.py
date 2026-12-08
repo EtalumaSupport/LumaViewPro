@@ -414,7 +414,7 @@ class ProtocolStepRunner:
                 else:
                     save_folder = p._run_dir
 
-                output_format = p._image_capture_config.output_format_sequenced
+                output_format = p._image_capture_config.output_format_run
                 if output_format == image_mode.OutputFormat.HYPERSTACK:
                     output_format = image_mode.OutputFormat.TIFF
 

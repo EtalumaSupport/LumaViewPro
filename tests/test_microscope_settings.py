@@ -719,7 +719,7 @@ class TestTheImageModeSelectorRendersTheApi:
         from _lumascope.modules.image_mode import OutputFormat
         from ui.setting_controls import MICROSCOPE_SETTINGS
 
-        (row,) = [r for r in MICROSCOPE_SETTINGS if r.path == 'image_output_format.sequenced']
+        (row,) = [r for r in MICROSCOPE_SETTINGS if r.path == 'image_output_format.run']
         assert set(row.choices) == set(OutputFormat)
         assert [row.value_of(row.label(fmt)) for fmt in row.choices] == list(row.choices)
 
@@ -745,7 +745,7 @@ class TestTheImageModeSelectorRendersTheApi:
 
         import _lumascope.modules.image_mode as image_mode_real
 
-        settings = {'image_mode': mode, 'image_output_format': {'live': live, 'sequenced': 'TIFF'}}
+        settings = {'image_mode': mode, 'image_output_format': {'live': live, 'run': 'TIFF'}}
         from _lumascope.modules import gui_logger
 
         fn = _compile_ms_method(
@@ -794,7 +794,7 @@ def test_a_stored_format_redraws_the_jpg_hint(monkeypatch):
     import _lumascope.modules.app_context as _app_ctx
 
     monkeypatch.setattr(_app_ctx, 'ctx', ctx)
-    for path in ('image_output_format.live', 'image_output_format.sequenced'):
+    for path in ('image_output_format.live', 'image_output_format.run'):
         for redraw, _channel in listener_bridge._routed(path):
             redraw(ctx, path)
     assert refreshed == [True, True]

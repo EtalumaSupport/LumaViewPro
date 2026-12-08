@@ -32,7 +32,7 @@ def _session(tmp_path, microscope):
     settings = complete_settings(live_folder=str(tmp_path), microscope=microscope)
     for layer in ('BF', LED0):
         settings[layer]['acquire'] = 'image'
-        settings[layer]['focus'] = LAYER_FOCUS
+        settings[layer]['focus_z_um'] = LAYER_FOCUS
     return ScopeSession.create(settings, simulate=True)
 
 

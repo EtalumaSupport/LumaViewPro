@@ -109,7 +109,7 @@ LIVE_IMAGE_FORMAT = Picker(
     'displayed color baked in) for a live capture',
 )
 SEQUENCED_IMAGE_FORMAT = Picker(
-    'image_output_format.sequenced',
+    'image_output_format.run',
     'SEQUENCED_IMAGE_OUTPUT_FORMAT',
     'Sequenced image format',
     tuple(OUTPUT_FORMAT_LABELS),
@@ -179,7 +179,7 @@ PROTOCOL_ROWS: tuple[SettingRow, ...] = (
 # Shown only on a scope with an XY stage.
 STAGE_ROWS: tuple[SettingRow, ...] = (
     Picker(
-        'tiling_overlap_percent',
+        'tiling_overlap_pct',
         'TILING_OVERLAP',
         'Tiling overlap',
         (0.0, 10.0, 15.0, 20.0),

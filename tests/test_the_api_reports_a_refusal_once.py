@@ -33,7 +33,7 @@ def test_the_zstack_builders_refusal_is_shown_once_however_often_it_is_reported(
 ):
     with pytest.raises(ProtocolRunRefusedError) as refusal:
         sim_scope.protocols.create_protocol(
-            input_config=_standalone_config({'range': 0.0, 'step_size': 5.0})
+            input_config=_standalone_config({'range_um': 0.0, 'step_size_um': 5.0})
         )
     assert list(centre_posts) == [], 'the funnel raises; the boundary reports'
     _report(refusal.value)

@@ -172,7 +172,7 @@ class ImageCaptureConfig:
     capture_depth: int
     save_encoding: str
     output_format_live: OutputFormat = OutputFormat.TIFF
-    output_format_sequenced: OutputFormat = OutputFormat.TIFF
+    output_format_run: OutputFormat = OutputFormat.TIFF
     jpg_quality: int = 90
 
     def __post_init__(self) -> None:
@@ -194,7 +194,7 @@ class ImageCaptureConfig:
         # start, so a REST caller sees the failure exactly as the GUI does.
         for field_name, allowed in (
             ('output_format_live', LIVE_OUTPUT_FORMATS),
-            ('output_format_sequenced', tuple(OutputFormat)),
+            ('output_format_run', tuple(OutputFormat)),
         ):
             value = getattr(self, field_name)
             member = member_of(OutputFormat, value)
@@ -219,7 +219,7 @@ class ImageCaptureConfig:
         mode: str,
         *,
         output_format_live: OutputFormat = OutputFormat.TIFF,
-        output_format_sequenced: OutputFormat = OutputFormat.TIFF,
+        output_format_run: OutputFormat = OutputFormat.TIFF,
         jpg_quality: int = 90,
     ) -> ImageCaptureConfig:
         """Build a config from one image_mode, deriving its coupled pair.
@@ -238,7 +238,7 @@ class ImageCaptureConfig:
             capture_depth=derived['capture_depth'],
             save_encoding=derived['save_encoding'],
             output_format_live=output_format_live,
-            output_format_sequenced=output_format_sequenced,
+            output_format_run=output_format_run,
             jpg_quality=jpg_quality,
         )
 

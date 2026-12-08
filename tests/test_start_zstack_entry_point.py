@@ -32,8 +32,8 @@ def _zstack_settings(**overrides):
     # The store keeps the reference under 'position', holding the
     # spinner's display LABEL rather than the config token.
     settings['zstack'] = {
-        'range': 20.0,
-        'step_size': 5.0,
+        'range_um': 20.0,
+        'step_size_um': 5.0,
         'position': 'center',
     }
     settings.update(overrides)
@@ -161,8 +161,8 @@ class TestTheStackIsConfiguredFromSettings:
         runner = _runner()
         runner.start_zstack(channel='BF')
         params = _built_config(runner)['zstack_params']
-        assert params['range'] == 20.0
-        assert params['step_size'] == 5.0
+        assert params['range_um'] == 20.0
+        assert params['step_size_um'] == 5.0
 
     def test_an_unknown_layer_is_refused_by_name(self):
         runner = _runner()

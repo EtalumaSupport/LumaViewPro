@@ -68,7 +68,7 @@ def test_a_protocol_with_no_file_runs_as_unsaved_protocol(tmp_path):
 
 def test_a_run_the_api_builds_is_named_for_its_kind(tmp_path):
     settings = headless_settings(tmp_path)
-    settings['zstack'] = {'step_size': 2, 'range': 4, 'position': 'center'}
+    settings['zstack'] = {'step_size_um': 2, 'range_um': 4, 'position': 'center'}
     with open_composite_session(settings) as (_session, runner):
         zstack = runner.start_zstack(
             'BF', parent_dir=str(tmp_path / 'zstack'), enable_image_saving=False

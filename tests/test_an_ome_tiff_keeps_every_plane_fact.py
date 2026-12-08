@@ -50,7 +50,7 @@ def _every_plane_field() -> dict:
         'gain_db': 3.0,
         'black_level': 4,
         'frames_summed': 4,
-        'binning_size': 2,
+        'binning': 2,
         'timestamp_iso': '2026-10-19T12:00:00.123',
         'timestamp_source': 'camera_rebased',
         'illumination_timing': 'on_arrival',
