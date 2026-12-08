@@ -13,14 +13,48 @@ The platform's push button is framed and padded wider than its words; Kivy's
 side panels draw every text button as its ``RoundedButton`` (and the toggle
 as ``RoundedToggleButton``): a flat 6 dp rounded rectangle, its words 6 dp in
 from each edge, in Kivy's colors for normal, hovered, pressed and on.
+
+Kivy draws its words in Roboto, the face it ships; the side panels draw
+theirs in the same face (``kivy_font``), so a row of words is as wide as
+Kivy's.
 """
 
 from __future__ import annotations
 
+import functools
+
+from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QLayout, QProxyStyle, QStyle, QStyleOption, QWidget
+
+from _lumascope.lib.build_files import build_file
+from _lumascope.modules.exceptions import InstallationFileError
 
 # Kivy's spacing and padding, in dp: a Qt logical pixel.
 KIVY_LAYOUT_PX = 5
+
+# The face Kivy draws every label and button in, the copy Kivy ships. The
+# platform's faces are about a tenth wider at one size, which is what made
+# a side panel's text buttons wider than Kivy's.
+_KIVY_FONT_FILE = 'data/fonts/Roboto-Regular.ttf'
+
+
+@functools.cache
+def _kivy_font_family() -> str:
+    """The family of Kivy's font, loaded into the application once."""
+    path = build_file(_KIVY_FONT_FILE)
+    loaded = QFontDatabase.addApplicationFont(path)
+    families = QFontDatabase.applicationFontFamilies(loaded) if loaded >= 0 else []
+    if not families:
+        raise InstallationFileError(path, 'is not a font this window can load')
+    return families[0]
+
+
+def kivy_font(pixel_size: int) -> QFont:
+    """Kivy's font, Roboto, at ``pixel_size`` logical pixels."""
+    font = QFont(_kivy_font_family())
+    font.setPixelSize(pixel_size)
+    return font
+
 
 _SPACING = {
     QStyle.PixelMetric.PM_LayoutHorizontalSpacing,

@@ -48,7 +48,7 @@ from qt.objective_question import ObjectiveAsker
 from qt.panels import Panel, PanelContext, Place, Section
 from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
-from qt.style import ROUNDED_BUTTON_SHEET
+from qt.style import ROUNDED_BUTTON_SHEET, kivy_font
 
 if TYPE_CHECKING:
     from _lumascope.modules.live_work import WorkItem
@@ -70,7 +70,7 @@ OPENING_MAX = (2400, 1500)
 # ``settings_width`` and ``tab_width`` (dp(300), dp(30) by dp(120)).
 SIDE_PANEL_WIDTH = 300
 FOLD_TAB_SIZE = QSize(30, 120)
-# The side panels' text: Kivy's ``font_size: '12sp'`` on their labels and buttons.
+# The side panels' text: Kivy's ``font_size: '12sp'`` on their labels and buttons, in Kivy's face.
 SIDE_PANEL_FONT_PX = 12
 CAMERA_FOLLOW_TICK_S = 1.0
 
@@ -154,9 +154,7 @@ class SidePanel(QWidget):
     def __init__(self, side: Place, body: QWidget, log_name: str, parent: QWidget) -> None:
         super().__init__(parent)
         self.side = side
-        font = self.font()
-        font.setPixelSize(SIDE_PANEL_FONT_PX)
-        self.setFont(font)
+        self.setFont(kivy_font(SIDE_PANEL_FONT_PX))
         self.setStyleSheet(ROUNDED_BUTTON_SHEET)
         self._log_name = log_name
         self.is_open = True
