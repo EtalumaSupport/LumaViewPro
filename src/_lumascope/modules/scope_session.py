@@ -2025,6 +2025,35 @@ class ScopeSession:
             call, redraw, label, stop=stop, lane=self.executor_bundle.worker_pool
         )
 
+    @api(in_process=True)
+    @staticmethod
+    def report_uncaught(exception: Exception) -> None:
+        """Report a raise no call caught in a window, once, as a fault nobody asked for.
+
+        A window's toolkit hands what escaped its callbacks to one hook
+        (Tk's ``report_callback_exception``, Qt's ``sys.excepthook``); the
+        hook passes it here. It is reported under ``UI:UNCAUGHT``: the log
+        has it with its traceback and the outcome listeners hear it, so the
+        window shows it from its listener. A raise already reported adds
+        nothing.
+
+        The policy LVP's own windows keep, which a window's hook states for
+        itself: before the window's start has finished, a raise is a start
+        that failed, and the window ends; after it, the raise is reported
+        here and the loop goes on. Anything not an ``Exception`` (an exit
+        request, a ``KeyboardInterrupt``) ends the window and is never
+        passed here.
+
+        Args:
+            exception: The raise the toolkit's hook received.
+
+        Raises:
+            Nothing.
+        """
+        from _lumascope.modules.notification_center import notifications
+
+        notifications.report_outcome(exception, solicited=False, category='UI:UNCAUGHT')
+
     # ------------------------------------------------------------------
     # Factory helpers
     # ------------------------------------------------------------------

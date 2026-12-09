@@ -394,7 +394,7 @@ from ui.shader import ShaderViewer
 from ui.bring_up_view import BringUpView
 from ui.stage import Stage
 from ui.tooltip import Tooltip, TooltipMixin
-from _lumascope.modules.gui_request import report_unasked, run_reported, run_unasked
+from _lumascope.modules.gui_request import run_reported, run_unasked
 from ui.ui_helpers import (
     UI_HOLD_TICK_S,
     LoggedAccordionItem,
@@ -1059,7 +1059,7 @@ class LumaViewProApp(TooltipMixin, App):
                     ctx.session.plugins.record_runtime_error(plugin_name, 'ui_event', inst)
                     return ExceptionManager.PASS
                 if self.started and isinstance(inst, Exception):
-                    report_unasked(inst, 'UNCAUGHT')
+                    ScopeSession.report_uncaught(inst)
                     return ExceptionManager.PASS
                 return ExceptionManager.RAISE
 

@@ -456,6 +456,7 @@ Session things are its members; hardware is `scope`
 | [`remove_status_listener`](#ScopeSession.remove_status_listener) | Stop telling `listener` of run-state transitions; a listener never added is a no-op. |
 | [`rename_step`](#ScopeSession.rename_step) | Give step `step_index` of `protocol` the label `label`; returns its new name. |
 | [`renew_control`](#ScopeSession.renew_control) | Renew the control session named by its id, so it does not go silent (`take_control`). |
+| [`report_uncaught`](#ScopeSession.report_uncaught) | Report a raise no call caught in a window, once, as a fault nobody asked for. |
 | [`retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) | Resolve the provisional-settings state: retire the file set aside. |
 | [`save_bookmark`](#ScopeSession.save_bookmark) | Save where the stage is on `axes` as the bookmark (the window's bookmark buttons). |
 | [`save_protocol`](#ScopeSession.save_protocol) | Write a protocol to a file, with this session's Layer Settings. |
@@ -2619,6 +2620,37 @@ included.
 **Outcomes by REST status**
 
 - 422: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_ended`](#reason-control_session_ended)
+
+<a id="ScopeSession.report_uncaught"></a>
+### `ScopeSession.report_uncaught`
+
+```python
+@staticmethod
+def report_uncaught(exception: Exception) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Report a raise no call caught in a window, once, as a fault nobody asked for.
+
+A window's toolkit hands what escaped its callbacks to one hook
+(Tk's `report_callback_exception`, Qt's `sys.excepthook`); the
+hook passes it here. It is reported under `UI:UNCAUGHT`: the log
+has it with its traceback and the outcome listeners hear it, so the
+window shows it from its listener. A raise already reported adds
+nothing.
+
+The policy LVP's own windows keep, which a window's hook states for
+itself: before the window's start has finished, a raise is a start
+that failed, and the window ends; after it, the raise is reported
+here and the loop goes on. Anything not an `Exception` (an exit
+request, a `KeyboardInterrupt`) ends the window and is never
+passed here.
+
+**Args**
+
+- `exception`: The raise the toolkit's hook received.
 
 <a id="ScopeSession.retire_set_aside_settings"></a>
 ### `ScopeSession.retire_set_aside_settings`

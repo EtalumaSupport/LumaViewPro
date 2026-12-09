@@ -299,11 +299,12 @@ def _crash_guard(session, *, started=False):
     The guard is a class nested in the fit step, and lumaviewpro.py is not
     importable under the harness, so its FunctionDef is compiled with only
     the module names it closes over supplied: the GUI's context, which
-    reaches the plugins through its session, and the GUI's unasked
-    reporter. The guard itself is a stand-in carrying only whether the
-    start has finished, the one thing the body reads from it.
+    reaches the plugins through its session, and ``ScopeSession``, whose
+    ``report_uncaught`` it reports through. The guard itself is a stand-in
+    carrying only whether the start has finished, the one thing the body
+    reads from it.
     """
-    from _lumascope.modules.gui_request import report_unasked
+    from _lumascope.modules.scope_session import ScopeSession
 
     node = find_def('lumaviewpro.py', 'handle_exception', class_name='_PluginCrashGuard')
     assert node is not None, 'lumaviewpro.py: _PluginCrashGuard.handle_exception is gone'
@@ -312,7 +313,7 @@ def _crash_guard(session, *, started=False):
         'sys': sys,
         'ExceptionManager': _ExceptionManager,
         'logger': logging.getLogger('LVP'),
-        'report_unasked': report_unasked,
+        'ScopeSession': ScopeSession,
     }
     module = ast.Module(body=[node], type_ignores=[])
     exec(compile(module, str(REPO_ROOT / 'lumaviewpro.py'), 'exec'), namespace)
