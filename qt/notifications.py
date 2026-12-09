@@ -3,7 +3,8 @@
 
 Given to ``ScopeSession.create`` as ``outcome_listener``, so it hears
 bring-up too. It decides nothing: whether a notification is shown is the
-center's ``shown``; its title, words and kind are the outcome's own. A
+center's ``shown``; its title and words are the outcome's own, and it
+draws no icon, as Kivy's draws none. A
 notification carrying a remedy is an offer, whose confirm asks the Session
 to apply it (``ScopeSession.apply_remedy``); a notification with an
 ``operation_key`` replaces the box still open for the same operation, the
@@ -23,7 +24,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
-from _lumascope.modules.notification_center import Notification, OutcomeKind, Severity
+from _lumascope.modules.notification_center import Notification
 from _lumascope.modules.ui_queue import schedule_ui
 from qt import questions
 
@@ -31,21 +32,6 @@ if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP.qt.notifications')
-
-
-def _icon(n: Notification) -> QMessageBox.Icon:
-    """The box's icon from what the outcome is: a notice informs, a refusal warns, a fault is critical."""
-    if n.kind == OutcomeKind.NOTICE:
-        return QMessageBox.Icon.Information
-    if n.kind == OutcomeKind.REFUSAL:
-        return QMessageBox.Icon.Warning
-    if n.kind == OutcomeKind.FAULT or n.severity.level >= Severity.ERROR.level:
-        return QMessageBox.Icon.Critical
-    return (
-        QMessageBox.Icon.Warning
-        if n.severity.level >= Severity.WARNING.level
-        else QMessageBox.Icon.Information
-    )
 
 
 class OutcomePresenter:
@@ -109,13 +95,11 @@ class OutcomePresenter:
                 remedy.cancel_text,
                 on_confirm=lambda: self._apply_remedy(remedy),
             )
-            box.setIcon(_icon(n))
         else:
             box = QMessageBox(self._parent)
             box.setWindowTitle(n.title)
             box.setText(n.title)
             box.setInformativeText(n.detail)
-            box.setIcon(_icon(n))
             box.setModal(False)
             box.setStandardButtons(QMessageBox.StandardButton.Ok)
             gui_logger.dialog(n.title, n.detail)

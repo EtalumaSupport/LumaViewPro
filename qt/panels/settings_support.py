@@ -126,7 +126,6 @@ class SupportActions(QObject):
         box = QMessageBox(self._owner.window())
         box.setWindowTitle(title)
         box.setText(body)
-        box.setIcon(QMessageBox.Icon.Information)
         box.setStandardButtons(QMessageBox.StandardButton.Ok)
         self._show(box, title, body)
 
