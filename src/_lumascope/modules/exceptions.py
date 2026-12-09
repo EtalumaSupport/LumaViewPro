@@ -19,6 +19,7 @@ from _lumascope.lib.lumascope_error import (
     INTERNAL_FAULT_SENTENCE,
     Fault,
     LumascopeError,
+    NoticeLevel,
     RefusalCause,
     _Umbrella,
 )
@@ -287,10 +288,20 @@ class Notice(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     A notice that is raised maps its reason to whether the same request
     could succeed later, as a refusal's does; one that is only reported maps
     it to None.
+
+    Every notice declares how much it matters, ``notice_level`` (a
+    ``NoticeLevel``), or ``notice_levels`` keyed by reason where its reasons
+    differ: ``WARNING`` when its case can lose a run or its data, or leaves
+    the scope unable to do what it is asked until the person acts;
+    ``CAUTION`` when it may slow or degrade the work, or leaves something
+    the person may want to change; ``NONE`` when it only reports what
+    happened.
     """
 
     title: str
+    notice_level: NoticeLevel
     _needs_cause = None
+    _needs_level = True
 
 
 class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
@@ -302,6 +313,7 @@ class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     """
 
     title = 'Exposure at the Maximum'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_maximum': None}
 
     def __init__(self, max_exposure_ms: float, max_gain_db: float):
@@ -319,6 +331,7 @@ class ExposureAtMinimumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     """
 
     title = 'Exposure at the Minimum'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_minimum': None}
 
     def __init__(self, exposure_ms: float, floor_ms: float):
@@ -333,6 +346,7 @@ class CapturePositionNotRecordedNotice(Notice, Exception):  # noqa: N818 -- a no
     """A still was saved, without its well or position, because X or Y is unknown."""
 
     title = 'Position Not Recorded'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'position_not_recorded': None}
 
     def __init__(self):
@@ -354,6 +368,7 @@ class RecordingPositionNotRecordedNotice(Notice, Exception):  # noqa: N818 -- a 
     """
 
     title = CapturePositionNotRecordedNotice.title
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'position_not_recorded': None}
     same_fact_as = (CapturePositionNotRecordedNotice,)
 
@@ -381,6 +396,7 @@ class DuplicateCaptureFilenamesNotice(Notice, Exception):  # noqa: N818 -- a not
     """
 
     title = 'Duplicate Filenames in Protocol'
+    notice_level = NoticeLevel.WARNING
     causes: ClassVar[dict[str, RefusalCause | None]] = {'duplicate_capture_filenames': None}
 
     def __init__(self, *, colliding_steps: int, shared_names: int):
@@ -401,6 +417,7 @@ class ProtocolStepsInvalidNotice(Notice, Exception):  # noqa: N818 -- a notice, 
     """
 
     title = 'Protocol Has Steps That Cannot Run'
+    notice_level = NoticeLevel.WARNING
     causes: ClassVar[dict[str, RefusalCause | None]] = {'protocol_steps_invalid': None}
 
     def __init__(self, *, errors: list[str]):
@@ -414,6 +431,7 @@ class SlowFileWritesNotice(Notice, Exception):  # noqa: N818 -- a notice, not an
     """A run spent long enough waiting on the save disk to say so at its end."""
 
     title = 'Very Slow File Writes'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'slow_file_writes': None}
 
     def __init__(self):
@@ -432,6 +450,7 @@ class RecordingSavedLateNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     """
 
     title = 'Recording Saved Slowly'
+    notice_level = NoticeLevel.NONE
     causes: ClassVar[dict[str, RefusalCause | None]] = {'recording_saved_late': None}
 
     def __init__(self, *, save_wait_s: float, as_frames: bool, protocol_run: bool):
@@ -458,6 +477,7 @@ class SingleScanNotice(Notice, Exception):  # noqa: N818 -- a notice, not an err
     """A timed run will perform one scan, because of its period and duration."""
 
     title = 'Single Scan'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'single_scan': None}
 
     def __init__(self, *, period_s: float, duration_s: float):
@@ -477,6 +497,7 @@ class HyperstacksSavingNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     """A run's hyperstacks are being built, which can take minutes."""
 
     title = 'Saving Hyperstacks'
+    notice_level = NoticeLevel.NONE
     causes: ClassVar[dict[str, RefusalCause | None]] = {'hyperstacks_saving': None}
 
     def __init__(self):
@@ -487,13 +508,24 @@ class HyperstacksSavingNotice(Notice, Exception):  # noqa: N818 -- a notice, not
 
 
 class HyperstacksSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """A run's hyperstacks were built: how many and where, or what was degraded."""
+    """A run's hyperstacks were built: how many and where, or what was degraded.
+
+    Attributes:
+        reason: ``'hyperstacks_saved'`` -- every hyperstack was built as
+            asked, or there was nothing to stack. ``'hyperstacks_degraded'``
+            -- one or more was saved in a lesser form, which the words name.
+    """
 
     title = 'Hyperstacks Saved'
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'hyperstacks_saved': None}
+    notice_levels: ClassVar[dict[str, NoticeLevel]] = {
+        'hyperstacks_saved': NoticeLevel.NONE,
+        'hyperstacks_degraded': NoticeLevel.CAUTION,
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(notice_levels)
 
     def __init__(self, result: dict):
-        if result.get('degraded'):
+        degraded = bool(result.get('degraded'))
+        if degraded:
             message = result['message']
         elif result['nothing_to_combine']:
             # Said of the folder alone: a run stopped after its first scan
@@ -508,6 +540,7 @@ class HyperstacksSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
                 f'{result["accounting_note"]}'
             )
         super().__init__(message)
+        self.reason = 'hyperstacks_degraded' if degraded else 'hyperstacks_saved'
 
 
 class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
@@ -524,6 +557,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     """
 
     title = 'No Hardware Detected'
+    notice_level = NoticeLevel.WARNING
 
     _CONNECT: ClassVar[dict[str, str]] = {
         'no_hardware': (
@@ -576,6 +610,7 @@ class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     """
 
     title = 'This PC May Slow LumaViewPro'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'low_system_resources': None}
 
     def __init__(
@@ -642,6 +677,7 @@ class WindowsUpdateNotice(Notice, Exception):  # noqa: N818 -- a notice, not an 
     """
 
     title = 'Windows Can Stop a Run'
+    notice_level = NoticeLevel.WARNING
     causes: ClassVar[dict[str, RefusalCause | None]] = {'windows_update_can_stop_a_run': None}
 
     def __init__(
@@ -690,6 +726,7 @@ class CameraStopStalledNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     """
 
     title = 'Camera Slow to Stop'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_stop_stalled': None}
 
     def __init__(self, stop: 'SlowCameraStop'):
@@ -719,6 +756,7 @@ class SimulatorTierFallbackNotice(Notice, Exception):  # noqa: N818 -- a notice,
     """
 
     title = 'Simulator on the Fast Tier'
+    notice_level = NoticeLevel.NONE
     causes: ClassVar[dict[str, RefusalCause | None]] = {'simulator_tier_fallback': None}
 
     def __init__(self, declared: str, missing: str):
@@ -767,6 +805,7 @@ class CellCountScaleDroppedNotice(Notice, Exception):  # noqa: N818 -- a notice,
     """
 
     title = 'Cell-Count Scale Dropped'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'cell_count_scale_dropped': None}
 
     def __init__(self, path):
@@ -786,6 +825,7 @@ class ScopeModelDeferredNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     """
 
     title = 'Scope Model Applies at Next Start'
+    notice_level = NoticeLevel.NONE
     causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_model_deferred': None}
 
     def __init__(self, model: str):
@@ -804,6 +844,7 @@ class BinningSubstitutedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     """
 
     title = 'Saved Binning Not Supported'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'binning_substituted': None}
 
     def __init__(self, saved: int, used: int):
@@ -825,6 +866,7 @@ class CameraConfigNotAppliedNotice(Notice, Exception):  # noqa: N818 -- a notice
     """
 
     title = 'Camera Configuration Incomplete'
+    notice_level = NoticeLevel.WARNING
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_config_not_applied': None}
 
     def __init__(self, not_applied: tuple[str, ...]):
@@ -845,6 +887,7 @@ class FrameRefittedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an 
     """
 
     title = 'Saved Frame Refitted'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'frame_refitted': None}
 
     def __init__(self, saved: tuple[int, int], used: tuple[int, int], binning_size: int):
@@ -867,6 +910,7 @@ class CameraFeatureAbsentNotice(Notice, Exception):  # noqa: N818 -- a notice, n
     """
 
     title = 'Saved Camera Feature Not Available'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_feature_absent': None}
 
     def __init__(self, feature: str):
@@ -885,6 +929,7 @@ class ChannelBlockSupersededNotice(Notice, Exception):  # noqa: N818 -- a notice
     """
 
     title = 'Board Channel Block Not Read'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_block_superseded': None}
 
     def __init__(self, model: str | None):
@@ -903,6 +948,7 @@ class ChannelBlockUnusableNotice(Notice, Exception):  # noqa: N818 -- a notice, 
     """
 
     title = 'Board Channel Block Unusable'
+    notice_level = NoticeLevel.WARNING
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_block_unusable': None}
 
     def __init__(self, why: str):
@@ -923,6 +969,7 @@ class ChannelRowsSkippedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     """
 
     title = 'Board Channels Not Read'
+    notice_level = NoticeLevel.WARNING
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_rows_skipped': None}
 
     def __init__(self, skipped: dict[str, str]):
@@ -952,6 +999,7 @@ class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice,
     """
 
     title = 'Saved Settings Replaced'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stored_setting_replaced': None}
 
     def __init__(self, replacements: list[tuple[str, object, object]]):
@@ -980,6 +1028,7 @@ class ChannelSettingClampedNotice(Notice, Exception):  # noqa: N818 -- a notice,
     """
 
     title = "Saved Channel Settings Outside This Scope's Range"
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_setting_clamped': None}
 
     def __init__(self, clamped: list[tuple[str, str, float, float]]):
@@ -1012,6 +1061,7 @@ class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an e
     """
 
     title = 'Set at the Hardware Limit'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'value_clamped': None}
 
     def __init__(self, clamped: list[tuple[str, str, float, float]]):
@@ -1050,6 +1100,7 @@ class SettingsNotSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
     """
 
     title = 'Settings Not Saved'
+    notice_level = NoticeLevel.WARNING
 
     _SENTENCES: ClassVar[dict[str, str]] = {
         'settings_provisional': (
@@ -1089,6 +1140,7 @@ class KeepAwakeNotHeldNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
     """
 
     title = 'Computer May Sleep'
+    notice_level = NoticeLevel.WARNING
     causes: ClassVar[dict[str, RefusalCause | None]] = {
         'keep_awake_unsupported': None,
         'keep_awake_refused': None,
@@ -1807,6 +1859,7 @@ class CameraDriverRepairedNotice(Notice, Exception):  # noqa: N818 -- a notice, 
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_driver_repaired': None}
     title = 'Camera Driver Repaired'
+    notice_level = NoticeLevel.NONE
 
     def __init__(self):
         super().__init__(
@@ -3833,6 +3886,7 @@ class RunEndedByStopNotice(Notice, Exception):  # noqa: N818 -- a notice, not an
     """
 
     title = ENDING_TITLES['stage_stopped']
+    notice_level = NoticeLevel.NONE
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stage_stopped': None}
 
     def __init__(self):
@@ -3855,6 +3909,7 @@ class FocusKeptNotice(Notice, Exception):  # noqa: N818 -- a notice, not an erro
     """
 
     title = 'Autofocus Scan Ended Early'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'focus_kept': None}
 
     def __init__(self, *, focused: int, steps: int):
@@ -4338,6 +4393,7 @@ class FrameHandlerRemovedNotice(Notice, Exception):  # noqa: N818 -- a notice, n
     """
 
     title = 'Plugin Removed'
+    notice_level = NoticeLevel.CAUTION
     # Only reported, never an answer, so no reason maps to a cause.
     causes: ClassVar[dict[str, RefusalCause | None]] = {
         'handler_over_budget': None,
@@ -5812,6 +5868,13 @@ class MoveStoppedError(Notice, MoveNotCompletedError):
         STOPPED_MID_MOVE['lid_open']: INTERLOCK_TITLES['lid_open'],
         'superseded': 'Move Stopped',
     }
+    # The lid ends a move nobody stopped and needs the person; a stop or a
+    # later command only reports what someone asked for.
+    notice_levels: ClassVar[dict[str, NoticeLevel]] = {
+        'stopped': NoticeLevel.NONE,
+        STOPPED_MID_MOVE['lid_open']: NoticeLevel.WARNING,
+        'superseded': NoticeLevel.NONE,
+    }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
 
@@ -5863,6 +5926,7 @@ class HoldEndedError(Notice, Exception):
         'homed': 'Hold Ended',
         'released': 'Hold Ended',
     }
+    notice_level = NoticeLevel.NONE
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
     same_fact_as = (MoveStoppedError,)
 
@@ -6121,6 +6185,7 @@ class HomingStoppedError(Notice, HomingFailedError):
     """
 
     title = ENDING_TITLES['stopped']
+    notice_level = NoticeLevel.NONE
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stopped': RefusalCause.STATE}
     same_fact_as = (MoveStoppedError,)
 

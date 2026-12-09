@@ -20,6 +20,7 @@ from typing import ClassVar
 import pytest
 
 from _lumascope import lvp_logger
+from _lumascope.lib.lumascope_error import NoticeLevel
 from _lumascope.lvp_logger import OUTCOME_ID_MARK, custom_except_hook
 from _lumascope.modules.lumascope_api.illumination import LedReading, LedState
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
@@ -48,6 +49,7 @@ def session(tmp_path):
 
 class _PositionNotRecordedError(Notice, Exception):
     title = 'Position Not Recorded'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'probe_position_not_recorded': None}
 
 

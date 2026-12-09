@@ -60,6 +60,12 @@ _NOTICES = [
         ),
         'hyperstacks_saved',
     ),
+    (
+        exc.HyperstacksSavedNotice(
+            {'degraded': True, 'message': 'Success with degraded output: 1 tile saved 8-bit.'}
+        ),
+        'hyperstacks_degraded',
+    ),
 ]
 
 _FAULTS = [

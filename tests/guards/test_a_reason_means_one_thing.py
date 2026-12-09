@@ -7,9 +7,10 @@ answered one URN with two statuses, and nothing that read one class at a
 time could see it. Every outcome class declares its reasons as ``causes``,
 each mapped to its cause, and the root (``_lumascope.lib.lumascope_error``) checks the
 declaration against every outcome class Python holds when the class is
-defined: one kind, one cause and one title per string, and a string
-another class carries is the same fact only when the class names that class
-in ``same_fact_as``; a class that states no title has none to compare. An
+defined: one kind, one cause, one title and one level per string, and a
+string another class carries is the same fact only when the class names
+that class in ``same_fact_as``; a class that states no title has none to
+compare. Every notice declares its level, and no other kind states one. An
 outcome built with a reason its class does not declare fails where it is
 built, whichever class builds it.
 
@@ -33,8 +34,9 @@ import pytest
 from _lumascope.lib.lumascope_error import (
     Fault,
     LumascopeError,
+    NoticeLevel,
     RefusalCause,
-    _title_of,
+    _stated,
     _Umbrella,
 )
 from _lumascope.modules.exceptions import (
@@ -84,9 +86,11 @@ def test_each_kind_takes_only_its_causes():
 
     class _RaisedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
         causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_raised_notice': RefusalCause.STATE}
+        notice_level = NoticeLevel.NONE
 
     class _ReportedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
         causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_reported_notice': None}
+        notice_level = NoticeLevel.NONE
 
     assert _RaisedNotice().cause == RefusalCause.STATE
     assert _ReportedNotice().cause is None
@@ -328,6 +332,71 @@ def test_a_title_is_never_set_on_an_outcome():
     assert refusal.title == ProtocolRunRefusedError.titles['already_running']
 
 
+def test_a_notice_without_a_level_for_every_reason_is_refused_where_it_is_defined():
+    """A level is how much a notice matters before its words are read, so
+    every notice states one, as a ``NoticeLevel``, for each of its reasons."""
+    with pytest.raises(TypeError, match='no NoticeLevel for zz_unlevelled'):
+
+        class _UnlevelledNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_unlevelled': None}
+
+    with pytest.raises(TypeError, match='no NoticeLevel for zz_worded'):
+
+        class _WordedLevelNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'zz_worded': None}
+            notice_level = 'warning'
+
+    with pytest.raises(TypeError, match='notice_levels with no row for zz_unlevelled_b'):
+
+        class _ShortLevelsNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+            causes: ClassVar[dict[str, RefusalCause | None]] = {
+                'zz_levelled_a': None,
+                'zz_unlevelled_b': None,
+            }
+            notice_levels: ClassVar[dict[str, NoticeLevel]] = {'zz_levelled_a': NoticeLevel.CAUTION}
+
+
+def test_a_notice_s_level_is_its_reason_s_row():
+    class _LevelledNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+        causes: ClassVar[dict[str, RefusalCause | None]] = {
+            'zz_levelled_warning': None,
+            'zz_levelled_none': None,
+        }
+        notice_levels: ClassVar[dict[str, NoticeLevel]] = {
+            'zz_levelled_warning': NoticeLevel.WARNING,
+            'zz_levelled_none': NoticeLevel.NONE,
+        }
+
+        def __init__(self, reason):
+            super().__init__()
+            self.reason = reason
+
+    assert (
+        _LevelledNotice('zz_levelled_warning').notice_level,
+        _LevelledNotice('zz_levelled_none').notice_level,
+    ) == (NoticeLevel.WARNING, NoticeLevel.NONE)
+
+
+def test_only_a_notice_states_a_level():
+    with pytest.raises(TypeError, match='only a notice has a level'):
+
+        class _LevelledRefusalError(Refusal, Exception):
+            causes: ClassVar[dict[str, RefusalCause | None]] = {
+                'zz_levelled_refusal': RefusalCause.STATE
+            }
+            notice_level = NoticeLevel.WARNING
+
+
+def test_a_reason_another_notice_carries_at_another_level_is_refused():
+    # 'stopped' is a notice at no level wherever it is carried (MoveStoppedError).
+    with pytest.raises(TypeError, match='one notice_level'):
+
+        class _StoppedWarningNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'stopped': RefusalCause.STATE}
+            same_fact_as = (MoveStoppedError,)
+            notice_level = NoticeLevel.WARNING
+
+
 def test_a_class_nothing_holds_leaves_no_trace_once_collected():
     def define():
         class _GoneError(Fault, Exception):
@@ -444,11 +513,12 @@ def test_a_run_ending_a_class_carries_is_carried_with_the_ending_s_kind():
 def test_a_class_carrying_a_run_ending_states_the_ending_s_heading():
     """The record is no class, so the definition check cannot compare with it."""
     wrong = [
-        f'{cls.__name__} titles {reason!r} {_title_of(cls, reason)!r}, '
+        f'{cls.__name__} titles {reason!r} {_stated(cls, reason, "title", "titles")!r}, '
         f'the ending {ENDING_TITLES[reason]!r}'
         for cls in RAISABLE
         for reason in getattr(cls, 'causes', None) or {}
-        if reason in ENDING_TITLES and _title_of(cls, reason) not in (None, ENDING_TITLES[reason])
+        if reason in ENDING_TITLES
+        and _stated(cls, reason, 'title', 'titles') not in (None, ENDING_TITLES[reason])
     ]
     assert wrong == []
 
