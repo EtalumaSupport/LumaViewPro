@@ -134,6 +134,28 @@ def test_a_record_that_is_no_request_fails_the_offer_until_it_is_withdrawn(root,
     assert on_5_0.firmware_offer(Board.LED).waiting is None
 
 
+def test_a_request_that_cannot_be_written_fails_naming_its_record(root, on_5_0):
+    """A folder where the record goes: the operating system refuses the write."""
+    on_5_0.set_engineering_mode(True)
+    record = root / 'firmware_update_request_simulated.json'
+    record.mkdir()
+
+    with pytest.raises(FirmwareUpdateRecordError) as failed:
+        on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
+
+    assert failed.value.file_path == record
+
+
+def test_a_withdrawal_that_cannot_remove_the_record_fails_naming_it(root, on_5_0):
+    record = root / 'firmware_update_request_simulated.json'
+    record.mkdir()
+
+    with pytest.raises(FirmwareUpdateRecordError) as failed:
+        on_5_0.withdraw_firmware_update()
+
+    assert failed.value.file_path == record
+
+
 def test_a_request_without_the_version_confirmed_is_refused_and_records_nothing(on_5_0):
     on_5_0.set_engineering_mode(True)
 
