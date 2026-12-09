@@ -9052,18 +9052,22 @@ Start X and Y moving so a point of the camera's frame comes to its center; retur
 The point is `x_fraction` of the frame's width from its column 0
 and `y_fraction` of its height from its row 0, in the frame as the
 API returns it (`capture_still().image`): row 0 is the top of the
-picture, as in the live view and a saved file. The stage moves by
-`RuntimeState.frame_point_distance` for that point, which is
-measured from where the frame was taken, so it is refused while X
-or Y moves: a move by a distance adds to the target of a move in
-flight, and the stage would go to that target plus the distance.
+picture, as in the live view and a saved file. The stage moves to
+X's and Y's positions as the board reports them when the center-on
+is asked, plus `RuntimeState.frame_point_distance` for that
+point: a move to a place, never a distance added to a target. Asked
+while X or Y moves, it replaces the move under way, whose operation
+ends `MoveStoppedError` `'superseded'`; the stage goes to the
+point as the board placed the stage at the ask, so a frame taken
+while the stage covered ground is off by what it covered since.
 Its refusals come in this order: the arguments, the lane's, an
-absent X or Y, a moving X or Y, a position X or Y does not know,
-the motion gate's, then the objective's and the scale's. X and Y
-are asked once whether they are at rest and know their position,
-and started on one task of the motion lane, where every move is
-started, so no move begins between the question and the drive and
-a capture asked meanwhile never takes the new X at the old Y.
+absent X or Y, a position X or Y does not know, the motion gate's,
+the objective's and the scale's, the board's reading of X and Y,
+then the travel. X and Y are asked once whether they know their
+position, read and started on one task of the motion lane, where
+every move is started, so no move begins between the reading and
+the drive and a capture asked meanwhile never takes the new X at
+the old Y.
 
 **Args**
 
@@ -9072,13 +9076,12 @@ a capture asked meanwhile never takes the new X at the old Y.
 
 **Returns**
 
-One `Operation` for the moves started, as `start_move_xy_by`'s.
+One `Operation` for the moves started, as `start_move_xy`'s.
 
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, a fraction that is not a number from 0 to 1. Nothing was driven.
-- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no X or Y; `'not_connected'` naming the camera, no camera is connected; `'position_unread'`, `'monitor_ended'` or `'lid_open_before_motion'`, as `start_move_xy_by`. Nothing was driven.
-- `AxisMovingError`: `'axis_moving'`, naming X, Y or both: a moving axis is not yet where the frame will show it, so no point of the frame can be measured from it. Nothing was driven; the move under way runs on to its own target.
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no X or Y; `'not_connected'` naming the camera, no camera is connected; `'monitor_ended'` or `'lid_open_before_motion'`, as `start_move_xy`; `'position_unread'`, the board did not report X's or Y's position. Nothing was driven.
 - `AxisStateUnknownError`: An axis of the scope does not know its position. Nothing was driven.
 - `ObjectiveUnknownError`: The active objective is unknown, so no distance can be measured: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`. Nothing was driven.
 - `PixelSizeUnknownError`: `'optics_undeclared'`, `'binning_unread'` or `'frame_size_unread'`, the objective is known but no distance can be measured. Nothing was driven.
@@ -9090,7 +9093,7 @@ One `Operation` for the moves started, as `start_move_xy_by`'s.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
@@ -9321,9 +9324,10 @@ picture, as in the live view and a saved file. A fraction is the same
 place on the sample at every binning and frame size. The distance is
 at the current objective and binning; moving the stage by it from
 where the frame was taken, a stage at rest, brings the point to the
-center (`MotionAPI.start_center_on`, refused while X or Y moves).
-A move by a distance asked during a move adds to that move's
-target, not to where the frame was taken.
+center. `MotionAPI.start_center_on` adds it to X's and Y's
+positions as the board reports them, mid-move too. A move by a
+distance asked during a move adds to that move's target, not to
+where the frame was taken.
 
 **Args**
 
@@ -15346,16 +15350,15 @@ Reason `wrong_argument_type`: cause request, REST 422.
 
 A refusal; bases `Refusal`, `Exception`.
 
-Where the stage is was asked for while an axis it needs is moving.
+A position to keep was asked for while an axis it records is moving.
 
-While an axis moves, the number it answers is the motion monitor's
-last poll, behind the board by up to a poll, so a focus, a bookmark or
-a step saved then records a place the axis was passing through, real-
-looking and never where it stopped. A move measured from where the
-stage is (centering on a point of the frame) has no place to measure
-from either. The state and the number are read in one snapshot, so a
-move that ends between the two cannot pass a number taken while it
-ran.
+While an axis moves, the number it answers is the place it left until
+the motion monitor first reads it after the move's write, then the
+monitor's last poll, so a focus, a bookmark or a step saved then
+records a place the axis was passing through, real-looking and never
+where it stopped. The state and the number are read in one snapshot,
+so a move that ends between the two cannot pass a number taken while
+it ran.
 
 A moving axis knows its frame and needs only to stop; the user waits,
 never homes.

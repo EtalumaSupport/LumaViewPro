@@ -444,9 +444,10 @@ class RuntimeState:
         place on the sample at every binning and frame size. The distance is
         at the current objective and binning; moving the stage by it from
         where the frame was taken, a stage at rest, brings the point to the
-        center (``MotionAPI.start_center_on``, refused while X or Y moves).
-        A move by a distance asked during a move adds to that move's
-        target, not to where the frame was taken.
+        center. ``MotionAPI.start_center_on`` adds it to X's and Y's
+        positions as the board reports them, mid-move too. A move by a
+        distance asked during a move adds to that move's target, not to
+        where the frame was taken.
 
         Args:
             x_fraction: How far across the frame's width, from 0 to 1.

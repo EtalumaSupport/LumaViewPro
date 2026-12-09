@@ -5702,16 +5702,15 @@ class AxisStateUnknownError(Refusal, Exception):
 
 
 class AxisMovingError(Refusal, Exception):
-    """Where the stage is was asked for while an axis it needs is moving.
+    """A position to keep was asked for while an axis it records is moving.
 
-    While an axis moves, the number it answers is the motion monitor's
-    last poll, behind the board by up to a poll, so a focus, a bookmark or
-    a step saved then records a place the axis was passing through, real-
-    looking and never where it stopped. A move measured from where the
-    stage is (centering on a point of the frame) has no place to measure
-    from either. The state and the number are read in one snapshot, so a
-    move that ends between the two cannot pass a number taken while it
-    ran.
+    While an axis moves, the number it answers is the place it left until
+    the motion monitor first reads it after the move's write, then the
+    monitor's last poll, so a focus, a bookmark or a step saved then
+    records a place the axis was passing through, real-looking and never
+    where it stopped. The state and the number are read in one snapshot,
+    so a move that ends between the two cannot pass a number taken while
+    it ran.
 
     A moving axis knows its frame and needs only to stop; the user waits,
     never homes.
