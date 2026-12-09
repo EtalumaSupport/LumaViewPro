@@ -6,15 +6,26 @@ reported once under ``UI:<label>``; the redraw runs once whatever the
 outcome; and the returned ``Operation`` settles on every path: with the
 call's return, with its raise, or with ``SessionClosingError`` when the
 session closed before the call ran. A Stop goes ahead of every request
-still queued.
+still queued. A call that returns the ``Operation`` it started is followed
+to its end: what that operation settles with is reported under the same
+label, and an outcome the API already reported is shown once.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import threading
 
-from _lumascope.modules.exceptions import SessionClosingError
+import pytest
+
+from _lumascope.modules.exceptions import (
+    MoveFaultError,
+    MoveStoppedError,
+    ObjectiveUnknownError,
+    SessionClosingError,
+)
 from _lumascope.modules.notification_center import Severity
+from _lumascope.modules.operation import Operation
 from tests.scope_fakes import home_sim_scope
 
 _WAIT_S = 30.0
@@ -140,3 +151,96 @@ def test_a_stop_queued_behind_a_running_request_runs_before_the_requests_queued_
     asked.result(timeout=_WAIT_S)
     stop.result(timeout=_WAIT_S)
     assert order == ['stop', 'asked']
+
+
+def _after_the_callbacks_handed_so_far():
+    """Wait for every done-callback handed so far: they run in order, on one thread."""
+    ran = threading.Event()
+    marker = Operation()
+    concurrent.futures.Future.set_result(marker, None)
+    marker.add_done_callback(lambda _done: ran.set())
+    assert ran.wait(_WAIT_S), 'the callback thread never reached the marker'
+
+
+@pytest.mark.parametrize(
+    'sim_session', [{'microscope': 'LS850', 'objective_confirmed': None}], indirect=True
+)
+def test_a_still_its_operation_refuses_is_heard_once_under_the_requests_label(
+    sim_session, centre_posts
+):
+    """The still's refusal settles in its operation, after the request returned."""
+    request = sim_session.start_request(
+        sim_session.manual_capture.start_save_still, label='SAVE_STILL'
+    )
+    still = request.result(timeout=_WAIT_S)
+    refused = still.exception(timeout=_WAIT_S)
+    _after_the_callbacks_handed_so_far()
+
+    assert (type(refused), refused.reason) == (ObjectiveUnknownError, 'objective_not_confirmed')
+    heard = [
+        (n.solicited, n.reason, n.shown) for n in centre_posts if n.category == 'UI:SAVE_STILL'
+    ]
+    assert heard == [(True, 'objective_not_confirmed', True)]
+
+
+@pytest.mark.parametrize('sim_session', [{'microscope': 'LS720'}], indirect=True)
+def test_a_move_the_lid_stops_is_shown_once_under_the_requests_label(sim_session, centre_posts):
+    """The LS720's lid read on the move's arrival poll ends it; the window that asked is told."""
+    scope = sim_session.scope
+    scope.motion.home()
+    limits = scope.motion.axis_limits('X')
+    start = scope.motion.get_current_position('X')
+    far = limits.min_um if start - limits.min_um > limits.max_um - start else limits.max_um
+    driver = scope._motion_driver
+    polled = driver.target_status
+
+    def lid_opens_at_the_first_poll(axis):
+        # The lid opened mid-move: the simulated board's interlock, set on
+        # the monitor's first poll so the move is surely under way.
+        scope.simulation.interlock(lid_open=True)
+        return polled(axis)
+
+    driver.target_status = lid_opens_at_the_first_poll
+    centre_posts.clear()
+
+    request = sim_session.start_request(
+        lambda: scope.motion.start_move_xy(x_um=far), label='MOVE_X'
+    )
+    move = request.result(timeout=_WAIT_S)
+    stopped = move.exception(timeout=_WAIT_S)
+    _after_the_callbacks_handed_so_far()
+
+    assert (type(stopped), stopped.reason) == (MoveStoppedError, 'lid_open_mid_move')
+    shown = [(n.category, n.solicited, n.title) for n in centre_posts if n.shown]
+    assert shown == [('UI:MOVE_X', True, 'Lid Open')]
+
+
+def test_a_move_whose_fault_the_monitor_reported_is_shown_once(
+    sim_session, centre_posts, monkeypatch
+):
+    """The door reports the same object the monitor did: one outcome, shown once.
+
+    Green before the door followed moves too, when only the monitor told it;
+    it fails if the door's report of the settled move shows it again.
+    """
+    home_sim_scope(sim_session.scope)
+    motion = sim_session.scope.motion
+    real_status = motion._read_target_status
+    # a stand-in by design: a Z that never arrives, a stall the simulator
+    # cannot yet produce; the monitor's stall window shortened to match.
+    monkeypatch.setattr(
+        motion, '_read_target_status', lambda ax: False if ax == 'Z' else real_status(ax)
+    )
+    monkeypatch.setattr(motion, '_MOVE_STALL_WINDOW_S', 0.3)
+    centre_posts.clear()
+
+    request = sim_session.start_request(
+        lambda: motion.start_move_z(motion.get_current_position('Z') + 100.0), label='MOVE_Z'
+    )
+    move = request.result(timeout=_WAIT_S)
+    fault = move.exception(timeout=_WAIT_S)
+    _after_the_callbacks_handed_so_far()
+
+    assert (type(fault), fault.reason) == (MoveFaultError, 'stalled')
+    shown = [n.category for n in centre_posts if n.reason == 'stalled' and n.shown]
+    assert shown == ['Motion'], 'shown once, as the monitor told it'

@@ -286,6 +286,45 @@ class TestTheLaneForm:
         assert [n.category for n in centre_posts] == [f'Task:UI:LED_{LED0}']
 
 
+def test_a_home_button_whose_home_faults_shows_it_once_and_redraws_the_axis(
+    gui_ctx, centre_posts, monkeypatch
+):
+    """The home settles after the press returned: its fault is the press's answer, told once."""
+    import concurrent.futures
+    import sys
+
+    from _lumascope.drivers.exceptions import BoardNoReplyError
+    from _lumascope.modules.operation import Operation
+    from tests.scope_fakes import home_sim_scope
+
+    home_sim_scope(gui_ctx.scope)
+    monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
+
+    def no_reply():
+        # a stand-in by design: a motor board that stops answering mid-home,
+        # a fault the fast simulated board cannot yet produce.
+        raise BoardNoReplyError('no response from motor board')
+
+    monkeypatch.setattr(gui_ctx.scope._motion_driver, 'zhome', no_reply)
+    redrawn = threading.Event()
+    # a stand-in by design: the axis's redraw reads panels the Kivy tree
+    # builds; the subject is that it runs once the home has settled.
+    monkeypatch.setattr(ui_helpers, '_handle_ui_update_for_axis', lambda axis: redrawn.set())
+    centre_posts.clear()
+
+    ui_helpers.move_home('Z')
+    assert redrawn.wait(10.0), 'the axis was never redrawn'
+    ran = threading.Event()
+    marker = Operation()
+    concurrent.futures.Future.set_result(marker, None)
+    # Done-callbacks run in order on one thread: the marker's runs after the home's.
+    marker.add_done_callback(lambda _done: ran.set())
+    assert ran.wait(10.0)
+
+    shown = [(n.category, n.reason) for n in centre_posts if n.shown]
+    assert shown == [('UI:HOME_Z', 'driver_failed')]
+
+
 def test_a_burst_of_scroll_ticks_is_one_jog_of_the_last_ticks_speed(gui_ctx, monkeypatch):
     from ui import shader
 

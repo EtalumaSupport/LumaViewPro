@@ -1,13 +1,16 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The Capture button shows a failed still as a sentence, once.
 
-The session's capture raises, at the call or when its Future settles; the
-button hands either to the one reporter and only displays. A refusal carries a
+The session's capture raises, at the call or when its operation settles; the
+button returns the operation to the request routine, which hands either to
+the one reporter, and only displays. A refusal carries a
 reason code for callers that branch on it, and its sentence for the person --
 a user never reads 'scope_held'.
 """
 
 import concurrent.futures
+import sys
+import threading
 import types
 from unittest.mock import MagicMock
 
@@ -16,14 +19,18 @@ import pytest
 from _lumascope.modules.exceptions import (
     CaptureFailedError,
     HardwareCommandRefusedError,
-    ObjectiveUnknownError,
 )
+from _lumascope.modules.operation import Operation
+
+_WAIT_S = 10.0
 
 
 @pytest.fixture
 def button_ctx():
     import _lumascope.modules.app_context as _app_ctx
 
+    # a stand-in by design: the subject is the button, which catches what
+    # the still raises or settles with; the session is its collaborator.
     ctx = MagicMock()
     ctx.scope_display.use_bullseye = True
     ctx.scope_display.use_crosshairs = False
@@ -37,9 +44,18 @@ def button_ctx():
 
 
 def _settled_with(exc):
-    future = concurrent.futures.Future()
-    future.set_exception(exc)
-    return future
+    still = Operation()
+    concurrent.futures.Future.set_exception(still, exc)
+    return still
+
+
+def _after_the_callbacks_handed_so_far():
+    """Wait for every done-callback handed so far: they run in order, on one thread."""
+    ran = threading.Event()
+    marker = Operation()
+    concurrent.futures.Future.set_result(marker, None)
+    marker.add_done_callback(lambda _done: ran.set())
+    assert ran.wait(_WAIT_S), 'the callback thread never reached the marker'
 
 
 def _press(button_ctx, *, raises=None, settles=None):
@@ -51,6 +67,7 @@ def _press(button_ctx, *, raises=None, settles=None):
     else:
         capture.return_value = settles
     CompositeCapture.live_capture(object())
+    _after_the_callbacks_handed_so_far()
 
 
 def _one_notice(centre_posts):
@@ -89,13 +106,32 @@ def test_a_capture_failure_shows_the_captures_own_words(button_ctx, centre_posts
     assert notice.detail == str(failed)
 
 
-def test_an_unknown_objective_shows_what_to_do(button_ctx, centre_posts):
-    exc = ObjectiveUnknownError.__new__(ObjectiveUnknownError)
-    Exception.__init__(exc, 'Home the turret, then capture.')
+@pytest.mark.parametrize(
+    'sim_session', [{'microscope': 'LS850', 'objective_confirmed': None}], indirect=True
+)
+def test_a_still_with_no_objective_confirmed_is_shown_once(gui_ctx, centre_posts, monkeypatch):
+    """The still's own operation refuses it, after the press returned; the press's request tells it."""
+    from ui.composite_capture import CompositeCapture
 
-    _press(button_ctx, settles=_settled_with(exc))
+    monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
+    gui_ctx.scope_display = types.SimpleNamespace(use_bullseye=False, use_crosshairs=False)
+    settled = threading.Event()
+    real_start = gui_ctx.session.manual_capture.start_save_still
 
-    assert _one_notice(centre_posts).detail == 'Home the turret, then capture.'
+    def start_save_still(**kwargs):
+        still = real_start(**kwargs)
+        still.add_done_callback(lambda _done: settled.set())
+        return still
+
+    # Watched, not replaced: the press is told when its real still settles.
+    monkeypatch.setattr(gui_ctx.session.manual_capture, 'start_save_still', start_save_still)
+
+    CompositeCapture.live_capture(object())
+    assert settled.wait(_WAIT_S), 'the still never settled'
+    _after_the_callbacks_handed_so_far()
+
+    shown = [(n.category, n.reason) for n in centre_posts if n.shown]
+    assert shown == [('UI:LIVE_CAPTURE', 'objective_not_confirmed')]
 
 
 def test_anything_else_is_not_shown_raw(button_ctx, centre_posts):
@@ -120,9 +156,11 @@ def test_the_button_hands_the_member_the_overlays_asked_for_and_the_stills_hold(
 
 
 def test_a_saved_still_shows_nothing(button_ctx, centre_posts, tmp_path):
-    done = concurrent.futures.Future()
+    done = Operation()
     # a stand-in by design: the button reads only whether the still settled.
-    done.set_result([types.SimpleNamespace(file=tmp_path / 'Manual' / 'live_A1_BF_000001.tiff')])
+    concurrent.futures.Future.set_result(
+        done, [types.SimpleNamespace(file=tmp_path / 'Manual' / 'live_A1_BF_000001.tiff')]
+    )
     _press(button_ctx, settles=done)
 
     assert centre_posts == []

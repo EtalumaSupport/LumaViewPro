@@ -5,7 +5,9 @@ The one routine every LVP GUI sends a gesture through. ``run_reported``
 runs a member that waits on no lane, here; ``submit_reported`` runs one
 that does, on the lane its caller names. Either way what the call raises
 is reported once, as the person's answer, under ``UI:<label>``, and the
-widget is redrawn exactly once whatever the outcome. ``run_unasked`` runs
+widget is redrawn exactly once whatever the outcome. A call that returns
+the ``Operation`` it started is followed to its end: what that operation
+settles with is reported under the same label. ``run_unasked`` runs
 an edge no person asked for. A start pressed in the same input that
 committed a refused edit asks ``refused_in_this_input`` and starts nothing.
 
@@ -58,8 +60,10 @@ def run_reported(
     edit does not act on the value the person just tried to change.
 
     Args:
-        call: The API call, closed over any value a widget holds. Its return
-            is ignored: nothing in the GUI branches on it.
+        call: The API call, closed over any value a widget holds. When it
+            returns the ``Operation`` it started, what that operation
+            settles with is reported under *label* too (``_to_its_end``);
+            any other return is ignored.
         redraw: Shows the API's state, or None when the call's own callback
             already does.
         label: The gesture's interaction-log label; the outcome's category.
@@ -68,7 +72,7 @@ def run_reported(
 
     global _unanswered_frame
     with inline_outcome():
-        if not _reported(call, label):
+        if not _reported(lambda: _to_its_end(call, label), label):
             _unanswered_frame = _input_frame()
     _reported(redraw, label)
 
@@ -133,8 +137,9 @@ def submit_reported(
 
     run_reported's twin for members that wait on a lane (hardware, a lane's
     answer). The redraw is scheduled back onto the GUI thread afterwards,
-    whatever the outcome. The call reads no widget and touches nothing in
-    the GUI: any value a widget holds is read before this is called and
+    whatever the outcome; an ``Operation`` the call returns is followed to
+    its end as run_reported's is. The call reads no widget and touches
+    nothing in the GUI: any value a widget holds is read before this is called and
     closed over.
 
     Where the call runs:
@@ -217,7 +222,7 @@ def submit_reported(
     def _call():
         # Kept for the request's Operation, then raised on to the reporter.
         try:
-            result = call()
+            result = _to_its_end(call, label)
         except Exception as raised:
             ran.append((None, raised))
             raise
@@ -278,6 +283,24 @@ def run_unasked(call: typing.Callable[[], object], label: str) -> bool:
     False, without deciding what the outcome meant.
     """
     return _contained(call, label, solicited=False)
+
+
+def _to_its_end(call: typing.Callable[[], object], label: str) -> object:
+    """Run *call*; when it returns the ``Operation`` it started, report what that settles with.
+
+    A ``start_`` member returns at once, and most of its failures settle
+    later in its ``Operation`` (a still with no objective confirmed, a
+    home that faults, a move the lid stopped). The person's request ends
+    when that work does, so its raise is reported under the request's
+    label, as their answer, once: an outcome the API already reported (a
+    motion monitor's fault) is the same object, logged once and shown at
+    most once. The callback runs on the operations' callback thread,
+    where a done operation's ``result`` is never refused.
+    """
+    returned = call()
+    if isinstance(returned, Operation):
+        returned.add_done_callback(lambda ended: _reported(ended.result, label))
+    return returned
 
 
 def _reported(fn: typing.Callable[[], object] | None, label: str) -> bool:

@@ -3699,7 +3699,10 @@ order they were made and the window's thread stays free while
 each waits on the scope. What `call` raises is reported once,
 under `UI:<label>`, as the person's answer: the outcome
 listeners hear it and the log has it, so the window shows it from
-its listener and writes no handler of its own. `redraw`, when
+its listener and writes no handler of its own. The rule a caller
+keeps: return the `Operation` your call starts, and its end is
+reported under your label; a call that returns anything else is
+reported at its return alone. `redraw`, when
 given, then runs once on the UI thread (`set_ui_dispatcher`),
 whatever the outcome, to show the state read back from the API.
 
@@ -4219,7 +4222,7 @@ slot.
 
 **Returns**
 
-An `Operation` whose result is a `SavedStill` per file written, the unmarked file first: its file and the instrument's record of it. A still has no stop: `stop()` does nothing.
+An `Operation` whose result is a `SavedStill` per file written, the unmarked file first: its file and the instrument's record of it. A still has no stop: `stop()` does nothing. What the operation raises is reported by no one but its reader: a window that sends the still through `ScopeSession.start_request` and returns this operation has it reported under its request's label.
 
 **Raises**
 

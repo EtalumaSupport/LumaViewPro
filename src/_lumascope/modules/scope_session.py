@@ -1983,7 +1983,10 @@ class ScopeSession:
         each waits on the scope. What ``call`` raises is reported once,
         under ``UI:<label>``, as the person's answer: the outcome
         listeners hear it and the log has it, so the window shows it from
-        its listener and writes no handler of its own. ``redraw``, when
+        its listener and writes no handler of its own. The rule a caller
+        keeps: return the ``Operation`` your call starts, and its end is
+        reported under your label; a call that returns anything else is
+        reported at its return alone. ``redraw``, when
         given, then runs once on the UI thread (``set_ui_dispatcher``),
         whatever the outcome, to show the state read back from the API.
 
