@@ -1,12 +1,13 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Below the GUI, an outcome reaches the notification centre only through its reporter.
+"""An outcome reaches the notification centre only through its reporter, from the GUI as from below it.
 
 ``report_outcome`` reads what an outcome is -- refusal, fault, notice -- and
 its words, title, reason code and fatality from the exception's type, so
 every client subscribed to the Session hears the same record. A direct
 ``notifications.warning(...)`` from a module carries none of that: its kind
 is unclassified, its reason empty, and whether it is fatal is the poster's
-choice. So nothing outside ``ui/`` and the centre itself posts directly.
+choice; a window showing it heads it by no level. So nothing but the
+centre itself posts directly, a window's own notice included.
 
 The posts still made directly are listed below by function and count, each
 with the open work that will move it; an entry goes when that work lands, and
@@ -32,11 +33,11 @@ _EXEMPT_FILES = frozenset({'src/_lumascope/modules/notification_center.py'})
 _NOT_YET_TYPED: dict[tuple[str, str], tuple[int, str]] = {}
 
 
-def _below_the_gui():
-    for rel_path, tree in production_modules():
-        if not rel_path.startswith('ui/'):
-            yield rel_path, tree
-    yield from iter_package_modules(('src/_lumascope/drivers', 'src/_lumascope/lib'))
+def _production():
+    yield from production_modules()
+    yield from iter_package_modules(
+        ('src/_lumascope/drivers', 'src/_lumascope/lib', 'src/_lumascope/rest')
+    )
 
 
 def _is_centre(node: ast.expr) -> bool:
@@ -67,7 +68,7 @@ def _direct_posts(tree: ast.Module):
 
 def _all_direct_posts():
     found = {}
-    for rel_path, tree in _below_the_gui():
+    for rel_path, tree in _production():
         if rel_path in _EXEMPT_FILES:
             continue
         for qualname, lineno in _direct_posts(tree):
@@ -75,7 +76,7 @@ def _all_direct_posts():
     return found
 
 
-def test_nothing_below_the_gui_posts_to_the_centre_directly():
+def test_nothing_posts_to_the_centre_directly():
     found = _all_direct_posts()
     unlisted = [
         f'{path}:{lines} in {qualname}'

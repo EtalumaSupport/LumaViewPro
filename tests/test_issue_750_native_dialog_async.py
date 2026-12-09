@@ -33,6 +33,7 @@ import pathlib
 import time
 import typing
 
+from _lumascope.modules.notification_center import OutcomeKind
 from _lumascope.modules.ui_queue import schedule_ui
 
 _SRC_PATH = pathlib.Path(__file__).resolve().parents[1] / 'ui' / 'file_dialogs.py'
@@ -287,16 +288,19 @@ def test_rejected_reclick_logs_context_and_elapsed(caplog):
     assert guard['active'] is False
 
 
-def test_stuck_dialog_reclick_notifies_user(centre_posts):
+def test_a_reclick_on_a_stuck_dialog_is_told_as_a_typed_caution(centre_posts):
     runner, guard = _load_runner(thread_cls=_DeferredThread)
     _DeferredThread.pending.clear()
     runner(_Button('first'), lambda: '/p', lambda p: None, on_cancel=lambda: None)
     guard['since'] -= 120.0
     runner(_Button('second'), lambda: '/q', lambda p: None, on_cancel=lambda: None)
-    titles = [n.title for n in centre_posts]
-    assert 'A File Dialog May Already Be Open' in titles, (
-        f'a re-click on a long-stuck dialog must notify; got {titles}'
-    )
+    assert [(n.kind, n.reason, n.heading) for n in centre_posts] == [
+        (
+            OutcomeKind.NOTICE,
+            'file_dialog_may_be_open',
+            'Caution: A File Dialog May Already Be Open',
+        )
+    ]
     _DeferredThread.pending.pop()()
 
 

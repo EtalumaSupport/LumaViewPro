@@ -7,7 +7,7 @@ it as ``unclassified``, with no reason code, a level the poster chose, and
 flag passed by hand. Now each is an exception type reported once through
 ``report_outcome``, which reads its kind, title, words, reason and fatality
 from the type. The guard that no direct post remains is
-``tests/guards/test_only_the_reporter_posts_below_the_gui.py``.
+``tests/guards/test_only_the_reporter_posts_to_the_centre.py``.
 """
 
 from __future__ import annotations

@@ -1155,6 +1155,24 @@ class KeepAwakeNotHeldNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
         self.detail = detail
 
 
+class FileDialogMayBeOpenNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """A file dialog asked for while one has been open a long time: it may be behind the window.
+
+    Told to the person whose press opened no second dialog, so they look
+    for the first one rather than press again.
+    """
+
+    title = 'A File Dialog May Already Be Open'
+    notice_level = NoticeLevel.CAUTION
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'file_dialog_may_be_open': None}
+
+    def __init__(self):
+        super().__init__(
+            'A file dialog appears to be open already -- it may be behind the main window. '
+            'Find and close it, then try again.'
+        )
+
+
 class ProtocolError(_Umbrella, Exception):
     """A protocol's file, steps or run.
 
