@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import enum
 import os
+import platform
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
@@ -586,9 +587,13 @@ _CONTROL = r'SYSTEM\CurrentControlSet\Control'
 def signing_facts(read_value: Callable[[str, str], object]) -> dict[str, str]:
     """The facts Windows decides whether to load a driver by, each in words.
 
-    The Windows build, whether Secure Boot is on, and whether test signing
-    is on (a test-signed driver loads only with it). Each fact Windows did
-    not give is stated unreadable with why.
+    The Windows release and build, whether Secure Boot is on, and whether
+    test signing is on (a test-signed driver loads only with it). Each fact
+    Windows did not give is stated unreadable with why.
+
+    The release is ``platform.release()``'s, which names Windows 11 by its
+    build number, as Microsoft does; the registry's ``ProductName`` is not
+    read, since Windows 11 still says "Windows 10" there.
 
     Args:
         read_value: Reads a value under HKEY_LOCAL_MACHINE by key path and
@@ -603,8 +608,13 @@ def signing_facts(read_value: Callable[[str, str], object]) -> dict[str, str]:
             return None, f'unreadable ({path}\\{name}: {e})'
 
     facts = {}
-    build = []
-    for name in ('ProductName', 'DisplayVersion', 'CurrentBuild', 'UBR'):
+    release = platform.release()
+    build = [
+        f'Windows {release}'
+        if release
+        else 'Windows release unreadable (platform.release() gave none)'
+    ]
+    for name in ('EditionID', 'DisplayVersion', 'CurrentBuild', 'UBR'):
         value, why = read(_CURRENT_VERSION, name)
         build.append(f'{name} {value}' if why is None else f'{name} {why}')
     facts['Windows'] = ', '.join(build)
