@@ -36,6 +36,7 @@ import _lumascope.modules.image_utils as image_utils
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.image_mode import ImageMode, OutputFormat
 from _lumascope.modules.run_events import RunEvents
+from tests.settings_fixtures import offered_by
 from tests.protocol_drives import wait_until_not_running
 from tests.scope_fakes import home_sim_scope
 from tests.test_composite_run_config import _settings as _base_settings
@@ -70,7 +71,9 @@ def headless_settings(
     settings['image_output_format']['live'] = live_format
     for layer in settings:
         if isinstance(settings[layer], dict) and 'acquire' in settings[layer]:
-            settings[layer]['composite_brightness_threshold_pct'] = 25
+            settings[layer] = offered_by(
+                layer, {**settings[layer], 'composite_brightness_threshold_pct': 25}
+            )
     settings['live_folder'] = str(tmp_path)
     settings['stage_offset'] = {'x': 5500.0, 'y': 4000.0}
     # A turreted scope: the session completes this hand-built dict from

@@ -18,13 +18,15 @@ defaults into current.json in memory, and the file catches up on the next
 clean shutdown, so asserting it against the on-disk file would fail spuriously.
 """
 
+import dataclasses
 import json
 import pathlib
 
 import pytest
 
-from _lumascope.modules import settings_init
+from _lumascope.modules import common_utils, settings_init
 from _lumascope.modules.channel_record import release_old_names
+from _lumascope.modules.protocol import ChannelSettings
 from tests.settings_fixtures import shipped_template
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -96,6 +98,15 @@ for _path in settings_init._RETIRED_PATHS:
     _parent, _, _leaf = _path.rpartition('.')
     if _parent and '*' not in _parent:
         RETIRED_PER_LAYER.setdefault(_parent, set()).add(_leaf)
+# And every channel field a channel's template block does not carry, a
+# control the channel does not offer, which the load drops
+# (``settings_init._drop_controls_not_offered``): an earlier release stored
+# every control on every channel.
+for _channel, _block in shipped_template().items():
+    if _channel in common_utils.get_channels():
+        RETIRED_PER_LAYER.setdefault(_channel, set()).update(
+            {field.name for field in dataclasses.fields(ChannelSettings)} - _block.keys()
+        )
 
 # Nested keys a load renames, under the same terms: every old path of
 # ``settings_init._RENAMED_PATHS`` below a named entry, keyed by that entry.

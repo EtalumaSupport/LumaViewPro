@@ -106,7 +106,9 @@ def get_channel_configs(settings: dict, specific_channels: list | None = None) -
         video_duration_s = channel_config['video_duration_s']
 
         autofocus = channel_config['autofocus']
-        false_color = channel_config['false_color']
+        # A transmitted channel offers no False Color, so its block carries
+        # none and its steps are built with it off.
+        false_color = 'false_color' in channel_config and channel_config['false_color']
         illumination = round(
             channel_config['illumination_ma'], common_utils.max_decimal_precision('illumination')
         )

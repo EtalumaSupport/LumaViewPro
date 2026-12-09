@@ -88,6 +88,7 @@ from _lumascope.modules.exceptions import (
     MissingPart,
     MoveStoppedError,
     ObjectiveUnknownError,
+    ProtocolControlsNotOfferedNotice,
     ProtocolNotLoadedError,
     ProtocolRunRefusedError,
     RemedyName,
@@ -2971,7 +2972,11 @@ class ScopeSession:
         anything else.
 
         The protocol comes back with no unsaved changes, its file this one
-        (``Protocol.has_unsaved_changes``, ``Protocol.file_path``).
+        (``Protocol.has_unsaved_changes``, ``Protocol.file_path``), unless
+        it turned on a control its channel does not offer (False Color on
+        transmitted light): that control is
+        turned off and told once (``'protocol_controls_not_offered'``), and
+        the protocol reads as changed, so a save keeps it so.
 
         Args:
             file_path: The protocol file (``.tsv``) to read.
@@ -3006,7 +3011,30 @@ class ScopeSession:
         # relative one is the working folder's, which a later save may not
         # share.
         protocol.record_saved(protocol.fingerprint(), pathlib.Path(os.path.abspath(file_path)))
+        # After the record, so the protocol reads as changed and a save keeps it so.
+        self._drop_controls_not_offered(protocol)
         return protocol
+
+    def _drop_controls_not_offered(self, protocol: 'Protocol') -> None:
+        """Turn off each control ``protocol`` turns on that its channel does not offer, and tell it.
+
+        What a channel offers is what its block carries, as a write judges
+        it (``_refuse_fields_not_offered``). Unsolicited, as the load's
+        invalid-step notice is: a load may be the startup adoption, which
+        nobody asked for.
+        """
+        with self.settings_lock:
+            offered = {
+                channel: self._settings[channel].keys() & set(_CHANNEL_FIELDS)
+                for channel in common_utils.get_channels()
+            }
+        dropped = protocol.drop_controls_not_offered(offered)
+        if dropped:
+            notifications.report_outcome(
+                ProtocolControlsNotOfferedNotice(dropped=dropped),
+                solicited=False,
+                category='Protocol',
+            )
 
     def _channels_on_scope(self) -> set[str]:
         """The channels this scope has, by key name: none when unresolved."""
@@ -3081,7 +3109,9 @@ class ScopeSession:
         its acquire mode and every value its row holds. A blank value leaves
         that channel's control as it was. A channel this release does not know
         (not in ``common_utils.get_channels()``), or this scope does not have,
-        is logged and dropped.
+        is logged and dropped. A value for a control its channel does not
+        offer is left out: the protocol's load turned it off
+        (``ProtocolAPI.load_protocol``).
 
         Every row is judged before any is stored, and is written as any
         channel write is: the shown channel's row is on the camera, and on
@@ -3142,7 +3172,9 @@ class ScopeSession:
                 if getattr(row, field) is not None
             }
         self._write_channels(
-            self._ask_channel_write(fields), member='apply_channel_settings', then_camera=True
+            self._ask_channel_write(self._offered_fields(fields)),
+            member='apply_channel_settings',
+            then_camera=True,
         )
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
@@ -3326,8 +3358,10 @@ class ScopeSession:
                 stored auto-gain range has its minimum gain above its
                 maximum.
             SettingRefusedError: ``'not_offered'``, a field this channel
-                does not carry (stimulation on a channel that does not
-                stimulate); ``'wrong_kind'`` or ``'out_of_range'``, a value
+                does not carry, a control it does not offer (stimulation on
+                a channel that does not stimulate, False Color on
+                transmitted light), its read
+                None; ``'wrong_kind'`` or ``'out_of_range'``, a value
                 its setting does not take, a focus that is not finite among
                 them. The sentence names the field as it was passed
                 (``Ex405's composite_brightness_threshold_pct``); ``path``
@@ -3362,18 +3396,15 @@ class ScopeSession:
             if field in _CHANNEL_FIELDS and value is not NOT_THIS_FIELD
         }
         refuse_unknown_channel(channel)
-        with self.settings_lock:
-            carried = self._settings[channel].keys() & set(_CHANNEL_FIELDS)
+        # Before the ranges: a field the channel does not carry has no
+        # setting to judge a value against.
+        self._refuse_fields_not_offered({channel: asked})
         template = self.scope.settings_template
         fields = {}
         for field, value in asked.items():
             value = python_values(value)
             path = f'{channel}.{field}'
             subject = f"{channel}'s {field}"
-            if field not in carried:
-                raise SettingRefusedError(
-                    'not_offered', path, 'the channel does not carry it', subject=subject
-                )
             try:
                 settings_paths.check_value(template, path, value)
             except SettingRefusedError as refused:
@@ -4727,7 +4758,7 @@ class ScopeSession:
         # before anything moves, so their refusal (the camera's range unread
         # among them) leaves the stage where it is; they are stored once the
         # moves are under way, so a move's refusal stores nothing.
-        return shows, self._ask_channel_write(self._step_channel_fields(step))
+        return shows, self._ask_channel_write(self._offered_fields(self._step_channel_fields(step)))
 
     def _go_to_step_moves(self, targets: 'StepTargets') -> tuple[Operation, ...]:
         """The motion lane's half of ``go_to_step``: ask the axes once, start the moves.
@@ -5450,6 +5481,55 @@ class ScopeSession:
             auto_gain = self._settings[self._shown_channel]['auto_gain']
         return auto_gain and (path == 'auto_gain' or path.startswith('auto_gain.'))
 
+    def _offered_fields(
+        self, fields: Mapping[str, Mapping[str, object]]
+    ) -> dict[str, dict[str, object]]:
+        """``fields`` without the ones their channel does not carry: what a protocol's values write.
+
+        A protocol step and a Layer Settings row hold a column for every
+        control on every channel; the protocol's load turned each one its
+        channel does not offer off (``ProtocolAPI.load_protocol``), so
+        leaving it out changes nothing the channel does. A caller naming
+        its fields is refused one instead (``_refuse_fields_not_offered``).
+        """
+        with self.settings_lock:
+            return {
+                channel: {
+                    field: value
+                    for field, value in values.items()
+                    if field in self._settings[channel]
+                }
+                for channel, values in fields.items()
+            }
+
+    def _refuse_fields_not_offered(self, fields: Mapping[str, Mapping[str, object]]) -> None:
+        """Refuse a field its channel does not carry: a control the channel does not offer.
+
+        The channel's block is the statement of what it offers, the
+        template's, which the load holds it to
+        (``settings_init.prepare_loaded``): stimulation on a channel that
+        does not stimulate, False Color on transmitted light.
+
+        Raises:
+            SettingRefusedError: ``'not_offered'``, naming the first such
+                field as ``<channel>'s <field>``. Nothing is stored.
+        """
+        with self.settings_lock:
+            uncarried = [
+                (channel, field)
+                for channel, values in fields.items()
+                for field in values
+                if field not in self._settings[channel]
+            ]
+        if uncarried:
+            channel, field = uncarried[0]
+            raise SettingRefusedError(
+                'not_offered',
+                f'{channel}.{field}',
+                'the channel does not carry it',
+                subject=f"{channel}'s {field}",
+            )
+
     def _judge_channel_fields(
         self, fields: Mapping[str, Mapping[str, object]]
     ) -> dict[str, dict[str, object]]:
@@ -5463,16 +5543,22 @@ class ScopeSession:
         its maximum, which no arm can take, on any channel, since a channel
         stored so is refused at every later show and still.
 
+        Judged first, for every writer: a field its channel does not carry
+        (``_refuse_fields_not_offered``).
+
         Returns:
             ``fields``, each focus as Z stores it.
 
         Raises:
+            SettingRefusedError: ``'not_offered'``, a field its channel does
+                not carry.
             ProtocolRunRefusedError: ``'positions_unreachable'``, a focus on
                 a scope with no Z axis.
             ArgumentRefusedError: ``'not_a_number'``, a focus that is not a
                 finite number; ``'gain_range_inverted'``, naming both bounds.
             PositionOutOfRangeError: a focus outside Z's travel.
         """
+        self._refuse_fields_not_offered(fields)
         judged = {}
         for channel, values in fields.items():
             values = dict(values)

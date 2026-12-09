@@ -20,7 +20,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from _lumascope.modules import config_helpers, settings_init
-from tests.test_settings_schema_parity import MIGRATED_PER_LAYER, RUNTIME_ONLY_PER_LAYER
+from tests.test_settings_schema_parity import (
+    MIGRATED_PER_LAYER,
+    RETIRED_PER_LAYER,
+    RUNTIME_ONLY_PER_LAYER,
+)
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE = os.path.join(REPO_ROOT, 'data', 'settings.json')
@@ -145,7 +149,11 @@ def test_old_shape_current_json_passes_per_layer_parity():
         template_value, current_value = template[key], current[key]
         if not (isinstance(template_value, dict) and isinstance(current_value, dict)):
             continue
-        allowed = RUNTIME_ONLY_PER_LAYER.get(key, set()) | MIGRATED_PER_LAYER
+        allowed = (
+            RUNTIME_ONLY_PER_LAYER.get(key, set())
+            | RETIRED_PER_LAYER.get(key, set())
+            | MIGRATED_PER_LAYER
+        )
         current_only = set(current_value) - set(template_value) - allowed
         if current_only:
             drift.append(f'{key}: {sorted(current_only)}')

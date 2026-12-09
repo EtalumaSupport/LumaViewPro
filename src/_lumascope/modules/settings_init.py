@@ -351,7 +351,6 @@ def _validate_settings(settings: dict, filepath: str, logger) -> None:
         'exposure_ms',
         'acquire',
         'autofocus',
-        'false_color',
         'focus_z_um',
     )
     for channel in get_channels():
@@ -1001,6 +1000,60 @@ def prepare_settings(
     raise FileNotFoundError(f'No settings files found in {data_dir}')
 
 
+def _drop_controls_not_offered(
+    settings_dict: dict, template: dict, *, source: str, handed: bool
+) -> list[tuple[str, object, object]]:
+    """Remove each channel field ``settings_dict`` stores that its channel's template block lacks.
+
+    The template's channel blocks are the one statement of the controls a
+    channel offers (no False Color or stimulation on transmitted light),
+    and a write refuses a field its
+    channel's block does not carry. An earlier release stored every control
+    on every channel, so a file can still hold one; removed here, the
+    stored block carries what the template's does, and "carried" has one
+    answer. A key that is not a channel field is left: users and plugins
+    may hold extra ones.
+
+    Returns:
+        ``(path, saved, None)`` for each removed control that was on: what
+        the channel did changes, so it is told; one that was off goes
+        silently, since nothing does.
+
+    Raises:
+        SettingRefusedError: ``'not_offered'``, ``handed`` and the dict
+            carries such a field: a handed dict is a write of every key,
+            refused as a write of it is. Nothing is removed.
+    """
+    # Imported here: protocol's own imports reach this module.
+    import dataclasses
+
+    from _lumascope.modules.common_utils import get_channels
+    from _lumascope.modules.exceptions import SettingRefusedError
+    from _lumascope.modules.protocol import ChannelSettings
+
+    fields = {field.name for field in dataclasses.fields(ChannelSettings)}
+    uncarried = [
+        (channel, field)
+        for channel in get_channels()
+        if isinstance(settings_dict.get(channel), dict) and isinstance(template.get(channel), dict)
+        for field in (settings_dict[channel].keys() & fields) - template[channel].keys()
+    ]
+    if handed and uncarried:
+        channel, field = uncarried[0]
+        raise SettingRefusedError(
+            'not_offered',
+            f'{channel}.{field}',
+            'the channel does not carry it',
+            subject=f"{source}'s {channel}.{field}",
+        )
+    told = []
+    for channel, field in sorted(uncarried):
+        saved = settings_dict[channel].pop(field)
+        if saved is True:
+            told.append((f'{channel}.{field}', saved, None))
+    return told
+
+
 def prepare_loaded(
     logger: logging.Logger,
     loaded: dict,
@@ -1025,7 +1078,9 @@ def prepare_loaded(
     keys and the normalization that followed would let the template's
     ``None`` win over every stored assignment; the keys newer releases
     added are merged in; a stored derived value is made the release's
-    derivation; the values are held to the writer's ranges; the
+    derivation; a channel field its channel's template block does not
+    carry, a control the channel does not offer, is removed
+    (``_drop_controls_not_offered``); the values are held to the writer's ranges; the
     live folder is brought up, and the stored relative paths made the data
     root's (``stored_path``). Run again on its own result it changes
     nothing, so a dict the file's preparation already made usable goes
@@ -1059,7 +1114,8 @@ def prepare_loaded(
             path under ``source``.
         SettingRefusedError: a handed dict's value the writer refuses, with
             the write's own reason (``'out_of_range'``, ``'wrong_kind'``,
-            ``'not_a_number'``).
+            ``'not_a_number'``); ``'not_offered'``, a handed dict's channel
+            field its channel does not carry.
         ArgumentRefusedError: ``'gain_range_inverted'``, a handed dict's
             auto-gain range whose minimum gain is above its maximum.
     """
@@ -1091,12 +1147,14 @@ def prepare_loaded(
         store_counts_as_integers,
     )
 
+    dropped = _drop_controls_not_offered(loaded, template, source=source, handed=handed)
     if handed:
         refuse_handed_values(loaded, template)
     else:
         replaced = replace_refused_stored_values(loaded, template)
-        if replaced is not None:
-            _stored_replacements.append(replaced)
+        told = dropped + (replaced.replacements if replaced is not None else [])
+        if told:
+            _stored_replacements.append(StoredSettingReplacedNotice(told))
     store_counts_as_integers(loaded, template)
     # A folder that cannot be created stays the person's: replacing it would
     # send their captures somewhere they will not look and save the

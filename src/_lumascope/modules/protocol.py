@@ -1181,6 +1181,12 @@ _CHANNEL_SETTINGS_CELLS = (
     ('Sum', 'frames_summed', _int_cell),
 )
 
+# The switches among them, each a step column of the same name too: the
+# controls a channel may not offer (``Protocol.drop_controls_not_offered``).
+_SWITCH_CELLS = tuple(
+    (column, field) for column, field, cell in _CHANNEL_SETTINGS_CELLS if cell is _bool_cell
+)
+
 
 def protocol_row_of(record: ChannelSettings) -> ChannelSettings:
     """``record`` as a Layer Settings row holds it: its columns' fields, every other None."""
@@ -1893,6 +1899,56 @@ class Protocol:
         ``channel_settings`` are inferred from its steps.
         """
         return self._config.get('channel_settings') is not None
+
+    def drop_controls_not_offered(
+        self, offered: Mapping[str, Collection[str]]
+    ) -> list[tuple[str, str, str]]:
+        """Turn off each control a step or Layer Settings row turns on that its channel does not offer.
+
+        Not published: ``ScopeSession.load_protocol`` calls it once the file
+        is read, with each channel's offered fields. Every protocol LVP has
+        written holds a False Color and an Auto Gain cell for every channel,
+        and an earlier release could save a transmitted step with False
+        Color on that nobody chose; the protocol still loads and runs, with
+        the control off. A step's cell becomes False, since a step's column
+        holds a value and off is what its run does; a row's cell becomes
+        blank, None, since an applied row leaves out a field its channel
+        does not carry. A cell already off is left as it is.
+
+        Args:
+            offered: Each channel's ``ChannelSettings`` fields its block
+                carries; a channel not named is left as it is.
+
+        Returns:
+            ``(where, channel, column)`` for each control turned off:
+            ``where`` the step's name or ``'Layer Settings'``, ``column``
+            the cell's (``'False_Color'``).
+        """
+        dropped = []
+        steps = self._config['steps']
+        for idx in steps.index:
+            channel = steps.at[idx, 'channel']
+            for column, field in _SWITCH_CELLS:
+                if channel in offered and field not in offered[channel] and steps.at[idx, column]:
+                    steps.at[idx, column] = False
+                    dropped.append((steps.at[idx, 'Name'], channel, column))
+        rows = self._config.get('channel_settings') or {}
+        for channel, row in rows.items():
+            blanked = [
+                (column, field)
+                for column, field in _SWITCH_CELLS
+                if channel in offered
+                and field not in offered[channel]
+                and getattr(row, field) is not None
+            ]
+            dropped.extend(
+                ('Layer Settings', channel, column)
+                for column, field in blanked
+                if getattr(row, field)
+            )
+            if blanked:
+                rows[channel] = dataclasses.replace(row, **{field: None for _, field in blanked})
+        return dropped
 
     def _channel_settings_inferred_from_steps(self) -> dict[str, ChannelSettings]:
         """Each channel's record, typed, from its steps.

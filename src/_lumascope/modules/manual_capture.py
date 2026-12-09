@@ -472,8 +472,9 @@ class ManualCaptureController:
         # the grab kept, or refuses for a change begun since.
         objective_id, _ = scope.runtime_state.resolve_current_objective()
         # How the file is rendered, the imaged channel's own stored choice, as
-        # the drawer's toggle and a client's settings write leave it.
-        false_color_on = settings[channel]['false_color']
+        # the drawer's toggle and a client's settings write leave it; a
+        # channel that offers no False Color (transmitted light) carries none.
+        false_color_on = 'false_color' in settings[channel] and settings[channel]['false_color']
         array = still.image
         save_folder = manual_folder
         if settings['separate_folder_per_channel']:

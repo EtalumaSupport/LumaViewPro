@@ -427,6 +427,36 @@ class ProtocolStepsInvalidNotice(Notice, Exception):  # noqa: N818 -- a notice, 
         )
 
 
+class ProtocolControlsNotOfferedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """A loaded protocol turned on controls its channels do not offer, each now off.
+
+    The protocol loads and runs with them off: False Color on transmitted
+    light. An earlier release saved a False Color cell for every channel,
+    and could save a transmitted step with False Color on that nobody
+    chose. The protocol reads as changed, so a save keeps it
+    so. The raiser passes the facts; the words are the type's.
+
+    Attributes:
+        dropped: ``(where, channel, column)`` for each control turned off:
+            the step's name or ``'Layer Settings'``, the channel, and the
+            column (``'False_Color'``).
+    """
+
+    title = 'Protocol Controls Turned Off'
+    notice_level = NoticeLevel.CAUTION
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'protocol_controls_not_offered': None}
+
+    def __init__(self, *, dropped: list[tuple[str, str, str]]):
+        listed = '; '.join(
+            f'{where}, {channel} {column.replace("_", " ")}' for where, channel, column in dropped
+        )
+        super().__init__(
+            'This protocol turned on controls its channels do not offer, so each is off '
+            f'and the run goes ahead without it: {listed}. Save the protocol to keep it so.'
+        )
+        self.dropped = dropped
+
+
 class SlowFileWritesNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """A run spent long enough waiting on the save disk to say so at its end."""
 
