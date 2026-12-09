@@ -233,10 +233,13 @@ def main(argv: list[str]) -> int:
     host.start()
     # Every call the Qt main thread makes is the GUI's; the threads the GUI
     # hands work to are stamped where it hands it (gui_request).
-    with calling(Caller.GUI):
-        code = app.exec()
-    host.dispose()
-    instance_lock.close()
+    try:
+        with calling(Caller.GUI):
+            code = app.exec()
+            host.close_what_no_close_closed()
+    finally:
+        host.dispose()
+        instance_lock.close()
     logger.info('[LVP Qt    ] LumaViewPro exiting.', extra={'force_error': True})
     return code
 

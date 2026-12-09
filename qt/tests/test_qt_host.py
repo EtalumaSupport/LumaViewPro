@@ -354,3 +354,50 @@ def test_the_window_is_laid_out_as_kivys_image_under_two_fold_tab_panels_and_the
         assert record in interactions
     assert interactions.count('MOTION_SETTINGS_PANEL') == 2
     assert interactions.count('IMAGE_SETTINGS_PANEL') == 1
+
+
+def _run_start_fails_drive(*flags: str) -> dict:
+    """Run ``qt.tests.start_fails_drive`` with ``flags`` in an installation of its own; its report."""
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_start_fails_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.start_fails_drive', *flags],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'START_FAILS_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        return json.loads(line[len(mark) :])
+    finally:
+        installation.remove()
+
+
+def test_a_start_that_fails_after_the_scope_is_up_closes_the_session_before_the_window_and_the_lock_go():
+    """A raise on the UI thread before the start finished ends the window, and the session is closed first.
+
+    The session's shutdown (settings saved, LEDs off, the scope disconnected)
+    runs before the window is deleted and before the instance lock is
+    released, so no frame reaches a deleted live view; the exit code is the
+    failed start's.
+    """
+    report = _run_start_fails_drive()
+    assert report['exit'] == 1
+    assert report['events'] == ['shutdown', 'disposed', 'lock released']
+    assert report['deleted_source'] == []
+
+
+def test_a_shutdown_that_raises_at_a_failed_start_still_lets_go_of_the_window_and_the_lock():
+    """The session's shutdown raising after a failed start is reported, and the window and the lock still go."""
+    report = _run_start_fails_drive('--shutdown-raises')
+    assert report['exit'] == 1
+    assert report['events'] == ['shutdown', 'disposed', 'lock released']

@@ -426,6 +426,29 @@ class QtHost:
         with calling(Caller.GUI):
             session.shutdown()
 
+    def close_what_no_close_closed(self) -> None:
+        """After the event loop has returned, on the UI thread: close the session when the window's close never did.
+
+        The loop ends without a close when a raise on the UI thread ends a
+        start that has not finished (the loop's handler exits it), so the
+        window would be deleted and the instance lock released with the
+        scope still up. Bring-up is waited for; one that failed made nothing
+        to close. A session it made is closed as the window's close closes
+        it, the window's part first, and a raise from the close is reported,
+        not raised, so the window and the lock are still let go after it.
+        A close the window already ran leaves nothing to do.
+        """
+        if self.closed.done():
+            return
+        concurrent.futures.wait([self.bring_up])
+        if self.bring_up.exception() is not None:
+            return
+        session = self.bring_up.result()
+        logger.info('[LVP Qt    ] the loop ended with the session open; closing it')
+        if not self._closing_begun:
+            self._prepare_the_close()
+        gui_request.run_unasked(lambda: self._shut_the_session_down(session), 'CLOSE')
+
     def dispose(self) -> None:
         """Delete the window while the application still exists; after the event loop has returned.
 
