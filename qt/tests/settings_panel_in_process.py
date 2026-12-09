@@ -170,6 +170,170 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
         session.remove_outcome_listener(outcomes.append)
 
 
+def _commit_frame_box(app, box, text: str) -> None:
+    """Type ``text`` into a frame box and leave it, as a person does."""
+    box.setText(text)
+    box.setModified(True)
+    box.editingFinished.emit()
+    app.processEvents()
+
+
+def _held_reframes(camera, monkeypatch):
+    """Hold each reframe until its event is set; the sizes asked, and the event that lets the first through.
+
+    A stand-in by design over the real ``set_frame_size``, which it then
+    runs: the simulated camera reframes before a second box can be
+    committed, where a large sensor takes seconds (a simulator gap).
+    """
+    import threading
+
+    real = camera.set_frame_size
+    asked: list[tuple[int, int]] = []
+    release = threading.Event()
+
+    def held(width: int, height: int):
+        asked.append((width, height))
+        release.wait(20)
+        return real(width, height)
+
+    monkeypatch.setattr(camera, 'set_frame_size', held)
+    return asked, release
+
+
+def _end_the_applies(app, panel, release) -> None:
+    """Let every held reframe through and wait until the panel's applies are answered.
+
+    In each frame test's ``finally``: a test that fails while a reframe is
+    held would otherwise leave its apply answering into the next test.
+    """
+    release.set()
+    _pump_until(app, lambda: not panel._frame_edits.busy)
+
+
+def _frames_recorded(monkeypatch) -> list[tuple[int, int]]:
+    """The frames the panel records as applied (``gui_logger.frame_size``), once the last apply is answered."""
+    from _lumascope.modules import gui_logger
+
+    recorded: list[tuple[int, int]] = []
+    real = gui_logger.frame_size
+
+    def frame_size(width, height, binning) -> None:
+        recorded.append((width, height))
+        real(width, height, binning)
+
+    monkeypatch.setattr(gui_logger, 'frame_size', frame_size)
+    return recorded
+
+
+def test_a_width_then_a_height_typed_during_a_slow_reframe_is_the_frame_applied(
+    session, monkeypatch
+):
+    """The width committed first is kept while its reframe runs: the second apply carries it with the height.
+
+    A redraw while the first apply runs leaves the boxes as typed; once the
+    last apply is answered they show the camera's frame.
+    """
+    app, session = session
+    camera = session.scope.camera
+    asked, release = _held_reframes(camera, monkeypatch)
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        _pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
+        start_height = camera.frame_size.height
+        recorded = _frames_recorded(monkeypatch)
+        _commit_frame_box(app, panel._frame_width, '400')
+        _pump_until(app, lambda: len(asked) == 1)
+        panel.redraw()
+        assert panel._frame_width.text() == '400'
+        _commit_frame_box(app, panel._frame_height, '300')
+        release.set()
+        _pump_until(app, lambda: bool(recorded))
+        assert recorded == [(400, 300)]
+        assert asked == [(400, start_height), (400, 300)]
+        assert (camera.frame_size.width, camera.frame_size.height) == (400, 300)
+        assert (panel._frame_width.text(), panel._frame_height.text()) == ('400', '300')
+    finally:
+        _end_the_applies(app, panel, release)
+        panel.close_panel()
+        window.close()
+
+
+def test_a_box_emptied_during_a_slow_reframe_shows_and_records_the_cameras_side(
+    session, monkeypatch
+):
+    """An emptied box asks for nothing: it shows the camera's side at once and the record says that side.
+
+    The other box, whose apply is running, keeps what was typed.
+    """
+    app, session = session
+    from _lumascope.modules import gui_logger
+
+    camera = session.scope.camera
+    asked, release = _held_reframes(camera, monkeypatch)
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        _pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
+        start_height = camera.frame_size.height
+        recorded = _frames_recorded(monkeypatch)
+        inputs: list[tuple[str, str]] = []
+        real_text_input = gui_logger.text_input
+
+        def text_input(record: str, text: str) -> None:
+            inputs.append((record, text))
+            real_text_input(record, text)
+
+        monkeypatch.setattr(gui_logger, 'text_input', text_input)
+        _commit_frame_box(app, panel._frame_width, '400')
+        _pump_until(app, lambda: len(asked) == 1)
+        _commit_frame_box(app, panel._frame_height, '')
+        assert panel._frame_height.text() == str(start_height)
+        assert inputs[-1] == ('FRAME_HEIGHT_APPLIED', str(start_height))
+        assert panel._frame_width.text() == '400'
+        release.set()
+        _pump_until(app, lambda: bool(recorded))
+        assert asked == [(400, start_height)]
+    finally:
+        _end_the_applies(app, panel, release)
+        panel.close_panel()
+        window.close()
+
+
+def test_a_width_past_the_limit_then_a_height_is_clamped_and_told_once(session, monkeypatch):
+    """The second apply carries the width the camera set, so the clamp is made and told once."""
+    app, session = session
+    from _lumascope.modules.notification_center import OutcomeKind
+
+    outcomes = []
+    session.add_outcome_listener(outcomes.append)
+    camera = session.scope.camera
+    asked, release = _held_reframes(camera, monkeypatch)
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        _pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
+        recorded = _frames_recorded(monkeypatch)
+        _commit_frame_box(app, panel._frame_width, '99998')
+        _pump_until(app, lambda: len(asked) == 1)
+        _commit_frame_box(app, panel._frame_height, '320')
+        release.set()
+        _pump_until(app, lambda: bool(recorded))
+        clamped_width = camera.frame_size.width
+        assert clamped_width < 99998
+        assert recorded == [(clamped_width, 320)]
+        assert asked[1] == (clamped_width, 320)
+        assert panel._frame_width.text() == str(clamped_width)
+        clamps = {
+            n.outcome_id
+            for n in outcomes
+            if n.kind == OutcomeKind.NOTICE and n.reason == 'value_clamped'
+        }
+        assert len(clamps) == 1
+    finally:
+        _end_the_applies(app, panel, release)
+        panel.close_panel()
+        window.close()
+        session.remove_outcome_listener(outcomes.append)
+
+
 def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
     session, monkeypatch, tmp_path
 ):

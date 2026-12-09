@@ -71,31 +71,48 @@ _JPG_DEPTH_HINT = 'JPG saves 8-bit; the full-depth payload is kept only in TIFF.
 
 
 class _FrameEdits:
-    """The frame a person typed, sent to the camera one apply at a time, the newest kept while one runs.
+    """The sides a person typed, sent to the camera one apply at a time, those typed meanwhile kept while one runs.
 
     A frame apply restarts the camera's grab, which takes seconds on a
     large sensor; a width and then a height committed while the first apply
     runs fold into one more apply with both, rather than queueing one per
-    edit. Lives on the UI thread only: the pending size is set by a box's
+    edit. Each apply carries the sides typed since the last and reads every
+    other side from the camera's frame as it is sent, after the previous
+    apply was answered: the side that apply set, or clamped, never a box's
+    text. Lives on the UI thread only: the typed sides are set by a box's
     commit and read by the apply's answer, both posted there.
     """
 
     def __init__(self, session: ScopeSession, applied: typing.Callable[[], None]) -> None:
         self._session = session
         self._applied = applied
-        self._pending: tuple[int, int] | None = None
+        self._typed: dict[str, int] = {}
         self._in_flight = False
 
-    def ask(self, width: int, height: int) -> None:
-        self._pending = (width, height)
+    @property
+    def busy(self) -> bool:
+        """True while an apply runs or a typed side waits for one."""
+        return self._in_flight or bool(self._typed)
+
+    def ask(self, axis: str, value: int) -> None:
+        """Ask for ``axis`` (``'width'`` or ``'height'``) at ``value``, the other side as the camera has it."""
+        self._typed[axis] = value
         if not self._in_flight:
             self._send()
 
     def _send(self) -> None:
-        width, height = typing.cast(tuple[int, int], self._pending)
-        self._pending = None
-        self._in_flight = True
+        typed, self._typed = self._typed, {}
         camera = self._session.scope.camera
+        if len(typed) < 2:
+            frame = camera.frame_size
+            if frame is None:
+                # The camera's frame became unknown (the camera went) with one
+                # side typed: there is no size to ask for, as with an empty box.
+                self._applied()
+                return
+            typed = {'width': frame.width, 'height': frame.height, **typed}
+        width, height = typed['width'], typed['height']
+        self._in_flight = True
         gui_request.submit_reported(
             lambda: camera.set_frame_size(width, height),
             self._answered,
@@ -105,7 +122,7 @@ class _FrameEdits:
 
     def _answered(self) -> None:
         self._in_flight = False
-        if self._pending is not None:
+        if self._typed:
             self._send()
             return
         self._applied()
@@ -331,17 +348,17 @@ class MicroscopeSettingsPanel(Panel):
             return
         typed = edit.text()
         gui_logger.text_input(record, typed)
-        width, height = self._frame_width.text(), self._frame_height.text()
-        # Committed: from here the box shows what the camera answers.
-        self._frame_width.setModified(False)
-        self._frame_height.setModified(False)
-        if not (width.isdigit() and height.isdigit()):
-            # An empty box is no request: both boxes go back to the frame
-            # the camera delivers, and the record says so.
-            self._show_frame()
+        # Committed: from here the box shows what the camera answers. The
+        # other box is not read: a side not retyped is the camera's.
+        edit.setModified(False)
+        if not typed.isdigit():
+            # An empty box is no request: the box goes back to the frame
+            # the camera delivers, and the record says so. Its own side
+            # only, so an apply running keeps the other box as typed.
+            self._show_camera_side(edit, axis)
             gui_logger.text_input(f'{record}_APPLIED', edit.text())
             return
-        self._frame_edits.ask(int(width), int(height))
+        self._frame_edits.ask(axis, int(typed))
 
     def _framing_applied(self) -> None:
         camera = self.session.scope.camera
@@ -469,11 +486,19 @@ class MicroscopeSettingsPanel(Panel):
 
     def _show_frame(self) -> None:
         # A box with an edit not yet committed keeps what is typed; with
-        # the camera's frame unknown the boxes are empty.
-        frame = self.session.scope.camera.frame_size
+        # the camera's frame unknown the boxes are empty. While an apply
+        # runs or waits, the boxes keep what was typed: the frame the
+        # camera has then is the one being replaced.
+        if self._frame_edits.busy:
+            return
         for edit, axis in ((self._frame_width, 'width'), (self._frame_height, 'height')):
             if not edit.isModified():
-                edit.setText('' if frame is None else str(getattr(frame, axis)))
+                self._show_camera_side(edit, axis)
+
+    def _show_camera_side(self, edit: QLineEdit, axis: str) -> None:
+        # One box shows the camera's side as it is now, empty when unknown.
+        frame = self.session.scope.camera.frame_size
+        edit.setText('' if frame is None else str(getattr(frame, axis)))
 
     def _show_binning(self) -> None:
         labels = [f'{s}x{s}' for s in self.session.scope.capabilities.camera_binning_sizes]
