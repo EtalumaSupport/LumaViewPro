@@ -153,7 +153,7 @@ class AdvancedSettings(Popup, SettingControls):
         offer = _app_ctx.ctx.session.firmware_offer('led')
         self._firmware_offer = offer
         self.firmware_text = (
-            f'LED Board Firmware: {offer.installed or "not stated"}; '
+            f'LED Board Firmware: {offer.installed or "no firmware running"}; '
             f'this LumaViewPro carries {offer.package_build}'
         )
         self.firmware_update_offered = offer.refusal is None

@@ -11436,7 +11436,7 @@ What an update of a board would install, and whether it may be asked for now.
 **Fields**
 
 - <a id="FirmwareOffer.board"></a>`board`: `Board` -- The board offered.
-- <a id="FirmwareOffer.installed"></a>`installed`: `str | None` -- The firmware the board stated when it came up: a 5.0 board's build, else the field or 3.0 firmware's version, or its date where it states no version; None when it stated neither.
+- <a id="FirmwareOffer.installed"></a>`installed`: `str | None` -- The firmware the board stated when it came up: a 5.0 board's build, else the 3.0 firmware's version, else the field firmware's date, or `'original'` where it states no date either; None when no firmware answered.
 - <a id="FirmwareOffer.needs_lvp"></a>`needs_lvp`: `str` -- The first LumaViewPro version that drives the board once it runs that build; a request names it as confirmed.
 - <a id="FirmwareOffer.package_build"></a>`package_build`: `str` -- The build the update installs, the one this LumaViewPro carries.
 - <a id="FirmwareOffer.refusal"></a>`refusal`: `FirmwareUpdateRefusedError | None` -- Why a request would be refused now, when it would be for the update itself (`'not_released'`); None otherwise. Who holds the scope or the control session is not judged here.

@@ -109,7 +109,7 @@ from _lumascope.modules.ui_queue import UiDispatcher
 from _lumascope.modules.keep_awake import KeepAwake
 from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem, WorkKind
 from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
-from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityBindings
+from _lumascope.modules.lumascope_api.diagnostics import ORIGINAL_FIRMWARE, UsbIdentityBindings
 from _lumascope.modules.lumascope_api.firmware import (
     NEEDS_LVP,
     FirmwareOffer,
@@ -1527,9 +1527,15 @@ class ScopeSession:
         identity = self._updatable_led_board()
         package = read_led_package()
         info = self.scope.diagnostics.led_info
+        # The original firmware states no version; a person tells it apart
+        # by its date. A board no firmware answered on states neither.
+        if info.firmware_version == ORIGINAL_FIRMWARE:
+            stated = info.firmware_date or ORIGINAL_FIRMWARE
+        else:
+            stated = info.firmware_version
         return FirmwareOffer(
             board=board,
-            installed=identity.build or info.firmware_version or info.firmware_date,
+            installed=identity.build or stated,
             package_build=package.build,
             needs_lvp=NEEDS_LVP,
             waiting=self.scope.firmware.waiting_request(),

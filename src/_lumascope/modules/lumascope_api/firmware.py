@@ -107,8 +107,9 @@ class FirmwareOffer:
     Attributes:
         board: The board offered.
         installed: The firmware the board stated when it came up: a 5.0
-            board's build, else the field or 3.0 firmware's version, or its
-            date where it states no version; None when it stated neither.
+            board's build, else the 3.0 firmware's version, else the field
+            firmware's date, or ``'original'`` where it states no date
+            either; None when no firmware answered.
         package_build: The build the update installs, the one this
             LumaViewPro carries.
         needs_lvp: The first LumaViewPro version that drives the board once

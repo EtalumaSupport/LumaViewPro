@@ -18,8 +18,10 @@ import pytest
 from _lumascope.drivers.board_link import build_request
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.motorboard import MotorBoard
+from _lumascope.drivers.serialboard import SerialBoard
 from _lumascope.drivers.sim_wire.backend import MOTOR_DEVICE, MotorBoardSpec, SimWireBackend
 from _lumascope.drivers.sim_wire.port import REPL_PROMPT, EmulatedBoard
+from tests.scripted_port import LED_PID, LED_VID, ScriptedBackend, ScriptedLink
 from tests.wire_boards import motor_by_auto_on_the_wire
 
 # How long a board may take to show its prompt before a test fails: a bound
@@ -84,3 +86,22 @@ def test_a_field_board_at_its_prompt_is_reset_and_comes_up_with_its_axes():
     assert [port.written for port in backend.opened] == [
         [*_RESET_WRITES, b'FULLINFO\n', b'CONFIG\n']
     ]
+
+
+@pytest.mark.slow
+def test_a_board_answering_from_its_raw_repl_is_no_firmware_and_is_reset():
+    """A file session cut short leaves a board in its raw REPL's paste mode,
+    which answers ``INFO`` with ``\\x04``, as a board on the bench did
+    2026-12-09. No firmware answered: the connect goes on to its soft reset,
+    and the board, which did answer, stays one the scope may take."""
+    # a stand-in by design: the simulator's boards have no raw REPL (dropped
+    # 2026-11-18), so the raw paste's answer is scripted.
+    link = ScriptedLink({'INFO': ['\x04']})
+    board = SerialBoard(LED_VID, LED_PID, '[Test]', backend=ScriptedBackend(link))
+
+    board.connect()
+
+    assert board.firmware_responding is False
+    assert board.firmware_version is None
+    assert b'\x04' in link.written, 'the connect sent no soft reset'
+    assert board.is_responsive()

@@ -74,12 +74,12 @@ def test_the_offer_names_the_build_the_board_states_and_the_one_it_would_install
     assert offer.update_at_start is None
 
 
-def test_the_offer_names_a_field_boards_firmware_by_its_version(root):
+def test_the_offer_names_a_field_boards_firmware_by_its_date(root):
+    """The field firmware states no version; the person tells it apart by
+    its date, not by the API's name for it, ``original``."""
     session = _session(root, simulator_tier='firmware', simulator_led_firmware='field')
     try:
-        offer = session.firmware_offer(Board.LED)
-        assert offer.installed == session.scope.diagnostics.led_info.firmware_version
-        assert offer.installed is not None
+        assert session.firmware_offer(Board.LED).installed == '2024-06-05'
     finally:
         session.shutdown()
 

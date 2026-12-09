@@ -56,7 +56,7 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers.serial_backend import SerialBackend
 from _lumascope.drivers.serialboard import (
     INFO_ANSWER_MARK,
-    PROMPT_ANSWER_MARK,
+    answered_by_a_repl,
     version_and_date_stated,
 )
 
@@ -399,7 +399,7 @@ class BoardFiles:
         """Ask ``INFO`` and answer whether a 5.0 firmware is the one running.
 
         ``INFO`` as a plain line is the one request every firmware answers.
-        A field firmware's answer, the prompt's and silence all go to the
+        A field firmware's answer, either REPL's and silence all go to the
         entry, which interrupts a running program and takes a board at
         either REPL. The answer that decided is kept as ``opened``.
         """
@@ -412,7 +412,7 @@ class BoardFiles:
             if any(INFO_ANSWER_MARK in line for line in lines):
                 self.opened = tuple(lines)
                 return False
-            if any(PROMPT_ANSWER_MARK in line for line in lines):
+            if answered_by_a_repl(lines):
                 return False
         return False
 

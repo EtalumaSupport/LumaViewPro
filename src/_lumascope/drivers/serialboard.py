@@ -10,6 +10,7 @@ echo handling. A board's files are `board_files`', on a port no driver holds.
 import logging
 import re
 import time
+from collections.abc import Iterable
 import serial
 from enum import Enum
 from typing import ClassVar
@@ -42,9 +43,19 @@ def _reads_as_firmware_error(text: str) -> bool:
 # among its four. `board_files` reads the same marks.
 INFO_ANSWER_MARK = 'Firmware:'
 
-# What MicroPython's prompt answers ``INFO`` with: it reads the word as a
-# Python name, and no firmware is running to take it as a command.
-PROMPT_ANSWER_MARK = "NameError: name 'INFO'"
+# What MicroPython answers ``INFO`` with when no firmware is running to take
+# it as a command. The prompt reads the word as a Python name. The raw REPL
+# frames its replies with ``\x04``, and in raw paste, where a file session
+# cut short leaves a board, it sends ``\x01`` for each window and ``\x04`` to
+# end the paste (mpremote's ``raw_paste_write``); no firmware sends either
+# byte, or the raw REPL's banner.
+REPL_ANSWER_MARKS = ("NameError: name 'INFO'", 'raw REPL; CTRL-B to exit', '\x04', '\x01')
+
+
+def answered_by_a_repl(lines: Iterable[str]) -> bool:
+    """Whether a board's answer to ``INFO`` is MicroPython's, from either
+    REPL, and not a firmware's."""
+    return any(mark in line for line in lines for mark in REPL_ANSWER_MARKS)
 
 
 def version_and_date_stated(info: str) -> tuple[str | None, str | None]:
@@ -760,15 +771,16 @@ class SerialBoard:
         self._detect_response_bytes = prev + sum(len(ln) for ln in resp_lines if ln)
         resp_stripped = resp.strip()
 
-        # A board at its prompt has answered, so it is not silent, but no
+        # A board at either REPL has answered, so it is not silent, but no
         # firmware did: the reset ladder goes on to its soft reset, which
-        # starts the firmware again, where taking the prompt's traceback for
-        # a firmware's answer left the board connected with no axes.
-        if any(PROMPT_ANSWER_MARK in line for line in resp_lines):
+        # starts the firmware again, where taking the REPL's answer for a
+        # firmware's left the board connected with no axes, or named as the
+        # original firmware.
+        if answered_by_a_repl(resp_lines):
             self._no_firmware_answered()
-            logger.info(f'{self._label} INFO was answered by the MicroPython prompt')
+            logger.info(f'{self._label} INFO was answered by MicroPython, not a firmware')
             _serial_log.warning(
-                f'{self._label} DETECT the prompt answered, no firmware: {resp_lines!r}'
+                f'{self._label} DETECT MicroPython answered, no firmware: {resp_lines!r}'
             )
             return
 
