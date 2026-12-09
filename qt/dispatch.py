@@ -76,9 +76,9 @@ class LoopExceptionHandler:
 
     def __call__(self, kind, value, traceback) -> None:
         if self.started and isinstance(value, Exception):
-            from _lumascope.modules.notification_center import notifications
+            from _lumascope.modules.scope_session import ScopeSession
 
-            notifications.report_outcome(value, solicited=False, category='UI:UNCAUGHT')
+            ScopeSession.report_uncaught(value)
             return
         self._crash_hook(kind, value, traceback)
         app = QCoreApplication.instance()
