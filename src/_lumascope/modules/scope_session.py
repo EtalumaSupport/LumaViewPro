@@ -2097,6 +2097,21 @@ class ScopeSession:
         ``shutdown()``. A recording scratch an earlier release left in the
         live folder is deleted before anything records.
 
+        Every raise from this call, a refused argument or setting included,
+        is reported before it reaches the caller (to the log, and to
+        ``outcome_listener`` before it is taken back), so a host shows
+        nothing of it itself; one that is not an ``Exception`` (a
+        ``KeyboardInterrupt``) is not.
+
+        A window brings its session up by running this on a thread of its
+        own, never its UI thread, which bring-up would hold, and never the
+        session's worker, so a close asked during bring-up waits behind
+        nothing; it hands the session, or the raise, to its UI thread by its
+        own toolkit's means. To cancel a bring-up in flight, the window sets
+        a flag from its UI thread that ``on_progress`` reads and raises
+        ``concurrent.futures.CancelledError`` from: it is logged and never
+        shown, and the teardown runs as for any other raise.
+
         Args:
             settings: The user configuration the session configures the
                 scope from (``load_user_settings`` reads the installation's).
@@ -2128,8 +2143,8 @@ class ScopeSession:
             outcome_listener: Heard from before the scope is built, so it
                 hears what bring-up reports; the session's
                 ``add_outcome_listener`` says what it receives. A factory
-                that raises takes it back; otherwise the session's
-                ``shutdown()`` does.
+                that raises takes it back once it has heard the raise;
+                otherwise the session's ``shutdown()`` does.
             settings_file: The file the session saves its settings to,
                 one second after the first unsaved write and once at
                 ``shutdown()``, whole or not at all; the hosts name the
@@ -2145,7 +2160,8 @@ class ScopeSession:
                 the steps already done, 0 to 75, and the step's words, on
                 this call's thread, so a caller running this off its UI
                 thread can say what bring-up is doing. A raise from it is a
-                raise from here, and the teardown runs as for any other.
+                raise from here, reported and torn down as any other; a
+                ``CancelledError`` is the cancel above.
                 None (the default) reports the steps to the log only.
             drawing_gpu: The GPU the host's window draws on, as its OpenGL
                 context names it, read on the thread that owns the context;
@@ -2223,78 +2239,82 @@ class ScopeSession:
         from _lumascope.lib.build_files import build_root
         from _lumascope.modules.path_utils import get_source_root
 
-        # The startup reading's window opens first, so it holds the whole
-        # bring-up: from create's return to a non-homing host's settle is
-        # too short to read another program's share in.
-        host_opened = host_resources.read_host(None, read_gpus=False)
-
-        # Every host builds its session here, so the process's environment
-        # is logged here, once, before anything below can refuse: a log from
-        # the REST server, a script or a probe names its host, build, camera
-        # SDKs and drivers as the GUI's does, a bring-up that fails included.
-        # The build's own files (version.txt, build_id.txt) ship in the build
-        # root, never in the data folder ``installation_path`` names. A session's
-        # first call starts the log folder, unless the process already has.
-        start_session_logging()
-        log_environment_banner(
-            str(build_root()), version, camera_sdk_probe(), driver_availability_lines()
-        )
-
-        if simulated_scope is not None and not simulate:
-            raise ArgumentRefusedError(
-                'needs_simulated_scope', argument='simulated_scope', value=simulated_scope
-            )
-        if simulated_scope is None:
-            from _lumascope.modules.lumascope_api.simulation import SimulatedScope
-
-            simulated_scope = SimulatedScope()
-        # The one preparation every settings dict gets: a dict a caller
-        # hands in is completed from the shipped template as the file is,
-        # so nothing below hedges for a key it lacks, and is held to the
-        # writer's ranges as a write is. On a copy: the store is the
-        # session's alone, so a write into the caller's dict reaches no
-        # setting past set_setting's checks.
-        root = get_source_root(installation_path)
-        template = settings_init.load_template(
-            logger, settings_init.handed_installation_template(installation_path)
-        )
-        settings = settings_init.prepare_loaded(
-            logger, copy.deepcopy(settings), template, str(root), source='settings', handed=True
-        )
-        # Taken before the dict is any session's store: the preparation's
-        # record of the old channel blocks it renamed, for the bring-up to
-        # place by the unit.
-        old_channel_blocks = settings_init.take_old_channel_blocks(settings)
-        from _lumascope.lib import log_helpers
-
-        # This session's bring-up starts here, whatever an earlier session in
-        # the process left: its serial, camera and api traffic is kept in
-        # bringup.log until its own startup motion ends.
-        log_helpers.begin_bring_up()
-        _apply_logging(settings)
-        _apply_profile_trace(settings)
-        _apply_memory_profile(settings)
-        _apply_handle_trace(settings)
-        if warn_pre_release:
-            _fire_pre_release_warning()
-
         from _lumascope.modules.notification_center import Severity, notifications
 
+        # Heard from before anything that can raise, so the listener hears
+        # every raise of this call's.
         if outcome_listener is not None:
             notifications.add_listener(outcome_listener, min_severity=Severity.DEBUG)
-        # What the settings preparation replaced, taken now so a second
-        # create (the GUI's fallback on the template) never tells this load's;
-        # told once, with what bring-up replaced, however this ends.
-        replaced = [
-            replacement
-            for notice in settings_init.take_stored_replacements()
-            for replacement in notice.replacements
-        ]
+        # What the settings preparation replaced, told once, with what
+        # bring-up replaced, however this ends.
+        replaced = []
         # What this factory has started, bound as each part comes up: a raise
         # from any step below stops exactly these, the session's shutdown
         # once the session holds them, so no step can sit outside the undo.
         scope = executor_bundle = autofocus_thread = session = None
         try:
+            # The startup reading's window opens first, so it holds the whole
+            # bring-up: from create's return to a non-homing host's settle is
+            # too short to read another program's share in.
+            host_opened = host_resources.read_host(None, read_gpus=False)
+
+            # Every host builds its session here, so the process's environment
+            # is logged here, once, before anything below can refuse: a log from
+            # the REST server, a script or a probe names its host, build, camera
+            # SDKs and drivers as the GUI's does, a bring-up that fails included.
+            # The build's own files (version.txt, build_id.txt) ship in the build
+            # root, never in the data folder ``installation_path`` names. A session's
+            # first call starts the log folder, unless the process already has.
+            start_session_logging()
+            log_environment_banner(
+                str(build_root()), version, camera_sdk_probe(), driver_availability_lines()
+            )
+
+            if simulated_scope is not None and not simulate:
+                raise ArgumentRefusedError(
+                    'needs_simulated_scope', argument='simulated_scope', value=simulated_scope
+                )
+            if simulated_scope is None:
+                from _lumascope.modules.lumascope_api.simulation import SimulatedScope
+
+                simulated_scope = SimulatedScope()
+            # The one preparation every settings dict gets: a dict a caller
+            # hands in is completed from the shipped template as the file is,
+            # so nothing below hedges for a key it lacks, and is held to the
+            # writer's ranges as a write is. On a copy: the store is the
+            # session's alone, so a write into the caller's dict reaches no
+            # setting past set_setting's checks.
+            root = get_source_root(installation_path)
+            template = settings_init.load_template(
+                logger, settings_init.handed_installation_template(installation_path)
+            )
+            settings = settings_init.prepare_loaded(
+                logger, copy.deepcopy(settings), template, str(root), source='settings', handed=True
+            )
+            # Taken before the dict is any session's store: the preparation's
+            # record of the old channel blocks it renamed, for the bring-up to
+            # place by the unit.
+            old_channel_blocks = settings_init.take_old_channel_blocks(settings)
+            from _lumascope.lib import log_helpers
+
+            # This session's bring-up starts here, whatever an earlier session in
+            # the process left: its serial, camera and api traffic is kept in
+            # bringup.log until its own startup motion ends.
+            log_helpers.begin_bring_up()
+            _apply_logging(settings)
+            _apply_profile_trace(settings)
+            _apply_memory_profile(settings)
+            _apply_handle_trace(settings)
+            if warn_pre_release:
+                _fire_pre_release_warning()
+
+            # Taken now so a second create (the GUI's fallback on the
+            # template) never tells this load's.
+            replaced = [
+                replacement
+                for notice in settings_init.take_stored_replacements()
+                for replacement in notice.replacements
+            ]
             import _lumascope.modules.lumascope_api as lumascope_api
 
             tier_run = cls._simulator_tier(settings) if simulate else None
@@ -2376,8 +2396,15 @@ class ScopeSession:
             # close to save through: a failed create writes no file.
             if settings_file is not None:
                 session._start_saving_to(settings_file)
-        except BaseException:
+        except BaseException as raised:
             # Before the teardown, which takes back the listeners that hear it.
+            # The raise is reported here, once, so every host's listener and
+            # the log hear why bring-up failed, a window's included; a caller
+            # that reports it again adds nothing. A raise that is not an
+            # Exception (a KeyboardInterrupt) is no outcome of bring-up's, and
+            # passes through unreported.
+            if isinstance(raised, Exception):
+                notifications.report_outcome(raised, solicited=True, category='Bring-up')
             _tell_stored_replacements(replaced)
             if session is not None:
                 cls._report_teardown_failure(session.shutdown)

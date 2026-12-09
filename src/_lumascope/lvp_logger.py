@@ -160,6 +160,26 @@ class ThreadPauseFilter(logging.Filter):
 # `logging.Formatter`).
 import traceback as _traceback
 
+# Set on an exception object by the outcome reporter once it has logged it,
+# with the outcome id its every delivery carries. Defined here, beside the
+# crash hooks that read them, so this module imports nothing above it.
+OUTCOME_LOGGED_MARK = '_lvp_outcome_logged'
+OUTCOME_ID_MARK = '_lvp_outcome_id'
+
+
+def _crash_record(exc_type, exc_value, exc_traceback) -> str:
+    """What a crash line says after ``CRASH - Uncaught Exception``.
+
+    A raise the reporter has already logged, with its traceback, is named
+    by its outcome id instead of being logged a second time.
+    """
+    if getattr(exc_value, OUTCOME_LOGGED_MARK, False):
+        outcome_id = getattr(exc_value, OUTCOME_ID_MARK, None)
+        named = ''.join(_traceback.format_exception_only(exc_type, exc_value)).rstrip()
+        return f', logged as outcome {outcome_id}: {named}'
+    tb_text = ''.join(_traceback.format_exception(exc_type, exc_value, exc_traceback))
+    return f':\n{tb_text}'
+
 
 def custom_except_hook(exc_type, exc_value, exc_traceback):
     if issubclass(exc_type, KeyboardInterrupt):
@@ -167,8 +187,9 @@ def custom_except_hook(exc_type, exc_value, exc_traceback):
         sys.__excepthook__(exc_type, exc_value, exc_traceback)
         return
 
-    tb_text = ''.join(_traceback.format_exception(exc_type, exc_value, exc_traceback))
-    logger.critical(f'Logger ] CRASH - Uncaught Exception:\n{tb_text}')
+    logger.critical(
+        f'Logger ] CRASH - Uncaught Exception{_crash_record(exc_type, exc_value, exc_traceback)}'
+    )
     # The process is stopping: whoever started it from a terminal is told
     # why in the exception's own words, the message the installed build's
     # bootloader dialog shows; the traceback stays in the log. Written to the
@@ -948,12 +969,8 @@ def log_environment_banner(
 def _thread_except_hook(args):
     if issubclass(args.exc_type, KeyboardInterrupt):
         return
-    tb_text = ''.join(
-        _traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)
-    )
-    logger.critical(
-        f"Logger ] CRASH - Uncaught Exception in thread '{args.thread.name}':\n{tb_text}"
-    )
+    record = _crash_record(args.exc_type, args.exc_value, args.exc_traceback)
+    logger.critical(f"Logger ] CRASH - Uncaught Exception in thread '{args.thread.name}'{record}")
 
 
 # An exception Python cannot raise to anyone -- in a __del__, a finalizer, a

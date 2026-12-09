@@ -34,6 +34,7 @@ from enum import StrEnum
 from av.error import FFmpegError
 
 from _lumascope.lib import profile_trace
+from _lumascope.lvp_logger import OUTCOME_ID_MARK, OUTCOME_LOGGED_MARK
 from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules.exceptions import (
     INTERNAL_FAULT_SENTENCE,
@@ -61,11 +62,13 @@ UNTYPED_FAULT_TITLE = 'Operation failed'
 
 # Set on an exception object once each half of its report is done, so the
 # same object reported again -- by the lane that raised it and then by the
-# caller that waited on it -- is logged once and shown at most once.
-_LOGGED_MARK = '_lvp_outcome_logged'
+# caller that waited on it -- is logged once and shown at most once. The
+# logged mark and the outcome id an object's every delivery carries (set on
+# its first report) are the crash hooks' too, which name a raise already
+# logged instead of logging it again.
+_LOGGED_MARK = OUTCOME_LOGGED_MARK
 _SHOWN_MARK = '_lvp_outcome_shown'
-# The outcome id an object's every delivery carries, set on its first report.
-_ID_MARK = '_lvp_outcome_id'
+_ID_MARK = OUTCOME_ID_MARK
 
 
 def _outcome_words(exception: BaseException) -> str:

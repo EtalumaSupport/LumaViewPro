@@ -30,7 +30,10 @@ if TYPE_CHECKING:
 _MIB = 1024**2
 
 ESTIMATED_VIDEO_STEP_MB = 50  # floor for a short compressed MP4
-_MP4_COMPRESSION_FRACTION = 0.1  # MP4 ~ a tenth of the raw per-frame bytes
+# A high-gain recording's noise defeats the encoder: a dark field at 48 dB on a
+# daA3840 wrote 0.197 of the raw per-frame bytes (a still scene 0.0004, a
+# moving one 0.022), so a quarter covers the worst measured with margin.
+_MP4_COMPRESSION_FRACTION = 0.25
 
 
 @dataclasses.dataclass(frozen=True)

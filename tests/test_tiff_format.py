@@ -2032,11 +2032,13 @@ def test_the_view_is_plain_text_and_a_plain_tiffs_is_ascii(tmp_path):
 
 
 def _a_judgment_of_a_change_and_a_move():
-    """A gain change, a settled Z move and an ended auto-gain arm: between
-    them every field a judgment can state (a move's in-force time and an
-    arm's end, which the gain change has none of)."""
-    from _lumascope.modules.frame_validity import FrameValidity
-    from tests.test_a_capture_records_whether_its_frame_counts import _frame
+    """A gain change, a settled Z move, an ended auto-gain arm and one whose
+    loop held still: between them every field a judgment can state (a
+    move's in-force time, an arm's end and an arm's steady window, which
+    the gain change has none of)."""
+    from _lumascope.modules.frame_validity import Counter, FrameValidity
+    from tests.camera_fakes import delivered_frame
+    from tests.test_a_capture_records_whether_its_frame_counts import _PIXELS, _frame
 
     fv = FrameValidity(lambda: 0)
     fv.set_settle_check(lambda source: True)
@@ -2046,10 +2048,20 @@ def _a_judgment_of_a_change_and_a_move():
     move = fv.changes()['z_move']
     fv.invalidate('auto_gain', began_ns=None)
     fv.end('auto_gain')
+
+    held = FrameValidity(lambda: 0)
+    held.invalidate('auto_gain', began_ns=None)
+    steady = FrameValidity.STEADY_RULES['auto_gain'].frames
+    for seq in range(1, steady + 1):
+        held.count_frame(
+            delivered_frame(_PIXELS, {'Gain': 6.0, 'ExposureTime': 40_000.0}, seq=seq),
+            by=Counter.DELIVERY,
+        )
     return (
         fv.judge(_frame(3), gain),
         fv.judge(_frame(2, arrived_ns=move.in_force_ns + 4_000_000), move),
         fv.judge(_frame(1), fv.changes()['auto_gain']),
+        held.judge(_frame(steady + 1), held.changes()['auto_gain']),
     )
 
 

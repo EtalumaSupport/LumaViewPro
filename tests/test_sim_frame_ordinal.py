@@ -240,7 +240,7 @@ class TestThePreviewPollCanRetireASettleCount:
             assert fv.owed().frames > 0
             for _ in range(12):
                 grab_a_frame_made_after_now(cam)
-                fv.count_frame(cam.grab().seq, by=Counter.GRAB)
+                fv.count_frame(cam.grab(), by=Counter.GRAB)
                 if fv.owed().frames == 0:
                     break
         finally:

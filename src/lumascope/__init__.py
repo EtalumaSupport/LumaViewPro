@@ -168,6 +168,8 @@ from _lumascope.modules.frame_validity import (
     FrameRule,
     FrameValiditySource,
     Judgment,
+    MetBy,
+    SteadyRule,
 )
 from _lumascope.modules.graph_analysis import (
     Trendline,
@@ -597,6 +599,7 @@ __all__ = [
     'ManualCaptureController',
     'ManualRecordingController',
     'MergeReason',
+    'MetBy',
     'MissingPart',
     'Modality',
     'MotionAPI',
@@ -714,6 +717,7 @@ __all__ = [
     'StageOffset',
     'StagePosition',
     'Status',
+    'SteadyRule',
     'StepEditRefusedError',
     'StepFrames',
     'StepNotFoundError',

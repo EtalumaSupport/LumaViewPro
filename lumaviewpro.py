@@ -896,10 +896,10 @@ class LumaViewProApp(TooltipMixin, App):
         # current.json. Only these: a program or installation defect is
         # not repaired by the template, which would hide it behind a
         # provisional session. The user's file is NOT repaired: a value we
-        # cannot interpret is not a value we may overwrite. The fallback
-        # writes the one log line for the rejection, carrying its cause; a
-        # raise out of here is the process's crash, recorded once by the
-        # crash hook.
+        # cannot interpret is not a value we may overwrite. The factory has
+        # reported the refusal, shown once, before the fallback's settings
+        # question; a raise out of here is the process's crash, which the
+        # crash hook names by the outcome the factory logged.
         try:
             return _compose(settings)
         except (

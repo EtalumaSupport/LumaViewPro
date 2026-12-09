@@ -143,7 +143,8 @@ class TestValueSetterSequences:
     def test_the_exposure_target_is_the_microseconds_the_camera_took(self, camera_plain):
         """The setter takes milliseconds; the frame's ExposureTime chunk is in
         microseconds, so the target is recorded in microseconds. The target
-        never clears a source: settling is by frame count alone."""
+        never clears a source: a manual write settles by its frame count
+        alone."""
         camera_plain.set_exposure_ms(2.5)
         assert camera_plain._frame_validity.target('exposure') == 2500.0
 
@@ -151,8 +152,9 @@ class TestValueSetterSequences:
 class TestAutoSetterSequences:
     """Auto/mode setters flip a mode node while the value node is unchanged,
     so their invalidations are unconditional; with the camera driving the
-    value, the manual chunk target is cleared and settling falls back to the
-    frame count alone."""
+    value, the manual chunk target is cleared: the gain write settles by its
+    frame count, and an arm's settle by the loop holding still, its count
+    the ceiling."""
 
     def test_set_auto_gain_enable_arms_settle_window(self, camera_plain):
         """Arming continuous auto-gain holds readiness for 'gain' and for the

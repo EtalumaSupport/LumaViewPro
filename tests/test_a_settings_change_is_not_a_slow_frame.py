@@ -20,9 +20,19 @@ import functools
 from types import SimpleNamespace
 
 
+import numpy as np
+
 from _lumascope.modules.frame_validity import Counter, FrameValidity
 from _lumascope.modules.lumascope_api.imaging import ImagingAPI
+from tests.camera_fakes import delivered_frame
 from tests.live_view_driver import LiveView, SlowFrameLines, live_view_widget
+
+_PIXELS = np.zeros((2, 2), dtype=np.uint8)
+
+
+def _frame(seq: int):
+    return delivered_frame(_PIXELS, seq=seq)
+
 
 # The simulator's frame period is the exposure plus this; the log line
 # `interval=151ms (median=34ms)` at a 134 ms exposure is exactly that.
@@ -158,7 +168,7 @@ def _exposure_changed(frames_counted: int) -> FrameValidity:
     validity.invalidate('exposure', began_ns=None)
     for _ in range(frames_counted):
         delivered['n'] += 1
-        validity.count_frame(delivered['n'], by=Counter.DELIVERY)
+        validity.count_frame(_frame(delivered['n']), by=Counter.DELIVERY)
     return validity
 
 
@@ -217,7 +227,7 @@ class _Scope:
         self.validity.invalidate(source, began_ns=None)
         for _ in range(FrameValidity.SKIP_FRAMES[source]):
             self._delivered += 1
-            self.validity.count_frame(self._delivered, by=Counter.DELIVERY)
+            self.validity.count_frame(_frame(self._delivered), by=Counter.DELIVERY)
 
 
 def _drawn(stand, scope, count, period_ms, *, held_ms=0.0):

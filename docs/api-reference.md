@@ -193,6 +193,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`StageOffset`](#StageOffset)
 - [`StagePosition`](#StagePosition)
 - [`Status`](#Status)
+- [`SteadyRule`](#SteadyRule)
 - [`StepFrames`](#StepFrames)
 - [`StepRecord`](#StepRecord)
 - [`StepStarted`](#StepStarted)
@@ -250,6 +251,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`LeftOutReason`](#LeftOutReason)
 - [`LightTiming`](#LightTiming)
 - [`MergeReason`](#MergeReason)
+- [`MetBy`](#MetBy)
 - [`Modality`](#Modality)
 - [`MotorCommandSet`](#MotorCommandSet)
 - [`OutcomeKind`](#OutcomeKind)
@@ -1265,6 +1267,21 @@ settings, then the camera start gate released) and is torn down by
 `shutdown()`. A recording scratch an earlier release left in the
 live folder is deleted before anything records.
 
+Every raise from this call, a refused argument or setting included,
+is reported before it reaches the caller (to the log, and to
+`outcome_listener` before it is taken back), so a host shows
+nothing of it itself; one that is not an `Exception` (a
+`KeyboardInterrupt`) is not.
+
+A window brings its session up by running this on a thread of its
+own, never its UI thread, which bring-up would hold, and never the
+session's worker, so a close asked during bring-up waits behind
+nothing; it hands the session, or the raise, to its UI thread by its
+own toolkit's means. To cancel a bring-up in flight, the window sets
+a flag from its UI thread that `on_progress` reads and raises
+`concurrent.futures.CancelledError` from: it is logged and never
+shown, and the teardown runs as for any other raise.
+
 **Args**
 
 - `settings`: The user configuration the session configures the scope from (`load_user_settings` reads the installation's). The session holds its own copy: the dict stays the caller's, unchanged, and a write into it afterwards changes no setting (`set_setting` does). The copy is completed from the shipped template as a stored file is, and every value in it is held to the ranges a write is.
@@ -1273,9 +1290,9 @@ live folder is deleted before anything records.
 - `warn_pre_release`: Whether this construction fires the pre-release FutureWarning -- the factory's own call and the scope constructor's. A host that ships with the API passes False; a separately shipped caller leaves the default.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
-- `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back; otherwise the session's `shutdown()` does.
+- `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back once it has heard the raise; otherwise the session's `shutdown()` does.
 - `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
-- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, and the teardown runs as for any other. None (the default) reports the steps to the log only.
+- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `CancelledError` is the cancel above. None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
 **Raises**
@@ -10332,6 +10349,7 @@ The result of locking an auto-gain arm.
 - <a id="AutoGainLock.gain_db"></a>`gain_db`: `float | None = None` -- The gain the auto loop reached, in dB, written back as the manual gain; None exactly when `exposure_ms` is.
 - <a id="AutoGainLock.max_exposure_ms"></a>`max_exposure_ms`: `float | None = None` -- The exposure ceiling the camera was armed with, in ms: `settings.max_exposure_ms` held to the camera's range, so it differs from the stored value when the camera cannot reach it; None when the arm had none.
 - <a id="AutoGainLock.settings"></a>`settings`: `AutoGainSettings | None = None` -- The auto-gain settings the arm was armed with, used to re-arm it; None when no arm was recorded.
+- <a id="AutoGainLock.settle"></a>`settle`: `MetBy | None = None` -- How the arm's settle ended, read once the lock turned the loop off: `STEADY`, the loop held still; `COUNT`, it met the ceiling without; `END`, the lock came before either (an autofocus or a session locking a live arm). None when no arm was recorded, or the loop's off was refused before the settle was met.
 - <a id="AutoGainLock.state"></a>`state`: `AutoGainConvergence | None` -- Where the arm landed; None when no arm was recorded, so nothing was locked and nothing was written to the camera.
 - <a id="AutoGainLock.stored_exposure_ms"></a>`stored_exposure_ms`: `float | None = None` -- The exposure a caller stores as the channel's manual setting after the lock: `exposure_ms` raised to the arm's `min_exposure_ms`, so a stored setting never makes near-black captures of ordinary scenes; `exposure_ms` keeps what the camera reached. None when `exposure_ms` is.
 
@@ -10751,7 +10769,7 @@ how long after the change its frame came.
 **Fields**
 
 - <a id="Change.at_seq"></a>`at_seq`: `int` -- The last frame the camera's driver had been handed when the change was recorded, a frame still in a host queue included; for a move, once in force, when its stop was stamped. A frame at or before it predates the change and is not counted. An ordinal, not a clock reading: it only goes up.
-- <a id="Change.credits"></a>`credits`: `tuple[Credit, ...]` -- The frames counted toward it, in the order counted, until its rule's `skip` was met.
+- <a id="Change.credits"></a>`credits`: `tuple[Credit, ...]` -- The frames counted toward it, in the order counted, until it was met.
 - <a id="Change.earliest_ns"></a>`earliest_ns`: `int` -- The scope's steady clock (`ScopeSession.host_steady_ns`) of the earliest moment the change could have reached the hardware: a write's start, as its writer stamped it, since the register may change anywhere inside the write; for a move, once in force, the start of the last read that saw its axis still moving, else `written_ns`. A lag measured from here is never short.
 - <a id="Change.ended_seq"></a>`ended_seq`: `int | None = None` -- The last frame the camera's driver had been handed when what the change waits for ended before its count was met: turning the auto-gain loop off ends the settle its arm recorded, since there is no loop left to settle. None while it has not ended.
 - <a id="Change.in_force_ns"></a>`in_force_ns`: `int | None` -- The scope's steady clock (`ScopeSession.host_steady_ns`) when the axis state the settle check reads became settled, stamped by the motion API; None until then, and for a change that does not wait on an axis.
@@ -10994,11 +11012,13 @@ the queue empties.
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`Change.credits`](#Change.credits).
 
-One frame counted toward a change, and who counted it.
+One frame counted toward a change, who counted it, and what the camera said it held.
 
 **Fields**
 
 - <a id="Credit.by"></a>`by`: `Counter` -- Who counted it: the capture's drain, a grab, or its delivery.
+- <a id="Credit.exposure_us"></a>`exposure_us`: `float | None` -- The exposure the frame's own chunk reports, in microseconds; None for a frame that carries none.
+- <a id="Credit.gain_db"></a>`gain_db`: `float | None` -- The gain the frame's own chunk reports, in dB; None for a frame that carries none.
 - <a id="Credit.seq"></a>`seq`: `int` -- The frame's arrival ordinal, from the grab that produced it.
 
 <a id="DegradedOutput"></a>
@@ -11295,7 +11315,8 @@ The frames a source's changes wait, and where the count came from.
 **Fields**
 
 - <a id="FrameRule.provenance"></a>`provenance`: `Mapping[str, str] | None` -- The run that measured the count, naming the microscope it was measured on; None for a shipped count.
-- <a id="FrameRule.skip"></a>`skip`: `int` -- The frames a change of the source needs counted after it, before the first that counts: the most this camera's measured timing record shows for the source, over its directions and the microscopes it was measured on, a move taking the most over every move; else the shipped count.
+- <a id="FrameRule.skip"></a>`skip`: `int` -- The frames a change of the source needs counted after it, before the first that counts: the most this camera's measured timing record shows for the source, over its directions and the microscopes it was measured on, a move taking the most over every move; else the shipped count. With a `steady` rule it is the ceiling: the count that meets a change whose frames never held still.
+- <a id="FrameRule.steady"></a>`steady`: `SteadyRule | None` -- The source's own steady rule, which meets a change before its count once its frames hold still: shipped for an auto-gain arm alone, whatever a timing record measures of its count; None for a source met by its count alone.
 
 <a id="FrameSize"></a>
 ## `lumascope.FrameSize`
@@ -13365,6 +13386,29 @@ can describe slightly different moments: an axis can read HOMING in
 - <a id="Status.something_to_stop"></a>`something_to_stop`: `bool` -- Whether a press of STOP has anything to stop (`ScopeSession.something_to_stop`). A `status` event's is as of its run-state edge, as its `axes` are; to follow moves, watch the position and turret events.
 - <a id="Status.turret"></a>`turret`: `TurretStatus | None` -- The turret's state and slot (`MotionAPI.turret_status`), None on a scope with no turret; `moving` or `homing` while it turns.
 
+<a id="SteadyRule"></a>
+## `lumascope.SteadyRule`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`FrameRule.steady`](#FrameRule.steady).
+
+When a change is met because the camera's own loop has held still.
+
+A hardware auto-gain loop reports on every frame the gain and exposure
+it holds; once the brightness they give has stayed within
+`tolerance_pct` over the last `frames` credits, the loop has
+settled. A loop that never holds still meets its change at the rule's
+count, the ceiling.
+
+**Raises**
+
+- `ValueError`: `frames` not a whole number 1 or more, or `tolerance_pct` not a finite number 0 or more.
+
+**Fields**
+
+- <a id="SteadyRule.frames"></a>`frames`: `int` -- The credits the brightness must hold over: more than the frames a loop can hold its start before it first moves, or a loop not yet started reads settled.
+- <a id="SteadyRule.tolerance_pct"></a>`tolerance_pct`: `float` -- How far the largest brightness in the window may sit above the smallest, in percent of it.
+
 <a id="StepFrames"></a>
 ## `lumascope.StepFrames`
 
@@ -14461,6 +14505,17 @@ had one, is the outcome's `merge_failure`.
 - `merge_raised`
 - `merge_not_started`
 - `settling_raised`
+
+<a id="MetBy"></a>
+### `lumascope.MetBy`
+
+Held in: [`AutoGainLock.settle`](#AutoGainLock.settle).
+
+What met a change: its count, its steady rule, or its end.
+
+- `count`
+- `steady`
+- `end`
 
 <a id="Modality"></a>
 ### `lumascope.Modality`
@@ -17601,7 +17656,7 @@ Then its key in the file's Plane block, the unit written beside it, whether a su
 | `camera_timestamp_ticks` | [`FrameRecord.camera_timestamp_ticks`](#FrameRecord.camera_timestamp_ticks) | capture | `TimestampCameraTicks` | -- | no | -- | `timestamp_camera_ticks` through 4.0.0-beta48, read back |
 | `camera_timestamp_tick_hz` | [`FrameRecord.camera_timestamp_tick_hz`](#FrameRecord.camera_timestamp_tick_hz) | capture | `TimestampCameraTickHz` | -- | no | -- | `timestamp_camera_tick_hz` through 4.0.0-beta48, read back |
 | `frame_id` | [`FrameRecord.frame_id`](#FrameRecord.frame_id) | capture | `FrameID` | -- | no | -- | -- |
-| `judgments` | [`FrameRecord.judgments`](#FrameRecord.judgments) | capture | `FrameValidity` | -- | no | keyed by judgment index: `source`, `counts`, `frames_after`, `after_write_ms`, `skip`, `counted_by`, `after_in_force_ms`, `ended_after` | `frame_validity` through 4.0.0-beta48, in the view only |
+| `judgments` | [`FrameRecord.judgments`](#FrameRecord.judgments) | capture | `FrameValidity` | -- | no | keyed by judgment index: `source`, `counts`, `frames_after`, `after_write_ms`, `skip`, `counted_by`, `after_in_force_ms`, `ended_after`, `steady_after` | `frame_validity` through 4.0.0-beta48, in the view only |
 | `saturated_fraction` | [`FrameRecord.saturated_fraction`](#FrameRecord.saturated_fraction) | capture | `SaturatedFraction` | -- | no | -- | -- |
 | `dark` | [`FrameRecord.dark`](#FrameRecord.dark) | capture | `Dark` | -- | no | -- | -- |
 | `held_a_channel` | Whether the camera held a channel's stored settings for the frame: false after a raw gain or exposure write; which channel is `held_channel`. | capture | `CameraHeldAChannel` | -- | no | -- | `camera_held_a_channel` through 4.0.0-beta48, in the view only |

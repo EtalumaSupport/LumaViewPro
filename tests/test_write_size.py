@@ -203,9 +203,9 @@ def test_an_mp4_step_is_its_frames_at_a_compression_fraction_over_a_floor():
     short_clip = _make_step(acquire='video', video_config={'duration': 1})
     sizing = a_frame_sizing()
 
-    # 600 s at 40 fps of three-plane 8-bit 1400x1400 frames, a tenth of them.
+    # 600 s at 40 fps of three-plane 8-bit 1400x1400 frames, a quarter of them.
     assert estimate_step_write_mb(long_clip, sizing=sizing, video_fps=40.0) == pytest.approx(
-        24_000 * 1400 * 1400 * 3 * 0.1 / _MIB
+        24_000 * 1400 * 1400 * 3 * 0.25 / _MIB
     )
     assert estimate_step_write_mb(short_clip, sizing=sizing, video_fps=40.0) == 50
 

@@ -11,6 +11,8 @@ should proceed until frame_validity confirms all pending state changes have
 settled. This includes both camera pipeline flush AND physical completion.
 
 For camera-only sources (LED, gain, exposure): settled = frame count met.
+For an auto-gain arm: settled = the camera's loop held still over the
+last few frames (``SteadyRule``), its frame count only the ceiling.
 For motion sources (xy_move, z_move, turret): settled = axis has physically
 stopped moving (via settle callback) AND the frame count met by frames that
 arrived after the stop.
@@ -22,10 +24,12 @@ Without that, a frame delivered before the write but counted after it
 would retire part of the wait it was never subject to.
 
 Whether one frame counts for one change is ``FrameValidity.judge``, on
-every camera and for every source by counting frames: a frame counts once
+every camera and for every source: a frame counts once
 the source's frame count (``FrameRule``) was met by frames before it, a
-move's counted from its stop, or once the change ended before it (the
-auto-gain loop turned off: ``FrameValidity.end``). The count is the one
+move's counted from its stop, once the frames before it held still by the
+source's steady rule (an auto-gain arm's: the brightness the frames' own
+reported gain and exposure give, ``SteadyRule``), or once the change ended
+before it (the auto-gain loop turned off: ``FrameValidity.end``). The count is the one
 the camera's timing record measured, else the shipped count
 (``SKIP_FRAMES``); each source's is decided at bring-up and published as
 ``capabilities.frame_rules``.
@@ -111,21 +115,93 @@ class Counter(enum.StrEnum):
     DELIVERY = 'delivery'
 
 
-@api_fields('seq', 'by')
+@api_fields('seq', 'by', 'gain_db', 'exposure_us')
 @dataclasses.dataclass(frozen=True)
 class Credit:
-    """One frame counted toward a change, and who counted it.
+    """One frame counted toward a change, who counted it, and what the camera said it held.
 
     Attributes:
         seq: The frame's arrival ordinal, from the grab that produced it.
         by: Who counted it: the capture's drain, a grab, or its delivery.
+        gain_db: The gain the frame's own chunk reports, in dB; None for a
+            frame that carries none.
+        exposure_us: The exposure the frame's own chunk reports, in
+            microseconds; None for a frame that carries none.
     """
 
     seq: int
     by: Counter
+    gain_db: float | None
+    exposure_us: float | None
+
+    @classmethod
+    def of(cls, frame: Frame, by: Counter) -> Credit:
+        """The credit of ``frame``, its reported values read from its own chunks."""
+        chunks = frame.chunks or {}
+        gain = chunks.get(FrameValidity.CHUNK_KEY_FOR_SOURCE[FrameValiditySource.GAIN])
+        exposure = chunks.get(FrameValidity.CHUNK_KEY_FOR_SOURCE[FrameValiditySource.EXPOSURE])
+        return cls(
+            seq=frame.seq,
+            by=by,
+            gain_db=float(gain) if is_finite_number(gain) else None,
+            exposure_us=float(exposure) if is_finite_number(exposure) else None,
+        )
+
+    @property
+    def brightness(self) -> float | None:
+        """The light the reported settings give, relative: exposure times the
+        gain's linear factor; None unless the frame reported both."""
+        if self.gain_db is None or self.exposure_us is None:
+            return None
+        return self.exposure_us * 10 ** (self.gain_db / 20)
 
 
-@api_fields('skip', 'provenance')
+@api_fields('frames', 'tolerance_pct')
+@dataclasses.dataclass(frozen=True)
+class SteadyRule:
+    """When a change is met because the camera's own loop has held still.
+
+    A hardware auto-gain loop reports on every frame the gain and exposure
+    it holds; once the brightness they give has stayed within
+    ``tolerance_pct`` over the last ``frames`` credits, the loop has
+    settled. A loop that never holds still meets its change at the rule's
+    count, the ceiling.
+
+    Attributes:
+        frames: The credits the brightness must hold over: more than the
+            frames a loop can hold its start before it first moves, or a
+            loop not yet started reads settled.
+        tolerance_pct: How far the largest brightness in the window may sit
+            above the smallest, in percent of it.
+
+    Raises:
+        ValueError: ``frames`` not a whole number 1 or more, or
+            ``tolerance_pct`` not a finite number 0 or more.
+    """
+
+    frames: int
+    tolerance_pct: float
+
+    def __post_init__(self):
+        if not (is_integer_number(self.frames) and self.frames >= 1):
+            raise ValueError(f'a steady window of {self.frames!r}, not a whole number 1 or more')
+        if not (is_finite_number(self.tolerance_pct) and self.tolerance_pct >= 0):
+            raise ValueError(
+                f'a steady tolerance of {self.tolerance_pct!r} %, not a finite number 0 or more'
+            )
+
+    def holds(self, credits: tuple[Credit, ...]) -> bool:
+        """Whether the last ``frames`` of ``credits`` each reported both
+        values and their brightness is within the tolerance."""
+        if len(credits) < self.frames:
+            return False
+        window = [credit.brightness for credit in credits[-self.frames :]]
+        if None in window:
+            return False
+        return max(window) <= min(window) * (1 + self.tolerance_pct / 100)
+
+
+@api_fields('skip', 'provenance', 'steady')
 @dataclasses.dataclass(frozen=True)
 class FrameRule:
     """The frames a source's changes wait, and where the count came from.
@@ -135,9 +211,15 @@ class FrameRule:
             before the first that counts: the most this camera's measured
             timing record shows for the source, over its directions and the
             microscopes it was measured on, a move taking the most over
-            every move; else the shipped count.
+            every move; else the shipped count. With a ``steady`` rule it
+            is the ceiling: the count that meets a change whose frames
+            never held still.
         provenance: The run that measured the count, naming the microscope
             it was measured on; None for a shipped count.
+        steady: The source's own steady rule, which meets a change before
+            its count once its frames hold still: shipped for an auto-gain
+            arm alone, whatever a timing record measures of its count; None
+            for a source met by its count alone.
 
     Raises:
         ValueError: a count that is not a whole number, 0 or more.
@@ -145,10 +227,19 @@ class FrameRule:
 
     skip: int
     provenance: Mapping[str, str] | None
+    steady: SteadyRule | None
 
     def __post_init__(self):
         if not (is_integer_number(self.skip) and self.skip >= 0):
             raise ValueError(f'a frame count of {self.skip!r}, not a whole number 0 or more')
+
+
+class MetBy(enum.StrEnum):
+    """What met a change: its count, its steady rule, or its end."""
+
+    COUNT = 'count'
+    STEADY = 'steady'
+    END = 'end'
 
 
 @api_fields(
@@ -189,7 +280,7 @@ class Change:
         rule: Its source's count and where it came from, as they stood when
             the change was recorded.
         credits: The frames counted toward it, in the order counted, until
-            its rule's ``skip`` was met.
+            it was met.
         needs_in_force: A motion source the axis must also settle for: the
             frame count alone does not end its wait.
         in_force_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) when
@@ -213,18 +304,30 @@ class Change:
     in_force_ns: int | None
     ended_seq: int | None = None
 
-    def met_before(self, frame_seq: int | None) -> bool:
-        """Whether the change was met before the frame ``frame_seq``: its
-        count by frames that arrived before it, or its end before it; with
-        None, by every frame counted so far, or its end.
+    def met_by(self, frame_seq: int | None) -> MetBy | None:
+        """What met the change before the frame ``frame_seq``, or None while
+        nothing has: its end before it; its steady rule, held by the frames
+        that arrived before it; or its count by them. With None, by every
+        frame counted so far, or its end.
 
         The one test of a change met: ``judge`` asks it of a frame,
-        ``remaining`` (so ``owed`` and the settle) of the change as it stands.
+        ``remaining`` (so ``owed`` and the settle) of the change as it
+        stands. A steady window completed by the count's last frame is
+        steady: the count is the ceiling for frames that did not hold.
         """
         if self.ended_seq is not None and (frame_seq is None or self.ended_seq < frame_seq):
-            return True
-        counted = sum(1 for credit in self.credits if frame_seq is None or credit.seq < frame_seq)
-        return counted >= self.rule.skip
+            return MetBy.END
+        counted = tuple(c for c in self.credits if frame_seq is None or c.seq < frame_seq)
+        if self.rule.steady is not None and self.rule.steady.holds(counted):
+            return MetBy.STEADY
+        if len(counted) >= self.rule.skip:
+            return MetBy.COUNT
+        return None
+
+    def met_before(self, frame_seq: int | None) -> bool:
+        """Whether the change was met before the frame ``frame_seq``
+        (``met_by``); with None, as it stands."""
+        return self.met_by(frame_seq) is not None
 
     @property
     def remaining(self) -> int:
@@ -274,7 +377,10 @@ class Judgment:
         whole. A time the judgment has none of is absent, never a
         stand-in, and so is an end the change never had: ``ended_after``,
         the frames handed over after the change when it ended, says the
-        change was met by its end, not by ``skip`` frames."""
+        change was met by its end, not by ``skip`` frames; ``steady_after``,
+        the frames handed over after the change by the credit that
+        completed its steady window, says it was met by its frames holding
+        still."""
         out = {
             'source': self.change.source.value,
             'counts': self.counts,
@@ -287,6 +393,10 @@ class Judgment:
             out['after_in_force_ms'] = round(self.after_in_force_ms, 3)
         if self.change.ended_seq is not None:
             out['ended_after'] = self.change.ended_seq - self.change.at_seq
+        elif self.change.met_by(None) == MetBy.STEADY:
+            # Credits stop once a change is met, so the last one completed
+            # the window.
+            out['steady_after'] = self.change.credits[-1].seq - self.change.at_seq
         return out
 
 
@@ -330,15 +440,14 @@ class FrameValidity:
         FrameValiditySource.XY_MOVE: 2,  # X or Y axis movement
         FrameValiditySource.Z_MOVE: 2,  # Z axis movement
         FrameValiditySource.TURRET: 2,  # Turret rotation
-        # Frames for hardware continuous auto-gain to settle against the lit
-        # scene after arming. Like led/gain/exposure this is an instrumentation
-        # settling count, not a content measurement: the LED must be lit before
-        # arming so AG settles on the real scene, not a dark frame. At 10 a dim
-        # brightfield scene (low LED current, gain starting at 0) often had not
-        # converged when the frame was grabbed -- the capture came out dark.
-        # Doubled to give AG more frames to ramp; the [AG CONVERGE] diagnostic
-        # measures the real convergence need per camera for the eventual
-        # camera_timing/<model>.json value (or a brightness-converge gate).
+        # The ceiling of a hardware continuous auto-gain arm's settle: its
+        # steady rule (STEADY_RULES) ends the wait once the loop holds still,
+        # and this count ends it for a loop that never does. The LED must be
+        # lit before arming so the loop settles on the real scene, not a
+        # dark frame. At 10 a dim brightfield scene (low LED current, gain
+        # starting at 0) often had not converged when the frame was grabbed
+        # -- the capture came out dark; on a daA3840 a field far brighter
+        # than its stored setting still rings past 20.
         FrameValiditySource.AUTO_GAIN: 20,
         # Geometry / format changes restart the grab engine or realloc the
         # camera buffer; the pipeline needs frames to flush the old
@@ -356,6 +465,16 @@ class FrameValidity:
     }
     # A caller's change waits the LED's count (``COUNTED_AS_LED``).
     SKIP_FRAMES[FrameValiditySource.CALLER] = SKIP_FRAMES[FrameValiditySource.LED]
+
+    # The sources whose change is met once its frames hold still, before
+    # its count: the source's own rule, whatever a timing record measures of
+    # its count. Auto-gain's, from a daA3840's loop on 1.1 and 2.5.1 firmware
+    # (camera P12): it can hold its start 3 frames before it first moves,
+    # so 5; on 1.1 its gain never stops moving where the exposure is pinned,
+    # about 2.4 % of brightness, so 3 %.
+    STEADY_RULES: ClassVar[dict[FrameValiditySource, SteadyRule]] = {
+        FrameValiditySource.AUTO_GAIN: SteadyRule(frames=5, tolerance_pct=3.0),
+    }
 
     # One shape for every trace row this class writes. A row records the
     # comparison the gate actually made: the frame's arrival ordinal against
@@ -474,7 +593,7 @@ class FrameValidity:
         """Every source at its shipped count: the rules of a camera with no record."""
         return types.MappingProxyType(
             {
-                source: FrameRule(skip=count, provenance=None)
+                source: FrameRule(skip=count, provenance=None, steady=cls.STEADY_RULES.get(source))
                 for source, count in cls.SKIP_FRAMES.items()
             }
         )
@@ -522,6 +641,7 @@ class FrameValidity:
                 rules[source] = FrameRule(
                     skip=int(largest['delivered_frames']['max']),
                     provenance=types.MappingProxyType(dict(largest['provenance'])),
+                    steady=cls.STEADY_RULES.get(source),
                 )
         return types.MappingProxyType(rules)
 
@@ -619,7 +739,7 @@ class FrameValidity:
         if profile_trace.ENABLE_PROFILE_TRACE:
             self._trace_rows([('ended', source, '', at_seq, change.remaining, pending_count)])
 
-    def count_frame(self, frame_seq: int, *, by: Counter) -> None:
+    def count_frame(self, frame: Frame, *, by: Counter) -> None:
         """Record that a frame was grabbed from the camera.
 
         Call this after every successful camera grab (grab() or grab_new_capture()).
@@ -630,16 +750,19 @@ class FrameValidity:
         settle check passes and frames after the stop met the count.
 
         Args:
-            frame_seq: The frame's arrival ordinal, from the grab that
-                produced it. Required: it is both the frame's identity and
-                the evidence that the frame is newer than a given write.
-                Multiple consumers poll the same buffered frame concurrently
-                (live preview, histogram, capture drains); without identity
-                dedupe those polls retire the skip counts with zero new
-                frames, and a capture can then accept a frame exposed under
-                the previous gain/exposure/LED state.
+            frame: The camera's frame record, whole, so its ordinal and the
+                gain and exposure it reports are one frame's. Its ``seq`` is
+                both the frame's identity and the evidence that the frame is
+                newer than a given write. Multiple consumers poll the same
+                buffered frame concurrently (live preview, histogram,
+                capture drains); without identity dedupe those polls retire
+                the skip counts with zero new frames, and a capture can then
+                accept a frame exposed under the previous gain/exposure/LED
+                state. Its chunks are what a steady rule reads.
             by: Who counted it, recorded on each change it credits.
         """
+        frame_seq = frame.seq
+        credit = Credit.of(frame, by)
         tracing = profile_trace.ENABLE_PROFILE_TRACE
         rows = []
         with self._lock:
@@ -674,9 +797,7 @@ class FrameValidity:
                         and (not pending.credits or frame_seq > pending.credits[-1].seq)
                     )
                     if credited:
-                        pending = dataclasses.replace(
-                            pending, credits=(*pending.credits, Credit(frame_seq, by))
-                        )
+                        pending = dataclasses.replace(pending, credits=(*pending.credits, credit))
                         self._changes[source] = pending
                     if self._is_source_settled_unlocked(source, pending):
                         settled.append(source)
@@ -741,8 +862,9 @@ class FrameValidity:
         The API layer (Lumascope.set_gain_db / set_exposure_ms) calls this
         after invalidate() so the capture path can compare a returned
         frame's chunk against what was asked for and REJECT a frame whose
-        chunk disagrees. The target never clears a source: settling is by
-        frame count alone.
+        chunk disagrees. The target never clears a source: a manual write
+        settles by its frame count alone (only an auto-gain arm's settle
+        reads the frames' chunks, ``SteadyRule``).
 
         Args:
             source: What the target is for (``GAIN``, ``EXPOSURE``). Sources outside
