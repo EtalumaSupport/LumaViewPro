@@ -5,7 +5,8 @@ The contract is the session's four members: ``firmware_offer`` answers what
 an update of the LED board would install, the request waiting, the install
 at this session's start and whether a request would be refused for the
 update itself (``not_released`` outside engineering mode), and refuses a
-scope whose LED is on no serial board (``no_package``);
+scope whose LED is on no serial board (``no_package``) and one whose LED
+board is gone (``board_absent``);
 ``request_firmware_update`` refuses, before it records anything, while
 another holds the control session or anything holds the scope, without the
 version the board will need confirmed, and outside engineering mode, and
@@ -17,8 +18,8 @@ the outcome of the install the session's scope ran as it was built.
 Everything here runs against the simulated scope, whose board refuses a
 file session, so a request installed at the next start ends
 ``backup_failed`` (``tests/test_a_firmware_update_is_installed_at_the_next_start.py``
-pins the step itself). An offer refused ``board_absent`` has no case: the
-simulator brings no scope up without its LED board.
+pins the step itself). The simulator brings no scope up without its LED
+board, so a board gone is one pulled once the scope is up.
 """
 
 import pytest
@@ -100,6 +101,17 @@ def test_a_scope_whose_led_is_on_no_serial_board_is_refused_no_package(root):
         assert refused.value.reason == 'no_package'
     finally:
         session.shutdown()
+
+
+def test_an_offer_for_a_led_board_pulled_once_the_scope_is_up_is_refused_board_absent(on_5_0):
+    on_5_0.scope.simulation.unplug(Board.LED)
+    # The board finds its cable pulled at its next command.
+    on_5_0.scope.illumination.leds_off()
+
+    with pytest.raises(FirmwareUpdateRefusedError) as refused:
+        on_5_0.firmware_offer(Board.LED)
+
+    assert refused.value.reason == 'board_absent'
 
 
 def test_a_request_records_the_boards_port_uid_and_the_build_carried(on_5_0):
