@@ -63,7 +63,7 @@ from _lumascope.drivers.serialboard import (
 logger = logging.getLogger('LVP.drivers.board_files')
 _serial_log = logging.getLogger('LVP.serial')
 
-# How much of what the board last sent a failure carries.
+# How much of what the board last sent the serial log carries with a failure.
 HEARD_KEPT = 400
 
 # How long the lines answering one INFO are read for.
@@ -137,10 +137,7 @@ class _HeardPort:
         self.heard = bytearray()
 
     def _failed(self, doing: str, ex: Exception) -> BoardPortFailedError:
-        return BoardPortFailedError(
-            f'{self._name}: the port failed {doing}: {ex}; '
-            f'the board last sent {bytes(self.heard)!r}'
-        )
+        return BoardPortFailedError(f'{self._name}: the port failed {doing}: {ex}')
 
     def read(self, size: int = 1) -> bytes:
         try:
@@ -484,7 +481,7 @@ class BoardFiles:
                 raise self._failure(
                     BoardReportedError,
                     'after the restart the board is at the MicroPython prompt: no firmware '
-                    'is running',
+                    f'is running; it printed: {self._printed_since_the_restart()}',
                 )
             if any(_info_of_a_5_0_board(line) is not None for line in lines):
                 # Its reply alone: the restart's own print is read in the
@@ -496,7 +493,21 @@ class BoardFiles:
                 start_up_line_read = True
         raise self._failure(
             BoardNoReplyError,
-            f'after the restart no firmware answered INFO in {FIRMWARE_ANSWER_S} s',
+            f'after the restart no firmware answered INFO in {FIRMWARE_ANSWER_S} s; '
+            f'it printed: {self._printed_since_the_restart()}',
+        )
+
+    def _printed_since_the_restart(self) -> str:
+        """What the board printed from its restart's own line on, as text:
+        what its ``main.py`` raised, or printed and never answered after,
+        the words a person reports."""
+        heard = self._heard().decode('utf-8', 'replace')
+        # From the start of the restart's line; a restart line already past
+        # what is kept leaves only what followed it, which is all kept.
+        mark = heard.rfind(_RESTART_MARK)
+        since = heard[heard.rfind('\n', 0, mark) + 1 :] if mark >= 0 else heard
+        return ' / '.join(
+            line.strip() for line in since.splitlines() if line.strip() not in ('', '>>>')
         )
 
     def _ask_info(self) -> list[str]:
@@ -539,14 +550,17 @@ class BoardFiles:
     # Failures
     # ------------------------------------------------------------------
     def _failure(self, kind: type[HardwareError], words: str, **facts) -> HardwareError:
-        """One of the drivers' errors, carrying what the board last sent,
-        logged to the serial log."""
-        heard = bytes(self._port.heard) if self._port is not None else b''
-        failure = kind(
-            f'{self._label} {self._name}: {words}; the board last sent {heard!r}', **facts
+        """One of the drivers' errors, logged to the serial log with what the
+        board last sent, which its words leave out."""
+        failure = kind(f'{self._label} {self._name}: {words}', **facts)
+        _serial_log.warning(
+            f'FILES {type(failure).__name__}: {failure}; the board last sent {self._heard()!r}'
         )
-        _serial_log.warning(f'FILES {type(failure).__name__}: {failure}')
         return failure
+
+    def _heard(self) -> bytes:
+        """The bytes the board last sent, up to ``HEARD_KEPT``."""
+        return bytes(self._port.heard) if self._port is not None else b''
 
     @contextlib.contextmanager
     def _told(self, doing: str) -> Iterator[None]:
@@ -565,7 +579,10 @@ class BoardFiles:
         try:
             yield
         except HardwareError as ex:
-            _serial_log.warning(f'{self._label} FILES {doing}: {type(ex).__name__}: {ex}')
+            _serial_log.warning(
+                f'{self._label} FILES {doing}: {type(ex).__name__}: {ex}; '
+                f'the board last sent {self._heard()!r}'
+            )
             raise
         except TransportExecError as ex:
             raise self._failure(

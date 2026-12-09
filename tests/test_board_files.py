@@ -10,6 +10,8 @@ side of the session, and what a failing port does, is scripted
 (``scripted://``), since no runtime on a desk can be made to do either.
 """
 
+import logging
+
 import pytest
 import serial
 
@@ -396,6 +398,25 @@ def test_a_port_that_fails_mid_read_is_a_port_failure_and_the_port_is_closed(fil
     with pytest.raises(BoardPortFailedError):
         files.close()
     assert board.closed
+
+
+def test_a_port_failure_leaves_the_bytes_the_board_sent_to_the_serial_log(file_ports, caplog):
+    """A failure's words are what happened at the port; the bytes the board
+    last sent are the record's, in the serial log, never in the words a
+    person reads: they made a failed update's popup 1,601 characters."""
+    board = _scripted(file_ports, answers={'INFO': FIELD_INFO})
+    files = _on_the_script()
+    board.read_fault = OSError(6, 'Device not configured')
+
+    with (
+        caplog.at_level(logging.WARNING, logger='LVP.serial'),
+        pytest.raises(BoardPortFailedError) as told,
+    ):
+        files.names()
+
+    assert 'Firmware: 2024-02-01' not in str(told.value)
+    logged = [r.getMessage() for r in caplog.records if r.name == 'LVP.serial']
+    assert any('Firmware: 2024-02-01' in line for line in logged), logged
 
 
 def test_a_board_silent_at_the_raw_paste_window_is_an_unreadable_reply(file_ports):
