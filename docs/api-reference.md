@@ -1267,6 +1267,21 @@ settings, then the camera start gate released) and is torn down by
 `shutdown()`. A recording scratch an earlier release left in the
 live folder is deleted before anything records.
 
+Every raise from this call, a refused argument or setting included,
+is reported before it reaches the caller (to the log, and to
+`outcome_listener` before it is taken back), so a host shows
+nothing of it itself; one that is not an `Exception` (a
+`KeyboardInterrupt`) is not.
+
+A window brings its session up by running this on a thread of its
+own, never its UI thread, which bring-up would hold, and never the
+session's worker, so a close asked during bring-up waits behind
+nothing; it hands the session, or the raise, to its UI thread by its
+own toolkit's means. To cancel a bring-up in flight, the window sets
+a flag from its UI thread that `on_progress` reads and raises
+`concurrent.futures.CancelledError` from: it is logged and never
+shown, and the teardown runs as for any other raise.
+
 **Args**
 
 - `settings`: The user configuration the session configures the scope from (`load_user_settings` reads the installation's). The session holds its own copy: the dict stays the caller's, unchanged, and a write into it afterwards changes no setting (`set_setting` does). The copy is completed from the shipped template as a stored file is, and every value in it is held to the ranges a write is.
@@ -1275,9 +1290,9 @@ live folder is deleted before anything records.
 - `warn_pre_release`: Whether this construction fires the pre-release FutureWarning -- the factory's own call and the scope constructor's. A host that ships with the API passes False; a separately shipped caller leaves the default.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
-- `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back; otherwise the session's `shutdown()` does.
+- `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back once it has heard the raise; otherwise the session's `shutdown()` does.
 - `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
-- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, and the teardown runs as for any other. None (the default) reports the steps to the log only.
+- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `CancelledError` is the cancel above. None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
 **Raises**

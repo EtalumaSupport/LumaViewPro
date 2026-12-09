@@ -11,7 +11,7 @@ later as bad stored settings.
 Now the scope reads both, once, from the folder it was started on, before
 anything starts. The session, runtime state, autofocus and the run read that
 copy. A file that cannot be used stops the bring-up with one error naming it,
-and nothing is posted or left running.
+reported once, by the factory, and nothing else is posted or left running.
 """
 
 import json
@@ -163,8 +163,12 @@ def test_an_unusable_catalogue_stops_the_bring_up_before_anything_starts(
         notifications.remove_listener(listener)
 
     assert failure.value.file_path == root / 'data' / name
-    assert posted == []
-    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    # The refusal itself is the one report, made by the factory; nothing
+    # that started reports anything of its own.
+    assert [n.reason for n in posted] == ['installation_file_unusable']
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert [r.name for r in errors] == ['LVP.outcomes']
+    assert 'InstallationFileError' in errors[0].getMessage()
     assert _settle(before) == set(), 'a thread was left running by a refused bring-up'
 
 

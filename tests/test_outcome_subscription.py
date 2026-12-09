@@ -13,13 +13,24 @@ reached nobody but the log. Now a client subscribes on the Session (at
 from __future__ import annotations
 
 import logging
+import threading
+from concurrent.futures import CancelledError
 from typing import ClassVar
 
 import pytest
 
+from _lumascope import lvp_logger
+from _lumascope.lvp_logger import OUTCOME_ID_MARK, custom_except_hook
 from _lumascope.modules.lumascope_api.illumination import LedReading, LedState
+from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 
-from _lumascope.modules.exceptions import Notice, ProtocolRunRefusedError, RefusalCause
+from _lumascope.modules.exceptions import (
+    CatalogNameRefusedError,
+    Notice,
+    ProtocolRunRefusedError,
+    RefusalCause,
+    SettingRefusedError,
+)
 from _lumascope.modules.notification_center import NotificationCenter, OutcomeKind, notifications
 from _lumascope.modules.scope_session import ScopeSession, _scheduler_callback_error
 from tests.settings_fixtures import complete_settings
@@ -91,6 +102,8 @@ class TestBringUpIsHeard:
                 simulate=True,
                 outcome_listener=heard.append,
             )
+        # It heard the raise before it was given back.
+        heard.clear()
         notifications.error('Hardware', 'After', 'a post after the failed compose')
 
         assert heard == [], 'a host composing again would hear every outcome twice'
@@ -108,6 +121,202 @@ class TestBringUpIsHeard:
         notifications.error('Hardware', 'After', 'a post after shutdown')
 
         assert heard == []
+
+
+def _create_on_a_thread_of_its_own(**kwargs):
+    """Run ``create`` as a customer's window does, off its UI thread; its session or raise.
+
+    The listener given in ``kwargs`` hears on this thread; the raise is
+    handed back to the caller's thread here, as a window hands it to its
+    UI thread.
+    """
+    done: dict = {}
+
+    def _bring_up():
+        try:
+            done['session'] = ScopeSession.create(**kwargs)
+        except BaseException as raised:
+            done['raised'] = raised
+
+    thread = threading.Thread(target=_bring_up, name='bring-up')
+    thread.start()
+    thread.join()
+    return done
+
+
+class TestABringUpRaiseIsReportedOnce:
+    """``create`` reports its own raise to its listener before it takes the listener back."""
+
+    def test_a_refused_model_is_heard_once_before_create_raises(self, tmp_path):
+        heard = []
+
+        done = _create_on_a_thread_of_its_own(
+            settings=complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            simulated_scope=SimulatedScope(model='LS999'),
+            outcome_listener=heard.append,
+        )
+
+        raised = done['raised']
+        assert isinstance(raised, CatalogNameRefusedError)
+        assert raised.reason == 'model_unknown'
+        told = [n for n in heard if n.reason == 'model_unknown']
+        assert len(told) == 1
+        assert told[0].kind == OutcomeKind.REFUSAL
+        assert told[0].shown
+
+    def test_a_refused_settings_dict_is_heard_once_before_create_raises(self, tmp_path):
+        # Refused while the handed dict is prepared, before anything is built.
+        heard = []
+
+        done = _create_on_a_thread_of_its_own(
+            settings=complete_settings(live_folder=str(tmp_path), jpg_quality=500),
+            simulate=True,
+            outcome_listener=heard.append,
+        )
+
+        raised = done['raised']
+        assert isinstance(raised, SettingRefusedError)
+        assert raised.reason == 'out_of_range'
+        told = [n for n in heard if n.reason == 'out_of_range']
+        assert len(told) == 1
+        assert told[0].kind == OutcomeKind.REFUSAL
+
+    def test_a_raise_already_reported_where_it_happened_is_heard_once(self, tmp_path, monkeypatch):
+        # A raise a lane's wait has already reported (``notifications.reported``)
+        # reaches create as the same object; its caller's report adds nothing.
+        import _lumascope.modules.lumascope_api as lumascope_api
+
+        lost = _StreamStoppedError('the camera stopped')
+
+        def _reported_then_raised(*_args, **_kwargs):
+            notifications.report_outcome(lost, solicited=False, category='Camera')
+            raise lost
+
+        # a stand-in by design: the simulator has no fault that a lane reports
+        # and then raises out of the scope's construction.
+        monkeypatch.setattr(lumascope_api, 'Lumascope', _reported_then_raised)
+        heard = []
+
+        done = _create_on_a_thread_of_its_own(
+            settings=complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            outcome_listener=heard.append,
+        )
+
+        assert done['raised'] is lost
+        assert len(heard) == 1
+        assert heard[0].kind == OutcomeKind.FAULT
+
+    def test_a_caller_reporting_the_raise_again_adds_nothing(self, tmp_path, caplog):
+        heard = []
+        done = _create_on_a_thread_of_its_own(
+            settings=complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            simulated_scope=SimulatedScope(model='LS999'),
+            outcome_listener=heard.append,
+        )
+        notifications.add_listener(heard.append)
+        try:
+            with caplog.at_level(logging.DEBUG):
+                caplog.clear()
+                notifications.report_outcome(done['raised'], solicited=True, category='Host')
+        finally:
+            notifications.remove_listener(heard.append)
+
+        assert [n.reason for n in heard] == ['model_unknown']
+        assert 'model_unknown' not in caplog.text
+
+    def test_a_cancel_from_on_progress_is_logged_and_never_shown(self, tmp_path, caplog):
+        def _cancelled(_percent, _step):
+            raise CancelledError()
+
+        heard = []
+        with caplog.at_level(logging.INFO, logger='LVP.outcomes'):
+            done = _create_on_a_thread_of_its_own(
+                settings=complete_settings(live_folder=str(tmp_path)),
+                simulate=True,
+                outcome_listener=heard.append,
+                on_progress=_cancelled,
+            )
+
+        assert isinstance(done['raised'], CancelledError)
+        assert [
+            r for r in caplog.records if r.name == 'LVP.outcomes' and 'CancelledError' in r.message
+        ]
+        assert heard == []
+
+    def test_a_keyboard_interrupt_from_on_progress_is_not_reported(self, tmp_path, caplog):
+        def _interrupted(_percent, _step):
+            raise KeyboardInterrupt()
+
+        heard = []
+        with caplog.at_level(logging.DEBUG, logger='LVP.outcomes'):
+            done = _create_on_a_thread_of_its_own(
+                settings=complete_settings(live_folder=str(tmp_path)),
+                simulate=True,
+                outcome_listener=heard.append,
+                on_progress=_interrupted,
+            )
+
+        assert isinstance(done['raised'], KeyboardInterrupt)
+        assert 'KeyboardInterrupt' not in caplog.text
+        assert heard == []
+
+    def test_a_reported_raise_reaching_the_crash_hook_is_logged_with_its_traceback_once(
+        self, tmp_path, caplog
+    ):
+        done = _create_on_a_thread_of_its_own(
+            settings=complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            simulated_scope=SimulatedScope(model='LS999'),
+        )
+        raised = done['raised']
+
+        with caplog.at_level(logging.DEBUG):
+            caplog.clear()
+            custom_except_hook(type(raised), raised, raised.__traceback__)
+
+        crash = [r for r in caplog.records if 'CRASH' in r.getMessage()]
+        assert len(crash) == 1
+        assert 'Traceback' not in caplog.text
+        assert f'logged as outcome {getattr(raised, OUTCOME_ID_MARK)}' in crash[0].getMessage()
+
+    def test_an_unreported_raise_reaching_the_crash_hook_keeps_its_traceback(self, caplog):
+        try:
+            raise _StreamStoppedError('never reported')
+        except _StreamStoppedError as raised:
+            unreported = raised
+
+        with caplog.at_level(logging.DEBUG):
+            custom_except_hook(type(unreported), unreported, unreported.__traceback__)
+
+        assert 'Traceback' in caplog.text
+        assert 'never reported' in caplog.text
+
+    def test_a_reported_raise_ending_a_thread_is_named_without_a_second_traceback(
+        self, tmp_path, caplog, monkeypatch
+    ):
+        # Qt's bring-up thread, or any thread a host runs create on, that
+        # lets the raise go.
+        monkeypatch.setattr(threading, 'excepthook', lvp_logger._thread_except_hook)
+
+        def _bring_up():
+            ScopeSession.create(
+                complete_settings(live_folder=str(tmp_path)),
+                simulate=True,
+                simulated_scope=SimulatedScope(model='LS999'),
+            )
+
+        with caplog.at_level(logging.DEBUG):
+            thread = threading.Thread(target=_bring_up, name='bring-up')
+            thread.start()
+            thread.join()
+
+        crash = [r for r in caplog.records if 'CRASH' in r.getMessage()]
+        assert len(crash) == 1
+        assert "in thread 'bring-up', logged as outcome" in crash[0].getMessage()
+        assert 'Traceback' not in crash[0].getMessage()
 
 
 class TestWhatASubscriberHears:

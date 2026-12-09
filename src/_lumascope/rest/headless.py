@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # So is a stored name the installation's catalogues do not hold -- a
     # model, on a scope whose board names none: the GUI would come up on the
-    # template and ask.
+    # template and ask. The factory has logged it; the terminal is told.
     try:
         session = ScopeSession.create(
             settings=settings,
@@ -105,7 +105,6 @@ def main(argv: list[str] | None = None) -> int:
             settings_file=ScopeSession.user_settings_file(installation_path),
         )
     except CatalogNameRefusedError as e:
-        logger.error(f'[REST     ] {e}')
         print(e, file=sys.stderr)
         instance_lock.close()
         return 1

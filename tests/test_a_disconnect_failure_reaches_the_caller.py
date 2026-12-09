@@ -238,7 +238,9 @@ def test_a_failed_construction_keeps_its_fault_and_reports_the_disconnect(monkey
         ScopeSession.create(complete_settings(), simulate=True)
 
     assert excinfo.value is construction_error
-    assert [type(e) for e in reported] == [ScopeDisconnectFailedError]
+    # The factory reports its own fault first, then the part that did not shut down.
+    assert reported[0] is construction_error
+    assert [type(e) for e in reported[1:]] == [ScopeDisconnectFailedError]
 
 
 def test_a_failed_bring_up_keeps_its_fault_and_reports_the_disconnect(monkeypatch, tmp_path):
@@ -251,7 +253,9 @@ def test_a_failed_bring_up_keeps_its_fault_and_reports_the_disconnect(monkeypatc
         ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
 
     assert excinfo.value is configure_error
-    assert [type(e) for e in reported] == [ScopeDisconnectFailedError]
+    # The factory reports its own fault first, then the part that did not shut down.
+    assert reported[0] is configure_error
+    assert [type(e) for e in reported[1:]] == [ScopeDisconnectFailedError]
 
 
 # parametrize-justified: each model is its own motor driver over its own simulated board
