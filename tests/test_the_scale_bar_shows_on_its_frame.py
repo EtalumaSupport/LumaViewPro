@@ -176,7 +176,18 @@ def test_a_capture_draws_the_bar_its_frame_needs_with_no_gui(sim_scope, pattern,
     frame_value = 255 if pattern == 'white' else 0
     bar = image != frame_value
     assert bar.sum() > 20, 'no bar was drawn'
-    assert set(np.unique(image[bar])) == ({0} if bar_is_black else {255})
+    bar_value = 0 if bar_is_black else 255
+    # Red once in a loaded full suite with values 13 and up beside the bar,
+    # cause unknown: the message carries what the frame held, in full.
+    stray = bar & (image != bar_value)
+    values, counts = np.unique(image[bar], return_counts=True)
+    rows, columns = np.nonzero(stray)
+    assert not stray.any(), (
+        f'the bar is not all {bar_value}: values off the frame and their counts '
+        f'{dict(zip(values.tolist(), counts.tolist(), strict=True))}; the stray ones in rows '
+        f'{rows.min()}-{rows.max()}, columns {columns.min()}-{columns.max()} of '
+        f'{image.shape}; the frame mean {image.mean():.2f}'
+    )
 
 
 @pytest.mark.parametrize('kind', ['protocol', 'diagnostic', 'recording', 'home'])
