@@ -260,7 +260,7 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=['data\\icons\\icon.ico'],
-    version=exe_version_info('.', app_name, 'LumaViewPro'),
+    version=exe_version_info('.', app_name, '{product}'),
 )
 
 # The FX2 driver step (src/_lumascope/modules/fx2_driver_step.py), which Repair and the
@@ -296,7 +296,7 @@ driver_step_exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=['data\\icons\\icon.ico'],
-    version=exe_version_info('.', 'lvp_fx2_driver_step', 'LumaViewPro Lumascope Classic driver step'),
+    version=exe_version_info('.', 'lvp_fx2_driver_step', '{product} Lumascope Classic driver step'),
 )
 
 coll = COLLECT(

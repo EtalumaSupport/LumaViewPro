@@ -5,7 +5,8 @@ Explorer's Details tab, Task Manager and Windows' own prompts read an exe's
 company, product and version from its version resource; an exe without one
 shows them blank. ``build.ps1`` writes ``VERSION_FILE`` into the clone before
 PyInstaller runs, holding the company (the name on Etaluma's certificate, the
-one value the MSI and the bundle are also given), ``version.txt``'s first line
+one value the MSI and the bundle are also given), the installed product's name
+(the MSI's and the bundle's ProductName), ``version.txt``'s first line
 and the installer's four-part version (``Get-InstallerVersion``, the one rule
 for it). The release spec passes ``exe_version_info`` to each ``EXE(...)``, and
 ``build.ps1`` reads each exe's resource back and refuses the build when it is
@@ -21,11 +22,13 @@ import json
 import os
 
 VERSION_FILE = 'exe_version.json'
-PRODUCT = 'LumaViewPro'
 
 
 def exe_version_strings(build_root: str, exe_name: str, description: str) -> dict[str, str] | None:
     """Return the resource's string table for ``exe_name``, or None with no version file.
+
+    ``description`` is the exe's FileDescription with ``{product}`` where the
+    product's name goes, so the name is the build's one spelling.
 
     Raises:
         SystemExit: the version file is there but is not the build's handoff,
@@ -38,21 +41,23 @@ def exe_version_strings(build_root: str, exe_name: str, description: str) -> dic
         handoff = json.load(file)
     try:
         company = handoff['company']
+        product = handoff['product']
         version = handoff['version']
         file_version = handoff['file_version']
     except KeyError as missing:
         raise SystemExit(
-            f'{path} names no {missing}: build.ps1 writes company, version and file_version.'
+            f'{path} names no {missing}: '
+            'build.ps1 writes company, product, version and file_version.'
         ) from None
     file_version_parts(file_version)
     return {
         'CompanyName': company,
-        'FileDescription': description,
+        'FileDescription': description.format(product=product),
         'FileVersion': file_version,
         'InternalName': exe_name,
         'LegalCopyright': f'\N{COPYRIGHT SIGN} {company}',
         'OriginalFilename': f'{exe_name}.exe',
-        'ProductName': PRODUCT,
+        'ProductName': product,
         'ProductVersion': version,
     }
 

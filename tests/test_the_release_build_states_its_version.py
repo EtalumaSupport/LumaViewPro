@@ -1,14 +1,15 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Every exe the Windows release build makes states who made it and which release it is.
 
-``build.ps1`` hands the spec the company, the release and its four parts in
-``exe_version.json``; ``exe_version_info`` turns that into each exe's version
-resource, which Explorer's Details tab and Windows' prompts read. An ``EXE``
-left without it ships a blank resource and every build still succeeds, so the
-spec is held to it here. The MSI and the bundle take the same company from the
-build, never a spelling of their own. PyInstaller and WiX do not run here, and
-PyInstaller's resource classes need pefile, which only the Windows build
-installs; ``build.ps1`` reads each built exe's resource back on Windows.
+``build.ps1`` hands the spec the company, the product, the release and its four
+parts in ``exe_version.json``; ``exe_version_info`` turns that into each exe's
+version resource, which Explorer's Details tab and Windows' prompts read. An
+``EXE`` left without it ships a blank resource and every build still succeeds,
+so the spec is held to it here. The MSI and the bundle take the same company
+and product from the build, never a spelling or a default of their own.
+PyInstaller and WiX do not run here, and PyInstaller's resource classes need
+pefile, which only the Windows build installs; ``build.ps1`` reads each built
+exe's resource back on Windows.
 """
 
 from __future__ import annotations
@@ -67,50 +68,73 @@ def test_every_exe_the_spec_builds_is_given_the_version_resource():
 
 
 def test_the_resource_states_the_company_product_and_release_handed_over(tmp_path):
+    # A product other than today's, so a name the helper spelled itself fails.
     _write_handoff(
-        tmp_path, company='Etaluma, Inc.', version='4.0.0-beta51', file_version='4.0.0.51'
+        tmp_path,
+        company='Etaluma, Inc.',
+        product='Imager',
+        version='4.0.0-beta51',
+        file_version='4.0.0.51',
     )
 
-    strings = exe_version_info.exe_version_strings(str(tmp_path), 'lumaviewpro', 'LumaViewPro')
+    strings = exe_version_info.exe_version_strings(
+        str(tmp_path), 'lvp_fx2_driver_step', '{product} Lumascope Classic driver step'
+    )
 
     assert strings == {
         'CompanyName': 'Etaluma, Inc.',
-        'FileDescription': 'LumaViewPro',
+        'FileDescription': 'Imager Lumascope Classic driver step',
         'FileVersion': '4.0.0.51',
-        'InternalName': 'lumaviewpro',
+        'InternalName': 'lvp_fx2_driver_step',
         'LegalCopyright': '\N{COPYRIGHT SIGN} Etaluma, Inc.',
-        'OriginalFilename': 'lumaviewpro.exe',
-        'ProductName': 'LumaViewPro',
+        'OriginalFilename': 'lvp_fx2_driver_step.exe',
+        'ProductName': 'Imager',
         'ProductVersion': '4.0.0-beta51',
     }
     assert exe_version_info.file_version_parts(strings['FileVersion']) == (4, 0, 0, 51)
 
 
 def test_a_spec_run_by_hand_builds_its_exes_with_no_resource(tmp_path):
-    assert exe_version_info.exe_version_info(str(tmp_path), 'lumaviewpro', 'LumaViewPro') is None
+    assert exe_version_info.exe_version_info(str(tmp_path), 'lumaviewpro', '{product}') is None
 
 
 def test_a_file_version_that_is_not_four_integers_is_refused(tmp_path):
-    _write_handoff(tmp_path, company='Etaluma, Inc.', version='4.0.0-beta51', file_version='4.0.0')
+    _write_handoff(
+        tmp_path,
+        company='Etaluma, Inc.',
+        product='LumaViewPro',
+        version='4.0.0-beta51',
+        file_version='4.0.0',
+    )
 
     with pytest.raises(SystemExit, match=r"four integers.*'4\.0\.0'"):
-        exe_version_info.exe_version_strings(str(tmp_path), 'lumaviewpro', 'LumaViewPro')
+        exe_version_info.exe_version_strings(str(tmp_path), 'lumaviewpro', '{product}')
 
 
-def test_a_handoff_missing_the_company_is_refused(tmp_path):
-    _write_handoff(tmp_path, version='4.0.0-beta51', file_version='4.0.0.51')
+def test_a_handoff_missing_the_product_is_refused(tmp_path):
+    # What a v19 build.ps1 writes: the company, never the product.
+    _write_handoff(
+        tmp_path, company='Etaluma, Inc.', version='4.0.0-beta51', file_version='4.0.0.51'
+    )
 
-    with pytest.raises(SystemExit, match="names no 'company'"):
-        exe_version_info.exe_version_strings(str(tmp_path), 'lumaviewpro', 'LumaViewPro')
+    with pytest.raises(SystemExit, match="names no 'product'"):
+        exe_version_info.exe_version_strings(str(tmp_path), 'lumaviewpro', '{product}')
 
 
-def test_the_msi_and_the_bundle_take_their_manufacturer_from_the_build():
+def test_the_msi_and_the_bundle_default_none_of_the_values_the_build_passes():
     build = (REPO_ROOT / 'scripts' / 'appBuild' / 'build.ps1').read_text(encoding='utf-8-sig')
-    for wxs in ('Package.wxs', 'Bundle.wxs'):
+    passed = {
+        'Package.wxs': ('ProductName', 'Manufacturer', 'Version'),
+        'Bundle.wxs': ('ProductName', 'Manufacturer', 'ProductVersion'),
+    }
+    defaulted = []
+    for wxs, names in passed.items():
         source = (WIX / wxs).read_text(encoding='utf-8-sig')
-        assert '$(var.Manufacturer)' in source, f'{wxs} no longer names its Manufacturer'
-        assert not re.search(r'<\?define\s+Manufacturer\b', source), (
-            f'{wxs} defines a Manufacturer of its own'
-        )
-    # Both wix builds, the MSI's and the bundle's, pass the one company.
+        for name in names:
+            assert f'$(var.{name})' in source, f'{wxs} no longer names {name}'
+            if re.search(rf'<\?define\s+{name}\b', source):
+                defaulted.append(f'{wxs}: {name}')
+    assert not defaulted, f'a default of its own for a value the build passes: {defaulted}'
+    # Both wix builds, the MSI's and the bundle's, pass the one company and product.
     assert build.count('\'-d\', "Manufacturer=$publisher_name"') == 2
+    assert build.count('\'-d\', "ProductName=$product_installed"') == 2

@@ -155,7 +155,13 @@ $ErrorActionPreference = "Stop"
 # given the same company as their Manufacturer, which Package.wxs and
 # Bundle.wxs no longer default. A v18 copy passes no Manufacturer and the
 # MSI fails, so MIN_BUILD_SCRIPT_VERSION is 19.
-$script_version = 19
+#
+# v20: the product name is spelled once, $product_installed, and handed to
+# the spec in exe_version.json beside the company; Package.wxs and
+# Bundle.wxs no longer default ProductName or the version, so a value the
+# build failed to pass fails the MSI. A v19 copy hands the spec no product
+# and the spec refuses it, so MIN_BUILD_SCRIPT_VERSION is 20.
+$script_version = 20
 
 $repo_url = "https://github.com/EtalumaSupport/LumaViewPro.git"
 $script_dir = Split-Path -Parent $PSCommandPath
@@ -852,7 +858,8 @@ if ($stamped -cnotmatch '^[\x20-\x7E]+$') {
 }
 Write-Host "Build ID: $build_id"
 
-$product = "LumaViewPro-$version"
+$product_installed = "LumaViewPro"
+$product = "$product_installed-$version"
 
 # Two names, because they answer different questions.
 #
@@ -876,7 +883,6 @@ $product = "LumaViewPro-$version"
 # The version stays visible where it belongs: Add/Remove Programs (from
 # ProductVersion), the app's own banner, version.txt, and support
 # bundles.
-$product_installed = "LumaViewPro"
 
 # The per-build output folder, established here rather than at the MSI step
 # because the diagnostics written during PyInstaller belong in it too. It
@@ -893,9 +899,10 @@ Write-Host "Installer version (4-part): $wix_ver"
 
 # Each exe's version resource, handed to the spec beside build_id.txt: the
 # company Windows shows (the certificate's name, the MSI's and the bundle's
-# Manufacturer), the release and its four parts (exe_version_info.py).
+# Manufacturer), the installed product's name (the MSI's and the bundle's
+# ProductName), the release and its four parts (exe_version_info.py).
 $exe_version_file = Join-Path $clone "exe_version.json"
-$exe_version = [ordered]@{ company = $publisher_name; version = $version; file_version = $wix_ver }
+$exe_version = [ordered]@{ company = $publisher_name; product = $product_installed; version = $version; file_version = $wix_ver }
 [System.IO.File]::WriteAllText($exe_version_file, ($exe_version | ConvertTo-Json))
 
 Write-Host "`n======================================="
@@ -1050,12 +1057,12 @@ if ($pyi_exit -ne 0) { Write-Host "ERROR: PyInstaller failed"; Set-Location $bui
 # spec: a blank resource ships a blank Details tab and no publisher's name.
 foreach ($exe_name in @("lumaviewpro.exe", "lvp_fx2_driver_step.exe")) {
     $resource = (Get-Item (Join-Path ".\dist\lumaviewpro" $exe_name)).VersionInfo
-    if ($resource.CompanyName -ne $publisher_name -or $resource.ProductVersion -ne $version -or $resource.FileVersion -ne $wix_ver) {
-        Write-Host "ERROR: $exe_name's version resource reads company '$($resource.CompanyName)', product version '$($resource.ProductVersion)', file version '$($resource.FileVersion)'; the build handed over '$publisher_name', '$version', '$wix_ver'."
+    if ($resource.CompanyName -ne $publisher_name -or $resource.ProductName -ne $product_installed -or $resource.ProductVersion -ne $version -or $resource.FileVersion -ne $wix_ver) {
+        Write-Host "ERROR: $exe_name's version resource reads company '$($resource.CompanyName)', product '$($resource.ProductName)', product version '$($resource.ProductVersion)', file version '$($resource.FileVersion)'; the build handed over '$publisher_name', '$product_installed', '$version', '$wix_ver'."
         Set-Location $build_dir
         Exit 1
     }
-    Write-Host "Version resource: $exe_name, $($resource.CompanyName), $($resource.ProductVersion), $($resource.FileVersion)"
+    Write-Host "Version resource: $exe_name, $($resource.CompanyName), $($resource.ProductName), $($resource.ProductVersion), $($resource.FileVersion)"
 }
 
 # Only the output folder survives the _tmp cleanup, so every freeze
