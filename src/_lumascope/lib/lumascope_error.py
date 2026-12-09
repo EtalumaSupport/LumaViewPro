@@ -191,9 +191,8 @@ class LumascopeError(BaseException):
             reason; it may hold more reasons than the class carries, where
             it is a store several classes share.
         notice_level: How much a notice matters (``NoticeLevel``): its
-            class's one level, or its reason's. Every notice declares it,
-            as ``notice_level`` or, where its reasons differ, as
-            ``notice_levels`` keyed by reason; no other kind states one.
+            class's one level, or its reason's where its reasons differ.
+            Every notice's type declares it; no other kind states one.
         remedy: The ``Remedy`` that answers this outcome, when one exists;
             the reporter then shows it as an offer to take it. Set per
             instance: one reason of a type can have a remedy that its others

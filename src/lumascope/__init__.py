@@ -39,6 +39,7 @@ from _lumascope.drivers.usb_driver_binding import (
 from _lumascope.lib.lumascope_error import (
     Fault,
     LumascopeError,
+    NoticeLevel,
     RefusalCause,
 )
 from _lumascope.lvp_logger import (
@@ -614,6 +615,7 @@ __all__ = [
     'NoSavedFocusError',
     'NoWireFormError',
     'Notice',
+    'NoticeLevel',
     'Notification',
     'Objective',
     'ObjectiveQuestion',

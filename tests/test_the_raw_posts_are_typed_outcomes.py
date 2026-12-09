@@ -16,6 +16,7 @@ from __future__ import annotations
 import pytest
 
 import _lumascope.modules.exceptions as exc
+from _lumascope.lib.lumascope_error import NoticeLevel
 from _lumascope.modules.notification_center import OutcomeKind, Severity, notifications
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
@@ -206,3 +207,29 @@ def test_an_exposure_exactly_at_the_floor_is_not_called_below_it():
     words = str(exc.ExposureAtMinimumNotice(1.0, 1.0))
 
     assert 'settled at 1 ms, at or below the 1 ms usable floor' in words
+
+
+def test_a_notice_is_headed_by_its_level_under_its_types_title(centre_posts):
+    """The level is read from the notice's type; the heading puts it before
+    the title, and the title stays the type's, so every record that names a
+    title reads the same string. A refusal has no level."""
+    for outcome in (
+        exc.WindowsUpdateNotice(
+            restart_waiting=True, update_source_reachable=False, drivers_excluded=False
+        ),
+        exc.ExposureAtMaximumNotice(200.0, 20.0),
+        exc.HyperstacksSavingNotice(),
+        exc.ProtocolRunRefusedError('already_running', 'A run is live.'),
+    ):
+        notifications.report_outcome(outcome, solicited=True, category='Test')
+
+    assert [(n.title, n.notice_level, n.heading) for n in centre_posts] == [
+        ('Windows Can Stop a Run', NoticeLevel.WARNING, 'Warning: Windows Can Stop a Run'),
+        ('Exposure at the Maximum', NoticeLevel.CAUTION, 'Caution: Exposure at the Maximum'),
+        ('Saving Hyperstacks', NoticeLevel.NONE, 'Saving Hyperstacks'),
+        (
+            exc.ProtocolRunRefusedError.titles['already_running'],
+            None,
+            exc.ProtocolRunRefusedError.titles['already_running'],
+        ),
+    ]

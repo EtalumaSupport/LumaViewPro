@@ -1159,6 +1159,7 @@ OPEN_STRINGS: dict[str, str] = {
     'NamespaceHealth.namespace field': _PLUGIN,
     'Notification.category field': _CATEGORY,
     'Notification.detail field': _PROSE,
+    'Notification.heading return': _PROSE,
     'Notification.operation_key field': _KEY,
     'Notification.reason field': _REASON,
     'Notification.title field': _PROSE,

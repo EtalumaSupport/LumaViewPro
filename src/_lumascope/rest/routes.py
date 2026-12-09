@@ -27,6 +27,7 @@ import typing
 import pydantic
 
 from _lumascope.modules import api_surface, wire_encoding
+from _lumascope.lib.lumascope_error import NoticeLevel
 from _lumascope.modules.exceptions import RefusalCause
 from _lumascope.modules.notification_center import Outcome, OutcomeKind
 from _lumascope.modules.operation import Operation
@@ -682,6 +683,11 @@ class Problem(pydantic.BaseModel):
     reason: str | None = pydantic.Field(description='What a client branches on.')
     cause: typing.Literal[tuple(cause.value for cause in RefusalCause)] | None = pydantic.Field(
         description='Whether the same request could succeed later; null for a fault.'
+    )
+    notice_level: typing.Literal[tuple(level.value for level in NoticeLevel)] | None = (
+        pydantic.Field(
+            description='How much a notice matters, as its type declares; null for every other kind.'
+        )
     )
     remedy: _REMEDY = pydantic.Field(
         description='The one action that answers the outcome, when one exists, whatever its kind.'

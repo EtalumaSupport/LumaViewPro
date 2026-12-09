@@ -289,8 +289,8 @@ class Notice(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     could succeed later, as a refusal's does; one that is only reported maps
     it to None.
 
-    Every notice declares how much it matters, ``notice_level`` (a
-    ``NoticeLevel``), or ``notice_levels`` keyed by reason where its reasons
+    Every notice's type declares how much it matters, ``notice_level`` (a
+    ``NoticeLevel``), one for the type or one per reason where its reasons
     differ: ``WARNING`` when its case can lose a run or its data, or leaves
     the scope unable to do what it is asked until the person acts;
     ``CAUTION`` when it may slow or degrade the work, or leaves something

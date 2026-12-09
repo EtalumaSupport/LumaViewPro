@@ -613,7 +613,9 @@ def outcome_fields(exception: BaseException, form: Callable[[object], object]) -
     outcome and a record carries for a refusal it holds: ``kind``,
     ``reason`` (None when the type declares none), ``cause`` (the
     ``RefusalCause``, whether the same request could succeed later; None
-    for a fault and a notice that has none), ``title`` (the generic
+    for a fault and a notice that has none), ``notice_level`` (the
+    ``NoticeLevel`` a notice's type declares; None for every other kind),
+    ``title`` (the generic
     fault heading when it declares none), ``detail`` (the words a person
     reads: a developer's words go to the log, never to the client) and
     ``remedy``.
@@ -630,6 +632,7 @@ def outcome_fields(exception: BaseException, form: Callable[[object], object]) -
         'kind': outcome.kind.value,
         'reason': outcome.reason or None,
         'cause': form(outcome.cause),
+        'notice_level': form(outcome.notice_level),
         'title': outcome.title or UNTYPED_FAULT_TITLE,
         'detail': outcome.shown_words,
         'remedy': form(outcome.remedy),

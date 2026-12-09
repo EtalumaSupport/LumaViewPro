@@ -35,7 +35,7 @@ import sys
 import types
 import typing
 
-from _lumascope.lib.lumascope_error import Fault, LumascopeError, defined_classes
+from _lumascope.lib.lumascope_error import Fault, LumascopeError, _stated, defined_classes
 from _lumascope.modules import common_utils, settings_paths, wire_encoding
 from _lumascope.modules.api_surface import (
     API,
@@ -91,7 +91,7 @@ PRIVATE_PATH = re.compile(r'\b_lumascope\b|(?<![\w/.])src/')
 # (``tests/guards/test_an_outcomes_published_fields_reach_its_problem.py``),
 # and the root is on the floor layer, which may not import the marker.
 OUTCOME_FIELDS: dict[type, tuple[str, ...]] = {
-    LumascopeError: ('reason', 'cause', 'title', 'remedy'),
+    LumascopeError: ('reason', 'cause', 'title', 'notice_level', 'remedy'),
 }
 
 # Each door a member's marks can name, with its meaning, from ``Admission``.
@@ -749,17 +749,6 @@ def _reasons(cls: type, index: _Index) -> str:
     return '| Reason | Cause | REST status |\n|---|---|---|\n' + '\n'.join(rows)
 
 
-def _title_of(cls: type, reason: str) -> str | None:
-    """The title *cls* states for *reason*: its one title, or the reason's row; None when it states none."""
-    for base in cls.__mro__:
-        stated = vars(base)
-        if isinstance(stated.get('title'), str):
-            return stated['title']
-        if 'titles' in stated:
-            return stated['titles'][reason]
-    return None
-
-
 # Outcomes met by a caller who cannot catch them by name, each said by where
 # it is met in place of a REST status: the server's own refusals carry their
 # statuses (``problems._SERVER_STATUS``), and the import's refusal is raised
@@ -783,7 +772,7 @@ def _answer(reason: str, carriers: list[type], index: _Index) -> str:
 
 
 def _reason_table(index: _Index) -> str:
-    """Every reason any outcome carries, published class or not: its kind, cause, title and answer.
+    """Every reason any outcome carries, published class or not: its kind, cause, title, level and answer.
 
     A reason means one thing wherever it is carried (``LumascopeError``'s
     check), so one row says it; a class a caller can catch is named beside
@@ -799,7 +788,11 @@ def _reason_table(index: _Index) -> str:
         first = carriers[0]
         kind = _kind(first).removeprefix('a ')
         cause = first.causes[reason]
-        title = next((t for c in carriers if (t := _title_of(c, reason)) is not None), None)
+        title = next(
+            (t for c in carriers if (t := _stated(c, reason, 'title', 'titles')) is not None),
+            None,
+        )
+        level = _stated(first, reason, 'notice_level', 'notice_levels')
         named = ', '.join(
             f'[`{c.__name__}`](#{c.__name__})'
             for c in carriers
@@ -811,10 +804,14 @@ def _reason_table(index: _Index) -> str:
             '--' if cause is None else cause.value,
             _answer(reason, carriers, index),
             '--' if title is None else title.replace('|', '\\|'),
+            '--' if level is None else level.value,
             named or '--',
         ]
         rows.append('| ' + ' | '.join(cells) + ' |')
-    head = '| Reason | Kind | Cause | Answer | Title | Class |\n|---|---|---|---|---|---|\n'
+    head = (
+        '| Reason | Kind | Cause | Answer | Title | Level | Class |\n'
+        '|---|---|---|---|---|---|---|\n'
+    )
     return head + '\n'.join(rows)
 
 
