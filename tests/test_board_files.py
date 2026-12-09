@@ -15,7 +15,7 @@ import serial
 import serial.tools.list_ports as list_ports
 
 from _lumascope.drivers import board_files
-from _lumascope.drivers.board_files import BoardFiles, firmware_stated
+from _lumascope.drivers.board_files import BoardFiles, firmware_stated, stated_by_a_5_0_board
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
     BoardPortFailedError,
@@ -228,6 +228,46 @@ def test_a_board_not_on_5_0_goes_to_the_entry_with_no_repl_sent(file_ports, fact
     assert b'REPL' not in board.sent()
     assert board.state == 'raw'
     files.leave_running('pass')
+
+
+def test_the_opening_keeps_what_the_running_firmware_answered_and_nothing_from_a_prompt(
+    file_ports,
+):
+    """A 5.0 board's answer states its board, build and chip; a field
+    board's states none of them; a board at its prompt or silent answered
+    nothing."""
+    five = ['OK board=led fw=5.0.0 build=cd061785 proto=1 mp=1.19.1 uid=e661410353494d01']
+    cases = {
+        'a 5.0 board': (
+            {
+                'answers': {'INFO': five, '>REPL#bf': ['OK #bf']},
+                'catches_ctrl_c': True,
+                'leaves_on': '>REPL#bf',
+            },
+            tuple(five),
+        ),
+        'a field board': ({'answers': {'INFO': FIELD_INFO}}, tuple(FIELD_INFO)),
+        'the prompt': ({'state': 'prompt'}, ()),
+        'silence': ({}, ()),
+    }
+    opened = {}
+    for case, (facts, _kept) in cases.items():
+        _scripted(file_ports, **facts)
+        files = _on_the_script()
+        opened[case] = files.opened
+        files.leave_running('pass')
+
+    assert opened == {case: kept for case, (_facts, kept) in cases.items()}
+    assert stated_by_a_5_0_board(opened['a 5.0 board']) == {
+        'board': 'led',
+        'fw': '5.0.0',
+        'build': 'cd061785',
+        'proto': '1',
+        'mp': '1.19.1',
+        'uid': 'e661410353494d01',
+    }
+    assert stated_by_a_5_0_board(opened['a field board']) is None
+    assert stated_by_a_5_0_board(()) is None
 
 
 # ---------------------------------------------------------------------------

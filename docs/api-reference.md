@@ -135,6 +135,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`InjectedFault`](#InjectedFault)
 - [`Judgment`](#Judgment)
 - [`Labware`](#Labware)
+- [`LedBoardIdentity`](#LedBoardIdentity)
 - [`LedBoardInfo`](#LedBoardInfo)
 - [`LedReading`](#LedReading)
 - [`LeftOutImage`](#LeftOutImage)
@@ -7188,6 +7189,7 @@ listener registry.
 | Member | Summary |
 |---|---|
 | [`add_led_listener`](#IlluminationAPI.add_led_listener) | Register a callback for LED state changes. |
+| [`board_identity`](#IlluminationAPI.board_identity) | Which serial LED board the scope is connected to, read with no exchange: the port, and what a 5.0 board stated of itself. |
 | [`led_off`](#IlluminationAPI.led_off) | Turn off a channel's LED, and wait for it. |
 | [`led_on`](#IlluminationAPI.led_on) | Turn on a channel's LED at the specified current, and wait for it. |
 | [`led_states`](#IlluminationAPI.led_states) | Every LED address of the attached board, as the API holds it: no board is asked. |
@@ -7215,6 +7217,23 @@ their own UI thread.
 **Args**
 
 - `listener`: `callable(reading: LedReading)`
+
+<a id="IlluminationAPI.board_identity"></a>
+### `IlluminationAPI.board_identity`
+
+```python
+def board_identity(self) -> LedBoardIdentity | None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Which serial LED board the scope is connected to, read with no
+exchange: the port, and what a 5.0 board stated of itself.
+
+**Returns**
+
+LedBoardIdentity | None: None with no LED board connected, and for one on no serial port (a Classic's, on the camera's USB device).
 
 <a id="IlluminationAPI.led_off"></a>
 ### `IlluminationAPI.led_off`
@@ -11689,6 +11708,20 @@ A well's width and height in mm.
 
 Its diameter both ways, or, where the catalog states none, its
 spacing on each axis, so each well fills its place in the grid.
+
+<a id="LedBoardIdentity"></a>
+## `lumascope.LedBoardIdentity`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`IlluminationAPI.board_identity`](#IlluminationAPI.board_identity).
+
+The serial LED board the scope came up with, as it was found.
+
+**Fields**
+
+- <a id="LedBoardIdentity.build"></a>`build`: `str | None` -- The build a 5.0 board stated at connect; None for the field and 3.0 firmwares, which state none.
+- <a id="LedBoardIdentity.port"></a>`port`: `str` -- The serial port's name.
+- <a id="LedBoardIdentity.uid"></a>`uid`: `str | None` -- The unique id of the chip a 5.0 board stated at connect; None for the field and 3.0 firmwares.
 
 <a id="LedBoardInfo"></a>
 ## `lumascope.LedBoardInfo`

@@ -21,6 +21,7 @@ The drivers satisfy these by duck typing; none inherits from them.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 
@@ -148,6 +149,23 @@ class ReportsDriverStatus(Protocol):
     def read_drv_status(self, axis: str) -> int | None: ...
 
 
+@dataclass(frozen=True)
+class SerialIdentity:
+    """The serial board a driver is connected to, as it was found.
+
+    Attributes:
+        port: The serial port's name, as the driver opened it.
+        build: The build a 5.0 board's ``INFO`` stated; None for a firmware
+            that states none.
+        uid: The unique id of the chip a 5.0 board's ``INFO`` stated; None
+            for a firmware that states none.
+    """
+
+    port: str
+    build: str | None
+    uid: str | None
+
+
 @runtime_checkable
 class LEDBoardProtocol(Protocol):
     """What the layers above the drivers call and read on every LED driver."""
@@ -217,6 +235,11 @@ class LEDBoardProtocol(Protocol):
     # Whether the board takes text commands; one that does is a
     # ``TakesTextCommands`` and a ``TakesLedTextCommands``.
     takes_text_commands: bool
+
+    # The serial board the driver connected to, read while it is connected;
+    # None for a board on no serial port (the Classic's FX2 and the
+    # simulator's stand-in). Read with no exchange.
+    def serial_identity(self) -> SerialIdentity | None: ...
 
 
 @runtime_checkable

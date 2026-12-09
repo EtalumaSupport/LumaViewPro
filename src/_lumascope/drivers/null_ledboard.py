@@ -136,6 +136,14 @@ class NullLEDBoard:
         """
         return False
 
+    def serial_identity(self) -> None:
+        """Null implementation: no board, on no port.
+
+        Returns:
+            None.
+        """
+        return None
+
     # ------------------------------------------------------------------
     # Write-only (no-ops)
     # ------------------------------------------------------------------

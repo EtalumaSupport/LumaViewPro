@@ -29,6 +29,7 @@ from typing import ClassVar, NamedTuple
 
 from _lumascope.drivers.board_link import LinkedBoard
 from _lumascope.drivers.exceptions import BoardPortFailedError, BoardReplyUnreadableError
+from _lumascope.drivers.protocols import SerialIdentity
 from _lumascope.drivers.registry import led_registry
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
 
@@ -166,6 +167,13 @@ class El0940LedBoard(LinkedBoard):
     def supports_firmware_stim(self) -> bool:
         """Whether the board lists the pulse train's verb in ``INFO``."""
         return _STIM_VERB in self.verbs
+
+    def serial_identity(self) -> SerialIdentity | None:
+        """The port, and the build and chip ``INFO`` stated at connect;
+        None once disconnected, the port and answer kept for the log."""
+        if not self.is_connected():
+            return None
+        return SerialIdentity(self.port, self.info.get('build'), self.info.get('uid'))
 
     # ------------------------------------------------------------------
     # The light

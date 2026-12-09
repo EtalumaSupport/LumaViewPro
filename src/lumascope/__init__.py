@@ -250,6 +250,7 @@ from _lumascope.modules.lumascope_api.frame_record import (
 )
 from _lumascope.modules.lumascope_api.illumination import (
     IlluminationAPI,
+    LedBoardIdentity,
     LedReading,
     LedState,
 )
@@ -582,6 +583,7 @@ __all__ = [
     'Judgment',
     'Labware',
     'LaneCallStillRunningError',
+    'LedBoardIdentity',
     'LedBoardInfo',
     'LedCommandSet',
     'LedReading',

@@ -486,6 +486,24 @@ class LedReading:
             )
 
 
+@api_fields('port', 'build', 'uid')
+@dataclass(frozen=True)
+class LedBoardIdentity:
+    """The serial LED board the scope came up with, as it was found.
+
+    Attributes:
+        port: The serial port's name.
+        build: The build a 5.0 board stated at connect; None for the field
+            and 3.0 firmwares, which state none.
+        uid: The unique id of the chip a 5.0 board stated at connect; None
+            for the field and 3.0 firmwares.
+    """
+
+    port: str
+    build: str | None
+    uid: str | None
+
+
 @dataclass(frozen=True)
 class _Held:
     """What the store holds for an address it does not hold dark.
@@ -1990,6 +2008,23 @@ class IlluminationAPI:
         if record is None or not record.led_addresses:
             return None
         return record.led_addresses[0]
+
+    @api(in_process=True)
+    def board_identity(self) -> LedBoardIdentity | None:
+        """Which serial LED board the scope is connected to, read with no
+        exchange: the port, and what a 5.0 board stated of itself.
+
+        Returns:
+            LedBoardIdentity | None: None with no LED board connected, and for
+                one on no serial port (a Classic's, on the camera's USB device).
+
+        Raises:
+            Nothing.
+        """
+        found = self._driver.serial_identity()
+        if found is None:
+            return None
+        return LedBoardIdentity(port=found.port, build=found.build, uid=found.uid)
 
     # --- Listeners ---
     @api(in_process=True, event=LedReading)

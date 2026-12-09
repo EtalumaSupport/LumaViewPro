@@ -174,6 +174,9 @@ class BoardFiles:
     failure is the one raised and a failure of the close is logged beside it.
 
     Attributes:
+        opened: The lines the running firmware answered the opening's
+            ``INFO`` with, as `_asked_for_5_0` read them; empty for a board
+            that answered nothing, at its prompt among them.
         answered: The lines the restarted firmware answered ``INFO`` with;
             empty until `close` has returned.
     """
@@ -191,6 +194,7 @@ class BoardFiles:
         self._label = label
         self._name = port
         self._unread = bytearray()
+        self.opened: tuple[str, ...] = ()
         self.answered: tuple[str, ...] = ()
         self._transport = backend.open_file_transport(port)
         self._port: _HeardPort | None = _HeardPort(self._transport.serial, port)
@@ -364,14 +368,18 @@ class BoardFiles:
         ``INFO`` as a plain line is the one request every firmware answers.
         A field firmware's answer, the prompt's and silence all go to the
         entry, which interrupts a running program and takes a board at
-        either REPL.
+        either REPL. The answer that decided is kept as ``opened``.
         """
         deadline = time.monotonic() + OPENING_ASK_S
         while time.monotonic() < deadline:
             lines = self._ask_info()
             if any(is_a_status_line_of_this_language(line) for line in lines):
+                self.opened = tuple(lines)
                 return True
-            if any(INFO_ANSWER_MARK in line or PROMPT_ANSWER_MARK in line for line in lines):
+            if any(INFO_ANSWER_MARK in line for line in lines):
+                self.opened = tuple(lines)
+                return False
+            if any(PROMPT_ANSWER_MARK in line for line in lines):
                 return False
         return False
 
@@ -554,12 +562,22 @@ def _info_of_a_5_0_board(text: str) -> dict[str, str] | None:
     return stated if 'board' in stated else None
 
 
-def firmware_stated(answered: tuple[str, ...]) -> str | None:
-    """The firmware an ``INFO`` answer names: a 5.0 board's ``fw=`` as it is,
-    else the version the field and 3.0 firmwares state, else their date."""
+def stated_by_a_5_0_board(answered: tuple[str, ...]) -> dict[str, str] | None:
+    """What a 5.0 board's ``INFO`` answer states of it, by key (``board``,
+    ``build``, ``uid`` among them); None for the answer of any other
+    firmware, and for none."""
     for text in answered:
         stated = _info_of_a_5_0_board(text)
         if stated is not None:
-            return stated.get('fw')
+            return stated
+    return None
+
+
+def firmware_stated(answered: tuple[str, ...]) -> str | None:
+    """The firmware an ``INFO`` answer names: a 5.0 board's ``fw=`` as it is,
+    else the version the field and 3.0 firmwares state, else their date."""
+    stated = stated_by_a_5_0_board(answered)
+    if stated is not None:
+        return stated.get('fw')
     version, date = version_and_date_stated('\n'.join(answered))
     return version or date

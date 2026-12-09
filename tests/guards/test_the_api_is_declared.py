@@ -1053,6 +1053,7 @@ _PATH = 'a file-system path or file name, in process'
 _CAMERA = "the camera's or its SDK's own word"
 _BOARD = "the board's own report, as its firmware gives it"
 _OS = "the operating system's own word"
+_SERIAL_PORT = "a serial port's name, as the operating system gives it"
 _PLUGIN = "a plugin's name, namespace or version, or the host callback it failed in"
 _CONTROL = "a control session's name or id"
 _VERSION = 'a version, as its source writes it'
@@ -1141,6 +1142,9 @@ OPEN_STRINGS: dict[str, str] = {
     'InjectedFault.member field': _MEMBER,
     'Labware.id field': _LABWARE,
     'Labware.standard field': _CATALOGUE_TEXT,
+    'LedBoardIdentity.build field': _BOARD,
+    'LedBoardIdentity.port field': _SERIAL_PORT,
+    'LedBoardIdentity.uid field': _BOARD,
     'LedBoardInfo.firmware_date field': _BOARD,
     'LedBoardInfo.firmware_version field': _BOARD,
     'LedReading.channel field': _CHANNEL,

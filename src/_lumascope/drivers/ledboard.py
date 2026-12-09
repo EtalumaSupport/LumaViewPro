@@ -16,6 +16,7 @@ from _lumascope.drivers.exceptions import (
     LedFirmwareWedgedError,
 )
 from _lumascope.drivers import host_clock
+from _lumascope.drivers.protocols import SerialIdentity
 from _lumascope.drivers.serialboard import SerialBoard
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.drivers.registry import led_registry
@@ -117,6 +118,17 @@ class LEDBoard(SerialBoard):
                 stuck-enabled board can still emit light.
         """
         self.exchange_command('LEDS_ENF')
+
+    def serial_identity(self) -> SerialIdentity | None:
+        """The port the board is on; None once disconnected. The field and
+        3.0 firmwares state no build and no chip.
+
+        Returns:
+            SerialIdentity | None: As ``LEDBoardProtocol.serial_identity``.
+        """
+        if not self.is_connected():
+            return None
+        return SerialIdentity(self.port, None, None)
 
     def supports_firmware_stim(self) -> bool:
         """Probe firmware for STIM command support. Result cached after first call.

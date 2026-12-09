@@ -3556,6 +3556,14 @@ class FX2LEDController:
         # finds the device unplugged, the LED is gone with it.
         return self._fx2 is not None and not self._fx2.removed
 
+    def serial_identity(self) -> None:
+        """The LED is on the camera's USB device, no serial port.
+
+        Returns:
+            None.
+        """
+        return None
+
     # -- Diagnostics / protocol completeness ------------------------------
 
     def get_status(self):

@@ -8,16 +8,19 @@ is the code the firmware gave the DAC. Nothing here has run on a board, and
 what an LED does at a current is unread.
 """
 
+import json
 import logging
 import time
 
 import pytest
 from serial.tools.list_ports_common import ListPortInfo
 
+from _lumascope.drivers import firmware_packages
 from _lumascope.drivers.board_link import build_request
 from _lumascope.drivers.el0940_ledboard import El0940LedBoard, commanded_tenths, current_text
 from _lumascope.drivers.exceptions import BoardReplyUnreadableError, BoardReportedError
 from _lumascope.drivers.firmware_packages import FIELD_LED_BUILD, LED_BUILDS
+from _lumascope.drivers.protocols import SerialIdentity
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.registry import DriverNotLiveError, led_registry
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID
@@ -29,6 +32,9 @@ from _lumascope.drivers.sim_wire.backend import (
 from _lumascope.drivers.sim_wire.port import REPL_PROMPT
 from tests.test_el0940_motorboard import _AnsweringPort
 from tests.wire_boards import led_5_0_on_the_wire, led_by_auto_on_the_wire
+
+# The chip id every simulated board states.
+_SIMULATED_UID = 'e661410353494d01'
 
 # How long a board may take to show its prompt before a test fails: a bound
 # on a failure, never a wait a pass depends on.
@@ -51,6 +57,24 @@ def test_a_5_0_led_board_is_found_with_the_limits_its_info_states():
     assert board.supports_firmware_stim() is False
     assert board.read_led_current(0) is None
     assert len(backend.opened) == 1
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_led_board_is_identified_by_its_port_build_and_chip_until_it_is_disconnected():
+    """What INFO stated at connect, read with no exchange; once the board is
+    disconnected nothing identifies it, though the driver keeps the port's
+    name for its log."""
+    board, backend = led_5_0_on_the_wire()
+    build = json.loads((firmware_packages.BUILDS / FIELD_LED_BUILD / 'MANIFEST.json').read_text())
+
+    # The simulator's chip id, as its machine.unique_id() answers.
+    assert board.serial_identity() == SerialIdentity(LED_DEVICE, build['build'], _SIMULATED_UID)
+    sent = len(backend.opened[0].written)
+    board.serial_identity()
+    assert len(backend.opened[0].written) == sent
+
+    board.disconnect()
+    assert board.serial_identity() is None
 
 
 def test_a_request_is_commanded_on_the_boards_step_of_a_tenth():
