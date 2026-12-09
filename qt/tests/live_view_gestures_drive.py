@@ -71,7 +71,10 @@ def main() -> None:
             session.light_shown_channel(True)
 
         live_view = LiveView(session)
+        # On the main display: a window on another display that sleeps or is unplugged is
+        # taken off the screen, and Qt paints no window off the screen.
         live_view.resize(800, 600)
+        live_view.move(app.primaryScreen().availableGeometry().topLeft())
         live_view.show()
         live_view.start()
         pump_until(lambda: live_view.stats().frames_drawn > 0, 20)
@@ -179,8 +182,13 @@ def main() -> None:
         held_past_its_time = center_is_black()
         # Frozen for 3 s in all: longer than any wait the drive's gestures make.
         pump_until(lambda: False, 1.0)
+        # Whether a frame is drawn again is judged only on the screen: Qt delivers no
+        # update() paint to a window the platform has taken off it (minimized, or on a
+        # display gone to sleep), while grabFramebuffer() still renders one.
+        exposed_when_let_go = pump_until(lambda: live_view.windowHandle().isExposed(), 5)
         live_view.set_frozen(False)
         drawn_again = pump_until(lambda: live_view.stats().frames_drawn > during.frames_drawn, 10)
+        exposed_when_read = live_view.windowHandle().isExposed()
         pump_until(lambda: False, 0.5)
         after = live_view.stats()
         report['freeze'] = {
@@ -188,6 +196,7 @@ def main() -> None:
             'drawn': during.frames_drawn - before.frames_drawn,
             'held_past_its_time': held_past_its_time,
             'drawn_again': drawn_again,
+            'exposed': {'when_let_go': exposed_when_let_go, 'when_read': exposed_when_read},
             'live_after': not center_is_black(),
             'color_through_switch': [frozen_rgb, switched_rgb],
             'longest_interval_ms': live_view.frame_interval_percentiles_ms()['max'],

@@ -77,12 +77,17 @@ def test_ctrl_wheel_focuses_a_right_click_centers_and_neither_moves_while_locked
 
 def test_a_frozen_picture_draws_no_new_frame_and_keeps_a_held_still_until_let_go(report):
     """Kivy's Freeze is the display's: frames go on arriving and none is drawn; a still held while
-    frozen stays past its time, as nothing live replaces it; let go, frames are drawn again (W19)."""
+    frozen stays past its time, as nothing live replaces it; let go, frames are drawn again (W19).
+
+    A frame drawn again is judged only with the window on the screen, where Qt paints it."""
     freeze = report['freeze']
     assert freeze['heard'] > 5
     assert freeze['drawn'] == 0
     assert freeze['held_past_its_time'] is True
-    assert freeze['drawn_again'] is True
+    assert freeze['exposed']['when_let_go'] is True, (
+        'the window is not on the screen: whether a frame is drawn again cannot be judged'
+    )
+    assert freeze['drawn_again'] is True, f'window exposed: {freeze["exposed"]}'
     assert freeze['live_after'] is True
     # The shown channel switched while frozen: the frozen brightfield picture stays gray.
     frozen_rgb, switched_rgb = freeze['color_through_switch']
