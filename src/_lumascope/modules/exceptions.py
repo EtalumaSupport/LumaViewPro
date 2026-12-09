@@ -594,8 +594,11 @@ class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     is past its line, or when LumaViewPro draws on the integrated GPU of a
     PC Windows types as hybrid, beside its discrete one. A PC like that looks to the
     person like a LumaViewPro defect: slow, freezing, a camera that seems
-    to drop, a live view slower than the camera. The message opens with
-    what is past; the memory and disk figures lead only when one of them is.
+    to drop, a live view slower than the camera. The message says each
+    thing past its line in a line of its own, memory, the save drive,
+    other programs, then the GPU, each with what to do where the person can
+    act, and that the save folder's free space could not be read when it
+    could not.
 
     Attributes:
         reading: The whole reading (``HostReading``).
@@ -622,34 +625,33 @@ class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         busy: 'tuple[ProgramCpu, ...]',
         preferred_gpu: 'GpuAdapter | None',
     ):
-        sentences = []
-        if preferred_gpu is not None:
-            # The judge names a preferred GPU only for a reading with a window drawing.
-            sentences.append(
-                f'LumaViewPro is drawing on the {reading.drawing_gpu.renderer}, '
-                f'not the {preferred_gpu.description}, '
-                "this PC's high-performance GPU, so the live view can be slower than the "
-                'camera. In Settings > System > Display > Graphics, set LumaViewPro (or, '
-                'running from source, its Python) to High performance, then restart LumaViewPro.'
-            )
-        if ram_low or disk_low:
-            sentences.append(_the_host_read(reading))
+        lines = []
         if ram_low:
-            sentences.append(
-                f'With {_gb(reading.ram_available_bytes)} of memory available, LumaViewPro '
-                'may run slowly, drop frames or stall; closing other programs frees memory.'
-            )
-        for program in busy:
-            sentences.append(
-                f'{program.name} is using {program.cpu_pct:.0f}% of the CPU, so LumaViewPro '
-                'may run slowly, drop frames or stall while it does.'
+            lines.append(
+                f'Only {_gb(reading.ram_available_bytes)} of memory is free, so LumaViewPro may '
+                'run slowly or drop frames. Close other programs.'
             )
         if disk_low:
-            sentences.append(
-                f'With {_gb(reading.disk_free_bytes)} free on the drive LumaViewPro saves to, '
-                'long runs and recordings may not fit.'
+            lines.append(
+                f'Only {_gb(reading.disk_free_bytes)} is free on the save drive, so long runs '
+                'and recordings may not fit.'
             )
-        super().__init__(' '.join(sentences))
+        for program in busy:
+            lines.append(
+                f'{program.name} is using {program.cpu_pct:.0f}% of the CPU, so LumaViewPro may '
+                'run slowly.'
+            )
+        if preferred_gpu is not None:
+            # The judge names a preferred GPU only for a reading with a window drawing.
+            lines.append(
+                f'LumaViewPro is drawing on the {reading.drawing_gpu.renderer}, not the '
+                f'{preferred_gpu.description}, so the live view may be slow. In Settings > '
+                'System > Display > Graphics, set LumaViewPro (or, from source, its Python) to '
+                'High performance, then restart it.'
+            )
+        if reading.disk_free_bytes is None:
+            lines.append(f'The free space on {reading.live_folder} could not be read.')
+        super().__init__('\n'.join(lines))
         self.reading = reading
         self.ram_low = ram_low
         self.disk_low = disk_low
@@ -673,7 +675,7 @@ class WindowsUpdateNotice(Notice, Exception):  # noqa: N818 -- a notice, not an 
         update_source_reachable: Windows Update can reach the internet, or
             on any network the update server the PC's policy names.
         drivers_excluded: The PC's policy leaves drivers out of Windows
-            Update, so no driver sentence is said.
+            Update, so the words name no graphics driver.
     """
 
     title = 'Windows Can Stop a Run'
@@ -686,21 +688,17 @@ class WindowsUpdateNotice(Notice, Exception):  # noqa: N818 -- a notice, not an 
         sentences = []
         if restart_waiting:
             sentences.append(
-                'Windows has installed updates that need a restart, and it may restart this '
-                'PC during a run, which closes LumaViewPro and stops the run. Restart the PC '
-                'before a long run.'
+                'Windows is waiting to restart this PC to finish updates, and may restart it '
+                'during a run. Restart the PC before a long run.'
             )
         if update_source_reachable:
-            sentences.append('Windows Update can install updates while a run goes on.')
-            if not drivers_excluded:
-                sentences.append('A graphics driver installed while LumaViewPro runs closes it.')
+            driver = '' if drivers_excluded else ', including a graphics driver,'
             sentences.append(
-                'An update can restart the PC. For a long run, pause updates (Settings > '
+                f'Windows Update may install updates{driver} or restart this PC during a run, '
+                'which closes LumaViewPro. Before a long run, pause updates (Settings > '
                 'Windows Update) or disconnect from the network.'
             )
-        sentences.append(
-            'See "Setting up Windows for a time-lapse" in the LumaViewPro user manual.'
-        )
+        sentences.append('See "Setting up Windows for a time-lapse" in the user manual.')
         super().__init__(' '.join(sentences))
         self.restart_waiting = restart_waiting
         self.update_source_reachable = update_source_reachable
@@ -780,20 +778,6 @@ def _figures(number: float) -> str:
 def _gb(size_bytes: int) -> str:
     """A size in binary gigabytes, labeled GB as Windows shows it."""
     return f'{size_bytes / 2**30:.1f} GB'
-
-
-def _the_host_read(reading: 'HostReading') -> str:
-    """The readings of ``LowSystemResourcesNotice`` as one sentence."""
-    if reading.disk_free_bytes is None:
-        disk = f'the free space of {reading.live_folder} could not be read'
-    else:
-        disk = f'{_gb(reading.disk_free_bytes)} free on the save drive'
-    cpu = (
-        ''
-        if reading.cpu_pct is None
-        else f', and its CPU {reading.cpu_pct:.0f}% busy, LumaViewPro included'
-    )
-    return f'At startup this PC had {_gb(reading.ram_available_bytes)} of memory available, {disk}{cpu}.'
 
 
 class CellCountScaleDroppedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error

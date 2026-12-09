@@ -38,10 +38,23 @@ from tests.test_composite_run_e2e import headless_settings, open_composite_sessi
 
 TITLE = 'Windows Can Stop a Run'
 WAIT_S = 60.0
-RESTART = 'Windows has installed updates that need a restart'
-INSTALL = 'Windows Update can install updates while a run goes on.'
-DRIVER = 'A graphics driver installed while LumaViewPro runs closes it.'
-MANUAL = 'See "Setting up Windows for a time-lapse"'
+RESTART = 'Windows is waiting to restart this PC to finish updates'
+_RESTART_WORDS = (
+    'Windows is waiting to restart this PC to finish updates, and may restart it during a run. '
+    'Restart the PC before a long run.'
+)
+_MANUAL_WORDS = 'See "Setting up Windows for a time-lapse" in the user manual.'
+
+
+def _updates_words(driver: str) -> str:
+    return (
+        f'Windows Update may install updates{driver} or restart this PC during a run, which '
+        'closes LumaViewPro. Before a long run, pause updates (Settings > Windows Update) or '
+        'disconnect from the network.'
+    )
+
+
+_UPDATES_WORDS = _updates_words(', including a graphics driver,')
 
 # The real reader, bound before the suite's fixture replaces it.
 _REAL_READ = windows_update.read_windows_update
@@ -64,18 +77,21 @@ def _facts(**changed) -> WindowsUpdateFacts:
 # ---------------------------------------------------------------- the judge
 
 
-def test_each_state_of_the_pc_is_told_the_sentences_that_can_stop_its_run():
+def test_each_state_of_the_pc_is_told_in_the_words_for_it():
     cases = {
         'offline, nothing waiting': (_facts(), None),
-        'a restart waiting, offline': (_facts(restart_waiting=True), [RESTART]),
-        'online': (_facts(internet=True, network=True), [INSTALL, DRIVER]),
+        'a restart waiting, offline': (
+            _facts(restart_waiting=True),
+            f'{_RESTART_WORDS} {_MANUAL_WORDS}',
+        ),
+        'online': (_facts(internet=True, network=True), f'{_UPDATES_WORDS} {_MANUAL_WORDS}'),
         'online, drivers excluded by policy': (
             _facts(internet=True, network=True, drivers_excluded=True),
-            [INSTALL],
+            f'{_updates_words("")} {_MANUAL_WORDS}',
         ),
         'a policy-named update server on a network with no internet': (
             _facts(network=True, update_server='http://wsus.example:8530'),
-            [INSTALL, DRIVER],
+            f'{_UPDATES_WORDS} {_MANUAL_WORDS}',
         ),
         'a policy-named update server and no network': (
             _facts(update_server='http://wsus.example:8530'),
@@ -83,21 +99,14 @@ def test_each_state_of_the_pc_is_told_the_sentences_that_can_stop_its_run():
         ),
         'a restart waiting, online': (
             _facts(restart_waiting=True, internet=True, network=True),
-            [RESTART, INSTALL, DRIVER],
+            f'{_RESTART_WORDS} {_UPDATES_WORDS} {_MANUAL_WORDS}',
         ),
     }
-    wrong = []
-    for name, (facts, said) in cases.items():
-        notice = judge(facts)
-        if said is None:
-            if notice is not None:
-                wrong.append(f'{name}: told {notice}')
-            continue
-        message = '' if notice is None else str(notice)
-        missing = [s for s in said if s not in message]
-        unasked = [s for s in (RESTART, INSTALL, DRIVER) if s not in said and s in message]
-        if notice is None or missing or unasked or MANUAL not in message:
-            wrong.append(f'{name}: {message!r}')
+    wrong = [
+        f'{name}: {told!r}'
+        for name, (facts, said) in cases.items()
+        if (told := None if (notice := judge(facts)) is None else str(notice)) != said
+    ]
     assert not wrong, wrong
 
 
