@@ -22,6 +22,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.registry import DriverNotLiveError, motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
+from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD
 from _lumascope.drivers.sim_wire.backend import (
     MOTOR_DEVICE,
     LedBoardSpec,
@@ -104,7 +105,7 @@ def test_a_5_0_board_that_is_not_a_motor_board_is_closed_and_named_as_another_dr
     driver's: the port is closed and the driver says what it met."""
     backend = SimWireBackend(None)
     backend.motor_board = EmulatedBoard(
-        LedBoardSpec('LS850T', firmware='5.0', build='led-factory').image()
+        LedBoardSpec('LS850T', firmware='5.0', build=FACTORY_LED_BUILD).image()
     )
 
     board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
@@ -150,7 +151,9 @@ def test_a_5_0_board_no_driver_takes_is_the_fallbacks_detail():
     """A working board on the motor port that is no motor board: each driver
     that met it passed it on, and the fallback says so, never that nothing
     was found."""
-    led_build = EmulatedBoard(LedBoardSpec('LS850T', firmware='5.0', build='led-factory').image())
+    led_build = EmulatedBoard(
+        LedBoardSpec('LS850T', firmware='5.0', build=FACTORY_LED_BUILD).image()
+    )
 
     _null, fallback, _backend = motor_by_auto_on_the_wire(led_build)
 

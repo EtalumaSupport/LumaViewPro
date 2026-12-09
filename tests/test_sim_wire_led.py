@@ -26,6 +26,7 @@ from _lumascope.drivers import ledboard as ledboard_module
 from _lumascope.drivers.exceptions import BoardNoReplyError, HardwareError
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
+from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD, FIELD_LED_BUILD, LED_BUILDS
 from _lumascope.drivers.sim_wire import backend as sim_backend
 from _lumascope.drivers.sim_wire.backend import (
     LED_DEVICE,
@@ -141,11 +142,11 @@ class TestSpec:
         tree's `led` module beside the loop."""
         images = {
             build: LedBoardSpec('LS850T', firmware='5.0', build=build).image()
-            for build in ('led-field', 'led-factory')
+            for build in LED_BUILDS
         }
         assert {build: image.runtime for build, image in images.items()} == {
-            'led-field': str(sim_backend.runtime_path('field')),
-            'led-factory': str(sim_backend.runtime_path('5.0')),
+            FIELD_LED_BUILD: str(sim_backend.runtime_path('field')),
+            FACTORY_LED_BUILD: str(sim_backend.runtime_path('5.0')),
         }
         assert all('led.mpy' in image.files for image in images.values())
         assert all('main.mpy' not in image.files for image in images.values())
@@ -157,7 +158,7 @@ class TestSpec:
             (('firmware', '3.0'),): 'is not one of',
             (('firmware', '5.0'),): 'runs one of the builds',
             (('firmware', '5.0'), ('build', 'motor')): 'runs one of the builds',
-            (('build', 'led-field'),): 'has no builds',
+            (('build', FIELD_LED_BUILD),): 'has no builds',
         }
         said = {}
         for stated in refused:

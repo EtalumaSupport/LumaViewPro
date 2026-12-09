@@ -17,11 +17,11 @@ from serial.tools.list_ports_common import ListPortInfo
 from _lumascope.drivers.board_link import build_request
 from _lumascope.drivers.el0940_ledboard import El0940LedBoard, commanded_tenths, current_text
 from _lumascope.drivers.exceptions import BoardReplyUnreadableError, BoardReportedError
+from _lumascope.drivers.firmware_packages import FIELD_LED_BUILD, LED_BUILDS
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.registry import DriverNotLiveError, led_registry
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID
 from _lumascope.drivers.sim_wire.backend import (
-    EL0940_LED_BUILDS,
     LED_DEVICE,
     LedBoardSpec,
     SimWireBackend,
@@ -147,21 +147,23 @@ def test_auto_hands_each_5_0_led_build_from_the_field_driver_to_this_one(caplog)
     the board comes up on this driver with nothing logged as a failure."""
     taken = {}
     with caplog.at_level(logging.WARNING):
-        for build in EL0940_LED_BUILDS:
+        for build in LED_BUILDS:
             board, fallback, backend = led_by_auto_on_the_wire(
                 LedBoardSpec('LS850T', firmware='5.0', build=build)
             )
             taken[build] = (type(board), fallback, backend.opened[0].written, board.max_total_ma())
 
     assert taken == {
-        build: (El0940LedBoard, None, [b'\n', b'INFO\n'], 3000) for build in EL0940_LED_BUILDS
+        build: (El0940LedBoard, None, [b'\n', b'INFO\n'], 3000) for build in LED_BUILDS
     }
     assert [record.getMessage() for record in caplog.records] == []
 
 
 @pytest.mark.firmware_tier
 def test_a_5_0_led_board_asked_for_by_the_field_drivers_name_is_refused_as_another_drivers():
-    backend = SimWireBackend(None, led=LedBoardSpec('LS850T', firmware='5.0', build='led-field'))
+    backend = SimWireBackend(
+        None, led=LedBoardSpec('LS850T', firmware='5.0', build=FIELD_LED_BUILD)
+    )
 
     with pytest.raises(DriverNotLiveError, match=r"5\.0 firmware, which is another driver's"):
         led_registry.create('rp2040', backend=backend)
@@ -177,7 +179,9 @@ def test_a_5_0_led_board_at_its_prompt_is_reset_and_comes_up_on_this_driver():
     meets it first, sends the soft reset, reads the restarted firmware's
     ``INFO`` as the 5.0 language's and sends no more; this driver takes
     the board."""
-    backend = SimWireBackend(None, led=LedBoardSpec('LS850T', firmware='5.0', build='led-field'))
+    backend = SimWireBackend(
+        None, led=LedBoardSpec('LS850T', firmware='5.0', build=FIELD_LED_BUILD)
+    )
     port = backend.open(port=LED_DEVICE, timeout=0.1)
     try:
         # Written to the port, never asked through a link: a link takes

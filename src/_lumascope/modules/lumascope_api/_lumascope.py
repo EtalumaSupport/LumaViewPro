@@ -39,7 +39,7 @@ except ImportError as _fx2_exc:
     _fx2driver = None
 else:
     _FX2_IMPORT_LINES = []
-from _lumascope.drivers import camera_profiles, host_clock
+from _lumascope.drivers import camera_profiles, firmware_packages, host_clock
 from _lumascope.drivers.camera import Camera, Frame
 from _lumascope.drivers.exceptions import (
     CameraFirmwareMissingError,
@@ -237,10 +237,6 @@ _SIMULATED_FIRMWARE_DRIVER: Final[dict[tuple[Board, SimulatorFirmware], str]] = 
     (Board.LED, SimulatorFirmware.FIELD): 'rp2040',
     (Board.LED, SimulatorFirmware.V5_0): 'el0940',
 }
-
-# The 5.0 tree's LED build a simulated scope's LED board runs: the one for
-# the boards in the field, on the MicroPython they carry.
-_SIMULATED_LED_BUILD: Final = 'led-field'
 
 
 def _wire_timing(sim_tier: str) -> str:
@@ -907,7 +903,8 @@ class Lumascope:
             model,
             timing=_wire_timing(sim_tier),
             firmware=str(firmware),
-            build=_SIMULATED_LED_BUILD if firmware == SimulatorFirmware.V5_0 else None,
+            # The build for the boards in the field, on the MicroPython they carry.
+            build=firmware_packages.FIELD_LED_BUILD if firmware == SimulatorFirmware.V5_0 else None,
         )
         backend = SimWireBackend(None, led=spec)
         board = led_registry.create(

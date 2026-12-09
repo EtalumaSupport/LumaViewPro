@@ -21,6 +21,7 @@ import time
 import pytest
 import serial
 
+from _lumascope.drivers import firmware_packages
 from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.sim_wire import backend as sim_backend
@@ -636,15 +637,20 @@ def test_the_repo_carries_compiled_firmware_and_no_source_but_a_builds_entry_fil
     # A board runs main.py by that name and as source only, so each build of
     # the 5.0 tree carries one: the two statements that start the loop. Any
     # other source, or anything more in that file, is firmware in this repo.
-    firmware = (sim_backend._PACKAGE / 'firmware').relative_to(REPO_ROOT).as_posix()
-    source = {rel: (REPO_ROOT / rel).read_text().split() for rel in tracked_files((firmware,))}
-    builds = tracked_files((f'{firmware}/el0940',), '*/MANIFEST.json')
+    # The simulator's field and 3.0 images, and the 5.0 tree's builds.
+    folders = tuple(
+        folder.relative_to(REPO_ROOT).as_posix()
+        for folder in (sim_backend._PACKAGE / 'firmware', firmware_packages.BUILDS)
+    )
+    source = {rel: (REPO_ROOT / rel).read_text().split() for rel in tracked_files(folders)}
+    builds = tracked_files((folders[1],), '*/MANIFEST.json')
     assert builds
     assert source == {
         f'{pathlib.PurePosixPath(rel).parent}/main.py': ['import', 'commands', 'commands.run()']
         for rel in builds
     }
-    for mpy in [REPO_ROOT / rel for rel in tracked_files((firmware,), '*.mpy')]:
+    mpys = tracked_files(folders, '**/*.mpy')
+    for mpy in [REPO_ROOT / rel for rel in mpys]:
         data = mpy.read_bytes()
         assert data[:1] == b'M', f'{mpy.name} is not MicroPython bytecode'
         assert b'/Users/' not in data and b'/home/' not in data, f'{mpy.name} embeds a local path'

@@ -32,6 +32,7 @@ from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.registry import led_registry, motor_registry
+from _lumascope.drivers.firmware_packages import FIELD_LED_BUILD
 from _lumascope.drivers.sim_wire.backend import (
     LED_DEVICE,
     MOTOR_DEVICE,
@@ -167,7 +168,7 @@ def led_on_the_wire(model: str = 'LS850T', **spec):
     return board, backend.led_board
 
 
-def led_5_0_on_the_wire(build: str = 'led-field', **spec):
+def led_5_0_on_the_wire(build: str = FIELD_LED_BUILD, **spec):
     """(El0940LedBoard, its backend) on one of the 5.0 firmware's LED builds.
 
     The backend holds the simulated board (``led_board``) and every port

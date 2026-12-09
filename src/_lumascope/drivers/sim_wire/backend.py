@@ -27,6 +27,7 @@ from typing import NoReturn
 from serial.serialutil import SerialException
 from serial.tools.list_ports_common import ListPortInfo
 
+from _lumascope.drivers import firmware_packages
 from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
 from _lumascope.drivers.sim_wire.mp.tmc5072 import AXES, FAULTS
@@ -109,11 +110,6 @@ EL0940_DIALECT = '5.0'
 # The Z module a simulated 5.0 unit's file names: the one whose scale, offset
 # and position after home the base unit config holds.
 EL0940_Z_MODULE = 'EL-1210'
-# The 5.0 tree's builds by the board each is for, as the folders that hold
-# them: one motor build, and an LED build for each MicroPython an LED board
-# runs, the one the field boards shipped with and the latest.
-EL0940_MOTOR_BUILD = 'motor'
-EL0940_LED_BUILDS = ('led-field', 'led-factory')
 
 
 def runtime_platform() -> str | None:
@@ -176,9 +172,6 @@ def register_tables(dialect: str) -> frozenset[str]:
     return frozenset(path.name for path in _register_table_dir(dialect).glob('*.ini'))
 
 
-_EL0940_BUILDS = _PACKAGE / 'firmware' / 'el0940'
-
-
 def _firmware(board: str, firmware: str, build: str | None) -> tuple[str, dict[str, bytes], str]:
     """A board's firmware as the simulator holds it: (the runtime its board
     runs, its files by name, what a label calls it).
@@ -190,7 +183,7 @@ def _firmware(board: str, firmware: str, build: str | None) -> tuple[str, dict[s
     if firmware != EL0940_DIALECT:
         image = _PACKAGE / 'firmware' / f'{board}-{firmware}.mpy'
         return str(runtime_path(firmware)), {'main.mpy': image.read_bytes()}, firmware
-    folder = _EL0940_BUILDS / build
+    folder = firmware_packages.BUILDS / build
     # The build's own manifest names the MicroPython its files were
     # compiled for, which is the one its board runs.
     manifest = json.loads((folder / 'MANIFEST.json').read_text())
@@ -301,7 +294,9 @@ class MotorBoardSpec:
     def image(self) -> BoardImage:
         config = self.motorconfig()
         if self.dialect == EL0940_DIALECT:
-            runtime, files, firmware = _firmware('motor', self.dialect, EL0940_MOTOR_BUILD)
+            runtime, files, firmware = _firmware(
+                'motor', self.dialect, firmware_packages.MOTOR_BUILD
+            )
             files['motorconfig2.json'] = json.dumps(self.unit_file()).encode()
         else:
             runtime, files, firmware = _firmware('motor', self.dialect, None)
@@ -351,7 +346,7 @@ class LedBoardSpec:
     oracle: bool = False
     firmware: str = LED_DIALECT
     # Which of the 5.0 tree's LED builds the board runs, one of
-    # EL0940_LED_BUILDS: stated with the 5.0 firmware, and with no other.
+    # firmware_packages.LED_BUILDS: stated with the 5.0 firmware, and with no other.
     build: str | None = None
 
     def __post_init__(self):
@@ -362,9 +357,9 @@ class LedBoardSpec:
                 f'LED firmware {self.firmware!r} is not one of {(LED_DIALECT, EL0940_DIALECT)}'
             )
         if self.firmware == EL0940_DIALECT:
-            if self.build not in EL0940_LED_BUILDS:
+            if self.build not in firmware_packages.LED_BUILDS:
                 raise ValueError(
-                    f'a {EL0940_DIALECT} LED board runs one of the builds {EL0940_LED_BUILDS}, '
+                    f'a {EL0940_DIALECT} LED board runs one of the builds {firmware_packages.LED_BUILDS}, '
                     f'not {self.build!r}'
                 )
         elif self.build is not None:

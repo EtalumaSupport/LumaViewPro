@@ -15,6 +15,7 @@ import pytest
 
 from _lumascope.drivers import board_link
 from _lumascope.drivers.board_link import BoardLink, Reply, ReplyLine, build_request, read_line
+from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD, FIELD_LED_BUILD
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
     BoardPortFailedError,
@@ -87,7 +88,8 @@ def test_a_line_is_read_as_one_of_the_four_kinds_or_as_none():
 
 # parametrize-justified: each runtime is its own binary, running its own build
 @pytest.fixture(
-    params=[('led-field', '1.19.1'), ('led-factory', '1.29.0')], ids=['mp1.19.1', 'mp1.29.0']
+    params=[(FIELD_LED_BUILD, '1.19.1'), (FACTORY_LED_BUILD, '1.29.0')],
+    ids=['mp1.19.1', 'mp1.29.0'],
 )
 def wired(request):
     """An LED board running one build of the tree, a port open to it, and the
