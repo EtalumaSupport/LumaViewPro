@@ -17,8 +17,8 @@ question is, modal as Kivy's confirmation popup.
 
 from __future__ import annotations
 
-import concurrent.futures
 import logging
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QMessageBox, QWidget
@@ -37,13 +37,15 @@ logger = logging.getLogger('LVP.qt.notifications')
 class OutcomePresenter:
     """Shows each shown notification; ``listener`` is what the session hears through.
 
-    ``session`` is the bring-up's future: a box opened during bring-up, whose
-    remedy is confirmed before the session exists, applies it once the
-    session is up.
+    ``with_the_session`` is the host's: it hands a call the session on the
+    UI thread, once bring-up has brought it up, so a box opened during
+    bring-up, whose remedy is confirmed before the session exists, applies
+    it once the session is up, the template fallback's when it replaced the
+    first.
     """
 
-    def __init__(self, session: concurrent.futures.Future[ScopeSession]) -> None:
-        self._session = session
+    def __init__(self, with_the_session: Callable[[Callable[[ScopeSession], None]], None]) -> None:
+        self._with_the_session = with_the_session
         self._parent: QWidget | None = None
         # Boxes open on behalf of a named operation: key -> (box, monotonic_s).
         # Touched only on the UI thread.
@@ -109,10 +111,7 @@ class OutcomePresenter:
         return box
 
     def _apply_remedy(self, remedy) -> None:
-        def _apply(done: concurrent.futures.Future[ScopeSession]) -> None:
-            if done.exception() is not None:
-                return
-            session = done.result()
+        def _apply(session: ScopeSession) -> None:
             gui_request.submit_reported(
                 lambda: session.apply_remedy(remedy.name),
                 None,
@@ -120,7 +119,7 @@ class OutcomePresenter:
                 lane=session.executor_bundle.worker_pool,
             )
 
-        self._session.add_done_callback(_apply)
+        self._with_the_session(_apply)
 
     def _closed(self, box: QMessageBox, n: Notification) -> None:
         self._open.discard(box)

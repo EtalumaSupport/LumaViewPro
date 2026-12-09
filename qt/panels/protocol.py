@@ -60,6 +60,7 @@ from qt.panels.rows import heading
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
+    from _lumascope.modules.operation import Operation
     from _lumascope.modules.protocol import Protocol
 
 logger = logging.getLogger('LVP.qt.protocol')
@@ -438,11 +439,13 @@ class ProtocolPanel(Panel):
             # the index names another step, or none.
             return self.protocol is not protocol or protocol.step_list_revision != revision
 
-        def _go() -> None:
+        def _go() -> Operation | None:
             if superseded():
-                return
-            self.session.start_go_to_step(protocol, step_index)
+                return None
+            # Returned, so the request reports how the move ends.
+            going = self.session.start_go_to_step(protocol, step_index)
             went.append(step_index)
+            return going
 
         def _arrived() -> None:
             if went and not superseded():

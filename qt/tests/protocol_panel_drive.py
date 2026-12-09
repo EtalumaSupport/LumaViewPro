@@ -83,8 +83,10 @@ def main() -> None:
         from qt.panels.motion_stage_map import StageMap
         from qt.panels.protocol import ProtocolPanel
 
+        # What a person is shown, as the window's presenter shows it: the
+        # drive's own close stops the last go-to's move, heard and not shown.
         session.add_outcome_listener(
-            lambda n: report['outcomes'].append({'title': n.title, 'message': n.detail})
+            lambda n: n.shown and report['outcomes'].append({'title': n.title, 'message': n.detail})
         )
         # The person's typed records, as [kind, name, value].
         from _lumascope.modules import gui_logger

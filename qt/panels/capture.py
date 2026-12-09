@@ -183,24 +183,18 @@ class CapturePanel(Panel):
             return
         session = self.session
 
-        def start() -> None:
+        def start() -> Operation:
+            # Returned, so the request reports what the still settles with.
             still = session.manual_capture.start_save_still(
                 events=RunEvents(frame_captured=self._hold_still)
             )
-            still.add_done_callback(self._still_settled)
+            still.add_done_callback(
+                lambda _done: schedule_ui_latest((self, 'draw'), lambda dt: self.redraw())
+            )
+            return still
 
         gui_request.submit_reported(
             start, self.redraw, 'LIVE_CAPTURE', lane=session.executor_bundle.worker_pool
-        )
-
-    def _still_settled(self, done: Operation) -> None:
-        """Read the settled still as the request it is: a failure is reported as the person's answer.
-
-        On the operations' callback thread; the still is done, so its read
-        returns at once on the worker.
-        """
-        gui_request.submit_reported(
-            done.result, self.redraw, 'LIVE_CAPTURE', lane=self.session.executor_bundle.worker_pool
         )
 
     def _composite_pressed(self) -> None:

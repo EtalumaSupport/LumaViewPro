@@ -58,7 +58,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.config_helpers import find_nearest_step
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
 from qt.armed_slider import ArmedSlider
 from qt import gestures
 from qt.commit_box import CommitBox
@@ -599,10 +599,11 @@ class MotionPanel(Panel):
         self._home('Z', 'HOME_Z')
 
     def _home(self, axis: str, label: str) -> None:
-        """Start a home; its outcome is read when it settles, through ``submit``, so the executor reports it.
+        """Start a home; the request follows its ``Operation`` and reports how it ends.
 
         The start answers at once (a home asked while one is in flight is
-        refused then); the home's own end can be minutes later.
+        refused then); the home's own end can be minutes later, when the
+        panel is redrawn on the UI thread.
         """
         session = self.session
         if gestures.motion_locked(session, axis):
@@ -615,13 +616,10 @@ class MotionPanel(Panel):
             if axis == 'ALL' and session.scope.capabilities.has_turret:
                 self.context.objective.ask()
 
-        def settled(done: Operation) -> None:
-            gui_request.submit_reported(
-                done.result, drawn, label, lane=session.executor_bundle.worker_pool
-            )
-
-        def start() -> None:
-            session.scope.motion.start_home(axis).add_done_callback(settled)
+        def start() -> Operation:
+            homing = session.scope.motion.start_home(axis)
+            homing.add_done_callback(lambda _done: schedule_ui(lambda dt: drawn()))
+            return homing
 
         gui_request.submit_reported(
             start, self.redraw, label, lane=session.executor_bundle.worker_pool

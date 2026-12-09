@@ -238,11 +238,12 @@ def main(argv: list[str]) -> int:
         return 1
     if arguments.quit_after is not None:
         _finish_automatically(host, arguments)
-    host.start()
-    # Every call the Qt main thread makes is the GUI's; the threads the GUI
-    # hands work to are stamped where it hands it (gui_request).
+    # Every call the Qt main thread makes is the GUI's, bring-up's start with
+    # them; the threads the GUI hands work to are stamped where it hands it
+    # (gui_request, start_create).
     try:
         with calling(Caller.GUI):
+            host.start()
             code = app.exec()
             host.close_what_no_close_closed()
     finally:

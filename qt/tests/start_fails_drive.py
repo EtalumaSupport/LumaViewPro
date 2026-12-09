@@ -66,7 +66,14 @@ def _drive(host, arguments, shutdown_raises: bool) -> None:
 
         session.shutdown = shutdown
 
-    host.bring_up.add_done_callback(came_up)
+    real_start = host.start
+
+    def start() -> None:
+        # The bring-up's operation exists once the host has started it.
+        real_start()
+        host.bring_up.add_done_callback(came_up)
+
+    host.start = start
     real_dispose = host.dispose
 
     def dispose() -> None:

@@ -6,7 +6,6 @@ Pins ``qt.notifications.OutcomePresenter`` as a listener of a real
 No window: the offscreen platform carries the boxes.
 """
 
-import concurrent.futures
 import time
 
 from PySide6.QtWidgets import QApplication
@@ -22,7 +21,8 @@ def test_a_second_refusal_of_one_operation_replaces_the_open_box_with_its_own():
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     install_ui_dispatcher()
     center = NotificationCenter()
-    presenter = OutcomePresenter(concurrent.futures.Future())
+    # A stand-in by design: no remedy is confirmed here, so no session is handed.
+    presenter = OutcomePresenter(lambda use: None)
     center.add_listener(presenter.listener)
 
     def shown_words() -> list[str]:
@@ -65,7 +65,8 @@ def test_a_shown_box_draws_no_icon_whatever_its_severity():
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     install_ui_dispatcher()
     center = NotificationCenter()
-    presenter = OutcomePresenter(concurrent.futures.Future())
+    # A stand-in by design: no remedy is confirmed here, so no session is handed.
+    presenter = OutcomePresenter(lambda use: None)
     center.add_listener(presenter.listener)
 
     def shown_titles() -> set[str]:
