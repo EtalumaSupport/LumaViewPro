@@ -417,7 +417,12 @@ def _index(marked: dict[str, Marked], universe: dict[str, type], aliases: dict[s
         handed_out=handed_out,
         delivers=delivers,
         answers=frozenset(answers),
-        published_outcomes=published_outcomes(answers | doors, outcomes),
+        published_outcomes=published_outcomes(
+            answers
+            | doors
+            | {n for n, edges in named_by.items() if n in outcomes and edges.get('return')},
+            outcomes,
+        ),
         in_process_only=in_process_only,
     )
 
@@ -435,14 +440,14 @@ RAISED_BEFORE_A_BODY = {
 def published_outcomes(
     declared: set[str], outcomes: dict[str, type[LumascopeError]]
 ) -> dict[str, type[LumascopeError]]:
-    """The outcome classes a caller can catch, by name: what ``lumascope`` publishes.
+    """The outcome classes a caller can catch or is handed, by name: what ``lumascope`` publishes.
 
-    A class a published member's ``Raises:`` or a door it enters names
-    (*declared*), one ``RAISED_BEFORE_A_BODY`` lists, every base of those,
-    and the root. Every other outcome reaches no caller as its class: it is
-    only reported, as a ``Notification`` that carries its reason and title,
-    or caught inside the API. Its reasons are still rows of the reference's
-    reason table.
+    A class a published member's ``Raises:`` or a door it enters names, or
+    a member returns (*declared*), one ``RAISED_BEFORE_A_BODY``
+    lists, every base of those, and the root. Every other outcome reaches
+    no caller as its class: it is only reported, as a ``Notification`` that
+    carries its reason and title, or caught inside the API. Its reasons are
+    still rows of the reference's reason table.
     """
     found = {LumascopeError.__name__: LumascopeError}
     for name in sorted(declared | RAISED_BEFORE_A_BODY.keys()):

@@ -21,6 +21,7 @@ from _lumascope.drivers.exceptions import (
     CameraReadFailedError,
     CameraStreamStartFailedError,
     CameraUsbLookupFailedError,
+    FirmwareUpdateFailedError,
     HardwareError,
 )
 from _lumascope.drivers.registry import (
@@ -112,6 +113,7 @@ from _lumascope.modules.exceptions import (
     FileWriterNotStuckError,
     FirmwareUpdateRecordError,
     FirmwareUpdateRefusedError,
+    FirmwareUpdatedNotice,
     FrameDepthError,
     HardwareCommandRefusedError,
     HoldEndedError,
@@ -551,9 +553,11 @@ __all__ = [
     'FilesWritten',
     'FilterBounds',
     'FirmwareOffer',
+    'FirmwareUpdateFailedError',
     'FirmwareUpdateRecordError',
     'FirmwareUpdateRefusedError',
     'FirmwareUpdateRequest',
+    'FirmwareUpdatedNotice',
     'FocusFailure',
     'Frame',
     'FrameCaptured',

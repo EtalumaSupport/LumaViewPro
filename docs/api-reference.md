@@ -320,8 +320,10 @@ NaN stays a NaN, and a key keeps its type.
 - [`DriverNotLiveError`](#DriverNotLiveError)
 - [`Fault`](#Fault)
 - [`FileWriterNotStuckError`](#FileWriterNotStuckError)
+- [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError)
 - [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError)
 - [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError)
+- [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice)
 - [`FrameDepthError`](#FrameDepthError)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError)
 - [`HardwareError`](#HardwareError)
@@ -16075,6 +16077,45 @@ would be data loss for nothing.
 
 Reason `file_writer_not_stuck`: cause state, REST 409.
 
+<a id="FirmwareUpdateFailedError"></a>
+### `lumascope.FirmwareUpdateFailedError`
+
+A fault; bases `Fault`, `Exception`.  
+Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
+Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
+
+A board's firmware update failed, at the stage its reason names.
+
+Not a `HardwareError`: a backup that cannot be written to this
+computer fails it too. The words say whether the board was changed and,
+once its files are backed up, where the backup is.
+
+Outcomes, the first four with nothing on the board changed:
+    `'backup_failed'` -- the board's files could not be read into the
+        backup folder, or the port could not be opened.
+    `'not_the_board_asked'` -- the board on the port does not state
+        what the update recorded of it.
+    `'board_holds_a_folder'` -- the board's root holds a folder, which
+        the backup does not take.
+    `'runtime_not_supported'` -- the board's MicroPython loads another
+        .mpy format than the build's.
+    `'install_failed'` -- a removal or a write failed once the install
+        had begun; the board runs no firmware until it is updated again.
+    `'firmware_did_not_start'` -- after the restart the board is at its
+        prompt.
+    `'firmware_did_not_answer'` -- after the restart no firmware
+        answered.
+    `'not_the_build_installed'` -- the restarted firmware states another
+        board or build than the one installed.
+    `'calibration_not_taken'` -- the board holds a calibration and the
+        new firmware states it did not take it.
+
+**Attributes**
+
+- `backup`: The folder holding the board's files as they were, or None when the update failed before it held them.
+
+Reasons `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `firmware_did_not_answer`, `firmware_did_not_start`, `install_failed`, `not_the_board_asked`, `not_the_build_installed`, `runtime_not_supported`: no cause, REST 500.
+
 <a id="FirmwareUpdateRecordError"></a>
 ### `lumascope.FirmwareUpdateRecordError`
 
@@ -16114,6 +16155,22 @@ A board's firmware update was offered, asked for or begun, and cannot be; nothin
 | `no_package` | request | 422 |
 | `not_released` | state | 409 |
 | `package_changed` | request | 422 |
+
+<a id="FirmwareUpdatedNotice"></a>
+### `lumascope.FirmwareUpdatedNotice`
+
+A notice; bases `Notice`, `Exception`.  
+Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
+Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
+
+The LED board's firmware was updated, and the board answers as the build installed.
+
+**Attributes**
+
+- `build`: The build installed, as the board's firmware states it.
+- `backup`: The folder holding the board's files as they were.
+
+Reason `firmware_updated`: no cause, reported, never an answer.
 
 <a id="FrameDepthError"></a>
 ### `lumascope.FrameDepthError`
@@ -17375,7 +17432,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-axis_absent"></a>`axis_absent` | refusal | request | REST 422 | Not on This Microscope | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
 | <a id="reason-axis_moving"></a>`axis_moving` | refusal | state | REST 409 | Axis Moving | -- | [`AxisMovingError`](#AxisMovingError) |
 | <a id="reason-axis_not_plottable"></a>`axis_not_plottable` | refusal | request | REST 422 | Column Not Plottable | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
-| <a id="reason-backup_failed"></a>`backup_failed` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
+| <a id="reason-backup_failed"></a>`backup_failed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-best_at_safe_max"></a>`best_at_safe_max` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
 | <a id="reason-binning_size_invalid"></a>`binning_size_invalid` | refusal | request | REST 422 | Not a Binning Size | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-binning_substituted"></a>`binning_substituted` | notice | -- | reported, never an answer | Saved Binning Not Supported | caution | -- |
@@ -17386,7 +17443,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-blocking_inline"></a>`blocking_inline` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-blocking_on_worker"></a>`blocking_on_worker` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-board_absent"></a>`board_absent` | refusal | state | REST 409 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
-| <a id="reason-board_holds_a_folder"></a>`board_holds_a_folder` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
+| <a id="reason-board_holds_a_folder"></a>`board_holds_a_folder` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-board_lost"></a>`board_lost` | fault | -- | REST 500 | Motor Board Disconnected | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-board_no_reply"></a>`board_no_reply` | fault | -- | REST 500 | Board Did Not Answer | -- | [`BoardNoReplyError`](#BoardNoReplyError) |
 | <a id="reason-board_port_failed"></a>`board_port_failed` | fault | -- | REST 500 | Board Connection Failed | -- | [`BoardPortFailedError`](#BoardPortFailedError) |
@@ -17396,7 +17453,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-body_too_slow"></a>`body_too_slow` | refusal | state | REST 408, the server | Body Too Slow | -- | -- |
 | <a id="reason-bring_up_ended"></a>`bring_up_ended` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) |
 | <a id="reason-builder_declined"></a>`builder_declined` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- |
-| <a id="reason-calibration_not_taken"></a>`calibration_not_taken` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
+| <a id="reason-calibration_not_taken"></a>`calibration_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-call_overran"></a>`call_overran` | fault | -- | REST 500 | Still Running | -- | [`LaneCallStillRunningError`](#LaneCallStillRunningError) |
 | <a id="reason-camera_bring_up_failed"></a>`camera_bring_up_failed` | fault | -- | reported, never an answer | Camera Not Brought Up | -- | -- |
 | <a id="reason-camera_config_not_applied"></a>`camera_config_not_applied` | notice | -- | reported, never an answer | Camera Configuration Incomplete | warning | -- |
@@ -17489,10 +17546,10 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-file_writer_stalled"></a>`file_writer_stalled` | fault | -- | reported, never an answer | File Writer Stalled | -- | -- |
 | <a id="reason-files_writing"></a>`files_writing` | refusal | state | REST 409 | Files Still Writing | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-files_writing_stalled"></a>`files_writing_stalled` | refusal | state | REST 409 | File Writer Stalled | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
-| <a id="reason-firmware_did_not_answer"></a>`firmware_did_not_answer` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
-| <a id="reason-firmware_did_not_start"></a>`firmware_did_not_start` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
+| <a id="reason-firmware_did_not_answer"></a>`firmware_did_not_answer` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-firmware_did_not_start"></a>`firmware_did_not_start` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-firmware_update_record_unusable"></a>`firmware_update_record_unusable` | fault | -- | REST 500 | Firmware Update Not Recorded | -- | [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError) |
-| <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | -- |
+| <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) |
 | <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | caution | -- |
 | <a id="reason-focus_not_given"></a>`focus_not_given` | refusal | request | REST 422 | No Focus Given | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
@@ -17522,7 +17579,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-image_unreadable"></a>`image_unreadable` | refusal | request | REST 422 | Image Not Readable | -- | [`InputFramesUnusableError`](#InputFramesUnusableError), [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-images_not_one_shape"></a>`images_not_one_shape` | refusal | request | REST 422 | Images Not One Shape | -- | [`InputFramesUnusableError`](#InputFramesUnusableError) |
 | <a id="reason-input_frames_not_one_size"></a>`input_frames_not_one_size` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- |
-| <a id="reason-install_failed"></a>`install_failed` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
+| <a id="reason-install_failed"></a>`install_failed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-installation_file_unusable"></a>`installation_file_unusable` | fault | -- | REST 500 | Installation File Unusable | -- | [`InstallationFileError`](#InstallationFileError) |
 | <a id="reason-installation_only"></a>`installation_only` | refusal | request | REST 422 | Setting Not Changed | -- | [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-interlock"></a>`interlock` | fault | -- | reported, never an answer | Run Failed -- Stage Interlock | -- | -- |
@@ -17608,8 +17665,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-not_responding"></a>`not_responding` | fault | -- | reported, never an answer | Not Responding | -- | -- |
 | <a id="reason-not_stoppable"></a>`not_stoppable` | refusal | state | REST 409, the server | Not Stoppable | -- | -- |
 | <a id="reason-not_the_activity"></a>`not_the_activity` | refusal | request | REST 422 | Microscope Busy | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
-| <a id="reason-not_the_board_asked"></a>`not_the_board_asked` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
-| <a id="reason-not_the_build_installed"></a>`not_the_build_installed` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
+| <a id="reason-not_the_board_asked"></a>`not_the_board_asked` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-not_the_build_installed"></a>`not_the_build_installed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-objective_in_several_slots"></a>`objective_in_several_slots` | refusal | state | REST 409 | Objective in Several Slots | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-objective_not_confirmed"></a>`objective_not_confirmed` | refusal | state | REST 409 | Objective Unknown | -- | [`ObjectiveUnknownError`](#ObjectiveUnknownError) |
 | <a id="reason-objective_not_given"></a>`objective_not_given` | refusal | request | REST 422 | No Objective Given | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
@@ -17674,7 +17731,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-run_loop_crashed"></a>`run_loop_crashed` | fault | -- | reported, never an answer | Run Crashed | -- | -- |
 | <a id="reason-run_not_completed"></a>`run_not_completed` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-run_writes_ended"></a>`run_writes_ended` | refusal | state | reported, never an answer | Not Saved | -- | -- |
-| <a id="reason-runtime_not_supported"></a>`runtime_not_supported` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
+| <a id="reason-runtime_not_supported"></a>`runtime_not_supported` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-safety_off_failed"></a>`safety_off_failed` | fault | -- | reported, never an answer | LED Safety Off Not Confirmed | -- | -- |
 | <a id="reason-schedule_not_runnable"></a>`schedule_not_runnable` | refusal | request | REST 422 | Protocol Refused | -- | [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError) |
 | <a id="reason-scope_composed"></a>`scope_composed` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) |
