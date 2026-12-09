@@ -97,12 +97,6 @@
 			  <RegistryValue Root="HKCU" Key="Software\Etaluma\LumaViewPro" Name="ManualDesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
 		  </Component>
 	  </StandardDirectory>
-	  
-	  <Component Id="pathComponentLVPInstall" Guid="e2ae148c-3520-454f-9cf7-4f5aca7ca6bd" KeyPath="yes">
-		  <CreateFolder />
-		  <Environment Id="LVPINSTALL" Name="LVP_INSTALLED" Value="True" Permanent="no" Part="last" Action="set" System="yes"/>
-
-	  </Component>
 
 	  <Component Id="GpuPref" Guid="b5b58055-9c6d-4b4b-af22-7bc48ba14702">
 		  <RegistryValue
