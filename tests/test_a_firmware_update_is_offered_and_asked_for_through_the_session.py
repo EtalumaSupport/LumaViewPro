@@ -1,0 +1,192 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""A firmware update is offered, asked for and withdrawn through the session.
+
+The contract is the session's four members: ``firmware_offer`` answers what
+an update of the LED board would install, the request waiting, the install
+at this session's start and whether a request would be refused for the
+update itself (``not_released`` outside engineering mode), and refuses a
+scope whose LED is on no serial board (``no_package``);
+``request_firmware_update`` refuses, before it records anything, while
+another holds the control session or anything holds the scope, without the
+version the board will need confirmed, and outside engineering mode, and
+otherwise records the request for the next start; ``withdraw_firmware_update``
+removes it, a record that is no request among them, which fails the offer
+(``FirmwareUpdateRecordError``) until then; ``firmware_update_at_start`` is
+the outcome of the install the session's scope ran as it was built.
+
+Everything here runs against the simulated scope, whose board refuses a
+file session, so a request installed at the next start ends
+``backup_failed`` (``tests/test_a_firmware_update_is_installed_at_the_next_start.py``
+pins the step itself). An offer refused ``board_absent`` has no case: the
+simulator brings no scope up without its LED board.
+"""
+
+import pytest
+
+from _lumascope.modules.exceptions import (
+    ControlSessionRefusedError,
+    FirmwareUpdateRecordError,
+    FirmwareUpdateRefusedError,
+    HardwareCommandRefusedError,
+)
+from _lumascope.modules.lumascope_api import firmware
+from _lumascope.modules.lumascope_api.firmware import NEEDS_LVP, FirmwareUpdateRequest
+from _lumascope.modules.scope_parts import Board
+from _lumascope.modules.scope_session import ScopeSession
+from tests.settings_fixtures import complete_settings, installation_of_its_own
+
+# The 5.0 LED board on the firmware tier, which states its build and uid.
+_FIVE_O = {'simulator_tier': 'firmware', 'simulator_led_firmware': '5.0'}
+
+
+def _session(root, **settings) -> ScopeSession:
+    return ScopeSession.create(
+        complete_settings(microscope='LS850', **settings),
+        installation_path=str(root),
+        simulate=True,
+        warn_pre_release=False,
+    )
+
+
+@pytest.fixture
+def root():
+    yield installation_of_its_own()
+    firmware.take_update_at_start()
+
+
+@pytest.fixture
+def on_5_0(root):
+    session = _session(root, **_FIVE_O)
+    yield session
+    session.shutdown()
+
+
+def test_the_offer_names_the_build_the_board_states_and_the_one_it_would_install(on_5_0):
+    stated = on_5_0.scope.illumination.board_identity()
+
+    offer = on_5_0.firmware_offer(Board.LED)
+
+    assert offer.installed == stated.build
+    assert offer.package_build == firmware.read_led_package().build
+    assert offer.needs_lvp == NEEDS_LVP
+    assert offer.waiting is None
+    assert offer.update_at_start is None
+
+
+def test_the_offer_names_a_field_boards_firmware_by_its_version(root):
+    session = _session(root, simulator_tier='firmware', simulator_led_firmware='field')
+    try:
+        offer = session.firmware_offer(Board.LED)
+        assert offer.installed == session.scope.diagnostics.led_info.firmware_version
+        assert offer.installed is not None
+    finally:
+        session.shutdown()
+
+
+def test_the_offer_states_not_released_outside_engineering_mode_and_nothing_in_it(on_5_0):
+    outside = on_5_0.firmware_offer(Board.LED).refusal
+    on_5_0.set_engineering_mode(True)
+
+    assert outside.reason == 'not_released'
+    assert on_5_0.firmware_offer(Board.LED).refusal is None
+
+
+def test_a_scope_whose_led_is_on_no_serial_board_is_refused_no_package(root):
+    """The fast tier's LED board is its driver alone, on no port, as a Classic's is on the camera's USB."""
+    session = _session(root)
+    try:
+        with pytest.raises(FirmwareUpdateRefusedError) as refused:
+            session.firmware_offer(Board.LED)
+        assert refused.value.reason == 'no_package'
+    finally:
+        session.shutdown()
+
+
+def test_a_request_records_the_boards_port_uid_and_the_build_carried(on_5_0):
+    on_5_0.set_engineering_mode(True)
+    stated = on_5_0.scope.illumination.board_identity()
+
+    request = on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
+
+    assert request == FirmwareUpdateRequest(
+        port=stated.port, uid=stated.uid, build=firmware.read_led_package().build
+    )
+    assert on_5_0.firmware_offer(Board.LED).waiting == request
+
+
+def test_a_withdrawn_request_leaves_none_waiting(on_5_0):
+    on_5_0.set_engineering_mode(True)
+    on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
+
+    on_5_0.withdraw_firmware_update()
+
+    assert on_5_0.firmware_offer(Board.LED).waiting is None
+
+
+def test_a_record_that_is_no_request_fails_the_offer_until_it_is_withdrawn(root, on_5_0):
+    (root / 'firmware_update_request_simulated.json').write_text('{not json')
+
+    with pytest.raises(FirmwareUpdateRecordError) as failed:
+        on_5_0.firmware_offer(Board.LED)
+    on_5_0.withdraw_firmware_update()
+
+    assert failed.value.reason == 'firmware_update_record_unusable'
+    assert on_5_0.firmware_offer(Board.LED).waiting is None
+
+
+def test_a_request_without_the_version_confirmed_is_refused_and_records_nothing(on_5_0):
+    on_5_0.set_engineering_mode(True)
+
+    with pytest.raises(FirmwareUpdateRefusedError) as refused:
+        on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp='4.0.0-beta1')
+
+    assert refused.value.reason == 'needs_lvp_not_confirmed'
+    assert on_5_0.firmware_offer(Board.LED).waiting is None
+
+
+def test_a_request_outside_engineering_mode_is_refused_not_released(on_5_0):
+    with pytest.raises(FirmwareUpdateRefusedError) as refused:
+        on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
+
+    assert refused.value.reason == 'not_released'
+    assert on_5_0.firmware_offer(Board.LED).waiting is None
+
+
+def test_a_request_while_the_scope_is_held_is_refused_scope_held(on_5_0):
+    on_5_0.set_engineering_mode(True)
+
+    with on_5_0.diagnostic_claim(), pytest.raises(HardwareCommandRefusedError) as refused:
+        on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
+
+    assert refused.value.reason == 'scope_held'
+    assert on_5_0.firmware_offer(Board.LED).waiting is None
+
+
+def test_a_request_while_another_holds_control_is_refused_control_session_held(on_5_0):
+    on_5_0.set_engineering_mode(True)
+    on_5_0.take_control('another client')
+
+    with pytest.raises(ControlSessionRefusedError) as refused:
+        on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
+
+    assert refused.value.reason == 'control_session_held'
+
+
+def test_the_next_session_carries_what_the_install_at_its_start_ended_in(root):
+    first = _session(root, **_FIVE_O)
+    first.set_engineering_mode(True)
+    first.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
+    first.shutdown()
+
+    second = _session(root, **_FIVE_O)
+    try:
+        at_start = second.firmware_update_at_start
+        assert at_start.reason == 'backup_failed'
+        assert second.firmware_offer(Board.LED).update_at_start is at_start
+    finally:
+        second.shutdown()
+    third = _session(root, **_FIVE_O)
+    try:
+        assert third.firmware_update_at_start is None
+    finally:
+        third.shutdown()

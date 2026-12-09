@@ -110,6 +110,8 @@ from _lumascope.modules.exceptions import (
     DisconnectStep,
     ExcludedInput,
     FileWriterNotStuckError,
+    FirmwareUpdateRecordError,
+    FirmwareUpdateRefusedError,
     FrameDepthError,
     HardwareCommandRefusedError,
     HoldEndedError,
@@ -238,6 +240,10 @@ from _lumascope.modules.lumascope_api.diagnostics import (
     UsbCensusDevice,
     UsbDeviceBinding,
     UsbIdentityBindings,
+)
+from _lumascope.modules.lumascope_api.firmware import (
+    FirmwareOffer,
+    FirmwareUpdateRequest,
 )
 from _lumascope.modules.lumascope_api.frame_record import (
     CapturedStill,
@@ -544,6 +550,10 @@ __all__ = [
     'FilesOutcome',
     'FilesWritten',
     'FilterBounds',
+    'FirmwareOffer',
+    'FirmwareUpdateRecordError',
+    'FirmwareUpdateRefusedError',
+    'FirmwareUpdateRequest',
     'FocusFailure',
     'Frame',
     'FrameCaptured',

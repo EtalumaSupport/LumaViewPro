@@ -80,6 +80,7 @@ from _lumascope.modules.exceptions import (
     DiagnosticRefusedError,
     FileWriterNotStuckError,
     FileWriterReplacedError,
+    FirmwareUpdateRefusedError,
     HARDWARE_STATE_REASONS,
     HardwareCommandRefusedError,
     HomingFailedError,
@@ -109,6 +110,15 @@ from _lumascope.modules.keep_awake import KeepAwake
 from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem, WorkKind
 from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
 from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityBindings
+from _lumascope.modules.lumascope_api.firmware import (
+    NEEDS_LVP,
+    FirmwareOffer,
+    FirmwareUpdateRequest,
+    UpdatableBoard,
+    UpdateAtStart,
+    read_led_package,
+    take_update_at_start,
+)
 from _lumascope.modules.lumascope_api.imaging import SlowCameraStop
 from _lumascope.modules.lumascope_api._constants import (
     SimulatorFirmware,
@@ -119,6 +129,7 @@ from _lumascope.modules.lumascope_api._constants import (
 from _lumascope.modules.objectives_loader import OBJECTIVE_CONFIRMED_ON_A_TURRET
 from _lumascope.modules.lumascope_api.bring_up import CONFIGURING, report_step
 from _lumascope.modules.lumascope_api.illumination import (
+    LedBoardIdentity,
     LedState,
     LedTransition,
     LedTransitionCtx,
@@ -977,6 +988,9 @@ class ScopeSession:
         # Outcome listeners this session registered on the notification
         # centre, so its shutdown takes back exactly what it gave.
         self._outcome_listeners: list = []
+        # What the install at this process's start ended in, taken by the
+        # create that returns this session; None when none ran.
+        self._firmware_update_at_start: UpdateAtStart | None = None
         # The single arbitration point for exclusive activities: a
         # protocol run and a video recording each claim here before
         # committing, so the two can never run concurrently. Enforcement
@@ -1475,6 +1489,125 @@ class ScopeSession:
             return
         self._engineering_mode = enabled
         logger.info(f'[Session  ] Engineering mode {"on" if enabled else "off"}')
+
+    @api
+    @property
+    def firmware_update_at_start(self) -> UpdateAtStart | None:
+        """What the firmware install at this session's start ended in; None when none ran.
+
+        An update asked for in an earlier session (``request_firmware_update``)
+        is installed as the scope is built, before any board connects, and
+        its outcome is reported then; this keeps it for the session's life,
+        for a client that connects afterwards.
+
+        Raises:
+            Nothing.
+        """
+        return self._firmware_update_at_start
+
+    @api(reads=True)
+    def firmware_offer(self, board: UpdatableBoard) -> FirmwareOffer:
+        """What an update of ``board``'s firmware would install, and whether it may be asked for now.
+
+        A board already on the build offered is offered it again: installing
+        it again is how a damaged install is repaired.
+
+        Args:
+            board: The board, ``led``: the LED board's update installs files
+                alone, its MicroPython being unchangeable in the field.
+
+        Raises:
+            FirmwareUpdateRefusedError: ``'board_absent'``, no LED board came
+                up; ``'no_package'``, the scope's LED is on no serial board.
+            InstallationFileError: the firmware this LumaViewPro carries
+                cannot be read, or is not what its manifest states.
+            FirmwareUpdateRecordError: the waiting request's record could
+                not be read, or is not a request.
+        """
+        identity = self._updatable_led_board()
+        package = read_led_package()
+        info = self.scope.diagnostics.led_info
+        return FirmwareOffer(
+            board=board,
+            installed=identity.build or info.firmware_version or info.firmware_date,
+            package_build=package.build,
+            needs_lvp=NEEDS_LVP,
+            waiting=self.scope.firmware.waiting_request(),
+            update_at_start=self._firmware_update_at_start,
+            refusal=None if self._engineering_mode else FirmwareUpdateRefusedError('not_released'),
+        )
+
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
+    def request_firmware_update(
+        self, board: UpdatableBoard, *, confirmed_needs_lvp: str
+    ) -> FirmwareUpdateRequest:
+        """Ask for ``board``'s firmware to be updated at LumaViewPro's next start.
+
+        Nothing on the board changes in this session: the request is
+        recorded, and the next start of any host on this installation
+        installs it before the scope comes up, then reports the outcome
+        (``firmware_update_at_start``). A second request replaces the first.
+        Nothing is held afterwards: a run started before the next start is
+        stopped by the close, as every close stops one.
+
+        Args:
+            board: The board, ``led``.
+            confirmed_needs_lvp: The version the offer names as the one the
+                board needs afterwards (``FirmwareOffer.needs_lvp``), sent
+                back as the person's confirmation.
+
+        Returns:
+            FirmwareUpdateRequest: What was recorded.
+
+        Raises:
+            HardwareCommandRefusedError: ``'scope_held'``, a run, a
+                recording, a home or a diagnostic holds the scope.
+            FirmwareUpdateRefusedError: ``'needs_lvp_not_confirmed'``;
+                ``'not_released'``, the session is not in engineering mode;
+                ``'board_absent'``; ``'no_package'``. Nothing is recorded.
+            InstallationFileError: the firmware this LumaViewPro carries
+                cannot be read, or is not what its manifest states.
+            FirmwareUpdateRecordError: the request could not be recorded.
+        """
+        holder = self._activity_claim.holder
+        if holder is not None:
+            raise HardwareCommandRefusedError(
+                'scope_held',
+                'request_firmware_update',
+                holder.kind,
+                holder_trigger=holder.run_started_by,
+            )
+        if confirmed_needs_lvp != NEEDS_LVP:
+            raise FirmwareUpdateRefusedError('needs_lvp_not_confirmed')
+        if not self._engineering_mode:
+            raise FirmwareUpdateRefusedError('not_released')
+        identity = self._updatable_led_board()
+        request = FirmwareUpdateRequest(
+            port=identity.port, uid=identity.uid, build=read_led_package().build
+        )
+        self.scope.firmware.record_request(request)
+        return request
+
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
+    def withdraw_firmware_update(self) -> None:
+        """Withdraw the firmware update waiting for the next start, if one is.
+
+        Raises:
+            FirmwareUpdateRecordError: the request's record could not be
+                removed.
+        """
+        self.scope.firmware.withdraw_request()
+
+    def _updatable_led_board(self) -> LedBoardIdentity:
+        """The serial LED board the scope came up with, or the refusal of an update for it."""
+        identity = self.scope.illumination.board_identity()
+        if identity is not None:
+            return identity
+        if self.scope.led_connected:
+            raise FirmwareUpdateRefusedError('no_package')
+        raise FirmwareUpdateRefusedError('board_absent')
 
     @api
     @property
@@ -2425,6 +2558,9 @@ class ScopeSession:
             # close to save through: a failed create writes no file.
             if settings_file is not None:
                 session._start_saving_to(settings_file)
+            # Taken by the create that returns a session, so the GUI's
+            # fallback create after a refused first one still has it.
+            session._firmware_update_at_start = take_update_at_start()
         except BaseException as raised:
             # Before the teardown, which takes back the listeners that hear it.
             # The raise is reported here, once, so every host's listener and

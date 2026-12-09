@@ -1057,6 +1057,7 @@ _SERIAL_PORT = "a serial port's name, as the operating system gives it"
 _PLUGIN = "a plugin's name, namespace or version, or the host callback it failed in"
 _CONTROL = "a control session's name or id"
 _VERSION = 'a version, as its source writes it'
+_FIRMWARE_BUILD = "a firmware build's name, as its package's manifest states it"
 _COLOUR = 'a colour as text, or a channel key naming one'
 _NUMBER_TEXT = 'a number given as its text'
 _COLUMN = 'a column of the results file read'
@@ -1123,6 +1124,12 @@ OPEN_STRINGS: dict[str, str] = {
     'DiagnosticsAPI.run_led_selftest return': _BOARD,
     'EnhanceResult.message field': _PROSE,
     'FailedCapture.message field': _PROSE,
+    'FirmwareOffer.installed field': _BOARD,
+    'FirmwareOffer.needs_lvp field': _VERSION,
+    'FirmwareOffer.package_build field': _FIRMWARE_BUILD,
+    'FirmwareUpdateRequest.build field': _FIRMWARE_BUILD,
+    'FirmwareUpdateRequest.port field': _SERIAL_PORT,
+    'FirmwareUpdateRequest.uid field': _BOARD,
     'FailedCapture.step_name field': _STEP,
     'FocusFailure.message field': _PROSE,
     'FocusFailure.step_name field': _STEP,
@@ -1277,6 +1284,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.rename_step return': _STEP,
     'ScopeSession.rename_step parameter label': _STEP,
     'ScopeSession.renew_control parameter control_session_id': _CONTROL,
+    'ScopeSession.request_firmware_update parameter confirmed_needs_lvp': _VERSION,
     'ScopeSession.select_labware parameter labware_id': _LABWARE,
     'ScopeSession.select_model parameter model': _MODEL,
     'ScopeSession.select_objective parameter objective_id': _OBJECTIVE,

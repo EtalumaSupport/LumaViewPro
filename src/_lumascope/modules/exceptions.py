@@ -1691,26 +1691,47 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
 
 
 class FirmwareUpdateRefusedError(Refusal, Exception):
-    """A board's firmware update was asked for and cannot run; nothing on the board changed.
+    """A board's firmware update was offered, asked for or begun, and cannot be; nothing on the board changed.
 
     Attributes:
-        reason: ``'board_absent'`` -- the board the update was asked for is
-            not connected to this computer. ``'package_changed'`` -- the
-            firmware this LumaViewPro carries is not the one the update was
-            asked for with, as when another version of LumaViewPro started
-            in its place.
+        reason: ``'board_absent'`` -- the board is not connected to this
+            computer: none came up, or the one the update was asked for is
+            gone. ``'no_package'`` -- the scope's LED is on no serial board
+            of its own, as a Lumascope Classic's, so no firmware of
+            LumaViewPro's runs it. ``'needs_lvp_not_confirmed'`` -- the
+            request did not confirm the LumaViewPro version the board will
+            need afterwards. ``'not_released'`` -- the update is not yet
+            released, and is asked for only in engineering mode.
+            ``'package_changed'`` -- the firmware this LumaViewPro carries is
+            not the one the update was asked for with, as when another
+            version of LumaViewPro started in its place.
     """
 
     title = 'Board Firmware Not Updated'
     causes: ClassVar[dict[str, RefusalCause]] = {
         'board_absent': RefusalCause.STATE,
+        'no_package': RefusalCause.REQUEST,
+        'needs_lvp_not_confirmed': RefusalCause.REQUEST,
+        'not_released': RefusalCause.STATE,
         'package_changed': RefusalCause.REQUEST,
     }
     _WORDS: ClassVar[dict[str, str]] = {
         'board_absent': (
-            "The LED board's firmware was not updated: the board it was asked for is not "
-            'connected to this computer. Nothing on the board was changed. Connect the scope '
-            'and ask for the update again.'
+            "The LED board's firmware was not updated: the board is not connected to this "
+            'computer. Nothing on the board was changed. Connect the scope and ask for the '
+            'update again.'
+        ),
+        'no_package': (
+            "This scope's LED is not on a board of its own, so it has no firmware for "
+            'LumaViewPro to update.'
+        ),
+        'needs_lvp_not_confirmed': (
+            "The LED board's firmware update was not asked for: the request did not confirm "
+            'the LumaViewPro version the board will need afterwards. Nothing was recorded.'
+        ),
+        'not_released': (
+            "The LED board's firmware update is not yet released: it can be asked for only in "
+            'engineering mode. Nothing was recorded.'
         ),
         'package_changed': (
             "The LED board's firmware was not updated: this LumaViewPro carries another "
@@ -1722,6 +1743,31 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
     def __init__(self, reason: str):
         self.reason = reason
         super().__init__(self._WORDS[reason])
+
+
+class FirmwareUpdateRecordError(Fault, Exception):
+    """The record of a firmware update waiting for the next start could not be written, read or removed.
+
+    The record is LumaViewPro's own file in the installation's data
+    folder, so the words name it, what was being done to it and why: the
+    operating system's own reason, chained from its ``OSError``, or that
+    the file is not a request this LumaViewPro wrote. A record that cannot
+    be read is removed by withdrawing the update.
+
+    Attributes:
+        file_path: The record's file.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'firmware_update_record_unusable': None}
+    words_for_person = True
+    title = 'Firmware Update Not Recorded'
+
+    def __init__(self, file_path: pathlib.Path, doing: str, problem: str):
+        super().__init__(
+            f'The firmware update waiting for the next start could not be {doing} '
+            f'({file_path}: {problem}). Withdraw the update and ask for it again.'
+        )
+        self.file_path = file_path
 
 
 class FirmwareUpdatedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
