@@ -148,6 +148,20 @@ def _checkout_logs_listing() -> dict[str, tuple[int, int]]:
 
 _CHECKOUT_LOGS_AT_START = _checkout_logs_listing()
 
+# Each test whose run changed the listing, so the failure names its writers:
+# a worker re-lists after each of its tests and ships what it saw. A child of
+# another worker's test can land inside this one's window, so a name is a
+# candidate; the writer is among them.
+_checkout_logs_last = {'listing': _CHECKOUT_LOGS_AT_START}
+_checkout_log_writers: list[str] = []
+
+
+def _note_a_checkout_log_writer(nodeid: str) -> None:
+    now = _checkout_logs_listing()
+    if now != _checkout_logs_last['listing']:
+        _checkout_log_writers.append(nodeid)
+        _checkout_logs_last['listing'] = now
+
 
 def _checkout_logs_changed() -> list[str]:
     now = _checkout_logs_listing()
@@ -1138,6 +1152,8 @@ def pytest_runtest_logstart(nodeid, location):
 
 def pytest_runtest_logfinish(nodeid, location):
     _memcap_running['nodeid'] = None
+    if not BENCH_RUN:
+        _note_a_checkout_log_writer(nodeid)
 
 
 # ---------------------------------------------------------------------------
@@ -1391,6 +1407,7 @@ def pytest_sessionfinish(session, exitstatus):
         from tests import ratchets
 
         workeroutput['ratchets'] = ratchets.ship()
+        workeroutput['checkout_log_writers'] = _checkout_log_writers
     elif BENCH_RUN:
         _write_bench_results(exitstatus)
     else:
@@ -1398,7 +1415,8 @@ def pytest_sessionfinish(session, exitstatus):
         if changed:
             print(
                 f'\n{CHECKOUT_LOGS_BANNER}: the run changed {len(changed)} file(s) in '
-                f'{_CHECKOUT_LOGS}: {changed[:20]}. A child the suite starts runs from '
+                f'{_CHECKOUT_LOGS}: {changed[:20]}, during {sorted(set(_checkout_log_writers))}. '
+                'A child the suite starts runs from '
                 'tests.bench_results.linked_checkout() with launched_from() as its environment.',
                 flush=True,
             )
@@ -1407,13 +1425,16 @@ def pytest_sessionfinish(session, exitstatus):
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node, error):
-    """The controller takes each worker's ratchet observations as the worker leaves.
+    """The controller takes each worker's ratchet observations, and the tests it saw
+    change the checkout's logs, as the worker leaves.
 
     An xdist hook: optional, so a run without xdist loads this conftest.
     """
     from tests import ratchets
 
-    ratchets.take(getattr(node, 'workeroutput', {}).get('ratchets', ()))
+    workeroutput = getattr(node, 'workeroutput', {})
+    ratchets.take(workeroutput.get('ratchets', ()))
+    _checkout_log_writers.extend(workeroutput.get('checkout_log_writers', ()))
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):

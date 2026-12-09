@@ -19,9 +19,8 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+from tests.bench_results import launched_from, linked_checkout
 
 _CHILD = """
 import json, logging
@@ -48,10 +47,12 @@ print(json.dumps({
 """
 
 
-def test_a_sessions_first_call_attaches_api_log_and_autofocus_log():
+def test_a_sessions_first_call_attaches_api_log_and_autofocus_log(tmp_path):
+    folder = linked_checkout(tmp_path)
     result = subprocess.run(
         [sys.executable, '-c', _CHILD],
-        cwd=REPO,
+        cwd=str(folder),
+        env=launched_from(folder),
         capture_output=True,
         text=True,
         timeout=120,
