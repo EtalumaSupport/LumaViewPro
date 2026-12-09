@@ -2135,14 +2135,9 @@ class ScopeSession:
         nothing of it itself; one that is not an ``Exception`` (a
         ``KeyboardInterrupt``) is not.
 
-        A window brings its session up by running this on a thread of its
-        own, never its UI thread, which bring-up would hold, and never the
-        session's worker, so a close asked during bring-up waits behind
-        nothing; it hands the session, or the raise, to its UI thread by its
-        own toolkit's means. To cancel a bring-up in flight, the window sets
-        a flag from its UI thread that ``on_progress`` reads and raises
-        ``concurrent.futures.CancelledError`` from: it is logged and never
-        shown, and the teardown runs as for any other raise.
+        A window brings its session up with ``start_create``, which runs this
+        on a thread of its own and returns at once; on the UI thread, which
+        bring-up would hold, this is refused.
 
         Args:
             settings: The user configuration the session configures the
@@ -2193,7 +2188,8 @@ class ScopeSession:
                 this call's thread, so a caller running this off its UI
                 thread can say what bring-up is doing. A raise from it is a
                 raise from here, reported and torn down as any other; a
-                ``CancelledError`` is the cancel above.
+                ``concurrent.futures.CancelledError`` is logged and never
+                shown (``start_create``'s ``stop()`` raises one).
                 None (the default) reports the steps to the log only.
             drawing_gpu: The GPU the host's window draws on, as its OpenGL
                 context names it, read on the thread that owns the context;
@@ -2202,6 +2198,8 @@ class ScopeSession:
                 window: nothing drawn is judged.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
+                UI thread, whose form is ``start_create``. Nothing was started.
             ArgumentRefusedError: ``'not_an_installation'``, an ``installation_path``
                 that holds no ``data/settings.json`` template.
                 ``'needs_simulated_scope'``, ``simulated_scope``
@@ -2285,6 +2283,9 @@ class ScopeSession:
         # once the session holds them, so no step can sit outside the undo.
         scope = executor_bundle = autofocus_thread = session = None
         try:
+            # Inside, so the refusal is reported as every raise of this
+            # call's is; nothing is started before it.
+            refuse_waiting_on_ui_thread('create')
             # The startup reading's window opens first, so it holds the whole
             # bring-up: from create's return to a non-homing host's settle is
             # too short to read another program's share in.
@@ -2456,6 +2457,98 @@ class ScopeSession:
                 notifications.remove_listener(outcome_listener)
             raise
         return session
+
+    @api(in_process=True, stop='Operation.stop')
+    @classmethod
+    def start_create(
+        cls,
+        settings: dict,
+        installation_path: FilePath | None = None,
+        *,
+        simulate: bool = False,
+        warn_pre_release: bool = True,
+        engineering_mode: bool = False,
+        simulated_scope: 'SimulatedScope | None' = None,
+        outcome_listener: Callable[['Notification'], None] | None = None,
+        settings_file: FilePath | None = None,
+        on_progress: ProgressCallback | None = None,
+        drawing_gpu: DrawingGpu | None = None,
+    ) -> 'Operation[ScopeSession]':
+        """Start bringing a session up without waiting for it; returns its ``Operation``.
+
+        ``create``, run on a daemon thread of its own named ``bring-up``,
+        never the caller's: a window's UI thread stays free while the scope
+        comes up, and a close asked meanwhile waits behind nothing. The
+        thread acts for the caller this one acts for.
+
+        The operation settles with the session, or with what ``create``
+        raised, which ``create`` has already reported: a reader of the
+        operation shows nothing of it itself.
+
+        ``stop()`` ends a bring-up in flight at its next step: the operation
+        settles with ``concurrent.futures.CancelledError``, logged and never
+        shown, and what bring-up had started is torn down, with no settings
+        file written. A stop after bring-up's last step changes nothing: the
+        operation settles with the session, which the caller then closes
+        (``shutdown()``), as a stop only asks.
+
+        Args:
+            settings: As ``create``'s.
+            installation_path: As ``create``'s.
+            simulate: As ``create``'s.
+            warn_pre_release: As ``create``'s.
+            engineering_mode: As ``create``'s.
+            simulated_scope: As ``create``'s.
+            outcome_listener: As ``create``'s; what bring-up reports
+                reaches it on the bring-up thread.
+            settings_file: As ``create``'s.
+            on_progress: As ``create``'s, told on the bring-up thread; a
+                step after ``stop()`` is not told.
+            drawing_gpu: As ``create``'s.
+
+        Raises:
+            Nothing.
+        """
+        from _lumascope.modules.caller import calling, current_caller
+
+        # Copied here, on the caller's thread, so a write into the caller's
+        # dict after this returns changes no setting, as with create.
+        settings = copy.deepcopy(settings)
+        stopped = threading.Event()
+
+        def told(percent: float, step: str | None) -> None:
+            # A step's boundary is where bring-up can end with nothing half
+            # made: create's own teardown undoes every step before it.
+            if stopped.is_set():
+                raise concurrent.futures.CancelledError('bring-up stopped')
+            if on_progress is not None:
+                on_progress(percent, step)
+
+        bringing_up: Operation[ScopeSession] = Operation(stop=stopped.set)
+        caller = current_caller()
+
+        def bring_up() -> None:
+            try:
+                with calling(caller):
+                    session = cls.create(
+                        settings,
+                        installation_path,
+                        simulate=simulate,
+                        warn_pre_release=warn_pre_release,
+                        engineering_mode=engineering_mode,
+                        simulated_scope=simulated_scope,
+                        outcome_listener=outcome_listener,
+                        settings_file=settings_file,
+                        on_progress=told,
+                        drawing_gpu=drawing_gpu,
+                    )
+            except BaseException as raised:
+                concurrent.futures.Future.set_exception(bringing_up, raised)
+            else:
+                concurrent.futures.Future.set_result(bringing_up, session)
+
+        threading.Thread(target=bring_up, name='bring-up', daemon=True).start()
+        return bringing_up
 
     def _hold_the_file_lane(self, stall: 'SimulatedStall') -> None:
         """At ``stall.after_s``, hold the file lane's worker for ``stall.for_s``.

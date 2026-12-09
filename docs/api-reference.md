@@ -413,6 +413,7 @@ Session things are its members; hardware is `scope`
 | [`control`](#ScopeSession.control) | The control session held now, None when none is. |
 | [`controls_lock`](#ScopeSession.controls_lock) | Which of a person's controls the Session locks now, and why: its editing policy, not a refusal. |
 | [`create`](#ScopeSession.create) | Build a session and bring its scope up. |
+| [`start_create`](#ScopeSession.start_create) | Start bringing a session up without waiting for it; returns its `Operation`. |
 | [`create_empty_protocol`](#ScopeSession.create_empty_protocol) | A protocol with no steps, on this session's labware and timing. |
 | [`current_slot_objective_question`](#ScopeSession.current_slot_objective_question) | The objective question for the turret slot in the light path, owed or not. |
 | [`delete_step`](#ScopeSession.delete_step) | Remove step `step_index` from `protocol`. |
@@ -1276,14 +1277,9 @@ is reported before it reaches the caller (to the log, and to
 nothing of it itself; one that is not an `Exception` (a
 `KeyboardInterrupt`) is not.
 
-A window brings its session up by running this on a thread of its
-own, never its UI thread, which bring-up would hold, and never the
-session's worker, so a close asked during bring-up waits behind
-nothing; it hands the session, or the raise, to its UI thread by its
-own toolkit's means. To cancel a bring-up in flight, the window sets
-a flag from its UI thread that `on_progress` reads and raises
-`concurrent.futures.CancelledError` from: it is logged and never
-shown, and the teardown runs as for any other raise.
+A window brings its session up with `start_create`, which runs this
+on a thread of its own and returns at once; on the UI thread, which
+bring-up would hold, this is refused.
 
 **Args**
 
@@ -1295,11 +1291,12 @@ shown, and the teardown runs as for any other raise.
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
 - `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back once it has heard the raise; otherwise the session's `shutdown()` does.
 - `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
-- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `CancelledError` is the cancel above. None (the default) reports the steps to the log only.
+- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `concurrent.futures.CancelledError` is logged and never shown (`start_create`'s `stop()` raises one). None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
 **Raises**
 
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_create`. Nothing was started.
 - `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `camera_stall`, `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_camera_stall`, `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `model_answer`, `refused_stream_starts`, `refused_camera_writes`, `refused_camera_reads`, `camera_usb_bindings` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_stream_starts`, `refused_camera_writes` or `refused_camera_reads` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a negative `refused_stream_starts` or a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
@@ -1310,11 +1307,67 @@ shown, and the teardown runs as for any other raise.
 **Outcomes**
 
 - [`ScopeInUseError`](#ScopeInUseError): [`scope_in_use`](#reason-scope_in_use)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_an_installation`](#reason-not_an_installation), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`needs_simulated_camera`](#reason-needs_simulated_camera), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_offered`](#reason-not_offered), [`wrong_kind`](#reason-wrong_kind), [`gain_range_inverted`](#reason-gain_range_inverted), [`needs_simulated_firmware`](#reason-needs_simulated_firmware), [`missing_key`](#reason-missing_key)
 - [`SettingRefusedError`](#SettingRefusedError): [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`model_unknown`](#reason-model_unknown)
 - [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable)
 - [`DriverNotLiveError`](#DriverNotLiveError): [`driver_not_live`](#reason-driver_not_live)
+
+<a id="ScopeSession.start_create"></a>
+### `ScopeSession.start_create`
+
+```python
+@classmethod
+def start_create(
+    cls,
+    settings: dict,
+    installation_path: FilePath | None = None,
+    *,
+    simulate: bool = False,
+    warn_pre_release: bool = True,
+    engineering_mode: bool = False,
+    simulated_scope: SimulatedScope | None = None,
+    outcome_listener: Callable[[Notification], None] | None = None,
+    settings_file: FilePath | None = None,
+    on_progress: ProgressCallback | None = None,
+    drawing_gpu: DrawingGpu | None = None,
+) -> Operation[ScopeSession]
+```
+
+Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).  
+Raises nothing.
+
+Start bringing a session up without waiting for it; returns its `Operation`.
+
+`create`, run on a daemon thread of its own named `bring-up`,
+never the caller's: a window's UI thread stays free while the scope
+comes up, and a close asked meanwhile waits behind nothing. The
+thread acts for the caller this one acts for.
+
+The operation settles with the session, or with what `create`
+raised, which `create` has already reported: a reader of the
+operation shows nothing of it itself.
+
+`stop()` ends a bring-up in flight at its next step: the operation
+settles with `concurrent.futures.CancelledError`, logged and never
+shown, and what bring-up had started is torn down, with no settings
+file written. A stop after bring-up's last step changes nothing: the
+operation settles with the session, which the caller then closes
+(`shutdown()`), as a stop only asks.
+
+**Args**
+
+- `settings`: As `create`'s.
+- `installation_path`: As `create`'s.
+- `simulate`: As `create`'s.
+- `warn_pre_release`: As `create`'s.
+- `engineering_mode`: As `create`'s.
+- `simulated_scope`: As `create`'s.
+- `outcome_listener`: As `create`'s; what bring-up reports reaches it on the bring-up thread.
+- `settings_file`: As `create`'s.
+- `on_progress`: As `create`'s, told on the bring-up thread; a step after `stop()` is not told.
+- `drawing_gpu`: As `create`'s.
 
 <a id="ScopeSession.create_empty_protocol"></a>
 ### `ScopeSession.create_empty_protocol`
@@ -11194,7 +11247,7 @@ raised is two failures.
 
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`HostReading.drawing_gpu`](#HostReading.drawing_gpu).  
-Taken by: [`ScopeSession.create`](#ScopeSession.create).
+Taken by: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.start_create`](#ScopeSession.start_create).
 
 The GPU LumaViewPro's window draws on, as its OpenGL context names it.
 
@@ -11927,7 +11980,7 @@ One namespace's registered plugins and their failures, read once.
 ## `lumascope.Notification`
 
 A record ([`to_dict()`](#to_dict)).  
-Handed to a callback of: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.remove_outcome_listener`](#ScopeSession.remove_outcome_listener).  
+Handed to a callback of: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.remove_outcome_listener`](#ScopeSession.remove_outcome_listener), [`ScopeSession.start_create`](#ScopeSession.start_create).  
 Delivered by: [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener).
 
 Immutable notification payload delivered to listeners.
@@ -12034,7 +12087,7 @@ of assuming silently, and a host renders it however it likes. The answer goes ba
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_create`](#ScopeSession.start_create), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.
@@ -13269,7 +13322,7 @@ is an answer a caller can ask for.
 ## `lumascope.SimulatedScope`
 
 A record ([`to_dict()`](#to_dict)).  
-Taken by: [`ScopeSession.create`](#ScopeSession.create).
+Taken by: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.start_create`](#ScopeSession.start_create).
 
 The scope a simulated session is built as, and what it shows from bring-up on.
 

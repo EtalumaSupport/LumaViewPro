@@ -131,8 +131,8 @@ class TestTheHostBoundsTheFailure:
     settings judges it (``settings_paths``) and replaces it with the shipped
     one. What only bring-up can refuse -- a stored model the installation's
     catalogue does not list, an objective it does not hold -- reaches
-    the GUI's bring-up (``LumaViewProApp._bring_up_the_session``) from
-    ``ScopeSession.create`` with nothing above it that catches. Without a boundary here such a value does not degrade the
+    the GUI's hand-over (``LumaViewProApp._hand_over``) from the
+    ``ScopeSession.start_create`` operation with nothing above it that catches. Without a boundary here such a value does not degrade the
     app, it stops the app from launching at all. The boundary names those
     refusals and nothing else: a program or installation defect is not
     repaired by the template.
@@ -140,9 +140,7 @@ class TestTheHostBoundsTheFailure:
 
     @staticmethod
     def _build_def():
-        return ast_seams.find_def(
-            'lumaviewpro.py', '_bring_up_the_session', class_name='LumaViewProApp'
-        )
+        return ast_seams.find_def('lumaviewpro.py', '_hand_over', class_name='LumaViewProApp')
 
     @staticmethod
     def _caught(handler):

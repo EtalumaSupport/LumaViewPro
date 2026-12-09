@@ -915,12 +915,19 @@ class TestTheSettingsFileSetAside:
 
 class TestAFailedStartIsRecordedOnce:
     def test_the_host_does_not_log_a_composition_failure_the_crash_hook_records(self):
-        # The bring-up thread and the compose it runs: what either raises is
-        # raised again by the hand-over on the Kivy thread.
+        # The bring-up thread (the start form's) and the window's hand-over,
+        # which falls back to the template: what create raised settles the
+        # operation, and the hand-over raises it again on the Kivy thread.
+        bring_up_defs = [
+            find_def('src/_lumascope/modules/scope_session.py', 'start_create', 'ScopeSession'),
+            find_def('lumaviewpro.py', '_start_bring_up', class_name='LumaViewProApp'),
+            find_def('lumaviewpro.py', '_hand_over', class_name='LumaViewProApp'),
+        ]
+        assert all(bring_up_defs), 'a bring-up method is gone'
         handlers = [
             node
-            for name in ('_bring_up_on_its_thread', '_bring_up_the_session')
-            for node in ast.walk(find_def('lumaviewpro.py', name, class_name='LumaViewProApp'))
+            for fn in bring_up_defs
+            for node in ast.walk(fn)
             if isinstance(node, ast.ExceptHandler)
         ]
         assert len(handlers) == 2, 'the bring-up thread and the template fallback each have one'

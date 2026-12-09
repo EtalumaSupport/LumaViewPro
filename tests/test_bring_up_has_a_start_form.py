@@ -1,0 +1,422 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Bring-up has a start form, as every other wait does: ``ScopeSession.start_create``.
+
+It returns at once with an ``Operation`` that settles with the session, or
+with what stopped it, which ``create`` has already reported. Its ``stop()``
+ends a bring-up in flight at its next step, tearing down what it had made;
+a stop after the last step settles with the session. So a window writes no
+bring-up thread of its own, and ``create`` on the UI thread is refused
+(``tests/test_a_waiting_form_on_the_ui_thread_starts_nothing.py``).
+
+The second half runs LumaViewPro's own window on it: its bring-up methods
+compiled out of ``lumaviewpro.py`` (which builds a widget tree at import, so
+the suite never imports it), with the test's thread as the Kivy thread.
+"""
+
+from __future__ import annotations
+
+import ast
+import enum
+import inspect
+import logging
+import queue
+import threading
+import types
+import typing
+from concurrent.futures import CancelledError
+
+import pytest
+
+from _lumascope.modules import live_work, ui_queue
+from _lumascope.modules.caller import Caller, calling, current_caller
+from _lumascope.modules.exceptions import CatalogNameRefusedError, ObjectiveUnknownError
+from _lumascope.modules.gui_request import run_unasked
+from _lumascope.modules.lumascope_api.bring_up import STEPS
+from _lumascope.modules.lumascope_api.simulation import SimulatedScope
+from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.settings_init import fall_back_to_template
+from tests.ast_seams import find_def
+from tests.installation_fixtures import write_installation
+from tests.settings_fixtures import complete_settings
+
+BOUND_S = 30.0
+
+
+class _Gate:
+    """Holds bring-up where it is called until opened; its post wakes a pump waiting on it."""
+
+    def __init__(self):
+        self.reached = threading.Event()
+        self.open = threading.Event()
+        self.threads: list[threading.Thread] = []
+
+    def __call__(self, _percent, _step):
+        self.threads.append(threading.current_thread())
+        self.reached.set()
+        ui_queue.schedule_ui(lambda _dt: None)
+        assert self.open.wait(BOUND_S), 'the gate was never opened'
+
+
+def _bring_up_thread_ended(gate: _Gate) -> bool:
+    (thread,) = set(gate.threads)
+    thread.join(BOUND_S)
+    return not thread.is_alive()
+
+
+class TestTheStartForm:
+    def test_it_takes_what_create_takes(self):
+        # Every argument of create's reaches a window through the start form.
+        start = inspect.signature(ScopeSession.start_create).parameters
+        create = inspect.signature(ScopeSession.create).parameters
+        assert start == create, sorted(set(start.items()) ^ set(create.items()))
+
+    def test_a_write_into_the_callers_dict_after_the_start_changes_no_setting(self, monkeypatch):
+        handed = []
+
+        # a stand-in by design: the subject is what the start form hands
+        # create, at the call; a real create copies on its own thread, after
+        # a write the caller makes at once could already have landed.
+        def _create(settings, *_args, **_kwargs):
+            handed.append(settings)
+            return 'a session'
+
+        monkeypatch.setattr(ScopeSession, 'create', _create)
+        settings = {'live_folder': 'the caller chose this', 'objective': {'id': '4x'}}
+
+        brought_up = ScopeSession.start_create(settings)
+        settings['live_folder'] = 'written after the start'
+        settings['objective']['id'] = '10x'
+        brought_up.result(BOUND_S)
+
+        assert handed == [{'live_folder': 'the caller chose this', 'objective': {'id': '4x'}}]
+
+    def test_it_returns_before_bring_up_ends_and_settles_with_a_working_session(self, tmp_path):
+        gate = _Gate()
+
+        brought_up = ScopeSession.start_create(
+            complete_settings(live_folder=str(tmp_path)), simulate=True, on_progress=gate
+        )
+        assert gate.reached.wait(BOUND_S)
+        under_way = brought_up.done()
+        gate.open.set()
+        session = brought_up.result(BOUND_S)
+        try:
+            assert under_way is False
+            assert session.scope.motion.axis_limits('Z').max_um > 0
+        finally:
+            session.shutdown()
+
+    def test_a_stop_at_a_step_ends_bring_up_unshown_with_nothing_written_or_left(
+        self, tmp_path, caplog
+    ):
+        gate = _Gate()
+        heard = []
+        settings_file = tmp_path / 'current.json'
+
+        with caplog.at_level(logging.INFO, logger='LVP.outcomes'):
+            brought_up = ScopeSession.start_create(
+                complete_settings(live_folder=str(tmp_path)),
+                simulate=True,
+                outcome_listener=heard.append,
+                settings_file=str(settings_file),
+                on_progress=gate,
+            )
+            assert gate.reached.wait(BOUND_S)
+            brought_up.stop()
+            gate.open.set()
+            raised = brought_up.exception(BOUND_S)
+
+        assert isinstance(raised, CancelledError), raised
+        assert [r for r in caplog.records if 'CancelledError' in r.getMessage()]
+        assert [n for n in heard if n.shown] == []
+        assert not settings_file.exists()
+        assert _bring_up_thread_ended(gate)
+
+    def test_a_stop_after_the_last_step_settles_with_the_session(self, tmp_path):
+        brought_up = None
+        stopped_at = []
+
+        def _stop_at_the_last_step(_percent, step):
+            if step == STEPS[-1]:
+                stopped_at.append(step)
+                brought_up.stop()
+
+        brought_up = ScopeSession.start_create(
+            complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            on_progress=_stop_at_the_last_step,
+        )
+        session = brought_up.result(BOUND_S)
+        session.shutdown()
+
+        assert stopped_at == [STEPS[-1]]
+
+    def test_the_bring_up_thread_acts_for_the_caller_that_started_it(self, tmp_path):
+        stamped = []
+
+        with calling(Caller.GUI):
+            brought_up = ScopeSession.start_create(
+                complete_settings(live_folder=str(tmp_path)),
+                simulate=True,
+                on_progress=lambda _percent, _step: stamped.append(current_caller()),
+            )
+        brought_up.result(BOUND_S).shutdown()
+
+        assert stamped and set(stamped) == {Caller.GUI}, stamped
+
+
+# ---------------------------------------------------------------------------
+# LumaViewPro's window on the start form
+# ---------------------------------------------------------------------------
+
+
+class _KivyThread:
+    """The Kivy thread as the test's own: what is posted to it runs when the test pumps it."""
+
+    def __init__(self):
+        self._asked: queue.Queue = queue.Queue()
+        self.thread = threading.current_thread()
+
+    def schedule(self, func, _delay):
+        self._asked.put(func)
+
+    def pump_until(self, *events: threading.Event) -> None:
+        while not all(event.is_set() for event in events):
+            self._asked.get(timeout=BOUND_S)(0)
+
+
+@pytest.fixture
+def kivy():
+    kivy = _KivyThread()
+    ScopeSession.set_ui_dispatcher(
+        ui_queue.UiDispatcher(schedule=kivy.schedule, thread=kivy.thread)
+    )
+    yield kivy
+    # What a loop that has ended kept is never run: the process's exit
+    # discards it, and here the next test would otherwise run it (a
+    # hand-over that starts a fallback, a fit).
+    with ui_queue._queue_lock:
+        ui_queue._queue.clear()
+    ScopeSession.set_ui_dispatcher(None)
+
+
+class _Phase(enum.Enum):
+    BRINGING_UP = 'bringing up'
+    HANDED_TO_THE_CLOSE = 'handed to the close'
+    FITTED = 'fitted'
+
+
+class _TheRestOfTheWindow:
+    """What the bring-up methods call on the window, each recording that it ran.
+
+    A stand-in by design: the fit and the close's popup build Kivy widgets,
+    and the subject is the bring-up's hand-over, not them.
+    """
+
+    _phase = _Phase.BRINGING_UP
+    _closing_begun = False
+    _bring_up = None
+    _bring_up_close = (None, None, None)
+    _drawing_gpu = None
+
+    def __init__(self):
+        self.fitted: list[ScopeSession] = []
+        self.closed: list[ScopeSession] = []
+        self.shown: list[threading.Thread] = []
+        self.handed = threading.Event()
+        self.rest = types.SimpleNamespace(end_session=self._end_session)
+
+    def _end_session(self, session):
+        self.closed.append(session)
+        session.shutdown()
+
+    def _fit(self, session):
+        self.fitted.append(session)
+        self.handed.set()
+
+    def _run_the_close(self, session, _popup, _set_message, _set_discard_shown):
+        self._end_session(session)
+        self.handed.set()
+
+    def _prepare_the_close(self):
+        self._closing_begun = True
+
+    def _show_bring_up_step(self, _percent, _step):
+        self.shown.append(threading.current_thread())
+
+
+_BRING_UP_METHODS = ('_start_bring_up', '_hand_over', 'with_the_session', 'on_stop')
+
+
+def _window(tmp_path, monkeypatch, *, held: _Gate | None = None, at: str = 'a step'):
+    """LumaViewPro's real bring-up methods over ``_TheRestOfTheWindow``, on an installation of its own.
+
+    ``held`` holds bring-up until it is opened, ``at``: ``'a step'``, its
+    first step's report; ``'the refusal'``, the popups hearing the stored
+    model refused (before the first step, and before the operation settles);
+    ``'the fallback'``, the template fallback's first step.
+    """
+    import ui.notification_popup
+
+    refused = threading.Event()
+
+    # a stand-in by design: the popup bridge opens Kivy popups; what it is
+    # handed is the window's, and the outcome tests pin it.
+    def _bridge(notification):
+        if notification.reason == 'model_unknown':
+            refused.set()
+            if held is not None and at == 'the refusal':
+                held(0, None)
+
+    monkeypatch.setattr(ui.notification_popup, 'notification_popup_bridge', _bridge)
+
+    def _step_posted(key, func):
+        # The refused compose reports no step, so a step after the refusal
+        # is the fallback's.
+        if held is not None and (at == 'a step' or (at == 'the fallback' and refused.is_set())):
+            held(0, None)
+        ui_queue.schedule_ui_latest(key, func)
+
+    nodes = [
+        find_def('lumaviewpro.py', name, class_name='LumaViewProApp') for name in _BRING_UP_METHODS
+    ]
+    assert all(nodes), f'a bring-up method of the window is gone: {_BRING_UP_METHODS}'
+    window = ast.ClassDef(
+        name='_Window',
+        bases=[ast.Name(id='_TheRestOfTheWindow', ctx=ast.Load())],
+        keywords=[],
+        body=nodes,
+        decorator_list=[],
+        type_params=[],
+    )
+    module = ast.fix_missing_locations(ast.Module(body=[window], type_ignores=[]))
+    namespace = {
+        '_TheRestOfTheWindow': _TheRestOfTheWindow,
+        '_Phase': _Phase,
+        'ScopeSession': ScopeSession,
+        'CatalogNameRefusedError': CatalogNameRefusedError,
+        'ObjectiveUnknownError': ObjectiveUnknownError,
+        'fall_back_to_template': fall_back_to_template,
+        'installation_path': str(write_installation(tmp_path / 'installation')),
+        'simulate_mode': True,
+        'simulated_scope': SimulatedScope(),
+        'logger': logging.getLogger('LVP'),
+        'schedule_ui': ui_queue.schedule_ui,
+        'schedule_ui_latest': _step_posted,
+        'live_work': live_work,
+        'run_unasked': run_unasked,
+        'typing': typing,
+    }
+    exec(compile(module, 'lumaviewpro.py', 'exec'), namespace)
+    return namespace['_Window']()
+
+
+def _unknown_model(tmp_path):
+    # A stored model the catalogue does not list: the template repairs it.
+    return complete_settings(live_folder=str(tmp_path), microscope='LS999')
+
+
+class TestTheWindowOnTheStartForm:
+    def test_an_unknown_model_falls_back_to_the_template_and_a_close_takes_the_fallbacks_session(
+        self, kivy, tmp_path, monkeypatch
+    ):
+        window = _window(tmp_path, monkeypatch)
+        remedied = threading.Event()
+        handed_to_the_remedy = []
+
+        window._start_bring_up(_unknown_model(tmp_path), False, on_the_template=False)
+        first = window._bring_up
+        # A remedy offered during the first compose, and a close begun then.
+        window.with_the_session(lambda s: (handed_to_the_remedy.append(s), remedied.set()))
+        window._closing_begun = True
+        kivy.pump_until(window.handed, remedied)
+
+        assert first.exception().reason == 'model_unknown'
+        (closed,) = window.closed
+        assert closed is window._bring_up.result() and window._bring_up is not first
+        assert closed.selected_model != 'LS999'
+        assert handed_to_the_remedy == [closed]
+        assert window.fitted == []
+
+    def test_a_quit_during_bring_up_closes_its_session_and_runs_nothing_posted(
+        self, kivy, tmp_path, monkeypatch
+    ):
+        gate = _Gate()
+        window = _window(tmp_path, monkeypatch, held=gate)
+        _open_once_the_loop_has_ended(monkeypatch, gate)
+
+        window._start_bring_up(
+            complete_settings(live_folder=str(tmp_path)), False, on_the_template=False
+        )
+        assert gate.reached.wait(BOUND_S)
+        window.on_stop()
+
+        (closed,) = window.closed
+        assert closed is window._bring_up.result()
+        assert closed.live_work.lifecycle == live_work.SessionLifecycle.CLOSED
+        assert window.fitted == []
+        # Neither the step's display nor the hand-over ran, on any thread.
+        assert window.shown == []
+        assert not window.handed.is_set()
+
+    def test_a_quit_once_fitted_swaps_no_dispatcher(self, kivy, tmp_path, monkeypatch):
+        window = _window(tmp_path, monkeypatch)
+
+        window._start_bring_up(
+            complete_settings(live_folder=str(tmp_path)), False, on_the_template=False
+        )
+        kivy.pump_until(window.handed)
+        window.on_stop()
+
+        assert window.fitted == window.closed
+        assert ui_queue.ui_thread() is kivy.thread
+
+    def test_a_quit_during_a_first_compose_the_template_would_repair_closes_nothing(
+        self, kivy, tmp_path, monkeypatch
+    ):
+        gate = _Gate()
+        window = _window(tmp_path, monkeypatch, held=gate, at='the refusal')
+        _open_once_the_loop_has_ended(monkeypatch, gate)
+
+        window._start_bring_up(_unknown_model(tmp_path), False, on_the_template=False)
+        first = window._bring_up
+        assert gate.reached.wait(BOUND_S)
+        window.on_stop()
+
+        assert isinstance(first.exception(), CatalogNameRefusedError)
+        assert window._bring_up is first, 'a fallback was started'
+        assert window.closed == []
+        assert _bring_up_thread_ended(gate)
+
+    def test_a_quit_during_the_fallbacks_compose_closes_the_fallbacks_session(
+        self, kivy, tmp_path, monkeypatch
+    ):
+        gate = _Gate()
+        window = _window(tmp_path, monkeypatch, held=gate, at='the fallback')
+        _open_once_the_loop_has_ended(monkeypatch, gate)
+
+        window._start_bring_up(_unknown_model(tmp_path), False, on_the_template=False)
+        first = window._bring_up
+        kivy.pump_until(gate.reached)
+        window.on_stop()
+
+        (closed,) = window.closed
+        assert window._bring_up is not first
+        assert closed is window._bring_up.result()
+        assert closed.selected_model != 'LS999'
+        assert window.fitted == []
+
+
+def _open_once_the_loop_has_ended(monkeypatch, gate: _Gate) -> None:
+    """Open ``gate`` once ``on_stop`` has swapped the dispatcher, as the loop has ended.
+
+    A stand-in by design: the order is the test's, not the window's; the
+    real swap runs first, whatever it swaps in.
+    """
+    swap = ScopeSession.set_ui_dispatcher
+
+    def _swapped(dispatcher):
+        swap(dispatcher)
+        gate.open.set()
+
+    monkeypatch.setattr(ScopeSession, 'set_ui_dispatcher', staticmethod(_swapped))
