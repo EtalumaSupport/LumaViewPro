@@ -10,6 +10,7 @@ platform carries the boxes, and the records are read from ``gui_logger``.
 import time
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -118,3 +119,51 @@ def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypat
     _pump_until(app, lambda: len(answers) == 2)
     assert answers == [1, 'later']
     assert records[1:] == [('Turret Slot', 'LATER:Not Now'), ('closed', 'Turret Slot')]
+
+
+def test_a_question_closed_without_a_button_gives_its_cancel_or_later_once(monkeypatch):
+    """A close from the title bar or Alt+F4 answers as Kivy's dismissed popup does.
+
+    The window system's close is a ``QCloseEvent`` to the box, which emits no
+    ``buttonClicked``; the cancel's (or later's) action runs once, recorded in
+    Kivy's words, ``CANCEL:dismissed_without_button`` and
+    ``LATER:dismissed_without_button``, before the close.
+    """
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    records = _records(monkeypatch)
+    answers: list[object] = []
+    box = questions.ask(
+        None,
+        'Settings file could not be used',
+        'Continue with the defaults?',
+        'Continue',
+        'Quit',
+        on_confirm=lambda: answers.append('confirm'),
+        on_cancel=lambda: answers.append('cancel'),
+    )
+    app.processEvents()
+    app.sendEvent(box, QCloseEvent())
+    app.processEvents()
+    assert answers == ['cancel']
+    assert records[1:] == [
+        ('Settings file could not be used', 'CANCEL:dismissed_without_button'),
+        ('closed', 'Settings file could not be used'),
+    ]
+
+    records.clear()
+    box = questions.ask_choice(
+        None,
+        'Turret Slot',
+        'Which slot?',
+        ['Slot 1', 'Slot 3'],
+        on_choice=answers.append,
+        on_later=lambda: answers.append('later'),
+    )
+    app.processEvents()
+    app.sendEvent(box, QCloseEvent())
+    app.processEvents()
+    assert answers == ['cancel', 'later']
+    assert records[1:] == [
+        ('Turret Slot', 'LATER:dismissed_without_button'),
+        ('closed', 'Turret Slot'),
+    ]

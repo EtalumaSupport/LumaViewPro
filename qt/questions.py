@@ -7,8 +7,10 @@ whole application, as Kivy's popup is, without blocking the event loop: the
 answer arrives through its callback. Each records its showing
 (``gui_logger.dialog``), the person's answer (``popup_response``) and its
 close (``dialog_closed``), in Kivy's words: ``CONFIRM:<text>``,
-``CANCEL:<text>``, ``CHOICE:<text>``, ``LATER:<text>``. The box is
-returned, so a caller can follow its close.
+``CANCEL:<text>``, ``CHOICE:<text>``, ``LATER:<text>``, and a close with no
+button pressed as the cancel or decide-later, ``CANCEL:dismissed_without_button``
+or ``LATER:dismissed_without_button``. The box is returned, so a caller can
+follow its close.
 """
 
 from __future__ import annotations
@@ -20,8 +22,22 @@ from PySide6.QtWidgets import QAbstractButton, QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger
 
+# A close with no button pressed (the title bar's, Alt+F4), recorded in Kivy's words.
+_NO_BUTTON = 'dismissed_without_button'
 
-def _box(parent: QWidget | None, title: str, message: str) -> QMessageBox:
+
+def _box(
+    parent: QWidget | None,
+    title: str,
+    message: str,
+    answer: Callable[[QAbstractButton | None], None],
+) -> QMessageBox:
+    """The box, answered from its close: ``answer`` gets the button clicked, or None for a close without one.
+
+    Every close emits ``finished`` once, a click and the title bar's close
+    alike, where ``buttonClicked`` comes only from a click; the answer is
+    connected before the close's record, so the record reads answer, then close.
+    """
     box = QMessageBox(parent)
     box.setWindowTitle(title)
     # The title in the box too, as Kivy's popup heads it: macOS draws no title on a box.
@@ -29,6 +45,7 @@ def _box(parent: QWidget | None, title: str, message: str) -> QMessageBox:
     box.setInformativeText(message)
     box.setWindowModality(Qt.WindowModality.ApplicationModal)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    box.finished.connect(lambda _result: answer(box.clickedButton()))
     # Recorded leaving the screen however it closed, as Kivy's every popup is.
     box.finished.connect(lambda _result: gui_logger.dialog_closed(title))
     return box
@@ -44,22 +61,23 @@ def ask(
     on_cancel: Callable[[], None] | None = None,
 ) -> QMessageBox:
     """Ask ``message`` with a confirm and a cancel button; ``on_confirm`` or ``on_cancel`` runs with the answer."""
-    box = _box(parent, title, message)
-    confirm = box.addButton(confirm_text, QMessageBox.ButtonRole.AcceptRole)
-    cancel = box.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
-    # Escape and the title bar's close are the cancel, so no close goes unanswered.
-    box.setEscapeButton(cancel)
+    confirm: QAbstractButton | None = None
 
-    def answered(button: QAbstractButton) -> None:
-        if button is confirm:
+    def answered(button: QAbstractButton | None) -> None:
+        if button is not None and button is confirm:
             gui_logger.popup_response(title, f'CONFIRM:{confirm_text}')
             on_confirm()
-        else:
-            gui_logger.popup_response(title, f'CANCEL:{cancel_text}')
-            if on_cancel is not None:
-                on_cancel()
+            return
+        # Escape and the title bar's close are the cancel, so no close goes unanswered.
+        words = cancel_text if button is not None else _NO_BUTTON
+        gui_logger.popup_response(title, f'CANCEL:{words}')
+        if on_cancel is not None:
+            on_cancel()
 
-    box.buttonClicked.connect(answered)
+    box = _box(parent, title, message, answered)
+    confirm = box.addButton(confirm_text, QMessageBox.ButtonRole.AcceptRole)
+    cancel = box.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
+    box.setEscapeButton(cancel)
     gui_logger.dialog(title, message)
     box.show()
     return box
@@ -75,21 +93,23 @@ def ask_choice(
     later_text: str = 'Not Now',
 ) -> QMessageBox:
     """Ask ``message`` with a button per choice and a decide-later button; ``on_choice(index)`` or ``on_later()`` runs."""
-    box = _box(parent, title, message)
-    buttons = [box.addButton(words, QMessageBox.ButtonRole.AcceptRole) for words in choices]
-    later = box.addButton(later_text, QMessageBox.ButtonRole.RejectRole)
-    box.setEscapeButton(later)
+    buttons: list[QAbstractButton] = []
 
-    def answered(button: QAbstractButton) -> None:
-        if button in buttons:
+    def answered(button: QAbstractButton | None) -> None:
+        if button is not None and button in buttons:
             index = buttons.index(button)
             gui_logger.popup_response(title, f'CHOICE:{choices[index]}')
             on_choice(index)
-        else:
-            gui_logger.popup_response(title, f'LATER:{later_text}')
-            on_later()
+            return
+        # Escape and the title bar's close are the decide-later.
+        words = later_text if button is not None else _NO_BUTTON
+        gui_logger.popup_response(title, f'LATER:{words}')
+        on_later()
 
-    box.buttonClicked.connect(answered)
+    box = _box(parent, title, message, answered)
+    buttons.extend(box.addButton(words, QMessageBox.ButtonRole.AcceptRole) for words in choices)
+    later = box.addButton(later_text, QMessageBox.ButtonRole.RejectRole)
+    box.setEscapeButton(later)
     gui_logger.dialog(title, message)
     box.show()
     return box
