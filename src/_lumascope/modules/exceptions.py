@@ -1731,7 +1731,7 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
         ),
         'not_released': (
             "The LED board's firmware update is not yet released: it can be asked for only in "
-            'engineering mode. Nothing was recorded.'
+            'engineering mode.'
         ),
         'package_changed': (
             "The LED board's firmware was not updated: this LumaViewPro carries another "
