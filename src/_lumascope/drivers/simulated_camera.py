@@ -9,7 +9,6 @@ supports the full Camera ABC interface.
 
 import collections
 import dataclasses
-import math
 from dataclasses import dataclass
 import threading
 import time
@@ -54,6 +53,7 @@ from _lumascope.drivers.simulated_specimen import (
     Lit,
     RonchiRuling,
     Slide,
+    defocus_blur_um,
     in_focus,
     light_by_form,
     the_slide,
@@ -462,13 +462,6 @@ class SimulatedCamera(Camera):
     # at, as an operator focusing by eye would.
     _NOMINAL_FOCAL_Z_UM = 5000.0
 
-    # The refractive index between the lens and the sample: oil for a
-    # numerical aperture above 1, which no dry lens reaches, else air. The
-    # catalogue states the aperture, not the medium, and the aperture alone
-    # decides it for every lens in it.
-    _OIL_INDEX = 1.515
-    _AIR_INDEX = 1.0
-
     # The numerical aperture a camera built with no scope around it renders
     # with: there is no objective to ask, and its focus still has to fall
     # off on either side of the plane for a standalone test of it. A 10x's,
@@ -653,7 +646,7 @@ class SimulatedCamera(Camera):
         self._drift_steps = DRIFT_STEPS if drift else ((0, 0),)
         self._specimen_cut: dict[tuple[int, str | None], tuple] = {}
         self._drift_index = 0
-        self._defocused: dict[str, tuple] = {}
+        self._defocused: dict[tuple[str, Form], tuple] = {}
         self._focus_target_cache: tuple | None = None
 
         # Z-dependent focus. The sample's true plane is drawn once, within
@@ -1749,16 +1742,18 @@ class SimulatedCamera(Camera):
         self,
         exposure: SensorExposure,
         registers: _DrawingRegisters,
-        step: int,
         dtype,
         max_val: int,
         lights: Mapping[tuple[str | None, Form], float],
+        picture: Callable[[str | None, Form], tuple[np.ndarray, str, tuple | None]],
     ) -> np.ndarray:
         """A frame of several pictures of the slide, each by its own light, summed.
 
-        ``lights`` keys each picture by the channel it is drawn for and its
-        form. Each picture is defocused and lit as ``_render_sample`` lights
-        one, and the sum saturates once, at full scale.
+        ``lights`` keys each picture by the channel it is drawn for and the
+        form its light shows; ``picture`` gives the in-focus picture for a
+        key, its source and where it was cut. Each picture is defocused by
+        its own light's field and lit as ``_render_sample`` lights one, and
+        the sum saturates once, at full scale.
         """
         exposure_s = exposure.exposure_ms / 1000.0
         gain = 10.0 ** (exposure.gain_db / 20.0)
@@ -1767,10 +1762,44 @@ class SimulatedCamera(Camera):
             brightness = exposure_s * gain * light
             if brightness <= 0.0:
                 continue
-            sharp, source, place = self._specimen_frame(exposure, registers, step, channel, form)
-            img = self._defocus(sharp, source, place, exposure, registers)
+            sharp, source, place = picture(channel, form)
+            img = self._defocus(sharp, source, place, form, exposure, registers)
             total += img.astype(np.float32) * (max_val / 255.0 * brightness)
         return np.minimum(total, max_val).astype(dtype)
+
+    def _lit_slide(
+        self,
+        exposure: SensorExposure,
+        registers: _DrawingRegisters,
+        dtype,
+        max_val: int,
+        picture: Callable[[str | None, Form], tuple[np.ndarray, str, tuple | None]],
+    ) -> np.ndarray:
+        """A frame of a slide not drawn per channel, as each field lighting it shows it.
+
+        ``picture`` is ``_summed_frame``'s: a slide drawn per field gives a
+        picture per form, one drawn one way the same picture for each. With
+        both fields lit, each form's picture is blurred by its own field's
+        law and the two summed; with one lit, or none, the frame is one
+        picture lit in one step by all the light.
+        """
+        forms = self._lit_forms(exposure)
+        if len(forms) > 1:
+            lights = {(None, form): light for form, light in forms.items()}
+            return self._summed_frame(exposure, registers, dtype, max_val, lights, picture)
+        form = next(iter(forms), Form.EMITTED)
+        sharp, source, place = picture(None, form)
+        return self._render_sample(
+            sharp,
+            source,
+            place,
+            dtype,
+            max_val,
+            self._brightness(exposure),
+            form,
+            exposure,
+            registers,
+        )
 
     def _lit_forms(self, exposure: SensorExposure) -> dict[Form, float]:
         """The light on each of the cells' forms: a bright field's on the transmitted form, every other on the emitted.
@@ -1828,46 +1857,47 @@ class SimulatedCamera(Camera):
             pixel_size_um=um_per_px,
         )
 
-    def _blur_sigma_px(self, exposure: SensorExposure, registers: _DrawingRegisters) -> float:
-        """The defocus blur ``exposure`` was made with, as a sigma in pixels.
+    def _blur_sigma_px(
+        self, exposure: SensorExposure, registers: _DrawingRegisters, form: Form
+    ) -> float:
+        """The defocus blur ``exposure`` was made with by the light that shows ``form``, as a sigma in pixels.
 
-        Geometric defocus: a point ``dz`` off focus images as a disc of
-        radius ``dz`` times the tangent of the lens's half-angle, which its
-        numerical aperture and the medium give. The blur is a Gaussian of
-        half that radius, the disc's own spread along an axis, on top of
-        the in-focus blur the drawing already carries, so the two add in
-        quadrature. It grows without bound: far enough off, the frame is
-        its mean, as a scope's is.
+        The scene's law (``defocus_blur_um``) at the frame's distance from
+        focus, in the frame's pixels.
         """
         if exposure.z_um is None or exposure.numerical_aperture is None:
             # No focus axis to read (a manual scope is focused by hand), or
             # no objective known: there is no focus to model.
             return 0.0
-        aperture = exposure.numerical_aperture
-        index = self._OIL_INDEX if aperture > 1.0 else self._AIR_INDEX
-        half_angle = math.asin(aperture / index)
-        defocus = abs(exposure.z_um - registers.focal_z_um)
+        blur_um = defocus_blur_um(
+            exposure.z_um - registers.focal_z_um, exposure.numerical_aperture, form
+        )
         # Drawn at the nominal scale when no scale is known (``Specimen.view``).
         um_per_px = NOMINAL_UM_PER_PX if exposure.pixel_size_um is None else exposure.pixel_size_um
         # A binned pixel is larger, so the same blur spans fewer of them.
-        return defocus * math.tan(half_angle) / 2.0 / um_per_px / registers.binning
+        return blur_um / um_per_px / registers.binning
 
     def _defocus(
         self,
         sharp: np.ndarray,
         source: str,
         place: tuple | None,
+        form: Form,
         exposure: SensorExposure,
         registers: _DrawingRegisters,
     ) -> np.ndarray:
-        """``sharp``, cut at ``place``, as the objective imaged it for ``exposure``."""
-        sigma = self._blur_sigma_px(exposure, registers)
+        """``sharp``, cut at ``place``, as the objective imaged it for ``exposure`` by the light that shows ``form``.
+
+        Kept a slot per source and form: one picture lit by both fields is
+        blurred once by each, never once per frame by each in turn.
+        """
+        sigma = self._blur_sigma_px(exposure, registers, form)
         key = (sharp.shape, registers.binning, round(sigma, 2), place)
-        cached = self._defocused.get(source)
+        cached = self._defocused.get((source, form))
         if cached is not None and cached[0] == key:
             return cached[1]
         blurred = _gaussian_blur(sharp, sigma)
-        self._defocused[source] = (key, blurred)
+        self._defocused[source, form] = (key, blurred)
         return blurred
 
     def _render_sample(
@@ -1878,10 +1908,11 @@ class SimulatedCamera(Camera):
         dtype,
         max_val: int,
         brightness: float,
+        form: Form,
         exposure: SensorExposure,
         registers: _DrawingRegisters,
     ) -> np.ndarray:
-        """A sample frame: defocused, scaled to ``dtype`` and lit.
+        """A sample frame: defocused by the light that shows ``form``, scaled to ``dtype`` and lit.
 
         Its signal follows exposure, gain, light and focus, and each pixel
         saturates at full scale on its own, as a sensor's does: the
@@ -1890,7 +1921,7 @@ class SimulatedCamera(Camera):
         """
         if brightness <= 0.0:
             return np.zeros(sharp.shape, dtype=dtype)
-        img = self._defocus(sharp, source, place, exposure, registers)
+        img = self._defocus(sharp, source, place, form, exposure, registers)
         if dtype == np.uint16:
             scaled = img.astype(np.float32) * (max_val / 255.0 * brightness)
             return np.minimum(scaled, max_val).astype(dtype)
@@ -1976,16 +2007,12 @@ class SimulatedCamera(Camera):
         elif pattern == 'noise':
             img = np.random.randint(0, int(max_val * min(1.0, brightness)) + 1, (h, w), dtype=dtype)
         elif pattern == 'focus_target':
-            img = self._render_sample(
-                self._make_focus_target(h, w, registers.binning),
-                'focus_target',
-                None,
-                dtype,
-                max_val,
-                brightness,
-                exposure,
-                registers,
-            )
+            target = self._make_focus_target(h, w, registers.binning)
+
+            def picture(channel: str | None, form: Form) -> tuple[np.ndarray, str, None]:
+                return target, 'focus_target', None
+
+            img = self._lit_slide(exposure, registers, dtype, max_val, picture)
         else:
             # No specific pattern was asked for: the specimen.
             if pattern != 'specimen':
@@ -1994,29 +2021,20 @@ class SimulatedCamera(Camera):
                 )
             step = self._drift_index % len(self._drift_steps)
             self._drift_index += 1
+
+            def picture(channel: str | None, form: Form) -> tuple[np.ndarray, str, tuple]:
+                return self._specimen_frame(exposure, registers, step, channel, form)
+
             if self._specimen.per_channel:
                 # The light from outside the scope names no channel, so it
                 # shows nothing on a slide drawn per channel.
                 lights = {
-                    (lit.channel, Form.EMITTED): light
+                    (lit.channel, lit.form): light
                     for lit, light in exposure.light_by_channel.items()
                 }
-                img = self._summed_frame(exposure, registers, step, dtype, max_val, lights)
+                img = self._summed_frame(exposure, registers, dtype, max_val, lights, picture)
             else:
-                forms = self._lit_forms(exposure) if self._specimen.per_field else {}
-                if len(forms) > 1:
-                    lights = {(None, form): light for form, light in forms.items()}
-                    img = self._summed_frame(exposure, registers, step, dtype, max_val, lights)
-                else:
-                    # One form lit, or none: the frame lit in one step by
-                    # all the light, as a slide drawn one way is.
-                    form = next(iter(forms), Form.EMITTED)
-                    frame, source, place = self._specimen_frame(
-                        exposure, registers, step, form=form
-                    )
-                    img = self._render_sample(
-                        frame, source, place, dtype, max_val, brightness, exposure, registers
-                    )
+                img = self._lit_slide(exposure, registers, dtype, max_val, picture)
 
         if exposure.black_level:
             # The offset lifts every pixel, and a pixel lifted past full scale
