@@ -25,8 +25,9 @@ The forms:
 - A dict, mapping or ``pandas.Series``: an object, keys as strings (an
   enum key in its own form).
 - An ``Operation``: a job, from the host's job registry.
-- A refusal (an exception of the ``Refusal`` kind): an object as REST
-  sends a refused call's problem, its ``kind``, ``reason``, ``title``,
+- An outcome (an exception of a kind on the root, ``LumascopeError``: a
+  refusal, a notice, a quiet outcome or a fault): an object as REST sends
+  a refused or failed call's problem, its ``kind``, ``reason``, ``title``,
   ``detail`` and ``remedy`` beside the fields its type publishes
   (``outcome_fields``); in the same process, the exception itself.
 - Any other object with wire members: a handle, from the host's registry.
@@ -71,7 +72,12 @@ import typing
 import warnings
 from collections.abc import Callable, Iterable, Mapping
 
-from _lumascope.lib.lumascope_error import INTERNAL_FAULT_SENTENCE, Fault, RefusalCause
+from _lumascope.lib.lumascope_error import (
+    INTERNAL_FAULT_SENTENCE,
+    Fault,
+    LumascopeError,
+    RefusalCause,
+)
 from _lumascope.modules.api_surface import (
     API,
     Admission,
@@ -85,7 +91,6 @@ from _lumascope.modules.api_surface import (
     reads_of,
     sets_of,
 )
-from _lumascope.modules.exceptions import Refusal
 from _lumascope.modules.notification_center import UNTYPED_FAULT_TITLE, outcome_of
 from _lumascope.modules.operation import Operation
 
@@ -99,7 +104,7 @@ ARRAY = 'array'
 OBJECT = 'object'
 JOB = 'job'
 HANDLE = 'handle'
-REFUSAL = 'refusal'
+OUTCOME = 'outcome'
 SERVER_SUPPLIED = 'server_supplied'
 
 # The forms of the names an annotation uses that are not project classes,
@@ -333,8 +338,8 @@ def class_form(cls: type) -> str | None:
     """
     if issubclass(cls, Operation):
         return JOB
-    if issubclass(cls, Refusal):
-        return REFUSAL
+    if issubclass(cls, LumascopeError):
+        return OUTCOME
     if issubclass(cls, enum.Enum):
         return ENUM
     if is_record(cls):
@@ -610,7 +615,7 @@ def outcome_fields(exception: BaseException, form: Callable[[object], object]) -
     """What a wire client is told of *exception*: each field its type publishes, then the outcome its type declares.
 
     The one composition of the keys a REST problem carries for an
-    outcome and a record carries for a refusal it holds: ``kind``,
+    outcome and a record carries for an outcome it holds: ``kind``,
     ``reason`` (None when the type declares none), ``cause`` (the
     ``RefusalCause``, whether the same request could succeed later; None
     for a fault and a notice that has none), ``notice_level`` (the
@@ -674,7 +679,7 @@ def _walk(
             return _path(v, live_folder) if wire else v
         if isinstance(v, Operation):
             return job(v) if wire else v
-        if isinstance(v, Refusal):
+        if isinstance(v, LumascopeError):
             return outcome_fields(v, form) if wire else v
         cls = type(v)
         if is_record(cls):

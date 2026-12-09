@@ -541,8 +541,8 @@ def _answer(a: wire_encoding.Outbound) -> object:
         return Handle
     if a.form == wire_encoding.JOB:
         return _job_of(a.result)
-    if a.form == wire_encoding.REFUSAL:
-        return RefusalAnswer
+    if a.form == wire_encoding.OUTCOME:
+        return OutcomeAnswer
     if a.form == wire_encoding.ENUM:
         return typing.Literal[tuple(wire_form(m) for m in a.cls)]
     if a.form == wire_encoding.ARRAY:
@@ -639,10 +639,10 @@ def _label(alternatives: tuple[wire_encoding.Outbound, ...]) -> str:
     return 'Or'.join(parts)
 
 
-class RefusalAnswer(pydantic.BaseModel):
-    """A refusal a record holds, as a refused call's problem carries it.
+class OutcomeAnswer(pydantic.BaseModel):
+    """An outcome a record holds, a refusal, a notice or a fault, as a call's problem carries it.
 
-    Beside these keys, any field the refusal's type publishes.
+    Beside these keys, any field the outcome's type publishes.
     """
 
     model_config = ANSWER_CONFIG
@@ -702,7 +702,7 @@ _JOB_FILES = answer_type(
         wire_encoding.project_aliases(),
     )
 )
-RefusalAnswer.model_rebuild()
+OutcomeAnswer.model_rebuild()
 Problem.model_rebuild()
 Job.model_rebuild()
 for _job in _JOBS.values():
