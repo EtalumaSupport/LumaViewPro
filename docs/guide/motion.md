@@ -215,6 +215,9 @@ fraction or a multiple for a gesture that scales it. `coarse` is always named,
 never passed by position. A jog is refused while any axis of the scope has no
 known position, before the objective is asked, so its refusal says to home the
 scope. `jog_step_um(axis, coarse=...)` answers the step itself, for showing it.
+A jog that would pass either end of travel goes to that end, logged quietly
+and never shown, since a person driving by hand asks for as far as it goes;
+`move_z_by` and `move_xy_by`, which move an exact distance, refuse instead.
 
 ```python
 step_um = scope.motion.jog_step_um('Z', coarse=False)            # the fine step, in um

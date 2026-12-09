@@ -9203,6 +9203,17 @@ the scope may move: while an axis has no known position the
 objective is not what stops the jog, and the gate's refusal names
 what helps, a home of the scope.
 
+A jog that would pass either end of the axis's travel goes to that
+end, and one asked at that end, toward it, stays there. A jog is a
+person driving the stage by hand -- the wheel's focus, the jog
+buttons -- for whom "as far as it goes" is what the gesture asks,
+and a refusal mid-gesture stops them short of the end. The clamp is
+a quiet outcome, logged and never shown; `axis_positions` says
+where the jog ended. A move by an exact distance,
+`start_move_z_by` or `start_move_xy_by`, refuses a target past
+travel instead, since a number typed or computed that stopped short
+would be a wrong result.
+
 **Args**
 
 - `axis`: The axis to jog: `'X'`, `'Y'` or `'Z'`.
@@ -9219,7 +9230,7 @@ The move's `Operation`, as `start_move_z_by`'s.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no such axis; `'position_unread'`, the board did not report a target to add to; `'monitor_ended'`, as `start_move_z_by`; `'lid_open_before_motion'`, as `start_move_xy_by`. Nothing was driven.
 - `AxisStateUnknownError`: An axis of the scope does not know its position, whichever axis is jogged. Nothing was driven.
 - `ObjectiveUnknownError`: The scope may move but its active objective is unknown, so no step can be sized: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'`, or `'objective_not_confirmed'` (no turret, no objective confirmed). Nothing was driven.
-- `PositionOutOfRangeError`: `'position_out_of_range'`, the jog is beyond the safety limit or its target is outside the axis's travel. Nothing was driven.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the jog is beyond the safety limit. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
 
 **Outcomes by REST status**
@@ -17318,6 +17329,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-channels_unresolved"></a>`channels_unresolved` | fault | -- | REST 500 | Scope Model Not Known | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-chunk_rejected"></a>`chunk_rejected` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-claim_still_lent"></a>`claim_still_lent` | fault | -- | REST 500 | Run Still Holds the Microscope | -- | [`ClaimStillLentError`](#ClaimStillLentError) |
+| <a id="reason-clamped_to_travel"></a>`clamped_to_travel` | quiet outcome | request | reported, never an answer | Jog Stopped at the End of Travel | -- | -- |
 | <a id="reason-cleanup_failed"></a>`cleanup_failed` | fault | -- | reported, never an answer | Run Cleanup Failed | -- | -- |
 | <a id="reason-client_not_allowed"></a>`client_not_allowed` | refusal | request | REST 403, the server | Client Not Allowed | -- | -- |
 | <a id="reason-collision"></a>`collision` | refusal | request | REST 422 | Output Names Collide | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |

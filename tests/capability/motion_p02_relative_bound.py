@@ -1,8 +1,7 @@
-"""P02 -- does a relative jog past the travel limit raise, clamp, or go through?
+"""P02 -- does a relative move past the travel limit raise, clamp, or go through?
 
-The GUI's coarse/fine Z and XY jogs are all relative moves
-(vertical_control.py _z_jog and motion_settings.py _xy_jog -> jog ->
-start_jog -> the move_z_by / move_xy_by body).
+``move_z_by`` and ``move_xy_by`` refuse a target past travel. A jog
+(``start_jog``) is not probed here: it goes to the end of travel instead.
 """
 
 from harness import check, run
@@ -19,7 +18,7 @@ def body(s):
     m.move_z(2000.0)
     zmax = m.axis_limits('Z').max_um
 
-    # a jog well past the travel ceiling but inside the safety limit
+    # a relative move well past the travel ceiling but inside the safety limit
     over = zmax + 5000.0
     outcome = None
     try:
@@ -29,11 +28,11 @@ def body(s):
         outcome = f'raised: {e}'
     landed = m.get_current_position('Z')
     print(
-        f'relative jog of {over - 2000.0} um from 2000: outcome={outcome} landed={landed}',
+        f'relative move of {over - 2000.0} um from 2000: outcome={outcome} landed={landed}',
         flush=True,
     )
     check(
-        'relative jog past the travel ceiling is refused (raises)',
+        'relative move past the travel ceiling is refused (raises)',
         outcome != 'accepted',
         f'outcome={outcome} landed={landed}',
     )
@@ -41,10 +40,10 @@ def body(s):
     # beyond the SAFETY limit the relative path does raise
     try:
         m.move_z_by(MOTOR_POSITION_LIMIT + 1.0)
-        check('relative jog past MOTOR_POSITION_LIMIT raises', False, 'NO RAISE')
+        check('relative move past MOTOR_POSITION_LIMIT raises', False, 'NO RAISE')
     except PositionOutOfRangeError as e:
         check(
-            'relative jog past MOTOR_POSITION_LIMIT raises naming the safety limit',
+            'relative move past MOTOR_POSITION_LIMIT raises naming the safety limit',
             e.bound == 'safety limit' and e.quantity == 'distance',
             str(e)[:90],
         )

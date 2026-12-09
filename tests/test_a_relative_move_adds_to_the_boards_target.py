@@ -37,7 +37,7 @@ def test_the_offset_is_added_to_the_boards_target_not_the_cache(scope):
 
 def test_travel_is_checked_against_the_target_that_is_driven(scope):
     """With the board near the end of travel and the cache saying the
-    origin, a jog past travel is refused; checking the cache let it drive
+    origin, a relative move past travel is refused; checking the cache let it drive
     beyond travel."""
     motion = scope.motion
     x_max = motion.axis_limits('X').max_um
@@ -52,7 +52,7 @@ def test_travel_is_checked_against_the_target_that_is_driven(scope):
     assert motion.target_positions['X'] == x_max - 50.0
 
 
-def test_a_jog_during_a_move_adds_to_that_moves_target(scope):
+def test_a_relative_move_during_a_move_adds_to_that_moves_target(scope):
     motion = scope.motion
     driver = scope._motion_driver
     driver.set_timing_mode('realistic')

@@ -5905,6 +5905,35 @@ class MoveStoppedError(Notice, MoveNotCompletedError):
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
 
+class JogClampedToTravel(Quiet, Exception):  # noqa: N818 -- a quiet outcome, not an error
+    """A jog that would have passed the end of an axis's travel went to that end instead.
+
+    Reported, never raised, by ``start_jog`` once per jog that moved toward
+    the end. Quiet: a jog is a person driving the stage by hand and watching
+    it, for whom "as far as it goes" is what the gesture asks, and one shown
+    outcome per wheel tick would stop the gesture it answers. A caller reads
+    where the jog ended from ``axis_positions``.
+
+    Attributes:
+        reason: ``'clamped_to_travel'``.
+        axis: The axis jogged.
+        asked_um: The target the jog's step asked for.
+        end_um: The end of travel it went to.
+    """
+
+    title = 'Jog Stopped at the End of Travel'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'clamped_to_travel': RefusalCause.REQUEST}
+
+    def __init__(self, axis: str, asked_um: float, end_um: float):
+        super().__init__(
+            f'the {axis} jog asked for {asked_um:.1f} um, past the end of travel, '
+            f'and went to {end_um:.1f} um'
+        )
+        self.axis = axis
+        self.asked_um = asked_um
+        self.end_um = end_um
+
+
 class MoveSupersededError(Quiet, MoveNotCompletedError):
     """A move was ended before it arrived by a later command on its axis: nothing failed.
 
