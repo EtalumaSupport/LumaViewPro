@@ -15,34 +15,20 @@ is what the dialog is shown for.
 
 from __future__ import annotations
 
-import pathlib
-import shutil
 import subprocess
 import sys
 
-REPO = pathlib.Path(__file__).resolve().parent.parent
+from tests.bench_results import launched_from, linked_checkout
 
 
 def test_a_settings_file_that_cannot_be_used_escapes_and_is_logged_once_as_a_crash(tmp_path):
-    folder = tmp_path / 'launch'
-    folder.mkdir()
-    for item in (
-        'src',
-        'version.txt',
-        'ui',
-        'plugins',
-    ):
-        if (REPO / item).exists():
-            (folder / item).symlink_to(REPO / item)
-    # Copied, not linked: a linked main script would run against the clone's data.
-    shutil.copy(REPO / 'lumaviewpro.py', folder / 'lumaviewpro.py')
-    shutil.copytree(REPO / 'data', folder / 'data')
-    (folder / 'data' / 'current.json').unlink(missing_ok=True)
+    folder = linked_checkout(tmp_path)
     (folder / 'data' / 'settings.json').write_text('{ not json')
 
     ended = subprocess.run(
         [sys.executable, 'lumaviewpro.py', '--simulate', '--no-engineering'],
         cwd=str(folder),
+        env=launched_from(folder),
         capture_output=True,
         text=True,
         timeout=120,
