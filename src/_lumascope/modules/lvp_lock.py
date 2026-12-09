@@ -141,6 +141,16 @@ def take_instance_lock(installation_path: str | pathlib.Path | None) -> Instance
         return _take(port)
 
 
+def held_by_this_process() -> bool:
+    """Whether this process still holds a take of a configured lock port.
+
+    A take of port 0 binds an ephemeral port of its own, which no other
+    process asks for, so it is not counted.
+    """
+    with _record_lock:
+        return bool(_held)
+
+
 def take_scope_lock(installation_path: str | pathlib.Path | None) -> InstanceLock:
     """A real scope's take of its installation's instance lock.
 

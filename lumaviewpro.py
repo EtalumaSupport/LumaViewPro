@@ -47,6 +47,9 @@ if __name__ == '__main__':
 
     start_program_logging()
 
+    # The arguments as launched, before the flags below are taken from
+    # sys.argv: a restart after a firmware update's close starts with them.
+    launch_argv = list(sys.argv)
     simulate_mode = '--simulate' in sys.argv
     if simulate_mode:
         sys.argv.remove('--simulate')
@@ -497,6 +500,12 @@ class LumaViewProApp(TooltipMixin, App):
     # motion is refused once it is. The session's own closing is set later,
     # on the close's thread, so it cannot answer a tick that runs between.
     _closing_begun = False
+
+    # Set by a firmware update's close (``close_to_update``): once ``run()``
+    # returns, the program starts again, and the new process installs the
+    # update. A close the person stops clears it, the request staying
+    # recorded for the next start.
+    restart_after_close = False
 
     # Bring-up's one outcome: the session the bring-up thread brought up, or
     # what it raised. Set once, on that thread; the hand-over, the close and
@@ -1403,7 +1412,7 @@ class LumaViewProApp(TooltipMixin, App):
         # closes on a value the person did not get.
         panel = ctx.motion_settings.ids['protocol_settings_id']
         if not panel.commit_typed_edits():
-            logger.info('[LVP Main  ] close stopped: a typed protocol edit was refused')
+            self._close_stopped('a typed protocol edit was refused')
             return True
         unsaved = panel.unsaved_changes_text()
         if unsaved is not None:
@@ -1430,9 +1439,20 @@ class LumaViewProApp(TooltipMixin, App):
                 confirm_text='Confirm Exit',
                 cancel_text='Cancel',
                 on_confirm=lambda: self._close_the_session(session),
+                on_cancel=lambda: self._close_stopped('Confirm Exit was cancelled'),
             )
         )
         return True
+
+    def close_to_update(self) -> None:
+        """Close as the window's close does, then start again, so the firmware update recorded installs."""
+        self.restart_after_close = True
+        self.on_request_close()
+
+    def _close_stopped(self, why: str) -> None:
+        """A close the person stopped: no restart follows, and an update asked for waits for the next start."""
+        logger.info(f'[LVP Main  ] close stopped: {why}')
+        self.restart_after_close = False
 
     def _close_during_bring_up(self) -> None:
         """Begin a close while the scope comes up: the window's part now, the session's once bring-up hands it over.
@@ -1610,4 +1630,9 @@ if __name__ == '__main__':
     # Every call the Kivy thread makes is the GUI's; the GUI stamps the
     # threads it hands work to where it hands it (ui/ui_helpers.py).
     with calling(Caller.GUI):
-        LumaViewProApp().run()
+        app = LumaViewProApp()
+        app.run()
+    if app.restart_after_close:
+        from _lumascope.modules.app_environment import start_again
+
+        start_again(_lvp_lock_singleton, launch_argv)

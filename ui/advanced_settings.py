@@ -28,7 +28,8 @@ from _lumascope.modules import gui_logger
 from _lumascope.modules.config_helpers import get_manual_video_max_duration
 from _lumascope.modules.settings_paths import LIVE_VIEW_FPS_LIMIT, VIDEO_MAX_FPS_LIMIT
 from ui.setting_controls import ADVANCED_SETTINGS
-from _lumascope.modules.gui_request import run_reported, submit_reported
+from _lumascope.modules.gui_request import refused_in_this_input, run_reported, submit_reported
+from ui.notification_popup import show_confirmation_popup
 from ui.ui_helpers import SettingControls, show_on_slider, typed_number
 
 
@@ -70,6 +71,17 @@ class AdvancedSettings(Popup, SettingControls):
 
     # Where the REST server serves, as the application holds it; read on open.
     rest_reach = StringProperty('')
+
+    # The LED board firmware row, filled from the session's offer on open:
+    # shown when the scope came up with a serial LED board; Update offered
+    # unless the offer states a refusal, whose words are then shown;
+    # Withdraw offered while an update waits for the next start.
+    firmware_offered = BooleanProperty(False)
+    firmware_text = StringProperty('')
+    firmware_status = StringProperty('')
+    firmware_update_offered = BooleanProperty(False)
+    firmware_waiting = BooleanProperty(False)
+    _firmware_offer = None
 
     # True while the modal is open: closed, it needs no redraw, since it
     # fills from the store when it opens.
@@ -120,6 +132,77 @@ class AdvancedSettings(Popup, SettingControls):
         self._show_scope_model()
 
         self.stim_supported = _app_ctx.ctx.scope.capabilities.has_firmware_stim
+
+        # The offer refuses a scope with no serial LED board; such a scope
+        # has no board identity, and the row is not shown.
+        self.firmware_offered = ctx.session.scope.illumination.board_identity() is not None
+        if self.firmware_offered:
+            run_reported(self._show_firmware_offer, None, 'FIRMWARE_OFFER')
+
+    def _show_firmware_offer(self) -> None:
+        """Show what an update of the LED board would install, as the session offers it.
+
+        Nothing is offered until the offer is read, so an offer that raised
+        leaves Update and Withdraw unavailable.
+        """
+        self._firmware_offer = None
+        self.firmware_update_offered = False
+        self.firmware_waiting = False
+        self.firmware_text = 'LED Board Firmware'
+        self.firmware_status = ''
+        offer = _app_ctx.ctx.session.firmware_offer('led')
+        self._firmware_offer = offer
+        self.firmware_text = (
+            f'LED Board Firmware: {offer.installed or "not stated"}; '
+            f'this LumaViewPro carries {offer.package_build}'
+        )
+        self.firmware_update_offered = offer.refusal is None
+        self.firmware_waiting = offer.waiting is not None
+        if offer.refusal is not None:
+            self.firmware_status = str(offer.refusal)
+        elif offer.waiting is not None:
+            self.firmware_status = (
+                f'Build {offer.waiting.build} installs when LumaViewPro next starts.'
+            )
+
+    def ask_firmware_update(self) -> None:
+        """Ask the person to confirm the LED board's update, naming the LumaViewPro it will need."""
+        gui_logger.button('FIRMWARE_UPDATE')
+        offer = self._firmware_offer
+        show_confirmation_popup(
+            title='Update LED Board Firmware',
+            message=(
+                f'LumaViewPro installs LED board firmware build {offer.package_build} '
+                'when it next starts. The board then needs LumaViewPro '
+                f'{offer.needs_lvp} or newer.\n\n'
+                'LumaViewPro now closes and starts again to install it.'
+            ),
+            confirm_text='Update and Restart',
+            cancel_text='Cancel',
+            on_confirm=lambda: self._request_firmware_update(offer.needs_lvp),
+        )
+
+    def _request_firmware_update(self, needs_lvp: str) -> None:
+        """Record the update the person confirmed, then close and start again to install it."""
+        ctx = _app_ctx.ctx
+        run_reported(
+            lambda: ctx.session.request_firmware_update('led', confirmed_needs_lvp=needs_lvp),
+            self._show_firmware_offer,
+            'FIRMWARE_UPDATE',
+        )
+        if refused_in_this_input():
+            return
+        self.dismiss()
+        App.get_running_app().close_to_update()
+
+    def withdraw_firmware_update(self) -> None:
+        """Withdraw the update waiting for the next start."""
+        gui_logger.button('FIRMWARE_WITHDRAW')
+        run_reported(
+            _app_ctx.ctx.session.withdraw_firmware_update,
+            self._show_firmware_offer,
+            'FIRMWARE_WITHDRAW',
+        )
 
     def _show_camera_modes(self):
         """Show the stored conversion gain and line-noise filter, where the camera has them."""
@@ -543,6 +626,55 @@ kv = Builder.load_string(
                 size_hint_y: None
                 height: '24dp'
                 padding: dp(10), 0
+
+            # Full width as well: the offer and a refusal's words need the
+            # room. Collapsed with no serial LED board, its buttons with it,
+            # so an invisible button cannot take a neighbour's click.
+            BoxLayout:
+                id: firmware_box
+                orientation: 'vertical'
+                size_hint_y: None
+                height: (dp(30) + (dp(36) if root.firmware_status else 0)) if root.firmware_offered else 0
+                opacity: 1 if root.firmware_offered else 0
+                disabled: not root.firmware_offered
+                padding: dp(10), 0
+                BoxLayout:
+                    orientation: 'horizontal'
+                    size_hint_y: None
+                    height: '30dp' if root.firmware_offered else 0
+                    spacing: dp(6)
+                    Label:
+                        text: root.firmware_text
+                        tooltip_text: 'The firmware the LED board stated when the scope came up,\\nand the firmware this LumaViewPro installs on it'
+                        font_size: '12sp'
+                        halign: 'left'
+                        valign: 'middle'
+                        text_size: self.size
+                    Button:
+                        id: firmware_update_btn
+                        text: 'Update'
+                        font_size: '12sp'
+                        size_hint_x: None
+                        width: '70dp'
+                        disabled: not root.firmware_update_offered
+                        on_release: root.ask_firmware_update()
+                    Button:
+                        id: firmware_withdraw_btn
+                        text: 'Withdraw'
+                        font_size: '12sp'
+                        size_hint_x: None
+                        width: '70dp' if root.firmware_waiting else 0
+                        opacity: 1 if root.firmware_waiting else 0
+                        disabled: not root.firmware_waiting
+                        on_release: root.withdraw_firmware_update()
+                Label:
+                    text: root.firmware_status
+                    font_size: '11sp'
+                    halign: 'left'
+                    valign: 'top'
+                    text_size: self.width, None
+                    size_hint_y: None
+                    height: '36dp' if root.firmware_status and root.firmware_offered else 0
 
             SectionHeader:
                 text: 'Camera'

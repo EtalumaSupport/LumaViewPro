@@ -7,10 +7,16 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
+import typing
 from dataclasses import dataclass
 
 from _lumascope.modules import wall_time
+
+if typing.TYPE_CHECKING:
+    from _lumascope.modules.lvp_lock import InstanceLock
 
 _logger = logging.getLogger('LVP.app_environment')
 
@@ -100,6 +106,54 @@ def take_sim_launch_value(argv: list[str], flag: str, *, simulate: bool) -> str 
     if not simulate:
         raise ValueError(f'--{flag} needs --simulate')
     return given[0][len(prefix) :]
+
+
+def restart_command(launch_argv: list[str]) -> list[str]:
+    """The command that starts this program again with the arguments it was launched with.
+
+    Args:
+        launch_argv: ``sys.argv`` as the launch gave it, before any flag was
+            taken from it, so a simulated launch starts again simulated.
+    """
+    from _lumascope.lib.build_files import frozen
+
+    # A frozen build's argv[0] is its executable, which sys.executable names.
+    arguments = launch_argv[1:] if frozen() else launch_argv
+    return [sys.executable, *arguments]
+
+
+def start_again(instance_lock: 'InstanceLock', launch_argv: list[str]) -> subprocess.Popen:
+    """Give the instance lock back and start this program again, once its window has closed.
+
+    The new process takes the lock as it starts, so it is given back first;
+    a scope's take still held means the close did not end, and the new
+    process would refuse to start as a second copy.
+
+    Returns:
+        subprocess.Popen: The program started again, left running when this
+            process exits.
+
+    Raises:
+        RuntimeError: this process still holds a take of the lock.
+        OSError: the program could not be started.
+    """
+    from _lumascope.lib.build_files import frozen
+    from _lumascope.modules import lvp_lock
+
+    instance_lock.close()
+    if lvp_lock.held_by_this_process():
+        raise RuntimeError(
+            'LumaViewPro did not start again: its scope still holds the instance lock'
+        )
+    environment = dict(os.environ)
+    if frozen():
+        # PyInstaller's way to start a frozen program as an independent copy
+        # of itself: without it the new bootloader reads the variables this
+        # one set and takes the new process for this one's subprocess.
+        environment['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+    command = restart_command(launch_argv)
+    _logger.info(f'[LVP Main  ] starting again: {command}')
+    return subprocess.Popen(command, env=environment)
 
 
 def _dist_version(name: str) -> str | None:
