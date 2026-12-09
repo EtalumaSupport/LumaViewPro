@@ -51,6 +51,7 @@ from _lumascope.drivers.usb_driver_binding import (
     signing_facts,
     store_inf_folder,
 )
+from _lumascope import lvp_logger
 from _lumascope.lvp_logger import collect_installed_packages, logging_started
 from _lumascope.modules import recording_frames
 from _lumascope.modules import wall_time
@@ -2613,15 +2614,14 @@ class TechSupportReport:
                 'This process started no log files (configure_logging(log_files=False)). '
                 "Any logs here are another LumaViewPro process's.\n"
             )
-        # This process's log files are under its own installation; the
+        # This process's log files are where its logger writes them; the
         # session's characterization runs and probes write under the
-        # session's (``get_log_dir(installation_path)``). One folder unless a
-        # script's session runs on another installation.
-        process_logs = get_log_dir().parent
-        self._copy_logs(process_logs, tmp / 'logs')
-        session_logs = get_log_dir(self.scope.installation_path).parent
-        if session_logs.resolve() != process_logs.resolve():
-            self._copy_logs(session_logs, tmp / 'session_installation_logs')
+        # session's installation (``get_log_dir(installation_path)``). One
+        # folder unless a script's session runs on another installation.
+        self._copy_logs(pathlib.Path(lvp_logger.log_dir).parent, tmp / 'logs')
+        session_logs = get_log_dir(self.scope.installation_path)
+        if session_logs.resolve() != get_log_dir().resolve():
+            self._copy_logs(session_logs.parent, tmp / 'session_installation_logs')
 
     @staticmethod
     def _copy_logs(logs_dir: pathlib.Path, dest: pathlib.Path) -> None:

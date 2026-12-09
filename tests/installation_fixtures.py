@@ -139,22 +139,20 @@ def write_installation(root: pathlib.Path, *, board_block: dict | None = None) -
 
 
 def process_logs_at(monkeypatch, root: pathlib.Path) -> pathlib.Path:
-    """Make ``root`` this process's installation for the support report's logs step.
+    """Make ``root`` hold this process's log folder for the support report's logs step.
 
-    A stand-in by design: the process's own log folder is fixed when the
-    process starts (``get_log_dir()``), so a test that reads what the
-    report collects from it names one of its own. The session's
-    installation, ``get_log_dir(installation_path)``, is left as it is.
-    Returns the process's log folder under ``root``, made.
+    A stand-in by design: the process's own log folder is its logger's
+    (``lvp_logger.log_dir``), fixed when the process starts, so a test that
+    reads what the report collects from it names one of its own. The
+    session's installation, ``get_log_dir(installation_path)``, is left as
+    it is. Returns the process's log folder under ``root``, made.
     """
-    from _lumascope.modules import path_utils, tech_support_report
+    from _lumascope import lvp_logger
+    from _lumascope.modules import path_utils
 
-    def get_log_dir(installation_path=None):
-        return path_utils.get_log_dir(root if installation_path is None else installation_path)
-
-    monkeypatch.setattr(tech_support_report, 'get_log_dir', get_log_dir)
-    log_dir = get_log_dir()
+    log_dir = path_utils.get_log_dir(root)
     log_dir.mkdir(parents=True)
+    monkeypatch.setattr(lvp_logger, 'log_dir', str(log_dir))
     return log_dir
 
 

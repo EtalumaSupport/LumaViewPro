@@ -117,6 +117,13 @@ BENCH_RUN = any(_flag_in_argv(f) for f in _BENCH_FLAGS)
 if BENCH_RUN:
     _skip_mocks.add('_lumascope.lvp_logger')
 
+# The simulator suite's log folder: empty, the process's own, laid out as an
+# installation's (``logs/LVP_Log``) because the support report carries the
+# folder above it; removed when the process ends.
+_RUN_LOGS = tempfile.TemporaryDirectory(prefix='lvp-suite-logs-')
+_RUN_LOG_FOLDER = Path(_RUN_LOGS.name) / 'logs' / 'LVP_Log'
+_RUN_LOG_FOLDER.mkdir(parents=True)
+
 
 # ---------------------------------------------------------------------------
 # Centralized mock installation
@@ -186,13 +193,14 @@ def install_mock_deps():
 
     # The simulator suite runs the real logger with its files declined, so no
     # session opens the log folder, and what production saves beside the logs
-    # (a diagnostics run's results) goes to the temporary folder: a simulated
-    # result is never the instrument's. A bench run keeps its files and its
-    # folder.
+    # (a diagnostics run's results) goes to the run's own empty log folder: a
+    # simulated result is never the instrument's, and a support report the
+    # suite makes carries that folder, never the checkout's logs. A bench run
+    # keeps its files and its folder.
     if not BENCH_RUN:
         import _lumascope.lvp_logger
 
-        _lumascope.lvp_logger.log_dir = tempfile.gettempdir()
+        _lumascope.lvp_logger.log_dir = str(_RUN_LOG_FOLDER)
         _lumascope.lvp_logger.configure_logging(log_files=False)
 
 
