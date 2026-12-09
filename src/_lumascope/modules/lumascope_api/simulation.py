@@ -41,7 +41,11 @@ from _lumascope.modules.activity_claim import guarded_write
 from _lumascope.modules.api_surface import Admission, api, api_fields
 from _lumascope.modules.channel_record import refuse_unknown_channel
 from _lumascope.modules.closed_sets import refuse_unless_offered
-from _lumascope.modules.exceptions import ArgumentRefusedError, HoldEndedError
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    HoldEndedError,
+    MoveSupersededError,
+)
 from _lumascope.modules.finite_number import WAIT_S, refuse_unless_finite_number
 from _lumascope.modules.axes import Axis
 from _lumascope.modules.scope_parts import Board
@@ -858,7 +862,8 @@ class SimulationAPI:
             caller acting on a move while it travels: waited on, it
             replaces a guess with a clock at how far the move has got; over
             REST it is a job. Its ``result()`` raises ``HoldEndedError``
-            when the hold ended before the move reached it. It has no stop:
+            when the hold ended before the move reached it, or
+            ``MoveSupersededError`` when a new target ended the held move. It has no stop:
             ``clear`` releases the move, which then travels the rest.
 
         Raises:
@@ -869,9 +874,11 @@ class SimulationAPI:
                 on every board but the fast motor board: the firmware's
                 axis reaches its target whatever is injected, and the
                 TMCM-6110's arrives too.
-            HoldEndedError: ``'stopped'``, ``'superseded'``, ``'homed'`` or
-                ``'released'``, the hold ended before the move reached it;
-                the operation raises it, never the call.
+            HoldEndedError: ``'stopped'``, ``'homed'`` or ``'released'``,
+                the hold ended before the move reached it; the operation
+                raises it, never the call.
+            MoveSupersededError: ``'superseded'``, a new target on the axis
+                ended the held move; the operation raises it, never the call.
         """
         self._refuse_unless_simulated('start_hold_axis')
         self._bound('at_fraction', at_fraction, 'above 0 and below 1', 0 < at_fraction < 1)
@@ -883,6 +890,10 @@ class SimulationAPI:
         def ended(how: str | None) -> None:
             if how is None:
                 concurrent.futures.Future.set_result(halted, None)
+            elif how == 'superseded':
+                # A new target ended the held move: the same fact as any
+                # move a later command ended, and as quiet.
+                concurrent.futures.Future.set_exception(halted, MoveSupersededError(axis, how))
             else:
                 concurrent.futures.Future.set_exception(halted, HoldEndedError(axis, how))
 

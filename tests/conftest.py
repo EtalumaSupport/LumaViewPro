@@ -117,6 +117,60 @@ BENCH_RUN = any(_flag_in_argv(f) for f in _BENCH_FLAGS)
 if BENCH_RUN:
     _skip_mocks.add('_lumascope.lvp_logger')
 
+# The simulator suite's log folder: empty, the process's own, laid out as an
+# installation's (``logs/LVP_Log``) because the support report carries the
+# folder above it; removed when the process ends.
+_RUN_LOGS = tempfile.TemporaryDirectory(prefix='lvp-suite-logs-')
+_RUN_LOG_FOLDER = Path(_RUN_LOGS.name) / 'logs' / 'LVP_Log'
+_RUN_LOG_FOLDER.mkdir(parents=True)
+
+# The checkout's own logs/ holds what a person or a bench run put there (its
+# log history, a characterization series): the simulator suite reads none of
+# it and writes none of it, so a run that changed it fails, naming the files.
+# Listed when this conftest loads, before any test or worker starts; the
+# controller compares at the session's end.
+CHECKOUT_LOGS_BANNER = 'CHECKOUT LOGS WRITTEN'
+_CHECKOUT_LOGS = Path(_CHECKOUT) / 'logs'
+
+
+def _checkout_logs_listing() -> dict[str, tuple[int, int]]:
+    listing = {}
+    for root, _dirs, files in os.walk(_CHECKOUT_LOGS):
+        for name in files:
+            path = os.path.join(root, name)
+            try:
+                stat = os.stat(path)
+            except FileNotFoundError:
+                continue
+            listing[os.path.relpath(path, _CHECKOUT_LOGS)] = (stat.st_size, stat.st_mtime_ns)
+    return listing
+
+
+_CHECKOUT_LOGS_AT_START = _checkout_logs_listing()
+
+# Each test whose run changed the listing, so the failure names its writers:
+# a worker re-lists after each of its tests and ships what it saw. A child of
+# another worker's test can land inside this one's window, so a name is a
+# candidate; the writer is among them.
+_checkout_logs_last = {'listing': _CHECKOUT_LOGS_AT_START}
+_checkout_log_writers: list[str] = []
+
+
+def _note_a_checkout_log_writer(nodeid: str) -> None:
+    now = _checkout_logs_listing()
+    if now != _checkout_logs_last['listing']:
+        _checkout_log_writers.append(nodeid)
+        _checkout_logs_last['listing'] = now
+
+
+def _checkout_logs_changed() -> list[str]:
+    now = _checkout_logs_listing()
+    return sorted(
+        name
+        for name in _CHECKOUT_LOGS_AT_START.keys() | now.keys()
+        if _CHECKOUT_LOGS_AT_START.get(name) != now.get(name)
+    )
+
 
 # ---------------------------------------------------------------------------
 # Centralized mock installation
@@ -186,13 +240,14 @@ def install_mock_deps():
 
     # The simulator suite runs the real logger with its files declined, so no
     # session opens the log folder, and what production saves beside the logs
-    # (a diagnostics run's results) goes to the temporary folder: a simulated
-    # result is never the instrument's. A bench run keeps its files and its
-    # folder.
+    # (a diagnostics run's results) goes to the run's own empty log folder: a
+    # simulated result is never the instrument's, and a support report the
+    # suite makes carries that folder, never the checkout's logs. A bench run
+    # keeps its files and its folder.
     if not BENCH_RUN:
         import _lumascope.lvp_logger
 
-        _lumascope.lvp_logger.log_dir = tempfile.gettempdir()
+        _lumascope.lvp_logger.log_dir = str(_RUN_LOG_FOLDER)
         _lumascope.lvp_logger.configure_logging(log_files=False)
 
 
@@ -1097,6 +1152,8 @@ def pytest_runtest_logstart(nodeid, location):
 
 def pytest_runtest_logfinish(nodeid, location):
     _memcap_running['nodeid'] = None
+    if not BENCH_RUN:
+        _note_a_checkout_log_writer(nodeid)
 
 
 # ---------------------------------------------------------------------------
@@ -1343,25 +1400,41 @@ def _write_bench_results(exitstatus):
 
 def pytest_sessionfinish(session, exitstatus):
     """A worker ships its ratchet observations to the controller (tests/ratchets.py);
-    a bench run leaves its results file in the log folder."""
+    a bench run leaves its results file in the log folder; the simulator suite
+    fails if it changed the checkout's logs."""
     workeroutput = getattr(session.config, 'workeroutput', None)
     if workeroutput is not None:
         from tests import ratchets
 
         workeroutput['ratchets'] = ratchets.ship()
+        workeroutput['checkout_log_writers'] = _checkout_log_writers
     elif BENCH_RUN:
         _write_bench_results(exitstatus)
+    else:
+        changed = _checkout_logs_changed()
+        if changed:
+            print(
+                f'\n{CHECKOUT_LOGS_BANNER}: the run changed {len(changed)} file(s) in '
+                f'{_CHECKOUT_LOGS}: {changed[:20]}, during {sorted(set(_checkout_log_writers))}. '
+                'A child the suite starts runs from '
+                'tests.bench_results.linked_checkout() with launched_from() as its environment.',
+                flush=True,
+            )
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node, error):
-    """The controller takes each worker's ratchet observations as the worker leaves.
+    """The controller takes each worker's ratchet observations, and the tests it saw
+    change the checkout's logs, as the worker leaves.
 
     An xdist hook: optional, so a run without xdist loads this conftest.
     """
     from tests import ratchets
 
-    ratchets.take(getattr(node, 'workeroutput', {}).get('ratchets', ()))
+    workeroutput = getattr(node, 'workeroutput', {})
+    ratchets.take(workeroutput.get('ratchets', ()))
+    _checkout_log_writers.extend(workeroutput.get('checkout_log_writers', ()))
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):

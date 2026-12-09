@@ -14,17 +14,23 @@ Run in a subprocess: the suite replaces ``lvp_logger`` with a mock.
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import subprocess
 import sys
 
+from tests.bench_results import launched_from, linked_checkout
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 
-def _revision(code: str, cwd: pathlib.Path) -> str:
+def _revision(code: str, folder: pathlib.Path) -> str:
     done = subprocess.run(
-        [sys.executable, '-c', code], capture_output=True, text=True, timeout=60, cwd=str(cwd)
+        [sys.executable, '-c', code],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=str(folder),
+        env=launched_from(folder),
     )
     assert done.returncode == 0, done.stderr
     return done.stdout.strip().splitlines()[-1]
@@ -38,19 +44,13 @@ def test_the_archival_file_names_the_commit(tmp_path):
         'print(_lumascope.lvp_logger.git_revision())'
     )
 
-    assert _revision(code, REPO) == '0123456789ab'
+    assert _revision(code, linked_checkout(tmp_path)) == '0123456789ab'
 
 
 def test_a_launch_from_a_folder_of_links_names_the_clones_commit(tmp_path):
     # The simulator recipe's shape: the launch folder holds links into the
     # clone and no .git of its own.
-    for entry in (
-        'src',
-        'version.txt',
-        'ui',
-        'data',
-    ):
-        os.symlink(REPO / entry, tmp_path / entry)
+    folder = linked_checkout(tmp_path)
     head = subprocess.run(
         ['git', 'rev-parse', '--short', 'HEAD'],
         cwd=str(REPO),
@@ -61,13 +61,13 @@ def test_a_launch_from_a_folder_of_links_names_the_clones_commit(tmp_path):
 
     assert (
         _revision(
-            'import _lumascope.lvp_logger; print(_lumascope.lvp_logger.git_revision())', tmp_path
+            'import _lumascope.lvp_logger; print(_lumascope.lvp_logger.git_revision())', folder
         )
         == head
     )
 
 
-def test_a_frozen_build_asks_git_nothing():
+def test_a_frozen_build_asks_git_nothing(tmp_path):
     # A clone's archival file holds the unsubstituted placeholder, so only git
     # could answer here; a frozen build must not ask it.
     code = (
@@ -75,7 +75,7 @@ def test_a_frozen_build_asks_git_nothing():
         f'sys._MEIPASS = {str(REPO)!r}; print(_lumascope.lvp_logger.git_revision())'
     )
 
-    assert _revision(code, REPO) == 'None'
+    assert _revision(code, linked_checkout(tmp_path)) == 'None'
 
 
 def test_the_banner_reads_the_commit_guid_from_line_3_and_names_no_branch(tmp_path):
@@ -89,7 +89,7 @@ def test_the_banner_reads_the_commit_guid_from_line_3_and_names_no_branch(tmp_pa
         'print(json.dumps(lines))'
     )
 
-    lines = json.loads(_revision(code, REPO))
+    lines = json.loads(_revision(code, linked_checkout(tmp_path)))
 
     assert '[LVP Main  ] CommitGUID: abcd1234' in lines
     assert '[LVP Main  ] Built:     2026-10-09 00:00' in lines

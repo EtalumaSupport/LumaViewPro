@@ -36,6 +36,9 @@ _REMOVERS = MemberNames(
         'fold_old_channel_blocks',
         # The template's defaults block, consumed as each channel is filled.
         '_give_every_channel_a_block',
+        # A channel field its channel's template block does not carry: a
+        # control the channel does not offer, told when it was on.
+        '_drop_controls_not_offered',
     },
 )
 

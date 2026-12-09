@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import json
 import pathlib
-import shutil
 import subprocess
 import sys
+
+from tests.bench_results import launched_from, linked_checkout
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -31,7 +32,6 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 # a level, and that is how the registry's import-time lines went unseen.
 _IMPORT = """
 import json, logging, os, sys
-sys.path.insert(0, 'src')
 seen = []
 _handle, _enabled = logging.Logger.handle, logging.Logger.isEnabledFor
 def _counting(self, record):
@@ -58,9 +58,14 @@ print(json.dumps(state))
 """
 
 
-def _run(code, cwd):
+def _run(code, folder):
     done = subprocess.run(
-        [sys.executable, '-c', code], cwd=str(cwd), capture_output=True, text=True, timeout=180
+        [sys.executable, '-c', code],
+        cwd=str(folder),
+        env=launched_from(folder),
+        capture_output=True,
+        text=True,
+        timeout=180,
     )
     assert done.returncode == 0, done.stderr[-3000:]
     return json.loads(done.stdout.strip().splitlines()[-1])
@@ -84,11 +89,7 @@ def test_importing_the_api_writes_no_record_and_leaves_the_root_logger_alone(tmp
 
 def _installation(tmp_path):
     """A folder an installation launches from: its data copied, so a write stays here."""
-    folder = tmp_path / 'launch'
-    folder.mkdir(parents=True)
-    for item in ('src', 'version.txt'):
-        (folder / item).symlink_to(REPO / item)
-    shutil.copytree(REPO / 'data', folder / 'data')
+    folder = linked_checkout(tmp_path)
     # A stored file a release behind: the load merges the key it lacks, and
     # says so in the log.
     stored = json.loads((REPO / 'data' / 'settings.json').read_text(encoding='utf-8'))
@@ -99,7 +100,6 @@ def _installation(tmp_path):
 
 _SCRIPT = """
 import json, logging, sys
-sys.path.insert(0, 'src')
 heard = []
 logging.basicConfig(level=logging.INFO)
 logging.getLogger().handlers[0].emit = lambda record: heard.append(record.getMessage())
@@ -163,7 +163,6 @@ def test_a_script_that_declines_the_files_opens_none_and_still_hears_lumascope(t
 
 _STARTS = """
 import json, logging, os, sys
-sys.path.insert(0, 'src')
 from _lumascope import lvp_logger
 from _lumascope.modules.exceptions import LoggingConfigurationRefusedError
 from _lumascope.modules.path_utils import get_log_dir

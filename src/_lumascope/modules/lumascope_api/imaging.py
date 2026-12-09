@@ -2972,6 +2972,43 @@ class ImagingAPI:
                 f"'{wrapper._name}' ({type(ex).__name__}: {ex}); it is no longer called"
             )
 
+    @api(in_process=True)
+    @staticmethod
+    def display_pixels(frame: Frame, max_width: int | None = None) -> np.ndarray:
+        """``frame`` as the live view shows it: 2-D 8-bit gray, for a window to draw.
+
+        The same pixels the REST live view encodes: the frame shrunk to
+        ``max_width`` first, then scaled from its own depth
+        (``frame.significant_bits``) to 0-255. A color frame is shown as
+        the mean of its channels, so the result is always 2-D (height,
+        width), ``uint8``. An 8-bit frame already no wider than
+        ``max_width`` comes back as the frame's own read-only pixels, so
+        a window that draws on the result draws on its own copy.
+
+        Call it off the window's thread, in a frame listener
+        (``add_frame_listener``) or a thread it hands to, and draw the
+        result on the window's thread. Tk's ``PhotoImage`` reads it as a
+        PGM with no imaging library::
+
+            pixels = session.scope.imaging.display_pixels(frame, max_width=800)
+            height, width = pixels.shape
+            pgm = b'P5 %d %d 255\\n' % (width, height) + pixels.tobytes()
+            photo = tkinter.PhotoImage(data=pgm)  # on the window's thread
+
+        Args:
+            frame: A frame the camera delivered, as a frame listener is
+                given it.
+            max_width: The widest the result may be, in pixels; never
+                wider than the frame. None, the default, is half the
+                frame's width.
+
+        Raises:
+            ArgumentRefusedError: ``'out_of_range'``, a ``max_width`` below 1.
+        """
+        if max_width is not None:
+            refuse_unless_count(max_width, 'max_width')
+        return image_utils.preview_pixels(frame.image, frame.significant_bits, max_width)
+
     def _remove_wrapper(self, wrapper: _BudgetedHandler) -> None:
         """Internal: auto-removal path. Called by _BudgetedHandler when
         K consecutive over-budget or raising calls trigger the drop. Idempotent --

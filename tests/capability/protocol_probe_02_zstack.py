@@ -100,7 +100,6 @@ try:
         max_scans=1,
         parent_dir=_pl.Path(settings['live_folder']).resolve() / 'Manual' / 'Z-Stacks',
         enable_image_saving=True,  # not ProtocolSettings.saving_disabled -- GUI checkbox
-        autogain_settings=config_helpers.get_auto_gain_settings(settings),
         events="RunEvents(the GUI button's four handlers)",
         return_to_position=session.plate_position,
         engineering_mode=session.engineering_mode,

@@ -41,6 +41,24 @@ def shipped_template() -> dict:
     return settings_init.load_template(_LOGGER, str(_TEMPLATE))
 
 
+def offered_by(channel: str, block: dict) -> dict:
+    """``block`` without the channel fields ``channel``'s template block does not carry.
+
+    A channel offers only the controls its template block carries (no
+    False Color or composite threshold on transmitted light), and a dict handed to a session carrying another is
+    refused ``'not_offered'``; a test building every channel's block from
+    one shape cuts each to its channel's here.
+    """
+    from _lumascope.modules.protocol import ChannelSettings
+
+    carried = shipped_template()[channel].keys()
+    return {
+        key: value
+        for key, value in block.items()
+        if key not in ChannelSettings.__dataclass_fields__ or key in carried
+    }
+
+
 def quick_enhance_settings(**changes):
     """Quick Enhance's settings with the template's switches, under a test's changes said by name.
 

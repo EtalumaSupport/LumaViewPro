@@ -239,6 +239,12 @@ Builder.load_string('''
         size_hint: None, None
         size: 100, 40
         pos: 20, 200
+    Button:
+        id: latebtn
+        text: 'late'
+        size_hint: None, None
+        size: 100, 40
+        pos: 140, 200
     # A drawer's shape: what it draws at the top, its own background below.
     Widget:
         id: sheet
@@ -435,6 +441,25 @@ def open_handover(*_):
         notice('Saved').open()
     Clock.schedule_once(hand_over, 0.3)
 ids.handbtn.bind(on_release=open_handover)
+
+# A notice opened over another while the walk's answer to the first waits to
+# be sent, as a startup's notices arrive together. A stand-in by design: the
+# touch waits one poll after choosing its button, and no real widget can
+# open a popup inside that poll, so the driver's wait opens it, once.
+_settle = _driver_module._until_drawers_settle
+def _second_opens_in_the_wait(target, path):
+    global _second_due
+    if _second_due and getattr(target, 'text', None) == 'OK':
+        _second_due = False
+        notice('Second').open()
+    yield from _settle(target, path)
+_driver_module._until_drawers_settle = _second_opens_in_the_wait
+_second_due = False
+def open_late(*_):
+    global _second_due
+    _second_due = True
+    notice('First').open()
+ids.latebtn.bind(on_release=open_late)
 
 def native():
     raise AssertionError('the native picker ran during a scripted walk')
@@ -737,6 +762,23 @@ def test_a_popup_closing_as_another_opens_is_not_answered(tmp_path):
 
     assert result['outcome'] == 'done', result
     assert result['hits'] == ['ok Saved'], result
+
+
+def test_a_popup_opened_while_an_answer_waits_is_the_one_answered(tmp_path):
+    """The touch lands on whichever popup is on top when it is sent, as a
+    person's would, so the answer is that one's, and the one under it waits
+    for the next answer."""
+    result = _run(
+        tmp_path,
+        [
+            {'do': 'press', 'path': 'Panel/latebtn'},
+            {'do': 'answer', 'button': 'OK'},
+            {'do': 'answer', 'button': 'OK'},
+        ],
+    )
+
+    assert result['outcome'] == 'done', result
+    assert result['hits'] == ['ok Second', 'ok First'], result
 
 
 def test_a_spinner_inside_a_popup_takes_its_pick(tmp_path):

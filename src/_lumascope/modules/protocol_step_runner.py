@@ -27,8 +27,9 @@ from _lumascope.modules.exceptions import (
     AxisStateUnknownError,
     CameraSettingFailedError,
     MoveStoppedError,
+    MoveSupersededError,
 )
-from _lumascope.modules.lumascope_api.camera import CameraAutoMode
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 from _lumascope.modules.lumascope_api.illumination import (
     LedEndPolicy,
     LedTransition,
@@ -160,9 +161,10 @@ class ProtocolStepRunner:
             # fault, so it stays at debug.
             p._af_result_consumed = True
             _af_exc = p._af_future.exception()
-            # A sweep a STOP cut is not a fault to capture past at the
-            # fallback Z: the run ends on it as a person's Stop ends it.
-            if isinstance(_af_exc, MoveStoppedError):
+            # A sweep a STOP or a later command cut is not a fault to capture
+            # past at the fallback Z: the run judges it as it judges any move
+            # of its own that ended short.
+            if isinstance(_af_exc, (MoveStoppedError, MoveSupersededError)):
                 raise _af_exc
             _af_step = p._protocol.step_row(step_index=p._curr_step)
             if isinstance(_af_exc, AutofocusAborted):
@@ -335,20 +337,13 @@ class ProtocolStepRunner:
         # once per step (_auto_gain_armed_step is a one-shot keyed on _curr_step).
         if step['Auto_Gain'] and p._auto_gain_armed_step != p._curr_step:
             self._apply_step_light(step)
-            # Cap AG/AE exposure to this step's channel-class ceiling before
-            # arming. Kept as the run's settings so capture() inherits it.
-            # step['channel'] is the channel; the per-install override map rides
-            # the run plan, so a headless run honours it too.
-            p._autogain_settings = p._autogain_settings.for_channel(
-                step['channel'], p._ag_ae_max_exposure_ms
-            )
             try:
                 p._scope.camera.apply(
                     channel=step['channel'],
                     gain_db=step['Gain'],
                     exposure_ms=step['Exposure'],
                     auto_gain=CameraAutoMode.CONTINUOUS,
-                    auto_gain_settings=p._autogain_settings,
+                    auto_gain_settings=self._step_auto_gain_settings(step),
                     # A step's arm is unattended: the capture that locks it
                     # records the state and moves on -- no notice, no re-arm
                     # (the step-end disarm below is the only Off this path
@@ -437,7 +432,7 @@ class ProtocolStepRunner:
                     scan_count=p._scan_count,
                     sum_count=step['Sum'],
                     enable_image_saving=p._enable_image_saving,
-                    autogain_settings=p._autogain_settings,
+                    autogain_settings=self._step_auto_gain_settings(step),
                     recording_format=p._recording_format,
                     separate_folder_per_channel=p._separate_folder_per_channel,
                     curr_step=p._curr_step,
@@ -573,14 +568,15 @@ class ProtocolStepRunner:
         a press whose tell found no run yet, which the run never hears; and
         the stage's own stop when the lid opened while it moved. Each move is
         waited, not polled: its operation settles after its axis reads idle
-        and its listeners have run. A move superseded or failed otherwise is
-        left to the checks that judge those.
+        and its listeners have run. A move a later command ended
+        (``MoveSupersededError``) or that failed is left to the checks that
+        judge those.
         """
         p = self._p
         moves, p._step_moves = p._step_moves, []
         for move in moves:
             failure = move.exception()
-            if isinstance(failure, MoveStoppedError) and failure.reason != 'superseded':
+            if isinstance(failure, MoveStoppedError):
                 raise failure
 
     def _move_turret_on_the_motion_lane(self, slot: int) -> None:
@@ -778,6 +774,16 @@ class ProtocolStepRunner:
             fut.result(timeout=30)
         else:
             lease.apply(transition, ctx)
+
+    def _step_auto_gain_settings(self, step) -> AutoGainSettings:
+        """The auto-gain settings of ``step``'s own channel, from the stored block the run was prepared with.
+
+        Composed for every step, so the step's arm, capture and recording
+        take its channel's target, ceiling, floor and profile, never another
+        step's; the block rides the run plan, so a headless run honors an
+        installation's values too.
+        """
+        return AutoGainSettings.for_channel(step['channel'], self._p._auto_gain)
 
     def _apply_step_light(self, step) -> None:
         """Illuminate the step's channel through the authority, confirmed on.

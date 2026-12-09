@@ -26,7 +26,7 @@ from _lumascope.modules.image_mode import ImageCaptureConfig, ImageMode, OutputF
 
 import _lumascope.modules.config_helpers as config_helpers
 from _lumascope.modules.channel_record import release_catalog
-from tests.settings_fixtures import complete_settings
+from tests.settings_fixtures import complete_settings, offered_by
 from tests.objective_records import objective
 from _lumascope.modules.coord_transformations import PlateLocation
 from tests.stock_channels import LED0, LED1, LED2
@@ -57,9 +57,12 @@ def _settings(acquiring=(), sequenced_format=OutputFormat.TIFF, focus_by_layer=N
     """A prepared settings store with *acquiring* layers set to capture images."""
     focus_by_layer = focus_by_layer or {}
     settings = {
-        layer: _layer(
-            acquire='image' if layer in acquiring else None,
-            focus=focus_by_layer.get(layer, 0.0),
+        layer: offered_by(
+            layer,
+            _layer(
+                acquire='image' if layer in acquiring else None,
+                focus=focus_by_layer.get(layer, 0.0),
+            ),
         )
         for layer in _ALL_LAYERS
     }

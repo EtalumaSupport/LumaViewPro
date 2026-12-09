@@ -38,7 +38,11 @@ import _lumascope.rest.events
 from _lumascope.modules import wire_encoding
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.api_surface import api_fields
-from _lumascope.modules.exceptions import PathRefusedError, ScopeModelDeferredNotice
+from _lumascope.modules.exceptions import (
+    PathRefusedError,
+    ScopeModelDeferredNotice,
+    WindowsUpdateNotice,
+)
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.scope_session import ScopeSession
@@ -440,6 +444,29 @@ def test_an_outcomes_event_carries_its_cause_and_a_plain_post_none(client):
         'request',
     )
     assert outcomes['Plain']['cause'] is None
+
+
+def test_an_outcomes_event_carries_a_notices_level_and_a_refusal_none(client):
+    notice = WindowsUpdateNotice(
+        restart_waiting=True, update_source_reachable=False, drivers_excluded=False
+    )
+    refused = PathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
+    with _reading(client) as stream:
+        stream.until('status')
+        notifications.report_outcome(notice, solicited=False, category='Noticed')
+        notifications.report_outcome(refused, solicited=False, category='Refused')
+        client.post(
+            '/api/v1/scope/illumination/led_on', json={'channel': LED0, 'illumination_ma': 10.0}
+        )
+        events = stream.until('led')
+
+    outcomes = {e['data']['category']: e['data'] for e in events if e['event'] == 'outcome'}
+    assert [
+        (outcomes[c]['title'], outcomes[c]['notice_level']) for c in ('Noticed', 'Refused')
+    ] == [
+        ('Windows Can Stop a Run', 'warning'),
+        (refused.title, None),
+    ]
 
 
 def test_an_outcomes_event_states_when_it_was_posted_as_a_time_with_its_offset(client):

@@ -75,7 +75,6 @@ from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED0, LED2
 from tests.protocol_fixtures import protocol_of
-from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 COMPLETION_TIMEOUT = 60  # seconds -- a hang guard: a run's length is not its pass
 # A bound only on a stuck file lane: a loaded host can take seconds to write.
@@ -127,10 +126,6 @@ def _shutdown_executors(execs):
                 e.shutdown()
         except Exception:
             pass
-
-
-def _make_autogain_settings():
-    return AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
 
 
 def _make_image_capture_config():
@@ -249,7 +244,6 @@ def _prepare(executor, protocol, tmp_path, events=None):
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
         image_capture_config=_make_image_capture_config(),
-        autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
         max_scans=1,
         events=events,
@@ -584,7 +578,6 @@ class TestTheCompositeChannelFloor:
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_COMPOSITE,
             image_capture_config=_make_image_capture_config(),
-            autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
             max_scans=1,
         )

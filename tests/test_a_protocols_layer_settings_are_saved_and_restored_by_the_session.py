@@ -68,7 +68,8 @@ def _layer_fields(session, layer):
         'false_color',
         'frames_summed',
     )
-    return {key: session.settings[layer][key] for key in keys}
+    # A layer carries only the controls it offers: BF no False Color.
+    return {key: session.settings[layer][key] for key in keys if key in session.settings[layer]}
 
 
 def _only_bf_acquiring(session):
@@ -83,7 +84,6 @@ def _only_bf_acquiring(session):
         gain_db=2.5,
         auto_gain=False,
         exposure_ms=12.0,
-        false_color=False,
         frames_summed=2,
     )
 

@@ -73,8 +73,8 @@ def go_to_step(
 
     def call():
         if superseded():
-            return
-        session.start_go_to_step(protocol, step_index)
+            return None
+        return session.start_go_to_step(protocol, step_index)
 
     def on_moved():
         if superseded():

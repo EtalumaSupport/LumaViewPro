@@ -39,6 +39,7 @@ from _lumascope.drivers.usb_driver_binding import (
 from _lumascope.lib.lumascope_error import (
     Fault,
     LumascopeError,
+    NoticeLevel,
     RefusalCause,
 )
 from _lumascope.lvp_logger import (
@@ -129,6 +130,7 @@ from _lumascope.modules.exceptions import (
     MoveFaultError,
     MoveNotCompletedError,
     MoveStoppedError,
+    MoveSupersededError,
     MoveWaitExpiredError,
     NoSavedFocusError,
     Notice,
@@ -609,11 +611,13 @@ __all__ = [
     'MoveFaultError',
     'MoveNotCompletedError',
     'MoveStoppedError',
+    'MoveSupersededError',
     'MoveWaitExpiredError',
     'NamespaceHealth',
     'NoSavedFocusError',
     'NoWireFormError',
     'Notice',
+    'NoticeLevel',
     'Notification',
     'Objective',
     'ObjectiveQuestion',

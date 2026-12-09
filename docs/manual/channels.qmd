@@ -75,8 +75,10 @@ channel and the [Luminescence]{.channel} channel [10 dB]{.default setting="chann
 shown on the LS460, LS560, LS620 and LS720, nor on the [Luminescence]{.channel} channel.
 
 [Auto Gain/Exp]{.guilabel} lets the camera adjust the gain and exposure
-itself, continuously, to bring the image to a target brightness of 30% of
-full scale. While it's on, the
+itself, continuously, to bring the image's average brightness to a target:
+30% of full scale on a transmitted channel, 10% on a fluorescence channel.
+The lower fluorescence target keeps bright objects on a mostly dark field,
+such as beads, from saturating. While it's on, the
 [Gain (dB)]{.guilabel} and [Exp (ms)]{.guilabel} controls are disabled.
 When you turn it off on the shown channel, the gain and exposure stay
 where the camera left them, replacing the values set before.

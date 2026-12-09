@@ -224,8 +224,12 @@ it is doing while it runs, such as a progress bar or a status line, pass
 before each step, on the thread that called `create`. It is given the
 percentage of the steps already done (0, 25, 50, 75) and the step's words (`Connecting the Motor Controller`,
 `Connecting the LED Controller`, `Connecting the Camera`, `Configuring the scope`).
-LumaViewPro calls `create` on a thread of its own and shows these steps while
-its window stays live.
+A window brings its session up with `ScopeSession.start_create`, which takes
+what `create` takes and returns at once with an `Operation` that settles with
+the session; `on_progress` is then called on the bring-up thread, and the
+operation's `stop()` ends bring-up at its next step. LumaViewPro brings its own
+session up this way and shows these steps while its window stays live;
+`create` itself is refused on a window's UI thread.
 
 ### Shutting down
 

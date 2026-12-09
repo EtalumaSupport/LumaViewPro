@@ -45,6 +45,7 @@ import threading
 
 import pytest
 from tests.ast_seams import REPO_ROOT, tracked_files
+from tests.bench_results import launched_from, linked_checkout
 from tests.case_walk import failing_cases
 from tests.installation_fixtures import an_installation_holding
 from tests.settings_fixtures import complete_settings
@@ -274,12 +275,15 @@ def test_first_still_standalone_subprocess(tmp_path):
         installation / 'data',
         ignore=shutil.ignore_patterns('current.json'),
     )
+    # Its package imported through a folder of links into the checkout, so
+    # the log its session starts is that folder's, never the checkout's.
     proc = subprocess.run(
         [sys.executable, str(EXAMPLES_DIR / 'first_still.py')],
         capture_output=True,
         text=True,
         timeout=180,
         cwd=installation,
+        env=launched_from(linked_checkout(tmp_path)),
     )
     assert proc.returncode == 0, f'stderr tail: {proc.stderr[-2000:]}'
     assert len(list((installation / 'capture').rglob('*.tiff'))) == 1

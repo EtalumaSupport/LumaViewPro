@@ -514,7 +514,8 @@ class ManualRecordingController:
             claimed['channel'] = channel = self._shown_channel()
             _refuse_a_name_that_would_be_false(scope, channel)
             manifest_extra['channel'] = channel
-            false_color = settings[channel]['false_color']
+            # A channel that offers no False Color (transmitted light) carries none.
+            false_color = 'false_color' in settings[channel] and settings[channel]['false_color']
             claimed['false_color'] = manifest_extra['false_color'] = false_color
             # The size the file is made at: held, else read, so an unknown one is
             # asked for (CameraReadFailedError when the camera does not answer).

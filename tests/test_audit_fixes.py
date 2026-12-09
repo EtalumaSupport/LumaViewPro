@@ -6980,11 +6980,8 @@ class TestAutoGainArmedInScanIterate:
         on the run's settings."""
         from tests.protocol_drives import protocol_step, scan_ready_runner
 
-        monkeypatch.setattr(
-            '_lumascope.modules.config_helpers.get_ag_ae_max_exposure_ms',
-            lambda color, overrides: 123.0,
-        )
         runner = scan_ready_runner(protocol_step(Auto_Gain=True))
+        runner._auto_gain['max_exposure_ms']['transmitted'] = 123.0
         runner._step_executor.scan_iterate()
         applies = self._queued_ag_applies(runner)
         assert len(applies) == 1, 'the arm tick must make exactly one AG apply'
@@ -7356,36 +7353,6 @@ class TestHeadlessSettingsResolutionMatchesGui:
             'the headless fallback must pick current.json (live state) over '
             f'settings.json; got {session.settings}'
         )
-
-
-class TestAutogainSettingsSnapshottedAtRunStart:
-    """A run's auto-gain settings are the frozen record it was prepared
-    with, so a change to the settings mid-run cannot reach the in-flight
-    scan (protocol-workflow audit F15: the dictionary it once held was
-    referenced, not copied, and leaked mid-run edits)."""
-
-    def _run_halted_at_artifact_init(self, monkeypatch, autogain_settings):
-        """Drive prepare()+start() through the autogain snapshot, halting
-        at the run-dir setup stage so no run loop is dispatched."""
-        runner = _bare_capture_runner()
-
-        def _halt():
-            raise RuntimeError('test halt')
-
-        monkeypatch.setattr(runner, '_setup_run_dir', _halt)
-        runner.start(runner.prepare(**_scr_run_kwargs(autogain_settings=autogain_settings)))
-        return runner
-
-    def test_the_runs_auto_gain_settings_cannot_change_under_it(self, monkeypatch):
-        import dataclasses
-
-        from _lumascope.modules.lumascope_api.camera import AutoGainSettings
-
-        given = AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=10.0)
-        runner = self._run_halted_at_artifact_init(monkeypatch, given)
-        assert runner._autogain_settings == given
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            runner._autogain_settings.target_brightness = 0.9
 
 
 class TestRunPreValidationFiresNotificationOnException:

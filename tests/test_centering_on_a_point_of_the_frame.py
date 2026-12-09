@@ -6,9 +6,9 @@ when the objective was unknown, log a line and do nothing: the stage stayed
 and nobody was told why. It also converted the click with its own maths,
 and the cursor's plate readout with a second copy. The member takes the
 point as fractions of the camera's frame (row 0 at the top, as
-``capture_still().image`` and a saved file hold it), refuses as a jog does
-and, unlike a jog, while X or Y moves, and moves X and Y as one request
-under one command; ``RuntimeState.frame_point_distance``
+``capture_still().image`` and a saved file hold it), measures it from where the
+board has the stage, mid-move too, and moves X and Y to the point as one
+request under one command; ``RuntimeState.frame_point_distance``
 is the one conversion both the move and the readout use, and
 ``RuntimeState.frame_point_plate`` the readout's plate position: the
 position, or the refusal that says why it is unknown, never raised.
@@ -24,7 +24,8 @@ import pytest
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    AxisMovingError,
+    HardwareCommandRefusedError,
+    MoveSupersededError,
     ObjectiveUnknownError,
     PositionOutOfRangeError,
 )
@@ -137,33 +138,57 @@ _HOLD_WAIT_S = 10.0
 
 
 @pytest.mark.parametrize('moving', [('X', 'Y'), ('X',)])
-def test_a_point_asked_while_x_or_y_moves_is_refused_and_the_move_arrives_where_it_was_going(
+def test_a_point_asked_while_x_or_y_moves_is_centred_from_where_the_board_has_the_stage(
     turret_session, moving
 ):
-    """The distance is measured from where the frame was taken, so a moving X or Y refuses it.
+    """Mid-move, the point is measured from where the board has the stage, and the move under way is replaced.
 
-    A move by a distance adds to the target of a move in flight: centred
-    mid-move, the stage went to that target plus the distance and the move
-    under way ended superseded, while the center-on reported success. The
-    refusal names every moving axis, drives nothing, and leaves the move
-    under way to arrive at its own target.
+    The live view shows the stage where it is, not where it is going, so
+    the point is that far from the stage's position as the board reports
+    it at the ask: never from the move's target (the stage would end at
+    the target plus the distance), and never from the position the
+    monitor last read, which at a move's start is the place it left. The
+    move under way ends superseded.
     """
     motion = turret_session.scope.motion
     simulation = turret_session.scope.simulation
+    distance = turret_session.scope.runtime_state.frame_point_distance(0.9, 0.9)
     reached = [simulation.start_hold_axis(axis) for axis in moving]
     y_um = 55_000.0 if 'Y' in moving else None
     move = motion.start_move_xy(x_um=80_000.0, y_um=y_um)
     for hold in reached:
         hold.result(_HOLD_WAIT_S)
+    # Each hold halts its move half the way: X from 60 000 to 80 000, Y
+    # from 40 000 to 55 000 or not moving.
+    held = (70_000.0, 47_500.0 if y_um is not None else 40_000.0)
     try:
-        with pytest.raises(AxisMovingError) as refused:
-            motion.start_center_on(0.9, 0.9)
+        centred = motion.start_center_on(0.9, 0.9)
     finally:
         simulation.clear()
-    move.result(timeout=_HOLD_WAIT_S)
+    centred.result(timeout=_HOLD_WAIT_S)
 
-    assert (refused.value.reason, refused.value.axes) == ('axis_moving', list(moving))
-    assert _xy(motion) == (80_000.0, y_um if y_um is not None else 40_000.0)
+    with pytest.raises(MoveSupersededError) as replaced:
+        move.result(timeout=_HOLD_WAIT_S)
+    assert replaced.value.reason == 'superseded'
+    # Within a microstep of the held place plus the distance.
+    assert _xy(motion) == pytest.approx(
+        (held[0] + distance.dx_um, held[1] + distance.dy_um), abs=0.1
+    )
+
+
+def test_a_point_whose_stage_position_the_board_does_not_report_is_refused_and_moves_nothing(
+    turret_session,
+):
+    motion = turret_session.scope.motion
+    turret_session.scope.simulation.drop_replies('motor', count=None, command='ACTUAL_RY')
+    try:
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            motion.start_center_on(0.9, 0.9)
+    finally:
+        turret_session.scope.simulation.clear()
+
+    assert refused.value.reason == 'position_unread'
+    assert _xy(motion) == (60_000.0, 40_000.0)
 
 
 def test_a_fraction_outside_the_frame_or_not_a_number_is_refused_and_moves_nothing(turret_session):

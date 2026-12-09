@@ -241,28 +241,27 @@ class AutoGainSettings:
     profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN
 
     @classmethod
-    def of_stored(cls, block: Mapping[str, object]) -> AutoGainSettings:
-        """The settings a stored ``auto_gain`` block holds, with no exposure bound."""
-        return cls(
-            target_brightness=block['target_brightness'],
-            min_gain_db=block['min_gain_db'],
-            max_gain_db=block['max_gain_db'],
-        )
+    def for_channel(cls, channel: str, stored: Mapping[str, Any]) -> AutoGainSettings:
+        """The settings a channel's auto-gain arm takes from the stored ``auto_gain`` block.
 
-    def for_channel(self, channel: str, ceilings: Mapping[str, float]) -> AutoGainSettings:
-        """These settings with ``channel``'s exposure ceiling, floor and profile.
-
-        The one composition of a channel's arm: the ceiling its channel class
-        takes from ``ceilings``, the stored ``auto_gain.max_exposure_ms`` map,
-        its class's floor, so an arm's lock can say whether the exposure
-        bottomed out of the usable range, and its class's profile, the axis
-        the loop moves first.
+        The one composition of a channel's arm. By the channel's kind of
+        light: its target (``target_fraction``), since a sparse fluorescence
+        field reaches a bright mean only with its bright objects clipped; its
+        exposure ceiling (``max_exposure_ms``), so the loop cannot drive the
+        sensor toward its native maximum on a dim scene, washing out
+        brightfield and making the live view's loop hunt; its floor, so a
+        lock can say whether the exposure bottomed out of the usable range;
+        and its profile, the axis the loop moves first. The gain limits are
+        the block's, for every kind.
         """
         import _lumascope.modules.config_helpers as config_helpers
 
-        return dataclasses.replace(
-            self,
-            max_exposure_ms=config_helpers.get_ag_ae_max_exposure_ms(channel, dict(ceilings)),
+        kind = config_helpers.ag_ae_channel_class(channel)
+        return cls(
+            target_brightness=stored['target_fraction'][kind],
+            min_gain_db=stored['min_gain_db'],
+            max_gain_db=stored['max_gain_db'],
+            max_exposure_ms=float(stored['max_exposure_ms'][kind]),
             min_exposure_ms=config_helpers.get_ag_ae_min_exposure_ms(channel),
             profile=config_helpers.get_ag_ae_profile(channel),
         )
@@ -836,10 +835,11 @@ def _refuse_unless_auto_gain_settings(settings: AutoGainSettings, argument: str)
     rejection of a change it was never sent. The door has held the type;
     this holds each field to its rule.
 
-    The three gain fields are judged by the rule the stored
-    ``auto_gain`` setting of the same name holds, so the record and
-    the stored block take the same values. An exposure bound is a time,
-    above 0; None is no bound.
+    The target is judged by the one rule every stored target holds
+    (``auto_gain.target_fraction.<kind>``), and each gain limit by the rule
+    of the stored ``auto_gain`` setting of its name, so the record and the
+    stored block take the same values. An exposure bound is a time, above
+    0; None is no bound.
 
     Raises:
         ArgumentRefusedError: ``'not_a_number'``, naming the field's path
@@ -851,11 +851,16 @@ def _refuse_unless_auto_gain_settings(settings: AutoGainSettings, argument: str)
     # By module, at the call: settings_paths imports what imports this module.
     from _lumascope.modules import settings_paths
 
-    for key in ('target_brightness', 'min_gain_db', 'max_gain_db'):
+    judges = (
+        ('target_brightness', settings_paths.refuse_outside_target_fraction),
+        ('min_gain_db', settings_paths.refuse_outside_range),
+        ('max_gain_db', settings_paths.refuse_outside_range),
+    )
+    for key, judge in judges:
         value = getattr(settings, key)
         refuse_unless_kind(value, 'number', key_path(argument, key))
         try:
-            settings_paths.refuse_outside_range(f'auto_gain.{key}', value)
+            judge(f'auto_gain.{key}', value)
         except SettingRefusedError as e:
             raise ArgumentRefusedError(
                 'out_of_range',
@@ -4870,9 +4875,9 @@ class CameraAPI:
         scope = self._scope
         scope.channel_identity.refuse_unless_on_scope(channel, member, then='be held')
         stored = _read_as_written(scope, channel, writing)
-        auto_gain_settings = AutoGainSettings.of_stored(
-            _read_as_written(scope, 'auto_gain', writing)
-        ).for_channel(channel, _read_as_written(scope, 'auto_gain.max_exposure_ms', writing))
+        auto_gain_settings = AutoGainSettings.for_channel(
+            channel, _read_as_written(scope, 'auto_gain', writing)
+        )
         request = ChannelCameraRequest(
             gain_db=stored['gain_db'],
             exposure_ms=stored['exposure_ms'],

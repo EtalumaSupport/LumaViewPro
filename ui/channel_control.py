@@ -788,7 +788,9 @@ class ChannelControl(BoxLayout):
 
             self.render_channel_values_from_settings(channel_config)
 
-            self.ids['false_color'].active = channel_config['false_color']
+            self.ids['false_color'].active = (
+                'false_color' in channel_config and channel_config['false_color']
+            )
             show_on_slider(self.ids['sum_slider'], channel_config.get('frames_summed', 1))
 
             if channel_config['acquire'] == AcquireMode.IMAGE:

@@ -139,8 +139,10 @@ moving.result(timeout=30)                   # None once the move has ended
 
 A move that does not end where asked raises a
 `MoveNotCompletedError`. It is a `MoveStoppedError`, a notice, when someone
-stopped it or a newer move superseded it (`'stopped'`, `'superseded'`). It is a
-`MoveFaultError`, a fault, when the board failed, stalled or lost the axis,
+stopped it (`'stopped'`) or the lid was opened while it moved
+(`'lid_open_mid_move'`). It is a `MoveSupersededError`, quiet, logged and
+shown to nobody, when a newer move or a home took its axis (`'superseded'`):
+whoever gave that command asked for it. It is a `MoveFaultError`, a fault, when the board failed, stalled or lost the axis,
 which leaves the axis unknown until homed again.
 
 ### Stopping
@@ -221,7 +223,7 @@ scope.motion.start_jog('Z', 1, coarse=False).result(timeout=10)  # one fine step
 
 A jog asked while one is under way on its axis adds to it, as every move by a
 distance does (`start_move_z_by`, `start_move_xy_by`): the stage travels both.
-The earlier jog's operation ends at once, `MoveStoppedError` `'superseded'`,
+The earlier jog's operation ends at once, `MoveSupersededError`,
 though its distance is still traveled, so only the last jog's operation ends
 with the motion: wait on the last one's `result()`.
 
@@ -232,11 +234,14 @@ and Y so a point of the camera's frame comes to its center. The point is a
 fraction of the frame's width from column 0 and of its height from row 0, in
 the frame as `capture_still().image` has it. Row 0 is the top of the
 picture, as in the live view and a saved file. A fraction is the same place on the sample at
-any binning. The distance is measured from where the frame was taken, so
-unlike a jog it is refused while X or Y moves, with `AxisMovingError`
-`'axis_moving'`, as `plate_position` is, and the move under way runs on to
-its own target. Its other refusals are a jog's, then `ObjectiveUnknownError`
-or `PixelSizeUnknownError` when no distance can be measured.
+any binning. The stage moves to X's and Y's positions as the board reports
+them when it is asked, plus the point's distance: asked while X or Y moves,
+it replaces the move under way, whose operation ends
+`MoveSupersededError`. Its refusals are an absent X or Y, an unknown position and
+the motion gate's, as a jog's; then `ObjectiveUnknownError` or
+`PixelSizeUnknownError` when no distance can be measured; then
+`'position_unread'` when the board does not report X or Y, and
+`PositionOutOfRangeError` for a point past the travel.
 `runtime_state.frame_point_distance(x_fraction, y_fraction)` answers the
 distance without moving, refusing as `start_center_on` does when it cannot be
 measured.

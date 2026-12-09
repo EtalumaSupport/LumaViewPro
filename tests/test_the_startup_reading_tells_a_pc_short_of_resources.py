@@ -91,19 +91,12 @@ def test_the_demo_pcs_reading_names_memory_disk_and_the_program_each_with_its_co
 
     assert (notice.ram_low, notice.disk_low) == (True, True)
     assert notice.busy == (ProgramCpu('Updater.exe', 4120, 45.0),)
-    words = str(notice)
-    assert (
-        'At startup this PC had 1.5 GB of memory available, 9.3 GB free on the save drive' in words
+    assert str(notice) == (
+        'Only 1.5 GB of memory is free, so LumaViewPro may run slowly or drop frames. '
+        'Close other programs.\n'
+        'Only 9.3 GB is free on the save drive, so long runs and recordings may not fit.\n'
+        'Updater.exe is using 45% of the CPU, so LumaViewPro may run slowly.'
     )
-    assert (
-        'With 1.5 GB of memory available, LumaViewPro may run slowly, drop frames or stall' in words
-    )
-    assert 'Updater.exe is using 45% of the CPU, so LumaViewPro may run slowly' in words
-    assert (
-        'With 9.3 GB free on the drive LumaViewPro saves to, long runs and recordings may not fit'
-        in words
-    )
-    assert 'explorer.exe' not in words
     assert notice.title == TITLE
 
 
@@ -137,7 +130,7 @@ def test_a_save_drive_that_could_not_be_read_is_not_judged_and_memory_still_is()
     )
 
     assert (notice.ram_low, notice.disk_low) == (True, False)
-    assert 'the free space of E:\\data could not be read' in str(notice)
+    assert str(notice).endswith('\nThe free space on E:\\data could not be read.')
     assert judge(_reading(disk_free_bytes=None)) is None
 
 
@@ -159,12 +152,11 @@ def test_a_window_on_the_integrated_gpu_listed_first_is_told_the_discrete_one_wi
 
     assert notice.preferred_gpu == NVIDIA
     assert (notice.ram_low, notice.disk_low, notice.busy) == (False, False, ())
-    assert str(notice).startswith(
+    assert str(notice) == (
         'LumaViewPro is drawing on the Intel(R) HD Graphics 530, not the NVIDIA GeForce GTX 970M, '
-        "this PC's high-performance GPU"
+        'so the live view may be slow. In Settings > System > Display > Graphics, set '
+        'LumaViewPro (or, from source, its Python) to High performance, then restart it.'
     )
-    assert 'Settings > System > Display > Graphics' in str(notice)
-    assert 'At startup this PC had' not in str(notice)
     assert notice.title == TITLE
 
 
@@ -182,12 +174,12 @@ def test_the_order_windows_lists_the_gpus_in_does_not_change_the_answer():
     assert on_the_nvidia == [None, None]
 
 
-def test_the_gpu_and_low_memory_are_told_in_one_notice_the_gpu_first():
+def test_the_gpu_and_low_memory_are_told_in_one_notice_memory_first():
     notice = judge(_reading(drawing_gpu=ON_INTEL, gpus=(INTEL, NVIDIA), ram_available_bytes=GB))
     words = str(notice)
 
     assert notice.preferred_gpu == NVIDIA and notice.ram_low
-    assert words.index('LumaViewPro is drawing on') < words.index('At startup this PC had 1.0 GB')
+    assert words.index('Only 1.0 GB of memory is free') < words.index('LumaViewPro is drawing on')
 
 
 _AMD_EGPU = GpuAdapter('AMD Radeon RX 7900 XT', 0x1002, GpuHybridType.NEITHER)
@@ -525,7 +517,7 @@ def test_each_end_of_the_startup_motion_reads_the_pc_once_and_tells_what_is_past
 
         assert session.host_reading.ram_available_bytes == GB
         assert session.status.host_reading == session.host_reading
-        assert len(notices) == 1 and 'With 1.0 GB of memory available' in notices[0].detail
+        assert len(notices) == 1 and 'Only 1.0 GB of memory is free' in notices[0].detail
     finally:
         session.shutdown()
 

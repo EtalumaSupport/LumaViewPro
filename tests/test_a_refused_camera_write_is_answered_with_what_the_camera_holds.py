@@ -16,8 +16,6 @@ is held at what the camera reads after it, or as not known.
 """
 
 import json
-import os
-import pathlib
 import subprocess
 import sys
 
@@ -35,6 +33,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.camera_fakes import bare_pylon_camera
 from tests.scope_fakes import give_camera_and_imaging, give_camera_capabilities, give_stub_lanes
+from tests.bench_results import launched_from, linked_checkout
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 _AUTO_GAIN = AutoGainSettings(
@@ -239,18 +238,20 @@ with tempfile.TemporaryDirectory() as folder:
 """
 
 
-def test_a_frame_size_half_landed_on_the_emulator_is_held_as_the_camera_reads_it():
+def test_a_frame_size_half_landed_on_the_emulator_is_held_as_the_camera_reads_it(tmp_path):
     """Basler's emulator (``PYLON_CAMEMU``), in a child process: the width
     lands, the height is refused, and the API holds, and the refusal says,
     the frame the camera reads, not the one before the write. The child's
     scope is built on an installation of its own, so a scope held on this
     checkout's lock port does not refuse it, and with the null boards, so
-    it never searches the host's serial ports for real ones."""
-    repo = pathlib.Path(__file__).resolve().parents[1]
+    it never searches the host's serial ports for real ones. Launched from
+    a folder of links into the checkout, so the log the session starts is
+    that folder's."""
+    folder = linked_checkout(tmp_path)
     done = subprocess.run(
         [sys.executable, '-I', '-c', _HALF_LANDED_FRAME, str(installation_of_its_own())],
-        cwd=str(repo),
-        env={**os.environ, 'PYLON_CAMEMU': '1'},
+        cwd=str(folder),
+        env=launched_from(folder, PYLON_CAMEMU='1'),
         capture_output=True,
         text=True,
         timeout=120,

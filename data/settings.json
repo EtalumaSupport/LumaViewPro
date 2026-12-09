@@ -37,7 +37,6 @@
     "BF": {
         "focus_z_um": null,
         "autofocus": false,
-        "false_color": false,
         "display_color": null,
         "illumination_ma": 5.0,
         "frames_summed": 1,
@@ -50,7 +49,6 @@
     "PC": {
         "focus_z_um": null,
         "autofocus": false,
-        "false_color": false,
         "display_color": null,
         "illumination_ma": 50.0,
         "frames_summed": 1,
@@ -63,7 +61,6 @@
     "DF": {
         "focus_z_um": null,
         "autofocus": false,
-        "false_color": false,
         "display_color": null,
         "illumination_ma": 50.0,
         "frames_summed": 1,
@@ -170,7 +167,11 @@
     "live_view_fps": 30,
     "capture_shown_s": 2,
     "auto_gain": {
-        "target_brightness": 0.3,
+        "target_fraction": {
+            "transmitted": 0.3,
+            "fluorescence": 0.1,
+            "luminescence": 0.3
+        },
         "min_gain_db": 0.0,
         "max_gain_db": 20.0,
         "max_exposure_ms": {

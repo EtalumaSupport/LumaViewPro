@@ -274,8 +274,14 @@ class Walk:
             ]
             if buttons:
                 button = _one(buttons, repr(step['button']), 'the popup on top')
-                yield from self._touch(button, f'popup button {step["button"]!r}')
-                return
+                sent = yield from self._touch(
+                    button, f'popup button {step["button"]!r}', answering=True
+                )
+                if sent:
+                    return
+                # A popup opened over this one while the touch waited: it is
+                # now the one on top, and the one answered.
+                continue
             if time.monotonic() > deadline:
                 if top is None:
                     if optional:
@@ -464,9 +470,8 @@ class Walk:
             or any(w.opacity == 0 for w in (target, *_ancestors(target)))
         ):
             raise WalkStepError(f'{path} is not shown')
-        popups = open_popups()
-        if popups and not _contains(popups[0], _placed_by(target)):
-            raise WalkStepError(_answer_it_first(popups[0]))
+        if _a_popup_over(target):
+            raise WalkStepError(_answer_it_first(open_popups()[0]))
 
     def _check_usable(self, target, path: str) -> None:
         self._check_reachable(target, path)
@@ -476,7 +481,14 @@ class Walk:
         if target.disabled:
             raise WalkStepError(f'{path} is disabled')
 
-    def _touch(self, target, path: str):
+    def _touch(self, target, path: str, *, answering: bool = False):
+        """Touch ``target`` as a person would, once it is still and reachable.
+
+        Returns True once the touch reached it. A popup that opened over it
+        while the touch waited would take the touch, so none is sent: an
+        answer step (``answering``) is told False and answers the new popup;
+        any other step stops.
+        """
         self._check_usable(target, path)
         yield from _until_drawers_settle(target, path)
         # A popup fading out after its dismiss still takes every touch until
@@ -492,6 +504,11 @@ class Walk:
                 scrolled = True
         if scrolled:
             yield 0
+        # A popup can open while the touch waited (a notice the app raises
+        # on its own); asked again here, so the touch never lands on it.
+        if answering and _a_popup_over(target):
+            return False
+        self._check_reachable(target, path)
         x, y = target.to_window(*target.center)
         arrived = []
 
@@ -511,6 +528,7 @@ class Walk:
             target.funbind('on_touch_down', arrival)
         if not arrived:
             raise WalkStepError(f'{path}: the touch at ({x:.0f}, {y:.0f}) did not reach it')
+        return True
 
 
 def _stop_the_app() -> None:
@@ -540,6 +558,12 @@ def _class_matches(widget, segment: str) -> bool:
         return True
     attr, _, value = condition.rstrip(']').partition('=')
     return str(getattr(widget, attr, None)) == value
+
+
+def _a_popup_over(target) -> bool:
+    """Whether a popup ``target`` is not in is on top, so it would take the touch."""
+    popups = open_popups()
+    return bool(popups) and not _contains(popups[0], _placed_by(target))
 
 
 def _answer_it_first(view) -> str:

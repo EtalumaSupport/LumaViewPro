@@ -238,7 +238,8 @@ def test_no_step_frame_write_sits_outside_the_typed_writers():
     # The frame does not hold its schema, so every .at / .loc write in the
     # protocol module is in a writer that reads its values first.
     # insert_step writes a one-row frame that _set_steps then types;
-    # modify_name and _regenerate_step_name write text they build.
+    # modify_name and _regenerate_step_name write text they build;
+    # drop_controls_not_offered writes False into a switch's column.
     typed_writers = {
         'Protocol.modify_autofocus',
         'Protocol.modify_autofocus_all_steps',
@@ -251,6 +252,7 @@ def test_no_step_frame_write_sits_outside_the_typed_writers():
         'Protocol.insert_step',
         'Protocol.set_turret_slot',
         'Protocol.hold_steps_to',
+        'Protocol.drop_controls_not_offered',
     }
     writing = set()
     for qualname, node in walk_defs(parse_module('src/_lumascope/modules/protocol.py').body):

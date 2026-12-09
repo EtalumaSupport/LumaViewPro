@@ -1,14 +1,7 @@
 ﻿<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
-	<!-- These variables can be overridden via -d command line arguments -->
-  <?ifndef ProductName ?>
-  	<?define ProductName = "LumaViewPro 3.0.0-beta" ?>
-  <?endif ?>
-  <?ifndef ProductVersion ?>
-  	<?define ProductVersion = "3.0.0" ?>
-  <?endif ?>
-  <?ifndef Manufacturer ?>
-  	<?define Manufacturer = "Etaluma" ?>
-  <?endif ?>
+	<!-- build.ps1 passes ProductName, Manufacturer and ProductVersion with -d,
+	     and none has a default here, so a value the build failed to pass
+	     fails the bundle rather than shipping one of these files' own. -->
   <?ifndef LVPInstallFolderDir ?>
   	<?define LVPInstallFolderDir = "path" ?>
   <?endif ?>

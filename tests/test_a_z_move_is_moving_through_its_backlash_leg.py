@@ -21,7 +21,7 @@ import threading
 import pytest
 
 from _lumascope.modules.axes import AxisState
-from _lumascope.modules.exceptions import MoveStoppedError
+from _lumascope.modules.exceptions import MoveSupersededError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -148,7 +148,7 @@ def test_a_relative_move_during_the_leg_adds_to_the_moves_target(session):
     motion.move_z_by(10.0)
 
     assert driver.current_pos('Z') == pytest.approx(1010.0, abs=0.1)
-    with pytest.raises(MoveStoppedError) as ended:
+    with pytest.raises(MoveSupersededError) as ended:
         first.result(timeout=1.0)
     assert ended.value.reason == 'superseded'
 
@@ -174,6 +174,6 @@ def test_a_move_that_takes_z_during_the_leg_is_never_followed_by_the_old_final_t
 
     assert driver.current_pos('Z') == pytest.approx(2000.0, abs=0.1)
     assert old_final not in sent, sent
-    with pytest.raises(MoveStoppedError) as ended:
+    with pytest.raises(MoveSupersededError) as ended:
         first.result(timeout=1.0)
     assert ended.value.reason == 'superseded'

@@ -150,7 +150,6 @@ def test_a_stored_channel_field_of_the_wrong_kind_is_replaced_and_told(tmp_path)
         'exposure_ms': 'x',
         'acquire': 3,
         'autofocus': 'yes',
-        'false_color': 5,
         'focus_z_um': 'x',
     }
     current['BF'].update(wrong)

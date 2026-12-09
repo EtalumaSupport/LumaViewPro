@@ -17,14 +17,14 @@ the manual exposure-slider limits:
   transmitted (BF/PC/DF) = 50 ms, fluorescence = 200 ms,
   luminescence = 1000 ms.
 The ceilings ship in settings['auto_gain']['max_exposure_ms'][<class>], set per
-install there; config_helpers.get_ag_ae_max_exposure_ms resolves a
-layer's from that map, and the ceiling is plumbed down to the driver, which
+install there; AutoGainSettings.for_channel takes a layer's from that
+map, and the ceiling is plumbed down to the driver, which
 sets AutoExposureTimeUpperLimit to that cap (in microseconds, clamped
 to the node's physical range) instead of the sensor max.
 
 Test approach
 -------------
-Functional tests for the pure resolver. Behavioral tests for the pylon
+Functional tests for the composition's ceiling. Behavioral tests for the pylon
 driver (real _set_auto_exposure_time_bounds / auto_gain /
 auto_gain_once on a bare PylonCamera via tests/camera_fakes.py), plus a
 caller-cluster check that every AG-enable site forwards the cap.
@@ -39,9 +39,9 @@ import pathlib
 import threading
 from unittest.mock import MagicMock
 
-import _lumascope.modules.config_helpers as config_helpers
 
 from tests.disk_fakes import PLENTY_MB, free_space_is
+from tests.settings_fixtures import complete_settings
 from tests.camera_fakes import bare_pylon_camera
 from tests.stock_channels import LED0, LED1, LED2
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
@@ -52,16 +52,14 @@ PYLON_SRC = REPO / 'src/_lumascope/drivers' / 'pyloncamera.py'
 
 
 # --------------------------------------------------------------------------
-# Functional: the per-class resolver
+# Functional: the per-class ceiling the composition takes
 # --------------------------------------------------------------------------
 
 
 def test_the_shipped_ceilings_per_channel_class():
     """Transmitted 50 ms, fluorescence 200 ms, luminescence 1000 ms, from
     the shipped settings, the one store of the ceilings."""
-    shipped = json.loads((REPO / 'data' / 'settings.json').read_text())['auto_gain'][
-        'max_exposure_ms'
-    ]
+    shipped = json.loads((REPO / 'data' / 'settings.json').read_text())['auto_gain']
     expected = {
         'BF': 50.0,
         'PC': 50.0,
@@ -72,23 +70,33 @@ def test_the_shipped_ceilings_per_channel_class():
         'Lumi': 1000.0,
     }
     for layer, cap in expected.items():
-        assert config_helpers.get_ag_ae_max_exposure_ms(layer, shipped) == cap, (
+        assert AutoGainSettings.for_channel(layer, shipped).max_exposure_ms == cap, (
             f'{layer} AG/AE cap should ship at {cap} ms'
         )
 
 
+def _stored_with_ceilings(ceilings):
+    stored = complete_settings()['auto_gain']
+    stored['max_exposure_ms'] = ceilings
+    return stored
+
+
 def test_each_layer_takes_its_class_from_the_map():
-    """The resolver is handed the per-class map itself, not the settings
-    dict that holds it, and answers each layer with its class's entry."""
-    ceilings = {'transmitted': 11.0, 'fluorescence': 123.0, 'luminescence': 456.0}
-    assert config_helpers.get_ag_ae_max_exposure_ms('BF', ceilings) == 11.0
-    assert config_helpers.get_ag_ae_max_exposure_ms(LED2, ceilings) == 123.0
-    assert config_helpers.get_ag_ae_max_exposure_ms('Lumi', ceilings) == 456.0
+    """The composition answers each layer with its class's entry of the
+    stored ceilings."""
+    stored = _stored_with_ceilings(
+        {'transmitted': 11.0, 'fluorescence': 123.0, 'luminescence': 456.0}
+    )
+    assert AutoGainSettings.for_channel('BF', stored).max_exposure_ms == 11.0
+    assert AutoGainSettings.for_channel(LED2, stored).max_exposure_ms == 123.0
+    assert AutoGainSettings.for_channel('Lumi', stored).max_exposure_ms == 456.0
 
 
 def test_unknown_layer_takes_the_fluorescence_cap():
-    ceilings = {'transmitted': 11.0, 'fluorescence': 123.0, 'luminescence': 456.0}
-    assert config_helpers.get_ag_ae_max_exposure_ms('Nonexistent', ceilings) == 123.0
+    stored = _stored_with_ceilings(
+        {'transmitted': 11.0, 'fluorescence': 123.0, 'luminescence': 456.0}
+    )
+    assert AutoGainSettings.for_channel('Nonexistent', stored).max_exposure_ms == 123.0
 
 
 # --------------------------------------------------------------------------
@@ -187,16 +195,13 @@ def test_api_set_auto_gain_forwards_cap_from_settings_dict(sim_camera, monkeypat
     )
 
 
-def test_protocol_caller_injects_per_class_cap(monkeypatch):
-    """The AG arm tick must write the per-class cap (resolved via
-    config_helpers) into the settings the apply carries. (#655)"""
+def test_protocol_caller_injects_per_class_cap():
+    """The AG arm tick must write the step's class's cap, from the stored
+    block the run carries, into the settings the apply carries. (#655)"""
     from tests.protocol_drives import protocol_step, scan_ready_runner
 
-    monkeypatch.setattr(
-        '_lumascope.modules.config_helpers.get_ag_ae_max_exposure_ms',
-        lambda color, overrides: 456.0,
-    )
     runner = scan_ready_runner(protocol_step(Auto_Gain=True))
+    runner._auto_gain['max_exposure_ms']['transmitted'] = 456.0
     runner._step_executor.scan_iterate()
     applies = runner._scope.camera.apply.call_args_list
     assert applies, 'the AG step must make the apply'
@@ -269,10 +274,8 @@ def test_protocol_arm_resolves_the_cap_from_the_run():
     123 ms, not at the 200 ms fluorescence default. (#655)"""
     from tests.protocol_drives import protocol_step, scan_ready_runner
 
-    runner = scan_ready_runner(
-        protocol_step(Auto_Gain=True, channel=LED0),
-        _ag_ae_max_exposure_ms={'fluorescence': 123.0},
-    )
+    runner = scan_ready_runner(protocol_step(Auto_Gain=True, channel=LED0))
+    runner._auto_gain['max_exposure_ms']['fluorescence'] = 123.0
     runner._step_executor.scan_iterate()
     applies = runner._scope.camera.apply.call_args_list
     assert applies, 'the AG step must make the apply'

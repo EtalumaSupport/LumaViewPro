@@ -218,24 +218,6 @@ class TestGetLayerConfigs:
         assert set(configs['BF'].keys()) == expected_keys
 
 
-class TestGetAutoGainSettings:
-    def test_answers_the_stored_settings_as_a_record_no_caller_can_change(self):
-        import dataclasses
-
-        from _lumascope.modules.lumascope_api.camera import AutoGainSettings
-
-        settings = _make_settings()
-        stored = settings['auto_gain']
-        result = config_helpers.get_auto_gain_settings(settings)
-        assert result == AutoGainSettings(
-            target_brightness=stored['target_brightness'],
-            min_gain_db=stored['min_gain_db'],
-            max_gain_db=stored['max_gain_db'],
-        )
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            result.min_gain_db = 5.0
-
-
 class TestFindNearestStep:
     def test_returns_minus_one_for_none_protocol(self):
         assert config_helpers.find_nearest_step(0, 0, None) == -1

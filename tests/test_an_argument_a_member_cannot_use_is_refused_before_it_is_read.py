@@ -28,6 +28,7 @@ from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAuto
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
+from tests.stock_channels import LED0
 
 _AUTO_GAIN = AutoGainSettings(
     target_brightness=0.5,
@@ -233,10 +234,15 @@ def test_every_argument_a_member_cannot_use_is_refused_with_its_reason(session):
 
 
 def test_the_stored_auto_gain_settings_arm_the_camera(session):
-    # The settings the session reads from the stored block are the record
-    # the camera's auto-gain takes, so a stored settings file arms it unrefused.
-    session.scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, session.get_auto_gain_settings())
-    assert session.scope.camera.auto_gain is CameraAutoMode.CONTINUOUS
+    # The settings composed from the stored block for each kind of light are
+    # the record the camera's auto-gain takes, so a stored settings file arms
+    # it unrefused on every channel.
+    stored = session.setting('auto_gain')
+    for channel in ('BF', LED0, 'Lumi'):
+        session.scope.camera.set_auto_gain(
+            CameraAutoMode.CONTINUOUS, AutoGainSettings.for_channel(channel, stored)
+        )
+        assert session.scope.camera.auto_gain is CameraAutoMode.CONTINUOUS, channel
 
 
 def test_auto_gain_is_turned_off_with_no_settings(session):
@@ -254,6 +260,7 @@ def test_an_auto_gain_argument_takes_what_the_stored_setting_takes(session):
     # One rule for the stored ``auto_gain`` block and the settings a
     # caller hands the arm: each value the setting's own range refuses is
     # refused as an argument, in that range's words, and each it takes arms.
+    # The target is stored by kind of light, every kind under one rule.
     # A gain past the camera's own limit is in the setting's range; the
     # camera's clamp of it is not this rule's.
     template = complete_settings()
@@ -267,10 +274,11 @@ def test_an_auto_gain_argument_takes_what_the_stored_setting_takes(session):
         ('max_gain_db', 1000.0),
         ('max_gain_db', -1.0),
     ]
+    stored_at = {'target_brightness': 'auto_gain.target_fraction.fluorescence'}
     wrong = []
     for key, value in cases:
         try:
-            settings_paths.check_value(template, f'auto_gain.{key}', value)
+            settings_paths.check_value(template, stored_at.get(key, f'auto_gain.{key}'), value)
             stored = None
         except SettingRefusedError as refused:
             # The setting's clause, 'it must be <range>, not <value>', less its ends.

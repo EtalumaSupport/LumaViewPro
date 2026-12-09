@@ -207,5 +207,5 @@ a green ring marks the well it's in.
 ### Centering on a point you click {#sec-click-to-center}
 
 Right-click a point in the live image to move the stage so that point is
-at the center of the image. The objective must be set and the stage
-must be still.
+at the center of the image. The objective must be set. A right-click
+while the stage is still moving takes the stage to the point you clicked.

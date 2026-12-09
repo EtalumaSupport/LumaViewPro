@@ -28,6 +28,7 @@ from _lumascope.modules.exceptions import (
     CameraSettingFailedError,
     HardwareCommandRefusedError,
     HoldEndedError,
+    MoveSupersededError,
     HomingFailedError,
     MotorStopFailedError,
     MoveNotCompletedError,
@@ -342,10 +343,11 @@ def test_a_held_axis_says_when_it_halted_and_clear_releases_it(scope):
 
 def test_a_hold_its_move_never_reached_ends_saying_what_ended_it(scope):
     """A hold that ends before its move halts at it ends its operation in
-    ``HoldEndedError`` naming what ended it -- a STOP, a new target on the
-    held move, a home of its axis, or ``clear`` -- so a caller waiting to act
-    mid-move is told the move it waited for is over, and is never left
-    waiting on an operation that cannot end."""
+    ``HoldEndedError`` naming what ended it -- a STOP, a home of its axis,
+    or ``clear`` -- or, for a new target on the held move, in
+    ``MoveSupersededError``, as any move a later command ends; so a caller
+    waiting to act mid-move is told the move it waited for is over, and is
+    never left waiting on an operation that cannot end."""
     # Realistic timing, so the held move travels before it halts and a new
     # target can end it first; the switch stays until it has a seam.
     scope.motion._driver.set_timing_mode('realistic')
@@ -366,10 +368,13 @@ def test_a_hold_its_move_never_reached_ends_saying_what_ended_it(scope):
         ('homed', homed),
         ('released', released),
     ):
-        with pytest.raises(HoldEndedError) as raised:
+        with pytest.raises((HoldEndedError, MoveSupersededError)) as raised:
             hold.result(10.0)
-        ended[expected] = raised.value.reason
-    assert ended == {reason: reason for reason in ended}
+        ended[expected] = (type(raised.value).__name__, raised.value.reason)
+    assert ended == {
+        'superseded': ('MoveSupersededError', 'superseded'),
+        **{reason: ('HoldEndedError', reason) for reason in ('stopped', 'homed', 'released')},
+    }
 
 
 def test_an_answered_model_is_what_the_board_reports_until_cleared(scope):

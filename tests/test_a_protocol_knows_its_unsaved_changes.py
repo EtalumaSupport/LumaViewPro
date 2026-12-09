@@ -108,6 +108,19 @@ def _other_turret_slot(session, protocol):
     protocol.set_turret_slot([0], 2 if slot == 1 else 1)
 
 
+def _a_switch_not_offered(session, protocol):
+    """Step 0 built with BF's Auto Gain on, saved, then BF offered nothing, which turns it off."""
+    # The stored Auto Gain goes back off for the edits after this one on the
+    # shared session.
+    session.set_channel_settings('BF', auto_gain=True)
+    try:
+        session.update_step(protocol, 0, channel='BF')
+    finally:
+        session.set_channel_settings('BF', auto_gain=False)
+    session.save_protocol(protocol, protocol.file_path)
+    assert protocol.drop_controls_not_offered({'BF': ()})
+
+
 def _stack_as_stored(session, protocol):
     # The stored stack stays written for the edits after this one on the
     # shared session; of those only ``insert_step`` reads the store, and it
@@ -128,6 +141,7 @@ _EDITS = {
     'apply_zstack_group_focus': lambda s, p: p.apply_zstack_group_focus(0, 1234.0),
     'apply_zstacking': _stack_as_stored,
     'delete_step': lambda s, p: s.delete_step(p, 0),
+    'drop_controls_not_offered': _a_switch_not_offered,
     # Every exposure is above 0.001 ms, so each step is held to it.
     'hold_steps_to': lambda s, p: p.hold_steps_to({'exposure_ms': (None, 0.001)}),
     'insert_step': lambda s, p: s.add_step(p),

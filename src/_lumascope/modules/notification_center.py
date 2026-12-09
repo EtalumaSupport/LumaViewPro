@@ -35,7 +35,7 @@ from av.error import FFmpegError
 
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import OUTCOME_ID_MARK, OUTCOME_LOGGED_MARK
-from _lumascope.lib.lumascope_error import LumascopeError
+from _lumascope.lib.lumascope_error import LumascopeError, NoticeLevel
 from _lumascope.modules.exceptions import (
     INTERNAL_FAULT_SENTENCE,
     InputFramesUnusableError,
@@ -161,6 +161,7 @@ class OutcomeKind(StrEnum):
     'remedy',
     'fatal',
     'cause',
+    'notice_level',
 )
 @dataclass(frozen=True)
 class Outcome:
@@ -186,6 +187,8 @@ class Outcome:
             a quiet outcome's or a raised notice's type declares
             (``RefusalCause``); None for a fault, a notice that is only
             reported, and a by-contract cancel, which declares none.
+        notice_level: How much a notice matters, as its type declares
+            (``NoticeLevel``); None for every other kind.
     """
 
     kind: OutcomeKind
@@ -197,6 +200,7 @@ class Outcome:
     remedy: Remedy | None
     fatal: bool
     cause: RefusalCause | None = None
+    notice_level: NoticeLevel | None = None
 
 
 @api(in_process=True)
@@ -241,6 +245,7 @@ def outcome_of(exception: BaseException) -> Outcome:
         remedy=exception.remedy if isinstance(exception, LumascopeError) else None,
         fatal=fault and bool(getattr(exception, 'fatal', False)),
         cause=_cause_of(exception) if not fault else None,
+        notice_level=exception.notice_level if kind == OutcomeKind.NOTICE else None,
     )
 
 
@@ -290,6 +295,7 @@ def _next_outcome_id() -> int:
     'outcome_id',
     'reason',
     'cause',
+    'notice_level',
     'shown',
     'wall_time',
 )
@@ -336,6 +342,9 @@ class Notification:
         cause: Whether the same request could succeed later: the outcome
             type's cause for its reason, None where its type declares none (a fault
             among them), and None for a post made with no outcome behind it.
+        notice_level: How much a notice matters, as its type declares
+            (``NoticeLevel``); None for every other kind and for a post made
+            with no outcome behind it; ``heading`` puts it before the title.
         shown: Whether it is for display now; False when shutdown, an
             unattended run's mute, a run that already showed it, or the
             repeat window holds it back. The window never holds back a
@@ -377,10 +386,28 @@ class Notification:
     # post that declares none.
     reason: str = ''
     cause: RefusalCause | None = None
+    notice_level: NoticeLevel | None = None
     shown: bool = True
     # The wall clock, for a client in another process; ``monotonic_s``
     # orders two notifications within this one.
     wall_time: datetime = field(default_factory=wall_time.now)
+
+    @api(in_process=True)
+    @property
+    def heading(self) -> str:
+        """What a display heads it with: ``Warning: <title>`` or ``Caution: <title>`` for a notice at that level, else the title.
+
+        Read, never stored: ``title`` stays the type's, so the repeat
+        window, an operation's key and every record that names a title
+        read the same string whatever the level. A wire client composes
+        it from ``notice_level`` and ``title``.
+
+        Raises:
+            Nothing.
+        """
+        if self.notice_level in (NoticeLevel.WARNING, NoticeLevel.CAUTION):
+            return f'{self.notice_level.value.capitalize()}: {self.title}'
+        return self.title
 
 
 @dataclass
@@ -568,6 +595,7 @@ class NotificationCenter:
         once_per_run: bool = False,
         reason: str = '',
         cause: RefusalCause | None = None,
+        notice_level: NoticeLevel | None = None,
         remedy: Remedy | None = None,
         kind: OutcomeKind | None = None,
         outcome_id: int | None = None,
@@ -687,6 +715,7 @@ class NotificationCenter:
             outcome_id=_next_outcome_id() if outcome_id is None else outcome_id,
             reason=reason,
             cause=cause,
+            notice_level=notice_level,
             shown=shown,
         )
         for min_sev, cb in listeners:
@@ -859,6 +888,7 @@ class NotificationCenter:
                 operation_key=operation_key,
                 reason=reason,
                 cause=outcome.cause,
+                notice_level=outcome.notice_level,
                 remedy=remedy,
                 kind=OutcomeKind.NOTICE,
                 outcome_id=outcome_id,

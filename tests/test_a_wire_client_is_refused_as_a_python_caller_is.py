@@ -190,12 +190,13 @@ def test_a_move_another_request_stopped_answers_409_as_a_notice(client, session)
 
     assert job['status'] == 'stopped'
     error = job['error']
-    assert (error['status'], error['kind'], error['reason'], error['title']) == (
-        409,
-        'notice',
-        'stopped',
-        'Stopped',
-    )
+    assert (
+        error['status'],
+        error['kind'],
+        error['reason'],
+        error['title'],
+        error['notice_level'],
+    ) == (409, 'notice', 'stopped', 'Stopped', 'none')
     assert (
         error['detail'] == 'The X move did not complete: the motors were stopped before it arrived.'
     )

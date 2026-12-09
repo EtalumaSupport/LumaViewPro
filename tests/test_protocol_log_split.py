@@ -14,12 +14,13 @@ files are checked in a child that starts a LumaViewPro program's logging.
 
 import json
 import logging
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from tests.bench_results import launched_from, linked_checkout
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,7 +29,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # and the suite's has declined its files.
 _STARTED = """
 import json, logging, os, sys
-sys.path.insert(0, 'src')
 from _lumascope import lvp_logger
 lvp_logger.start_program_logging()
 before_a_line = os.path.exists(lvp_logger.PROTOCOL_LOG_FILE)
@@ -48,13 +48,11 @@ print(json.dumps({
 @pytest.fixture(scope='module')
 def started(tmp_path_factory):
     """What a started program's protocol lane did, read once for the module's tests."""
-    folder = tmp_path_factory.mktemp('launch')
-    for item in ('src', 'version.txt'):
-        (folder / item).symlink_to(REPO_ROOT / item)
-    shutil.copytree(REPO_ROOT / 'data', folder / 'data')
+    folder = linked_checkout(tmp_path_factory.mktemp('launch'))
     done = subprocess.run(
         [sys.executable, '-c', _STARTED],
         cwd=str(folder),
+        env=launched_from(folder),
         capture_output=True,
         text=True,
         timeout=120,

@@ -95,3 +95,24 @@ def test_a_waiting_form_on_the_ui_thread_is_refused_before_it_starts(member, ui,
         assert started == [], f'{member} started {started} before it was refused'
         assert (answer.reason, answer.member) == ('wait_on_ui_thread', member)
         assert not never_written.exists()
+
+
+def test_bring_up_on_the_ui_thread_is_refused_before_it_builds_anything(ui, tmp_path):
+    # create is bring-up's waiting form: start_create is the UI thread's.
+    never_written = tmp_path / 'current.json'
+    heard = []
+
+    how, answer = ui.call(
+        lambda: ScopeSession.create(
+            headless_settings(tmp_path),
+            simulate=True,
+            outcome_listener=heard.append,
+            settings_file=str(never_written),
+        )
+    )
+
+    assert how == 'raised' and isinstance(answer, BlockingCallRefusedError), (how, answer)
+    assert (answer.reason, answer.member) == ('wait_on_ui_thread', 'create')
+    # Reported, as every raise of create's is.
+    assert [n.reason for n in heard] == ['wait_on_ui_thread']
+    assert not never_written.exists()

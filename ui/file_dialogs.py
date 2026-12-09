@@ -354,14 +354,12 @@ def _run_native_dialog_async(button, dialog_fn, on_path, *, on_cancel):
                 f'for {elapsed:.0f}s'
             )
             if elapsed >= _DIALOG_STUCK_NOTIFY_S:
+                from _lumascope.modules.exceptions import FileDialogMayBeOpenNotice
                 from _lumascope.modules.notification_center import notifications
 
-                notifications.warning(
-                    'File Dialog',
-                    'A File Dialog May Already Be Open',
-                    'A file dialog appears to be open already -- it may be '
-                    'behind the main window. Find and close it, then try '
-                    'again.',
+                # Solicited: it answers the press that just opened nothing.
+                notifications.report_outcome(
+                    FileDialogMayBeOpenNotice(), solicited=True, category='File Dialog'
                 )
             return
         logger.warning(

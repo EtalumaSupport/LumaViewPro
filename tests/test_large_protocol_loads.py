@@ -22,6 +22,7 @@ from _lumascope.modules import common_utils
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.objectives_loader import ObjectiveLoader
 from _lumascope.modules.protocol import PROTOCOL_FILE_CEILING_BYTES, Protocol, ProtocolFormatError
+from tests.bench_results import launched_from, linked_checkout
 from tests.protocol_drives import a_frame_sizing
 from tests.protocol_fixtures import protocol_from_file
 from tests.scope_fakes import home_sim_scope
@@ -89,8 +90,6 @@ _, peak = tracemalloc.get_traced_memory()
 print(loaded.num_steps, peak)
 """
 
-_CHECKOUT = pathlib.Path(__file__).resolve().parents[1]
-
 
 def test_a_load_peaks_under_two_kilobytes_a_step(tmp_path):
     """A load's memory at its peak scales with the table it returns, not with copies of the file."""
@@ -98,9 +97,11 @@ def test_a_load_peaks_under_two_kilobytes_a_step(tmp_path):
     path = tmp_path / 'protocol.tsv'
     _build_protocol(steps).to_file(path)
 
+    folder = linked_checkout(tmp_path)
     child = subprocess.run(
         [sys.executable, '-c', _MEASURED_LOAD, str(path)],
-        cwd=_CHECKOUT,
+        cwd=str(folder),
+        env=launched_from(folder),
         capture_output=True,
         text=True,
     )

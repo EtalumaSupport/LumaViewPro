@@ -113,11 +113,13 @@ def body(session):
                 )
                 continue
             bf = session.settings['BF']
+            # BF offers no False Color, so its block carries none.
+            assert 'false_color' not in bf
             with tifffile.TiffFile(saved_file) as tif:
                 page = tif.pages[0]
                 file_bytes = int(np.prod(page.shape)) * page.dtype.itemsize
             sized = _sizing(session, mode, scope.camera.frame_size).saved_frame_bytes(
-                channel='BF', sum_count=bf['frames_summed'], false_color_on=bf['false_color']
+                channel='BF', sum_count=bf['frames_summed'], false_color_on=False
             )
             figure(
                 f'{mode} saved still',
@@ -125,7 +127,6 @@ def body(session):
                     'file': saved_file.name,
                     'page': f'{page.dtype} {page.shape}',
                     'frames_summed': bf['frames_summed'],
-                    'false_color': bf['false_color'],
                     'file_pixel_bytes': file_bytes,
                     'sized_bytes': sized,
                 },

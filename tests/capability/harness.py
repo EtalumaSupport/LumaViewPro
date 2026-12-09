@@ -362,16 +362,19 @@ def headless_session(live_folder, acquiring=('BF', LED0), **extra):
     from _lumascope.modules.scope_session import ScopeSession
 
     from tests.scope_fakes import TEST_TURRET_OBJECTIVES, home_sim_scope
-    from tests.settings_fixtures import complete_settings
+    from tests.settings_fixtures import complete_settings, offered_by
 
     _refuse_hardware()
     overrides = {'live_folder': str(live_folder), 'stage_offset': {'x': 0.0, 'y': 0.0}}
     for layer in common_utils.get_channels():
-        overrides[layer] = {
-            # 'image' / 'none' is the stored vocabulary; a bool reads as 'off'.
-            'acquire': 'image' if layer in acquiring else None,
-            'composite_brightness_threshold_pct': 25,
-        }
+        overrides[layer] = offered_by(
+            layer,
+            {
+                # 'image' / 'none' is the stored vocabulary; a bool reads as 'off'.
+                'acquire': 'image' if layer in acquiring else None,
+                'composite_brightness_threshold_pct': 25,
+            },
+        )
     overrides['turret_objectives'] = dict(TEST_TURRET_OBJECTIVES)
     overrides.update(extra)
 

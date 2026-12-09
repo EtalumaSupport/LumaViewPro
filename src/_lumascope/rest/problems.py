@@ -5,7 +5,8 @@
 or ``about:blank`` for an outcome that declares no reason), ``title``,
 ``detail``, ``status``, ``instance`` (``urn:uuid:<request id>``), and the
 members a client branches on: ``kind`` (``OutcomeKind``'s value),
-``reason``, ``cause`` (``RefusalCause``'s value) and ``remedy``. Beside
+``reason``, ``cause`` (``RefusalCause``'s value), ``notice_level``
+(``NoticeLevel``'s value, a notice's alone) and ``remedy``. Beside
 them, a member's outcome carries each field its type publishes
 (``@api_fields``), such as the name of a refused argument, so a client
 corrects its request without reading the words.

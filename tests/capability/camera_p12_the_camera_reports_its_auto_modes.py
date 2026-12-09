@@ -267,8 +267,13 @@ def _probe(session, args):
         scope.motion.move_z(args.z)
     figure('field', {'x_mm': args.x, 'y_mm': args.y, 'z_um': args.z})
     layer = session.get_channel_configs([args.layer])[args.layer]
-    settings = AUTO_GAIN.for_channel(
-        args.layer, session.scope.read_setting('auto_gain.max_exposure_ms')
+    # The layer's class's bounds and profile, as a protocol step arms it, at
+    # this probe's own target and gain limits.
+    settings = dataclasses.replace(
+        AutoGainSettings.for_channel(args.layer, session.scope.read_setting('auto_gain')),
+        target_brightness=AUTO_GAIN.target_brightness,
+        min_gain_db=AUTO_GAIN.min_gain_db,
+        max_gain_db=AUTO_GAIN.max_gain_db,
     )
     if args.max_exposure_ms is not None:
         settings = dataclasses.replace(settings, max_exposure_ms=args.max_exposure_ms)

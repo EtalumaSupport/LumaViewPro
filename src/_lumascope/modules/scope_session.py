@@ -88,6 +88,7 @@ from _lumascope.modules.exceptions import (
     MissingPart,
     MoveStoppedError,
     ObjectiveUnknownError,
+    ProtocolControlsNotOfferedNotice,
     ProtocolNotLoadedError,
     ProtocolRunRefusedError,
     RemedyName,
@@ -237,7 +238,6 @@ if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.bring_up import BringUpRecord, SettingsSetAside
     from _lumascope.modules.lumascope_api.camera import (
         AutoGainLock,
-        AutoGainSettings,
         CameraSettingsInEffect,
     )
     from _lumascope.modules.lumascope_api.simulation import SimulatedScope
@@ -1983,7 +1983,10 @@ class ScopeSession:
         each waits on the scope. What ``call`` raises is reported once,
         under ``UI:<label>``, as the person's answer: the outcome
         listeners hear it and the log has it, so the window shows it from
-        its listener and writes no handler of its own. ``redraw``, when
+        its listener and writes no handler of its own. The rule a caller
+        keeps: return the ``Operation`` your call starts, and its end is
+        reported under your label; a call that returns anything else is
+        reported at its return alone. ``redraw``, when
         given, then runs once on the UI thread (``set_ui_dispatcher``),
         whatever the outcome, to show the state read back from the API.
 
@@ -2067,8 +2070,10 @@ class ScopeSession:
         not for a session: every lane's completion callback, every run
         delivery and every listener the GUI marshals reads it at the moment
         it dispatches, whichever session or scope it belongs to. A GUI host
-        sets it once, before it builds a session; a host with no UI thread
-        (a script, a REST server) never sets it. Callbacks still waiting for
+        sets it before it builds a session, and may swap in a dispatcher
+        that keeps what it is handed and runs none of it once its loop has
+        ended (``UiDispatcher``); a host with no UI thread (a script, a
+        REST server) never sets it. Callbacks still waiting for
         the UI thread go to the new dispatcher in their order, or with None
         run here, each raise reported. A raise from ``dispatcher.schedule``
         when this hands them over reaches this call; they keep waiting, and
@@ -2132,14 +2137,9 @@ class ScopeSession:
         nothing of it itself; one that is not an ``Exception`` (a
         ``KeyboardInterrupt``) is not.
 
-        A window brings its session up by running this on a thread of its
-        own, never its UI thread, which bring-up would hold, and never the
-        session's worker, so a close asked during bring-up waits behind
-        nothing; it hands the session, or the raise, to its UI thread by its
-        own toolkit's means. To cancel a bring-up in flight, the window sets
-        a flag from its UI thread that ``on_progress`` reads and raises
-        ``concurrent.futures.CancelledError`` from: it is logged and never
-        shown, and the teardown runs as for any other raise.
+        A window brings its session up with ``start_create``, which runs this
+        on a thread of its own and returns at once; on the UI thread, which
+        bring-up would hold, this is refused.
 
         Args:
             settings: The user configuration the session configures the
@@ -2190,7 +2190,8 @@ class ScopeSession:
                 this call's thread, so a caller running this off its UI
                 thread can say what bring-up is doing. A raise from it is a
                 raise from here, reported and torn down as any other; a
-                ``CancelledError`` is the cancel above.
+                ``concurrent.futures.CancelledError`` is logged and never
+                shown (``start_create``'s ``stop()`` raises one).
                 None (the default) reports the steps to the log only.
             drawing_gpu: The GPU the host's window draws on, as its OpenGL
                 context names it, read on the thread that owns the context;
@@ -2199,6 +2200,8 @@ class ScopeSession:
                 window: nothing drawn is judged.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
+                UI thread, whose form is ``start_create``. Nothing was started.
             ArgumentRefusedError: ``'not_an_installation'``, an ``installation_path``
                 that holds no ``data/settings.json`` template.
                 ``'needs_simulated_scope'``, ``simulated_scope``
@@ -2282,6 +2285,9 @@ class ScopeSession:
         # once the session holds them, so no step can sit outside the undo.
         scope = executor_bundle = autofocus_thread = session = None
         try:
+            # Inside, so the refusal is reported as every raise of this
+            # call's is; nothing is started before it.
+            refuse_waiting_on_ui_thread('create')
             # The startup reading's window opens first, so it holds the whole
             # bring-up: from create's return to a non-homing host's settle is
             # too short to read another program's share in.
@@ -2453,6 +2459,98 @@ class ScopeSession:
                 notifications.remove_listener(outcome_listener)
             raise
         return session
+
+    @api(in_process=True, stop='Operation.stop')
+    @classmethod
+    def start_create(
+        cls,
+        settings: dict,
+        installation_path: FilePath | None = None,
+        *,
+        simulate: bool = False,
+        warn_pre_release: bool = True,
+        engineering_mode: bool = False,
+        simulated_scope: 'SimulatedScope | None' = None,
+        outcome_listener: Callable[['Notification'], None] | None = None,
+        settings_file: FilePath | None = None,
+        on_progress: ProgressCallback | None = None,
+        drawing_gpu: DrawingGpu | None = None,
+    ) -> 'Operation[ScopeSession]':
+        """Start bringing a session up without waiting for it; returns its ``Operation``.
+
+        ``create``, run on a daemon thread of its own named ``bring-up``,
+        never the caller's: a window's UI thread stays free while the scope
+        comes up, and a close asked meanwhile waits behind nothing. The
+        thread acts for the caller this one acts for.
+
+        The operation settles with the session, or with what ``create``
+        raised, which ``create`` has already reported: a reader of the
+        operation shows nothing of it itself.
+
+        ``stop()`` ends a bring-up in flight at its next step: the operation
+        settles with ``concurrent.futures.CancelledError``, logged and never
+        shown, and what bring-up had started is torn down, with no settings
+        file written. A stop after bring-up's last step changes nothing: the
+        operation settles with the session, which the caller then closes
+        (``shutdown()``), as a stop only asks.
+
+        Args:
+            settings: As ``create``'s.
+            installation_path: As ``create``'s.
+            simulate: As ``create``'s.
+            warn_pre_release: As ``create``'s.
+            engineering_mode: As ``create``'s.
+            simulated_scope: As ``create``'s.
+            outcome_listener: As ``create``'s; what bring-up reports
+                reaches it on the bring-up thread.
+            settings_file: As ``create``'s.
+            on_progress: As ``create``'s, told on the bring-up thread; a
+                step after ``stop()`` is not told.
+            drawing_gpu: As ``create``'s.
+
+        Raises:
+            Nothing.
+        """
+        from _lumascope.modules.caller import calling, current_caller
+
+        # Copied here, on the caller's thread, so a write into the caller's
+        # dict after this returns changes no setting, as with create.
+        settings = copy.deepcopy(settings)
+        stopped = threading.Event()
+
+        def told(percent: float, step: str | None) -> None:
+            # A step's boundary is where bring-up can end with nothing half
+            # made: create's own teardown undoes every step before it.
+            if stopped.is_set():
+                raise concurrent.futures.CancelledError('bring-up stopped')
+            if on_progress is not None:
+                on_progress(percent, step)
+
+        bringing_up: Operation[ScopeSession] = Operation(stop=stopped.set)
+        caller = current_caller()
+
+        def bring_up() -> None:
+            try:
+                with calling(caller):
+                    session = cls.create(
+                        settings,
+                        installation_path,
+                        simulate=simulate,
+                        warn_pre_release=warn_pre_release,
+                        engineering_mode=engineering_mode,
+                        simulated_scope=simulated_scope,
+                        outcome_listener=outcome_listener,
+                        settings_file=settings_file,
+                        on_progress=told,
+                        drawing_gpu=drawing_gpu,
+                    )
+            except BaseException as raised:
+                concurrent.futures.Future.set_exception(bringing_up, raised)
+            else:
+                concurrent.futures.Future.set_result(bringing_up, session)
+
+        threading.Thread(target=bring_up, name='bring-up', daemon=True).start()
+        return bringing_up
 
     def _hold_the_file_lane(self, stall: 'SimulatedStall') -> None:
         """At ``stall.after_s``, hold the file lane's worker for ``stall.for_s``.
@@ -2904,11 +3002,6 @@ class ScopeSession:
             illumination_cap_ma=capabilities.max_led_ma if lit else None,
         )
 
-    def get_auto_gain_settings(self) -> 'AutoGainSettings':
-        import _lumascope.modules.config_helpers as config_helpers
-
-        return config_helpers.get_auto_gain_settings(self._settings)
-
     def get_sequenced_capture_config(
         self,
         *,
@@ -2977,7 +3070,11 @@ class ScopeSession:
         anything else.
 
         The protocol comes back with no unsaved changes, its file this one
-        (``Protocol.has_unsaved_changes``, ``Protocol.file_path``).
+        (``Protocol.has_unsaved_changes``, ``Protocol.file_path``), unless
+        it turned on a control its channel does not offer (False Color on
+        transmitted light): that control is
+        turned off and told once (``'protocol_controls_not_offered'``), and
+        the protocol reads as changed, so a save keeps it so.
 
         Args:
             file_path: The protocol file (``.tsv``) to read.
@@ -3012,7 +3109,30 @@ class ScopeSession:
         # relative one is the working folder's, which a later save may not
         # share.
         protocol.record_saved(protocol.fingerprint(), pathlib.Path(os.path.abspath(file_path)))
+        # After the record, so the protocol reads as changed and a save keeps it so.
+        self._drop_controls_not_offered(protocol)
         return protocol
+
+    def _drop_controls_not_offered(self, protocol: 'Protocol') -> None:
+        """Turn off each control ``protocol`` turns on that its channel does not offer, and tell it.
+
+        What a channel offers is what its block carries, as a write judges
+        it (``_refuse_fields_not_offered``). Unsolicited, as the load's
+        invalid-step notice is: a load may be the startup adoption, which
+        nobody asked for.
+        """
+        with self.settings_lock:
+            offered = {
+                channel: self._settings[channel].keys() & set(_CHANNEL_FIELDS)
+                for channel in common_utils.get_channels()
+            }
+        dropped = protocol.drop_controls_not_offered(offered)
+        if dropped:
+            notifications.report_outcome(
+                ProtocolControlsNotOfferedNotice(dropped=dropped),
+                solicited=False,
+                category='Protocol',
+            )
 
     def _channels_on_scope(self) -> set[str]:
         """The channels this scope has, by key name: none when unresolved."""
@@ -3087,7 +3207,9 @@ class ScopeSession:
         its acquire mode and every value its row holds. A blank value leaves
         that channel's control as it was. A channel this release does not know
         (not in ``common_utils.get_channels()``), or this scope does not have,
-        is logged and dropped.
+        is logged and dropped. A value for a control its channel does not
+        offer is left out: the protocol's load turned it off
+        (``ProtocolAPI.load_protocol``).
 
         Every row is judged before any is stored, and is written as any
         channel write is: the shown channel's row is on the camera, and on
@@ -3148,7 +3270,9 @@ class ScopeSession:
                 if getattr(row, field) is not None
             }
         self._write_channels(
-            self._ask_channel_write(fields), member='apply_channel_settings', then_camera=True
+            self._ask_channel_write(self._offered_fields(fields)),
+            member='apply_channel_settings',
+            then_camera=True,
         )
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
@@ -3332,8 +3456,10 @@ class ScopeSession:
                 stored auto-gain range has its minimum gain above its
                 maximum.
             SettingRefusedError: ``'not_offered'``, a field this channel
-                does not carry (stimulation on a channel that does not
-                stimulate); ``'wrong_kind'`` or ``'out_of_range'``, a value
+                does not carry, a control it does not offer (stimulation on
+                a channel that does not stimulate, False Color on
+                transmitted light), its read
+                None; ``'wrong_kind'`` or ``'out_of_range'``, a value
                 its setting does not take, a focus that is not finite among
                 them. The sentence names the field as it was passed
                 (``Ex405's composite_brightness_threshold_pct``); ``path``
@@ -3368,18 +3494,15 @@ class ScopeSession:
             if field in _CHANNEL_FIELDS and value is not NOT_THIS_FIELD
         }
         refuse_unknown_channel(channel)
-        with self.settings_lock:
-            carried = self._settings[channel].keys() & set(_CHANNEL_FIELDS)
+        # Before the ranges: a field the channel does not carry has no
+        # setting to judge a value against.
+        self._refuse_fields_not_offered({channel: asked})
         template = self.scope.settings_template
         fields = {}
         for field, value in asked.items():
             value = python_values(value)
             path = f'{channel}.{field}'
             subject = f"{channel}'s {field}"
-            if field not in carried:
-                raise SettingRefusedError(
-                    'not_offered', path, 'the channel does not carry it', subject=subject
-                )
             try:
                 settings_paths.check_value(template, path, value)
             except SettingRefusedError as refused:
@@ -4003,8 +4126,9 @@ class ScopeSession:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_go_to_bookmark``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_go_to_bookmark``.
@@ -4081,8 +4205,9 @@ class ScopeSession:
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see
                 ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended the move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took Z first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took Z first.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_go_to_channel_focus``.
                 Nothing was driven.
@@ -4483,8 +4608,9 @@ class ScopeSession:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
                 The channel and the preview are the step's.
             MotorStopFailedError: a move already started could not be
                 stopped, as ``start_go_to_step``.
@@ -4582,8 +4708,10 @@ class ScopeSession:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see
                 ``MotionAPI.start_move_z``.
-            MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
-                ``'superseded'``, the turret's move to the step's slot was ended.
+            MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, the
+                turret's move to the step's slot was ended.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took the turret first.
             CameraSettingFailedError: ``'camera_read_failed'``, the camera's gain
                 and exposure range could not be read after its last readout
                 change, naming the step's gain and exposure, and nothing
@@ -4733,7 +4861,7 @@ class ScopeSession:
         # before anything moves, so their refusal (the camera's range unread
         # among them) leaves the stage where it is; they are stored once the
         # moves are under way, so a move's refusal stores nothing.
-        return shows, self._ask_channel_write(self._step_channel_fields(step))
+        return shows, self._ask_channel_write(self._offered_fields(self._step_channel_fields(step)))
 
     def _go_to_step_moves(self, targets: 'StepTargets') -> tuple[Operation, ...]:
         """The motion lane's half of ``go_to_step``: ask the axes once, start the moves.
@@ -5456,6 +5584,55 @@ class ScopeSession:
             auto_gain = self._settings[self._shown_channel]['auto_gain']
         return auto_gain and (path == 'auto_gain' or path.startswith('auto_gain.'))
 
+    def _offered_fields(
+        self, fields: Mapping[str, Mapping[str, object]]
+    ) -> dict[str, dict[str, object]]:
+        """``fields`` without the ones their channel does not carry: what a protocol's values write.
+
+        A protocol step and a Layer Settings row hold a column for every
+        control on every channel; the protocol's load turned each one its
+        channel does not offer off (``ProtocolAPI.load_protocol``), so
+        leaving it out changes nothing the channel does. A caller naming
+        its fields is refused one instead (``_refuse_fields_not_offered``).
+        """
+        with self.settings_lock:
+            return {
+                channel: {
+                    field: value
+                    for field, value in values.items()
+                    if field in self._settings[channel]
+                }
+                for channel, values in fields.items()
+            }
+
+    def _refuse_fields_not_offered(self, fields: Mapping[str, Mapping[str, object]]) -> None:
+        """Refuse a field its channel does not carry: a control the channel does not offer.
+
+        The channel's block is the statement of what it offers, the
+        template's, which the load holds it to
+        (``settings_init.prepare_loaded``): stimulation on a channel that
+        does not stimulate, False Color on transmitted light.
+
+        Raises:
+            SettingRefusedError: ``'not_offered'``, naming the first such
+                field as ``<channel>'s <field>``. Nothing is stored.
+        """
+        with self.settings_lock:
+            uncarried = [
+                (channel, field)
+                for channel, values in fields.items()
+                for field in values
+                if field not in self._settings[channel]
+            ]
+        if uncarried:
+            channel, field = uncarried[0]
+            raise SettingRefusedError(
+                'not_offered',
+                f'{channel}.{field}',
+                'the channel does not carry it',
+                subject=f"{channel}'s {field}",
+            )
+
     def _judge_channel_fields(
         self, fields: Mapping[str, Mapping[str, object]]
     ) -> dict[str, dict[str, object]]:
@@ -5469,16 +5646,22 @@ class ScopeSession:
         its maximum, which no arm can take, on any channel, since a channel
         stored so is refused at every later show and still.
 
+        Judged first, for every writer: a field its channel does not carry
+        (``_refuse_fields_not_offered``).
+
         Returns:
             ``fields``, each focus as Z stores it.
 
         Raises:
+            SettingRefusedError: ``'not_offered'``, a field its channel does
+                not carry.
             ProtocolRunRefusedError: ``'positions_unreachable'``, a focus on
                 a scope with no Z axis.
             ArgumentRefusedError: ``'not_a_number'``, a focus that is not a
                 finite number; ``'gain_range_inverted'``, naming both bounds.
             PositionOutOfRangeError: a focus outside Z's travel.
         """
+        self._refuse_fields_not_offered(fields)
         judged = {}
         for channel, values in fields.items():
             values = dict(values)
@@ -7125,11 +7308,13 @@ class ScopeSession:
                 ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
                 ``'faulted'``; see ``MotionAPI.start_move_z``. The slot is
                 unknown afterwards.
-            MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
-                ``'superseded'``, the Z park, the turret move or the Z
-                restore was ended; the slot is unknown afterwards, and Z
-                stays where the stop left it, as ``MotionAPI.move_turret``
-                says.
+            MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, the
+                Z park, the turret move or the Z restore was ended; the slot
+                is unknown afterwards, and Z stays where the stop left it, as
+                ``MotionAPI.move_turret`` says.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took the axis of the Z park, the turret move or the Z
+                restore first; the slot is unknown afterwards.
         """
         if not self._objective_changes(objective_id, 'select_objective'):
             return False
@@ -7160,8 +7345,8 @@ class ScopeSession:
             The pick's ``Operation``: its ``result()`` is whether the active
             objective changed, or raises as ``move_turret`` does --
             ``AxisStateUnknownError``, ``MoveFaultError``,
-            ``MoveStoppedError`` -- the slot unknown afterwards, and after
-            a stop Z where the stop left it.
+            ``MoveStoppedError``, ``MoveSupersededError`` -- the slot
+            unknown afterwards, and after a stop Z where the stop left it.
 
         Raises:
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,

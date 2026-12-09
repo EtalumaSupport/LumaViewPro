@@ -30,7 +30,6 @@ from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
-from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 DOUBLED = '10x Oly'
 # One objective in slots 1 and 2, as in the reporter's turret.
@@ -81,9 +80,6 @@ def _prepare(session, protocol, tmp_path):
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
         image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-        autogain_settings=AutoGainSettings(
-            target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
-        ),
         parent_dir=tmp_path / 'out',
     )
 

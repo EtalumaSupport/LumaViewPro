@@ -216,6 +216,10 @@ class ManualCaptureController:
             An ``Operation`` whose result is a ``SavedStill`` per file
             written, the unmarked file first: its file and the instrument's
             record of it. A still has no stop: ``stop()`` does nothing.
+            What the operation raises is reported by no one but its
+            reader: a window that sends the still through
+            ``ScopeSession.start_request`` and returns this operation has
+            it reported under its request's label.
 
         Raises:
             HardwareCommandRefusedError: ``'capture_in_flight'``, an earlier
@@ -472,8 +476,9 @@ class ManualCaptureController:
         # the grab kept, or refuses for a change begun since.
         objective_id, _ = scope.runtime_state.resolve_current_objective()
         # How the file is rendered, the imaged channel's own stored choice, as
-        # the drawer's toggle and a client's settings write leave it.
-        false_color_on = settings[channel]['false_color']
+        # the drawer's toggle and a client's settings write leave it; a
+        # channel that offers no False Color (transmitted light) carries none.
+        false_color_on = 'false_color' in settings[channel] and settings[channel]['false_color']
         array = still.image
         save_folder = manual_folder
         if settings['separate_folder_per_channel']:

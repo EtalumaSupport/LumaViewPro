@@ -11,6 +11,7 @@ The simulated FX2 is the bus, its binding the simulation's fault door.
 """
 
 import json
+import platform
 
 import pytest
 
@@ -130,32 +131,48 @@ def test_an_unreadable_install_log_is_said_so(tmp_path):
     assert 'unreadable' in setupapi_log_excerpt(str(tmp_path))
 
 
-def test_the_signing_facts_say_each_one_windows_did_not_give():
+def _windows_11_registry(name):
+    # a stand-in by design: the Windows registry, absent off Windows. A
+    # Windows 11 PC's, whose ProductName Windows never updated.
     registry = {
         'CurrentBuild': '22631',
         'UBR': 4460,
         'ProductName': 'Windows 10 Pro',
+        'EditionID': 'Professional',
         'DisplayVersion': '23H2',
         'SystemStartOptions': ' NOEXECUTE=OPTIN  TESTSIGNING',
     }
+    if name not in registry:
+        raise FileNotFoundError(2, 'The system cannot find the file specified')
+    return registry[name]
 
-    def read_value(path, name):
-        # a stand-in by design: the Windows registry, absent off Windows.
-        if name not in registry:
-            raise FileNotFoundError(2, 'The system cannot find the file specified')
-        return registry[name]
 
-    facts = signing_facts(read_value)
+def test_the_signing_facts_name_the_release_windows_runs_and_say_each_one_windows_did_not_give(
+    monkeypatch,
+):
+    # a stand-in by design: the host's release, which only Windows gives.
+    monkeypatch.setattr(platform, 'release', lambda: '11')
+
+    facts = signing_facts(lambda path, name: _windows_11_registry(name))
 
     assert (
         facts['Windows']
-        == 'ProductName Windows 10 Pro, DisplayVersion 23H2, CurrentBuild 22631, UBR 4460'
+        == 'Windows 11, EditionID Professional, DisplayVersion 23H2, CurrentBuild 22631, UBR 4460'
     )
     assert facts['Test signing'] == 'on'
     assert (
         facts['Secure Boot'].startswith('unreadable (')
         and 'UEFISecureBootEnabled' in facts['Secure Boot']
     )
+
+
+def test_a_release_platform_cannot_tell_is_stated_unreadable(monkeypatch):
+    # a stand-in by design: platform's answer when it cannot tell the release.
+    monkeypatch.setattr(platform, 'release', lambda: '')
+
+    facts = signing_facts(lambda path, name: _windows_11_registry(name))
+
+    assert facts['Windows'].startswith('Windows release unreadable (')
 
 
 def test_off_windows_the_report_says_the_windows_facts_were_not_read(fx2_session, tmp_path):

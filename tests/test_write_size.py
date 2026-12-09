@@ -33,7 +33,6 @@ from tests.protocol_drives import a_frame_sizing
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
 from tests.test_audit_fixes import _bare_protocol_writer, _protocol_step
 from tests.test_protocol_execution import (  # noqa: F401 -- pytest fixtures
-    _make_autogain_settings,
     _make_image_capture_config,
     _make_single_step_protocol,
     executor,
@@ -226,7 +225,6 @@ def _prepare(executor, tmp_path, protocol, **overrides):
         'protocol': protocol,
         'run_mode': SequencedCaptureRunMode.FULL_PROTOCOL,
         'image_capture_config': _make_image_capture_config(),
-        'autogain_settings': _make_autogain_settings(),
         'parent_dir': tmp_path,
     }
     kwargs.update(overrides)

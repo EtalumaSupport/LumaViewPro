@@ -1,15 +1,7 @@
 ﻿<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-	<!-- These variables can be overridden via -d command line arguments -->
-	<?ifndef ProductName ?>
-		<?define ProductName = "LumaViewPro 3.0.0-beta" ?>
-	<?endif ?>
-	<?ifndef Version ?>
-		<?define Version = "3.0.0" ?>
-	<?endif ?>
-	<!-- Version must be in format x.x.x -->
-	<?ifndef Manufacturer ?>
-		<?define Manufacturer = "Etaluma" ?>
-	<?endif ?>
+	<!-- build.ps1 passes ProductName, Manufacturer and Version with -d, and
+	     none has a default here, so a value the build failed to pass fails
+	     the MSI rather than shipping one of these files' own. -->
 	<?ifndef InstallFolderDir ?>
 		<?define InstallFolderDir = "path" ?>
 	<?endif ?>
@@ -65,7 +57,7 @@
 		  <Component Id="ApplicationShortcut" Guid="b07bc132-8c03-4178-8794-def33621ee92">
 			  <Shortcut Id="ApplicationStartMenuShortcut"
 						Name="$(var.ProductName)"
-						Description="Etaluma LumaViewPro"
+						Description="$(var.ProductName)"
 						Target="[INSTALLFOLDER]lumaviewpro.exe"
 						WorkingDirectory="INSTALLFOLDER"/>
 			  <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall"/>
@@ -85,7 +77,7 @@
 		  <Component Id="ApplicationDesktopShortcut" Guid="c2a8bfcf-1afd-488a-b572-671e496efe26">
 			  <Shortcut Id="DesktopShortcut"
 						Name="$(var.ProductName)"
-						Description="Etaluma LumaViewPro"
+						Description="$(var.ProductName)"
 						Target="[INSTALLFOLDER]lumaviewpro.exe"
 						WorkingDirectory="INSTALLFOLDER"
 						Icon="icon.ico"
@@ -99,18 +91,12 @@
 		  <Component Id="ManualDesktopShortcut" Guid="a4f48628-d874-408e-baca-7a488ffe01fb">
 			  <Shortcut Id="ManualDesktopShortcut"
 						Name="$(var.ProductName) Manual"
-						Description="The LumaViewPro user manual"
+						Description="The $(var.ProductName) user manual"
 						Target="[INSTALLFOLDER]docs\LumaViewPro-Manual.pdf"
 						WorkingDirectory="INSTALLFOLDER"/>
 			  <RegistryValue Root="HKCU" Key="Software\Etaluma\LumaViewPro" Name="ManualDesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
 		  </Component>
 	  </StandardDirectory>
-	  
-	  <Component Id="pathComponentLVPInstall" Guid="e2ae148c-3520-454f-9cf7-4f5aca7ca6bd" KeyPath="yes">
-		  <CreateFolder />
-		  <Environment Id="LVPINSTALL" Name="LVP_INSTALLED" Value="True" Permanent="no" Part="last" Action="set" System="yes"/>
-
-	  </Component>
 
 	  <Component Id="GpuPref" Guid="b5b58055-9c6d-4b4b-af22-7bc48ba14702">
 		  <RegistryValue

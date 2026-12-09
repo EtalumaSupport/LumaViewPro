@@ -5,11 +5,16 @@ A process that declined LumaViewPro's log files (``configure_logging(log_files=F
 wrote none, so the log folder a report collects, if there is one, is another
 LumaViewPro process's. The report states it beside the logs instead of
 passing them off as the reporting process's own; a process that started its
-files states nothing.
+files states nothing. The process's folder is the one its logger writes
+(``lvp_logger.log_dir``), and a session's installation's logs come too only
+when it is not the process's installation.
 """
 
+import pathlib
+
+from _lumascope import lvp_logger
 from _lumascope.modules import tech_support_report
-from _lumascope.modules.path_utils import get_log_dir
+from _lumascope.modules.path_utils import get_log_dir, get_source_root
 from _lumascope.modules.tech_support_report import TechSupportReport
 from tests.installation_fixtures import process_logs_at
 
@@ -63,3 +68,23 @@ def test_a_session_on_another_installation_brings_that_installations_logs(
     carried = bundle / 'session_installation_logs' / 'LVP_Log' / 'characterization_results'
     assert (carried / 'run.csv').read_text() == 'result\n'
     assert (bundle / 'logs' / 'LVP_Log' / 'lumaviewpro.log').read_text() == 'another process\n'
+
+
+def test_a_suite_report_carries_the_runs_log_folder_and_nothing_of_the_checkouts(
+    sim_session, tmp_path
+):
+    # The suite's session runs on the checkout's installation, as the
+    # process does; what that checkout's logs/ holds (a bench's
+    # characterization series) never reaches a report the suite makes.
+    written = pathlib.Path(lvp_logger.log_dir) / 'written_by_this_run.log'
+    written.write_text('this run\n')
+    try:
+        bundle = tmp_path / 'bundle'
+        bundle.mkdir()
+        TechSupportReport(session=sim_session)._step_logs(bundle)
+    finally:
+        written.unlink()
+
+    assert (bundle / 'logs' / 'LVP_Log' / 'written_by_this_run.log').read_text() == 'this run\n'
+    assert not (bundle / 'session_installation_logs').exists()
+    assert not pathlib.Path(lvp_logger.log_dir).is_relative_to(get_source_root())

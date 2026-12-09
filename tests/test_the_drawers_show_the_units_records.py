@@ -99,6 +99,17 @@ def panel_on_added_release(added_release, monkeypatch):
     return _panel(monkeypatch)
 
 
+def _offered(layer):
+    """The layer's settings as the session reads them: None for a control it does not offer."""
+    from _lumascope.modules.protocol import ChannelSettings
+    from tests.settings_fixtures import shipped_template
+
+    block = shipped_template()[layer]
+    return ChannelSettings(
+        **{field: block.get(field) for field in ChannelSettings.__dataclass_fields__}
+    )
+
+
 def _panel(monkeypatch):
     # a stand-in by design: Kivy is stubbed in the test process; the subject
     # is what show_drawers writes onto each drawer and which it shows
@@ -110,6 +121,7 @@ def _panel(monkeypatch):
             session=SimpleNamespace(
                 set_channel_settings=lambda layer, **fields: acquire.append((layer, fields)),
                 channel_colors=channel_record.release_colors(),
+                channel_settings=_offered,
             )
         ),
     )
@@ -144,7 +156,8 @@ def test_each_layer_the_unit_has_is_shown_from_its_record(panel, model):
         assert control.illumination_support == bool(record.led_addresses)
         assert control.exposure_summing_support == (record.modality == 'luminescence')
         assert control.autogain_support == (record.modality != 'luminescence')
-        # A transmitted drawer has no False Color box or CBT row to click.
+        # The controls the API offers the layer: no False Color box or CBT
+        # row on transmitted light.
         assert control.false_color_support == (record.modality != 'transmitted')
         assert control.show_cbt == (record.modality != 'transmitted')
     present = {r.key_name for r in identity.channels}

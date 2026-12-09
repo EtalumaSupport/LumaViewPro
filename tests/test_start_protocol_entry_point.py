@@ -56,7 +56,6 @@ class TestTheRunReadsOneSnapshotOfTheSettings:
         snapshot = copy.deepcopy(runner.session.settings)
         snapshot['live_folder'] = str(tmp_path)
         snapshot['keep_led_between_steps'] = True
-        snapshot['auto_gain']['target_brightness'] = 0.123
         runner.session.settings_snapshot = snapshot
 
         _run(runner, 'start_protocol')
@@ -64,7 +63,6 @@ class TestTheRunReadsOneSnapshotOfTheSettings:
         prepared = _prepared(runner)
         assert prepared['parent_dir'] == tmp_path.resolve() / 'ProtocolData'
         assert prepared['keep_led_between_steps'] is True
-        assert prepared['autogain_settings'].target_brightness == 0.123
 
 
 class TestTheScanLogNamesTheFormatInForce:

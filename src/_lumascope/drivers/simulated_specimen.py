@@ -120,6 +120,11 @@ class Lit(NamedTuple):
     channel: str | None
     bright_field: bool
 
+    @property
+    def form(self) -> Form:
+        """The form of the cells this light shows: what they pass of a bright field, or what they give off on a dark one."""
+        return Form.TRANSMITTED if self.bright_field else Form.EMITTED
+
 
 # The light no channel names, which shows the sample as a dark field does.
 UNNAMED_LIGHT = Lit(None, False)
@@ -137,9 +142,56 @@ def light_by_form(lights: Mapping[Lit, float]) -> dict[Form, float]:
     by_form: dict[Form, float] = {}
     for lit, light in lights.items():
         if light > 0.0:
-            form = Form.TRANSMITTED if lit.bright_field else Form.EMITTED
-            by_form[form] = by_form.get(form, 0.0) + light
+            by_form[lit.form] = by_form.get(lit.form, 0.0) + light
     return by_form
+
+
+# The refractive index between the lens and the sample: oil for a
+# numerical aperture above 1, which no dry lens reaches, else air. The
+# catalogue states the aperture, not the medium, and the aperture alone
+# decides it for every lens in it.
+_OIL_INDEX = 1.515
+_AIR_INDEX = 1.0
+
+# A bright field's defocus blur, in sample micrometers and the same through
+# every objective: sigma^2 = (a sqrt(lambda dz))^2 + (b dz)^2. The light
+# shone through the slide reaches it over a cone of about 2 degrees'
+# half-angle, so its blur grows by b per micrometer off focus whatever the
+# objective's aperture; the root term, small here, is diffraction at the
+# light's wavelength. Fitted to the blur that gives each frame of an
+# LS850's brightfield sweeps of a stained cell at 10x, 20x and 40x
+# (2026-12-08) its focus score, 23 points above focus to 1 mm: 11 % rms,
+# worst 20 %. The bench's defocus is not a Gaussian, so no Gaussian keeps
+# both the score and the look near focus; this one keeps the score, what a
+# focus search acts on, and is within about 20 % of the look at 1 mm.
+_BRIGHT_FIELD_DIFFRACTION = 0.10
+_BRIGHT_FIELD_SPREAD_PER_UM = 0.019
+_BRIGHT_FIELD_WAVELENGTH_UM = 0.55
+
+
+def defocus_blur_um(defocus_um: float, numerical_aperture: float, form: Form) -> float:
+    """The blur ``defocus_um`` off focus adds to the light that shows ``form``, as a Gaussian's sigma in sample micrometers.
+
+    A dark field shows the light the sample gives off or scatters, each
+    point a source of its own: a point ``dz`` off focus images as a disc of
+    radius ``dz`` times the tangent of the lens's half-angle, which its
+    numerical aperture and the medium give, and the blur is a Gaussian of
+    half that radius, the disc's own spread along an axis. A bright field,
+    which shows the transmitted form, is the light shone through the slide,
+    and its blur is that light's spread, the same through every objective
+    (``_BRIGHT_FIELD_SPREAD_PER_UM``). Either is on top of the in-focus
+    blur a drawing already carries (``in_focus``), so the two add in
+    quadrature. It grows without bound: far enough off, a frame is its
+    mean, as a scope's is.
+    """
+    defocus = abs(defocus_um)
+    if form is Form.TRANSMITTED:
+        return math.hypot(
+            _BRIGHT_FIELD_DIFFRACTION * math.sqrt(_BRIGHT_FIELD_WAVELENGTH_UM * defocus),
+            _BRIGHT_FIELD_SPREAD_PER_UM * defocus,
+        )
+    index = _OIL_INDEX if numerical_aperture > 1.0 else _AIR_INDEX
+    return defocus * math.tan(math.asin(numerical_aperture / index)) / 2.0
 
 
 # The drift: a step a frame around a circle one pixel across, which closes
@@ -234,7 +286,7 @@ _PASSED = np.array([1.0, 0.2, 0.7, 0.4, 0.0], dtype=np.float32)
 _MEMBRANE, _CYTOPLASM, _NUCLEUS, _PUNCTUM = 1, 2, 3, 4
 
 # cv2 draws at sub-pixel positions in fixed point with this many fraction
-# bits, so a cell lands where its micrometres put it at every scale.
+# bits, so a cell lands where its micrometers put it at every scale.
 _SHIFT_BITS = 4
 _ONE = 1 << _SHIFT_BITS
 

@@ -21,6 +21,8 @@ import shutil
 import subprocess
 import sys
 
+from tests.bench_results import launched_from, linked_checkout
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 _TWO_SESSIONS = """
@@ -43,14 +45,17 @@ print(json.dumps({'lines': lines, 'sdk': camera_sdk_probe(), 'kivy': 'kivy' in s
 
 def test_two_sessions_in_one_process_log_one_banner_from_the_script_root(tmp_path):
     # A data folder as an installed build keeps one: the installation's
-    # data, and no version.txt beside it.
+    # data, and no version.txt beside it. Launched from a folder of links
+    # into the checkout, so the log the sessions start is that folder's.
     shutil.copytree(REPO / 'data', tmp_path / 'data')
+    folder = linked_checkout(tmp_path)
     done = subprocess.run(
         [sys.executable, '-c', _TWO_SESSIONS, str(tmp_path)],
         capture_output=True,
         text=True,
         timeout=120,
-        cwd=str(REPO),
+        cwd=str(folder),
+        env=launched_from(folder),
     )
     assert done.returncode == 0, done.stderr
     heard = json.loads(done.stdout.strip().splitlines()[-1])
@@ -75,7 +80,6 @@ def test_two_sessions_in_one_process_log_one_banner_from_the_script_root(tmp_pat
 # went uncounted.
 _DRIVERS = """
 import json, logging, sys
-sys.path.insert(0, 'src')
 import _lumascope.lvp_logger
 _lumascope.lvp_logger.start_program_logging()
 for name in ('', 'LVP'):
@@ -116,15 +120,14 @@ def test_the_banner_states_what_the_driver_imports_found_and_the_import_writes_n
     # Classic; the banner is where a support bundle gets it. Launched
     # from a folder of links into the checkout, so the log it starts is that
     # folder's, never the checkout's.
-    for item in ('src', 'tests', 'version.txt'):
-        (tmp_path / item).symlink_to(REPO / item)
-    shutil.copytree(REPO / 'data', tmp_path / 'data')
+    folder = linked_checkout(tmp_path)
     done = subprocess.run(
-        [sys.executable, '-c', _DRIVERS, str(tmp_path)],
+        [sys.executable, '-c', _DRIVERS, str(folder)],
         capture_output=True,
         text=True,
         timeout=120,
-        cwd=str(tmp_path),
+        cwd=str(folder),
+        env=launched_from(folder),
     )
     assert done.returncode == 0, done.stderr
     heard = json.loads(done.stdout.strip().splitlines()[-1])

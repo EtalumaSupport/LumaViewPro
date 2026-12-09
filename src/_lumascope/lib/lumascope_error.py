@@ -66,6 +66,27 @@ class RefusalCause(StrEnum):
     RESTART = 'restart'
 
 
+class NoticeLevel(StrEnum):
+    """How much a notice matters, read before its words: declared on the notice's type.
+
+    Declared per reason where one type's reasons differ, as a title is, so
+    every client ranks a notice alike: a display heads it ``Warning:`` or
+    ``Caution:``, and a REST problem or event carries the value. A string
+    enum, so the value crosses a wire as itself.
+
+    Attributes:
+        WARNING: Its case can lose a run or its data, or leaves the scope
+            unable to do what it is asked until the person acts.
+        CAUTION: Its case may slow or degrade the work, or leaves something
+            the person may want to change.
+        NONE: It only reports what happened.
+    """
+
+    WARNING = 'warning'
+    CAUTION = 'caution'
+    NONE = 'none'
+
+
 class _Reason:
     """An outcome's reason: set where it is raised, or the one its class declares.
 
@@ -101,25 +122,36 @@ class _Cause:
         raise AttributeError("an outcome's cause is its reason's, declared in its class's causes")
 
 
-class _Title:
-    """An outcome's title: its reason's row in its class's ``titles``, never set at the raise.
+class _Declared:
+    """A fact of an outcome's type: its reason's row in its class's table, never set at the raise.
 
-    A class with one title states it in its body, which stands in front of
-    this. A reason with no row raises ``KeyError``, never ``AttributeError``,
-    so a reader's ``getattr(outcome, 'title', None)`` cannot read a missing
-    row as an outcome with no title.
+    A class whose reasons share the fact states it in its body under the
+    fact's name (``title``), which stands in front of this; one whose
+    reasons differ declares the table (``titles``), keyed by reason. A
+    reason with no row raises ``KeyError``, never ``AttributeError``, so a
+    reader's ``getattr(outcome, 'title', None)`` cannot read a missing row
+    as an outcome with no title.
     """
 
+    def __init__(self, single: str, plural: str):
+        self.single = single
+        self.plural = plural
+
     def __get__(self, instance, owner):
-        titles = getattr(owner, 'titles', None)
-        if titles is None:
-            raise AttributeError(f'{owner.__name__} declares no title')
-        return titles[(owner if instance is None else instance).reason]
+        rows = getattr(owner, self.plural, None)
+        if rows is None:
+            raise AttributeError(f'{owner.__name__} declares no {self.single}')
+        return rows[(owner if instance is None else instance).reason]
 
     def __set__(self, instance, value):
         raise AttributeError(
-            "an outcome's title is its type's: declare title or titles in the class"
+            f"an outcome's {self.single} is its type's: declare {self.single} or "
+            f'{self.plural} in the class'
         )
+
+
+# Each fact an outcome's type declares, by its name and its table's.
+_DECLARED_FACTS = (('title', 'titles'), ('notice_level', 'notice_levels'))
 
 
 class LumascopeError(BaseException):
@@ -132,8 +164,8 @@ class LumascopeError(BaseException):
     Every outcome class -- each class below exactly one kind -- declares
     its reasons as ``causes``, checked where the class is defined
     (``__init_subclass__``) against every outcome class Python holds: a
-    string has one kind, one cause and one title wherever it is carried,
-    a class stating no title aside, and a class that carries a string
+    string has one kind, one cause, one title and one level wherever it is
+    carried, a class stating no title aside, and a class that carries a string
     another class carries names that class in ``same_fact_as``. A subclass
     carries its parent's reasons as the same fact, restated or not, and
     never with another cause or title. A class on the
@@ -158,6 +190,9 @@ class LumascopeError(BaseException):
         titles: Each reason's title, on a class whose title differs by
             reason; it may hold more reasons than the class carries, where
             it is a store several classes share.
+        notice_level: How much a notice matters (``NoticeLevel``): its
+            class's one level, or its reason's where its reasons differ.
+            Every notice's type declares it; no other kind states one.
         remedy: The ``Remedy`` that answers this outcome, when one exists;
             the reporter then shows it as an offer to take it. Set per
             instance: one reason of a type can have a remedy that its others
@@ -166,14 +201,19 @@ class LumascopeError(BaseException):
 
     reason: str = _Reason()
     cause: RefusalCause | None = _Cause()
-    title: str = _Title()
+    title: str = _Declared('title', 'titles')
+    notice_level: NoticeLevel = _Declared('notice_level', 'notice_levels')
     remedy: RemedyLike | None = None
     causes: ClassVar[Mapping[str, RefusalCause | None]]
     titles: ClassVar[Mapping[str, str]]
+    notice_levels: ClassVar[Mapping[str, NoticeLevel]]
     same_fact_as: ClassVar[tuple[type['LumascopeError'], ...]] = ()
     # Whether a kind's reasons map to a cause: True for every reason, False
     # for none, None for either; read from the outcome's kind mixin.
     _needs_cause: ClassVar[bool | None]
+    # True on the kind whose outcomes each declare a level; unset reads as
+    # False, so no other kind may state one.
+    _needs_level: ClassVar[bool]
     # Set in a class's own body once its check has passed, never inherited:
     # a class refused where it is defined lives until it is collected, and
     # unmarked it is no carrier and no outcome class meanwhile.
@@ -205,10 +245,13 @@ def _check_the_declaration(cls: type[LumascopeError]) -> None:
             restates a parent's reason with another cause; carries a
             string another outcome class carries with another kind or cause,
             or without naming one of its carriers in ``same_fact_as``; states
-            another title for a reason than its parent or another carrier
-            states (``_check_the_title``); or,
-            as a subject, states a title; or declares ``titles`` that miss a
-            reason or stand behind another title (``_check_the_titles``).
+            another title or level for a reason than its parent or another
+            carrier states (``_check_the_same``); or, as a subject, states a
+            title or a level; declares ``titles`` that miss a reason or
+            stand behind another title, or the same of levels
+            (``_check_the_rows``); is a notice that declares no level, or
+            states one that is not a ``NoticeLevel``; or is another kind
+            and states one (``_check_the_level``).
     """
     kinds = _kinds_of(cls)
     if kinds == [cls]:
@@ -216,12 +259,13 @@ def _check_the_declaration(cls: type[LumascopeError]) -> None:
     if not kinds:
         if not issubclass(cls, _Umbrella):
             raise TypeError(f'{cls.__name__} has no kind: mix in Refusal, Notice, Quiet or Fault')
-        stated = [name for name in ('causes', 'title', 'titles') if name in vars(cls)]
+        facts = ('causes', *(name for pair in _DECLARED_FACTS for name in pair))
+        stated = [name for name in facts if name in vars(cls)]
         if stated:
             raise TypeError(
                 f'{cls.__name__} is a subject and is never raised, yet states '
-                f'{" and ".join(stated)}: its children declare the reasons and titles, each '
-                'under its kind'
+                f'{" and ".join(stated)}: its children declare the reasons, titles and levels, '
+                'each under its kind'
             )
         return
     if len(kinds) > 1:
@@ -256,7 +300,9 @@ def _check_the_declaration(cls: type[LumascopeError]) -> None:
                 f'{cls.__name__} maps {reason!r} to {cause!r}, which a {kind.__name__} '
                 'does not take'
             )
-    _check_the_titles(cls, causes)
+    for single, plural in _DECLARED_FACTS:
+        _check_the_rows(cls, causes, single, plural)
+    _check_the_level(cls, causes, kind)
     own = vars(cls).get('causes', {})
     for reason in causes:
         parent = next((a for a in cls.__mro__[1:] if reason in vars(a).get('causes', {})), None)
@@ -269,7 +315,7 @@ def _check_the_declaration(cls: type[LumascopeError]) -> None:
                     f'{parent.__name__} as {vars(parent)["causes"][reason]}: a subclass carries '
                     "its parent's reasons as they are -- name the fact apart"
                 )
-            _check_the_title(cls, reason, parent)
+            _check_the_same(cls, reason, parent)
             continue
         carriers = _carriers(reason, cls)
         for other in carriers:
@@ -287,60 +333,100 @@ def _check_the_declaration(cls: type[LumascopeError]) -> None:
                 'same_fact_as if it is the same fact, or name the fact apart'
             )
         for other in carriers:
-            _check_the_title(cls, reason, other)
+            _check_the_same(cls, reason, other)
 
 
-def _check_the_titles(cls: type[LumascopeError], causes: Mapping[str, object]) -> None:
-    """Refuse a class whose title is a property, or whose ``titles`` lack a reason or stand behind a title.
+def _check_the_rows(
+    cls: type[LumascopeError], causes: Mapping[str, object], single: str, plural: str
+) -> None:
+    """Refuse a class whose fact is a property, or whose table lacks a reason or stands behind the fact.
+
+    ``single`` names the fact (``title``) and ``plural`` its table keyed by
+    reason (``titles``).
 
     Raises:
-        TypeError: the class's title is a property, read from the instance;
-            a reason in ``causes`` has no row in ``titles``; or a
-            ``title`` stated in the class or inherited from a parent stands
-            in front of the root's read of ``titles``.
+        TypeError: the class's fact is a property, read from the instance;
+            a reason in ``causes`` has no row in the table; or the fact
+            stated in the class or inherited from a parent stands in front
+            of the root's read of the table.
     """
-    stated = vars(next(a for a in cls.__mro__ if 'title' in vars(a)))['title']
-    if isinstance(stated, property):
+    owner = next(a for a in cls.__mro__ if single in vars(a))
+    if isinstance(vars(owner)[single], property):
         raise TypeError(
-            f"{cls.__name__} states its title as a property: a title is the type's -- "
-            'state title, or titles keyed by reason'
+            f"{cls.__name__} states its {single} as a property: a {single} is the type's -- "
+            f'state {single}, or {plural} keyed by reason'
         )
-    titles = getattr(cls, 'titles', None)
-    if titles is None:
+    rows = getattr(cls, plural, None)
+    if rows is None:
         return
-    untitled = sorted(reason for reason in causes if reason not in titles)
-    if untitled:
-        raise TypeError(f'{cls.__name__} declares titles with no row for {", ".join(untitled)}')
-    owner = next(a for a in cls.__mro__ if 'title' in vars(a))
+    missing = sorted(reason for reason in causes if reason not in rows)
+    if missing:
+        raise TypeError(f'{cls.__name__} declares {plural} with no row for {", ".join(missing)}')
     if owner is not LumascopeError:
         raise TypeError(
-            f'{cls.__name__} declares titles, but its title is {owner.__name__}.title: '
-            'a class with titles states no title, and inherits none'
+            f'{cls.__name__} declares {plural}, but its {single} is {owner.__name__}.{single}: '
+            f'a class with {plural} states no {single}, and inherits none'
         )
 
 
-def _title_of(cls: type, reason: str) -> str | None:
-    """The title ``cls`` states for ``reason``: its one title, else its reason's row, else None."""
-    stated = vars(next(a for a in cls.__mro__ if 'title' in vars(a)))['title']
-    if isinstance(stated, str):
-        return stated
-    return (getattr(cls, 'titles', None) or {}).get(reason)
-
-
-def _check_the_title(cls: type, reason: str, other: type) -> None:
-    """Refuse ``cls`` stating another title than ``other`` for a reason both carry.
-
-    A class that states no title is not compared: it has none to disagree with.
+def _check_the_level(cls: type[LumascopeError], causes: Mapping[str, object], kind: type) -> None:
+    """Refuse a notice that declares no level or one that is no ``NoticeLevel``, and a level on any other kind.
 
     Raises:
-        TypeError: both state a title for ``reason``, and they differ.
+        TypeError: ``cls`` is a notice whose reasons do not each have a
+            ``NoticeLevel``; or it is of another kind and states
+            ``notice_level`` or ``notice_levels``.
     """
-    mine, theirs = _title_of(cls, reason), _title_of(other, reason)
-    if mine is not None and theirs is not None and mine != theirs:
+    if not getattr(kind, '_needs_level', False):
+        stated = [
+            name
+            for name in ('notice_level', 'notice_levels')
+            if any(name in vars(a) for a in cls.__mro__ if a is not LumascopeError)
+        ]
+        if stated:
+            raise TypeError(
+                f'{cls.__name__} is a {kind.__name__} and states {" and ".join(stated)}: '
+                'only a notice has a level'
+            )
+        return
+    unlevelled = sorted(
+        reason
+        for reason in causes
+        if not isinstance(_stated(cls, reason, 'notice_level', 'notice_levels'), NoticeLevel)
+    )
+    if unlevelled:
         raise TypeError(
-            f'{cls.__name__} titles {reason!r} {mine!r}, and {other.__name__} {theirs!r}: '
-            f"a reason carried as one fact has one title -- read {other.__name__}'s"
+            f'{cls.__name__} is a notice with no NoticeLevel for {", ".join(unlevelled)}: '
+            'state notice_level, or notice_levels keyed by reason'
         )
+
+
+def _stated(cls: type, reason: str, single: str, plural: str) -> object | None:
+    """What ``cls`` states of a fact for ``reason``: its one value, else its reason's row, else None."""
+    stated = vars(next(a for a in cls.__mro__ if single in vars(a)))[single]
+    if not isinstance(stated, _Declared):
+        return stated
+    return (getattr(cls, plural, None) or {}).get(reason)
+
+
+def _check_the_same(cls: type, reason: str, other: type) -> None:
+    """Refuse ``cls`` stating another title or level than ``other`` for a reason both carry.
+
+    A class that states no value of a fact is not compared on it: it has
+    none to disagree with.
+
+    Raises:
+        TypeError: both state a title, or a level, for ``reason``, and they
+            differ.
+    """
+    for single, plural in _DECLARED_FACTS:
+        mine, theirs = _stated(cls, reason, single, plural), _stated(other, reason, single, plural)
+        if mine is not None and theirs is not None and mine != theirs:
+            raise TypeError(
+                f'{cls.__name__} states {single} {mine!r} for {reason!r}, and {other.__name__} '
+                f'{theirs!r}: a reason carried as one fact has one {single} -- read '
+                f"{other.__name__}'s"
+            )
 
 
 def defined_classes() -> list[type[LumascopeError]]:

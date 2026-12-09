@@ -160,9 +160,9 @@ def no_motor_session():
 
 @pytest.fixture
 def stimulating_session():
-    """Homed, with BF acquiring nothing, stimulating, and focused at 7000 um."""
+    """Homed, with LED0's channel acquiring nothing, stimulating, and focused at 7000 um."""
     built = ScopeSession.create(
-        complete_settings(BF={'acquire': None, 'stim_enabled': True, 'focus_z_um': 7000.0}),
+        complete_settings(**{LED0: {'acquire': None, 'stim_enabled': True, 'focus_z_um': 7000.0}}),
         simulate=True,
     )
     home_sim_scope(built.scope)
@@ -414,12 +414,20 @@ class TestTheStepIntoItsLayer:
     ):
         session = stimulating_session
         step = _step(60.0, 40.0, 5000.0, _objective_of(session))
-        step.update({'Gain': 7.0, 'Exposure': 33.0, 'Illumination': 120.0, 'Acquire': 'video'})
+        step.update(
+            {
+                'channel': LED0,
+                'Gain': 7.0,
+                'Exposure': 33.0,
+                'Illumination': 120.0,
+                'Acquire': 'video',
+            }
+        )
         protocol = _protocol(_PLATE, step)
 
         session.go_to_step(protocol, 0)
 
-        layer = session.settings['BF']
+        layer = session.settings[LED0]
         assert layer['gain_db'] == 7.0
         assert layer['exposure_ms'] == 33.0
         assert layer['illumination_ma'] == 120.0
@@ -728,6 +736,10 @@ class TestEveryStepValueReachesTheLayer:
 
         layer = no_motor_session.settings['BF']
         for column, key in STEP_TO_SETTINGS.items():
+            if key == 'false_color':
+                # BF offers no False Color: the step's cell is left out.
+                assert key not in layer
+                continue
             assert layer[key] == step[column], f"{key} did not take the step's {column}"
         # The Video Config cell's length, under the protocol file's word.
         assert layer['video_duration_s'] == 30

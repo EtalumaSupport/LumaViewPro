@@ -16,12 +16,21 @@ import shutil
 import subprocess
 import sys
 
+from tests.bench_results import launched_from, linked_checkout
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 
-def _run(code: str):
+def _run(code: str, parent: pathlib.Path):
+    """Run ``code`` from a folder of links under ``parent``, so a log it starts is that folder's."""
+    folder = linked_checkout(parent)
     done = subprocess.run(
-        [sys.executable, '-c', code], capture_output=True, text=True, timeout=60, cwd=str(REPO)
+        [sys.executable, '-c', code],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=str(folder),
+        env=launched_from(folder),
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout.strip().splitlines()[-1])
@@ -66,13 +75,13 @@ def test_a_log_under_a_folder_named_with_log_keeps_its_backups_and_its_newest_re
         'print(json.dumps([sorted(p.name for p in log_dir.iterdir()), newest]))\n'
     )
 
-    names, newest = _run(code)
+    names, newest = _run(code, tmp_path)
 
     assert names == [f'lumaviewpro.{n}.log' for n in range(1, 4)] + ['lumaviewpro.log']
     assert newest.startswith('record 0119')
 
 
-def test_every_shipped_log_names_its_backups_by_the_one_namer():
+def test_every_shipped_log_names_its_backups_by_the_one_namer(tmp_path):
     code = (
         'import json, _lumascope.lvp_logger\n'
         '_lumascope.lvp_logger.start_program_logging()\n'
@@ -83,7 +92,7 @@ def test_every_shipped_log_names_its_backups_by_the_one_namer():
         ' all(h.namer is namer for h in handlers)]))\n'
     )
 
-    count, rows, one_namer = _run(code)
+    count, rows, one_namer = _run(code, tmp_path)
 
     assert count == rows
     assert one_namer
@@ -107,7 +116,7 @@ def _run_with_data_root(data_root: pathlib.Path, code: str):
         f'import sys\nsys.frozen = True\nsys._MEIPASS = {str(REPO)!r}\n'
         f'sys.executable = {str(exe)!r}\n'
     )
-    return _run(prefix + code)
+    return _run(prefix + code, data_root)
 
 
 def test_every_log_rotates_at_its_row_of_the_one_cap_table(tmp_path):

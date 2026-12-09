@@ -97,8 +97,9 @@ class VerticalControl(BoxLayout):
 
     def update_gui(self):
         # The reads are cache reads -- no lane, no serial I/O. Every caller
-        # is on the UI thread; the draw is deferred to its next frame.
-        Clock.schedule_once(lambda dt: run_reported(None, self.redraw_z, 'Z_POSITION'), 0)
+        # is on the UI thread; the draw is deferred to its next frame. A
+        # redraw no person asked for: a raise is reported as unasked.
+        Clock.schedule_once(lambda dt: run_unasked(self.redraw_z, 'Z_POSITION'), 0)
 
     def _write_z_text(self, pos):
         """Write a Z read-back into its box.

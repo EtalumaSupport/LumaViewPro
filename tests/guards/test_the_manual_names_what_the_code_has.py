@@ -3,7 +3,7 @@
 The manual (``docs/manual/``) marks every name a reader types or clicks:
 a control ``[Image Mode]{.guilabel}``, a channel drawer
 ``[488 nm Excitation]{.channel}``, a setting
-``[auto_gain.target_brightness]{.setting}``. Each mark is checked
+``[auto_gain.max_gain_db]{.setting}``. Each mark is checked
 against the code that owns the name, so a control renamed or removed in the
 code fails here instead of outliving it in the manual, as "Enable Full Pixel
 Depth", "Apply to Steps" and ``max_duration_seconds`` did in the three

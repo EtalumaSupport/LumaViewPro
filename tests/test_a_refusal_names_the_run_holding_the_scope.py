@@ -31,7 +31,6 @@ from _lumascope.modules.protocol_state_machine import ProtocolState
 from _lumascope.modules.run_outcome import PendingRunOutcome
 from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from tests.test_protocol_execution import (  # noqa: F401 -- pytest fixtures
-    _make_autogain_settings,
     _make_image_capture_config,
     _make_single_step_protocol,
     executor,
@@ -54,7 +53,6 @@ def _start_a_scan(executor, tmp_path):
         protocol=_make_single_step_protocol(),
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
         image_capture_config=_make_image_capture_config(),
-        autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
         max_scans=1,
     )

@@ -23,15 +23,15 @@ from __future__ import annotations
 
 import json
 import pathlib
-import shutil
 import subprocess
 import sys
+
+from tests.bench_results import launched_from, linked_checkout
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 _CHILD = """
 import json, logging, sys
-sys.path.insert(0, 'src')
 from _lumascope import lvp_logger
 getattr(lvp_logger, sys.argv[1])()
 names = ['LVP.some_module', 'LVP'] + (['kivy'] if sys.argv[1] == 'start_program_logging' else [])
@@ -44,14 +44,11 @@ print(json.dumps([lvp_logger.LOG_FILE, lvp_logger.ERRORS_LOG_FILE, names]))
 
 
 def _bundle_counts(tmp_path, start):
-    folder = tmp_path / start
-    folder.mkdir()
-    for item in ('src', 'version.txt'):
-        (folder / item).symlink_to(REPO / item)
-    shutil.copytree(REPO / 'data', folder / 'data')
+    folder = linked_checkout(tmp_path / start)
     done = subprocess.run(
         [sys.executable, '-c', _CHILD, start],
         cwd=str(folder),
+        env=launched_from(folder),
         capture_output=True,
         text=True,
         timeout=120,

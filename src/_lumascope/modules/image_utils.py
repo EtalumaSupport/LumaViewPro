@@ -2312,6 +2312,22 @@ def preview_jpeg(
 ) -> bytes:
     """An image as it is shown, for display only: 8-bit gray JPEG, no wider than *max_width*.
 
+    The JPEG of ``preview_pixels``, which says what is shown.
+    """
+    return encode_image(
+        preview_pixels(image, significant_bits, max_width, white_bits=white_bits), fmt='jpeg'
+    )
+
+
+def preview_pixels(
+    image: np.ndarray,
+    significant_bits: int,
+    max_width: int | None,
+    *,
+    white_bits: int | None = None,
+) -> np.ndarray:
+    """An image as it is shown, for display only: 2-D 8-bit gray, no wider than *max_width*.
+
     Half the image's width when *max_width* is None; never wider than the
     image. ``white_bits`` puts white at one frame's full scale for a sum,
     as ``convert_to_8bit`` does. A color image is shown as the mean of its
@@ -2331,8 +2347,7 @@ def preview_jpeg(
     image = decimate_for_preview(image, (target, max(1, round(height * target / width))))
     if image.ndim == 3:
         image = image.mean(axis=2).astype(image.dtype)
-    image = convert_to_8bit(image, significant_bits, white_bits=white_bits)
-    return encode_image(image, fmt='jpeg')
+    return convert_to_8bit(image, significant_bits, white_bits=white_bits)
 
 
 def encode_image(image: np.ndarray, fmt: str = 'png', jpeg_quality: int = 80) -> bytes:

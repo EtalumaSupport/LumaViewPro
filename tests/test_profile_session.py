@@ -12,13 +12,13 @@ banner in the log it holds open, never the profiler's checkout.
 import contextlib
 import json
 import pathlib
-import shutil
 import subprocess
 import sys
 import time
 
 import pytest
 
+from tests.bench_results import launched_from, linked_checkout
 from tools.profiling import profile_session
 from tools.profiling.aggregate import parse_folded
 from tools.profiling.profile_session import (
@@ -63,8 +63,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 # links, so its log is that folder's (as the simulator recipe's launch is), then
 # does what its mode says and waits, holding the log open, until stdin closes.
 _CHILD = """
-import os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], 'src'))
+import sys
 import _lumascope.lvp_logger
 _lumascope.lvp_logger.start_program_logging()
 mode = sys.argv[2]
@@ -77,22 +76,12 @@ sys.stdin.readline()
 """
 
 
-def _linked_folder(tmp_path):
-    folder = tmp_path / 'launch'
-    folder.mkdir()
-    for item in ('src', 'version.txt'):
-        (folder / item).symlink_to(REPO / item)
-    # The shipped settings an installation carries; the logger reads debug_mode from it.
-    (folder / 'data').mkdir()
-    shutil.copy(REPO / 'data' / 'settings.json', folder / 'data' / 'settings.json')
-    return folder
-
-
 @contextlib.contextmanager
 def _lumaviewpro(folder, mode):
     child = subprocess.Popen(
         [sys.executable, '-c', _CHILD, str(folder), mode],
         cwd=str(folder),
+        env=launched_from(folder),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -160,7 +149,7 @@ def test_a_log_holding_launches_in_both_layouts_reads_whole(tmp_path):
 
 
 def test_a_profile_names_the_build_its_process_launched_with(tmp_path, monkeypatch):
-    folder = _linked_folder(tmp_path)
+    folder = linked_checkout(tmp_path)
     monkeypatch.setattr(
         'tools.profiling.profile_session._run_sampler',
         lambda sampler, pid, duration_s, rate_hz, raw_path: raw_path.write_text('') or 1.0,
@@ -182,7 +171,7 @@ def test_a_profile_names_the_build_its_process_launched_with(tmp_path, monkeypat
 
 
 def test_a_banner_rotated_into_a_backup_is_found_there(tmp_path):
-    folder = _linked_folder(tmp_path)
+    folder = linked_checkout(tmp_path)
 
     with _lumaviewpro(folder, 'rotated') as pid:
         found = profile_session._build_of(pid)
@@ -194,7 +183,7 @@ def test_a_banner_rotated_into_a_backup_is_found_there(tmp_path):
 
 
 def test_a_process_that_wrote_no_banner_has_none_though_another_did(tmp_path):
-    folder = _linked_folder(tmp_path)
+    folder = linked_checkout(tmp_path)
 
     with _lumaviewpro(folder, 'headless') as pid:
         with _main_log(folder).open('a') as log:
@@ -206,7 +195,7 @@ def test_a_process_that_wrote_no_banner_has_none_though_another_did(tmp_path):
 
 
 def test_a_banner_older_than_the_process_is_not_its_own(tmp_path):
-    folder = _linked_folder(tmp_path)
+    folder = linked_checkout(tmp_path)
 
     with _lumaviewpro(folder, 'headless') as pid:
         with _main_log(folder).open('a') as log:

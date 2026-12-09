@@ -20,6 +20,7 @@ from typing import ClassVar
 import pytest
 
 from _lumascope import lvp_logger
+from _lumascope.lib.lumascope_error import NoticeLevel
 from _lumascope.lvp_logger import OUTCOME_ID_MARK, custom_except_hook
 from _lumascope.modules.lumascope_api.illumination import LedReading, LedState
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
@@ -48,6 +49,7 @@ def session(tmp_path):
 
 class _PositionNotRecordedError(Notice, Exception):
     title = 'Position Not Recorded'
+    notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'probe_position_not_recorded': None}
 
 
@@ -123,25 +125,15 @@ class TestBringUpIsHeard:
         assert heard == []
 
 
-def _create_on_a_thread_of_its_own(**kwargs):
-    """Run ``create`` as a customer's window does, off its UI thread; its session or raise.
+def _create_as_a_window_does(**kwargs):
+    """Bring a session up as a customer's window does, through ``start_create``; its session or raise.
 
-    The listener given in ``kwargs`` hears on this thread; the raise is
-    handed back to the caller's thread here, as a window hands it to its
-    UI thread.
+    The listener given in ``kwargs`` hears on the bring-up thread; the
+    raise is read off the operation, as a window reads it on its UI thread.
     """
-    done: dict = {}
-
-    def _bring_up():
-        try:
-            done['session'] = ScopeSession.create(**kwargs)
-        except BaseException as raised:
-            done['raised'] = raised
-
-    thread = threading.Thread(target=_bring_up, name='bring-up')
-    thread.start()
-    thread.join()
-    return done
+    brought_up = ScopeSession.start_create(**kwargs)
+    raised = brought_up.exception()
+    return {'raised': raised} if raised is not None else {'session': brought_up.result()}
 
 
 class TestABringUpRaiseIsReportedOnce:
@@ -150,7 +142,7 @@ class TestABringUpRaiseIsReportedOnce:
     def test_a_refused_model_is_heard_once_before_create_raises(self, tmp_path):
         heard = []
 
-        done = _create_on_a_thread_of_its_own(
+        done = _create_as_a_window_does(
             settings=complete_settings(live_folder=str(tmp_path)),
             simulate=True,
             simulated_scope=SimulatedScope(model='LS999'),
@@ -169,7 +161,7 @@ class TestABringUpRaiseIsReportedOnce:
         # Refused while the handed dict is prepared, before anything is built.
         heard = []
 
-        done = _create_on_a_thread_of_its_own(
+        done = _create_as_a_window_does(
             settings=complete_settings(live_folder=str(tmp_path), jpg_quality=500),
             simulate=True,
             outcome_listener=heard.append,
@@ -198,7 +190,7 @@ class TestABringUpRaiseIsReportedOnce:
         monkeypatch.setattr(lumascope_api, 'Lumascope', _reported_then_raised)
         heard = []
 
-        done = _create_on_a_thread_of_its_own(
+        done = _create_as_a_window_does(
             settings=complete_settings(live_folder=str(tmp_path)),
             simulate=True,
             outcome_listener=heard.append,
@@ -210,7 +202,7 @@ class TestABringUpRaiseIsReportedOnce:
 
     def test_a_caller_reporting_the_raise_again_adds_nothing(self, tmp_path, caplog):
         heard = []
-        done = _create_on_a_thread_of_its_own(
+        done = _create_as_a_window_does(
             settings=complete_settings(live_folder=str(tmp_path)),
             simulate=True,
             simulated_scope=SimulatedScope(model='LS999'),
@@ -233,7 +225,7 @@ class TestABringUpRaiseIsReportedOnce:
 
         heard = []
         with caplog.at_level(logging.INFO, logger='LVP.outcomes'):
-            done = _create_on_a_thread_of_its_own(
+            done = _create_as_a_window_does(
                 settings=complete_settings(live_folder=str(tmp_path)),
                 simulate=True,
                 outcome_listener=heard.append,
@@ -252,7 +244,7 @@ class TestABringUpRaiseIsReportedOnce:
 
         heard = []
         with caplog.at_level(logging.DEBUG, logger='LVP.outcomes'):
-            done = _create_on_a_thread_of_its_own(
+            done = _create_as_a_window_does(
                 settings=complete_settings(live_folder=str(tmp_path)),
                 simulate=True,
                 outcome_listener=heard.append,
@@ -266,7 +258,7 @@ class TestABringUpRaiseIsReportedOnce:
     def test_a_reported_raise_reaching_the_crash_hook_is_logged_with_its_traceback_once(
         self, tmp_path, caplog
     ):
-        done = _create_on_a_thread_of_its_own(
+        done = _create_as_a_window_does(
             settings=complete_settings(live_folder=str(tmp_path)),
             simulate=True,
             simulated_scope=SimulatedScope(model='LS999'),
@@ -476,14 +468,14 @@ class TestTheGuiIsOneSubscriber:
 
         from tests.ast_seams import find_def, parse_module
 
-        bring_up = find_def('lumaviewpro.py', '_bring_up_the_session', class_name='LumaViewProApp')
-        assert bring_up is not None, 'LumaViewProApp._bring_up_the_session is gone'
+        bring_up = find_def('lumaviewpro.py', '_start_bring_up', class_name='LumaViewProApp')
+        assert bring_up is not None, 'LumaViewProApp._start_bring_up is gone'
         creates = [
             node
             for node in ast.walk(bring_up)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
-            and node.func.attr == 'create'
+            and node.func.attr == 'start_create'
             and ast.unparse(node.func.value) == 'ScopeSession'
         ]
         assert len(creates) == 1, 'the App composes its session through one factory call'
