@@ -164,15 +164,17 @@ class TestTinyFileConsolidation:
         assert not violations, f'Files still importing deleted modules: {violations}'
 
     def test_all_python_files_compile(self):
-        """Every tracked .py file is valid Python syntax -- catches refactor leftovers."""
-        import py_compile
+        """Every tracked .py file is valid Python syntax -- catches refactor leftovers.
 
+        Compiled in memory: a .pyc written beside a file would land in the
+        installation's data/, which holds the firmware builds' main.py."""
         errors = []
         for rel_path in tracked_files():
+            path = REPO_ROOT / rel_path
             try:
-                py_compile.compile(str(REPO_ROOT / rel_path), doraise=True)
-            except py_compile.PyCompileError as e:
-                errors.append(str(e))
+                compile(path.read_bytes(), str(path), 'exec')
+            except SyntaxError as e:
+                errors.append(f'{rel_path}: {e}')
         assert not errors, 'Syntax errors found:\n' + '\n'.join(errors)
 
 

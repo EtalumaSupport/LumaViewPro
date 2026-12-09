@@ -21,6 +21,7 @@ NOT_IMPORTED = {
     'docs': "the shipped examples, a client's own code",
     'scripts': "the release build's and the installers' own",
     'lumascope': "the user's way in, over _lumascope; no first-party code imports it",
+    'data': "the 5.0 firmware builds' MicroPython, written to a board and never imported",
 }
 
 
