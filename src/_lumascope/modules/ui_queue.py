@@ -33,19 +33,27 @@ class UiDispatcher:
     it: a wait on that thread for something only a later delivery there can
     do would never return, and a run's waits refuse it.
 
-    ``schedule`` must not raise. A raise means the dispatcher cannot
-    deliver: it is reported once, under ``UI:DISPATCHER:<thread>``, and
-    nothing more is asked of it, so every callback waits, in its order,
-    until the host sets a dispatcher again, which hands them over. A
-    toolkit with no thread-safe post (Tk) gives a ``schedule`` that stores
-    the callable and calls it from the toolkit's own timer on its UI
-    thread.
+    LVP calls ``schedule(func, delay)`` from any thread, always with
+    ``delay`` 0, meaning: run ``func`` once, on ``thread``, as soon as that
+    thread is free. ``func`` takes one number, which a dispatcher passes 0
+    for; LVP hands it on to callbacks that never read it. ``schedule`` must
+    not raise. A raise means the dispatcher cannot deliver: it is reported
+    once, under ``UI:DISPATCHER:<thread>``, and nothing more is asked of
+    it, so every callback waits, in its order, until the host sets a
+    dispatcher again, which hands them over. A toolkit with no thread-safe
+    post (Tk) gives a ``schedule`` that stores the callable and calls it
+    from the toolkit's own timer on its UI thread. A host whose loop has
+    ended gives one that keeps what it is handed and runs none of it, with
+    ``thread`` None, so its wait on its own thread for the work still in
+    flight is not refused. In LVP's own window, ``schedule`` is the Kivy
+    clock's one-shot schedule.
 
     Attributes:
-        schedule: A function with signature (func, timeout) that schedules
-            func on the GUI thread. Typically Clock.schedule_once.
-        thread: The thread ``schedule`` delivers on; None for a dispatcher
-            that calls inline on the caller's thread.
+        schedule: Called as ``schedule(func, 0)``; runs ``func(0)`` once on
+            ``thread`` as soon as that thread is free, and never raises.
+        thread: The thread whose waits on work not yet done are refused,
+            since what they wait for is delivered there; None, no
+            thread's.
         input_count: The GUI's count of the input it is handling now (Kivy:
             the frame count of its clock), read on the UI thread, so a button handled in
             the same input as a refused edit knows of the refusal and does
@@ -59,8 +67,8 @@ class UiDispatcher:
     input_count: Callable[[], int] | None = None
 
 
-# Global UI dispatcher -- set by the GUI host at startup to
-# Clock.schedule_once on the main thread. Default is direct invocation.
+# Global UI dispatcher -- set by the GUI host at startup to its toolkit's
+# post onto its UI thread. Default is direct invocation.
 _ui_dispatcher: UiDispatcher | None = None
 
 # The entries waiting for the UI thread, in the order they run: key -> func.
@@ -127,7 +135,7 @@ def _ask_for_drain(dispatcher: UiDispatcher, generation: int) -> None:
     """
     from _lumascope.modules.notification_center import notifications
 
-    thread = 'inline' if dispatcher.thread is None else dispatcher.thread.name
+    thread = 'no UI thread' if dispatcher.thread is None else dispatcher.thread.name
     notifications.reported(
         lambda: dispatcher.schedule(lambda dt: _drain(generation, dt), 0),
         category=f'UI:DISPATCHER:{thread}',
@@ -158,8 +166,10 @@ def schedule_ui(func: Callable) -> None:
     """Run ``func`` once on the UI thread, after everything posted before it; with no GUI, now.
 
     For an event: a finished task, a run event, an outcome, a popup opening
-    or closing. ``func`` receives the Clock's ``dt``. A delay is a UI-thread
-    deferral, posted there to the toolkit's own clock.
+    or closing. ``func`` is called with one number, the one the
+    dispatcher's ``schedule`` passes (``UiDispatcher``), which it need not
+    read. A delay is a UI-thread deferral, posted there to the toolkit's
+    own clock.
     """
     if not _post(object(), func):
         _run_inline(func)
@@ -179,7 +189,7 @@ def schedule_ui_latest(key: Hashable, func: Callable) -> None:
 
     Args:
         key: Names what the update shows; carry its owner, ``(owner, name)``.
-        func: Called with the Clock's ``dt``, as for ``schedule_ui``.
+        func: Called with one number, as for ``schedule_ui``.
     """
     if not _post(key, func):
         _run_inline(func)

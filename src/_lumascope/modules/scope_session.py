@@ -2070,8 +2070,10 @@ class ScopeSession:
         not for a session: every lane's completion callback, every run
         delivery and every listener the GUI marshals reads it at the moment
         it dispatches, whichever session or scope it belongs to. A GUI host
-        sets it once, before it builds a session; a host with no UI thread
-        (a script, a REST server) never sets it. Callbacks still waiting for
+        sets it before it builds a session, and may swap in a dispatcher
+        that keeps what it is handed and runs none of it once its loop has
+        ended (``UiDispatcher``); a host with no UI thread (a script, a
+        REST server) never sets it. Callbacks still waiting for
         the UI thread go to the new dispatcher in their order, or with None
         run here, each raise reported. A raise from ``dispatcher.schedule``
         when this hands them over reaches this call; they keep waiting, and

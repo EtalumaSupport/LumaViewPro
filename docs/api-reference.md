@@ -3412,8 +3412,10 @@ A process has one UI thread, so this is one setting for the process,
 not for a session: every lane's completion callback, every run
 delivery and every listener the GUI marshals reads it at the moment
 it dispatches, whichever session or scope it belongs to. A GUI host
-sets it once, before it builds a session; a host with no UI thread
-(a script, a REST server) never sets it. Callbacks still waiting for
+sets it before it builds a session, and may swap in a dispatcher
+that keeps what it is handed and runs none of it once its loop has
+ended (`UiDispatcher`); a host with no UI thread (a script, a
+REST server) never sets it. Callbacks still waiting for
 the UI thread go to the new dispatcher in their order, or with None
 run here, each raise reported. A raise from `dispatcher.schedule`
 when this hands them over reaches this call; they keep waiting, and
@@ -13853,19 +13855,26 @@ One value, so the thread can never be stale for the dispatcher beside
 it: a wait on that thread for something only a later delivery there can
 do would never return, and a run's waits refuse it.
 
-`schedule` must not raise. A raise means the dispatcher cannot
-deliver: it is reported once, under `UI:DISPATCHER:<thread>`, and
-nothing more is asked of it, so every callback waits, in its order,
-until the host sets a dispatcher again, which hands them over. A
-toolkit with no thread-safe post (Tk) gives a `schedule` that stores
-the callable and calls it from the toolkit's own timer on its UI
-thread.
+LVP calls `schedule(func, delay)` from any thread, always with
+`delay` 0, meaning: run `func` once, on `thread`, as soon as that
+thread is free. `func` takes one number, which a dispatcher passes 0
+for; LVP hands it on to callbacks that never read it. `schedule` must
+not raise. A raise means the dispatcher cannot deliver: it is reported
+once, under `UI:DISPATCHER:<thread>`, and nothing more is asked of
+it, so every callback waits, in its order, until the host sets a
+dispatcher again, which hands them over. A toolkit with no thread-safe
+post (Tk) gives a `schedule` that stores the callable and calls it
+from the toolkit's own timer on its UI thread. A host whose loop has
+ended gives one that keeps what it is handed and runs none of it, with
+`thread` None, so its wait on its own thread for the work still in
+flight is not refused. In LVP's own window, `schedule` is the Kivy
+clock's one-shot schedule.
 
 **Fields**
 
 - <a id="UiDispatcher.input_count"></a>`input_count`: `Callable[[], int] | None = None` -- The GUI's count of the input it is handling now (Kivy: the frame count of its clock), read on the UI thread, so a button handled in the same input as a refused edit knows of the refusal and does not act on the value the person just tried to change. None for a host with no inputs: no edit is ever taken as refused in the input now being handled.
-- <a id="UiDispatcher.schedule"></a>`schedule`: `Callable[[Callable[[float], object], float], object]` -- A function with signature (func, timeout) that schedules func on the GUI thread. Typically Clock.schedule_once.
-- <a id="UiDispatcher.thread"></a>`thread`: `Thread | None` -- The thread `schedule` delivers on; None for a dispatcher that calls inline on the caller's thread.
+- <a id="UiDispatcher.schedule"></a>`schedule`: `Callable[[Callable[[float], object], float], object]` -- Called as `schedule(func, 0)`; runs `func(0)` once on `thread` as soon as that thread is free, and never raises.
+- <a id="UiDispatcher.thread"></a>`thread`: `Thread | None` -- The thread whose waits on work not yet done are refused, since what they wait for is delivered there; None, no thread's.
 
 <a id="UnfitArgument"></a>
 ## `lumascope.UnfitArgument`
