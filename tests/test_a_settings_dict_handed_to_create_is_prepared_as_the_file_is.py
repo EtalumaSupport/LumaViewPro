@@ -153,9 +153,7 @@ def _prepared_from_a_file(tmp_path, edit):
     current = json.loads(TEMPLATE.read_text())
     edit(current)
     (data_dir / 'current.json').write_text(json.dumps(current))
-    prepared, _rejected = settings_init.prepare_settings(
-        LOGGER, str(tmp_path), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(LOGGER, str(tmp_path), fall_back_to_template=False)
     return prepared
 
 

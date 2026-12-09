@@ -153,12 +153,6 @@ def clear_folded_continuations(monkeypatch):
     monkeypatch.setattr(notification_popup, '_objective_popup_folded', [], raising=False)
 
 
-@pytest.fixture(autouse=True)
-def settings_are_keepable(monkeypatch):
-    """Default every test to non-provisional settings; D4 overrides it."""
-    monkeypatch.setattr(settings_init, 'rejected_current_json', None)
-
-
 # ---------------------------------------------------------------------------
 # The VerticalControl stand, on a REAL sim Session
 # ---------------------------------------------------------------------------
@@ -187,8 +181,7 @@ class _Stand:
         self.shown.append(prompt)
 
 
-@pytest.fixture
-def session():
+def _fresh_turret_install(**extra):
     """A fresh install on a turret model: unconfirmed, slot 1 unassigned."""
     built = ScopeSession.create(
         complete_settings(
@@ -197,6 +190,7 @@ def session():
             turret_position=1,
             turret_objectives={'1': None, '2': None, '3': None, '4': None},
             objective_id='20x Oly',
+            **extra,
         ),
         simulate=True,
     )
@@ -204,6 +198,23 @@ def session():
     # where a real startup's home leaves it.
     home_sim_scope(built.scope)
     built.scope.motion.move_turret(1)
+    return built
+
+
+@pytest.fixture
+def session():
+    """A fresh install on a turret model: unconfirmed, slot 1 unassigned."""
+    built = _fresh_turret_install()
+    yield built
+    built.shutdown()
+
+
+@pytest.fixture
+def provisional_session(tmp_path):
+    """The same install brought up on the template, its unreadable current.json set aside."""
+    rejected = tmp_path / 'current.json'
+    rejected.write_text('{ not json')
+    built = _fresh_turret_install(**{settings_init.SET_ASIDE: (str(rejected), 'invalid JSON')})
     yield built
     built.shutdown()
 
@@ -381,15 +392,13 @@ class TestTheFlagCannotStrand:
 
 
 class TestProvisionalSettings:
-    def test_provisional_settings_suppress_the_objective_prompt(self, monkeypatch, popups, session):
+    def test_provisional_settings_suppress_the_objective_prompt(
+        self, monkeypatch, popups, provisional_session
+    ):
         """An answer given now would be refused by the writer, and the
         cancel-less modal would cover the question whose resolution is
         what makes answers saveable again."""
-        monkeypatch.setattr(
-            settings_init,
-            'rejected_current_json',
-            ('/data/current.json', 'invalid JSON'),
-        )
+        session = provisional_session
         _install_ctx(monkeypatch, session)
         stand = _Stand()
 
@@ -398,17 +407,15 @@ class TestProvisionalSettings:
         assert popups == []
         assert session.settings['objective_confirmed'] is None
 
-    def test_resolution_releases_the_prompt(self, monkeypatch, popups, tmp_path, session):
-        rejected = tmp_path / 'current.json'
-        rejected.write_text('{ not json')
-        monkeypatch.setattr(settings_init, 'rejected_current_json', (str(rejected), 'invalid JSON'))
+    def test_resolution_releases_the_prompt(self, monkeypatch, popups, provisional_session):
+        session = provisional_session
         _install_ctx(monkeypatch, session)
         stand = _Stand()
 
         stand.prompt_if_objective_unknown()
         assert popups == []
 
-        settings_init.retire_rejected_current_json()
+        session.retire_set_aside_settings()
 
         stand.prompt_if_objective_unknown()
         assert len(popups) == 1
@@ -428,7 +435,6 @@ class TestProvisionalSettings:
         # The factory builds the session's helpers from this root and refuses
         # to configure the scope without them.
         copy_installation_files(data)
-        monkeypatch.setattr(settings_init, 'rejected_current_json', None)
         session = ScopeSession.create(
             ScopeSession.load_user_settings(str(tmp_path)),
             installation_path=str(tmp_path),

@@ -30,21 +30,6 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE = os.path.join(REPO_ROOT, 'data', 'settings.json')
 
 
-@pytest.fixture(autouse=True)
-def _restore_settings_globals():
-    """Put settings_init's provisional verdict back after every test here.
-
-    ``load_lvp_settings`` writes ``rejected_current_json`` and leaves it
-    set for the rest of the process, where it would make a later session
-    provisional.
-    """
-    saved_rejected = settings_init.rejected_current_json
-    try:
-        yield
-    finally:
-        settings_init.rejected_current_json = saved_rejected
-
-
 _COMMON = {
     'gain_db': 1.0,
     'acquire': None,
@@ -122,7 +107,7 @@ def test_headless_session_read_path_carries_layer_values():
     """
     with tempfile.TemporaryDirectory() as tmp_dir:
         _appdata_with(tmp_dir, OLD_SHAPE)
-        settings, _rejected = settings_init.prepare_settings(
+        settings = settings_init.prepare_settings(
             logging.getLogger(__name__), tmp_dir, fall_back_to_template=False
         )
 
@@ -231,9 +216,10 @@ def test_a_file_holding_every_old_name_loads_under_the_new_names_with_its_values
     """
     channel = _a_file_in_every_old_name(tmp_path)
 
-    settings, rejected = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
     )
+    rejected = settings_init.take_set_aside(settings)
 
     assert rejected is None
     bf = settings['BF']
@@ -298,7 +284,7 @@ def test_a_channel_saved_with_the_old_shipped_focus_is_still_never_saved_once_mo
     current['BF']['focus'] = 4950.0
     current_path.write_text(json.dumps(current))
 
-    settings, _rejected = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
     )
 

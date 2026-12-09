@@ -76,12 +76,6 @@ def sessions():
             )
 
 
-@pytest.fixture(autouse=True)
-def not_provisional(monkeypatch):
-    """Default every case to keepable settings (the single-flight file's shape)."""
-    monkeypatch.setattr(settings_init, 'rejected_current_json', None)
-
-
 def _turret_settings(**overrides):
     base = {
         'microscope': TURRET_MODEL,
@@ -250,9 +244,9 @@ class TestT8ObjectiveQuestion:
     def test_provisional_settings_defer_the_question_and_say_so(
         self, caplog, sessions, monkeypatch
     ):
-        session = sessions(**_turret_settings())
-        monkeypatch.setattr(
-            settings_init, 'rejected_current_json', ('/data/current.json', 'invalid JSON')
+        session = sessions(
+            **_turret_settings(),
+            **{settings_init.SET_ASIDE: ('/data/current.json', 'invalid JSON')},
         )
         assert session.objective_question is None
         assert any('provisional' in line for line in _lines(caplog)), _lines(caplog)
@@ -629,9 +623,10 @@ class TestPopulatedSlotsSurviveTheLoad:
         user['turret_objectives'] = {'1': '4x Oly', '2': '10x Oly', '3': None, '4': '20x Oly'}
         (data / 'current.json').write_text(json.dumps(user))
 
-        settings, rejected = settings_init.prepare_settings(
+        settings = settings_init.prepare_settings(
             logging.getLogger('test'), str(tmp_path), fall_back_to_template=False
         )
+        rejected = settings_init.take_set_aside(settings)
 
         assert rejected is None
         assert settings['turret_objectives'] == {1: '4x Oly', 2: '10x Oly', 3: None, 4: '20x Oly'}

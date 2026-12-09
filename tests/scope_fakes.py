@@ -671,12 +671,14 @@ def bind_settings_like_a_session(scope, **overrides) -> dict:
         settings_lock=SettingsLock(lambda paths: None),
         _settings_saver=None,
         _activity_claim=ActivityClaim(),
+        # Nothing set aside: a bound test scope's settings are the template's, kept.
+        _set_aside=None,
     )
     holder._store_setting = functools.partial(ScopeSession._store_setting, holder)
     scope.bind_settings(
         functools.partial(ScopeSession._read_stored_setting, holder),
         functools.partial(ScopeSession._store_settings, holder),
-        ScopeSession._settings_set_aside,
+        functools.partial(ScopeSession._settings_set_aside, holder),
     )
     return settings
 

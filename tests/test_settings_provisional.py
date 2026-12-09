@@ -53,17 +53,19 @@ def appdata(tmp_path):
     return tmp_path
 
 
-@pytest.fixture(autouse=True)
-def _clean_module_state():
-    """Put back the provisional verdict, the one process global these tests disturb.
+def _set_aside(loaded: dict):
+    """What the load of ``loaded`` set aside, as ``(path, reason)``, or None."""
+    return settings_init.take_set_aside(loaded)
 
-    load_lvp_settings writes settings_init.rejected_current_json, which
-    would make a later test's session provisional.
-    """
-    saved_flag = settings_init.rejected_current_json
-    settings_init.rejected_current_json = None
-    yield
-    settings_init.rejected_current_json = saved_flag
+
+def _session_on(settings: dict, tmp_path):
+    from _lumascope.modules.scope_session import ScopeSession
+
+    return ScopeSession.create(
+        settings,
+        simulate=True,
+        settings_file=str(tmp_path / 'the_sessions.json'),
+    )
 
 
 def _break(appdata, how):
@@ -89,10 +91,10 @@ class TestTheFileSurvives:
         current = _break(appdata, how)
         before = current.read_bytes()
 
-        settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
+        loaded = settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
 
         assert current.read_bytes() == before
-        assert settings_init.settings_are_provisional()
+        assert _set_aside(loaded) is not None
 
     @pytest.mark.parametrize('how', ['unparseable', 'missing_required', 'toplevel_list'])
     def test_app_comes_up_on_the_template(self, appdata, how):
@@ -104,42 +106,48 @@ class TestTheFileSurvives:
 
     def test_a_healthy_file_is_not_provisional(self, appdata):
         loaded = settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
-        assert not settings_init.settings_are_provisional()
+        assert _set_aside(loaded) is None
         assert loaded['live_folder'] == '/the-users-own-folder'
 
     def test_a_second_load_does_not_inherit_the_verdict(self, appdata):
         log = __import__('logging').getLogger('t')
         _break(appdata, 'unparseable')
-        settings_init.load_lvp_settings(log, str(appdata))
-        assert settings_init.settings_are_provisional()
+        assert _set_aside(settings_init.load_lvp_settings(log, str(appdata))) is not None
 
-        # Repair it and load again: the flag must clear, or the app would
-        # refuse to save forever after one bad startup.
+        # Repair it and load again: the verdict must not carry over, or the
+        # app would refuse to save forever after one bad startup.
         with open(appdata / 'data' / 'settings.json', encoding='utf-8') as f:
             healthy = f.read()
         with open(appdata / 'data' / 'current.json', 'w', encoding='utf-8') as f:
             f.write(healthy)
-        settings_init.load_lvp_settings(log, str(appdata))
-        assert not settings_init.settings_are_provisional()
+        assert _set_aside(settings_init.load_lvp_settings(log, str(appdata))) is None
 
 
 class TestRetiring:
-    def test_retire_renames_and_preserves_the_bytes(self, appdata):
+    def test_retire_renames_and_preserves_the_bytes(self, appdata, tmp_path):
         current = _break(appdata, 'unparseable')
         original = current.read_bytes()
-        settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
+        loaded = settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
+        session = _session_on(loaded, tmp_path)
+        try:
+            retired = session.retire_set_aside_settings()
 
-        retired = settings_init.retire_rejected_current_json()
+            assert session.bring_up_record.settings_set_aside is None
+        finally:
+            session.shutdown()
 
         assert retired is not None
         assert not os.path.exists(current)
         with open(retired, 'rb') as f:
             assert f.read() == original
-        assert not settings_init.settings_are_provisional()
 
-    def test_retire_is_a_no_op_when_nothing_was_rejected(self, appdata):
-        settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
-        assert settings_init.retire_rejected_current_json() is None
+    def test_retire_is_a_no_op_when_nothing_was_rejected(self, appdata, tmp_path):
+        loaded = settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
+        session = _session_on(loaded, tmp_path)
+        try:
+            assert session.retire_set_aside_settings() is None
+        finally:
+            session.shutdown()
 
 
 class TestShapeValidation:
@@ -151,7 +159,10 @@ class TestShapeValidation:
     """
 
     def _load(self, appdata):
-        settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
+        """What the load set aside, as ``(path, reason)``, or None."""
+        return _set_aside(
+            settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
+        )
 
     def _write_current(self, appdata, mutate):
         current = appdata / 'data' / 'current.json'
@@ -169,8 +180,7 @@ class TestShapeValidation:
         current = self._write_current(appdata, _break)
         with open(current, 'rb') as f:
             before = f.read()
-        self._load(appdata)
-        assert settings_init.settings_are_provisional()
+        assert self._load(appdata) is not None
         with open(current, 'rb') as f:
             assert f.read() == before
 
@@ -181,8 +191,7 @@ class TestShapeValidation:
             s['frame'] = 12
 
         self._write_current(appdata, _break)
-        self._load(appdata)
-        assert settings_init.settings_are_provisional()
+        assert self._load(appdata) is not None
 
     def test_a_missing_key_is_accepted(self, appdata):
         # An install predating a migration legitimately lacks whole blocks;
@@ -191,8 +200,7 @@ class TestShapeValidation:
             s.pop('profiling', None)
 
         self._write_current(appdata, _drop)
-        self._load(appdata)
-        assert not settings_init.settings_are_provisional()
+        assert self._load(appdata) is None
 
     def test_an_extra_key_is_accepted(self, appdata):
         # Users and plugins may hold keys the template never heard of.
@@ -200,8 +208,7 @@ class TestShapeValidation:
             s['a_plugin_put_this_here'] = {'nested': [1, 2, 3]}
 
         self._write_current(appdata, _add)
-        self._load(appdata)
-        assert not settings_init.settings_are_provisional()
+        assert self._load(appdata) is None
 
     def test_scalar_types_are_never_inspected(self, appdata):
         # int/float are interchangeable across this file and null is a
@@ -215,8 +222,7 @@ class TestShapeValidation:
                     s[layer]['gain_db'] = 3  # template ships a float
 
         self._write_current(appdata, _retype)
-        self._load(appdata)
-        assert not settings_init.settings_are_provisional()
+        assert self._load(appdata) is None
 
     def test_an_unreadable_template_does_not_condemn_a_good_config(self, appdata):
         # A settings.json truncated by a bad upgrade must not be reported as
@@ -233,7 +239,6 @@ class TestShapeValidation:
 
         assert refused.value.file_path.name == 'settings.json'
         assert current.read_bytes() == before
-        assert not settings_init.settings_are_provisional()
 
     def test_a_missing_template_is_refused_not_skipped(self, appdata):
         # Without the template the merge has nothing to add, and the user's
@@ -282,19 +287,25 @@ class TestALateRejectionGetsTheSamePolicy:
             'the fallback answered the rejected configuration'
         )
 
-    def test_it_marks_the_session_provisional(self, appdata):
+    def test_it_marks_the_session_provisional(self, appdata, tmp_path):
         # Coming up on the template with saving still enabled is worse than
         # not recovering at all: the 300 s timer writes those defaults over
         # the only copy of the user's configuration.
         settings_init.load_lvp_settings(logging.getLogger('t'), str(appdata))
-        settings_init.fall_back_to_template(
+        fallen_back = settings_init.fall_back_to_template(
             logging.getLogger('t'), str(appdata), "binning size is not square: '2x4'"
         )
 
-        assert settings_init.rejected_current_json is not None
-        path, reason = settings_init.rejected_current_json
-        assert path == os.path.join(str(appdata), 'data', 'current.json')
-        assert '2x4' in reason, 'the reason must survive to the user-facing prompt'
+        session = _session_on(fallen_back, tmp_path)
+        try:
+            set_aside = session.bring_up_record.settings_set_aside
+        finally:
+            session.shutdown()
+
+        assert set_aside is not None
+        assert str(set_aside.path) == os.path.join(str(appdata), 'data', 'current.json')
+        assert '2x4' in set_aside.message, 'the reason must survive to the user-facing prompt'
+        assert not (tmp_path / 'the_sessions.json').exists(), 'the provisional session saved'
 
     def test_the_users_file_is_not_touched(self, appdata):
         current = appdata / 'data' / 'current.json'
@@ -315,3 +326,54 @@ class TestALateRejectionGetsTheSamePolicy:
 
         with pytest.raises(InstallationFileError):
             settings_init.fall_back_to_template(logging.getLogger('t'), str(appdata), 'unusable')
+
+
+class TestALoadsFactsAreItsSessionsOwn:
+    """What a load found is told to the session that load is for, and no other.
+
+    The verdict that the user's file was set aside, and the stored values a
+    load replaced, describe one load. A load whose settings no session took
+    (a test's, or a window closed before its bring-up) leaves the next
+    session in the process saving, asking and telling as its own load says.
+    """
+
+    def test_a_fallback_no_session_took_leaves_the_next_session_saving(self, appdata, tmp_path):
+        from _lumascope.modules.scope_session import ScopeSession
+        from tests.settings_fixtures import complete_settings
+
+        settings_init.fall_back_to_template(
+            logging.getLogger('t'), str(appdata), "binning size is not square: '2x4'"
+        )
+        saved = tmp_path / 'the_next_sessions.json'
+
+        session = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path / 'live')),
+            simulate=True,
+            settings_file=str(saved),
+        )
+        try:
+            assert session.bring_up_record.settings_set_aside is None
+        finally:
+            session.shutdown()
+
+        assert saved.exists(), "the session saved nothing: it took another load's verdict"
+
+    def test_a_load_no_session_took_tells_the_next_session_nothing(self, appdata, tmp_path):
+        from _lumascope.modules.scope_session import ScopeSession
+        from tests.settings_fixtures import complete_settings
+
+        current = appdata / 'data' / 'current.json'
+        stored = json.loads(current.read_text(encoding='utf-8'))
+        stored['motion']['acceleration_max_pct'] = 500
+        current.write_text(json.dumps(stored), encoding='utf-8')
+        settings_init.load_lvp_settings(logging.getLogger('t'), str(appdata))
+        heard = []
+
+        session = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path / 'live')),
+            simulate=True,
+            outcome_listener=heard.append,
+        )
+        session.shutdown()
+
+        assert [n.reason for n in heard if n.reason == 'stored_setting_replaced'] == []

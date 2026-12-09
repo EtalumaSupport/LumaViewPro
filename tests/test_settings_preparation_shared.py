@@ -77,9 +77,8 @@ def test_legacy_file_is_fully_prepared(tmp_path):
     data_dir = _data_dir(tmp_path)
     _legacy_current(data_dir)
 
-    prepared, rejected = settings_init.prepare_settings(
-        logger, str(tmp_path), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
+    rejected = settings_init.take_set_aside(prepared)
 
     assert rejected is None
     # the retired spinner label names a reader, not the format it writes
@@ -125,16 +124,13 @@ def test_a_stored_zstack_label_loads_as_its_reference_with_nothing_replaced(
     current = settings_init.load_template(logger, SHIPPED_TEMPLATE)
     current['zstack']['position'] = label
     (data_dir / 'current.json').write_text(json.dumps(current))
-    settings_init.take_stored_replacements()
-
-    prepared, rejected = settings_init.prepare_settings(
-        logger, str(tmp_path), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
+    rejected = settings_init.take_set_aside(prepared)
 
     assert rejected is None
     assert prepared['zstack']['position'] == reference
     assert type(prepared['zstack']['position']) is str
-    assert settings_init.take_stored_replacements() == []
+    assert settings_init.take_stored_replacements(prepared) == []
 
 
 def test_a_stored_channel_field_of_the_wrong_kind_is_replaced_and_told(tmp_path):
@@ -154,17 +150,12 @@ def test_a_stored_channel_field_of_the_wrong_kind_is_replaced_and_told(tmp_path)
     }
     current['BF'].update(wrong)
     (data_dir / 'current.json').write_text(json.dumps(current))
-    settings_init.take_stored_replacements()
-
-    prepared, _rejected = settings_init.prepare_settings(
-        logger, str(tmp_path), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
 
     assert {field: prepared['BF'][field] for field in wrong} == {
         field: shipped[field] for field in wrong
     }
-    (notice,) = settings_init.take_stored_replacements()
-    assert sorted(notice.replacements) == sorted(
+    assert sorted(settings_init.take_stored_replacements(prepared)) == sorted(
         (f'BF.{field}', value, shipped[field]) for field, value in wrong.items()
     )
 
@@ -237,17 +228,12 @@ def test_a_key_saved_twice_keeps_its_last_value_and_is_told(tmp_path):
     # The BF block's gain written twice, the earlier one first.
     text = text.replace('"BF": {', '"BF": {"gain_db": 7.0, ', 1)
     (data_dir / 'current.json').write_text(text)
-    settings_init.take_stored_replacements()
-
-    prepared, rejected = settings_init.prepare_settings(
-        logger, str(tmp_path), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
+    rejected = settings_init.take_set_aside(prepared)
 
     assert rejected is None
     assert prepared['BF']['gain_db'] == shipped_gain
-    (notice,) = settings_init.take_stored_replacements()
-    assert notice.replacements == [('BF.gain_db', 7.0, shipped_gain)]
-    assert notice.reason == 'stored_setting_replaced'
+    assert settings_init.take_stored_replacements(prepared) == [('BF.gain_db', 7.0, shipped_gain)]
 
 
 def test_a_file_set_aside_tells_nothing_it_would_have_replaced(tmp_path):
@@ -259,17 +245,13 @@ def test_a_file_set_aside_tells_nothing_it_would_have_replaced(tmp_path):
     del current['frame']
     text = json.dumps(current).replace('"BF": {', '"BF": {"gain_db": 7.0, ', 1)
     (data_dir / 'current.json').write_text(text)
-    settings_init.take_stored_replacements()
-
-    _prepared, rejected = settings_init.prepare_settings(
-        logger, str(tmp_path), fall_back_to_template=True
-    )
+    prepared = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=True)
+    rejected = settings_init.take_set_aside(prepared)
     assert rejected is not None
-    assert settings_init.take_stored_replacements() == []
+    assert settings_init.take_stored_replacements(prepared) == []
 
     with pytest.raises(settings_init.SettingsFileError, match='frame'):
         settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
-    assert settings_init.take_stored_replacements() == []
 
 
 def test_a_settings_file_not_in_utf8_is_refused_whatever_the_locale(tmp_path):
@@ -304,9 +286,8 @@ def test_the_gui_comes_up_on_the_template_and_reports_what_it_set_aside(tmp_path
     data_dir = _data_dir(tmp_path)
     (data_dir / 'current.json').write_text('{ not json at all')
 
-    prepared, rejected = settings_init.prepare_settings(
-        logger, str(tmp_path), fall_back_to_template=True
-    )
+    prepared = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=True)
+    rejected = settings_init.take_set_aside(prepared)
 
     assert prepared['image_output_format']['run'] is not None
     assert rejected is not None
@@ -355,9 +336,8 @@ def test_a_corrupt_current_json_is_a_settings_file_error_on_every_host(tmp_path)
         else:
             wrong.append((what, 'headless', 'loaded'))
         try:
-            _prepared, rejected = settings_init.prepare_settings(
-                logger, str(root), fall_back_to_template=True
-            )
+            prepared = settings_init.prepare_settings(logger, str(root), fall_back_to_template=True)
+            rejected = settings_init.take_set_aside(prepared)
         except Exception as e:
             wrong.append((what, 'gui', type(e).__name__))
         else:
@@ -445,9 +425,8 @@ def test_a_stored_file_carrying_every_retired_setting_comes_up_without_them(tmp_
         _stored_at(stored, path, 'a value an older release wrote')
     (data_dir / 'current.json').write_text(json.dumps(stored))
 
-    prepared, rejected = settings_init.prepare_settings(
-        logger, str(tmp_path), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
+    rejected = settings_init.take_set_aside(prepared)
 
     assert rejected is None
     assert [path for path in retired if _holds(prepared, path)] == []

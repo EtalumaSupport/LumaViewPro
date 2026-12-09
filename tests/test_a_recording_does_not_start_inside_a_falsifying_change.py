@@ -21,7 +21,6 @@ import threading
 import pytest
 
 from _lumascope.drivers import host_clock
-from _lumascope.modules import settings_init
 from _lumascope.modules.activity_claim import ActivityClaim, FalsifyingChangeInFlightError
 from _lumascope.modules.exceptions import ObjectiveUnknownError, RecordingRefusedError, RefusalCause
 from _lumascope.modules.notification_center import OutcomeKind, outcome_of
@@ -210,7 +209,6 @@ class TestTheRecordingStart:
 
 @pytest.fixture
 def session(monkeypatch):
-    monkeypatch.setattr(settings_init, 'rejected_current_json', None)
     s = ScopeSession.create(
         complete_settings(microscope='LS850', objective_confirmed=False, objective_id='10x Oly'),
         simulate=True,
@@ -228,7 +226,6 @@ def session(monkeypatch):
 
 @pytest.fixture
 def turret_session(monkeypatch):
-    monkeypatch.setattr(settings_init, 'rejected_current_json', None)
     s = ScopeSession.create(
         complete_settings(
             microscope='LS850T',

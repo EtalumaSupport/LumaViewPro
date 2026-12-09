@@ -789,20 +789,6 @@ def _the_hosts_memory_is_no_tests_input():
         video_recording.read_memory_headroom = reader
 
 
-@pytest.fixture(autouse=True)
-def _no_settings_replacement_outlives_its_test():
-    """Each test starts with no stored-value replacement waiting to be reported.
-
-    A preparation that replaced one leaves it for the next session to report;
-    a test that prepared settings and built no session would hand it to the
-    next test's session.
-    """
-    init = sys.modules.get('_lumascope.modules.settings_init')
-    if init is not None:
-        init.take_stored_replacements()
-    yield
-
-
 @pytest.fixture(autouse=True, scope='session')
 def _no_test_reads_the_host_it_runs_on():
     """Every session's startup reading reads a PC with room to spare, never the one the test runs on.

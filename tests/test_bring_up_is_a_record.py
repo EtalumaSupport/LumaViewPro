@@ -854,38 +854,38 @@ class TestSubstitutions:
 
 
 class TestTheSettingsFileSetAside:
-    def test_the_record_carries_the_rejected_file_and_its_reason(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(settings_init, 'rejected_current_json', None)
+    def test_the_record_carries_the_rejected_file_and_its_reason(self, tmp_path):
+        settings = complete_settings(live_folder=str(tmp_path))
+        settings[settings_init.SET_ASIDE] = ('/x/data/current.json', 'not valid JSON')
+        session = ScopeSession.create(settings, simulate=True, warn_pre_release=False)
+        try:
+            set_aside = session.bring_up_record.settings_set_aside
+        finally:
+            session.shutdown()
+
+        assert set_aside == SettingsSetAside(pathlib.Path('/x/data/current.json'), 'not valid JSON')
+
+    def test_a_session_whose_load_set_nothing_aside_records_none(self, tmp_path):
         session = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
         )
         try:
             assert session.bring_up_record.settings_set_aside is None
-
-            monkeypatch.setattr(
-                settings_init, 'rejected_current_json', ('/x/data/current.json', 'not valid JSON')
-            )
-            assert session.bring_up_record.settings_set_aside == SettingsSetAside(
-                pathlib.Path('/x/data/current.json'), 'not valid JSON'
-            )
         finally:
             session.shutdown()
 
-    def test_the_scope_s_record_is_the_session_s_through_a_start_over(self, tmp_path, monkeypatch):
+    def test_the_scope_s_record_is_the_session_s_through_a_start_over(self, tmp_path):
         """The scope's own record names the file set aside, and stops naming it once retired.
 
-        One holder for the fact: the scope reads it from its session's
-        settings when asked, so the person's choice to start over clears it
+        One holder for the fact: the scope reads it from its session when
+        asked, so the person's choice to start over clears it
         on both records at once, with nothing handed over to fall behind.
         """
         current = tmp_path / 'current.json'
         current.write_text('{not json')
-        monkeypatch.setattr(
-            settings_init, 'rejected_current_json', (str(current), 'not valid JSON')
-        )
-        session = ScopeSession.create(
-            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-        )
+        settings = complete_settings(live_folder=str(tmp_path))
+        settings[settings_init.SET_ASIDE] = (str(current), 'not valid JSON')
+        session = ScopeSession.create(settings, simulate=True, warn_pre_release=False)
         try:
             set_aside = SettingsSetAside(current, 'not valid JSON')
             assert session.scope.bring_up_record.settings_set_aside == set_aside
@@ -910,7 +910,6 @@ class TestTheSettingsFileSetAside:
         source = ast.unparse(fn)
         assert 'set_aside = ctx.session.bring_up_record.settings_set_aside' in source
         assert 'reason = set_aside.message' in source
-        assert 'rejected_current_json' not in source
 
 
 class TestAFailedStartIsRecordedOnce:

@@ -836,10 +836,18 @@ class ScopeSession:
         scheduler: Scheduler | None = None,
         engineering_mode: bool = False,
         *,
+        settings_set_aside: tuple[str, str] | None = None,
         _composition: object = None,
     ):
         refuse_unless_composed(_composition, 'A ScopeSession')
         self._settings = settings
+        # The user's settings file this session's load set aside, as
+        # ``(path, reason)``, or None: while it is held the session runs on
+        # the shipped template, saves nothing and defers the objective
+        # question. This session's alone; the start-over clears it
+        # (``retire_set_aside_settings``). Set before the scope is bound
+        # below, whose bring-up record reads it.
+        self._set_aside = settings_set_aside
         # The lock lives with the store it guards. Readers on other threads
         # take a snapshot; every write is set_setting's or a member's.
         self._settings_listeners: list = []
@@ -2326,10 +2334,15 @@ class ScopeSession:
             settings = settings_init.prepare_loaded(
                 logger, copy.deepcopy(settings), template, str(root), source='settings', handed=True
             )
-            # Taken before the dict is any session's store: the preparation's
-            # record of the old channel blocks it renamed, for the bring-up to
-            # place by the unit.
+            # Taken before the dict is any session's store: what its load
+            # found, carried in the dict so no other load's can reach this
+            # session -- the old channel blocks it renamed, for the bring-up
+            # to place by the unit; the stored values it replaced, told once
+            # however this ends; the user's file it set aside, the session's
+            # own verdict that it is provisional.
             old_channel_blocks = settings_init.take_old_channel_blocks(settings)
+            replaced = settings_init.take_stored_replacements(settings)
+            set_aside = settings_init.take_set_aside(settings)
             from _lumascope.lib import log_helpers
 
             # This session's bring-up starts here, whatever an earlier session in
@@ -2343,13 +2356,6 @@ class ScopeSession:
             if warn_pre_release:
                 _fire_pre_release_warning()
 
-            # Taken now so a second create (the GUI's fallback on the
-            # template) never tells this load's.
-            replaced = [
-                replacement
-                for notice in settings_init.take_stored_replacements()
-                for replacement in notice.replacements
-            ]
             import _lumascope.modules.lumascope_api as lumascope_api
 
             tier_run = cls._simulator_tier(settings) if simulate else None
@@ -2415,6 +2421,7 @@ class ScopeSession:
                 autofocus_runner=autofocus_runner,
                 autofocus_thread=autofocus_thread,
                 engineering_mode=engineering_mode,
+                settings_set_aside=set_aside,
                 _composition=COMPOSED_BY_CREATE,
             )
             session._host_opened = host_opened
@@ -2655,10 +2662,9 @@ class ScopeSession:
         # unusable current.json surfaces the same way: the GUI answers
         # that by asking the user, and there is nobody to ask here.
         settings_init.handed_installation_template(installation_path)
-        settings, _rejected = settings_init.prepare_settings(
+        return settings_init.prepare_settings(
             logger, installation_path, fall_back_to_template=False
         )
-        return settings
 
     @api(in_process=True)
     @staticmethod
@@ -6256,7 +6262,7 @@ class ScopeSession:
         fails, and the file there is unchanged.
         """
         file = self._settings_file
-        if settings_init.settings_are_provisional():
+        if self._set_aside is not None:
             withheld = 'settings_provisional'
         elif self.scope.no_hardware:
             withheld = 'settings_unmeasured'
@@ -6680,18 +6686,19 @@ class ScopeSession:
         """
         return self.scope.bring_up_record
 
-    @staticmethod
-    def _settings_set_aside() -> 'SettingsSetAside | None':
+    def _settings_set_aside(self) -> 'SettingsSetAside | None':
         """The user's settings file set aside and why, or None while it is in use.
 
-        Read from settings_init, its one store, each time: the person's
-        choice to start over (``retire_set_aside_settings``) clears it.
+        Read from the session's own record each time: the person's choice to
+        start over (``retire_set_aside_settings``) clears it.
         """
         from _lumascope.modules.lumascope_api.bring_up import SettingsSetAside
 
-        rejected = settings_init.rejected_current_json
+        set_aside = self._set_aside
         return (
-            None if rejected is None else SettingsSetAside(pathlib.Path(rejected[0]), rejected[1])
+            None
+            if set_aside is None
+            else SettingsSetAside(pathlib.Path(set_aside[0]), set_aside[1])
         )
 
     @api(in_process=True)
@@ -7054,7 +7061,15 @@ class ScopeSession:
                 aside. The settings stay provisional, so the question can be
                 answered again.
         """
-        return settings_init.retire_rejected_current_json()
+        # Under the settings lock: the GUI's start-over and a REST caller's
+        # can arrive together, and the second must find nothing set aside,
+        # never a file already moved.
+        with self.settings_lock:
+            if self._set_aside is None:
+                return None
+            retired = settings_init.retire_rejected_current_json(self._set_aside[0])
+            self._set_aside = None
+        return retired
 
     def capture_settings_snapshot(self) -> dict:
         """A settings snapshot for composing a capture or a run.
@@ -7114,7 +7129,7 @@ class ScopeSession:
         if self.scope.no_hardware:
             logger.info('[Session  ] objective question withheld -- no hardware this session')
             return None
-        if settings_init.settings_are_provisional():
+        if self._set_aside is not None:
             logger.info(
                 '[Session  ] objective question deferred -- settings are provisional and '
                 'the answer could not be kept'

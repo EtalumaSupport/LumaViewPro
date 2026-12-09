@@ -104,15 +104,14 @@ def test_a_stored_control_the_channel_does_not_offer_is_removed_at_load_and_told
         current[channel]['false_color'] = False
     (data_dir / 'current.json').write_text(json.dumps(current))
 
-    settings, _rejected = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
     )
-    told = settings_init.take_stored_replacements()
+    told = settings_init.take_stored_replacements(settings)
 
     template = settings_init.load_template(logging.getLogger(__name__), str(TEMPLATE))
     assert _uncarried(settings, template) == []
-    (notice,) = told
-    assert notice.replacements == [('BF.false_color', True, None)]
+    assert told == [('BF.false_color', True, None)]
 
 
 def test_a_handed_dict_carrying_a_control_not_offered_is_refused_at_create():

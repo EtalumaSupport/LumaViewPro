@@ -42,17 +42,10 @@ def _data_dir(tmp_path, live_folder=None):
     return tmp_path
 
 
-@pytest.fixture(autouse=True)
-def _clean_module_state():
-    saved_flag = settings_init.rejected_current_json
-    yield
-    settings_init.rejected_current_json = saved_flag
-
-
 def test_the_template_folder_is_made_absolute_under_the_data_directory_and_created(tmp_path):
     directory = _data_dir(tmp_path)
 
-    settings, _ = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger('t'), str(directory), fall_back_to_template=False
     )
 
@@ -65,7 +58,7 @@ def test_an_absolute_folder_is_kept_as_written(tmp_path):
     chosen = tmp_path / 'elsewhere' / 'captures'
     directory = _data_dir(tmp_path, live_folder=str(chosen))
 
-    settings, _ = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger('t'), str(directory), fall_back_to_template=False
     )
 
@@ -80,7 +73,7 @@ def test_a_folder_that_cannot_be_created_stays_the_persons(tmp_path, caplog):
     directory = _data_dir(tmp_path, live_folder=str(unreachable))
 
     with caplog.at_level(logging.WARNING):
-        settings, _ = settings_init.prepare_settings(
+        settings = settings_init.prepare_settings(
             logging.getLogger('t'), str(directory), fall_back_to_template=False
         )
 
@@ -111,7 +104,7 @@ def test_a_stored_folder_that_cannot_be_created_still_brings_the_scope_up(tmp_pa
     directory = _data_dir(tmp_path, live_folder=str(unreachable))
     copy_installation_files(directory / 'data')
     caplog.set_level(logging.DEBUG)
-    settings, _ = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         scope_session.logger, str(directory), fall_back_to_template=False
     )
 

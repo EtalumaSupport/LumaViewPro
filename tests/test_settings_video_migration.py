@@ -68,7 +68,7 @@ def test_a_stored_duration_cap_loads_under_its_unit_suffixed_name(tmp_path, edit
     edit(current)
     (data_dir / 'current.json').write_text(json.dumps(current))
 
-    settings, _rejected = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
     )
 
@@ -91,7 +91,7 @@ def test_a_stored_period_and_duration_load_under_their_unit_suffixed_names(tmp_p
     protocol.update(period=600, duration=2)
     (data_dir / 'current.json').write_text(json.dumps(current))
 
-    settings, _rejected = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
     )
 

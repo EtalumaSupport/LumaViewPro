@@ -277,7 +277,6 @@ def session(tmp_path, monkeypatch):
     # The factory builds the session's helpers from this root and refuses
     # to configure the scope without them.
     copy_installation_files(data)
-    monkeypatch.setattr(settings_init, 'rejected_current_json', None)
     return ScopeSession.create(
         ScopeSession.load_user_settings(str(tmp_path)),
         installation_path=str(tmp_path),
@@ -285,12 +284,24 @@ def session(tmp_path, monkeypatch):
     )
 
 
-def _make_provisional(monkeypatch, tmp_path):
-    monkeypatch.setattr(
-        settings_init,
-        'rejected_current_json',
-        (str(tmp_path / 'data' / 'current.json'), 'not valid JSON'),
-    )
+def _set_aside(tmp_path) -> tuple[str, str]:
+    """The current.json the GUI set aside, as its load records it."""
+    return (str(tmp_path / 'data' / 'current.json'), 'not valid JSON')
+
+
+@pytest.fixture
+def provisional_session(tmp_path):
+    """A headless session brought up on its data directory's template, its current.json set aside."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    shutil.copy(SHIPPED_TEMPLATE, data / 'settings.json')
+    shutil.copy(SHIPPED_TEMPLATE, data / 'current.json')
+    copy_installation_files(data)
+    settings = ScopeSession.load_user_settings(str(tmp_path))
+    settings[settings_init.SET_ASIDE] = _set_aside(tmp_path)
+    built = ScopeSession.create(settings, installation_path=str(tmp_path), simulate=True)
+    yield built
+    built.shutdown()
 
 
 # ---------------------------------------------------------------------------
@@ -401,7 +412,7 @@ class TestTheQuestionIsAskable:
         What it says is the retire's own typed fault, shown once by the
         one reporter: the handler writes no popup and no log line of its
         own, and names the OS's reason rather than guessing one."""
-        _make_provisional(monkeypatch, tmp_path)
+        set_aside = _set_aside(tmp_path)
 
         def _locked(src, dst):
             raise PermissionError(13, 'The process cannot access the file', src)
@@ -411,11 +422,15 @@ class TestTheQuestionIsAskable:
 
         ctx = SimpleNamespace(
             session=SimpleNamespace(
-                retire_set_aside_settings=settings_init.retire_rejected_current_json,
+                retire_set_aside_settings=lambda: settings_init.retire_rejected_current_json(
+                    set_aside[0]
+                ),
                 bring_up_record=(
                     BringUpRecord(
                         parts=(),
-                        settings_set_aside=SettingsSetAside(*settings_init.rejected_current_json),
+                        settings_set_aside=SettingsSetAside(
+                            pathlib.Path(set_aside[0]), set_aside[1]
+                        ),
                     )
                 ),
             )
@@ -461,12 +476,11 @@ class TestTheQuestionIsAskable:
         )
 
     def test_a_failed_retire_raises_its_own_fault_and_keeps_the_settings_provisional(
-        self, monkeypatch, tmp_path
+        self, monkeypatch, provisional_session
     ):
         """The retire is the API an L2 caller reaches too, so the failure
         is raised there, typed and chained from the OS's error, and the
         state it would have changed is left as it was."""
-        _make_provisional(monkeypatch, tmp_path)
         locked = PermissionError(13, 'Permission denied', 'current.json')
 
         def _locked(src, dst):
@@ -475,11 +489,11 @@ class TestTheQuestionIsAskable:
         monkeypatch.setattr(settings_init.os, 'replace', _locked)
 
         with pytest.raises(SettingsFileNotReplacedError) as raised:
-            settings_init.retire_rejected_current_json()
+            provisional_session.retire_set_aside_settings()
 
         assert raised.value.__cause__ is locked
         assert 'Permission denied' in str(raised.value)
-        assert settings_init.settings_are_provisional()
+        assert provisional_session.bring_up_record.settings_set_aside is not None
 
 
 # ---------------------------------------------------------------------------
@@ -489,18 +503,19 @@ class TestTheQuestionIsAskable:
 
 class TestTheProvisionalStateIsTheSessions:
     @pytest.mark.slow
-    def test_session_exposes_the_provisional_query_and_remedy(self, session, monkeypatch, tmp_path):
+    def test_session_exposes_the_provisional_query_and_remedy(
+        self, provisional_session, monkeypatch, tmp_path
+    ):
         """The GUI must not reach around the Session into settings_init:
         an L2 caller needs the same query and the same remedy."""
-        assert session.bring_up_record.settings_set_aside is None
-
-        _make_provisional(monkeypatch, tmp_path)
+        session = provisional_session
         assert session.bring_up_record.settings_set_aside is not None
 
         calls = []
 
-        def _retire():
-            calls.append(True)
+        # a stand-in by design: the subject is the session's remedy, not the rename.
+        def _retire(path):
+            calls.append(path)
             return pathlib.Path('/data/current.json.rejected-20260831-120000')
 
         monkeypatch.setattr(settings_init, 'retire_rejected_current_json', _retire)
@@ -508,7 +523,8 @@ class TestTheProvisionalStateIsTheSessions:
         assert session.retire_set_aside_settings() == pathlib.Path(
             '/data/current.json.rejected-20260831-120000'
         )
-        assert calls == [True]
+        assert calls == [_set_aside(tmp_path)[0]]
+        assert session.bring_up_record.settings_set_aside is None
 
     def test_the_apps_close_leaves_saving_and_teardown_to_the_session(self):
         """Structural, because the app's close cannot be driven headlessly: it
@@ -755,8 +771,6 @@ class TestTheDoubleDeferralFrame:
         objective question cannot be kept while settings are provisional,
         and the cancel-less objective modal must not cover the dialog
         whose resolution is what makes answers saveable."""
-        _make_provisional(monkeypatch, tmp_path)
-
         vertical_control = _VerticalControlStand()
         # The decision to withhold the question is the Session's, so the
         # case runs a real one: a fresh install on a turret model, whose
@@ -768,6 +782,7 @@ class TestTheDoubleDeferralFrame:
                 turret_position=1,
                 turret_objectives={'1': None, '2': None, '3': None, '4': None},
                 objective_id='20x Oly',
+                **{settings_init.SET_ASIDE: _set_aside(tmp_path)},
             ),
             simulate=True,
         )

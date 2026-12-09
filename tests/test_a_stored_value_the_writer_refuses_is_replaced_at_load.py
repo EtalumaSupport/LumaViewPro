@@ -29,10 +29,10 @@ def _prepare(tmp_path, edit):
     current = json.loads(TEMPLATE.read_text())
     edit(current)
     (data_dir / 'current.json').write_text(json.dumps(current))
-    settings, _rejected = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
     )
-    return settings, settings_init.take_stored_replacements()
+    return settings, settings_init.take_stored_replacements(settings)
 
 
 @pytest.mark.parametrize(
@@ -67,9 +67,7 @@ def test_that_key_alone_takes_the_shipped_value_and_is_told(tmp_path, section, k
 
     assert settings[section][key] == shipped[section][key]
     assert settings['video']['max_duration_s'] == 120, 'a value in range was replaced'
-    (notice,) = told
-    assert notice.replacements == [(f'{section}.{key}', saved, shipped[section][key])]
-    assert notice.reason == 'stored_setting_replaced'
+    assert told == [(f'{section}.{key}', saved, shipped[section][key])]
 
 
 def test_a_stored_value_outside_a_closed_set_is_replaced_and_told(tmp_path):
@@ -79,8 +77,7 @@ def test_a_stored_value_outside_a_closed_set_is_replaced_and_told(tmp_path):
     settings, told = _prepare(tmp_path, edit)
 
     assert settings['image_mode'] == '8bit'
-    (notice,) = told
-    assert notice.replacements == [('image_mode', '16bit', '8bit')]
+    assert told == [('image_mode', '16bit', '8bit')]
 
 
 def test_a_stored_nan_is_replaced_and_told(tmp_path):
@@ -92,8 +89,7 @@ def test_a_stored_nan_is_replaced_and_told(tmp_path):
     settings, told = _prepare(tmp_path, edit)
 
     assert settings['zstack']['range_um'] == shipped['zstack']['range_um']
-    (notice,) = told
-    ((path, saved, replaced_by),) = notice.replacements
+    ((path, saved, replaced_by),) = told
     assert (path, replaced_by) == ('zstack.range_um', shipped['zstack']['range_um'])
     assert math.isnan(saved)
 
@@ -110,8 +106,7 @@ def test_a_stored_ceiling_no_write_could_store_is_replaced_and_told(tmp_path):
     settings, told = _prepare(tmp_path, edit)
 
     assert settings['auto_gain']['max_exposure_ms'] == shipped
-    (notice,) = told
-    replaced = {path: (saved, by) for path, saved, by in notice.replacements}
+    replaced = {path: (saved, by) for path, saved, by in told}
     assert set(replaced) == {
         'auto_gain.max_exposure_ms.fluorescence',
         'auto_gain.max_exposure_ms.luminescence',
@@ -132,21 +127,28 @@ def test_a_stored_ceiling_in_range_is_kept(tmp_path):
 
 def test_every_value_one_load_replaced_is_in_one_notice(tmp_path):
     """The centre shows one notice of a kind at a time: a notice per value
-    showed the first and hid the rest."""
+    showed the first and hid the rest. The session the load is handed to
+    tells them, once it has a listener."""
+    from _lumascope.modules.scope_session import ScopeSession
 
-    def edit(current):
-        current['video']['max_fps'] = 500
-        current['motion']['acceleration_max_pct'] = 500
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    shutil.copy(TEMPLATE, data_dir / 'settings.json')
+    current = json.loads(TEMPLATE.read_text())
+    current['video']['max_fps'] = 500
+    current['motion']['acceleration_max_pct'] = 500
+    (data_dir / 'current.json').write_text(json.dumps(current))
+    settings = settings_init.prepare_settings(
+        logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
+    )
+    heard = []
 
-    _settings, told = _prepare(tmp_path, edit)
+    session = ScopeSession.create(settings, simulate=True, outcome_listener=heard.append)
+    session.shutdown()
 
-    (notice,) = told
-    assert sorted(path for path, _, _ in notice.replacements) == [
-        'motion.acceleration_max_pct',
-        'video.max_fps',
-    ]
-    assert 'video.max_fps 500' in str(notice)
-    assert 'motion.acceleration_max_pct 500' in str(notice)
+    (notice,) = [n for n in heard if n.reason == 'stored_setting_replaced']
+    assert 'video.max_fps 500' in notice.detail
+    assert 'motion.acceleration_max_pct 500' in notice.detail
 
 
 def test_a_stored_auto_gain_range_whose_minimum_is_above_its_maximum_is_replaced_and_told(
@@ -170,8 +172,7 @@ def test_a_stored_auto_gain_range_whose_minimum_is_above_its_maximum_is_replaced
         shipped['max_gain_db'],
     )
     assert settings['BF']['auto_gain'] is True, 'a value in range was replaced'
-    (notice,) = told
-    assert notice.replacements == [
+    assert told == [
         ('auto_gain.min_gain_db', 10.0, shipped['min_gain_db']),
         ('auto_gain.max_gain_db', 2.0, shipped['max_gain_db']),
     ]
