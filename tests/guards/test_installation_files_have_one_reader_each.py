@@ -54,6 +54,10 @@ _JSON_PARSERS = {
     ('src/_lumascope/modules/tech_support_report.py', 'validate_motorconfig'): (
         "the board's reported config"
     ),
+    ('src/_lumascope/drivers/firmware_packages.py', 'read_package'): (
+        "a 5.0 firmware build's manifest, which the simulated board boots and an LED board "
+        'is updated to'
+    ),
     ('src/_lumascope/drivers/motorboard.py', 'MotorBoard.get_config'): (
         "the board's reported config"
     ),
@@ -62,9 +66,6 @@ _JSON_PARSERS = {
     ),
     ('src/_lumascope/drivers/sim_wire/backend.py', 'MotorBoardSpec.motorconfig'): (
         "the simulated board's own config"
-    ),
-    ('src/_lumascope/drivers/sim_wire/backend.py', '_firmware'): (
-        "a 5.0 firmware build's manifest, for the simulated board that runs it"
     ),
     ('src/_lumascope/drivers/sim_wire/mp/channel.py', 'parse_state'): (
         "the simulated board's state"

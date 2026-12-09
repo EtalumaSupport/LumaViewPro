@@ -30,6 +30,7 @@ motor board comes back un-homed.
 import contextlib
 import hashlib
 import logging
+import stat
 import struct
 import time
 from collections.abc import Iterator
@@ -111,6 +112,13 @@ _SWAP_ON_BOARD = (
     'try:\n os.remove({bak!r})\nexcept OSError as e:\n if e.args[0]!=2:\n  raise\n'
     'try:\n os.rename({name!r},{bak!r})\nexcept OSError as e:\n if e.args[0]!=2:\n  raise\n'
     'os.rename({tmp!r},{name!r})\n'
+)
+
+# Removes the files ``names`` lists, a file that is not there skipped.
+_REMOVE_ON_BOARD = (
+    'import os\n'
+    'for n in {names!r}:\n'
+    ' try:\n  os.remove(n)\n except OSError as e:\n  if e.args[0]!=2:\n   raise\n'
 )
 
 
@@ -233,8 +241,19 @@ class BoardFiles:
         Raises:
             HardwareError: as `_told` raises.
         """
+        return [name for name, _ in self.listing()]
+
+    def listing(self) -> list[tuple[str, bool]]:
+        """Each name in the board's root directory, with whether it is a
+        folder.
+
+        Raises:
+            HardwareError: as `_told` raises.
+        """
         with self._told('listing the files'):
-            return [entry.name for entry in self._transport.fs_listdir()]
+            return [
+                (entry.name, stat.S_ISDIR(entry.st_mode)) for entry in self._transport.fs_listdir()
+            ]
 
     def read(self, name: str) -> bytes:
         """The contents of the file ``name``, equal to what the board hashes.
@@ -286,6 +305,20 @@ class BoardFiles:
         with self._told(f'putting {name} in place'):
             self._transport.exec(_SWAP_ON_BOARD.format(name=name, tmp=tmp, bak=f'{name}.bak'))
         logger.info(f'{self._label} wrote {name} ({len(data)} bytes, hashed on the board)')
+
+    def remove(self, names: list[str]) -> None:
+        """Remove each file of ``names`` from the board; one that is not
+        there is no failure.
+
+        Raises:
+            BoardReportedError: the board raised removing one.
+            HardwareError: as `_told` raises.
+        """
+        if not names:
+            return
+        with self._told(f'removing {", ".join(names)}'):
+            self._transport.exec(_REMOVE_ON_BOARD.format(names=names))
+        logger.info(f'{self._label} removed {", ".join(names)}')
 
     def run(self, code: str) -> bytes:
         """Run ``code`` on the board and return what it printed.

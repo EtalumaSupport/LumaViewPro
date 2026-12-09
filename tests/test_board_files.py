@@ -12,7 +12,6 @@ side of the session, and what a failing port does, is scripted
 
 import pytest
 import serial
-import serial.tools.list_ports as list_ports
 
 from _lumascope.drivers import board_files
 from _lumascope.drivers.board_files import BoardFiles, firmware_stated, stated_by_a_5_0_board
@@ -24,7 +23,6 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.serial_backend import PYSERIAL
 from _lumascope.drivers.sim_wire.backend import LED_DEVICE, SimWireBackend
-from tests import board_file_ports
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
 
@@ -34,26 +32,6 @@ FIVE_INFO = ['OK fw=5.0.1 board=led proto=1']
 
 # Every byte value, the control bytes the raw REPL acts on among them.
 EVERY_BYTE = bytes(range(256)) * 12
-
-
-@pytest.fixture
-def file_ports(monkeypatch):
-    """The test ports, reachable by name through pyserial for this test."""
-    monkeypatch.setattr(
-        serial,
-        'protocol_handler_packages',
-        [*serial.protocol_handler_packages, board_file_ports.PACKAGE],
-    )
-    # On Windows mpremote lists the ports as it opens one; the listing has
-    # nothing to say about a test port, and the suite counts a real listing
-    # as a touch of the bench.
-    monkeypatch.setattr(list_ports, 'comports', lambda *args, **kwargs: [])
-    # The windows the session reads an answer for, shortened: a scripted
-    # board has answered before the write returns.
-    monkeypatch.setattr(board_files, 'INFO_WINDOW_S', 0.05)
-    monkeypatch.setattr(board_files, 'OPENING_ASK_S', 0.1)
-    yield board_file_ports.boards
-    board_file_ports.boards.clear()
 
 
 @pytest.fixture

@@ -11,7 +11,7 @@ runtime cannot be made to do: a firmware's answers on either side of the
 session, and a port that fails.
 
 ``boards`` maps each URL's name to what stands behind it. The
-``file_ports`` fixture (``tests/test_board_files.py``) registers the
+``file_ports`` fixture (``tests/conftest.py``) registers the
 package for a test and empties the table after it.
 """
 

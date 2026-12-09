@@ -16,7 +16,6 @@ Each test runs the production driver over the firmware-backed simulator
 import pytest
 
 from _lumascope.drivers.exceptions import BoardNoReplyError, HardwareError
-from _lumascope.drivers.firmware_updater import BOARD_CONFIGS, BoardType, _run_post_update_test
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
@@ -186,20 +185,3 @@ def test_an_led_write_answered_past_the_wait_raises(led):
 
 def test_the_simulated_board_answers_its_exit_as_the_real_one_does():
     assert SimulatedLEDBoard().exit_engineering_mode() is True
-
-
-@pytest.mark.slow
-def test_the_post_update_led_check_fails_on_no_reply(monkeypatch, led):
-    board, sim = led
-    exchange = board.exchange_command
-
-    def hold_the_enable(command, *args, **kwargs):
-        # Held past the check's 2 s read, so LEDS_ENT gets no line at all.
-        if command == 'LEDS_ENT':
-            sim.delay_next_reply(2.5)
-        return exchange(command, *args, **kwargs)
-
-    monkeypatch.setattr(board, 'exchange_command', hold_the_enable)
-    passed, detail = _run_post_update_test(board, BOARD_CONFIGS[BoardType.LED])
-    assert passed is False
-    assert 'no response' in detail

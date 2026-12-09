@@ -183,15 +183,13 @@ def _firmware(board: str, firmware: str, build: str | None) -> tuple[str, dict[s
     if firmware != EL0940_DIALECT:
         image = _PACKAGE / 'firmware' / f'{board}-{firmware}.mpy'
         return str(runtime_path(firmware)), {'main.mpy': image.read_bytes()}, firmware
-    folder = firmware_packages.BUILDS / build
+    package = firmware_packages.read_package(build)
     # The build's own manifest names the MicroPython its files were
     # compiled for, which is the one its board runs.
-    manifest = json.loads((folder / 'MANIFEST.json').read_text())
-    files = {name: (folder / name).read_bytes() for name in manifest['files']}
     return (
-        str(_runtime_at(manifest['micropython'])),
-        files,
-        f'{firmware} {build} build {manifest["build"]}',
+        str(_runtime_at(package.micropython)),
+        dict(package.files),
+        f'{firmware} {build} build {package.build}',
     )
 
 

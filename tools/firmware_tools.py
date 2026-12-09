@@ -4,7 +4,8 @@
 
 All tools use the production driver stack (SerialBoard/MotorBoard/LEDBoard,
 and BoardFiles for a board's files).
-For firmware flashing (UF2), use src/_lumascope/drivers/firmware_updater.py directly.
+A 5.0 build is installed on an LED board by install_led_build in
+src/_lumascope/drivers/firmware_updater.py.
 
 Usage:
     python -m tools.firmware_tools backup              # backup all config files

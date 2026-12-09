@@ -356,6 +356,98 @@ class CameraFirmwareMissingError(Fault, Exception):
         self.searched = tuple(searched)
 
 
+# What each way a board's firmware update can fail says, by its reason: the
+# first four leave the board as it was, the rest come after the install has
+# begun. ``{detail}`` is what failed, in the drivers' words.
+_UPDATE_FAILED_WORDS: Mapping[str, str] = {
+    'backup_failed': (
+        "The LED board's firmware was not updated: its files could not be backed up "
+        '({detail}). Nothing on the board was changed.'
+    ),
+    'not_the_board_asked': (
+        "The LED board's firmware was not updated: the board that answered is not the one "
+        'the update was asked for ({detail}). Nothing on the board was changed.'
+    ),
+    'board_holds_a_folder': (
+        "The LED board's firmware was not updated: the board holds a folder, {detail}, which "
+        'an update does not back up. Nothing on the board was changed. Send a support report '
+        'to Etaluma support.'
+    ),
+    'runtime_not_supported': (
+        "The LED board's firmware was not updated: the MicroPython on the board cannot run "
+        'this firmware ({detail}). Nothing on the board was changed. Send a support report '
+        'to Etaluma support.'
+    ),
+    'install_failed': (
+        "The LED board's firmware was not updated: writing it failed ({detail}). The board "
+        'runs no firmware until it is updated again; update it again. If that fails too, send '
+        'a support report to Etaluma support.'
+    ),
+    'firmware_did_not_start': (
+        "The LED board's new firmware was written but did not start ({detail}). Send a "
+        'support report to Etaluma support.'
+    ),
+    'firmware_did_not_answer': (
+        "The LED board's new firmware was written but did not answer ({detail}). Switch the "
+        'microscope off and on, then update the board again.'
+    ),
+    'not_the_build_installed': (
+        "The LED board's firmware was written, but the board answers as another firmware "
+        '({detail}). Send a support report to Etaluma support.'
+    ),
+    'calibration_not_taken': (
+        "The LED board's new firmware is running but did not take the board's calibration "
+        '({detail}). Send a support report to Etaluma support.'
+    ),
+}
+
+
+class FirmwareUpdateFailedError(Fault, Exception):
+    """A board's firmware update failed, at the stage its reason names.
+
+    Not a ``HardwareError``: a backup that cannot be written to this
+    computer fails it too. The words say whether the board was changed and,
+    once its files are backed up, where the backup is.
+
+    Outcomes, the first four with nothing on the board changed:
+        ``'backup_failed'`` -- the board's files could not be read into the
+            backup folder, or the port could not be opened.
+        ``'not_the_board_asked'`` -- the board on the port does not state
+            what the update recorded of it.
+        ``'board_holds_a_folder'`` -- the board's root holds a folder, which
+            the backup does not take.
+        ``'runtime_not_supported'`` -- the board's MicroPython loads another
+            .mpy format than the build's.
+        ``'install_failed'`` -- a removal or a write failed once the install
+            had begun; the board runs no firmware until it is updated again.
+        ``'firmware_did_not_start'`` -- after the restart the board is at its
+            prompt.
+        ``'firmware_did_not_answer'`` -- after the restart no firmware
+            answered.
+        ``'not_the_build_installed'`` -- the restarted firmware states another
+            board or build than the one installed.
+        ``'calibration_not_taken'`` -- the board holds a calibration and the
+            new firmware states it did not take it.
+
+    Attributes:
+        backup: The folder holding the board's files as they were, or None
+            when the update failed before it held them.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_UPDATE_FAILED_WORDS)
+    title = 'Board Firmware Not Updated'
+
+    words_for_person = True
+
+    def __init__(self, reason: str, detail: str, *, backup=None):
+        words = _UPDATE_FAILED_WORDS[reason].format(detail=detail)
+        if backup is not None:
+            words += f" The board's files as they were are in {backup}."
+        super().__init__(words)
+        self.reason = reason
+        self.backup = backup
+
+
 class CameraRunningLumaViewFirmwareError(Fault, HardwareError):
     """The Lumascope Classic is still running the firmware LumaView loaded into it.
 

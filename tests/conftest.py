@@ -1689,3 +1689,31 @@ def scale_capabilities():
     return SimpleNamespace(
         sensor_pitch_um=2.0, lens_focal_length_mm=47.8, max_led_ma=1000, axes=('X', 'Y', 'Z')
     )
+
+
+@pytest.fixture
+def file_ports(monkeypatch):
+    """The test ports of ``tests/board_file_ports``, reachable by name
+    through pyserial for this test: the table of what stands behind each
+    name, emptied after it."""
+    import serial
+    import serial.tools.list_ports as list_ports
+
+    from _lumascope.drivers import board_files
+    from tests import board_file_ports
+
+    monkeypatch.setattr(
+        serial,
+        'protocol_handler_packages',
+        [*serial.protocol_handler_packages, board_file_ports.PACKAGE],
+    )
+    # On Windows mpremote lists the ports as it opens one; the listing has
+    # nothing to say about a test port, and the suite counts a real listing
+    # as a touch of the bench.
+    monkeypatch.setattr(list_ports, 'comports', lambda *args, **kwargs: [])
+    # The windows the session reads an answer for, shortened: a scripted
+    # board has answered before the write returns.
+    monkeypatch.setattr(board_files, 'INFO_WINDOW_S', 0.05)
+    monkeypatch.setattr(board_files, 'OPENING_ASK_S', 0.1)
+    yield board_file_ports.boards
+    board_file_ports.boards.clear()

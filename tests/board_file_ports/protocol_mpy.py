@@ -7,20 +7,41 @@ What the runtime answers is MicroPython's, so a write, a read, a hash and a
 rename through it are the real ones. The two edits a `RuntimeBoard` can make
 to the bytes in flight stand for a link that corrupts them.
 
-One thing here is not the runtime's: a soft reset ends the desktop runtime's
-process where it restarts a board's, so this port starts the runtime again
-on the same folder, says ``MPY: soft reboot`` as a board does, and puts the
-new process back in the raw REPL when the reset was asked from it.
+Three things here are not the runtime's, each what a board does and the
+desktop runtime does not:
+
+- It runs the folder's ``main.py``, if there is one, as it starts, as a
+  board does at power-on, with ``mp/`` on its path for the board's
+  ``machine``.
+- A soft reset ends the desktop runtime's process where it restarts a
+  board's, so this port starts the runtime again on the same folder, says
+  ``MPY: soft reboot`` as a board does, and runs ``main.py`` again, unless
+  the reset was asked from the raw REPL, where a board runs nothing and
+  stays: the new process is put back in it.
+- A board's USB takes Ctrl-C out of what it hands the program and raises
+  ``KeyboardInterrupt`` in it; down a pipe it is one more byte, so while a
+  program runs, before the runtime's prompt shows, this port sends the
+  runtime ``SIGINT`` for it instead.
 """
 
 import os
 import pathlib
+import signal
 import subprocess
 import time
 from dataclasses import dataclass
 
 from _lumascope.drivers.sim_wire.backend import _runtime_at
 from tests.board_file_ports import boards
+
+# The board's own modules, which the desktop runtime has none of or another of.
+_BOARD_MODULES = pathlib.Path(__file__).resolve().parent / 'mp'
+
+# Runs the folder's main.py, as a board runs it after a reset.
+_RUN_MAIN = "import os\ntry:\n os.stat('main.py')\nexcept OSError:\n pass\nelse:\n exec(open('main.py').read())\n"
+
+_PROMPT = b'>>> '
+_CTRL_C = 3
 
 
 @dataclass
@@ -47,18 +68,24 @@ class Serial:
         self._board = None
         self._held = bytearray()
         self._in_raw_repl = False
+        # Whether a program may be running: from a start until the prompt.
+        self._running = False
+        self._tail = b''
 
     def isOpen(self) -> bool:
         return self._process is not None
 
     def open(self) -> None:
         self._board = boards[self.port.partition('://')[2]]
-        self._start()
+        self._start(run_main=True)
 
-    def _start(self) -> None:
+    def _start(self, *, run_main: bool) -> None:
+        self._running = True
+        self._tail = b''
         self._process = subprocess.Popen(
-            [str(_runtime_at('v1.29.0')), '-i', '-c', 'pass'],
+            [str(_runtime_at('v1.29.0')), '-i', '-c', _RUN_MAIN if run_main else 'pass'],
             cwd=self._board.folder,
+            env={**os.environ, 'MICROPYPATH': f':{_BOARD_MODULES}:.frozen'},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -87,6 +114,11 @@ class Serial:
         for byte in sent:
             if byte in (1, 2):
                 self._in_raw_repl = byte == 1
+        if self._running:
+            self._pull()
+        if self._running and _CTRL_C in sent:
+            self._process.send_signal(signal.SIGINT)
+            sent = sent.replace(bytes([_CTRL_C]), b'')
         self._process.stdin.write(sent)
         return len(data)
 
@@ -99,10 +131,13 @@ class Serial:
             # End of output: the runtime ended, which is its soft reset.
             self._end(self._process)
             self._held += b'MPY: soft reboot\r\n'
-            self._start()
+            self._start(run_main=not self._in_raw_repl)
             if self._in_raw_repl:
                 self._process.stdin.write(b'\x01')
             return
+        if self._running and _PROMPT in self._tail + arrived:
+            self._running = False
+        self._tail = arrived[-len(_PROMPT) :]
         if self._board.to_host is not None:
             arrived = arrived.replace(*self._board.to_host)
         self._held += arrived
