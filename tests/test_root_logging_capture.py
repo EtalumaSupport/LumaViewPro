@@ -30,6 +30,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.bench_results import launched_from, linked_checkout
+
 ROOT = Path(__file__).resolve().parent.parent
 _SRC = (ROOT / 'src/_lumascope/lvp_logger.py').read_text(encoding='utf-8')
 
@@ -70,7 +72,6 @@ _KIVY_FIRST = r"""
 import os, sys
 os.environ['KIVY_NO_ARGS'] = '1'
 os.environ['KIVY_NO_CONSOLELOG'] = '1'
-sys.path.insert(0, os.path.join(sys.argv[1], 'src'))
 import kivy.logger
 import _lumascope.modules.settings_init as settings_init
 settings_init.load_debug_setting = lambda directory: True
@@ -82,11 +83,17 @@ print('LOGGED')
 
 
 def test_a_debug_console_made_after_kivy_loaded_logs_without_looping(tmp_path):
+    folder = linked_checkout(tmp_path)
     script = tmp_path / 'kivy_first.py'
     script.write_text(_KIVY_FIRST)
 
     ran = subprocess.run(
-        [sys.executable, str(script), str(ROOT)], capture_output=True, text=True, timeout=120
+        [sys.executable, str(script)],
+        cwd=str(folder),
+        env=launched_from(folder),
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
 
     assert 'LOGGED' in ran.stdout, ran.stderr[-2000:]
@@ -96,8 +103,6 @@ def test_a_debug_console_made_after_kivy_loaded_logs_without_looping(tmp_path):
 # The drivers and src/_lumascope/lib/ take their loggers from src/_lumascope/lib/log_helpers, never from
 # lvp_logger; the real lvp_logger's start configures those same objects by name.
 _A_DRIVERS_LINES = r"""
-import os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], 'src'))
 import _lumascope.modules.settings_init as settings_init
 settings_init.load_debug_setting = lambda directory: True
 import _lumascope.lvp_logger
@@ -114,20 +119,14 @@ print(_lumascope.lvp_logger.log_dir)
 def test_a_drivers_lines_land_in_the_main_and_camera_logs(tmp_path):
     # A folder of links: a source run keeps its logs in the folder it was
     # launched from, so this run's logs are the test's own.
-    folder = tmp_path / 'launch'
-    folder.mkdir()
-    for item in (
-        'src',
-        'version.txt',
-        'data',
-    ):
-        (folder / item).symlink_to(ROOT / item)
+    folder = linked_checkout(tmp_path)
     script = tmp_path / 'driver_lines.py'
     script.write_text(_A_DRIVERS_LINES)
 
     ran = subprocess.run(
-        [sys.executable, str(script), str(folder)],
+        [sys.executable, str(script)],
         cwd=str(folder),
+        env=launched_from(folder),
         capture_output=True,
         text=True,
         timeout=120,

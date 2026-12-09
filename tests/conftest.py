@@ -124,6 +124,39 @@ _RUN_LOGS = tempfile.TemporaryDirectory(prefix='lvp-suite-logs-')
 _RUN_LOG_FOLDER = Path(_RUN_LOGS.name) / 'logs' / 'LVP_Log'
 _RUN_LOG_FOLDER.mkdir(parents=True)
 
+# The checkout's own logs/ holds what a person or a bench run put there (its
+# log history, a characterization series): the simulator suite reads none of
+# it and writes none of it, so a run that changed it fails, naming the files.
+# Listed when this conftest loads, before any test or worker starts; the
+# controller compares at the session's end.
+CHECKOUT_LOGS_BANNER = 'CHECKOUT LOGS WRITTEN'
+_CHECKOUT_LOGS = Path(_CHECKOUT) / 'logs'
+
+
+def _checkout_logs_listing() -> dict[str, tuple[int, int]]:
+    listing = {}
+    for root, _dirs, files in os.walk(_CHECKOUT_LOGS):
+        for name in files:
+            path = os.path.join(root, name)
+            try:
+                stat = os.stat(path)
+            except FileNotFoundError:
+                continue
+            listing[os.path.relpath(path, _CHECKOUT_LOGS)] = (stat.st_size, stat.st_mtime_ns)
+    return listing
+
+
+_CHECKOUT_LOGS_AT_START = _checkout_logs_listing()
+
+
+def _checkout_logs_changed() -> list[str]:
+    now = _checkout_logs_listing()
+    return sorted(
+        name
+        for name in _CHECKOUT_LOGS_AT_START.keys() | now.keys()
+        if _CHECKOUT_LOGS_AT_START.get(name) != now.get(name)
+    )
+
 
 # ---------------------------------------------------------------------------
 # Centralized mock installation
@@ -1351,7 +1384,8 @@ def _write_bench_results(exitstatus):
 
 def pytest_sessionfinish(session, exitstatus):
     """A worker ships its ratchet observations to the controller (tests/ratchets.py);
-    a bench run leaves its results file in the log folder."""
+    a bench run leaves its results file in the log folder; the simulator suite
+    fails if it changed the checkout's logs."""
     workeroutput = getattr(session.config, 'workeroutput', None)
     if workeroutput is not None:
         from tests import ratchets
@@ -1359,6 +1393,16 @@ def pytest_sessionfinish(session, exitstatus):
         workeroutput['ratchets'] = ratchets.ship()
     elif BENCH_RUN:
         _write_bench_results(exitstatus)
+    else:
+        changed = _checkout_logs_changed()
+        if changed:
+            print(
+                f'\n{CHECKOUT_LOGS_BANNER}: the run changed {len(changed)} file(s) in '
+                f'{_CHECKOUT_LOGS}: {changed[:20]}. A child the suite starts runs from '
+                'tests.bench_results.linked_checkout() with launched_from() as its environment.',
+                flush=True,
+            )
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.hookimpl(optionalhook=True)
