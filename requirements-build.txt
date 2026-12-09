@@ -234,6 +234,10 @@ pyserial==3.5
     #   -c requirements.txt
     #   -r requirements.in
     #   mpremote
+pyside6-essentials==6.12.1
+    # via
+    #   -c requirements.txt
+    #   -r requirements.in
 python-dateutil==4.0.0
     # via
     #   -c requirements.txt
@@ -266,6 +270,11 @@ scipy==1.18.1
     #   scikit-image
 setuptools==84.2.1
     # via pyinstaller
+shiboken6==6.12.1
+    # via
+    #   -c requirements.txt
+    #   -r requirements.in
+    #   pyside6-essentials
 starlette==1.10.0
     # via
     #   -c requirements.txt
