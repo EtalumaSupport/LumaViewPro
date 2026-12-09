@@ -5,7 +5,8 @@
 the settings-to-scope bring-up before it returns: the settings prepared
 as the file's are, the turret slot keys normalized, the slot-1 objective
 adopted, the labware selected, the scope initialized, the camera start
-gate released. A session that came back from a factory can therefore
+gate released, an earlier release's recording scratch deleted from the
+live folder. A session that came back from a factory can therefore
 save an image, refuses a settings block of the wrong kind by name, and
 never leaves threads behind when it refuses. What the preparation makes
 of a hand-built dict is pinned in
@@ -70,6 +71,21 @@ class TestAFactorySessionIsConfigured:
             fallback_focus=None,
         )
         assert path is not None
+
+
+class TestAFactorySessionSweepsTheRecordingScratch:
+    def test_a_leftover_scratch_is_gone_when_create_returns(self, tmp_path):
+        """Every host's session deletes it, not only the GUIs' (a script's here)."""
+        scratch = tmp_path / 'recording_temp.dat'
+        scratch.write_bytes(b'x' * 4096)
+        kept = tmp_path / 'kept.tiff'
+        kept.write_bytes(b'y')
+        s = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
+        try:
+            assert not scratch.exists()
+            assert kept.exists()
+        finally:
+            s.shutdown()
 
 
 class TestSettingsHandedToAFactory:

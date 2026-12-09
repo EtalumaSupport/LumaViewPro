@@ -180,11 +180,12 @@ def test_a_failed_read_on_a_tick_reaches_the_scheduler(sim_scope):
 
 
 def test_the_startup_sample_is_taken_and_reported_on_the_sessions_timer(sim_session, centre_posts):
-    """The host starting metrics never waits on the camera's lane for the first sample.
+    """The startup motion's end, which starts the metrics, never waits on the camera's lane for the first sample.
 
-    The GUI starts metrics on its main thread, and the read waits for what the
-    camera lane is running; taken on the session's timer, the sample cannot
-    hold the window, and its failure is the scheduler's to report, as a tick's.
+    The read waits for what the camera lane is running; taken on the
+    session's timer, the sample cannot hold the motion's end, which the
+    window waits for, and its failure is the scheduler's to report, as a
+    tick's.
     """
     from _lumascope.modules.notification_center import Severity, notifications
 
@@ -214,13 +215,12 @@ def test_the_startup_sample_is_taken_and_reported_on_the_sessions_timer(sim_sess
             ),
             patch.object(diagnostics, 'read_camera_temperatures_degc', watched_read),
         ):
-            sim_session.enable_metrics()
+            sim_session.startup_motion()
             assert reported.wait(timeout=10.0), 'the failed first sample was never reported'
     finally:
         notifications.remove_listener(heard)
-        sim_session.disable_metrics()
 
-    assert asked_on and asked_on[0] is not threading.current_thread()
+    assert asked_on and asked_on[0].name.startswith('LVP-SessionTimer'), asked_on
     # The driver's words are the log's; the person reads which fault it was.
     (post,) = [n for n in centre_posts if n.title == CameraReadFailedError.title]
     assert post.category == 'Scheduler'

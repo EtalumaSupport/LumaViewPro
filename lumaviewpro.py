@@ -121,6 +121,7 @@ if __name__ == '__main__':
     import _lumascope.modules.common_utils as common_utils
     import _lumascope.modules.lvp_lock as lvp_lock
     from _lumascope.modules.app_context import AppContext
+    from _lumascope.modules.operation import Operation
     from _lumascope.modules.scope_session import ScopeSession
 
     from _lumascope.modules.path_utils import app_runtime
@@ -352,6 +353,7 @@ from _lumascope.modules.app_config import (
 from _lumascope.modules.exceptions import (
     CatalogNameRefusedError,
     ObjectiveUnknownError,
+    SessionClosingError,
 )
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.settings_init import fall_back_to_template
@@ -474,12 +476,12 @@ class LumaViewProApp(TooltipMixin, App):
     # with the two records on every edge. Bound by nothing that locks.
     control = ObjectProperty(None, allownone=True)
 
-    # The thread the window's close runs the session's close on, or None
+    # The request the window's close runs the session's close as, or None
     # before one has begun. Declared here so the close handler can read it
     # before any close has assigned it -- the alternative is every reader
     # defending itself with getattr, which is how one of them eventually
     # forgets.
-    _close_thread = None
+    _close: 'Operation | None' = None
 
     # The REST server beside the window (``_lumascope.rest.server.ServedBeside``),
     # made in build() so every close finds it; every close ends the session
@@ -981,12 +983,6 @@ class LumaViewProApp(TooltipMixin, App):
         )
         graphing_controls = GraphingControls()
 
-        # A crash in a pre-engine release can strand a multi-GB recording
-        # scratch in the live folder; sweep it before anything records.
-        from _lumascope.modules.manual_recording import sweep_recording_scratch
-
-        sweep_recording_scratch(session.setting('live_folder'))
-
         # Create AppContext -- central service registry over the session.
         ctx = AppContext.over_session(
             session,
@@ -1019,6 +1015,9 @@ class LumaViewProApp(TooltipMixin, App):
         # registry creation) run before one or the other field is wired,
         # so they cannot validly delegate to thread.start().
         ctx.scope_display.start()
+        # The session's metrics, started at the startup motion's end, log
+        # this display's drawn rate beside the camera's.
+        ctx.session.attach_metrics_display(ctx.scope_display)
 
         # load settings file (must be after motion_settings is wired)
         ctx.motion_settings.ids['microscope_settings_id'].load_settings()
@@ -1229,17 +1228,9 @@ class LumaViewProApp(TooltipMixin, App):
             # Objective and LEDs are set by scope.initialize() during load_settings();
             # the shown channel's settings are applied by the Session's bring-up.
 
-            # The session owns the metrics lifecycle (it owns the session
-            # scheduler, and logs the environment fingerprint ahead of the
-            # first tick). Cadence is hourly in production and 60 s in
-            # engineering mode; settings.profiling.metrics_interval_s
-            # overrides both (gen2_depth + handle/thread counts are the
-            # signals worth sub-minute granularity on a short leak hunt).
-            ctx.session.enable_metrics(display=ctx.scope_display)
-
-            # Served after the metrics, as the headless launcher serves after
-            # its own. A port already taken is reported, and the window runs
-            # on without a server.
+            # Served after the metrics, which the session started at the
+            # startup motion's end. A port already taken is reported, and the
+            # window runs on without a server.
             run_unasked(lambda: self.rest.start(ctx.session), 'START_REST_SERVER')
 
             # The atexit emergency-shutdown hook is registered in Lumascope.__init__
@@ -1254,9 +1245,9 @@ class LumaViewProApp(TooltipMixin, App):
             # The window's close began, in this tick or an earlier one.
             if self._closing_begun:
                 return
-            # The app is closing: the close found the motion unstarted, began
-            # before it took the scope, or closed its lane while it ran.
-            if ctx.session.startup_motion_ended_by_the_close(done):
+            # The session's close ended the startup: its answer, a refusal
+            # shown and reported by nobody.
+            if isinstance(done.exception(), SessionClosingError):
                 return
             # Raised here, on this thread, where the app's one exception
             # handler takes it, as it took it from on_start when the motion
@@ -1397,7 +1388,7 @@ class LumaViewProApp(TooltipMixin, App):
         )
         gui_logger.window_event('close-requested', f'locked_by={locked_by}')
 
-        if self._close_thread is not None:
+        if self._close is not None:
             # A close is already running. This is a SECOND close request --
             # a Kivy Popup is modal only for in-canvas touch, so the window's
             # X still reaches here while the progress popup is up. Logged
@@ -1465,17 +1456,18 @@ class LumaViewProApp(TooltipMixin, App):
         )
 
     def _close_the_session(self, session: 'ScopeSession') -> None:
-        """Close ``session`` on a thread of its own, showing what it waits for; then stop.
+        """Close ``session`` through its request door, showing what it waits for; then stop.
 
         The host's part runs first, here on the Kivy thread
-        (``_prepare_the_close``). The session's close then runs on its own
-        thread, so this one keeps drawing the progress and the Discard
-        button stays live; when the close returns, the app stops. Closed
-        on this thread instead, nothing would draw while it waits.
+        (``_prepare_the_close``). The session's close then runs as the
+        window's last request, so this thread keeps drawing the progress
+        and the Discard button stays live; when the close returns, the app
+        stops. Closed on this thread instead, nothing would draw while it
+        waits.
         """
         from ui.notification_popup import show_blocking_progress_popup
 
-        if self._close_thread is not None:
+        if self._close is not None:
             return
         self._prepare_the_close()
         popup, set_message, set_discard_shown = show_blocking_progress_popup(
@@ -1490,14 +1482,15 @@ class LumaViewProApp(TooltipMixin, App):
     def _run_the_close(
         self, session: 'ScopeSession', popup, set_message, set_discard_shown
     ) -> None:
-        """Run ``session``'s close on its own thread, keeping the close's popup current; stop the app when it returns."""
-        self._close_thread = threading.Thread(
-            target=self.rest.end_session, args=(session,), name='session-close', daemon=True
-        )
-        self._close_thread.start()
+        """Run ``session``'s close as the window's last request, keeping the close's popup current; stop the app when it returns.
+
+        A close that raised is reported by the request door, once, to the
+        log: the close removed the window's listener, so nothing is shown.
+        """
+        self._close = session.start_request(lambda: self.rest.end_session(session), label='CLOSE')
 
         def _watch(dt):
-            if self._close_thread.is_alive():
+            if not self._close.done():
                 work = session.live_work.work
                 message = (
                     'Finishing before LumaViewPro closes:\n'
@@ -1539,12 +1532,12 @@ class LumaViewProApp(TooltipMixin, App):
         """The host's part of a close, on the Kivy thread, before the session's own.
 
         Before the fit there is no window surface, server or plugin to
-        release: a close during bring-up mutes the notifications, as every
-        close does, and nothing more.
+        release, so a close during bring-up does nothing here. What these
+        steps report is shown; the session's own close mutes what its
+        teardown reports.
         """
         self._closing_begun = True
         if self._phase is not _Phase.FITTED:
-            self._mute_notifications()
             return
 
         # A client's take_control landing after the take-back below would
@@ -1556,8 +1549,6 @@ class LumaViewProApp(TooltipMixin, App):
         # offers its Discard before the session's own close has begun, and
         # the session would refuse a Discard that is not its holder's.
         run_unasked(ctx.session.take_back_control, 'CLOSE_TAKE_BACK_CONTROL')
-
-        self._mute_notifications()
 
         # The window stops listening to the scope and redrawing its position
         # before the scope is torn down: the teardown's own events would
@@ -1575,33 +1566,18 @@ class LumaViewProApp(TooltipMixin, App):
         # still unload. The session's close finds them unloaded.
         ctx.session.unload_plugins()
 
-    def _mute_notifications(self) -> None:
-        """Stop the notification popups for the rest of the process; the log still has every outcome."""
-        # Suppress notification-listener dispatch during shutdown so the user
-        # doesn't see 30+ error toasts as queued IO tasks fail against
-        # disconnecting hardware. Log lines still fire for post-mortem.
-        try:
-            from _lumascope.modules.notification_center import notifications
-
-            notifications.set_shutting_down(True)
-        except Exception as e:  # grain: ignore NAKED_EXCEPT
-            logger.warning(f'[LVP Main  ] Failed to suppress notifications on shutdown: {e}')
-
     def _shut_the_session_down(self, session: 'ScopeSession') -> None:
-        """The session's close: it stops a live run and recording, finishes the rest, then tears down."""
+        """The session's close: it stops a live run and recording, finishes the rest, then tears down.
+
+        Its raise is its caller's to report: the window's close request,
+        or ``on_stop``'s.
+        """
         logger.info('[LVP Main  ] session.shutdown()')
         from _lumascope.modules.caller import Caller, calling
-        from _lumascope.modules.exceptions import ScopeDisconnectFailedError
-        from _lumascope.modules.notification_center import notifications
 
-        try:
-            # On the close's own thread, or the Kivy thread from on_stop: the GUI's close.
-            with calling(Caller.GUI):
-                session.shutdown()
-        except ScopeDisconnectFailedError as e:
-            # Every teardown step has run; the window is closing, so the
-            # record is the log (notifications are muted).
-            notifications.report_outcome(e, solicited=False, category='Hardware')
+        # As the window's close request, or on the Kivy thread from on_stop: the GUI's close.
+        with calling(Caller.GUI):
+            session.shutdown()
 
     def on_stop(self) -> None:
         """Kivy lifecycle hook: close the session if no close did."""
@@ -1614,9 +1590,10 @@ class LumaViewProApp(TooltipMixin, App):
             # Reached without the window's close -- a platform quit -- or
             # after a close that raised part-way: the close runs here, on
             # this thread, and nothing draws while it waits. A close still
-            # running on its own thread is waited for by this call.
+            # running as the window's request is waited for by this call,
+            # and a raise is reported, once, to the log.
             self._prepare_the_close()
-            self.rest.end_session(session)
+            run_unasked(lambda: self.rest.end_session(session), 'CLOSE')
 
         logger.info('[LVP Main  ] LumaViewProApp exiting.', extra={'force_error': True})
 

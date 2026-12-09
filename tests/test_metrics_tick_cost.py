@@ -165,9 +165,13 @@ def system_tick_interval(sim_scope_a_session_composes):
             scheduler=scheduler,
             **kwargs,
         )
-        session.enable_metrics()
+        # The start the startup motion's end makes, called on a session the
+        # test builds with a recording scheduler, which create does not take;
+        # that the motion's end makes it is pinned in
+        # tests/guards/test_session_metrics_lifecycle.py.
+        session._start_metrics()
         tick = session.metrics_logger.tick_system_metrics
-        session.disable_metrics()
+        session._stop_metrics()
         (interval,) = [i for callback, i in scheduler.intervals if callback == tick]
         return interval
 

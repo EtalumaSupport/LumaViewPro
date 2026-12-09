@@ -69,7 +69,6 @@ from _lumascope.modules.activity_claim import (
 )
 from _lumascope.modules.caller import Caller
 from _lumascope.modules.exceptions import (
-    AlreadyStartedError,
     ArgumentRefusedError,
     ClaimStillLentError,
     CameraDriverRepairedNotice,
@@ -84,7 +83,6 @@ from _lumascope.modules.exceptions import (
     HARDWARE_STATE_REASONS,
     HardwareCommandRefusedError,
     HomingFailedError,
-    LaneCallStillRunningError,
     LiveFolderFileNotWrittenError,
     PathRefusedError,
     MissingPart,
@@ -136,7 +134,7 @@ from _lumascope.modules.lumascope_api.runtime_state import slots_holding
 from _lumascope.modules.manual_capture import ManualCaptureController
 from _lumascope.modules.notification_center import Notification, notifications
 from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
-from _lumascope.modules.manual_recording import ManualRecordingController
+from _lumascope.modules.manual_recording import ManualRecordingController, sweep_recording_scratch
 from _lumascope.modules.config_helpers import DisplayRates, log_environment_once
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.acquire_mode import AcquireMode
@@ -204,6 +202,7 @@ _COUNTED_WORK = (
     live_work.WorkKind.SUPPORT_REPORT,
     live_work.WorkKind.LOGS_ZIP,
     live_work.WorkKind.PLUGIN_RUN,
+    live_work.WorkKind.STARTUP,
 )
 
 # The session's work as a status names it while it is done ('Homing'), by
@@ -216,6 +215,7 @@ _WORK_WORDS = {
     live_work.WorkKind.SUPPORT_REPORT: 'Writing a support report',
     live_work.WorkKind.LOGS_ZIP: 'Writing a logs zip',
     live_work.WorkKind.PLUGIN_RUN: 'Running an engineering plugin',
+    live_work.WorkKind.STARTUP: 'Ending the startup',
 }
 
 
@@ -797,9 +797,7 @@ def _read_only(value):
     'open_remembered_protocol',
     'as_a_guarded_write',
     'status_at_edge',
-    'startup_motion_ended_by_the_close',
-    'enable_metrics',
-    'disable_metrics',
+    'attach_metrics_display',
 )
 class ScopeSession:
     """One microscope session: ``create`` brings the scope up, ``shutdown`` ends it.
@@ -858,18 +856,18 @@ class ScopeSession:
         # never a UI clock: a safety bound armed on a UI loop stops
         # when the UI freezes, and one timebase means the GUI, tests,
         # and headless all exercise the same path. Injectable so tests
-        # fire callbacks by hand. Metrics stay opt-in through
-        # enable_metrics; the scheduler existing does not start them.
+        # fire callbacks by hand. Metrics start at the startup motion's
+        # end; the scheduler existing does not start them.
         if scheduler is None:
             scheduler = ThreadingTimerScheduler(
                 name_prefix='LVP-SessionTimer',
                 on_callback_error=_scheduler_callback_error,
             )
         self._scheduler = scheduler
-        # The one store for "metrics are running"; enable_metrics /
-        # disable_metrics are its only writers. Host-serialized (main
-        # thread in the GUI): a threaded host must serialize
-        # enable_metrics / disable_metrics itself.
+        # The one store for "metrics are running"; _start_metrics and
+        # _stop_metrics are its only writers. Ordered without a lock: the
+        # start runs at the startup motion's end, and the close stops them
+        # only once it has waited for that motion.
         self._metrics_started = False
         # The host's read at create's entry, until the startup motion's end
         # takes it for the session's one reading; the reading once taken.
@@ -1727,7 +1725,7 @@ class ScopeSession:
 
     @contextlib.contextmanager
     def _count_in_flight(self, kind: str):
-        """Count a support report, logs zip or plugin run from its entry to its exit."""
+        """Count a support report, logs zip, plugin run or skipped startup motion from its entry to its exit."""
         with self._counted_lock:
             self._counted_work[kind] += 1
         try:
@@ -1968,6 +1966,65 @@ class ScopeSession:
         notifications.remove_listener(listener)
         self._outcome_listeners = [cb for cb in self._outcome_listeners if cb != listener]
 
+    @api(in_process=True)
+    def start_request[R](
+        self,
+        call: Callable[[], R],
+        *,
+        label: str,
+        redraw: Callable[[], None] | None = None,
+        stop: bool = False,
+    ) -> 'Operation[R]':
+        """Start a person's request from a window, off its UI thread; report what it raises, then redraw.
+
+        A window's one door for what a person asks of the scope: ``call``
+        runs on the session's one ordered worker, so requests run in the
+        order they were made and the window's thread stays free while
+        each waits on the scope. What ``call`` raises is reported once,
+        under ``UI:<label>``, as the person's answer: the outcome
+        listeners hear it and the log has it, so the window shows it from
+        its listener and writes no handler of its own. ``redraw``, when
+        given, then runs once on the UI thread (``set_ui_dispatcher``),
+        whatever the outcome, to show the state read back from the API.
+
+        A request sent after an earlier one waits for it, a ``stop``
+        request included: ``stop=True`` goes ahead of every request still
+        queued, not ahead of the one running. Work already running is
+        stopped through its own ``Operation.stop()``, which only asks and
+        may be called on the window's thread: a scan started here is
+        stopped through the ``Operation`` its start returned, read from
+        this request's result. A window's close is
+        ``start_request(session.shutdown, label=...)``, after the person's
+        earlier requests, in order; a request sent after it waits for the
+        whole close, so the close's escape, ``discard_pending_video``, is
+        called directly, never through here.
+
+        Args:
+            call: The request, closed over every value the window holds; it
+                reads no widget.
+            label: The request's name in the log; its outcome's category
+                is ``UI:<label>``.
+            redraw: Shows the API's state on the UI thread once the request
+                has ended; None for none.
+            stop: A Stop: ahead of every request still queued.
+
+        Returns:
+            The request's ``Operation``, settled before ``redraw`` is run:
+            with ``call``'s return (a ``start_`` member's own ``Operation``);
+            with what it raised, after it was reported, so reporting it
+            again shows nothing; with ``SessionClosingError``
+            (``'session_closing'``) when the session closed before it ran.
+            Its ``stop()`` does nothing.
+
+        Raises:
+            Nothing.
+        """
+        from _lumascope.modules.gui_request import submit_reported
+
+        return submit_reported(
+            call, redraw, label, stop=stop, lane=self.executor_bundle.worker_pool
+        )
+
     # ------------------------------------------------------------------
     # Factory helpers
     # ------------------------------------------------------------------
@@ -1984,7 +2041,9 @@ class ScopeSession:
         sets it once, before it builds a session; a host with no UI thread
         (a script, a REST server) never sets it. Callbacks still waiting for
         the UI thread go to the new dispatcher in their order, or with None
-        run here, each raise reported.
+        run here, each raise reported. A raise from ``dispatcher.schedule``
+        when this hands them over reaches this call; they keep waiting, and
+        setting a dispatcher again hands them over.
 
         Args:
             dispatcher: What hands each callback to the UI thread:
@@ -2035,7 +2094,8 @@ class ScopeSession:
 
         The scope is brought up before this returns (configured from the
         settings, then the camera start gate released) and is torn down by
-        ``shutdown()``.
+        ``shutdown()``. A recording scratch an earlier release left in the
+        live folder is deleted before anything records.
 
         Args:
             settings: The user configuration the session configures the
@@ -2497,6 +2557,7 @@ class ScopeSession:
         session._place_old_channel_blocks(old_channel_blocks)
         session._configure_scope(replaced)
         session._stop_acquiring_absent_channels()
+        sweep_recording_scratch(session.setting('live_folder'))
         # The one marker for "the session is up": a host measures its own
         # consumer's start against it. It says whether the camera is
         # grabbing, which a launch without a camera does not.
@@ -7454,7 +7515,7 @@ class ScopeSession:
     # session.scope.runtime_state.* -- so every command has exactly one
     # public spelling and the Session owns only what is session-scoped:
     # lifecycle (create / shutdown /
-    # start_startup_motion / startup_motion / enable_metrics / disable_metrics), the
+    # start_startup_motion / startup_motion), the
     # protocol runner, run-state queries, the settings-composition
     # getters above, and the members that apply a setting and store it
     # (a setting has one store, and it is the Session's).
@@ -7463,43 +7524,38 @@ class ScopeSession:
     # Lifecycle
     # ------------------------------------------------------------------
 
-    def enable_metrics(self, display: DisplayRates | None = None) -> None:
-        """Start the session's periodic metrics logging.
+    def attach_metrics_display(self, display: DisplayRates) -> None:
+        """Hand the session's metrics the host's live display, whose rates each system tick logs.
 
-        Logs the host's environment fingerprint (``[ENV METRICS]``) first,
-        then schedules the periodic ticks. Uses the session's scheduler and the
-        ``settings.profiling.metrics_interval_s`` cadence override when
-        present. Metrics stay opt-in by the call itself: a host that runs
-        the scope for others calls it -- the GUI does, and so does a
-        server host -- and a script that only drives the scope need not.
-
-        Args:
-            display: The host's live display (the GUI's), whose drawn
-                rate and frame intervals the system tick logs beside the
-                camera's. A host with no display passes none.
+        The display's drawn rate and frame intervals are logged beside the
+        camera's from the next tick on, whenever the metrics start: they
+        start at the startup motion's end. A host with no display hands
+        none.
 
         Raises:
-            AlreadyStartedError: ``'metrics_running'``, metrics are already
-                running; ``disable_metrics`` lets them start again. A second
-                start would silently overwrite the first's schedule and
-                orphan its events, ticking untracked forever. Still a
-                ``RuntimeError``.
+            Nothing.
         """
-        if self._metrics_started:
-            raise AlreadyStartedError(
-                'metrics_running',
-                'Metrics are already running; stop them before starting them again.',
-            )
+        self.metrics_logger.attach_display(display)
+
+    def _start_metrics(self) -> None:
+        """Start the session's periodic metrics logging, at its startup motion's end, once a session.
+
+        Logs the host's environment fingerprint (``[ENV METRICS]``) first,
+        once a process, then schedules the periodic ticks on the session's
+        scheduler, at the ``settings.profiling.metrics_interval_s`` cadence
+        when it is set.
+        """
         # Cadence resolution, in precedence order: an explicit setting wins
         # everywhere (a bench operator asking for a specific interval must be
         # honoured even on an engineering machine); otherwise engineering mode
-        # takes the sub-minute bench cadence; otherwise nothing is passed and
-        # the logger's own hourly default applies.
+        # takes the sub-minute bench cadence, for the gen2 depth and the
+        # handle and thread counts a short leak hunt reads; otherwise nothing
+        # is passed and the logger's own hourly default applies.
         #
         # The engineering flag is the session's, not settings['mode']: the
         # engineering plugin can turn it on when plugins load, so the settings
         # file and the flag disagree on exactly the machines that care. A host
-        # loads its plugins before it starts metrics.
+        # loads its plugins before it runs the startup motion.
         start_kwargs = {}
         interval_s = self._settings['profiling']['metrics_interval_s']
         if interval_s is not None:
@@ -7510,10 +7566,11 @@ class ScopeSession:
         # head the series they explain, so a post-mortem can read any tick
         # against the exact host state without the ticks repeating them.
         log_environment_once()
-        self.metrics_logger.start(self._scheduler, display=display, **start_kwargs)
+        self.metrics_logger.start(self._scheduler, **start_kwargs)
         self._metrics_started = True
-        # The settled startup footprint, on the session's timer so every host
-        # that starts metrics takes it; a shutdown before it fires cancels it.
+        # The settled startup footprint, on the session's timer so every
+        # session that starts metrics takes it; a shutdown before it fires
+        # cancels it.
         from _lumascope.lib import memory_profile
 
         if memory_profile.is_enabled():
@@ -7521,15 +7578,10 @@ class ScopeSession:
                 lambda: memory_profile.snapshot('cold_start_done'), COLD_START_SNAPSHOT_DELAY_S
             )
 
-    def disable_metrics(self) -> None:
-        """Stop the session's periodic metrics logging. Idempotent.
+    def _stop_metrics(self) -> None:
+        """Stop the session's periodic metrics logging, at the close. Idempotent.
 
-        Never shuts the scheduler itself down -- a shut scheduler
-        refuses all future schedules, and the host may start metrics
-        again with the same instance.
-
-        Raises:
-            Nothing.
+        Never shuts the scheduler itself down; the teardown does.
         """
         if not self._metrics_started:
             return
@@ -7544,8 +7596,8 @@ class ScopeSession:
         run, a recording, a home or a diagnostic asked for meanwhile, or
         still taking the scope once it has finished, raises
         ``SessionClosingError``); plugins unload, so a plugin's own work
-        stops through the ``unregister(ctx)`` its module may define, and
-        metrics stop; the live run is
+        stops through the ``unregister(ctx)`` its module may define; the
+        live run is
         stopped (its ending ``aborted`` / ``shutdown``) and a live recording
         is stopped. Then it waits, without a time limit, until
         ``live_work`` lists nothing: the run's writes and post-run builds,
@@ -7557,15 +7609,33 @@ class ScopeSession:
         images given up on, counted and reported. While it waits the close
         logs what it waits for.
 
-        Then the settings are saved once, the LEDs turned off, motion
+        Then metrics stop, the settings are saved once, the LEDs turned off, motion
         stopped, and the scope disconnected; the outcome listeners are
-        removed last.
+        removed last, a disconnect that raised included, so nothing after
+        the close reaches them.
+
+        For as long as it runs, no outcome is shown: every listener still
+        hears each one, its ``shown`` False, and the log has them all, so
+        the failures of work cut off by the teardown reach the log and the
+        support bundle, not a stack of popups on a closing window. The
+        close's end, finished or raised, shows outcomes again, so a session
+        brought up after it shows its own. The mute is the process's one
+        notification center's: while one session closes, another open in
+        the same process shows nothing either.
 
         Callable from any thread, a run's ``run_ended`` handler included.
         One close runs: a call on another thread while it runs waits for it
         and returns; a call after it is a logged no-op; a call from inside
         the close returns at once; a call that raised part-way can be called
-        again.
+        again. Called on a window's UI thread, it holds that thread for as
+        long as ``live_work`` lists anything, so a window closes through
+        its request door, ``start_request(session.shutdown, label=...)``,
+        after the person's earlier requests, and reads ``live_work``
+        meanwhile to show what it waits for; the request's ``Operation``
+        settling, and its redraw, are the window's cue that the close has
+        returned. A raise is then reported once, to the log and the
+        support bundle: the window's listeners were removed by the close,
+        so the window shows nothing of it.
 
         Raises:
             ScopeDisconnectFailedError: a part of the scope did not shut down
@@ -7577,6 +7647,7 @@ class ScopeSession:
                 logger.info('[Session  ] shutdown() called again -- nothing to do')
                 return
             finished = False
+            notifications.set_shutting_down(True)
             try:
                 self._finish_live_work()
                 self._save_at_close()
@@ -7584,6 +7655,7 @@ class ScopeSession:
                 finished = True
             finally:
                 self._activity_claim.end_closing(closed=finished)
+                notifications.set_shutting_down(False)
 
     _CLOSE_WAIT_LOG_S = 5.0
 
@@ -7598,9 +7670,6 @@ class ScopeSession:
         # Plugins first, while everything they hold still runs: an
         # unregister stops its own work and may wait for it.
         self.unload_plugins()
-        # Before the teardown, or the metrics' ticks would outlive the
-        # executors they snapshot.
-        self.disable_metrics()
         runner = self._sequenced_capture_runner
         if runner is not None:
             runner.force_reset(reason='session close')
@@ -7642,6 +7711,11 @@ class ScopeSession:
                 f'[Session  ] shutdown: the session finished its work after '
                 f'{time.monotonic() - started:.1f} s'
             )
+        # After the wait, which waits for the startup motion that starts the
+        # metrics, so a close begun as they start still stops them; before
+        # the teardown, or their ticks would outlive the executors they
+        # snapshot.
+        self._stop_metrics()
 
     def _save_at_close(self) -> None:
         """Stop the saver, then save the settings the session ended with, once.
@@ -7712,25 +7786,29 @@ class ScopeSession:
                         logger.warning(f'[Session  ] shutdown leds_off failed: {e}')
             except Exception as e:
                 logger.warning(f'[Session  ] leds_off submission failed during shutdown: {e}')
-        # The bundle stops its consumers before the lanes they consume: a
-        # consumer mid-iteration that finds its lane shut can hang on a
-        # dispatch that never fires. The display thread consumes the CAMERA
-        # lane; the protocol thread drives the IO, MOTION, CAMERA and FILE lanes.
-        self.executor_bundle.shutdown()
-        # disconnect() shuts the scope's lanes first, so nothing still
-        # queued on them runs after the off, then turns the LEDs off
-        # inline and bounded, stops motion, ends the motion monitor and
-        # unregisters the atexit hook; it is repeatable, so a host's own
-        # later disconnect is harmless.
-        self.scope.disconnect()
-        # After the disconnect, which can settle the moves it stops, so their
-        # done-callbacks run before the session reports itself closed.
-        from _lumascope.modules.operation import join_callback_thread
+        try:
+            # The bundle stops its consumers before the lanes they consume: a
+            # consumer mid-iteration that finds its lane shut can hang on a
+            # dispatch that never fires. The display thread consumes the CAMERA
+            # lane; the protocol thread drives the IO, MOTION, CAMERA and FILE lanes.
+            self.executor_bundle.shutdown()
+            # disconnect() shuts the scope's lanes first, so nothing still
+            # queued on them runs after the off, then turns the LEDs off
+            # inline and bounded, stops motion, ends the motion monitor and
+            # unregisters the atexit hook; it is repeatable, so a host's own
+            # later disconnect is harmless.
+            self.scope.disconnect()
+        finally:
+            # After the disconnect, which can settle the moves it stops, so their
+            # done-callbacks run before the session reports itself closed.
+            from _lumascope.modules.operation import join_callback_thread
 
-        join_callback_thread()
-        # Last, so a listener hears what the teardown itself reported.
-        for listener in list(self._outcome_listeners):
-            self.remove_outcome_listener(listener)
+            join_callback_thread()
+            # Last, so a listener hears what the teardown itself reported; in
+            # the finally, so a disconnect that raised leaves no listener for
+            # its caller's report to reach.
+            for listener in list(self._outcome_listeners):
+                self.remove_outcome_listener(listener)
 
     @api(in_process=True, stop='Operation.stop')
     def start_startup_motion(
@@ -7771,6 +7849,13 @@ class ScopeSession:
         move against a reference the home did not establish; the operation
         settles with None.
 
+        A close begun while the motion runs, a skip's as well, waits for it,
+        and the operation then settles with ``SessionClosingError``: the
+        close ended the startup, no host reading is kept, and what a host
+        does after the startup motion is not done. It is the close's answer,
+        a refusal a window neither shows nor reports. A defect raised while
+        the close runs settles as itself.
+
         ``skip_motion=True`` skips every step: no startup motion on any
         axis. The turret is left where it is, like the stage axes, in no
         known slot -- positioning it without a home would be an absolute
@@ -7780,11 +7865,16 @@ class ScopeSession:
         A scope whose model has no motor board (``scope.has_motor_board``
         False) has nothing to home, so it issues no startup motion either;
         nor does one whose motor board bring-up recorded as missing, which
-        bring-up's own report has already named. A skip takes nothing.
+        bring-up's own report has already named. A skip takes nothing; it
+        is live work (``'startup'``) until it ends, so the close waits for it.
 
-        The operation, a skip's as well, is done only once the session's
+        Every session that runs its startup motion starts its metrics at the
+        motion's end, once: the host's ``[ENV METRICS]`` line and the
+        periodic ticks in the metrics log, at the cadence read then, so a
+        host loads its plugins before it starts the motion. The operation, a
+        skip's as well, is done only once the metrics run and the session's
         host reading (``host_reading``) is kept, so a caller told the motion
-        has ended reads it.
+        has ended finds both.
 
         Args:
             skip_motion: If True, issue no startup motion at all.
@@ -7794,8 +7884,8 @@ class ScopeSession:
                 ``'scope_held'``: something already holds
                 the scope. Nothing was taken.
             SessionClosingError: ``'session_closing'``, the session's close
-                has begun, so its diagnostics lane takes no motion and no
-                skip. Nothing was started.
+                had begun: nothing was started. The operation settles with it
+                when the close begins while the motion runs.
         """
         from _lumascope.lib import log_helpers
 
@@ -7805,9 +7895,22 @@ class ScopeSession:
             self._take_the_host_reading()
 
         # On the diagnostics lane, because the host reading walks every
-        # process and a GUI asks for the motion on its UI thread.
+        # process and a GUI asks for the motion on its UI thread. Counted
+        # from here until its operation settles, however it settles, so the
+        # close waits for it as it waits for the motion's taking; read
+        # against the close only once counted, so a close that read no live
+        # work has already begun and is refused here.
         def skipped(why: str) -> Operation[None]:
-            return self._start_on_diagnostics_lane(skip, why=why)
+            counted = contextlib.ExitStack()
+            counted.enter_context(self._count_in_flight(live_work.WorkKind.STARTUP))
+            try:
+                self._refuse_once_closing()
+                started = self._start_on_diagnostics_lane(skip, why=why)
+            except BaseException:
+                counted.close()
+                raise
+            started.add_done_callback(lambda _settled: counted.close())
+            return started
 
         if skip_motion:
             return skipped('skip_motion asked; the turret is left where it is')
@@ -7847,24 +7950,32 @@ class ScopeSession:
         return Operation.following(waiter, stop=stop, first=release_if_unrun)
 
     def _take_the_host_reading(self) -> None:
-        """At the startup motion's end, read the host once, keep it, log it and tell what is past its line.
+        """At the startup motion's end, start the metrics, read the host once, keep it, log it and tell what is past its line.
 
         The motion's last step on its lane, so its operation is done only once
-        the reading is kept. Taken only at a motion that ended as the motion's
-        (homed, a reported failed home, a skip, STOP), never a defect's, which
-        raises before it, or the close's, and only once a session: a later
-        startup motion's end reads nothing.
+        the metrics run and the reading is kept. Taken only at a motion that
+        ended as the motion's (homed, a reported failed home, a skip, STOP),
+        never a defect's, which raises before it, and only once a session, for
+        a session ``create`` brought up: a later startup motion's end starts
+        and reads nothing.
 
         A read Windows refuses (``OSError``, its GPUs not listed) is reported
         and leaves no reading: the reading observes the PC, so the motion's
         end stands. Windows Update's reach is read once at the same moment,
         as a task of its own after the motion's, whatever this reading finds.
+
+        Raises:
+            SessionClosingError: the session's close has begun, before the
+                read or during it: the close ended the startup, and nothing
+                is kept or told. Read before the read too, so a close during
+                the motion does not wait out a read it would discard.
         """
-        if self.live_work.lifecycle != SessionLifecycle.OPEN:
-            return
+        self._refuse_once_closing()
         opened, self._host_opened = self._host_opened, None
         if opened is None:
             return
+        # Before the read, so a host whose read Windows refuses runs them too.
+        self._start_metrics()
         self._read_windows_update_later(solicited=False, category='Host')
         live_folder = self.setting('live_folder')
         try:
@@ -7872,6 +7983,7 @@ class ScopeSession:
         except OSError as refused:
             notifications.report_outcome(refused, solicited=False, category='Host')
             return
+        self._refuse_once_closing()
         reading = host_resources.reading_between(
             opened, settled, pathlib.Path(live_folder), self._drawing_gpu
         )
@@ -7941,24 +8053,10 @@ class ScopeSession:
         """
         return self._host_reading
 
-    def startup_motion_ended_by_the_close(self, done: concurrent.futures.Future) -> bool:
-        """Whether the session's close ended the settled startup motion, rather than the motion.
-
-        The close found the motion unstarted or began before it took the
-        scope (``SessionClosingError``), closed its lane while it ran
-        (``LaneCallStillRunningError`` ``'lane_closed'``), or has begun or
-        finished by the time the motion's end is read. A home, a reported
-        failed home, a skip, STOP and a defect are the motion's own ends.
-
-        Args:
-            done: The settled operation ``start_startup_motion`` returned.
-        """
-        exception = done.exception()
-        if isinstance(exception, SessionClosingError) or (
-            isinstance(exception, LaneCallStillRunningError) and exception.reason == 'lane_closed'
-        ):
-            return True
-        return self.live_work.lifecycle != SessionLifecycle.OPEN
+    def _refuse_once_closing(self) -> None:
+        """Raise ``SessionClosingError`` when the session's close has begun: the close ended the startup."""
+        if self._activity_claim.lifecycle != SessionLifecycle.OPEN:
+            raise SessionClosingError(None, work='start_startup_motion')
 
     @api(in_process=True)
     def startup_motion(

@@ -33,6 +33,14 @@ class UiDispatcher:
     it: a wait on that thread for something only a later delivery there can
     do would never return, and a run's waits refuse it.
 
+    ``schedule`` must not raise. A raise means the dispatcher cannot
+    deliver: it is reported once, under ``UI:DISPATCHER:<thread>``, and
+    nothing more is asked of it, so every callback waits, in its order,
+    until the host sets a dispatcher again, which hands them over. A
+    toolkit with no thread-safe post (Tk) gives a ``schedule`` that stores
+    the callable and calls it from the toolkit's own timer on its UI
+    thread.
+
     Attributes:
         schedule: A function with signature (func, timeout) that schedules
             func on the GUI thread. Typically Clock.schedule_once.
@@ -78,7 +86,10 @@ def _set_ui_dispatcher(dispatcher: UiDispatcher | None) -> None:
     at once, then hands the entries still waiting to the new dispatcher in
     their order, as one drain. None restores direct invocation and runs the
     waiting entries here, each raise reported as a post with no GUI reports
-    one, so nothing is left waiting and no raise escapes the swap.
+    one, so nothing is left waiting and no raise escapes the swap. A raise
+    from the new dispatcher's ``schedule`` when the swap asks it for the
+    waiting entries reaches the swap's caller, who asked for it; the entries
+    keep waiting for the next swap.
 
     Raises:
         BlockingCallRefusedError: ``'swap_in_delivery'``, called from inside a
@@ -99,6 +110,28 @@ def _set_ui_dispatcher(dispatcher: UiDispatcher | None) -> None:
         _run_inline(func)
     if asked:
         dispatcher.schedule(lambda dt: _drain(generation, dt), 0)
+
+
+def _ask_for_drain(dispatcher: UiDispatcher, generation: int) -> None:
+    """Ask ``dispatcher`` for a drain, reporting a raise rather than passing it on.
+
+    The asking thread is a lane, the camera thread or a drain's end, none of
+    which asked for anything: a raise into it would fail work that has
+    nothing to do with the GUI, and at a drain's end it would replace the
+    raise of the entry that failed, so the toolkit's handler would be told
+    the wrong fault. ``_drain_asked`` stays set, so no post asks this
+    dispatcher again and the raise is reported once; the entries wait in
+    their order for the next swap. Asking again at the next post instead
+    would stall every posting thread: Tk's ``after()`` from a worker once
+    its main loop has ended blocks about a second before it raises.
+    """
+    from _lumascope.modules.notification_center import notifications
+
+    thread = 'inline' if dispatcher.thread is None else dispatcher.thread.name
+    notifications.reported(
+        lambda: dispatcher.schedule(lambda dt: _drain(generation, dt), 0),
+        category=f'UI:DISPATCHER:{thread}',
+    )
 
 
 def ui_thread() -> threading.Thread | None:
@@ -169,7 +202,7 @@ def _post(key: Hashable, func: Callable) -> bool:
             return True
         _drain_asked = True
         generation = _generation
-    dispatcher.schedule(lambda dt: _drain(generation, dt), 0)
+    _ask_for_drain(dispatcher, generation)
     return True
 
 
@@ -224,7 +257,7 @@ def _ask_next_drain(generation: int) -> None:
         _drain_asked = bool(_queue)
         if not _drain_asked:
             return
-    dispatcher.schedule(lambda dt: _drain(generation, dt), 0)
+    _ask_for_drain(dispatcher, generation)
 
 
 def _run_inline(func: Callable) -> None:

@@ -103,7 +103,11 @@ def test_the_sessions_metrics_take_the_settled_footprint_on_its_timer(
     )
     snapshot_delays = []
     try:
-        session.enable_metrics()
+        # The start the startup motion's end makes, called on a session the
+        # test builds with a recording scheduler, which create does not take;
+        # that the motion's end makes it is pinned in
+        # tests/guards/test_session_metrics_lifecycle.py.
+        session._start_metrics()
         assert snapshots == [], 'taken on the timer, not by the call'
         # Every one-shot the metrics start asked for (the camera's first
         # temperature sample is one), fired by hand.
@@ -113,7 +117,7 @@ def test_the_sessions_metrics_take_the_settled_footprint_on_its_timer(
             if len(snapshots) > taken:
                 snapshot_delays.append(delay_s)
     finally:
-        session.disable_metrics()
+        session._stop_metrics()
         scheduler.shutdown()
 
     assert snapshots == ['cold_start_done']

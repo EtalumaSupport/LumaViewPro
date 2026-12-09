@@ -38,6 +38,7 @@ from PySide6.QtWidgets import QApplication, QProgressDialog, QPushButton
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.caller import Caller, calling
+from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
@@ -47,6 +48,7 @@ from qt.notifications import OutcomePresenter
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.simulation import SimulatedScope
+    from _lumascope.modules.operation import Operation
     from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP.qt.host')
@@ -116,7 +118,7 @@ class QtHost:
         self._closing_begun = False
         self._fitted = False
         self._start_questions_done = False
-        self._close_thread: threading.Thread | None = None
+        self._close_request: Operation | None = None
         self._close_dialog: QProgressDialog | None = None
         self._discard: QPushButton | None = None
 
@@ -198,14 +200,12 @@ class QtHost:
         self._fit(session)
 
     def _fit(self, session: ScopeSession) -> None:
-        from _lumascope.modules.manual_recording import sweep_recording_scratch
-
         self._fitted = True
         self.hold_watch.set_session(session)
-        # A crash in a pre-engine release can strand a recording scratch in
-        # the live folder; swept before anything records.
-        sweep_recording_scratch(session.setting('live_folder'))
         self.window.fit(session)
+        # The session's metrics, started at the startup motion's end, log
+        # this display's drawn rate beside the camera's.
+        session.attach_metrics_display(self.window.live_view)
         started = session.start_startup_motion(skip_motion=self.options.skip_motion)
         started.add_done_callback(
             lambda motion: schedule_ui(lambda dt: self._startup_motion_settled(session, motion))
@@ -214,14 +214,15 @@ class QtHost:
     def _startup_motion_settled(
         self, session: ScopeSession, motion: concurrent.futures.Future
     ) -> None:
-        if self._closing_begun or session.startup_motion_ended_by_the_close(motion):
+        # The window's close began, or the session's close ended the startup:
+        # its answer, a refusal shown and reported by nobody.
+        if self._closing_begun or isinstance(motion.exception(), SessionClosingError):
             return
         # Raised here, on the UI thread, where the loop's handler takes it.
         motion.result()
         self.window.panels_started()
         self._ask_about_rejected_settings(session)
         self.window.objective.ask(on_resolved=self._start_questions_settled)
-        session.enable_metrics(display=self.window.live_view)
         # The last step: from here the loop's handler reports a raise and
         # the window stays up.
         self.loop_handler.started = True
@@ -339,20 +340,17 @@ class QtHost:
         """The window's part of a close, on the UI thread, before the session's own.
 
         A held control session is taken back first, while the window still
-        listens and before the mute, so a take-back that raises is shown,
-        as Kivy's is; the close's Discard is then the window's to press. The
-        window stops listening to the scope before the scope is torn down,
-        and the notifications are muted so the teardown's own failures reach
-        the log, not a stack of boxes.
+        listens, so a take-back that raises is shown, as Kivy's is; the
+        close's Discard is then the window's to press. The window stops
+        listening to the scope before the scope is torn down; the session's
+        close mutes what its teardown reports, so those failures reach the
+        log, not a stack of boxes.
         """
-        from _lumascope.modules.notification_center import notifications
-
         self._closing_begun = True
         self.hold_watch.stop()
         if self._fitted:
             gui_request.run_unasked(self.session.take_back_control, 'CLOSE_TAKE_BACK_CONTROL')
             self.window.release()
-        notifications.set_shutting_down(True)
 
     def _show_close_dialog(self, words: str) -> None:
         dialog = QProgressDialog(words, None, 0, 0, self.window)
@@ -370,27 +368,26 @@ class QtHost:
     def _discard_pressed(self) -> None:
         gui_logger.button('DISCARD_REMAINING_VIDEO')
         session = self.bring_up.result()
-        gui_request.submit_reported(
-            session.discard_pending_video,
-            None,
-            'DISCARD_REMAINING_VIDEO',
-            lane=session.executor_bundle.worker_pool,
-            stop=True,
-        )
+        # Called here, never through the request door: the close is the
+        # door's running request, and the Discard is the close's escape.
+        gui_request.run_reported(session.discard_pending_video, None, 'DISCARD_REMAINING_VIDEO')
 
     def _run_the_close(self, session: ScopeSession) -> None:
-        """Run the session's close on its own thread, keeping the close's dialog current; quit when it returns."""
-        if self._close_thread is not None:
+        """Run the session's close as the window's last request, keeping the close's dialog current; quit when it returns.
+
+        A close that raised is reported by the request door, once, to the
+        log: the close removed the window's listener, so nothing is shown.
+        """
+        if self._close_request is not None:
             return
-        self._close_thread = threading.Thread(
-            target=self._shut_the_session_down, args=(session,), name='session-close', daemon=True
+        self._close_request = session.start_request(
+            lambda: self._shut_the_session_down(session), label='CLOSE'
         )
-        self._close_thread.start()
         timer = QTimer(self.window)
         timer.setInterval(int(CLOSE_WATCH_S * 1000))
 
         def watch() -> None:
-            if self._close_thread.is_alive():
+            if not self._close_request.done():
                 work = session.live_work.work
                 words = (
                     'Finishing before LumaViewPro closes:\n'
@@ -417,8 +414,8 @@ class QtHost:
     def _shut_the_session_down(session: ScopeSession) -> None:
         """The session's close, as the GUI; a held control session was taken back before it.
 
-        A raise ends this thread through the crash hook's thread handler,
-        which logs it; the watch sees the thread end and the window quits.
+        Its raise is the request door's to report, once, to the log; the
+        watch sees the request settle and the window quits.
         """
         logger.info('[LVP Qt    ] session.shutdown()')
         with calling(Caller.GUI):

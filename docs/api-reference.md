@@ -481,6 +481,7 @@ Session things are its members; hardware is `scope`
 | [`something_to_stop`](#ScopeSession.something_to_stop) | Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP lights on it). |
 | [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons). |
 | [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; return the started move (the window's Go To Focus). |
+| [`start_request`](#ScopeSession.start_request) | Start a person's request from a window, off its UI thread; report what it raises, then redraw. |
 | [`startup_motion`](#ScopeSession.startup_motion) | Run the standard startup motion, and wait for it. |
 | [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion without waiting for it; returns its `Operation`. |
 | [`status`](#ScopeSession.status) | What the scope is doing: its work, its axes and its camera, in one read. |
@@ -1261,7 +1262,8 @@ first, so every host logs as its settings say, bring-up included.
 
 The scope is brought up before this returns (configured from the
 settings, then the camera start gate released) and is torn down by
-`shutdown()`.
+`shutdown()`. A recording scratch an earlier release left in the
+live folder is deleted before anything records.
 
 **Args**
 
@@ -3300,7 +3302,9 @@ it dispatches, whichever session or scope it belongs to. A GUI host
 sets it once, before it builds a session; a host with no UI thread
 (a script, a REST server) never sets it. Callbacks still waiting for
 the UI thread go to the new dispatcher in their order, or with None
-run here, each raise reported.
+run here, each raise reported. A raise from `dispatcher.schedule`
+when this hands them over reaches this call; they keep waiting, and
+setting a dispatcher again hands them over.
 
 **Args**
 
@@ -3454,8 +3458,8 @@ First the close: from its first step nothing new takes the scope (a
 run, a recording, a home or a diagnostic asked for meanwhile, or
 still taking the scope once it has finished, raises
 `SessionClosingError`); plugins unload, so a plugin's own work
-stops through the `unregister(ctx)` its module may define, and
-metrics stop; the live run is
+stops through the `unregister(ctx)` its module may define; the
+live run is
 stopped (its ending `aborted` / `shutdown`) and a live recording
 is stopped. Then it waits, without a time limit, until
 `live_work` lists nothing: the run's writes and post-run builds,
@@ -3467,15 +3471,33 @@ finished run's file writer judged stuck (its `live_work` item's
 images given up on, counted and reported. While it waits the close
 logs what it waits for.
 
-Then the settings are saved once, the LEDs turned off, motion
+Then metrics stop, the settings are saved once, the LEDs turned off, motion
 stopped, and the scope disconnected; the outcome listeners are
-removed last.
+removed last, a disconnect that raised included, so nothing after
+the close reaches them.
+
+For as long as it runs, no outcome is shown: every listener still
+hears each one, its `shown` False, and the log has them all, so
+the failures of work cut off by the teardown reach the log and the
+support bundle, not a stack of popups on a closing window. The
+close's end, finished or raised, shows outcomes again, so a session
+brought up after it shows its own. The mute is the process's one
+notification center's: while one session closes, another open in
+the same process shows nothing either.
 
 Callable from any thread, a run's `run_ended` handler included.
 One close runs: a call on another thread while it runs waits for it
 and returns; a call after it is a logged no-op; a call from inside
 the close returns at once; a call that raised part-way can be called
-again.
+again. Called on a window's UI thread, it holds that thread for as
+long as `live_work` lists anything, so a window closes through
+its request door, `start_request(session.shutdown, label=...)`,
+after the person's earlier requests, and reads `live_work`
+meanwhile to show what it waits for; the request's `Operation`
+settling, and its redraw, are the window's cue that the close has
+returned. A raise is then reported once, to the log and the
+support bundle: the window's listeners were removed by the close,
+so the window shows nothing of it.
 
 **Raises**
 
@@ -3592,6 +3614,58 @@ The route answers the operation's job, `202` while it runs and `200` once it has
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
+<a id="ScopeSession.start_request"></a>
+### `ScopeSession.start_request`
+
+```python
+def start_request(
+    self,
+    call: Callable[[], R],
+    *,
+    label: str,
+    redraw: Callable[[], None] | None = None,
+    stop: bool = False,
+) -> Operation[R]
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Start a person's request from a window, off its UI thread; report what it raises, then redraw.
+
+A window's one door for what a person asks of the scope: `call`
+runs on the session's one ordered worker, so requests run in the
+order they were made and the window's thread stays free while
+each waits on the scope. What `call` raises is reported once,
+under `UI:<label>`, as the person's answer: the outcome
+listeners hear it and the log has it, so the window shows it from
+its listener and writes no handler of its own. `redraw`, when
+given, then runs once on the UI thread (`set_ui_dispatcher`),
+whatever the outcome, to show the state read back from the API.
+
+A request sent after an earlier one waits for it, a `stop`
+request included: `stop=True` goes ahead of every request still
+queued, not ahead of the one running. Work already running is
+stopped through its own `Operation.stop()`, which only asks and
+may be called on the window's thread: a scan started here is
+stopped through the `Operation` its start returned, read from
+this request's result. A window's close is
+`start_request(session.shutdown, label=...)`, after the person's
+earlier requests, in order; a request sent after it waits for the
+whole close, so the close's escape, `discard_pending_video`, is
+called directly, never through here.
+
+**Args**
+
+- `call`: The request, closed over every value the window holds; it reads no widget.
+- `label`: The request's name in the log; its outcome's category is `UI:<label>`.
+- `redraw`: Shows the API's state on the UI thread once the request has ended; None for none.
+- `stop`: A Stop: ahead of every request still queued.
+
+**Returns**
+
+The request's `Operation`, settled before `redraw` is run: with `call`'s return (a `start_` member's own `Operation`); with what it raised, after it was reported, so reporting it again shows nothing; with `SessionClosingError` (`'session_closing'`) when the session closed before it ran. Its `stop()` does nothing.
+
 <a id="ScopeSession.startup_motion"></a>
 ### `ScopeSession.startup_motion`
 
@@ -3665,6 +3739,13 @@ hears it) and ends the motion without the turret move -- an absolute
 move against a reference the home did not establish; the operation
 settles with None.
 
+A close begun while the motion runs, a skip's as well, waits for it,
+and the operation then settles with `SessionClosingError`: the
+close ended the startup, no host reading is kept, and what a host
+does after the startup motion is not done. It is the close's answer,
+a refusal a window neither shows nor reports. A defect raised while
+the close runs settles as itself.
+
 `skip_motion=True` skips every step: no startup motion on any
 axis. The turret is left where it is, like the stage axes, in no
 known slot -- positioning it without a home would be an absolute
@@ -3674,11 +3755,16 @@ skip is logged, and no outcome is told.
 A scope whose model has no motor board (`scope.has_motor_board`
 False) has nothing to home, so it issues no startup motion either;
 nor does one whose motor board bring-up recorded as missing, which
-bring-up's own report has already named. A skip takes nothing.
+bring-up's own report has already named. A skip takes nothing; it
+is live work (`'startup'`) until it ends, so the close waits for it.
 
-The operation, a skip's as well, is done only once the session's
+Every session that runs its startup motion starts its metrics at the
+motion's end, once: the host's `[ENV METRICS]` line and the
+periodic ticks in the metrics log, at the cadence read then, so a
+host loads its plugins before it starts the motion. The operation, a
+skip's as well, is done only once the metrics run and the session's
 host reading (`host_reading`) is kept, so a caller told the motion
-has ended reads it.
+has ended finds both.
 
 **Args**
 
@@ -3687,7 +3773,7 @@ has ended reads it.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'home_in_flight'` or `'scope_held'`: something already holds the scope. Nothing was taken.
-- `SessionClosingError`: `'session_closing'`, the session's close has begun, so its diagnostics lane takes no motion and no skip. Nothing was started.
+- `SessionClosingError`: `'session_closing'`, the session's close had begun: nothing was started. The operation settles with it when the close begins while the motion runs.
 
 **Outcomes**
 
@@ -11792,7 +11878,7 @@ of assuming silently, and a host renders it however it likes. The answer goes ba
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.
@@ -13534,6 +13620,14 @@ One value, so the thread can never be stale for the dispatcher beside
 it: a wait on that thread for something only a later delivery there can
 do would never return, and a run's waits refuse it.
 
+`schedule` must not raise. A raise means the dispatcher cannot
+deliver: it is reported once, under `UI:DISPATCHER:<thread>`, and
+nothing more is asked of it, so every callback waits, in its order,
+until the host sets a dispatcher again, which hands them over. A
+toolkit with no thread-safe post (Tk) gives a `schedule` that stores
+the callable and calls it from the toolkit's own timer on its UI
+thread.
+
 **Fields**
 
 - <a id="UiDispatcher.input_count"></a>`input_count`: `Callable[[], int] | None = None` -- The GUI's count of the input it is handling now (Kivy: the frame count of its clock), read on the UI thread, so a button handled in the same input as a refused edit knows of the refusal and does not act on the value the person just tried to change. None for a host with no inputs: no edit is ever taken as refused in the input now being handled.
@@ -14887,6 +14981,7 @@ so a holder's kind is its item's kind.
 - `support_report` -- a support report being written.
 - `logs_zip` -- a logs zip being written.
 - `plugin_run` -- a plugin's run, from its start to its end.
+- `startup` -- the startup's end when it moves nothing (a skipped startup motion): the host reading.
 - `still` -- a still being captured; a summed still counts its frames still to take in `left`.
 
 <a id="ZProjectMethod"></a>
@@ -14934,22 +15029,16 @@ A refusal; bases `Refusal`, `RuntimeError`.
 A start a session makes once was asked of a session that has made it.
 
 A host's lifecycle call, refused before anything is started twice: a
-second plugin load would register every plugin again, a second
-metrics start would orphan the first schedule as untracked,
-forever-ticking events, and a scope's composition wiring, given again,
+second plugin load would register every plugin again, and a scope's
+composition wiring, given again,
 would point it at a claim or settings its session does not hold. Still
 a `RuntimeError`, as it was documented.
 
 **Attributes**
 
-- `reason`: `'plugins_loaded'` -- this session already loaded its plugins; it never loads them again. `'metrics_running'` -- metrics are already running; the host that started them stops them before they start again. `'scope_composed'` -- this scope already belongs to a session, with its settings; it is given them once. `'bring_up_ended'` -- this scope's session has ended its bring-up; it is not configured again, and no write is made as bring-up's.
+- `reason`: `'plugins_loaded'` -- this session already loaded its plugins; it never loads them again. `'scope_composed'` -- this scope already belongs to a session, with its settings; it is given them once. `'bring_up_ended'` -- this scope's session has ended its bring-up; it is not configured again, and no write is made as bring-up's.
 
-| Reason | Cause | REST status |
-|---|---|---|
-| `bring_up_ended` | request | 422 |
-| `metrics_running` | state | 409 |
-| `plugins_loaded` | request | 422 |
-| `scope_composed` | request | 422 |
+Reasons `bring_up_ended`, `plugins_loaded`, `scope_composed`: cause request, REST 422.
 
 <a id="ArgumentRefusedError"></a>
 ### `lumascope.ArgumentRefusedError`
@@ -17025,7 +17114,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-method_invalid"></a>`method_invalid` | refusal | request | REST 422 | Method Not Usable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-method_not_allowed"></a>`method_not_allowed` | refusal | request | REST 405, the server | Method Not Allowed | -- |
 | <a id="reason-method_unreadable"></a>`method_unreadable` | refusal | request | REST 422 | Method File Unreadable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
-| <a id="reason-metrics_running"></a>`metrics_running` | refusal | state | REST 409 | Already Started | [`AlreadyStartedError`](#AlreadyStartedError) |
 | <a id="reason-missing_key"></a>`missing_key` | refusal | request | REST 422 | Value Missing | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-mixed_input_pixel_types"></a>`mixed_input_pixel_types` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
 | <a id="reason-mixed_pixel_types"></a>`mixed_pixel_types` | refusal | request | REST 422 | Images Not One Pixel Type | [`InputFramesUnusableError`](#InputFramesUnusableError) |

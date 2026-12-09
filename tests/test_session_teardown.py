@@ -213,3 +213,100 @@ class TestDisconnectShutsTheLanesFirst:
 
         assert 'error' in outcome, f'the queued led_on was not cancelled: {outcome}'
         assert board_on == [], f'the board was lit after disconnect: {board_on}'
+
+
+def _a_disconnect_that_reports_then_fail(scope, words):
+    """Make the motor board's disconnect report an outcome under the category *words*, as work cut off by a teardown does, then fail."""
+    from _lumascope.modules.notification_center import notifications
+
+    def report_then_fail():
+        notifications.report_outcome(RuntimeError(words), solicited=False, category=words)
+        raise RuntimeError('port gone')
+
+    # a stand-in by design: the simulated motor board has no failed-disconnect
+    # injection (a simulator gap); the session's close is the subject.
+    scope._motion_driver.disconnect = MagicMock(side_effect=report_then_fail)
+
+
+class TestTheCloseShowsNothingWhileItRuns:
+    """``shutdown``: no outcome is shown while it runs, its listeners are removed though the disconnect raised, and its end shows outcomes again."""
+
+    def test_a_failing_disconnect_is_heard_unshown_and_its_listener_removed(self, tmp_path):
+        heard = []
+        session = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            warn_pre_release=False,
+            outcome_listener=heard.append,
+        )
+        _a_disconnect_that_reports_then_fail(session.scope, 'cut off by the close')
+        try:
+            with pytest.raises(ScopeDisconnectFailedError):
+                session.shutdown()
+            during = [n for n in heard if n.category == 'cut off by the close']
+            assert [n.shown for n in during] == [False], (
+                f'the teardown outcome must be heard once and not shown: {during}'
+            )
+            from _lumascope.modules.notification_center import notifications
+
+            notifications.report_outcome(
+                RuntimeError('after the close'), solicited=True, category='after the close'
+            )
+            assert not any(n.category == 'after the close' for n in heard), (
+                'a close whose disconnect raised left its outcome listener registered'
+            )
+        finally:
+            session.scope._motion_driver.disconnect = MagicMock()
+            session.shutdown()
+
+    def test_a_close_that_raised_leaves_a_later_sessions_outcomes_shown(self, tmp_path):
+        first = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
+        )
+        _a_disconnect_that_reports_then_fail(first.scope, 'cut off by the first close')
+        with pytest.raises(ScopeDisconnectFailedError):
+            first.shutdown()
+        heard = []
+        second = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            warn_pre_release=False,
+            outcome_listener=heard.append,
+        )
+        try:
+            from _lumascope.modules.notification_center import notifications
+
+            notifications.report_outcome(
+                RuntimeError('the second session'), solicited=True, category='the second session'
+            )
+            assert [n.shown for n in heard if n.category == 'the second session'] == [True]
+        finally:
+            second.shutdown()
+            first.scope._motion_driver.disconnect = MagicMock()
+            first.shutdown()
+
+    def test_a_close_sent_through_the_door_reports_its_failed_disconnect_to_the_log_alone(
+        self, tmp_path, caplog
+    ):
+        """A window's close: its listener is gone by the raise, so the log is the one record."""
+        heard = []
+        session = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            warn_pre_release=False,
+            outcome_listener=heard.append,
+        )
+        _a_disconnect_that_reports_then_fail(session.scope, 'cut off by the close')
+        try:
+            close = session.start_request(session.shutdown, label='CLOSE')
+
+            raised = close.exception(timeout=60)
+            assert isinstance(raised, ScopeDisconnectFailedError)
+            assert not [n for n in heard if n.category == 'UI:CLOSE'], (
+                "the close's own report reached the window's listener"
+            )
+            logged = [r for r in caplog.records if r.exc_info and r.exc_info[1] is raised]
+            assert len(logged) == 1, f'the failed disconnect must be logged once: {logged}'
+        finally:
+            session.scope._motion_driver.disconnect = MagicMock()
+            session.shutdown()

@@ -2,9 +2,10 @@
 """The window's close: the GUI asks and shows; the Session closes.
 
 The window's X asks, naming what ``session.live_work`` lists, and then
-runs ``session.shutdown`` on a thread of its own, so the Kivy thread keeps
-drawing the progress and the Discard button stays live; the app stops when
-the close returns. The GUI does not stop a run or a recording, wait for
+sends ``session.shutdown`` through the session's request door
+(``start_request``), so the Kivy thread keeps drawing the progress and
+the Discard button stays live; the app stops when the close's request
+has settled. The GUI does not stop a run or a recording, wait for
 one, or decide what is still draining: the Session's close does each, the
 same for every host. Four structural invariants hold it there:
 
@@ -12,8 +13,9 @@ same for every host. Four structural invariants hold it there:
    Popup is modal only for in-canvas touch; ``on_request_close`` is an
    OS-level window event and fires again on a second X.
 2. The progress watch is an interval that stops itself by returning
-   False, once the close's thread has ended.
-3. The close runs ``shutdown`` on its own thread, not the Kivy thread.
+   False, once the close's request has settled.
+3. The close runs ``shutdown`` as the window's request, not on the Kivy
+   thread.
 4. Nothing in the GUI's close stops or waits for a run or recording, or
    reads the drains beneath the Session.
 
@@ -31,7 +33,7 @@ import pytest
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ENTRY_POINT = os.path.join(_REPO_ROOT, 'lumaviewpro.py')
 _APP_CLASS = 'LumaViewProApp'
-_CLOSE_ATTR = '_close_thread'
+_CLOSE_ATTR = '_close'
 
 
 def _module_tree():
@@ -101,7 +103,7 @@ def test_the_close_watch_stops_itself():
 
 
 def test_the_close_watch_stops_the_app_when_the_popups_dismiss_raises(centre_posts):
-    """Once the close's thread has ended, the app stops whatever the dismiss does.
+    """Once the close's request has settled, the app stops whatever the dismiss does.
 
     The watch is scheduled through ``schedule_ui_interval``, where a tick
     that raised runs again: a dismiss that raised would repeat every 0.2 s
@@ -123,7 +125,7 @@ def test_the_close_watch_stops_the_app_when_the_popups_dismiss_raises(centre_pos
     # collaborators, and lumaviewpro.py builds a widget tree at import
     namespace = {
         'self': types.SimpleNamespace(
-            _close_thread=types.SimpleNamespace(is_alive=lambda: False),
+            _close=types.SimpleNamespace(done=lambda: True),
             stop=lambda: stopped.append(True),
         ),
         'popup': types.SimpleNamespace(dismiss=_dismiss),
@@ -159,38 +161,35 @@ def test_the_close_attribute_has_a_class_level_default():
     declared = [
         target.id
         for node in class_node.body
-        if isinstance(node, ast.Assign)
-        for target in node.targets
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
         if isinstance(target, ast.Name) and target.id == _CLOSE_ATTR
     ]
 
     assert declared, f'{_APP_CLASS} must declare {_CLOSE_ATTR} at class level.'
 
 
-def test_the_window_close_runs_the_sessions_close_on_its_own_thread():
-    """shutdown runs on a thread the close starts, so the progress can draw.
+def test_the_window_close_runs_the_sessions_close_as_its_request():
+    """The close is sent through the session's request door, so the progress can draw.
 
     ``_run_the_close`` is every close's: the window's, and one that landed
-    during bring-up, handed the session when bring-up brings it up.
+    during bring-up, handed the session when bring-up brings it up. Its
+    request runs ``rest.end_session`` off the Kivy thread, after the
+    person's earlier requests.
     """
     close = _method(_app_class(_module_tree()), '_run_the_close')
 
-    threads = [
+    requests = [
         node
         for node in ast.walk(close)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
-        and node.func.attr == 'Thread'
+        and node.func.attr == 'start_request'
     ]
-    targets = [
-        kw.value.attr
-        for call in threads
-        for kw in call.keywords
-        if kw.arg == 'target' and isinstance(kw.value, ast.Attribute)
-    ]
+    sent = [_called(arg) for call in requests for arg in call.args]
 
-    assert targets == ['end_session'], (
-        f'_run_the_close must start one thread running rest.end_session: {targets}'
+    assert sent == [['self.rest.end_session']], (
+        f'_run_the_close must send one request running rest.end_session: {sent}'
     )
     assert 'shutdown' in _attrs(_method(_app_class(_module_tree()), '_shut_the_session_down'))
 

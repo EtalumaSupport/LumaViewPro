@@ -113,9 +113,6 @@ inside the recording's own folder, named for the folder:
 
 ## Stitching tiles into one image {#sec-pp-stitch}
 
-*Motorized XY stage only.* On a Lumascope without one, the
-[Stitch]{.guilabel} item isn't shown.
-
 Stitch joins the tiles of each tiled step (@sec-protocol-tiling) into one
 image: one image for each well, channel, Z-slice and scan. It places each
 tile where the stage was when the tile was taken, using the run's record,

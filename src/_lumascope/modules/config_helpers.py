@@ -425,17 +425,30 @@ def _on_plate(
 # ---------------------------------------------------------------------------
 
 
+# Whether this process has logged its environment line; the tests' fixture
+# clears it, so no test depends on which ran first.
+_environment_logged = False
+_environment_lock = threading.Lock()
+
+
 def log_environment_once() -> None:
     """Log fixed environment fingerprint -- system boot time, uptime, OS build,
     Pylon SDK version, Defender state. Once-per-startup pairs with the
     per-tick log_system_metrics surface so post-mortem can correlate a
     runtime metric trace against the host's exact version state.
 
-    Call once at startup before the periodic log_system_metrics schedule.
+    Once a process, whatever its sessions: a later call logs nothing. On
+    Windows the Defender read spawns PowerShell for up to 15 s, which a
+    second session would otherwise wait out for the same facts.
     Long-uptime hosts can be in pathological states (e.g. memory
     exhaustion at 632h that contaminated one perf-investigation run); without recording boot time, that contamination is
     invisible in post-hoc log analysis.
     """
+    global _environment_logged
+    with _environment_lock:
+        if _environment_logged:
+            return
+        _environment_logged = True
     import platform as _platform
 
     boot = common_utils.host_boot()
@@ -496,8 +509,8 @@ def log_environment_once() -> None:
 class DisplayRates(typing.Protocol):
     """A live display's own rates, which only a host with a display has.
 
-    The GUI hands its display down through ``ScopeSession.enable_metrics``;
-    a module never reaches up to it.
+    The GUI hands its display down through
+    ``ScopeSession.attach_metrics_display``; a module never reaches up to it.
     """
 
     def display_fps(self) -> float:

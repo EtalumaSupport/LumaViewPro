@@ -18,12 +18,14 @@ caller's to name.
 
 from __future__ import annotations
 
+import concurrent.futures
 import logging
 import threading
 import typing
 
 from _lumascope.modules import ui_queue
 from _lumascope.modules.caller import Caller, calling
+from _lumascope.modules.operation import Operation
 from _lumascope.modules.ui_queue import schedule_ui as _schedule_ui
 
 if typing.TYPE_CHECKING:
@@ -126,7 +128,7 @@ def submit_reported(
     stop: bool = False,
     lane: SequentialIOExecutor,
     budget_of: typing.Callable[..., object] | None = None,
-) -> None:
+) -> Operation:
     """Run an API call that may block off the GUI thread and report its outcome; then redraw.
 
     run_reported's twin for members that wait on a lane (hardware, a lane's
@@ -179,7 +181,17 @@ def submit_reported(
     carries the member's budget, so a member that runs for minutes is not
     logged as a slow task each time it succeeds. The cost is the member's;
     the GUI only says which member it called.
+
+    Returns:
+        The request's ``Operation``, settled where its redraw is run, so it
+        settles once on every path the redraw does: with the call's return
+        when it returned; with what it raised, reported first, when it
+        raised; with the executor's answer when the executor refused it or
+        let it go unrun; with ``SessionClosingError`` when the executor was
+        not taking work. LVP's own widgets ignore it; ``ScopeSession.start_request``
+        hands it to its caller.
     """
+    from _lumascope.modules.executor_registry import session_lane_closed
     from _lumascope.modules.sequential_io_executor import (
         PRIORITY_HIGH,
         PRIORITY_MED,
@@ -187,13 +199,34 @@ def submit_reported(
         IOTask,
     )
 
-    def _redraw():
+    request: Operation = Operation()
+    # The call's outcome once it has run: its return and what it raised.
+    ran: list[tuple[object, Exception | None]] = []
+
+    def _redraw(result: object = None, exception: BaseException | None = None):
+        # The task's own answer is None here when the call ran: the call's
+        # raise ended at the reporter, so the call's outcome is read from ran.
+        if ran:
+            result, exception = ran[0]
+        if exception is None:
+            concurrent.futures.Future.set_result(request, result)
+        else:
+            concurrent.futures.Future.set_exception(request, exception)
         _schedule_ui(lambda dt: _reported(redraw, label))
+
+    def _call():
+        # Kept for the request's Operation, then raised on to the reporter.
+        try:
+            result = call()
+        except Exception as raised:
+            ran.append((None, raised))
+            raise
+        ran.append((result, None))
 
     def _off_the_gui_thread():
         # The GUI's request, on whichever worker or lane runs it.
         with calling(Caller.GUI):
-            _reported(call, label)
+            _reported(_call, label)
 
     # The executor names a refused task by its action, so the action carries
     # the gesture's label rather than this wrapper's name.
@@ -203,9 +236,12 @@ def submit_reported(
         setattr(_off_the_gui_thread, SLOW_TASK_BUDGET_ATTR, budget)
 
     priority = PRIORITY_HIGH if stop else PRIORITY_MED
-    queued = lane.put(IOTask(action=_off_the_gui_thread, callback=_redraw, priority=priority))
+    queued = lane.put(
+        IOTask(action=_off_the_gui_thread, callback=_redraw, pass_result=True, priority=priority)
+    )
     if queued is None:
-        _redraw()
+        _redraw(exception=session_lane_closed(f'UI:{label}'))
+    return request
 
 
 def press_stop(stop_motion: typing.Callable[[], object]) -> None:

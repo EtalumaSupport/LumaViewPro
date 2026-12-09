@@ -3,13 +3,14 @@
 
 Started by ``qt.bench.run_target`` before the host's own script runs, so it
 holds no reference to any toolkit at import. It learns the session and the
-display through the two calls every host makes, ``ScopeSession.create`` and
-``ScopeSession.enable_metrics(display=...)``, wrapped as the API module is
-imported (``after_import``); nothing in ``src/`` is edited.
+display through the calls every host makes, ``ScopeSession.create``,
+``ScopeSession.attach_metrics_display`` (a window's, before its startup
+motion) and ``ScopeSession.start_startup_motion``, wrapped as the API module
+is imported (``after_import``); nothing in ``src/`` is edited.
 
-The window: measuring starts ``SETTLE_S`` after ``enable_metrics`` (the end
-of the start, so the startup motion is over and the shown channel is lit by
-then) and lasts ``seconds``. Then the figures are written as JSON and the
+The window: measuring starts ``SETTLE_S`` after the startup motion's
+operation settles (the end of the start, its metrics running, so the shown
+channel is lit by then) and lasts ``seconds``. Then the figures are written as JSON and the
 probe goes quiet; the host closes itself afterwards.
 
 The figures:
@@ -172,7 +173,8 @@ class Probe:
     def _wrap_session(self, module) -> None:
         cls = module.ScopeSession
         create = cls.create
-        enable_metrics = cls.enable_metrics
+        attach_metrics_display = cls.attach_metrics_display
+        start_startup_motion = cls.start_startup_motion
         probe = self
 
         @functools.wraps(create)
@@ -182,13 +184,20 @@ class Probe:
             probe._mark('session_created')
             return session
 
-        @functools.wraps(enable_metrics)
-        def metrics_enabled(session, display=None):
-            enable_metrics(session, display=display)
-            probe._started(session, display)
+        @functools.wraps(attach_metrics_display)
+        def display_attached(session, display):
+            attach_metrics_display(session, display)
+            probe._display = display
+
+        @functools.wraps(start_startup_motion)
+        def startup_motion_started(session, *args, **kwargs):
+            started = start_startup_motion(session, *args, **kwargs)
+            started.add_done_callback(lambda motion: probe._startup_settled(session, motion))
+            return started
 
         cls.create = staticmethod(created)
-        cls.enable_metrics = metrics_enabled
+        cls.attach_metrics_display = display_attached
+        cls.start_startup_motion = startup_motion_started
 
     def _wrap_live_view(self, module) -> None:
         cls = module.LiveView
@@ -222,10 +231,26 @@ class Probe:
     def _mark(self, name: str) -> None:
         self._marks.setdefault(name, round(time.time() - self._created_wall, 3))
 
-    def _started(self, session, display) -> None:
-        """``enable_metrics`` returned: the start is over; attach to the display and open the window."""
+    def _startup_settled(self, session, motion) -> None:
+        """The startup motion's operation settled, on the thread that settled it.
+
+        A start that did not finish opens no window: the host reports it
+        and the run writes what it has, marked incomplete. A window's
+        attach runs on its UI thread, where the old cue ran.
+        """
+        if motion.exception() is not None:
+            return
+        if self.target in ('qt', 'kivy'):
+            sys.modules['_lumascope.modules.ui_queue'].schedule_ui(
+                lambda dt: self._started(session)
+            )
+        else:
+            self._started(session)
+
+    def _started(self, session) -> None:
+        """The start is over, its metrics running: attach to the display and open the window."""
         self._mark('start_finished')
-        self._display = display
+        display = self._display
         if self.target == 'qt':
             self._attach_qt(session, display)
         elif self.target == 'kivy':

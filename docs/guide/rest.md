@@ -642,8 +642,11 @@ On the scope PC:
 - **The firewall.** The installer adds no firewall rule: only REST on a
   network address needs one. Windows asks, the first time LumaViewPro serves
   on a network, whether to allow it, and answering needs an administrator.
-  Allow it on Public networks too: a direct cable with fixed addresses is an
-  unidentified network, which Windows counts as Public. Canceling the prompt
+  Press **Show more** and tick both **Public networks** and **Private
+  networks** before **Allow**: Windows ticks only the type of the network the
+  PC is on at that moment, and a client may come in on the other, since a
+  direct cable with fixed addresses is an unidentified network, which Windows
+  counts as Public. Canceling the prompt
   makes Windows block LumaViewPro, and a block outranks any allow. Where no
   one can answer the prompt, or after a cancel, an administrator opens it in
   a Command Prompt run as administrator, the first line removing any block:
