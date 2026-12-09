@@ -7408,6 +7408,7 @@ rate, and whether a frame counts after a change. A still is
 | [`changes_in_force`](#ImagingAPI.changes_in_force) | Whether every change recorded is in force, so a frame arriving now counts. |
 | [`delivered_rate`](#ImagingAPI.delivered_rate) | Read the rate the camera delivered frames, and their bytes on the link. |
 | [`disable_streaming`](#ImagingAPI.disable_streaming) | Stop camera streaming, and wait. |
+| [`display_pixels`](#ImagingAPI.display_pixels) | `frame` as the live view shows it: 2-D 8-bit gray, for a window to draw. |
 | [`enable_streaming`](#ImagingAPI.enable_streaming) | Start the camera's live feed, and wait. |
 | [`judge_frame`](#ImagingAPI.judge_frame) | Whether `frame` counts for each source's last change, as a capture waits on it. |
 | [`read_streaming`](#ImagingAPI.read_streaming) | Whether the camera is currently acquiring frames. |
@@ -7535,6 +7536,49 @@ no camera connected: nothing is streaming. Dispatched as
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
 - 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected)
+
+<a id="ImagingAPI.display_pixels"></a>
+### `ImagingAPI.display_pixels`
+
+```python
+@staticmethod
+def display_pixels(frame: Frame, max_width: int | None = None) -> np.ndarray
+```
+
+Marks: in-process.
+
+`frame` as the live view shows it: 2-D 8-bit gray, for a window to draw.
+
+The same pixels the REST live view encodes: the frame shrunk to
+`max_width` first, then scaled from its own depth
+(`frame.significant_bits`) to 0-255. A color frame is shown as
+the mean of its channels, so the result is always 2-D (height,
+width), `uint8`. An 8-bit frame already no wider than
+`max_width` comes back as the frame's own read-only pixels, so
+a window that draws on the result draws on its own copy.
+
+Call it off the window's thread, in a frame listener
+(`add_frame_listener`) or a thread it hands to, and draw the
+result on the window's thread. Tk's `PhotoImage` reads it as a
+PGM with no imaging library::
+
+    pixels = session.scope.imaging.display_pixels(frame, max_width=800)
+    height, width = pixels.shape
+    pgm = b'P5 %d %d 255\n' % (width, height) + pixels.tobytes()
+    photo = tkinter.PhotoImage(data=pgm)  # on the window's thread
+
+**Args**
+
+- `frame`: A frame the camera delivered, as a frame listener is given it.
+- `max_width`: The widest the result may be, in pixels; never wider than the frame. None, the default, is half the frame's width.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'out_of_range'`, a `max_width` below 1.
+
+**Outcomes**
+
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range)
 
 <a id="ImagingAPI.enable_streaming"></a>
 ### `ImagingAPI.enable_streaming`
@@ -11243,7 +11287,7 @@ One step whose autofocus did not focus; the run went on at its fallback Z.
 ## `lumascope.Frame`
 
 In-process only: `image` has no wire form.  
-Taken by: [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame), [`SimulationAPI.exposed_under`](#SimulationAPI.exposed_under).  
+Taken by: [`ImagingAPI.display_pixels`](#ImagingAPI.display_pixels), [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame), [`SimulationAPI.exposed_under`](#SimulationAPI.exposed_under).  
 Handed to a callback of: [`ImagingAPI.remove_frame_listener`](#ImagingAPI.remove_frame_listener), [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register).  
 Delivered by: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener).
 
