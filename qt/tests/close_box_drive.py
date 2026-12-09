@@ -1,0 +1,126 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The Qt window's Closing box holds the window until the close ends, as Kivy's does.
+
+Run from an installation's root (``qt.testing.make_installation``), with no
+PYTHONPATH:
+
+    python -m qt.tests.close_box_drive
+
+It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
+the start has finished and its notice of this PC's resources, when the
+host's reading owes one, is answered OK, holds the session's close open and
+closes the window as a person would. While the Closing box shows it reads
+the box's modality and title-bar close, sends it the window system's close
+(the title bar, Alt+F4), presses Escape, closes every window as a platform
+quit does, and
+presses a panel button on the main window the way the window system
+delivers a press. Then it lets the close end. It prints, on one line after
+the mark, what it read.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+
+import lumaviewpro_qt
+from qt.testing import start_host_here
+
+REPORT_MARK = 'CLOSE_BOX_REPORT '
+
+_report: dict = {}
+
+
+def _drive(host, arguments) -> None:
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QCloseEvent
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton
+
+    from _lumascope.modules import host_resources
+    from qt.tests.host_drive import Steps
+
+    steps = Steps(host, _report)
+    # The session's close is held open until the box has been read.
+    release = threading.Event()
+
+    def start_noticed(session) -> bool:
+        """True once the start's notice, when the host reading owes one, is on screen and answered OK."""
+        reading = session.host_reading
+        if reading is None:
+            return False
+        if host_resources.judge(reading) is None:
+            return True
+        shown = [box for box in host.window.findChildren(QMessageBox) if box.isVisible()]
+        for box in shown:
+            box.button(QMessageBox.StandardButton.Ok).click()
+        return bool(shown)
+
+    def closing_box() -> QProgressDialog | None:
+        shown = [box for box in host.window.findChildren(QProgressDialog) if box.isVisible()]
+        return shown[0] if shown else None
+
+    def read_the_box(found: bool) -> None:
+        try:
+            _report['box_shown'] = found
+            if not found:
+                return
+            app = QApplication.instance()
+            box = closing_box()
+            _report['modality'] = box.windowModality().name
+            _report['close_button'] = bool(box.windowFlags() & Qt.WindowType.WindowCloseButtonHint)
+            app.sendEvent(box, QCloseEvent())
+            app.processEvents()
+            _report['after_window_system_close'] = box.isVisible()
+            QTest.keyClick(box, Qt.Key.Key_Escape)
+            app.processEvents()
+            _report['after_escape'] = box.isVisible()
+            app.closeAllWindows()
+            app.processEvents()
+            _report['after_platform_quit'] = box.isVisible()
+            button = next(
+                b
+                for b in host.window.findChildren(QPushButton)
+                if b.isVisible() and b.isEnabled() and b.window() is host.window
+            )
+            presses: list[str] = []
+            button.clicked.connect(lambda checked=False: presses.append(button.text()))
+            QTest.mouseClick(
+                host.window.windowHandle(),
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+                button.mapTo(host.window, button.rect().center()),
+            )
+            app.processEvents()
+            _report['presses_behind_the_box'] = presses
+        finally:
+            release.set()
+
+    @steps.closing_on_raise
+    def started(session) -> None:
+        def then(met: bool) -> None:
+            if not met:
+                raise RuntimeError("the start's notice was owed and never shown")
+            real_shutdown = session.shutdown
+
+            # A stand-in by design: the simulator's close ends before a box
+            # can be read, so the drive holds it open until the read is done.
+            def held_shutdown(*args, **kwargs):
+                release.wait(60)
+                return real_shutdown(*args, **kwargs)
+
+            session.shutdown = held_shutdown
+            host.request_close()
+            steps.wait(lambda: closing_box() is not None, read_the_box, seconds=30)
+
+        steps.wait(lambda: start_noticed(session), then, seconds=30)
+
+    host.run_when_started(started)
+
+
+if __name__ == '__main__':
+    lumaviewpro_qt._finish_automatically = _drive
+    code = start_host_here(['--simulate', '--quit-after=0'], background=True)
+    print(REPORT_MARK + json.dumps({'exit': code, **_report}))
+    sys.exit(0)

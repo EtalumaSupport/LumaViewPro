@@ -16,8 +16,8 @@ as it leaves.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
     QLabel,
@@ -38,6 +38,45 @@ _HEIGHT_OF_WINDOW = 0.3
 _STRETCHES = (3, 1, 1)
 
 
+class _OnlyItsWorkClosesIt(QObject):
+    """Refuses the ways a person or the window system closes the box it watches.
+
+    A close event (the title bar, Alt+F4, a platform quit) and the cancel
+    key (Escape, and Command+period on macOS), which a dialog answers with
+    ``reject()``. The key reaches the box's filter as it passes up from the
+    focused button.
+    """
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Close:
+            # Ignored, not only swallowed: the sender reads the event's
+            # acceptance to decide whether the box left the screen.
+            event.ignore()
+            return True
+        return event.type() == QEvent.Type.KeyPress and event.matches(
+            QKeySequence.StandardKey.Cancel
+        )
+
+
+def hold_the_window(dialog: QDialog) -> None:
+    """Make ``dialog`` hold the whole application until its own work takes it away, as Kivy's blocking popups do.
+
+    Modal over the whole application, with no title-bar close, and deaf to a
+    close the window system sends and to Escape, so only the dialog's own
+    buttons and its work's end (``done``, ``accept``, ``hide``) take it off
+    the screen.
+    Called before the dialog is shown.
+    """
+    dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+    # The window system draws a dialog's default buttons unless the hints
+    # are customized: macOS keeps its close button for the bare hint alone.
+    dialog.setWindowFlags(
+        (dialog.windowFlags() | Qt.WindowType.CustomizeWindowHint | Qt.WindowType.WindowTitleHint)
+        & ~Qt.WindowType.WindowCloseButtonHint
+    )
+    dialog.installEventFilter(_OnlyItsWorkClosesIt(dialog))
+
+
 def _main_window(widget: QWidget) -> QWidget:
     # The popup is sized by the main window, as Kivy's by its one window,
     # also when it opens over a dialog such as Object Analysis's.
@@ -55,8 +94,7 @@ class ProgressDialog(QDialog):
         self._title = title
         self._showing_outcome = False
         self.setWindowTitle(title)
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        hold_the_window(self)
         # Whether it is on the screen. A plain attribute, read safely after
         # Qt has deleted the popup, since the work may write to it later.
         self._open = True
@@ -116,14 +154,6 @@ class ProgressDialog(QDialog):
         # cannot be given a deleted popup.
         if self._open:
             QTimer.singleShot(round(seconds * 1000), self, self.dismiss)
-
-    def reject(self) -> None:
-        # Escape: Kivy's popup does not close on it.
-        pass
-
-    def closeEvent(self, event: QCloseEvent) -> None:
-        # A close the window system sends: only Cancel and the work's end close it.
-        event.ignore()
 
     def _cancel(self) -> None:
         # The popup goes; the work runs on.

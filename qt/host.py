@@ -45,6 +45,7 @@ from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, instal
 from qt.main_window import MainWindow, work_item_text
 from qt import questions
 from qt.notifications import OutcomePresenter
+from qt.progress_dialog import hold_the_window
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.simulation import SimulatedScope
@@ -360,6 +361,9 @@ class QtHost:
         discard.clicked.connect(self._discard_pressed)
         dialog.setCancelButton(discard)
         dialog.canceled.disconnect()
+        # Kivy's Closing popup holds the window: nothing behind it is pressed
+        # while the close drains, and only the close's end takes it away.
+        hold_the_window(dialog)
         dialog.setMinimumDuration(0)
         dialog.show()
         self._close_dialog = dialog
@@ -401,7 +405,8 @@ class QtHost:
                 return
             timer.stop()
             if self._close_dialog is not None:
-                self._close_dialog.close()
+                # Hidden, not closed: the box ignores every close event.
+                self._close_dialog.hide()
             self.window.allow_close()
             self.window.close()
             self.closed.set_result(None)

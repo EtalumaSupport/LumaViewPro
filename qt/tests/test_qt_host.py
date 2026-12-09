@@ -123,6 +123,47 @@ def test_a_take_back_that_raises_at_the_close_is_shown_and_the_window_still_clos
         installation.remove()
 
 
+def test_the_closing_box_holds_the_window_until_the_close_ends():
+    """While LumaViewPro closes, its Closing box stays and nothing behind it can be pressed, as Kivy's.
+
+    The box is modal over the whole application with no title-bar close; the
+    window system's close, Escape and a platform quit leave it on the screen, and a
+    press on a panel button behind it reaches nothing. The close then ends
+    and the window exits.
+    """
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_close_box_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.close_box_drive'],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'CLOSE_BOX_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        report = json.loads(line[len(mark) :])
+        assert 'raised' not in report, report
+        assert report['box_shown'] is True
+        assert report['modality'] == 'ApplicationModal'
+        assert report['close_button'] is False
+        assert report['after_window_system_close'] is True
+        assert report['after_escape'] is True
+        assert report['after_platform_quit'] is True
+        assert report['presses_behind_the_box'] == []
+        assert report['exit'] == 0
+    finally:
+        installation.remove()
+
+
 def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved_changes():
     """A typed interval is committed before the close asks, and the question names the unsaved protocol.
 
