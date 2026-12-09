@@ -135,7 +135,8 @@ def main(argv: list[str]) -> None:
     surface = QOffscreenSurface()
     surface.setFormat(fmt)
     surface.create()
-    context.makeCurrent(surface)
+    if not context.makeCurrent(surface):
+        raise SystemExit('the OpenGL 3.3 core context could not be made current on this machine')
     gl = context.functions()
     print(f'{gl.glGetString(0x1F01)} | {gl.glGetString(0x1F02)}')
 

@@ -30,17 +30,19 @@ import dataclasses
 import logging
 import threading
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QOffscreenSurface, QOpenGLContext
 from PySide6.QtWidgets import QApplication, QProgressDialog, QPushButton
 
+from _lumascope.lib.lumascope_error import Fault, RefusalCause
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from qt.live_view import GL_VERSION_NEEDED
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
 from qt.main_window import MainWindow, work_item_text
 from qt import questions
@@ -81,13 +83,48 @@ class HostOptions:
     skip_motion: bool = False
 
 
+class OpenGlNotAvailableError(Fault, RuntimeError):
+    """This PC gave the window no OpenGL it can draw with: no context, or one below ``GL_VERSION_NEEDED``.
+
+    Raised by ``drawing_gpu``, where the window first makes a context, so a
+    PC that cannot draw the window (a remote session, an old or missing
+    graphics driver) is told why, rather than the first OpenGL call crashing
+    or the live view drawing nothing. Its words name the version needed and
+    what the PC gave.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'opengl_not_available': None}
+    words_for_person = True
+    title = 'OpenGL Not Available'
+
+
+def _no_opengl(gave: str) -> OpenGlNotAvailableError:
+    major, minor = GL_VERSION_NEEDED
+    return OpenGlNotAvailableError(
+        f'LumaViewPro cannot draw its window: it needs OpenGL {major}.{minor}, and this PC '
+        f"gave {gave}. Update the graphics driver, or run LumaViewPro on the PC's own "
+        'screen rather than through a remote session.'
+    )
+
+
 def drawing_gpu() -> DrawingGpu:
-    """The GPU the window draws on, as an OpenGL context of the window's default format names it; on the UI thread."""
+    """The GPU the window draws on, as an OpenGL context of the window's default format names it; on the UI thread.
+
+    Raises:
+        OpenGlNotAvailableError: The context cannot be created or made
+            current, or is below ``GL_VERSION_NEEDED``.
+    """
     surface = QOffscreenSurface()
     surface.create()
     context = QOpenGLContext()
-    context.create()
-    context.makeCurrent(surface)
+    if not context.create():
+        raise _no_opengl('no OpenGL context')
+    if not context.makeCurrent(surface):
+        raise _no_opengl('an OpenGL context that could not be used')
+    got = context.format()
+    if (got.majorVersion(), got.minorVersion()) < GL_VERSION_NEEDED:
+        context.doneCurrent()
+        raise _no_opengl(f'OpenGL {got.majorVersion()}.{got.minorVersion()}')
     gl = context.functions()
     gpu = DrawingGpu(vendor=gl.glGetString(_GL_VENDOR), renderer=gl.glGetString(_GL_RENDERER))
     context.doneCurrent()
@@ -104,6 +141,9 @@ class QtHost:
 
     def __init__(self, options: HostOptions) -> None:
         self.options = options
+        # First: a PC that cannot draw the window is told so before anything is built.
+        self._gpu = drawing_gpu()
+        logger.info(f'[LVP Qt    ] drawing on {self._gpu.vendor} | {self._gpu.renderer}')
         self.loop_handler = LoopExceptionHandler()
         self.loop_handler.install()
         install_ui_dispatcher()
@@ -114,8 +154,6 @@ class QtHost:
         self.presenter = OutcomePresenter(self.bring_up)
         self.window = MainWindow(options.title, self.request_close)
         self.presenter.set_parent(self.window)
-        self._gpu = drawing_gpu()
-        logger.info(f'[LVP Qt    ] drawing on {self._gpu.vendor} | {self._gpu.renderer}')
         self._closing_begun = False
         self._fitted = False
         self._start_questions_done = False

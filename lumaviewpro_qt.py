@@ -216,18 +216,26 @@ def main(argv: list[str]) -> int:
         return 1
 
     from _lumascope.modules.caller import Caller, calling
-    from qt.host import HostOptions, QtHost
+    from _lumascope.modules.notification_center import notifications
+    from qt.host import HostOptions, OpenGlNotAvailableError, QtHost
 
-    host = QtHost(
-        HostOptions(
-            installation_path=installation_path,
-            settings=settings,
-            title=f'LumaViewPro {title_version} (Qt)',
-            simulate=arguments.simulate,
-            simulated=simulated,
-            skip_motion=arguments.skip_startup_motion,
+    try:
+        host = QtHost(
+            HostOptions(
+                installation_path=installation_path,
+                settings=settings,
+                title=f'LumaViewPro {title_version} (Qt)',
+                simulate=arguments.simulate,
+                simulated=simulated,
+                skip_motion=arguments.skip_startup_motion,
+            )
         )
-    )
+    except OpenGlNotAvailableError as no_opengl:
+        # Before the window exists: logged once, then told in a box of its own.
+        notifications.report_outcome(no_opengl, solicited=False, category='Host')
+        QMessageBox.critical(None, no_opengl.title, str(no_opengl))
+        instance_lock.close()
+        return 1
     if arguments.quit_after is not None:
         _finish_automatically(host, arguments)
     host.start()

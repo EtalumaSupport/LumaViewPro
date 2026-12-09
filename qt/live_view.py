@@ -160,6 +160,11 @@ void main() {
 """
 
 
+# The OpenGL the live view's shaders are written for (``#version 330 core``):
+# the version the window asks for, and the least it can draw with.
+GL_VERSION_NEEDED = (3, 3)
+
+
 def request_gl_format() -> None:
     """Ask for an OpenGL 3.3 core context with no multisampling; before the QApplication is built.
 
@@ -168,7 +173,7 @@ def request_gl_format() -> None:
     a paint waits for the display's refresh rather than tearing.
     """
     fmt = QSurfaceFormat()
-    fmt.setVersion(3, 3)
+    fmt.setVersion(*GL_VERSION_NEEDED)
     fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
     fmt.setSamples(0)
     fmt.setSwapInterval(1)
