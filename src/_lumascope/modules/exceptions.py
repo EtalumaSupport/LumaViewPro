@@ -5779,8 +5779,8 @@ class MoveNotCompletedError(_Umbrella, Exception):
     say that, so it raises instead of reporting a position nobody reached.
     ``except MoveNotCompletedError`` catches every way a move ends short;
     the child raised says which, and its kind with it: ``MoveFaultError``
-    when the move failed, ``MoveStoppedError`` when a stop or a later
-    command ended it.
+    when the move failed, ``MoveStoppedError`` when a stop ended it,
+    ``MoveSupersededError`` when a later command did.
 
     Attributes:
         axis: The axis whose move did not complete, an ``Axis``.
@@ -5868,12 +5868,13 @@ class MoveFaultError(Fault, MoveNotCompletedError):
 
 
 class MoveStoppedError(Notice, MoveNotCompletedError):
-    """A move was ended before it arrived by a stop or a later command: nothing failed.
+    """A move was ended before it arrived by a stop: nothing failed.
 
     A notice: the person whose move someone else stopped is told so, as
     information, and a REST caller is answered 409. The axis is where the
-    stop or the later command left it, which its position reports; after
-    the scope is closed its position is unknown.
+    stop left it, which its position reports; after the scope is closed its
+    position is unknown. A move a later command ended is
+    ``MoveSupersededError``.
 
     Attributes:
         reason: ``'stopped'`` -- a stop sent while it moved ended it:
@@ -5881,9 +5882,7 @@ class MoveStoppedError(Notice, MoveNotCompletedError):
             (that failure is reported once, as itself); a turret is then in
             no known slot. ``'lid_open_mid_move'`` -- the lid was opened while
             it moved, and the stage stopped every axis: no one's Stop, and a
-            run that meets it ends naming the lid. ``'superseded'`` --
-            another move or a home took the axis before this one arrived;
-            that command's own outcome says where the axis went.
+            run that meets it ends naming the lid.
     """
 
     _SENTENCES: ClassVar[dict[str, str]] = {
@@ -5892,19 +5891,39 @@ class MoveStoppedError(Notice, MoveNotCompletedError):
             "the microscope's lid was opened, so the stage stopped where it was. "
             'Close the lid to move it again.'
         ),
-        'superseded': 'another command on the {axis} axis was given before it arrived.',
     }
     titles: ClassVar[dict[str, str]] = {
         'stopped': ENDING_TITLES['stopped'],
         STOPPED_MID_MOVE['lid_open']: INTERLOCK_TITLES['lid_open'],
-        'superseded': 'Move Stopped',
     }
-    # The lid ends a move nobody stopped and needs the person; a stop or a
-    # later command only reports what someone asked for.
+    # The lid ends a move nobody stopped and needs the person; a stop only
+    # reports what someone asked for.
     notice_levels: ClassVar[dict[str, NoticeLevel]] = {
         'stopped': NoticeLevel.NONE,
         STOPPED_MID_MOVE['lid_open']: NoticeLevel.WARNING,
-        'superseded': NoticeLevel.NONE,
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
+
+
+class MoveSupersededError(Quiet, MoveNotCompletedError):
+    """A move was ended before it arrived by a later command on its axis: nothing failed.
+
+    Quiet: whoever gave the later command asked for it, and that command's
+    own outcome says where the axis went, so the move it replaced is
+    logged and shown to nobody -- a jog held down, a center asked again
+    mid-move. A REST caller is answered 409. Not a ``MoveStoppedError``,
+    which is told to the person whose move it ended; ``except
+    MoveNotCompletedError`` catches both.
+
+    Attributes:
+        reason: ``'superseded'`` -- another move or a home took the axis
+            before this one arrived; also a new target that ended a move
+            ``SimulationAPI.start_hold_axis`` held.
+    """
+
+    title = 'Move Stopped'
+    _SENTENCES: ClassVar[dict[str, str]] = {
+        'superseded': 'another command on the {axis} axis was given before it arrived.',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
@@ -5939,21 +5958,19 @@ class HoldEndedError(Notice, Exception):
     Attributes:
         axis: The axis the hold was on, an ``Axis``.
         reason: ``'stopped'`` -- a STOP ended the move, or came before it.
-            ``'superseded'`` -- a new target on the axis ended the held
-            move. ``'homed'`` -- a home of the axis ended it.
+            ``'homed'`` -- a home of the axis ended it.
             ``'released'`` -- the hold was cleared (``clear``) before the
-            move reached it.
+            move reached it. A new target on the axis that ended the held
+            move is ``MoveSupersededError``, as it is for any move.
     """
 
     _SENTENCES: ClassVar[dict[str, str]] = {
         'stopped': 'the motors were stopped first.',
-        'superseded': 'another target on the {axis} axis ended the held move.',
         'homed': 'the {axis} axis was homed.',
         'released': 'the hold was cleared.',
     }
     titles: ClassVar[dict[str, str]] = {
         'stopped': MoveStoppedError.titles['stopped'],
-        'superseded': MoveStoppedError.titles['superseded'],
         'homed': 'Hold Ended',
         'released': 'Hold Ended',
     }

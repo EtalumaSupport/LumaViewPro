@@ -4028,8 +4028,9 @@ class ScopeSession:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_go_to_bookmark``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_go_to_bookmark``.
@@ -4106,8 +4107,9 @@ class ScopeSession:
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see
                 ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended the move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took Z first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took Z first.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_go_to_channel_focus``.
                 Nothing was driven.
@@ -4508,8 +4510,9 @@ class ScopeSession:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
                 The channel and the preview are the step's.
             MotorStopFailedError: a move already started could not be
                 stopped, as ``start_go_to_step``.
@@ -4607,8 +4610,10 @@ class ScopeSession:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see
                 ``MotionAPI.start_move_z``.
-            MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
-                ``'superseded'``, the turret's move to the step's slot was ended.
+            MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, the
+                turret's move to the step's slot was ended.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took the turret first.
             CameraSettingFailedError: ``'camera_read_failed'``, the camera's gain
                 and exposure range could not be read after its last readout
                 change, naming the step's gain and exposure, and nothing
@@ -7205,11 +7210,13 @@ class ScopeSession:
                 ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
                 ``'faulted'``; see ``MotionAPI.start_move_z``. The slot is
                 unknown afterwards.
-            MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
-                ``'superseded'``, the Z park, the turret move or the Z
-                restore was ended; the slot is unknown afterwards, and Z
-                stays where the stop left it, as ``MotionAPI.move_turret``
-                says.
+            MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, the
+                Z park, the turret move or the Z restore was ended; the slot
+                is unknown afterwards, and Z stays where the stop left it, as
+                ``MotionAPI.move_turret`` says.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took the axis of the Z park, the turret move or the Z
+                restore first; the slot is unknown afterwards.
         """
         if not self._objective_changes(objective_id, 'select_objective'):
             return False
@@ -7240,8 +7247,8 @@ class ScopeSession:
             The pick's ``Operation``: its ``result()`` is whether the active
             objective changed, or raises as ``move_turret`` does --
             ``AxisStateUnknownError``, ``MoveFaultError``,
-            ``MoveStoppedError`` -- the slot unknown afterwards, and after
-            a stop Z where the stop left it.
+            ``MoveStoppedError``, ``MoveSupersededError`` -- the slot
+            unknown afterwards, and after a stop Z where the stop left it.
 
         Raises:
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,

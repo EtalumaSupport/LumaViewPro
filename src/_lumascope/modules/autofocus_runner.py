@@ -1295,11 +1295,7 @@ class AutofocusRunner:
         if move is None:
             return
         failure = move.exception()
-        if (
-            isinstance(failure, MoveStoppedError)
-            and failure.reason != 'superseded'
-            and self._run_ending.get() is None
-        ):
+        if isinstance(failure, MoveStoppedError) and self._run_ending.get() is None:
             self._ended_by_a_stop = True
             raise failure
 

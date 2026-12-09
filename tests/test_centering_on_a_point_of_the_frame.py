@@ -25,7 +25,7 @@ import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     HardwareCommandRefusedError,
-    MoveStoppedError,
+    MoveSupersededError,
     ObjectiveUnknownError,
     PositionOutOfRangeError,
 )
@@ -167,7 +167,7 @@ def test_a_point_asked_while_x_or_y_moves_is_centred_from_where_the_board_has_th
         simulation.clear()
     centred.result(timeout=_HOLD_WAIT_S)
 
-    with pytest.raises(MoveStoppedError) as replaced:
+    with pytest.raises(MoveSupersededError) as replaced:
         move.result(timeout=_HOLD_WAIT_S)
     assert replaced.value.reason == 'superseded'
     # Within a microstep of the held place plus the distance.

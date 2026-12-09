@@ -60,6 +60,7 @@ from _lumascope.modules.exceptions import (
     MoveFaultError,
     MoveNotCompletedError,
     MoveStoppedError,
+    MoveSupersededError,
     MoveWaitExpiredError,
     PositionOutOfRangeError,
     TRY_AGAIN,
@@ -303,8 +304,13 @@ class _Move:
         """What ended the move: None on arrival or while unsettled, else its error."""
         if self.outcome in (None, 'arrived'):
             return None
-        # Only a fault carries its object; the other endings are stops.
-        return self.fault or MoveStoppedError(self.axis, self.outcome)
+        # Only a fault carries its object; a later command's ending is its
+        # own class, quiet, and every other ending is a stop.
+        if self.fault is not None:
+            return self.fault
+        if self.outcome == 'superseded':
+            return MoveSupersededError(self.axis, self.outcome)
+        return MoveStoppedError(self.axis, self.outcome)
 
 
 @api_fields('axis', 'axis_position')
@@ -3320,8 +3326,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_to_plate``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_to_plate``.
@@ -3398,8 +3405,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_to_plate``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_to_plate_nearest``.
@@ -3505,8 +3513,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_to_plate``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_to_well``.
@@ -3642,8 +3651,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_xy``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_xy``. Nothing was
@@ -3666,7 +3676,7 @@ class MotionAPI:
         As ``start_move_xy``. Each distance is added to the axis's board
         target, so a move still under way on it is added to, and every
         target is read and refused before either axis drives. The move
-        added to then ends ``MoveStoppedError`` ``'superseded'`` at once,
+        added to then ends ``MoveSupersededError`` at once,
         though the stage still travels its distance: of moves added one to
         another, only the last one's operation ends with the motion.
 
@@ -3728,8 +3738,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_xy_by``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_xy_by``. Nothing
@@ -3783,7 +3794,7 @@ class MotionAPI:
             ``'faulted'``, each leaving Z UNKNOWN;
             ``MoveStoppedError`` ``'stopped'``, a stop the board took while
             it moved, or ``'lid_open_mid_move'``, the lid opened while it moved;
-            ``MoveStoppedError`` ``'superseded'``, another move or
+            ``MoveSupersededError`` ``'superseded'``, another move or
             a home took Z first. The outcome is the one the move ended
             with, however late it is read. Its ``stop()`` is
             ``stop_motion`` while this move still has Z, and nothing once
@@ -3850,8 +3861,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_z``. Nothing was
                 driven.
@@ -3871,8 +3883,8 @@ class MotionAPI:
         """Start Z moving by a distance, in um; return the started move.
 
         The distance is added to Z's board target, so a move still under
-        way is added to: that move then ends ``MoveStoppedError``
-        ``'superseded'`` at once, though the stage still travels its
+        way is added to: that move then ends ``MoveSupersededError``
+        at once, though the stage still travels its
         distance, and only the last of moves added one to another ends with
         the motion. A move by a distance takes no approach from below
         unless ``approach_from_below`` asks for one.
@@ -3936,8 +3948,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_z_by``. Nothing
                 was driven.
@@ -4028,7 +4041,7 @@ class MotionAPI:
         is asked, plus ``RuntimeState.frame_point_distance`` for that
         point: a move to a place, never a distance added to a target. Asked
         while X or Y moves, it replaces the move under way, whose operation
-        ends ``MoveStoppedError`` ``'superseded'``; the stage goes to the
+        ends ``MoveSupersededError``; the stage goes to the
         point as the board placed the stage at the ask, so a frame taken
         while the stage covered ground is off by what it covered since.
         Its refusals come in this order: the arguments, the lane's, an
@@ -4399,11 +4412,13 @@ class MotionAPI:
                 ``'monitor_ended_mid_move'``, or ``'faulted'``. The slot is
                 unknown afterwards, whichever of the three it was.
             MoveStoppedError: ``'stopped'``, a stop ended one of the three;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took its axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
                 The slot is unknown afterwards, and Z stays where the stop
                 left it, parked or part way back: the focus height is lost,
                 and the next change puts Z back where this one left it.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took the axis of one of the three first. The slot is unknown
+                afterwards.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread; nothing was started.
         """
@@ -4494,8 +4509,9 @@ class MotionAPI:
                 ``'status_unread'`` or ``'monitor_ended_mid_move'``;
                 else ``'faulted'``).
             MoveStoppedError: An axis it waited for ended UNKNOWN after a
-                STOP ended its move, as the close's does: ``'stopped'``, or
-                ``'superseded'``.
+                STOP ended its move, as the close's does: ``'stopped'``.
+            MoveSupersededError: ``'superseded'``, an axis it waited for
+                was taken by another move or a home.
             MoveWaitExpiredError: ``'still_moving'``, a ``TimeoutError``: an
                 axis was still moving when ``timeout_s`` ran out; its state
                 is left to its own move.
