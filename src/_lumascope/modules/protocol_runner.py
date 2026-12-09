@@ -1281,15 +1281,12 @@ class ProtocolRunner:
         else:
             parent_dir = pathlib.Path(parent_dir)
 
-        autogain_settings = config_helpers.get_auto_gain_settings(settings)
-
         plan = self._executor.prepare(
             protocol=protocol,
             run_mode=run_mode,
             max_scans=max_scans,
             parent_dir=parent_dir,
             enable_image_saving=enable_image_saving,
-            autogain_settings=autogain_settings,
             events=events,
             return_to_position=return_to_position,
             composite_thresholds_percent=composite_thresholds_percent,

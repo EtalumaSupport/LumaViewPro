@@ -29,7 +29,6 @@ from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from tests.test_protocol_execution import (  # noqa: F401 -- pytest fixtures
     COMPLETION_TIMEOUT,
-    _make_autogain_settings,
     _make_image_capture_config,
     _make_multi_step_protocol,
     _make_tile_grid_steps,
@@ -48,7 +47,6 @@ def _start_run(executor, tmp_path, done):
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
         image_capture_config=_make_image_capture_config(),
-        autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
         max_scans=1,
         events=RunEvents(run_ended=lambda *ended: done.set()),
@@ -317,7 +315,6 @@ def _start_run_and_let_it_fail(executor, tmp_path):
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
         image_capture_config=_make_image_capture_config(),
-        autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
         max_scans=1,
     )

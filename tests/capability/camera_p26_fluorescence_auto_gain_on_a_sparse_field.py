@@ -1,7 +1,8 @@
 """Camera P26: where fluorescence auto-gain settles on a sparse field, by its target and gain limit.
 
 #876's beads saturated under auto-gain because the camera's loop aims the
-frame's mean at its target (0.3 of full scale shipped): bright beads on a
+frame's mean at its target (0.3 of full scale then, for every kind of light;
+fluorescence ships at 0.1 since): bright beads on a
 black background reach that mean only once the beads clip. Eric's ruling: a
 small percentage of clipped pixels may stand, the percentage chosen from
 what looks good on the bench. This records the choice's evidence. On the
@@ -64,7 +65,7 @@ def _args():
         '--targets',
         type=_numbers,
         default=(0.3, 0.2, 0.1, 0.05),
-        help='brightness targets, fractions of full scale; 0.3 is the shipped one',
+        help='brightness targets, fractions of full scale; 0.1 is the shipped fluorescence one',
     )
     parser.add_argument('--max-gains', type=_numbers, default=(20.0, 15.0), help='gain limits, dB')
     parser.add_argument('--settle-s', type=float, default=10.0 if HARDWARE else 1.0)
@@ -116,9 +117,7 @@ def _probe(session, args):
         scope.motion.move_z(args.z)
     figure('field', {'x_mm': args.x, 'y_mm': args.y, 'z_um': args.z})
     layer = session.get_channel_configs([args.layer])[args.layer]
-    channel_arm = AutoGainSettings.of_stored(session.settings['auto_gain']).for_channel(
-        args.layer, session.settings['auto_gain']['max_exposure_ms']
-    )
+    channel_arm = AutoGainSettings.for_channel(args.layer, session.settings['auto_gain'])
     figure(
         'layer',
         {

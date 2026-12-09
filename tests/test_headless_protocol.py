@@ -272,19 +272,12 @@ class TestHeadlessProtocolExecution:
                 def on_ended(_ended):
                     done.set()
 
-                autogain_settings = {
-                    'target_brightness': 0.3,
-                    'min_gain_db': 0.0,
-                    'max_gain_db': 20.0,
-                }
-
                 image_capture_config = ImageCaptureConfig.from_image_mode('8bit')
 
                 plan = executor.prepare(
                     protocol=protocol,
                     run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
                     image_capture_config=image_capture_config,
-                    autogain_settings=autogain_settings,
                     parent_dir=tmp_path / 'output',
                     max_scans=1,
                     events=RunEvents(run_ended=on_ended),

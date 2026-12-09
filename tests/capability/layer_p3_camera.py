@@ -3,7 +3,7 @@
 import traceback
 import harness
 from tests.stock_channels import LED0
-from _lumascope.modules.lumascope_api.camera import CameraAutoMode
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
 s, live = harness.make_session('p3')
 im = s.scope.imaging
@@ -33,8 +33,8 @@ try:
     )
     step('set_gain_db(1e6)', lambda: (im_camera.set_gain_db(1e6), im_camera.read_gain_db()))
     print('camera_supports_auto_gain:', s.scope.capabilities.camera_supports_auto_gain, flush=True)
-    ag = s.get_auto_gain_settings()
-    print('session.get_auto_gain_settings():', ag, flush=True)
+    ag = AutoGainSettings.for_channel('BF', s.setting('auto_gain'))
+    print("AutoGainSettings.for_channel('BF', ...):", ag, flush=True)
     step(
         'set_auto_gain(CameraAutoMode.CONTINUOUS, ag)',
         lambda: im_camera.set_auto_gain(CameraAutoMode.CONTINUOUS, ag),

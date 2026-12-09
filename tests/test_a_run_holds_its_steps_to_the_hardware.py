@@ -38,7 +38,6 @@ from tests.test_protocol_execution import (  # noqa: F401 -- pytest fixtures
 )
 from tests.test_run_refusal_contract import (
     COMPLETION_TIMEOUT,
-    _make_autogain_settings,
     _make_image_capture_config,
 )
 
@@ -54,7 +53,6 @@ def _prepare(executor, protocol, tmp_path, **overrides):
             'protocol': protocol,
             'run_mode': SequencedCaptureRunMode.SINGLE_SCAN,
             'image_capture_config': _make_image_capture_config(),
-            'autogain_settings': _make_autogain_settings(),
             'parent_dir': tmp_path / 'output',
             'max_scans': 1,
             **overrides,

@@ -54,7 +54,6 @@ from _lumascope.modules.channel_record import release_colors
 from _lumascope.modules.coord_transformations import PlateLocation
 from tests.stock_channels import LED0, LED1, LED2
 from tests.protocol_fixtures import protocol_from_file, protocol_of
-from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 # ---------------------------------------------------------------------------
@@ -64,10 +63,6 @@ from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 COMPLETION_TIMEOUT = 20  # seconds
 # A bound only on a stuck file lane: a loaded host can take seconds to write.
 FILES_WAIT_S = 60
-
-
-def _make_autogain_settings():
-    return AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
 
 
 def _make_image_capture_config():
@@ -294,7 +289,6 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
         protocol=protocol,
         run_mode=run_kwargs.pop('run_mode', SequencedCaptureRunMode.SINGLE_SCAN),
         image_capture_config=run_kwargs.pop('image_capture_config', _make_image_capture_config()),
-        autogain_settings=run_kwargs.pop('autogain_settings', _make_autogain_settings()),
         parent_dir=tmp_path / 'output',
         max_scans=run_kwargs.pop('max_scans', 1),
         events=dataclasses.replace(events, run_ended=on_ended, step_started=heartbeat),
@@ -1300,7 +1294,6 @@ class TestExecuteCancellation:
             protocol=proto,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
             image_capture_config=_make_image_capture_config(),
-            autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
             max_scans=1,
             events=events,
@@ -1622,7 +1615,6 @@ class TestExecutorEdgeCases:
                 protocol=proto,
                 run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
                 image_capture_config=_make_image_capture_config(),
-                autogain_settings=_make_autogain_settings(),
                 parent_dir=tmp_path / 'output',
                 max_scans=1,
                 events=RunEvents(run_ended=lambda _ended: done.set()),

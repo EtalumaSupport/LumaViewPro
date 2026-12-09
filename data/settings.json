@@ -170,7 +170,11 @@
     "live_view_fps": 30,
     "capture_shown_s": 2,
     "auto_gain": {
-        "target_brightness": 0.3,
+        "target_fraction": {
+            "transmitted": 0.3,
+            "fluorescence": 0.1,
+            "luminescence": 0.3
+        },
         "min_gain_db": 0.0,
         "max_gain_db": 20.0,
         "max_exposure_ms": {

@@ -29,7 +29,7 @@ from _lumascope.modules.protocol_run_loop import ProtocolRunLoop
 
 from _lumascope.drivers.exceptions import CameraReadFailedError
 from _lumascope.modules.lumascope_api import Lumascope
-from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
+from _lumascope.modules.lumascope_api.camera import CameraAutoMode
 from _lumascope.modules.lumascope_api.illumination import LedTransition, LedTransitionCtx
 from _lumascope.modules.axes import Axis, AxisState
 from _lumascope.modules.scope_parts import Board
@@ -393,7 +393,6 @@ class RunPlan:
     # protocol's file's, else what its kind calls a protocol with no file.
     protocol_file_name: str
     image_capture_config: image_mode.ImageCaptureConfig
-    autogain_settings: AutoGainSettings
     events: RunEvents
     n_scans: int | None
     parent_dir: pathlib.Path | None
@@ -411,10 +410,11 @@ class RunPlan:
     keep_led_between_steps: bool
     return_to_position: PlateLocation | None
     stage_offset: StageOffset
-    # The per-class AG/AE exposure ceilings ({'fluorescence': 200.0, ...}),
-    # read from the scope's settings at prepare as the offset is, so no
-    # caller can leave them out.
-    ag_ae_max_exposure_ms: dict
+    # The stored ``auto_gain`` block, a copy read from the scope's settings
+    # at prepare as the offset is, so no caller can leave it out and a
+    # settings write mid-run does not reach the run: each step's arm is
+    # composed from it for the step's channel (AutoGainSettings.for_channel).
+    auto_gain: dict
     # The settings-derived run values, resolved once by the caller that
     # owns the settings (config_helpers.get_sequenced_run_settings) and
     # frozen here so a mid-run toggle cannot make some steps of one scan
@@ -1450,7 +1450,6 @@ class SequencedCaptureRunner:
         protocol: Protocol,
         run_mode: SequencedCaptureRunMode,
         image_capture_config: image_mode.ImageCaptureConfig,
-        autogain_settings: AutoGainSettings,
         *,
         parent_dir: pathlib.Path | None = None,
         enable_image_saving: bool = True,
@@ -1765,7 +1764,7 @@ class SequencedCaptureRunner:
                 return_to_position, protocol.labware_id
             )
         stage_offset = self._scope.runtime_state.stage_offset
-        ag_ae_max_exposure_ms = self._scope.read_setting('auto_gain.max_exposure_ms')
+        auto_gain = self._scope.read_setting('auto_gain')
 
         # A gate about where the run SAVES rather than about the instrument,
         # after every instrument gate. Without it a bad save location is
@@ -1849,9 +1848,6 @@ class SequencedCaptureRunner:
             # Frozen value object -- immutable by construction, so the plan
             # holds a true snapshot without copying.
             image_capture_config=image_capture_config,
-            # Frozen value object, as the capture config is: a settings
-            # change mid-run does not reach the in-flight scan.
-            autogain_settings=autogain_settings,
             events=events if events is not None else RunEvents(),
             n_scans=n_scans,
             parent_dir=parent_dir,
@@ -1869,7 +1865,7 @@ class SequencedCaptureRunner:
             video_max_fps=video_max_fps,
             video_sizing_fps=video_fps,
             frame_sizing=frame_sizing,
-            ag_ae_max_exposure_ms=ag_ae_max_exposure_ms,
+            auto_gain=auto_gain,
             composite_thresholds_percent=composite_thresholds_percent,
             engineering_mode=engineering_mode,
         )
@@ -2071,7 +2067,6 @@ class SequencedCaptureRunner:
             self._image_capture_config = plan.image_capture_config
             self._enable_image_saving = plan.enable_image_saving
             self._separate_folder_per_channel = plan.separate_folder_per_channel
-            self._autogain_settings = plan.autogain_settings
             self._events = plan.events
             self._return_to_position = plan.return_to_position
             self._disable_saving_artifacts = plan.disable_saving_artifacts
@@ -2085,7 +2080,7 @@ class SequencedCaptureRunner:
             self._video_max_fps = plan.video_max_fps
             self._video_sizing_fps = plan.video_sizing_fps
             self._frame_sizing = plan.frame_sizing
-            self._ag_ae_max_exposure_ms = plan.ag_ae_max_exposure_ms
+            self._auto_gain = plan.auto_gain
             self._engineering_mode = plan.engineering_mode
             self._stage_offset = plan.stage_offset
             self._composite_thresholds_percent = plan.composite_thresholds_percent

@@ -496,6 +496,12 @@ _RETIRED_PATHS = (
     # settle became a frame count: the camera's auto-gain refuses a key it
     # does not take, so a stored one would refuse every arm.
     'auto_gain.max_duration_seconds',
+    # One brightness target for every kind of light, the shipped 0.3 that no
+    # control set: a sparse fluorescence field reaches that mean only with
+    # its bright objects clipped. Each kind's target is
+    # ``auto_gain.target_fraction``'s now, and a stored one is not carried
+    # into it.
+    'auto_gain.target_brightness',
     # Seven shipped settings that nothing read: stimulation profiling, whose
     # producer is gone, and the autofocus and stage blocks, which named
     # features not built. A stored copy was readable, unwritable and never

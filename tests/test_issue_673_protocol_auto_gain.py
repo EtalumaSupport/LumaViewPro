@@ -52,7 +52,6 @@ from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from tests.scope_fakes import configure_turret_like_bringup
 from _lumascope.modules.channel_record import release_colors
 from tests.protocol_fixtures import protocol_of
-from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 
 def _build_single_step_ag_protocol(color='BF', auto_gain=True):
@@ -207,9 +206,6 @@ def _run_protocol(executor, protocol, tmp_path):
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
         image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
-        autogain_settings=AutoGainSettings(
-            target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
-        ),
         parent_dir=tmp_path / 'output',
         max_scans=1,
         events=RunEvents(run_ended=on_ended),

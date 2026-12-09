@@ -237,7 +237,6 @@ if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.bring_up import BringUpRecord, SettingsSetAside
     from _lumascope.modules.lumascope_api.camera import (
         AutoGainLock,
-        AutoGainSettings,
         CameraSettingsInEffect,
     )
     from _lumascope.modules.lumascope_api.simulation import SimulatedScope
@@ -2903,11 +2902,6 @@ class ScopeSession:
             camera_limits=limits,
             illumination_cap_ma=capabilities.max_led_ma if lit else None,
         )
-
-    def get_auto_gain_settings(self) -> 'AutoGainSettings':
-        import _lumascope.modules.config_helpers as config_helpers
-
-        return config_helpers.get_auto_gain_settings(self._settings)
 
     def get_sequenced_capture_config(
         self,

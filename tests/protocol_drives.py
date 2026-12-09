@@ -30,7 +30,7 @@ from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 from _lumascope.modules.run_outcome import CaptureTally, RunEnding, RunStatus
 from tests.scope_fakes import swap_lanes
 
-# The stored auto-gain block a shipped settings file holds, as a run carries it.
+# Auto-gain settings as an arm takes them, at the shipped transmitted target.
 STOCK_AUTO_GAIN = AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
 from tests.settings_fixtures import complete_settings
 from _lumascope.modules.channel_record import release_colors
@@ -285,7 +285,6 @@ def scr_run_kwargs(**overrides):
         'protocol': protocol,
         'run_mode': SequencedCaptureRunMode.FULL_PROTOCOL,
         'image_capture_config': ImageCaptureConfig.from_image_mode('8bit'),
-        'autogain_settings': STOCK_AUTO_GAIN,
         'parent_dir': None,
         'disable_saving_artifacts': True,
     }
@@ -341,8 +340,6 @@ def scan_ready_runner(step, **state):
     runner._n_scans = 1
     runner._scan_in_progress.set()
     runner._state = ProtocolState.RUNNING
-    # prepare() always carries the target the takeover writes to the camera.
-    runner._autogain_settings = STOCK_AUTO_GAIN
     runner._image_writer = MagicMock()
     # This drive saves nothing, so its run is asked for no captures.
     runner._image_writer.capture_tally = CaptureTally(
@@ -355,7 +352,8 @@ def scan_ready_runner(step, **state):
     runner._recording_format = RecordingFormat.MP4
     runner._run_mode = SequencedCaptureRunMode.FULL_PROTOCOL
     runner._keep_led_between_steps = False
-    runner._ag_ae_max_exposure_ms = complete_settings()['auto_gain']['max_exposure_ms']
+    # prepare() always carries the stored block each step's arm is composed from.
+    runner._auto_gain = complete_settings()['auto_gain']
     runner._write_focus_to = None
     runner._save_autofocus_data = False
     runner._parent_dir = None

@@ -16,7 +16,6 @@ import re
 
 from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from tests.test_protocol_execution import (  # noqa: F401 -- pytest fixtures
-    _make_autogain_settings,
     _make_image_capture_config,
     _make_multi_step_protocol,
     executor,
@@ -58,7 +57,6 @@ def test_a_prepared_run_says_its_steps_and_how_long_the_checks_took(executor, tm
         protocol=_protocol(),
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
         image_capture_config=_make_image_capture_config(),
-        autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'ProtocolData',
         max_scans=1,
     )

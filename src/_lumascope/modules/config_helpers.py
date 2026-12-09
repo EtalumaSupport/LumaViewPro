@@ -44,7 +44,7 @@ if typing.TYPE_CHECKING:
     from _lumascope.modules.executor_registry import ExecutorBundle
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
     from _lumascope.modules.protocol import Protocol
-    from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraSettingLimits
+    from _lumascope.modules.lumascope_api.camera import CameraSettingLimits
     from _lumascope.modules.scope_capabilities import ScopeCapabilities
 
 # ---------------------------------------------------------------------------
@@ -134,13 +134,6 @@ def get_channel_configs(settings: dict, specific_channels: list | None = None) -
     return channel_configs
 
 
-def get_auto_gain_settings(settings: dict) -> 'AutoGainSettings':
-    """The stored auto-gain settings, as the camera's auto-gain takes them, with no exposure bound."""
-    from _lumascope.modules.lumascope_api.camera import AutoGainSettings
-
-    return AutoGainSettings.of_stored(settings['auto_gain'])
-
-
 def get_sequenced_run_settings(settings: dict, *, run_mode: SequencedCaptureRunMode) -> dict:
     """Resolve the settings-derived kwargs a sequenced-capture run forwards.
 
@@ -199,25 +192,6 @@ def get_manual_video_max_duration(settings: dict) -> float:
     prepared, so the key is read; its shipped value is the template's.
     """
     return settings['video']['max_duration_s']
-
-
-def get_ag_ae_max_exposure_ms(channel: str, ceilings: dict) -> float:
-    """Return the AG/AE exposure upper bound (ms) for a channel's class.
-
-    AG/AE is capped per channel class so auto-exposure cannot drive the
-    sensor toward its native max on dim scenes (especially with the
-    MinimizeGain profile), washing out brightfield and making the live-view
-    auto loop hunt. Distinct from the manual exposure-slider limits.
-    Transmitted light is bright (short exposures); fluorescence needs more;
-    luminescence integrates long. Resolves the channel to its class and
-    returns that class's ceiling. Unknown channels take the fluorescence cap.
-
-    ``ceilings`` is the per-class map the settings hold under
-    ``auto_gain.max_exposure_ms`` (``{'fluorescence': 200.0, ...}``), handed in
-    by the caller that owns the settings -- a run reads it at its prepare,
-    the live view off the session. It is NOT the whole settings dict.
-    """
-    return float(ceilings[_ag_ae_channel_class(channel)])
 
 
 def log_resolved_optics(
@@ -294,21 +268,25 @@ def get_ag_ae_min_exposure_ms(channel: str) -> float:
     and the exposure a caller leaving auto-gain stores is floored to it
     (``stored_exposure_ms``).
     Unknown channels fall back to the
-    fluorescence floor, as the ceiling sibling does.
+    fluorescence floor, as the target and the ceiling do.
     """
-    return DEFAULT_AG_AE_MIN_EXPOSURE_MS[_ag_ae_channel_class(channel)]
+    return DEFAULT_AG_AE_MIN_EXPOSURE_MS[ag_ae_channel_class(channel)]
 
 
 def get_ag_ae_profile(channel: str) -> AutoGainProfile:
     """Return the axis auto-gain moves first for a channel's class.
 
-    Unknown channels fall back to the fluorescence profile, as the floor
-    and the ceiling do.
+    Unknown channels fall back to the fluorescence profile, as the target,
+    the floor and the ceiling do.
     """
-    return AG_AE_PROFILE[_ag_ae_channel_class(channel)]
+    return AG_AE_PROFILE[ag_ae_channel_class(channel)]
 
 
-def _ag_ae_channel_class(channel: str) -> Modality:
+def ag_ae_channel_class(channel: str) -> Modality:
+    """The kind of light auto-gain treats ``channel`` as, which picks its target, ceiling, floor and profile.
+
+    A channel neither transmitted nor luminescence is fluorescence.
+    """
     if channel in common_utils.get_transmitted_channels():
         return Modality.TRANSMITTED
     if channel in common_utils.get_luminescence_channels():

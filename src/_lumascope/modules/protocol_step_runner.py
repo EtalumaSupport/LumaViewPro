@@ -28,7 +28,7 @@ from _lumascope.modules.exceptions import (
     CameraSettingFailedError,
     MoveStoppedError,
 )
-from _lumascope.modules.lumascope_api.camera import CameraAutoMode
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 from _lumascope.modules.lumascope_api.illumination import (
     LedEndPolicy,
     LedTransition,
@@ -335,20 +335,13 @@ class ProtocolStepRunner:
         # once per step (_auto_gain_armed_step is a one-shot keyed on _curr_step).
         if step['Auto_Gain'] and p._auto_gain_armed_step != p._curr_step:
             self._apply_step_light(step)
-            # Cap AG/AE exposure to this step's channel-class ceiling before
-            # arming. Kept as the run's settings so capture() inherits it.
-            # step['channel'] is the channel; the per-install override map rides
-            # the run plan, so a headless run honours it too.
-            p._autogain_settings = p._autogain_settings.for_channel(
-                step['channel'], p._ag_ae_max_exposure_ms
-            )
             try:
                 p._scope.camera.apply(
                     channel=step['channel'],
                     gain_db=step['Gain'],
                     exposure_ms=step['Exposure'],
                     auto_gain=CameraAutoMode.CONTINUOUS,
-                    auto_gain_settings=p._autogain_settings,
+                    auto_gain_settings=self._step_auto_gain_settings(step),
                     # A step's arm is unattended: the capture that locks it
                     # records the state and moves on -- no notice, no re-arm
                     # (the step-end disarm below is the only Off this path
@@ -437,7 +430,7 @@ class ProtocolStepRunner:
                     scan_count=p._scan_count,
                     sum_count=step['Sum'],
                     enable_image_saving=p._enable_image_saving,
-                    autogain_settings=p._autogain_settings,
+                    autogain_settings=self._step_auto_gain_settings(step),
                     recording_format=p._recording_format,
                     separate_folder_per_channel=p._separate_folder_per_channel,
                     curr_step=p._curr_step,
@@ -778,6 +771,16 @@ class ProtocolStepRunner:
             fut.result(timeout=30)
         else:
             lease.apply(transition, ctx)
+
+    def _step_auto_gain_settings(self, step) -> AutoGainSettings:
+        """The auto-gain settings of ``step``'s own channel, from the stored block the run was prepared with.
+
+        Composed for every step, so the step's arm, capture and recording
+        take its channel's target, ceiling, floor and profile, never another
+        step's; the block rides the run plan, so a headless run honors an
+        installation's values too.
+        """
+        return AutoGainSettings.for_channel(step['channel'], self._p._auto_gain)
 
     def _apply_step_light(self, step) -> None:
         """Illuminate the step's channel through the authority, confirmed on.

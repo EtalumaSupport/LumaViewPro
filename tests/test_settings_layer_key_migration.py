@@ -246,9 +246,10 @@ def test_a_file_holding_every_old_name_loads_under_the_new_names_with_its_values
         15,
         6,
     )
-    # Moved whole, so the retired wait is retired under its new home.
+    # Moved whole, so the retired wait and the retired single target are
+    # retired under its new home; each kind of light takes the shipped target.
     assert settings['auto_gain'] == {
-        'target_brightness': 0.4,
+        'target_fraction': {'transmitted': 0.3, 'fluorescence': 0.1, 'luminescence': 0.3},
         'min_gain_db': 1.0,
         'max_gain_db': 12.0,
         'max_exposure_ms': {'transmitted': 50.0, 'fluorescence': 300.0, 'luminescence': 1000.0},

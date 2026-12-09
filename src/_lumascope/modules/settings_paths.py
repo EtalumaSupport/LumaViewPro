@@ -38,7 +38,7 @@ from _lumascope.modules.image_mode import (
     RecordingFormat,
 )
 from _lumascope.lib.real_numbers import is_count, is_finite_number, is_integer_number
-from _lumascope.modules.channel_record import parse_display_color
+from _lumascope.modules.channel_record import Modality, parse_display_color
 from _lumascope.modules.config_helpers import DEFAULT_AG_AE_MIN_EXPOSURE_MS
 from _lumascope.modules.lumascope_api._constants import (
     ACCELERATION_PCT_MAX,
@@ -254,9 +254,18 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
     'protocol.duration_hours': (
         "How long a new protocol's run lasts, in hours; a protocol loaded keeps its own."
     ),
-    'auto_gain.target_brightness': (
-        'The brightness auto-gain drives a frame to, as a fraction of full scale, in the live '
-        'view and in a run alike.'
+    'auto_gain.target_fraction.transmitted': (
+        'The brightness auto-gain drives a frame to on a transmitted-light channel, as a '
+        'fraction of full scale, in the live view and in a run alike.'
+    ),
+    'auto_gain.target_fraction.fluorescence': (
+        'The brightness auto-gain drives a frame to on a fluorescence channel, and on any '
+        'channel neither transmitted nor luminescence, as a fraction of full scale, in the '
+        'live view and in a run alike.'
+    ),
+    'auto_gain.target_fraction.luminescence': (
+        'The brightness auto-gain drives a frame to on a luminescence channel, as a fraction '
+        'of full scale, in the live view and in a run alike.'
     ),
     'auto_gain.min_gain_db': (
         'The lowest gain auto-gain may set, in dB, in the live view and in a run alike.'
@@ -468,6 +477,16 @@ def _refuse_outside(
         )
 
 
+# The one rule for an auto-gain brightness target, whether stored for a kind
+# of light (``auto_gain.target_fraction.<kind>``) or handed to an arm in an
+# ``AutoGainSettings``: above 0, at most 1. Called ``(path, value)``; raises
+# ``SettingRefusedError`` ``'out_of_range'`` naming ``path``. A partial, so the
+# reference reads its range from its numbers.
+refuse_outside_target_fraction: typing.Final = functools.partial(
+    _refuse_outside, limits=(0, 1), low_open=True
+)
+
+
 def _refuse_unless_int(path: str, value: float, limits: tuple[float, float]) -> None:
     # A number with a fraction is the wrong kind of number, whatever its
     # value: told so, with the range a whole number must then be in.
@@ -650,7 +669,10 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
     'capture_shown_s': functools.partial(_refuse_outside, limits=CAPTURE_SHOWN_S_RANGE, whole=True),
     'zstack.step_size_um': _NON_NEGATIVE,
     'zstack.range_um': _NON_NEGATIVE,
-    'auto_gain.target_brightness': functools.partial(_refuse_outside, limits=(0, 1), low_open=True),
+    **{
+        f'auto_gain.target_fraction.{modality}': refuse_outside_target_fraction
+        for modality in Modality
+    },
     'auto_gain.min_gain_db': _NON_NEGATIVE,
     'auto_gain.max_gain_db': _NON_NEGATIVE,
     # Shipped null, the default cadence; a value set is seconds between samples.

@@ -39,7 +39,6 @@ import pytest
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from tests.test_protocol_execution import (  # noqa: F401 -- pytest fixtures
-    _make_autogain_settings,
     _make_image_capture_config,
     _make_multi_step_protocol,
     executor,
@@ -94,7 +93,6 @@ def _prepare(executor, protocol, tmp_path):
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
         image_capture_config=_make_image_capture_config(),
-        autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
         max_scans=1,
     )
