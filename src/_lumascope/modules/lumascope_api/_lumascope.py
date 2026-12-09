@@ -60,6 +60,7 @@ from _lumascope.drivers.ledboard import LEDBoard  # noqa: F401
 from _lumascope.drivers.motorboard import MotorBoard  # noqa: F401
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard  # noqa: F401
 from _lumascope.drivers.el0940_ledboard import El0940LedBoard  # noqa: F401
+from _lumascope.drivers.serial_backend import PYSERIAL
 from _lumascope.drivers.tmcm6110 import Tmcm6110Board
 from _lumascope.drivers.pyloncamera import PylonCamera  # noqa: F401
 from _lumascope.drivers.simulated_camera import SimulatedCamera  # noqa: F401
@@ -115,6 +116,7 @@ from _lumascope.modules.lumascope_api.bring_up import (
     SettingsSetAside,
     Substitution,
     connecting,
+    UPDATING_LED_FIRMWARE,
     report_step,
 )
 from _lumascope.modules.scope_parts import Board, Part
@@ -134,6 +136,7 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:
     import os
 
+    from _lumascope.drivers.sim_wire.backend import SimWireBackend
     from _lumascope.drivers.simulated_camera import SimulatedStall
     from _lumascope.drivers.usb_census import UsbCensus
     from _lumascope.modules.labware import Labware
@@ -781,12 +784,6 @@ class Lumascope:
         registry's auto path would fall back to the null driver and a dead
         emulator would then look exactly like a manual scope.
         """
-        if sim_tier not in SimulatorTier:
-            raise ValueError(f'sim_tier {sim_tier!r} is not one of {", ".join(SimulatorTier)}')
-        if sim_firmware not in SimulatorFirmware:
-            raise ValueError(
-                f'sim_firmware {sim_firmware!r} is not one of {", ".join(SimulatorFirmware)}'
-            )
         if motor_board is None:
             logger.info(f'[SCOPE API ] Model {model} has no motor axes: no motor board')
             return NullMotionBoard(), None
@@ -874,31 +871,21 @@ class Lumascope:
         )
 
     @staticmethod
-    def _build_simulated_led_board(
+    def _simulated_led_backend(
         model: str, sim_tier: str, sim_led_firmware: str
-    ) -> tuple[LEDBoardProtocol, object]:
-        """The simulated EL-0940 scope's LED board, on the tier asked for,
-        and the simulated board behind it that presents its faults: the
-        driver itself on the fast tier, the emulated board otherwise.
+    ) -> 'SimWireBackend | None':
+        """The simulated EL-0940 scope's LED board behind its serial port,
+        powered on: the firmware ``sim_led_firmware`` names, emulated; None
+        on the fast tier, whose board is its driver.
 
-        The firmware tier runs the firmware ``sim_led_firmware`` names and
-        builds that firmware's production driver by name against the
-        emulator, so an emulator that does not come up raises instead of
-        becoming a stand-in. The tier is the one the motor board was just
-        built on, which refused any tier that is not one of
-        ``SimulatorTier``.
-
-        Raises:
-            ValueError: ``sim_led_firmware`` is not one of
-                ``SimulatorFirmware``.
+        Built before the scope's firmware step, which finds the board's
+        port through it, as a real scope's finds the machine's.
         """
-        firmware = SimulatorFirmware(sim_led_firmware)
         if sim_tier == 'fast':
-            board = led_registry.create('auto', simulate=True)
-            logger.info(f'[SCOPE API ] Using SIMULATED LED Board (model={model})')
-            return board, board
+            return None
         from _lumascope.drivers.sim_wire.backend import LedBoardSpec, SimWireBackend
 
+        firmware = SimulatorFirmware(sim_led_firmware)
         spec = LedBoardSpec(
             model,
             timing=_wire_timing(sim_tier),
@@ -906,7 +893,26 @@ class Lumascope:
             # The build for the boards in the field, on the MicroPython they carry.
             build=firmware_packages.FIELD_LED_BUILD if firmware == SimulatorFirmware.V5_0 else None,
         )
-        backend = SimWireBackend(None, led=spec)
+        return SimWireBackend(None, led=spec)
+
+    @staticmethod
+    def _build_simulated_led_board(
+        model: str, sim_led_firmware: str, backend: 'SimWireBackend | None'
+    ) -> tuple[LEDBoardProtocol, object]:
+        """The simulated EL-0940 scope's LED board, and the simulated board
+        behind it that presents its faults: the driver itself on the fast
+        tier (``backend`` None), the emulated board otherwise.
+
+        The firmware tiers build the production driver of the firmware
+        ``sim_led_firmware`` names, by name, against the emulator, so an
+        emulator that does not come up raises instead of becoming a
+        stand-in.
+        """
+        if backend is None:
+            board = led_registry.create('auto', simulate=True)
+            logger.info(f'[SCOPE API ] Using SIMULATED LED Board (model={model})')
+            return board, board
+        firmware = SimulatorFirmware(sim_led_firmware)
         board = led_registry.create(
             _SIMULATED_FIRMWARE_DRIVER[Board.LED, firmware], backend=backend
         )
@@ -1074,8 +1080,10 @@ class Lumascope:
                 Refused on real hardware.
             on_progress: Called before each part is connected, with the
                 share of bring-up's steps already done and the step's words
-                (``bring_up.STEPS``), on this thread; a raise from it is a
-                raise from here. None (the default) reports to the log only.
+                (``bring_up.STEPS``), and before a firmware update waiting
+                for this start is installed (``UPDATING_LED_FIRMWARE``), on
+                this thread; a raise from it is a raise from here. None (the
+                default) reports to the log only.
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``, a simulator
@@ -1149,6 +1157,16 @@ class Lumascope:
         # Decided here, before anything is started, for the same reason: a
         # model the catalogue does not list refuses before a lane exists.
         if simulate:
+            if sim_tier not in SimulatorTier:
+                raise ValueError(f'sim_tier {sim_tier!r} is not one of {", ".join(SimulatorTier)}')
+            for argument, value in (
+                ('sim_firmware', sim_firmware),
+                ('sim_led_firmware', sim_led_firmware),
+            ):
+                if value not in SimulatorFirmware:
+                    raise ValueError(
+                        f'{argument} {value!r} is not one of {", ".join(SimulatorFirmware)}'
+                    )
             default_model = self._settings_template['microscope']
             model = sim_model or configured_model or default_model
             # A simulated board built as the selection only echoes it back:
@@ -1205,6 +1223,22 @@ class Lumascope:
         # camera cache, objective/turret state, the scope's lanes.
         # Driver construction + sub-API wiring happen below.
         self._init_minimal(simulated=simulate)
+        # A firmware update asked for in an earlier session is installed
+        # here, with the lock held and no board open, so no driver holds the
+        # port it writes. A simulated scope's LED board is built first, so
+        # the step finds its port as a real scope's finds the machine's.
+        sim_led_backend = (
+            self._simulated_led_backend(model, sim_tier, sim_led_firmware)
+            if simulate and sim_led_board != LedBoardFamily.FX2
+            else None
+        )
+        from _lumascope.modules.lumascope_api.firmware import FirmwareAPI
+
+        self.firmware = FirmwareAPI(self)
+        self.firmware._install_at_start(
+            sim_led_backend if simulate else PYSERIAL,
+            lambda: report_step(on_progress, connecting(Board.MOTOR), words=UPDATING_LED_FIRMWARE),
+        )
         # What each part did while connecting, written as the drivers are
         # built below and read back as the bring-up record. A simulated part
         # comes up unless the simulated scope was built without it.
@@ -1483,7 +1517,7 @@ class Lumascope:
                 simulated_led = simulated_camera = sim_fx2
         elif simulate:
             self._led_driver, simulated_led = self._build_simulated_led_board(
-                model, sim_tier, sim_led_firmware
+                model, sim_led_firmware, sim_led_backend
             )
             parts[Board.LED] = PartStatus(Board.LED, up=True)
             # A simulated scope never reads the host's bus.

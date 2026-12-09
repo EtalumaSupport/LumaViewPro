@@ -1690,6 +1690,61 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
         super().__init__(self._WORDS[reason])
 
 
+class FirmwareUpdateRefusedError(Refusal, Exception):
+    """A board's firmware update was asked for and cannot run; nothing on the board changed.
+
+    Attributes:
+        reason: ``'board_absent'`` -- the board the update was asked for is
+            not connected to this computer. ``'package_changed'`` -- the
+            firmware this LumaViewPro carries is not the one the update was
+            asked for with, as when another version of LumaViewPro started
+            in its place.
+    """
+
+    title = 'Board Firmware Not Updated'
+    causes: ClassVar[dict[str, RefusalCause]] = {
+        'board_absent': RefusalCause.STATE,
+        'package_changed': RefusalCause.REQUEST,
+    }
+    _WORDS: ClassVar[dict[str, str]] = {
+        'board_absent': (
+            "The LED board's firmware was not updated: the board it was asked for is not "
+            'connected to this computer. Nothing on the board was changed. Connect the scope '
+            'and ask for the update again.'
+        ),
+        'package_changed': (
+            "The LED board's firmware was not updated: this LumaViewPro carries another "
+            'firmware than the one the update was asked for with. Nothing on the board was '
+            'changed. Ask for the update again to install the firmware this LumaViewPro carries.'
+        ),
+    }
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(self._WORDS[reason])
+
+
+class FirmwareUpdatedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """The LED board's firmware was updated, and the board answers as the build installed.
+
+    Attributes:
+        build: The build installed, as the board's firmware states it.
+        backup: The folder holding the board's files as they were.
+    """
+
+    title = 'Board Firmware Updated'
+    notice_level = NoticeLevel.NONE
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'firmware_updated': None}
+
+    def __init__(self, *, build: str, backup: pathlib.Path):
+        super().__init__(
+            f"The LED board's firmware was updated to build {build}, and the board answers as "
+            f"it. The board's files as they were are in {backup}."
+        )
+        self.build = build
+        self.backup = backup
+
+
 class CameraDriverRepairFailedError(Fault, Exception):
     """The driver step Repair ran as an administrator did not bind the camera.
 

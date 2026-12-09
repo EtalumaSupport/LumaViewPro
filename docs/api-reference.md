@@ -17182,6 +17182,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-block"></a>`block` | refusal | request | REST 422 | Setting Not Changed | -- | [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-blocking_inline"></a>`blocking_inline` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-blocking_on_worker"></a>`blocking_on_worker` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
+| <a id="reason-board_absent"></a>`board_absent` | refusal | state | reported, never an answer | Board Firmware Not Updated | -- | -- |
 | <a id="reason-board_holds_a_folder"></a>`board_holds_a_folder` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
 | <a id="reason-board_lost"></a>`board_lost` | fault | -- | REST 500 | Motor Board Disconnected | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-board_no_reply"></a>`board_no_reply` | fault | -- | REST 500 | Board Did Not Answer | -- | [`BoardNoReplyError`](#BoardNoReplyError) |
@@ -17287,6 +17288,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-files_writing_stalled"></a>`files_writing_stalled` | refusal | state | REST 409 | File Writer Stalled | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-firmware_did_not_answer"></a>`firmware_did_not_answer` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
 | <a id="reason-firmware_did_not_start"></a>`firmware_did_not_start` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- |
+| <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | -- |
 | <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | caution | -- |
 | <a id="reason-focus_not_given"></a>`focus_not_given` | refusal | request | REST 422 | No Focus Given | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
@@ -17415,6 +17417,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-outside_live_folder"></a>`outside_live_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-overlap_out_of_range"></a>`overlap_out_of_range` | refusal | request | REST 422 | Tile Overlap Out of Range | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-overloaded"></a>`overloaded` | refusal | state | REST 503, the server | Overloaded | -- | -- |
+| <a id="reason-package_changed"></a>`package_changed` | refusal | request | reported, never an answer | Board Firmware Not Updated | -- | -- |
 | <a id="reason-packages_not_as_pinned"></a>`packages_not_as_pinned` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- | -- |
 | <a id="reason-path_not_found"></a>`path_not_found` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-pins_unread"></a>`pins_unread` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- | -- |

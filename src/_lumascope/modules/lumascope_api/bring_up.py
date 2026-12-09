@@ -34,18 +34,28 @@ def connecting(board: Board) -> str:
 CONFIGURING = 'Configuring the scope'
 STEPS = (*(connecting(board) for board in Board), CONFIGURING)
 
+# The words of the firmware install a request waiting for the start runs,
+# before the first board connects: a step only some starts take, so it
+# moves no start's shares.
+UPDATING_LED_FIRMWARE = "Updating the LED board's firmware"
 
-def report_step(on_progress: ProgressCallback | None, step: str) -> None:
+
+def report_step(
+    on_progress: ProgressCallback | None, step: str, *, words: str | None = None
+) -> None:
     """Tell the log, and the caller who asked, that bring-up starts ``step``.
 
     The percentage is the share of bring-up's steps already done, not a
     time estimate. Called before the step, on bring-up's own thread; a
-    raise from ``on_progress`` is a raise from bring-up.
+    raise from ``on_progress`` is a raise from bring-up. ``words`` names
+    work that runs before ``step`` in only some starts, reported at
+    ``step``'s share in place of its words.
     """
     percent = 100 * STEPS.index(step) / len(STEPS)
-    logger.info(f'[SCOPE API ] Bring-up step: {step} ({percent:.0f}%)')
+    said = step if words is None else words
+    logger.info(f'[SCOPE API ] Bring-up step: {said} ({percent:.0f}%)')
     if on_progress is not None:
-        on_progress(percent, step)
+        on_progress(percent, said)
 
 
 class PartReason(enum.StrEnum):
