@@ -284,3 +284,29 @@ class TestTheCloseShowsNothingWhileItRuns:
             second.shutdown()
             first.scope._motion_driver.disconnect = MagicMock()
             first.shutdown()
+
+    def test_a_close_sent_through_the_door_reports_its_failed_disconnect_to_the_log_alone(
+        self, tmp_path, caplog
+    ):
+        """A window's close: its listener is gone by the raise, so the log is the one record."""
+        heard = []
+        session = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            warn_pre_release=False,
+            outcome_listener=heard.append,
+        )
+        _a_disconnect_that_reports_then_fail(session.scope, 'cut off by the close')
+        try:
+            close = session.start_request(session.shutdown, label='CLOSE')
+
+            raised = close.exception(timeout=60)
+            assert isinstance(raised, ScopeDisconnectFailedError)
+            assert not [n for n in heard if n.category == 'UI:CLOSE'], (
+                "the close's own report reached the window's listener"
+            )
+            logged = [r for r in caplog.records if r.exc_info and r.exc_info[1] is raised]
+            assert len(logged) == 1, f'the failed disconnect must be logged once: {logged}'
+        finally:
+            session.scope._motion_driver.disconnect = MagicMock()
+            session.shutdown()

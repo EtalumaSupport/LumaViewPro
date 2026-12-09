@@ -121,6 +121,7 @@ if __name__ == '__main__':
     import _lumascope.modules.common_utils as common_utils
     import _lumascope.modules.lvp_lock as lvp_lock
     from _lumascope.modules.app_context import AppContext
+    from _lumascope.modules.operation import Operation
     from _lumascope.modules.scope_session import ScopeSession
 
     from _lumascope.modules.path_utils import app_runtime
@@ -475,12 +476,12 @@ class LumaViewProApp(TooltipMixin, App):
     # with the two records on every edge. Bound by nothing that locks.
     control = ObjectProperty(None, allownone=True)
 
-    # The thread the window's close runs the session's close on, or None
+    # The request the window's close runs the session's close as, or None
     # before one has begun. Declared here so the close handler can read it
     # before any close has assigned it -- the alternative is every reader
     # defending itself with getattr, which is how one of them eventually
     # forgets.
-    _close_thread = None
+    _close: 'Operation | None' = None
 
     # The REST server beside the window (``_lumascope.rest.server.ServedBeside``),
     # made in build() so every close finds it; every close ends the session
@@ -1387,7 +1388,7 @@ class LumaViewProApp(TooltipMixin, App):
         )
         gui_logger.window_event('close-requested', f'locked_by={locked_by}')
 
-        if self._close_thread is not None:
+        if self._close is not None:
             # A close is already running. This is a SECOND close request --
             # a Kivy Popup is modal only for in-canvas touch, so the window's
             # X still reaches here while the progress popup is up. Logged
@@ -1455,17 +1456,18 @@ class LumaViewProApp(TooltipMixin, App):
         )
 
     def _close_the_session(self, session: 'ScopeSession') -> None:
-        """Close ``session`` on a thread of its own, showing what it waits for; then stop.
+        """Close ``session`` through its request door, showing what it waits for; then stop.
 
         The host's part runs first, here on the Kivy thread
-        (``_prepare_the_close``). The session's close then runs on its own
-        thread, so this one keeps drawing the progress and the Discard
-        button stays live; when the close returns, the app stops. Closed
-        on this thread instead, nothing would draw while it waits.
+        (``_prepare_the_close``). The session's close then runs as the
+        window's last request, so this thread keeps drawing the progress
+        and the Discard button stays live; when the close returns, the app
+        stops. Closed on this thread instead, nothing would draw while it
+        waits.
         """
         from ui.notification_popup import show_blocking_progress_popup
 
-        if self._close_thread is not None:
+        if self._close is not None:
             return
         self._prepare_the_close()
         popup, set_message, set_discard_shown = show_blocking_progress_popup(
@@ -1480,14 +1482,15 @@ class LumaViewProApp(TooltipMixin, App):
     def _run_the_close(
         self, session: 'ScopeSession', popup, set_message, set_discard_shown
     ) -> None:
-        """Run ``session``'s close on its own thread, keeping the close's popup current; stop the app when it returns."""
-        self._close_thread = threading.Thread(
-            target=self.rest.end_session, args=(session,), name='session-close', daemon=True
-        )
-        self._close_thread.start()
+        """Run ``session``'s close as the window's last request, keeping the close's popup current; stop the app when it returns.
+
+        A close that raised is reported by the request door, once, to the
+        log: the close removed the window's listener, so nothing is shown.
+        """
+        self._close = session.start_request(lambda: self.rest.end_session(session), label='CLOSE')
 
         def _watch(dt):
-            if self._close_thread.is_alive():
+            if not self._close.done():
                 work = session.live_work.work
                 message = (
                     'Finishing before LumaViewPro closes:\n'
@@ -1564,20 +1567,17 @@ class LumaViewProApp(TooltipMixin, App):
         ctx.session.unload_plugins()
 
     def _shut_the_session_down(self, session: 'ScopeSession') -> None:
-        """The session's close: it stops a live run and recording, finishes the rest, then tears down."""
+        """The session's close: it stops a live run and recording, finishes the rest, then tears down.
+
+        Its raise is its caller's to report: the window's close request,
+        or ``on_stop``'s.
+        """
         logger.info('[LVP Main  ] session.shutdown()')
         from _lumascope.modules.caller import Caller, calling
-        from _lumascope.modules.exceptions import ScopeDisconnectFailedError
-        from _lumascope.modules.notification_center import notifications
 
-        try:
-            # On the close's own thread, or the Kivy thread from on_stop: the GUI's close.
-            with calling(Caller.GUI):
-                session.shutdown()
-        except ScopeDisconnectFailedError as e:
-            # Every teardown step has run; the window is closing, and the
-            # close removed its listener, so the record is the log.
-            notifications.report_outcome(e, solicited=False, category='Hardware')
+        # As the window's close request, or on the Kivy thread from on_stop: the GUI's close.
+        with calling(Caller.GUI):
+            session.shutdown()
 
     def on_stop(self) -> None:
         """Kivy lifecycle hook: close the session if no close did."""
@@ -1590,9 +1590,10 @@ class LumaViewProApp(TooltipMixin, App):
             # Reached without the window's close -- a platform quit -- or
             # after a close that raised part-way: the close runs here, on
             # this thread, and nothing draws while it waits. A close still
-            # running on its own thread is waited for by this call.
+            # running as the window's request is waited for by this call,
+            # and a raise is reported, once, to the log.
             self._prepare_the_close()
-            self.rest.end_session(session)
+            run_unasked(lambda: self.rest.end_session(session), 'CLOSE')
 
         logger.info('[LVP Main  ] LumaViewProApp exiting.', extra={'force_error': True})
 

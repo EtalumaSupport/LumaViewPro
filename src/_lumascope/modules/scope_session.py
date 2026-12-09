@@ -1966,6 +1966,65 @@ class ScopeSession:
         notifications.remove_listener(listener)
         self._outcome_listeners = [cb for cb in self._outcome_listeners if cb != listener]
 
+    @api(in_process=True)
+    def start_request[R](
+        self,
+        call: Callable[[], R],
+        *,
+        label: str,
+        redraw: Callable[[], None] | None = None,
+        stop: bool = False,
+    ) -> 'Operation[R]':
+        """Start a person's request from a window, off its UI thread; report what it raises, then redraw.
+
+        A window's one door for what a person asks of the scope: ``call``
+        runs on the session's one ordered worker, so requests run in the
+        order they were made and the window's thread stays free while
+        each waits on the scope. What ``call`` raises is reported once,
+        under ``UI:<label>``, as the person's answer: the outcome
+        listeners hear it and the log has it, so the window shows it from
+        its listener and writes no handler of its own. ``redraw``, when
+        given, then runs once on the UI thread (``set_ui_dispatcher``),
+        whatever the outcome, to show the state read back from the API.
+
+        A request sent after an earlier one waits for it, a ``stop``
+        request included: ``stop=True`` goes ahead of every request still
+        queued, not ahead of the one running. Work already running is
+        stopped through its own ``Operation.stop()``, which only asks and
+        may be called on the window's thread: a scan started here is
+        stopped through the ``Operation`` its start returned, read from
+        this request's result. A window's close is
+        ``start_request(session.shutdown, label=...)``, after the person's
+        earlier requests, in order; a request sent after it waits for the
+        whole close, so the close's escape, ``discard_pending_video``, is
+        called directly, never through here.
+
+        Args:
+            call: The request, closed over every value the window holds; it
+                reads no widget.
+            label: The request's name in the log; its outcome's category
+                is ``UI:<label>``.
+            redraw: Shows the API's state on the UI thread once the request
+                has ended; None for none.
+            stop: A Stop: ahead of every request still queued.
+
+        Returns:
+            The request's ``Operation``, settled before ``redraw`` is run:
+            with ``call``'s return (a ``start_`` member's own ``Operation``);
+            with what it raised, after it was reported, so reporting it
+            again shows nothing; with ``SessionClosingError``
+            (``'session_closing'``) when the session closed before it ran.
+            Its ``stop()`` does nothing.
+
+        Raises:
+            Nothing.
+        """
+        from _lumascope.modules.gui_request import submit_reported
+
+        return submit_reported(
+            call, redraw, label, stop=stop, lane=self.executor_bundle.worker_pool
+        )
+
     # ------------------------------------------------------------------
     # Factory helpers
     # ------------------------------------------------------------------
@@ -7569,9 +7628,14 @@ class ScopeSession:
         and returns; a call after it is a logged no-op; a call from inside
         the close returns at once; a call that raised part-way can be called
         again. Called on a window's UI thread, it holds that thread for as
-        long as ``live_work`` lists anything, so a window calls it off its
-        UI thread and reads ``live_work`` meanwhile to show what it waits
-        for.
+        long as ``live_work`` lists anything, so a window closes through
+        its request door, ``start_request(session.shutdown, label=...)``,
+        after the person's earlier requests, and reads ``live_work``
+        meanwhile to show what it waits for; the request's ``Operation``
+        settling, and its redraw, are the window's cue that the close has
+        returned. A raise is then reported once, to the log and the
+        support bundle: the window's listeners were removed by the close,
+        so the window shows nothing of it.
 
         Raises:
             ScopeDisconnectFailedError: a part of the scope did not shut down
