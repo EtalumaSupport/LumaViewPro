@@ -1966,7 +1966,7 @@ class Protocol:
 
         out = io.StringIO()
         csvwriter = csv.writer(out, delimiter='\t', lineterminator='\n')
-        csvwriter.writerow(['LumaViewPro Protocol'])
+        csvwriter.writerow([self.PROTOCOL_FILE_HEADER])
         csvwriter.writerow(['Version', self._config['version']])
         csvwriter.writerow(['Period', period_minutes])
         csvwriter.writerow(['Duration', duration_hours])
