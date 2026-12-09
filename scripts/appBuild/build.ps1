@@ -148,7 +148,14 @@ $ErrorActionPreference = "Stop"
 # python.org offers now) built the installer on 3.14 and said nothing.
 # A v17 copy on such a box builds this branch on 3.14, so
 # MIN_BUILD_SCRIPT_VERSION is 18.
-$script_version = 18
+#
+# v19: each exe carries a Windows version resource naming the company, the
+# product and the release (exe_version.json, written beside build_id.txt and
+# read back from each exe after PyInstaller), and the MSI and the bundle are
+# given the same company as their Manufacturer, which Package.wxs and
+# Bundle.wxs no longer default. A v18 copy passes no Manufacturer and the
+# MSI fails, so MIN_BUILD_SCRIPT_VERSION is 19.
+$script_version = 19
 
 $repo_url = "https://github.com/EtalumaSupport/LumaViewPro.git"
 $script_dir = Split-Path -Parent $PSCommandPath
@@ -884,6 +891,13 @@ New-Item $output_dir -ItemType Directory -Force | Out-Null
 $wix_ver = Get-InstallerVersion $version
 Write-Host "Installer version (4-part): $wix_ver"
 
+# Each exe's version resource, handed to the spec beside build_id.txt: the
+# company Windows shows (the certificate's name, the MSI's and the bundle's
+# Manufacturer), the release and its four parts (exe_version_info.py).
+$exe_version_file = Join-Path $clone "exe_version.json"
+$exe_version = [ordered]@{ company = $publisher_name; version = $version; file_version = $wix_ver }
+[System.IO.File]::WriteAllText($exe_version_file, ($exe_version | ConvertTo-Json))
+
 Write-Host "`n======================================="
 Write-Host "  Building $product"
 Write-Host "  Installer version: $wix_ver"
@@ -1031,6 +1045,18 @@ try {
 }
 Write-Host "PyInstaller log: $pyi_log"
 if ($pyi_exit -ne 0) { Write-Host "ERROR: PyInstaller failed"; Set-Location $build_dir; Exit 1 }
+
+# Refuse a build whose exes do not carry the version resource handed to the
+# spec: a blank resource ships a blank Details tab and no publisher's name.
+foreach ($exe_name in @("lumaviewpro.exe", "lvp_fx2_driver_step.exe")) {
+    $resource = (Get-Item (Join-Path ".\dist\lumaviewpro" $exe_name)).VersionInfo
+    if ($resource.CompanyName -ne $publisher_name -or $resource.ProductVersion -ne $version -or $resource.FileVersion -ne $wix_ver) {
+        Write-Host "ERROR: $exe_name's version resource reads company '$($resource.CompanyName)', product version '$($resource.ProductVersion)', file version '$($resource.FileVersion)'; the build handed over '$publisher_name', '$version', '$wix_ver'."
+        Set-Location $build_dir
+        Exit 1
+    }
+    Write-Host "Version resource: $exe_name, $($resource.CompanyName), $($resource.ProductVersion), $($resource.FileVersion)"
+}
 
 # Only the output folder survives the _tmp cleanup, so every freeze
 # diagnostic must land in it: the warn file is copied there and echoed into
@@ -1236,6 +1262,7 @@ $msi_args = @(
     # Package.wxs supplies the path separator, same as InstallFolderDir.
     '-d', "ProjectDir=$wix_dir",
     '-d', "ProductName=$product_installed",
+    '-d', "Manufacturer=$publisher_name",
     '-d', "Version=$wix_ver"
 )
 # The Lumascope Classic driver package, in every build, as committed: signed
@@ -1305,6 +1332,7 @@ if ($pylon_msi -and $vc_redist_exe) {
         '-d', "PylonDriverDir=$pylon_msi",
         '-d', "VCRedistExe=$vc_redist_exe",
         '-d', "ProductName=$product_installed",
+        '-d', "Manufacturer=$publisher_name",
         '-d', "ProductVersion=$wix_ver"
     )
     # Pass optional IDS Peak runtime EXE + setup.iss. Bundle.wxs gates the

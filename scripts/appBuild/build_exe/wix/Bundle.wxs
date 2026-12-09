@@ -6,9 +6,6 @@
   <?ifndef ProductVersion ?>
   	<?define ProductVersion = "3.0.0" ?>
   <?endif ?>
-  <?ifndef Manufacturer ?>
-  	<?define Manufacturer = "Etaluma" ?>
-  <?endif ?>
   <?ifndef LVPInstallFolderDir ?>
   	<?define LVPInstallFolderDir = "path" ?>
   <?endif ?>

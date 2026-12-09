@@ -7,9 +7,6 @@
 		<?define Version = "3.0.0" ?>
 	<?endif ?>
 	<!-- Version must be in format x.x.x -->
-	<?ifndef Manufacturer ?>
-		<?define Manufacturer = "Etaluma" ?>
-	<?endif ?>
 	<?ifndef InstallFolderDir ?>
 		<?define InstallFolderDir = "path" ?>
 	<?endif ?>

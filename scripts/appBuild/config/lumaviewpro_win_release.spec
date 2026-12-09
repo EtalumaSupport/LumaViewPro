@@ -111,6 +111,11 @@ datas += manual_bundle_entries(SPECPATH)
 if _os.path.exists('build_id.txt'):
     datas.append(('build_id.txt', '.'))
 
+# Each exe's Windows version resource: company, product and version, from
+# the file build.ps1 writes beside build_id.txt; a hand run has none and
+# builds exes without one (exe_version_info.py).
+from exe_version_info import exe_version_info
+
 # Every ids_peak* package is collected WHOLESALE, never left to inference:
 # binary-dependency inference is NON-DETERMINISTIC for secondary DLLs -- one build included
 # ids_peak's log4cpp DLL and the next silently dropped it, which on a
@@ -255,6 +260,7 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=['data\\icons\\icon.ico'],
+    version=exe_version_info('.', app_name, 'LumaViewPro'),
 )
 
 # The FX2 driver step (src/_lumascope/modules/fx2_driver_step.py), which Repair and the
@@ -290,6 +296,7 @@ driver_step_exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=['data\\icons\\icon.ico'],
+    version=exe_version_info('.', 'lvp_fx2_driver_step', 'LumaViewPro Lumascope Classic driver step'),
 )
 
 coll = COLLECT(
