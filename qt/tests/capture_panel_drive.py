@@ -172,16 +172,20 @@ def main() -> None:
         live = INSTALLATION.live_folder
 
         def saved(pattern: str) -> list[str]:
-            return sorted(str(p.relative_to(live)) for p in live.rglob(pattern))
+            # A file being written has the writer's .tmp name until it is
+            # complete and renamed, so only a finished file is listed.
+            return sorted(
+                str(p.relative_to(live)) for p in live.rglob(pattern) if p.suffix != '.tmp'
+            )
 
         # A still: its file is written and it is held on the live view.
         panel._capture.click()
         report['still_held'] = pump_until(lambda: len(live_view.held) >= 1, 30)
         grab_live('still')
-        report['still_files'] = saved('*.tif*')
         # The frame is held as soon as it is grabbed; the save's folder is
         # recorded once its files are written, a moment later.
         pump_until(lambda: session.last_save_folder is not None, 10)
+        report['still_files'] = saved('*.tif*')
         report['last_save_folder'] = str(session.last_save_folder)
 
         # A still with the crosshairs drawn: its marked copy is saved beside it.
