@@ -18,10 +18,13 @@ host's, the shape of the Kivy host's:
    and panels), then the startup motion starts; when it ends, the two
    startup questions are asked (a settings file set aside, the objective),
    the panels are told, the metrics start, and the start has finished.
-4. A close stops the live view and the panels, mutes the notifications,
-   then, on a thread of its own, takes back a held control session and runs
-   ``session.shutdown()`` while the window shows what it waits for; then
-   the application quits.
+4. A close, on the UI thread, takes back a held control session first,
+   while the window still listens, then the window stops listening to the
+   scope; the Closing box holds the window and shows what the close waits
+   for while ``session.shutdown()``, which mutes what its own teardown
+   reports, runs as the window's last request on the session's ordered
+   worker (``start_request``); when it settles the application quits. A
+   close during bring-up waits for the scope to be up.
 """
 
 from __future__ import annotations
