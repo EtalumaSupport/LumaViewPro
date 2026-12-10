@@ -617,6 +617,41 @@ def _watch_listener_registrations() -> None:
 _watch_listener_registrations()
 
 
+@pytest.fixture(autouse=True)
+def _a_test_leaves_no_listener(request):
+    """A test that leaves a listener on the notification centre fails, naming it.
+
+    The centre is one process-wide object: a listener left behind hears every
+    later test's posts in the worker, and the red lands in whichever test
+    meets it. Autouse at function scope, so it is set up after every
+    wider-scoped fixture and torn down after the test's own: what it compares
+    is what the test and its own fixtures added and did not take off.
+    """
+    from _lumascope.modules.notification_center import notifications
+
+    before = [callback for _, callback in notifications._listeners]
+    yield
+    left = [
+        callback
+        for _, callback in list(notifications._listeners)
+        if not any(callback == b for b in before)
+    ]
+    if left:
+        named = '\n\n'.join(
+            next(
+                (r.describe() for r in reversed(_listener_records) if r.callback == callback),
+                f'{getattr(callback, "__qualname__", repr(callback))}: no record',
+            )
+            for callback in left
+        )
+        pytest.fail(
+            f'{request.node.nodeid} left {len(left)} listener'
+            f'{"" if len(left) == 1 else "s"} on the notification centre; '
+            f'remove each one it registers:\n{named}',
+            pytrace=False,
+        )
+
+
 def _listeners_section(nodeid: str) -> str:
     from _lumascope.modules.notification_center import notifications
 

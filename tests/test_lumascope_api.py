@@ -39,7 +39,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.lumascope_api import Lumascope
 from _lumascope.modules.axes import AxisState
-from _lumascope.modules.notification_center import notifications, Severity
+from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.scope_capabilities import CameraShutter
 from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.drivers.null_ledboard import NullLEDBoard
@@ -82,15 +82,6 @@ class TestLumascopeHome:
     the firmware can home every axis the board has, and must not emit a
     Homing Failed popup when the only failure is X/Y missing on a Z-only
     board (the driver layer recognizes this case and returns True)."""
-
-    def _capture_errors(self):
-        """Attach a listener that records every ERROR notification."""
-        received = []
-        notifications.add_listener(
-            lambda n: received.append(n),
-            min_severity=Severity.ERROR,
-        )
-        return received
 
     def test_home_with_null_motion_board_refuses_as_not_connected(self):
         """home() on a scope with NullMotionBoard must tell its caller the
@@ -164,10 +155,9 @@ class TestLumascopeHome:
         scope.motion.home()
         assert ran == ['Z', 'T', 'ALL']
 
-    def test_home_on_z_only_board_marks_z_idle(self):
+    def test_home_on_z_only_board_marks_z_idle(self, centre_posts):
         """LS820 (Z-only): the API trusts a driver home that returns and
         marks the present axes IDLE."""
-        received = self._capture_errors()
         scope = build_scope(simulate=True)
         bind_settings_like_a_session(scope)
 
@@ -188,8 +178,9 @@ class TestLumascopeHome:
             'Lumascope.motion.home() must call motion.home() so firmware can '
             'home the axes the board has (#618 follow-up)'
         )
-        assert received == [], (
-            f'home() on Z-only board whose driver home returned must not notify: {received}'
+        errors = [n for n in centre_posts if n.severity in (Severity.ERROR, Severity.CRITICAL)]
+        assert errors == [], (
+            f'home() on Z-only board whose driver home returned must not notify: {errors}'
         )
         assert scope.motion.get_axis_state('Z') == AxisState.IDLE, (
             f'Z must be marked IDLE on success, got {scope.motion.get_axis_state("Z")}'
