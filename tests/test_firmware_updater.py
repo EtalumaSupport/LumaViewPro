@@ -509,6 +509,21 @@ class TestRestoreConfigs:
         assert exc_info.value.stage == UpdateStage.RESTORING_CONFIG
         assert str(tmp_path / 'led') in str(exc_info.value)
 
+    def test_a_restore_that_wrote_nothing_to_a_board_with_no_firmware_raises_naming_the_backup(
+        self, tmp_path, monkeypatch
+    ):
+        """Every file survived the flash, so the restore only read, and the
+        board came back at its prompt as the session found it, which the
+        session does not count a failure. The update owes a running
+        firmware: the restore raises, naming where the backup is."""
+        cfg = BOARD_CONFIGS[BoardType.LED]
+        BoardFilesStandIn({'cal.json': b'data'}, answered=()).install(monkeypatch)
+
+        with pytest.raises(_UpdateError, match='no firmware answers') as exc_info:
+            _restore_configs('a backend', 'a port', cfg, {'cal.json': b'data'}, tmp_path)
+        assert exc_info.value.stage == UpdateStage.RESTORING_CONFIG
+        assert str(tmp_path / 'led') in str(exc_info.value)
+
 
 # ---------------------------------------------------------------------------
 # 12. UpdateResult dataclass
