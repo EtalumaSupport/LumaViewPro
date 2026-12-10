@@ -634,10 +634,11 @@ def answer_the_objective():
 
 def save_a_still():
     window.buttons['still'].invoke()
-    when(lambda: ended('SAVE_STILL'), scan)
+    when(lambda: ended('SAVE_STILL') and window.status.cget('text').startswith('Saved '), scan)
 
 def scan():
     left['still'] = [str(saved.file) for saved in requests['SAVE_STILL'].result().result()]
+    left['still_status'] = window.status.cget('text')
     window.buttons['scan'].invoke()
     when(lambda: window.status.cget('text').startswith('Scan '), close)
 
@@ -692,7 +693,7 @@ def _drive_the_window(mode, tmp_path):
 
 
 def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tmp_path):
-    """Bring-up ends, a still is saved, a two-well scan ends and the close ends with nothing left.
+    """Bring-up ends, a still is saved and named, a two-well scan ends and the close ends with nothing left.
 
     Bring-up and the close never run on the window's thread, which they
     would hold for seconds. The installation's ``current.json`` is as it
@@ -710,6 +711,7 @@ def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tm
     assert left['ran_on']['close'] != left['window_thread'], left['ran_on']
     [still] = left['still']
     assert read_file_record(still)['channel'] == 'BF'
+    assert left['still_status'] == f'Saved {pathlib.Path(still).name}', left
     assert left['settings_unchanged'] is True, left
     assert left['scan'] == ['completed', 2, 2], left
     assert left['closed'] == ['CLOSED', []]

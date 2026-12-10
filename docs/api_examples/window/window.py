@@ -297,9 +297,24 @@ class Window:
     def save_still(self) -> None:
         session = self.session
         # The window draws no overlay on its view, so it asks for no marked copy.
-        self.request(
+        sent = self.request(
             lambda: session.manual_capture.start_save_still(bullseye=False, crosshairs=False),
             'SAVE_STILL',
+            redraw=lambda: self._still_started(sent),
+        )
+
+    def _still_started(self, sent) -> None:
+        # The request's result is the still's own Operation, which settles
+        # once the file is written; what either raised is already shown.
+        if sent.exception() is not None:
+            return
+        sent.result().add_done_callback(lambda still: self.handoff.post(self._still_saved, still))
+
+    def _still_saved(self, still) -> None:
+        if still.exception() is not None:
+            return
+        self.status.configure(
+            text='Saved ' + ', '.join(saved.file.name for saved in still.result())
         )
 
     def start_scan(self) -> None:
@@ -325,8 +340,11 @@ class Window:
 
     def _scan_ended(self, run) -> None:
         outcome = run.result()
+        # No count for a run a close tore down before it counted.
+        counted = outcome.captures
         self.status.configure(
-            text=f'Scan {outcome.status}: {outcome.captures.captured} of {outcome.captures.asked}'
+            text=f'Scan {outcome.status}'
+            + ('' if counted is None else f': {counted.captured} of {counted.asked}')
         )
 
     def stop_scan(self) -> None:
