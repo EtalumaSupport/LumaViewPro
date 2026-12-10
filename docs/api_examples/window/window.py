@@ -198,9 +198,10 @@ class Window:
         # press the scope cannot take yet is refused, and the refusal shown.
         for button in self.buttons.values():
             button.configure(state='normal')
-        # The startup motion first: a move or a capture before it is
-        # refused, since the position is unknown. Its starting form, since
-        # the waiting one is refused on the window's thread.
+        # The startup motion first: a move before it is refused, since the
+        # position is unknown, and while it runs it holds the scope, so a
+        # move or a capture is refused. Its starting form, since the waiting
+        # one is refused on the window's thread.
         motion = self.session.start_startup_motion()
         motion.add_done_callback(lambda _done: self.handoff.post(self._startup_ended))
 
@@ -394,8 +395,10 @@ class Window:
 def main() -> None:
     root = tk.Tk()
     window = Window(root)
-    # Started inside the loop, so a settings file that cannot be read is
-    # reported by the window's hook and ends the window, as a start that failed.
+    # Started inside the loop, so a settings file that cannot be read, or a
+    # folder that is no installation, reaches the window's hook and ends the
+    # window, as a start that failed. With no session yet no listener hears
+    # the report: it is logged, and the window shows nothing of it.
     root.after(0, window.start)
     root.mainloop()
 

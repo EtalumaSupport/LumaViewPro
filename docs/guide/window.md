@@ -40,8 +40,9 @@ docs/api_examples/window/window.py keeps each one in tkinter.
    session to the UI thread from there. On the simulator pass no
    settings_file: given the installation's own, a simulated session saves
    its objective and settings into it, and the real scope starts from them.
-4. Then session.start_startup_motion(); moves and captures are refused until
-   its Operation is done.
+4. Then session.start_startup_motion(). A move before it is refused, since
+   the position is unknown, and until its Operation is done it holds the
+   scope: a move or a capture is refused.
 5. When session.objective_question is not None, ask the person and send the
    answer, session.confirm_objective(...), as a request (rule 6). Never
    disable a control on your own reading of the scope: a control is live
@@ -78,9 +79,11 @@ docs/api_examples/window/window.py keeps each one in tkinter.
 
 Bring-up takes seconds on a real scope, and the startup motion takes more. A
 window that waits for either on its UI thread freezes. So on the UI thread
-`create`, `startup_motion`, `save_still`, a protocol runner's `run_` members
-and `Operation.result()` before the operation is done are refused
-(`'wait_on_ui_thread'`), and a window takes each step in its starting form.
+every member that waits for the scope is refused (`'wait_on_ui_thread'`):
+among them `create`, `startup_motion`, `save_still`, every waiting move and
+`home`, `go_to_bookmark`, a protocol runner's `run_` members, and
+`Operation.result()` and `Operation.exception()` before the operation is
+done. A window takes each step in its starting form.
 `shutdown` is not refused there: it would hold the window for as long as the
 session has work to finish, which is why a window closes through a request.
 
@@ -95,8 +98,9 @@ work has ended, as the example's scan shows.
 
 ## What arrives on which thread
 
-Everything LumaViewPro calls back with arrives on a thread of its own. A
-callback hands its work to the UI thread before it touches a widget.
+Most of what LumaViewPro calls back with arrives on a thread of its own, and
+such a callback hands its work to the UI thread before it touches a widget.
+The table's last row is what LumaViewPro hands to the UI thread itself.
 
 | Callback | Thread |
 |---|---|
@@ -111,8 +115,9 @@ callback hands its work to the UI thread before it touches a widget.
 
 The window shows what its outcome listener is handed, and nothing it caught
 itself. Every refusal and failure is reported once, by LumaViewPro, and the
-listener hears it with `shown` saying whether to show it. A stop the person
-asked for, or a move a later move replaced, arrives with `shown` False. The
+listener hears it with `shown` saying whether to show it: one muted when it
+happened (during an unattended run, or the close) arrives with `shown` False.
+A quiet outcome, such as a move a later move replaced, is never delivered. The
 words are the API's own: each outcome's heading (its title, led by
 `Warning:` or `Caution:` at those levels) and detail, which name
 LumaViewPro as the program to restart when a part has to be opened afresh.
@@ -131,7 +136,8 @@ log and the support bundle, not to a closing window.
 
 A close asked while the scope is still coming up calls the bring-up
 `Operation`'s `stop()`. Bring-up ends at its next step, tearing down what it
-had started, and the operation settles with `CancelledError`; a stop after its
+had started, and the operation settles with
+`concurrent.futures.CancelledError`; a stop after its
 last step changes nothing, and the operation settles with the session, which
 the window then closes as above. Until the operation's answer has reached the
 UI thread, the window does not know whether there is a session, even once the

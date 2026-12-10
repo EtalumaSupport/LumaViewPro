@@ -221,10 +221,10 @@ launch, the REST server as it starts, and a script as
 [Bringing a session up in Python](python.md#bringing-a-session-up-in-python)
 shows. A script waits for each step on its own thread. A program with a
 window keeps its UI thread free, so it takes each step in its starting form
-and is told on the UI thread when the step ends. On that thread `create`,
-`startup_motion`, `save_still`, a protocol runner's `run_` members and
-`Operation.result()` before the operation is done are refused
-(`'wait_on_ui_thread'`); `shutdown` is not, and would hold the window.
+and is told on the UI thread when the step ends. On that thread every member
+that waits for the scope is refused (`'wait_on_ui_thread'`); `shutdown` is
+not, and would hold the window ([The UI thread stays
+free](window.md#the-ui-thread-stays-free)).
 
 | Step | A script | A window |
 |---|---|---|
