@@ -68,7 +68,7 @@ def stepnav_env(gui_ctx, monkeypatch):
     # No Kivy app runs, so no lock record locks the controls.
     monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
     monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
-    monkeypatch.setattr(step_navigation, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.ui_queue.schedule_ui', lambda fn: fn(0))
     return SimpleNamespace(session=session, ctx=gui_ctx, channel_control=channel_control)
 
 
@@ -102,7 +102,7 @@ class TestStepNavPreviewRespectsLedEnable:
     def test_led_button_not_forced_down_by_manual_nav(self, stepnav_env):
         """The button must stay 'normal': outside a run the bridge is the
         sole writer. Locks BOTH forced writers (the preview closure and
-        go_to_step_update_ui) because _schedule_ui runs both inline."""
+        go_to_step_update_ui) because the UI posts run both inline."""
         _run_manual_nav(stepnav_env)
 
         assert _shown(stepnav_env) == 'BF'

@@ -3,9 +3,9 @@
 
 The display thread posted each frame's validity dot as a fresh Clock
 callback, so a UI thread held up for four days held every one: 8.7 GB. An
-event (``schedule_ui``) is one entry per post; a state
-(``schedule_ui_latest``) keeps one entry per key however long the UI thread
-waits. So every producer that posts at the rate its source changes -- the
+event (``ScopeSession.post_to_ui``) is one entry per post; a state
+(``ScopeSession.post_state_to_ui``) keeps one entry per key however long the
+UI thread waits. So every producer that posts at the rate its source changes -- the
 display's frames, a run's saved frames, post-processing's derived images,
 the listener bridge's positions, LEDs, shown channel and settings, the
 progress proxies, the support zip's progress, the window's run state --
@@ -39,9 +39,9 @@ _PRODUCERS = (
     ('ui/microscope_settings.py', 'MicroscopeSettings._make_zip._progress'),
     ('lumaviewpro.py', 'LumaViewProApp._on_run_state'),
 )
-# An event post, under its own name and the GUI helpers' alias, and Kivy's raw posts.
+# An event post, under its published name and the queue's own, and Kivy's raw posts.
 _EVENT_POSTS = Words(
-    {'schedule_ui', '_schedule_ui', 'schedule_once', 'schedule_interval', 'create_trigger'}
+    {'post_to_ui', 'schedule_ui', 'schedule_once', 'schedule_interval', 'create_trigger'}
 )
 
 
@@ -99,5 +99,5 @@ def test_a_high_rate_producer_posts_only_states():
                     todo.append(followed)
     assert found == [], (
         'a producer that posts at its source rate posts an event; post the state it shows '
-        'with schedule_ui_latest((owner, name), ...):\n' + '\n'.join(found)
+        'with ScopeSession.post_state_to_ui((owner, name), ...):\n' + '\n'.join(found)
     )

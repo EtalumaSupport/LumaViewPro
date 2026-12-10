@@ -368,6 +368,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`StepEditRefusedError`](#StepEditRefusedError)
 - [`StepNotFoundError`](#StepNotFoundError)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError)
+- [`UiDispatcherNotSetError`](#UiDispatcherNotSetError)
 
 **Tables**
 
@@ -452,6 +453,8 @@ Session things are its members; hardware is `scope`
 | [`plugin_run_in_flight`](#ScopeSession.plugin_run_in_flight) | Count a plugin's run as live work from entry to exit, entered and left on any threads. |
 | [`plugins`](#ScopeSession.plugins) | The plugin contract: the namespaces a plugin registers into, as `ctx.plugins`. |
 | [`point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot) | Answer `objective_id`'s turret slot question: its steps now record `slot`. |
+| [`post_state_to_ui`](#ScopeSession.post_state_to_ui) | Show the newest state posted under `key` on the UI thread: only the newest runs. |
+| [`post_to_ui`](#ScopeSession.post_to_ui) | Run `func()` once on the UI thread, after everything posted before it. |
 | [`protocol_size_advisory`](#ScopeSession.protocol_size_advisory) | Warn before a protocol of more than 10,000 steps: its size for one scan and for the full run. |
 | [`put_live_folder_file`](#ScopeSession.put_live_folder_file) | Write `data` as a new file under the live folder: a wire client's upload. |
 | [`remove_outcome_listener`](#ScopeSession.remove_outcome_listener) | Stop `listener` hearing outcomes; a listener never added is a no-op. |
@@ -1336,8 +1339,7 @@ def start_create(
 ) -> Operation[ScopeSession]
 ```
 
-Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).  
-Raises nothing.
+Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
 
 Start bringing a session up without waiting for it; returns its `Operation`.
 
@@ -1357,6 +1359,11 @@ file written. A stop after bring-up's last step changes nothing: the
 operation settles with the session, which the caller then closes
 (`shutdown()`), as a stop only asks.
 
+A window names its UI thread first (`set_ui_dispatcher`), so
+what LumaViewPro delivers to it, and what it posts itself
+(`post_to_ui`, `post_state_to_ui`), runs on that thread; a start
+with none named is refused.
+
 **Args**
 
 - `settings`: As `create`'s.
@@ -1369,6 +1376,14 @@ operation settles with the session, which the caller then closes
 - `settings_file`: As `create`'s.
 - `on_progress`: As `create`'s, told on the bring-up thread; a step after `stop()` is not told.
 - `drawing_gpu`: As `create`'s.
+
+**Raises**
+
+- `UiDispatcherNotSetError`: `'no_ui_dispatcher'`, no UI dispatcher set, raised on the caller's thread before any thread is started.
+
+**Outcomes**
+
+- [`UiDispatcherNotSetError`](#UiDispatcherNotSetError): [`no_ui_dispatcher`](#reason-no_ui_dispatcher)
 
 <a id="ScopeSession.create_empty_protocol"></a>
 ### `ScopeSession.create_empty_protocol`
@@ -2501,6 +2516,60 @@ the indexes of the steps pointed, which are empty when no question names it.
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent); [`ArgumentRefusedError`](#ArgumentRefusedError): [`slot_not_holding_objective`](#reason-slot_not_holding_objective)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ScopeSession.post_state_to_ui"></a>
+### `ScopeSession.post_state_to_ui`
+
+```python
+@staticmethod
+def post_state_to_ui(key: Hashable, func: Callable[[], object]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Show the newest state posted under `key` on the UI thread: only the newest runs.
+
+For an update that shows a state (a position, a frame, a progress
+bar) and may be posted faster than the UI thread runs it. One entry
+waits per key, moved to the back of the queue with its newest
+`func`, so a held-up UI thread holds one entry per state however
+long it waits, the state is shown after every event posted before
+it, and an older value waiting when a newer one arrives is never
+shown. Callable from any thread; with no dispatcher set, `func`
+runs now, on this thread, as for `post_to_ui`.
+
+**Args**
+
+- `key`: Names what the update shows, carrying its owner, `(owner, name)`, so two windows' states never share an entry.
+- `func`: Called with no arguments, once each time it runs.
+
+<a id="ScopeSession.post_to_ui"></a>
+### `ScopeSession.post_to_ui`
+
+```python
+@staticmethod
+def post_to_ui(func: Callable[[], object]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Run `func()` once on the UI thread, after everything posted before it.
+
+For an event: an operation that ended, an outcome heard, a popup to
+open. Callable from any thread. The post joins the one ordered queue
+LumaViewPro's own callbacks reach the UI thread by (a lane's
+completion, `start_request`'s `redraw`), so it runs after every
+one of them posted before it, and never ahead of one. With no
+dispatcher set (`set_ui_dispatcher`) there is no UI thread, and
+`func` runs now, on this thread. A raise from `func` reaches the
+toolkit's handler for an uncaught raise, as any callback's on that
+thread does; with no dispatcher it is reported.
+
+**Args**
+
+- `func`: Called with no arguments, once.
 
 <a id="ScopeSession.protocol_size_advisory"></a>
 ### `ScopeSession.protocol_size_advisory`
@@ -8351,7 +8420,8 @@ Start X and Y moving to `at` on the selected plate, or as near it as the stage r
 For a point a person picks on a picture of the plate, which is
 drawn wider than the stage reaches: each axis given whose target is
 outside its travel goes to the nearer travel limit instead of being
-refused, and the API log states the point asked and the point used.
+refused, told quietly (`'clamped_to_travel'`, logged, never shown),
+as a jog and a center on a point of the frame are.
 Every other refusal is `start_move_to_plate`'s. A typed position,
 a bookmark or a protocol step means that place and is refused when
 the stage cannot reach it (`start_move_to_plate`).
@@ -9146,10 +9216,16 @@ while X or Y moves, it replaces the move under way, whose operation
 ends `MoveSupersededError`; the stage goes to the
 point as the board placed the stage at the ask, so a frame taken
 while the stage covered ground is off by what it covered since.
+A point past the stage's travel is a person pointing at the picture,
+not a place asked for: each axis goes as near it as it reaches, an
+axis past an end to that end, told quietly (`'clamped_to_travel'`,
+logged, never shown) for each axis that moved toward the end, as a
+jog and a click on the plate map are; a place that must be reached
+exactly is `start_move_xy`'s, which refuses past the travel.
 Its refusals come in this order: the arguments, the lane's, an
 absent X or Y, a position X or Y does not know, the motion gate's,
-the objective's and the scale's, the board's reading of X and Y,
-then the travel. X and Y are asked once whether they know their
+the objective's and the scale's, then the board's reading of X and
+Y. X and Y are asked once whether they know their
 position, read and started on one task of the motion lane, where
 every move is started, so no move begins between the reading and
 the drive and a capture asked meanwhile never takes the new X at
@@ -9171,7 +9247,6 @@ One `Operation` for the moves started, as `start_move_xy`'s.
 - `AxisStateUnknownError`: An axis of the scope does not know its position. Nothing was driven.
 - `ObjectiveUnknownError`: The active objective is unknown, so no distance can be measured: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`. Nothing was driven.
 - `PixelSizeUnknownError`: `'optics_undeclared'`, `'binning_unread'` or `'frame_size_unread'`, the objective is known but no distance can be measured. Nothing was driven.
-- `PositionOutOfRangeError`: `'position_out_of_range'`, a target is outside the axis's travel. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
 - `MotorStopFailedError`: Y's command failed after X was driven, and the board did not take that STOP or X did not settle after it.
 
@@ -9180,7 +9255,7 @@ One `Operation` for the moves started, as `start_move_xy`'s.
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
@@ -13932,7 +14007,10 @@ How the GUI delivers a callback, and the thread it delivers on.
 
 One value, so the thread can never be stale for the dispatcher beside
 it: a wait on that thread for something only a later delivery there can
-do would never return, and a run's waits refuse it.
+do would never return, and a run's waits refuse it. A window hands its
+own work to that thread through LVP's queue as well
+(`ScopeSession.post_to_ui`, `ScopeSession.post_state_to_ui`), so the
+dispatcher is the window's one way onto its thread.
 
 LVP calls `schedule(func, delay)` from any thread, always with
 `delay` 0, meaning: run `func` once, on `thread`, as soon as that
@@ -17310,6 +17388,27 @@ report.
 
 Reason `support_report_not_saved`: no cause, REST 500.
 
+<a id="UiDispatcherNotSetError"></a>
+### `lumascope.UiDispatcherNotSetError`
+
+A refusal; bases `Refusal`, `RuntimeError`.
+
+A window started the scope without first naming its UI thread.
+
+`ScopeSession.start_create` is a window's form of bring-up, and a
+window hands LumaViewPro its UI thread first
+(`ScopeSession.set_ui_dispatcher`). With none named, every callback
+and post would run on a LumaViewPro thread and touch widgets from it,
+so the start is refused on the caller's thread before any thread is
+started. A `RuntimeError`, as a call made out of its order is.
+
+**Attributes**
+
+- `reason`: `'no_ui_dispatcher'`.
+- `member`: The member that was called.
+
+Reason `no_ui_dispatcher`: cause request, REST 422.
+
 ### Every reason
 
 Every reason an outcome carries, whether a caller can catch its class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP status a member or the server answers it with, or that it is only reported, to a listener and the log; *Class* the published classes that carry it.
@@ -17397,7 +17496,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-channels_unresolved"></a>`channels_unresolved` | fault | -- | REST 500 | Scope Model Not Known | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-chunk_rejected"></a>`chunk_rejected` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-claim_still_lent"></a>`claim_still_lent` | fault | -- | REST 500 | Run Still Holds the Microscope | -- | [`ClaimStillLentError`](#ClaimStillLentError) |
-| <a id="reason-clamped_to_travel"></a>`clamped_to_travel` | quiet outcome | request | reported, never an answer | Jog Stopped at the End of Travel | -- | -- |
+| <a id="reason-clamped_to_travel"></a>`clamped_to_travel` | quiet outcome | request | reported, never an answer | Stopped at the End of Travel | -- | -- |
 | <a id="reason-cleanup_failed"></a>`cleanup_failed` | fault | -- | reported, never an answer | Run Cleanup Failed | -- | -- |
 | <a id="reason-client_not_allowed"></a>`client_not_allowed` | refusal | request | REST 403, the server | Client Not Allowed | -- | -- |
 | <a id="reason-collision"></a>`collision` | refusal | request | REST 422 | Output Names Collide | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
@@ -17533,6 +17632,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_saved_focus"></a>`no_saved_focus` | refusal | state | REST 409 | No Focus Saved | -- | [`NoSavedFocusError`](#NoSavedFocusError) |
 | <a id="reason-no_scale"></a>`no_scale` | refusal | request | REST 422 | Image Has No Scale | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_such_step"></a>`no_such_step` | refusal | request | REST 422 | No Such Step | -- | [`StepNotFoundError`](#StepNotFoundError) |
+| <a id="reason-no_ui_dispatcher"></a>`no_ui_dispatcher` | refusal | request | REST 422 | No UI Thread Named | -- | [`UiDispatcherNotSetError`](#UiDispatcherNotSetError) |
 | <a id="reason-no_wire_form"></a>`no_wire_form` | fault | -- | REST 500 | No Wire Form | -- | [`NoWireFormError`](#NoWireFormError) |
 | <a id="reason-not_a_file"></a>`not_a_file` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |

@@ -13,7 +13,9 @@ on the UI thread: an event (``schedule_ui``) runs once, in the order it was
 posted; a state (``schedule_ui_latest``) keeps one entry, moved to the back
 with its newest value, so a held-up UI thread holds one entry per state
 however long it waits. The queue is LVP's, not the toolkit's: a Qt GUI gives
-a dispatcher and reuses it.
+a dispatcher and reuses it. A window, LVP's own and a customer's alike, posts
+through the published doors to these two, ``ScopeSession.post_to_ui`` and
+``ScopeSession.post_state_to_ui``; the functions here are the API's own.
 """
 
 import dataclasses
@@ -31,7 +33,10 @@ class UiDispatcher:
 
     One value, so the thread can never be stale for the dispatcher beside
     it: a wait on that thread for something only a later delivery there can
-    do would never return, and a run's waits refuse it.
+    do would never return, and a run's waits refuse it. A window hands its
+    own work to that thread through LVP's queue as well
+    (``ScopeSession.post_to_ui``, ``ScopeSession.post_state_to_ui``), so the
+    dispatcher is the window's one way onto its thread.
 
     LVP calls ``schedule(func, delay)`` from any thread, always with
     ``delay`` 0, meaning: run ``func`` once, on ``thread``, as soon as that
@@ -146,6 +151,12 @@ def ui_thread() -> threading.Thread | None:
     """The thread UI callbacks are delivered on, or None when they run inline."""
     dispatcher = _ui_dispatcher
     return None if dispatcher is None else dispatcher.thread
+
+
+def dispatcher_set() -> bool:
+    """Whether a UI dispatcher is set: whether a window has named its UI thread."""
+    with _queue_lock:
+        return _ui_dispatcher is not None
 
 
 def ui_input_count() -> int | None:

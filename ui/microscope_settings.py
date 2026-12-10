@@ -10,7 +10,7 @@ import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.binning as binning
 import _lumascope.modules.common_utils as common_utils
 from _lumascope.modules import gui_logger, path_utils
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.notification_center import notifications
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.image_mode import ImageMode
@@ -747,11 +747,11 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         produced = {}
 
         def _progress(pct, msg):
-            def _show_progress(dt):
+            def _show_progress():
                 popup.progress = pct
                 popup.text = msg
 
-            schedule_ui_latest((popup, 'progress'), _show_progress)
+            ScopeSession.post_state_to_ui((popup, 'progress'), _show_progress)
 
         def _make():
             produced['saved'] = make(_progress)

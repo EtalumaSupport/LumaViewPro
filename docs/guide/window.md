@@ -39,14 +39,19 @@ refuses; never guess a name, and never hard-code a range the API answers.
    schedule is called on the UI thread). One with none (Tk) stores func and
    calls it from a timer on the UI thread. A web page served from Python:
    the server's event-loop thread is the UI thread, and schedule is
-   loop.call_soon_threadsafe.
+   loop.call_soon_threadsafe. The dispatcher is all you write for the UI
+   thread: hand every callback's work to it with ScopeSession.post_to_ui(fn)
+   for an event, or ScopeSession.post_state_to_ui((<owner>, <name>), fn) for
+   a state (a position, a live frame, a progress line), of which only the
+   newest runs. Write no queue, mailbox or timer of your own for it.
 3. Bring the scope up with ScopeSession.start_create(
    ScopeSession.load_user_settings(<installation>),
    installation_path=<installation>, outcome_listener=..., on_progress=...),
-   <installation> being the LumaViewPro source folder. Never call
-   create on the UI thread. Its Operation settles with the session; its
-   add_done_callback runs on LumaViewPro's callback thread, so hand the
-   session to the UI thread from there. On the simulator pass no
+   <installation> being the LumaViewPro source folder. It is refused until
+   rule 2's dispatcher is set. Never call create on the UI thread. Its
+   Operation settles with the session; its add_done_callback runs on
+   LumaViewPro's callback thread, so hand the session to the UI thread from
+   there, with ScopeSession.post_to_ui. On the simulator pass no
    settings_file: given the installation's own, a simulated session saves
    its objective and settings into it, and the real scope starts from them.
 4. Then session.start_startup_motion(). A move before it is refused, since
@@ -77,8 +82,9 @@ refuses; never guess a name, and never hard-code a range the API answers.
    heading and detail), on the UI thread. Show nothing you caught yourself.
 8. Live view: scope.imaging.add_frame_listener(fn) delivers each frame on the
    camera's thread, which has 24 ms for every listener. Call
-   scope.imaging.display_pixels(frame, max_width=...) there, keep the newest,
-   and draw it on the UI thread from a timer.
+   scope.imaging.display_pixels(frame, max_width=...) there and post the
+   pixels' draw as a state, ScopeSession.post_state_to_ui((<owner>, 'live
+   view'), fn): the UI thread draws only the newest frame.
 9. Hand the toolkit's hook for an uncaught raise (Tk's
    report_callback_exception, Qt's sys.excepthook) to
    ScopeSession.report_uncaught(raised). Before the startup motion has ended,
@@ -96,13 +102,17 @@ refuses; never guess a name, and never hard-code a range the API answers.
 ## The UI thread stays free
 
 Bring-up takes seconds on a real scope, and the startup motion takes more. A
-window that waits for either on its UI thread freezes. So on the UI thread
-every member that waits for the scope is refused (`'wait_on_ui_thread'`):
+window that waits for either on its UI thread freezes. So on the UI thread,
+once the dispatcher (rule 2) has named it, every member that waits for the
+scope is refused (`'wait_on_ui_thread'`):
 among them `create`, `startup_motion`, `save_still`, every waiting move and
 `home`, `go_to_bookmark`, a protocol runner's `run_` members, and
 `Operation.result()` and `Operation.exception()` before the operation is
 done. A window takes each step through its `start_` member, which returns at
-once with an [`Operation`](python.md#operations).
+once with an [`Operation`](python.md#operations). A window that has named
+no UI thread is refused at its start instead: `start_create` with no
+dispatcher set raises `UiDispatcherNotSetError` (`'no_ui_dispatcher'`) on
+the calling thread, before any thread starts.
 `shutdown` is not refused there: it would hold the window for as long as the
 session has work to finish, which is why a window closes through a request.
 Not every member that touches the hardware is refused: one that is not a
@@ -141,6 +151,16 @@ The table's last row is what LumaViewPro hands to the UI thread itself.
 | A position listener (`scope.motion.add_position_listener`) | The thread that moved the axis |
 | `Operation.add_done_callback` | LumaViewPro's one callback thread |
 | `start_request`'s `redraw`; a run's events given `RunEvents(on_ui_thread=True)`; the completions of calls on the [lanes](concepts.md#the-lanes) | The UI thread, through the dispatcher |
+
+A callback in the rows above it hands its work on through LumaViewPro's own
+queue to the UI thread, the one the last row arrives by, so what the window
+posts keeps its order with what LumaViewPro delivers there:
+`ScopeSession.post_to_ui(func)` for an event (an operation that ended, an
+outcome heard), which runs `func()` once, after everything posted before it;
+`ScopeSession.post_state_to_ui((owner, name), func)` for a state (a
+position, a live frame, a progress bar), which keeps one entry per key, so a
+UI thread held up holds only the newest. Both may be called from any thread.
+A request's own end is its `redraw`; the posts are for everything else.
 
 The dispatcher (rule 2) is how LumaViewPro reaches the UI thread for that
 last row, so it is set before any session. Its `schedule` never runs `func`

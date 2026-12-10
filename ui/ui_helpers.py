@@ -20,7 +20,7 @@ from kivy.uix.textinput import TextInput
 from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.run_events import FrameCaptured
-from _lumascope.modules.ui_queue import schedule_ui as _schedule_ui
+from _lumascope.modules.scope_session import ScopeSession
 from ui.scope_display import HeldFrame
 from ui.setting_controls import SettingControl, Toggle
 
@@ -634,7 +634,7 @@ def move_home(axis: str):
 
     def start() -> 'Operation':
         homing = ctx.scope.motion.start_home(axis)
-        homing.add_done_callback(lambda _done: _schedule_ui(lambda _dt: move_home_cb(axis)))
+        homing.add_done_callback(lambda _done: ScopeSession.post_to_ui(lambda: move_home_cb(axis)))
         return homing
 
     gui_request.run_reported(start, None, f'HOME_{axis}')

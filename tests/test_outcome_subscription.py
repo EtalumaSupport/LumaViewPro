@@ -34,6 +34,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.notification_center import NotificationCenter, OutcomeKind, notifications
 from _lumascope.modules.scope_session import ScopeSession, _scheduler_callback_error
+from _lumascope.modules.ui_queue import UiDispatcher
 from tests.settings_fixtures import complete_settings
 from tests.stock_channels import LED2
 
@@ -131,7 +132,16 @@ def _create_as_a_window_does(**kwargs):
     The listener given in ``kwargs`` hears on the bring-up thread; the
     raise is read off the operation, as a window reads it on its UI thread.
     """
-    brought_up = ScopeSession.start_create(**kwargs)
+    # The window has named its UI thread, as start_create asks; none is
+    # named as the thread whose waits are refused, so this one reads the
+    # operation.
+    ScopeSession.set_ui_dispatcher(
+        UiDispatcher(schedule=lambda func, delay: func(delay), thread=None)
+    )
+    try:
+        brought_up = ScopeSession.start_create(**kwargs)
+    finally:
+        ScopeSession.set_ui_dispatcher(None)
     raised = brought_up.exception()
     return {'raised': raised} if raised is not None else {'session': brought_up.result()}
 

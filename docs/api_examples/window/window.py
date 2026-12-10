@@ -18,7 +18,10 @@ The rules it keeps (``docs/guide/window.md`` states them for any toolkit):
   on the session's one ordered worker; the close is a request too.
 - Everything LumaViewPro calls back with (an outcome, a frame, a position,
   an operation ending) arrives on a thread of LumaViewPro's. The window
-  hands it to its own thread before it touches a widget.
+  hands it to its own thread before it touches a widget, through
+  LumaViewPro's own queue: ``ScopeSession.post_to_ui`` for an event,
+  ``ScopeSession.post_state_to_ui`` for a state (a position, a live
+  frame), of which only the newest is shown.
 - The window shows what the outcome listener hands it, and nothing it
   caught itself: every refusal and failure is reported once, by
   LumaViewPro, and the listener hears it.
@@ -35,7 +38,8 @@ and on Windows:
 It needs Tk: a python.org Python has it (on Windows unless its installer's
 "tcl/tk and IDLE" was unticked); Homebrew's needs
 ``brew install python-tk@3.13``, and Linux's ``sudo apt install python3-tk``.
-Live view is drawn at up to 20 frames a second, at most 640 pixels wide.
+Live view draws the newest frame at most once each time the window's thread
+takes what LumaViewPro handed it (every 50 ms), at most 640 pixels wide.
 """
 
 import queue
@@ -45,24 +49,27 @@ from tkinter import ttk
 
 from lumascope import ScopeSession, UiDispatcher
 
-# How often the window's thread takes what other threads handed it, in ms.
-HANDOFF_MS = 15
-# How often the newest live frame is drawn, in ms, and how wide.
-DRAW_MS = 50
+# How often the window's thread takes what LumaViewPro handed it, in ms. A
+# state waiting is drawn once a take, so this is also live view's ceiling,
+# 20 draws a second: a frame drawn more often costs the window's thread more
+# than a person sees.
+HANDOFF_MS = 50
+# How wide live view is drawn.
 LIVE_WIDTH = 640
 SCAN_WELLS = ('B2', 'B3')
 
 
-class Handoff:
-    """The one way anything reaches the window's thread: a queue other threads put into, a Tk timer takes from.
+class TkDispatcher:
+    """How LumaViewPro reaches Tk's thread: what it hands over is stored, and a Tk timer runs it.
 
     Tk has no call another thread may make to run something on its thread,
-    so every thread puts a callable here, and a timer on the window's
-    thread runs what it finds. LumaViewPro hands its callbacks over the same
-    way: the ``UiDispatcher`` below stores what LumaViewPro gives it here,
-    and LumaViewPro keeps their order and asks for one at a time. A toolkit
-    with a post of its own (Qt's queued signal, wx's ``CallAfter``) uses it
-    in place of this queue.
+    so ``schedule`` stores what LumaViewPro gives it, and a timer on the
+    window's thread runs what it finds. This is all a toolkit with no
+    thread-safe post writes: LumaViewPro keeps the order and the newest
+    state, and asks for one delivery at a time, so the window's own posts
+    go through ``ScopeSession.post_to_ui`` and ``post_state_to_ui``, never
+    here. A toolkit with a post of its own (Qt's queued signal, wx's
+    ``CallAfter``) uses it in place of this store.
     """
 
     def __init__(self, root: tk.Tk) -> None:
@@ -71,28 +78,23 @@ class Handoff:
         # Made on the window's thread, so it names the thread it delivers on.
         self.dispatcher = UiDispatcher(schedule=self._store, thread=threading.current_thread())
 
-    def post(self, func, *args) -> None:
-        """Run ``func(*args)`` on the window's thread, soon; callable from any thread."""
-        self._waiting.put((func, args))
-
-    def _store(self, func, _timeout) -> None:
-        # LumaViewPro's delivery: ``func`` is called with the seconds since
-        # it was asked for, which nothing here reads.
-        self._waiting.put((func, (0.0,)))
+    def _store(self, func, _delay) -> None:
+        # LumaViewPro's delivery, from any thread: run func(0) on Tk's.
+        self._waiting.put(func)
 
     def start(self) -> None:
         self._root.after(HANDOFF_MS, self._take)
 
     def _take(self) -> None:
         # The next take is asked first, so a raise below (reported by Tk's
-        # hook, ``report_callback_exception``) never stops the handoff.
+        # hook, ``report_callback_exception``) never stops the deliveries.
         self._root.after(HANDOFF_MS, self._take)
         while True:
             try:
-                func, args = self._waiting.get_nowait()
+                func = self._waiting.get_nowait()
             except queue.Empty:
                 return
-            func(*args)
+            func(0)
 
 
 class Window:
@@ -100,10 +102,11 @@ class Window:
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.handoff = Handoff(root)
-        # Set once, for the process, before any session: from here on every
-        # callback LumaViewPro hands a window arrives through the handoff.
-        ScopeSession.set_ui_dispatcher(self.handoff.dispatcher)
+        self.tk_dispatcher = TkDispatcher(root)
+        # Set once, for the process, before any session: from here on what
+        # LumaViewPro hands a window, and what it posts itself, arrives
+        # through it. A start before it is refused.
+        ScopeSession.set_ui_dispatcher(self.tk_dispatcher.dispatcher)
         root.report_callback_exception = self._uncaught
         root.protocol('WM_DELETE_WINDOW', self.close)
 
@@ -115,12 +118,10 @@ class Window:
         # only _bring_up_ended knows whether there is a session to close.
         self.bring_up_answered = False
         self.scan = None
-        self._newest_pixels = None
         self._photo = None
 
         self._build(root)
-        self.handoff.start()
-        root.after(DRAW_MS, self._draw)
+        self.tk_dispatcher.start()
 
     # ---- the widgets ----
 
@@ -175,13 +176,12 @@ class Window:
             # own file they would be what the real scope starts with. A
             # window on a real scope passes it to keep what the person sets.
         )
-        self.bring_up.add_done_callback(lambda _done: self.handoff.post(self._bring_up_ended))
+        self.bring_up.add_done_callback(lambda _done: ScopeSession.post_to_ui(self._bring_up_ended))
 
     def _progress(self, share: float, words: str | None) -> None:
-        """On the bring-up thread: says what bring-up is doing."""
-        self.handoff.post(
-            self.status.configure, {'text': f'Starting: {words or ""} ({share:.0f}%)'}
-        )
+        """On the bring-up thread: says what bring-up is doing, a state, so the newest step is shown."""
+        text = f'Starting: {words or ""} ({share:.0f}%)'
+        ScopeSession.post_state_to_ui((self, 'progress'), lambda: self.status.configure(text=text))
 
     def _bring_up_ended(self) -> None:
         self.bring_up_answered = True
@@ -208,7 +208,7 @@ class Window:
         # move or a capture is refused. Its starting form, since the waiting
         # one is refused on the window's thread.
         motion = self.session.start_startup_motion()
-        motion.add_done_callback(lambda _done: self.handoff.post(self._startup_ended))
+        motion.add_done_callback(lambda _done: ScopeSession.post_to_ui(self._startup_ended))
 
     def _startup_ended(self) -> None:
         if self.closing:
@@ -216,13 +216,15 @@ class Window:
         session = self.session
         self.started = True
         self.status.configure(text='Ready.')
+        # A position is a state: however fast the stage reports, one draw
+        # waits, and it reads the newest position.
         session.scope.motion.add_position_listener(
-            lambda changed: self.handoff.post(self._show_position)
+            lambda changed: ScopeSession.post_state_to_ui((self, 'position'), self._show_position)
         )
         self._ask_objective()
         # Frames arrive on the camera's thread, which has 24 ms for every
-        # listener: the frame is shrunk and made 8-bit there, and the
-        # newest is drawn on the window's thread. A request like any other,
+        # listener: the frame is shrunk and made 8-bit there, and posted as
+        # a state, so the window's thread draws only the newest. A request like any other,
         # since a scope whose camera did not come up refuses it, and the
         # refusal is shown as the answer to it.
         imaging = session.scope.imaging
@@ -234,17 +236,15 @@ class Window:
     def _heard(self, notice) -> None:
         """An outcome, on the thread that reported it: a refusal, a failure, a notice."""
         if notice.shown:
-            self.handoff.post(self.notices.insert, 'end', f'{notice.heading}: {notice.detail}')
+            line = f'{notice.heading}: {notice.detail}'
+            ScopeSession.post_to_ui(lambda: self.notices.insert('end', line))
 
     def _frame(self, frame) -> None:
-        """On the camera's thread: the newest frame, shrunk and 8-bit, kept for the next draw."""
-        self._newest_pixels = self.session.scope.imaging.display_pixels(frame, max_width=LIVE_WIDTH)
+        """On the camera's thread: the frame, shrunk and 8-bit, posted as the newest to draw."""
+        pixels = self.session.scope.imaging.display_pixels(frame, max_width=LIVE_WIDTH)
+        ScopeSession.post_state_to_ui((self, 'live view'), lambda: self._draw(pixels))
 
-    def _draw(self) -> None:
-        self.root.after(DRAW_MS, self._draw)
-        pixels, self._newest_pixels = self._newest_pixels, None
-        if pixels is None:
-            return
+    def _draw(self, pixels) -> None:
         height, width = pixels.shape
         pgm = b'P5 %d %d 255\n' % (width, height) + pixels.tobytes()
         self._photo = tk.PhotoImage(data=pgm)
@@ -314,7 +314,9 @@ class Window:
         # once the file is written; what either raised is already shown.
         if sent.exception() is not None:
             return
-        sent.result().add_done_callback(lambda still: self.handoff.post(self._still_saved, still))
+        sent.result().add_done_callback(
+            lambda still: ScopeSession.post_to_ui(lambda: self._still_saved(still))
+        )
 
     def _still_saved(self, still) -> None:
         if still.exception() is not None:
@@ -342,7 +344,9 @@ class Window:
             return
         self.scan = started.result()
         self.status.configure(text='Scanning...')
-        self.scan.add_done_callback(lambda run: self.handoff.post(self._scan_ended, run))
+        self.scan.add_done_callback(
+            lambda run: ScopeSession.post_to_ui(lambda: self._scan_ended(run))
+        )
 
     def _scan_ended(self, run) -> None:
         outcome = run.result()

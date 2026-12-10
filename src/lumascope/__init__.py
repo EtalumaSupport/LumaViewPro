@@ -161,6 +161,7 @@ from _lumascope.modules.exceptions import (
     SettingRefusedError,
     SettingsFileNotReplacedError,
     SupportReportNotSavedError,
+    UiDispatcherNotSetError,
     UnfitArgument,
 )
 from _lumascope.modules.frame_validity import (
@@ -745,6 +746,7 @@ __all__ = [
     'UIMountPoint',
     'UIRegistry',
     'UiDispatcher',
+    'UiDispatcherNotSetError',
     'UnfitArgument',
     'UsbBoundDriver',
     'UsbBusCensus',

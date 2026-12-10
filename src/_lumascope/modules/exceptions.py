@@ -5905,30 +5905,35 @@ class MoveStoppedError(Notice, MoveNotCompletedError):
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
 
-class JogClampedToTravel(Quiet, Exception):  # noqa: N818 -- a quiet outcome, not an error
-    """A jog that would have passed the end of an axis's travel went to that end instead.
+class ClampedToTravel(Quiet, Exception):  # noqa: N818 -- a quiet outcome, not an error
+    """A person's gesture whose target was past the end of an axis's travel went to that end instead.
 
-    Reported, never raised, by ``start_jog`` once per jog that moved toward
-    the end. Quiet: a jog is a person driving the stage by hand and watching
-    it, for whom "as far as it goes" is what the gesture asks, and one shown
-    outcome per wheel tick would stop the gesture it answers. A caller reads
-    where the jog ended from ``axis_positions``.
+    Reported, never raised, by the members a person drives the stage with by
+    hand: ``start_jog`` once per jog that moved toward the end,
+    ``start_center_on`` once per axis that moved toward the end, and
+    ``start_move_to_plate_nearest`` once per axis whose target was held.
+    Quiet: the person is watching the stage, for whom "as far as it goes"
+    is what the gesture asks, and one shown outcome per wheel tick or click
+    would stop the gesture it answers. A caller reads where the stage ended
+    from ``axis_positions``.
 
     Attributes:
         reason: ``'clamped_to_travel'``.
-        axis: The axis jogged.
-        asked_um: The target the jog's step asked for.
+        member: The member whose target was held.
+        axis: The axis held.
+        asked_um: The target the gesture asked for.
         end_um: The end of travel it went to.
     """
 
-    title = 'Jog Stopped at the End of Travel'
+    title = 'Stopped at the End of Travel'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'clamped_to_travel': RefusalCause.REQUEST}
 
-    def __init__(self, axis: str, asked_um: float, end_um: float):
+    def __init__(self, member: str, axis: str, asked_um: float, end_um: float):
         super().__init__(
-            f'the {axis} jog asked for {asked_um:.1f} um, past the end of travel, '
+            f'{member}: {axis} asked for {asked_um:.1f} um, past the end of travel, '
             f'and went to {end_um:.1f} um'
         )
+        self.member = member
         self.axis = axis
         self.asked_um = asked_um
         self.end_um = end_um
@@ -6692,6 +6697,33 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
             words = 'a blocking dispatch from the inline run_reported; use submit_reported'
         super().__init__(f'{member}: {words}')
         self.reason = reason
+        self.member = member
+
+
+class UiDispatcherNotSetError(Refusal, RuntimeError):
+    """A window started the scope without first naming its UI thread.
+
+    ``ScopeSession.start_create`` is a window's form of bring-up, and a
+    window hands LumaViewPro its UI thread first
+    (``ScopeSession.set_ui_dispatcher``). With none named, every callback
+    and post would run on a LumaViewPro thread and touch widgets from it,
+    so the start is refused on the caller's thread before any thread is
+    started. A ``RuntimeError``, as a call made out of its order is.
+
+    Attributes:
+        reason: ``'no_ui_dispatcher'``.
+        member: The member that was called.
+    """
+
+    title = 'No UI Thread Named'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'no_ui_dispatcher': RefusalCause.REQUEST}
+
+    def __init__(self, member: str):
+        super().__init__(
+            f'{member}: a window names its UI thread before it starts the scope; call '
+            'ScopeSession.set_ui_dispatcher first, once for the process'
+        )
+        self.reason = 'no_ui_dispatcher'
         self.member = member
 
 

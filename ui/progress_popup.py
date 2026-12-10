@@ -9,13 +9,13 @@ from kivy.lang import Builder
 
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import gui_logger
-from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 
 
 class _PopupProxy:
     """Thread-safe proxy for CustomPopup.
 
-    A property write is a state posted to the UI thread (``schedule_ui_latest``,
+    A property write is a state posted to the UI thread (``post_state_to_ui``,
     keyed by popup and attribute), so a held-up UI thread keeps one write per
     attribute, the newest; ``open``, ``show_outcome`` and ``dismiss`` are events,
     so a write posted after a ``dismiss`` runs after it. Callers can use
@@ -31,7 +31,9 @@ class _PopupProxy:
     def __setattr__(self, name, value):
         if name in _PopupProxy._PROXIED_ATTRS:
             popup = self._popup
-            schedule_ui_latest((popup, name), lambda dt, n=name, v=value: setattr(popup, n, v))
+            ScopeSession.post_state_to_ui(
+                (popup, name), lambda n=name, v=value: setattr(popup, n, v)
+            )
         else:
             object.__setattr__(self, name, value)
 
@@ -39,13 +41,13 @@ class _PopupProxy:
         return getattr(self._popup, name)
 
     def dismiss(self, *args, **kwargs):
-        schedule_ui(lambda dt: self._popup.dismiss(*args, **kwargs))
+        ScopeSession.post_to_ui(lambda: self._popup.dismiss(*args, **kwargs))
 
     def show_outcome(self, message):
-        schedule_ui(lambda dt: self._popup.show_outcome(message))
+        ScopeSession.post_to_ui(lambda: self._popup.show_outcome(message))
 
     def open(self, *args, **kwargs):
-        schedule_ui(lambda dt: self._popup.open(*args, **kwargs))
+        ScopeSession.post_to_ui(lambda: self._popup.open(*args, **kwargs))
 
 
 class _HostWidgetProxy:
@@ -62,7 +64,7 @@ class _HostWidgetProxy:
 
     Solution: intercept attribute writes on the host. If the attribute
     is a Kivy property (class-level Property descriptor), post the
-    write as a state (`schedule_ui_latest`, keyed by host and attribute)
+    write as a state (`post_state_to_ui`, keyed by host and attribute)
     so the dispatch happens on the UI thread. Non-property attributes pass through directly --
     callers are responsible for thread-safety on plain Python state.
     """
@@ -74,7 +76,7 @@ class _HostWidgetProxy:
         host = self._host
         descriptor = getattr(type(host), name, None)
         if isinstance(descriptor, Property):
-            schedule_ui_latest((host, name), lambda dt, n=name, v=value: setattr(host, n, v))
+            ScopeSession.post_state_to_ui((host, name), lambda n=name, v=value: setattr(host, n, v))
         else:
             setattr(host, name, value)
 

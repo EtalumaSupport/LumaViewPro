@@ -12,7 +12,7 @@ from kivy.properties import BooleanProperty, NumericProperty
 
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger
-from _lumascope.modules.ui_queue import schedule_ui
+from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.gui_request import (
     run_reported,
     start_pressed_off_a_refused_edit,
@@ -142,7 +142,7 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
 
     def _on_recording_complete(self, _recording):
         """The recording's done-callback, on the callback thread; dispatch to GUI."""
-        schedule_ui(lambda dt: self._finish_recording_ui())
+        ScopeSession.post_to_ui(lambda: self._finish_recording_ui())
 
     def _finish_recording_ui(self):
         """Main thread: drain + finish done -- clear the poll, redraw the button."""

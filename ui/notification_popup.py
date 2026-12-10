@@ -15,7 +15,7 @@ from kivy.uix.spinner import Spinner, SpinnerOption
 from kivy.uix.widget import Widget
 
 from _lumascope.modules import gui_logger
-from _lumascope.modules.ui_queue import schedule_ui
+from _lumascope.modules.scope_session import ScopeSession
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.objectives_loader import Objective
@@ -293,7 +293,7 @@ def notification_popup_bridge(n) -> None:
     """
     if not n.shown:
         return
-    schedule_ui(lambda dt: _show_superseding(n))
+    ScopeSession.post_to_ui(lambda: _show_superseding(n))
 
 
 def show_confirmation_w_ack_popup(

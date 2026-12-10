@@ -50,12 +50,12 @@ from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     AxisMovingError,
     AxisStateUnknownError,
+    ClampedToTravel,
     ControlSessionRefusedError,
     HardwareCommandRefusedError,
     HomingFailedError,
     HomingFaultError,
     HomingStoppedError,
-    JogClampedToTravel,
     MissingPart,
     MotorStopFailedError,
     MoveFaultError,
@@ -194,13 +194,6 @@ def _plate_axes_given(at: PlateLocation) -> tuple[tuple[str, float], ...]:
     for axis, mm in given:
         refuse_unless_finite_number(mm, f'at.{axis.lower()}_mm')
     return given
-
-
-def _plate_point(at: PlateLocation) -> str:
-    """The X and Y of ``at`` as the API log states a plate point: each given axis, in mm to two decimals."""
-    return ', '.join(
-        f'{axis} {mm:.2f} mm' for axis, mm in (('X', at.x_mm), ('Y', at.y_mm)) if mm is not None
-    )
 
 
 # Built from the interlocks' one list, which a driver reads too and so
@@ -2886,19 +2879,20 @@ class MotionAPI:
         )
         return converted.x_um if axis == 'X' else converted.y_um
 
-    def _nearest_stage_um(self, axis: str, plate_mm: float) -> float:
-        """``plate_mm`` on X or Y as a stage target in um, moved to the nearer travel limit when outside it.
+    def _held_to_travel(self, axis: str, um: float) -> float:
+        """A stage target ``um`` on ``axis``, moved to the nearer travel limit when outside it.
 
-        Judged in the stage frame, against the travel the drive checks,
-        never against the rounded plate band, whose edge converts back
-        outside travel at some offsets; so the target returned is one the
-        drive takes.
+        The one hold for a person's gesture past the end: a jog, a center on
+        a point of the frame, a click on the plate map. Judged in the stage
+        frame, against the travel the drive checks, never against the
+        rounded plate band, whose edge converts back outside travel at some
+        offsets; so the target returned is one the drive takes. An axis
+        with no configured travel is returned as asked.
         """
-        stage_um = self._plate_to_stage_um(axis, plate_mm)
         limits = self.axis_limits(axis)
         if limits is None:
-            return stage_um
-        return min(max(stage_um, limits.min_um), limits.max_um)
+            return um
+        return min(max(um, limits.min_um), limits.max_um)
 
     def _move_absolute_impl(
         self,
@@ -3382,7 +3376,8 @@ class MotionAPI:
         For a point a person picks on a picture of the plate, which is
         drawn wider than the stage reaches: each axis given whose target is
         outside its travel goes to the nearer travel limit instead of being
-        refused, and the API log states the point asked and the point used.
+        refused, told quietly (``'clamped_to_travel'``, logged, never shown),
+        as a jog and a center on a point of the frame are.
         Every other refusal is ``start_move_to_plate``'s. A typed position,
         a bookmark or a protocol step means that place and is refused when
         the stage cannot reach it (``start_move_to_plate``).
@@ -3461,21 +3456,30 @@ class MotionAPI:
         member = 'start_move_to_plate_nearest'
         for axis, _ in given:
             self.refuse_absent(member, axis)
+        asked: dict[str, float] = {}
         stage: dict[str, float] = {}
         went_mm: dict[str, float] = {}
         for axis, mm in given:
-            stage[axis] = self._nearest_stage_um(axis, mm)
+            asked[axis] = self._plate_to_stage_um(axis, mm)
+            stage[axis] = self._held_to_travel(axis, asked[axis])
             # An axis that goes where it was asked states the number asked,
             # not its round trip through the stage frame.
-            held = stage[axis] != self._plate_to_stage_um(axis, mm)
+            held = stage[axis] != asked[axis]
             went_mm[axis] = self._stage_to_plate_mm(axis, stage[axis]) if held else mm
         went = PlateLocation(x_mm=went_mm.get('X'), y_mm=went_mm.get('Y'), z_um=None)
-        if went != at:
-            _api_log.info(
-                f'{member}: plate {_plate_point(at)} is outside the travel; '
-                f'going to the nearest point it reaches, {_plate_point(went)}'
-            )
-        return Operation.all_of((self._drive_on_plate(member, stage),), result=went)
+        started = Operation.all_of((self._drive_on_plate(member, stage),), result=went)
+        # Told after the drive, so a drive that raises leaves no line for a
+        # move that never happened. No position is read here, so a click
+        # past an end the axis is already at is told each click: one line
+        # per click is the record of what it did, not worth a board read.
+        for axis in stage:
+            if stage[axis] != asked[axis]:
+                notifications.report_outcome(
+                    ClampedToTravel(member, axis, asked[axis], stage[axis]),
+                    solicited=True,
+                    category='Motion',
+                )
+        return started
 
     def _stage_to_plate_mm(
         self,
@@ -4074,10 +4078,7 @@ class MotionAPI:
         self._refuse_past_safety(axis, distance)
         base = self._relative_base('start_jog', axis)
         asked = base + distance
-        target = asked
-        limits = self.axis_limits(axis)
-        if limits is not None:
-            target = min(max(asked, limits.min_um), limits.max_um)
+        target = self._held_to_travel(axis, asked)
         said = f'jog {axis}={distance:+.1f}um'
         if axis == StageAxis.Z:
             started = self._drive('start_jog', axis, target, False, said)
@@ -4087,7 +4088,9 @@ class MotionAPI:
         # the axis already there is the same gesture held, not news.
         if target != asked and target != base:
             notifications.report_outcome(
-                JogClampedToTravel(axis, asked, target), solicited=True, category='Motion'
+                ClampedToTravel('start_jog', axis, asked, target),
+                solicited=True,
+                category='Motion',
             )
         return started
 
@@ -4106,10 +4109,16 @@ class MotionAPI:
         ends ``MoveSupersededError``; the stage goes to the
         point as the board placed the stage at the ask, so a frame taken
         while the stage covered ground is off by what it covered since.
+        A point past the stage's travel is a person pointing at the picture,
+        not a place asked for: each axis goes as near it as it reaches, an
+        axis past an end to that end, told quietly (``'clamped_to_travel'``,
+        logged, never shown) for each axis that moved toward the end, as a
+        jog and a click on the plate map are; a place that must be reached
+        exactly is ``start_move_xy``'s, which refuses past the travel.
         Its refusals come in this order: the arguments, the lane's, an
         absent X or Y, a position X or Y does not know, the motion gate's,
-        the objective's and the scale's, the board's reading of X and Y,
-        then the travel. X and Y are asked once whether they know their
+        the objective's and the scale's, then the board's reading of X and
+        Y. X and Y are asked once whether they know their
         position, read and started on one task of the motion lane, where
         every move is started, so no move begins between the reading and
         the drive and a capture asked meanwhile never takes the new X at
@@ -4144,8 +4153,6 @@ class MotionAPI:
                 ``'binning_unread'`` or ``'frame_size_unread'``, the
                 objective is known but no distance can be measured.
                 Nothing was driven.
-            PositionOutOfRangeError: ``'position_out_of_range'``, a target
-                is outside the axis's travel. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; ``'board_lost'``, the board is no longer connected.
                 When it is Y's, the X already driving is stopped first, by
@@ -4182,12 +4189,22 @@ class MotionAPI:
                     )
                 except HardwareError as e:
                     raise self._position_unread('start_center_on') from e
-            return self._move_xy_impl(
-                'start_center_on',
-                here['X'] + distance.dx_um,
-                here['Y'] + distance.dy_um,
-                ignore_limits=False,
+            asked = {'X': here['X'] + distance.dx_um, 'Y': here['Y'] + distance.dy_um}
+            held = {axis: self._held_to_travel(axis, um) for axis, um in asked.items()}
+            started = self._move_xy_impl(
+                'start_center_on', held['X'], held['Y'], ignore_limits=False
             )
+            # Told after the drive, so a drive that raises leaves no line,
+            # and only for an axis that moved toward the end: a click past
+            # an end the axis already rests at is the gesture repeated.
+            for axis in ('X', 'Y'):
+                if held[axis] != asked[axis] and held[axis] != here[axis]:
+                    notifications.report_outcome(
+                        ClampedToTravel('start_center_on', axis, asked[axis], held[axis]),
+                        solicited=True,
+                        category='Motion',
+                    )
+            return started
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
     def home(self, target: HomeTarget = HomeTarget.ALL, restore: bool | None = None) -> None:
