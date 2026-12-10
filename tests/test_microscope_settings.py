@@ -229,7 +229,8 @@ class _RecordingGuiLogger:
 class TestTheFramingRedrawShowsTheStore:
     """_framing_applied (the redraw after the camera answers a binning pick
     or a frame edit) shows what the Session stored: the delivered frame in
-    the boxes and the FOV, the stored binning in the selector."""
+    the boxes, the stored binning in the selector. The field of view follows
+    the optics event (test_the_field_of_view_label_follows_the_optics.py)."""
 
     def _make(self, settings, spinner_text):
         from types import SimpleNamespace
@@ -244,29 +245,25 @@ class TestTheFramingRedrawShowsTheStore:
         namespace['gui_logger'] = log
         applied = _compile_ms_method('_framing_applied', namespace)
         redraw = _compile_ms_method('_redraw_framing', namespace)
-        fov_refreshes = []
         fake_self = SimpleNamespace(
             ids=ids,
             _refresh_binning_depth_hint=lambda: None,
-            refresh_fov_labels=lambda: fov_refreshes.append(dict(settings['frame'])),
             _ui_binning_size=lambda: int(settings['binning']['size'].split('x')[0]),
         )
         fake_self._write_frame_text = _bind_write_frame_text(fake_self)
         fake_self._redraw_framing = lambda: redraw(fake_self)
-        return (lambda: applied(fake_self)), ids, log, fov_refreshes
+        return (lambda: applied(fake_self)), ids, log
 
-    def test_the_redraw_writes_the_boxes_and_the_fov_from_the_delivered_frame(self):
+    def test_the_redraw_writes_the_boxes_from_the_delivered_frame(self):
         # The delivered geometry differs from any request (quantized
         # delivery); the Session stored IT, and the redraw shows it.
         settings = {'frame': {'width': 1896, 'height': 1900}, 'binning': {'size': '1x1'}}
-        applied, ids, log, fov_refreshes = self._make(settings, '1x1')
+        applied, ids, log = self._make(settings, '1x1')
 
         applied()
 
         assert ids['frame_width_id'].text == '1896'
         assert ids['frame_height_id'].text == '1900'
-        # The FOV was computed from the stored, delivered frame.
-        assert fov_refreshes == [{'width': 1896, 'height': 1900}]
         assert log.calls == [('frame_size', 1896, 1900, 1)], (
             'the framing the camera answered with is recorded once'
         )
@@ -275,7 +272,7 @@ class TestTheFramingRedrawShowsTheStore:
         # The Session refused the pick and stored nothing, so the selector
         # goes back to the stored factor and the boxes to the stored frame.
         settings = {'frame': {'width': 960, 'height': 600}, 'binning': {'size': '2x2'}}
-        applied, ids, _log, _fov = self._make(settings, '8x8')
+        applied, ids, _log = self._make(settings, '8x8')
 
         applied()
 
@@ -410,7 +407,6 @@ class TestSelectBinningHandler:
         fake_self = SimpleNamespace(
             ids=ids,
             _refresh_binning_depth_hint=lambda: None,
-            refresh_fov_labels=lambda: None,
             _framing_applied=lambda: None,
         )
         fake_self._write_frame_text = _bind_write_frame_text(fake_self)

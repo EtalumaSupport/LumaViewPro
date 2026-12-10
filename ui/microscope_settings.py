@@ -498,14 +498,16 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         self._redraw_framing()
 
     def _redraw_framing(self) -> None:
-        """Show the stored binning and frame: the selector, the boxes, the hint, the field of view."""
+        """Show the stored binning and frame: the selector, the boxes, the hint.
+
+        The field of view follows the optics event (``ui/listener_bridge.py``).
+        """
         settings = _app_ctx.ctx.settings
         label = settings['binning']['size']
         if self.ids['binning_spinner'].text != label:
             self.ids['binning_spinner'].text = label
         self._write_frame_text(settings['frame']['width'], settings['frame']['height'])
         self._refresh_binning_depth_hint()
-        self.refresh_fov_labels()
 
     def reconfigure_for_scope(self) -> None:
         """Apply the current scope to the UI in the canonical order.

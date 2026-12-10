@@ -296,7 +296,6 @@ class VerticalControl(BoxLayout):
             )
             shown += f' slot={slot} turret=[{slots}]'
         gui_logger.display('OBJECTIVE', shown)
-        ctx.motion_settings.ids['microscope_settings_id'].refresh_fov_labels()
         if objective_id is None and prompt:
             # Scheduled, never opened from here: the startup home's display
             # runs before the event loop, and a popup opened then is painted

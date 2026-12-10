@@ -6,12 +6,14 @@ Lumascope publishes position, turret, LED, gain and exposure changes to
 registered listeners (``add_position_listener``, ``add_turret_listener``,
 ``add_led_listener``, ``add_gain_listener``, ``add_exposure_listener``), and
 the Session the channel it shows (``add_shown_channel_listener``) and each
-change to the settings store (``add_settings_listener``). This module holds
-the GUI's handlers for position, turret, LED, shown channel and settings:
-stage redraw on motion, the turret buttons on a turret change, LED
-button state on LED change, the open drawer on a change of the shown
-channel, and the redraw of every panel showing a setting that changed,
-whoever wrote it -- the window, or a REST client served beside it.
+change to the settings store (``add_settings_listener``), and the runtime
+state each change of the optics (``add_optics_listener``). This module
+holds the GUI's handlers for position, turret, LED, shown channel,
+settings and optics: stage redraw on motion, the turret buttons on a
+turret change, LED button state on LED change, the open drawer on a
+change of the shown channel, the redraw of every panel showing a setting
+that changed, and the field of view on a change of the optics, whoever
+made it -- the window, or a REST client served beside it.
 Camera-setting changes have no GUI handler: a channel's gain and exposure
 boxes show the stored setting, and what the camera applied (a quantizing
 camera answers 1000 ms with 1000.0057) is the API's to answer and the
@@ -272,6 +274,16 @@ class UIListenerBridge:
         # question where it ends, never on each event of the move.
         schedule_ui_latest((self, 'turret'), lambda dt: z_ctrl.show_turret_state(prompt=False))
 
+    def _on_optics_change(self, changed):
+        """Optics listener -- the field-of-view labels follow every change of the optics, whatever changed them.
+
+        A turret move, an assignment, a selection, a binning or frame edit,
+        a REST client's included. ``changed`` is the ``OpticsChanged``; the
+        labels read ``optics_status`` when they redraw. A state: the UI
+        thread draws the newest.
+        """
+        schedule_ui_latest((self, 'optics'), lambda dt: _microscope(self._ctx).refresh_fov_labels())
+
     def _draw_stop(self) -> None:
         """STOP follows each move: an axis moving, homing or unknown lights it."""
         schedule_ui_latest((self, 'stop'), lambda dt: self._ctx.lumaview.draw_stop_button())
@@ -392,9 +404,14 @@ class UIListenerBridge:
         self._scope.illumination.add_led_listener(self._on_led_state_changed)
         self._ctx.session.add_shown_channel_listener(self._on_shown_channel_changed)
         self._ctx.session.add_settings_listener(self._on_settings_changed)
+        self._scope.runtime_state.add_optics_listener(self._on_optics_change)
         logger.info(
-            '[UIListenerBridge] registered position, turret, LED, shown-channel and settings listeners'
+            '[UIListenerBridge] registered position, turret, LED, shown-channel, settings and '
+            'optics listeners'
         )
+        # Drawn once from the read, after subscribing: the optics event tells
+        # each change from here on, never the answer before it.
+        _microscope(self._ctx).refresh_fov_labels()
 
     def unregister_all(self):
         """Remove every listener register_all added; a second call removes nothing.
@@ -408,6 +425,8 @@ class UIListenerBridge:
         self._scope.illumination.remove_led_listener(self._on_led_state_changed)
         self._ctx.session.remove_shown_channel_listener(self._on_shown_channel_changed)
         self._ctx.session.remove_settings_listener(self._on_settings_changed)
+        self._scope.runtime_state.remove_optics_listener(self._on_optics_change)
         logger.info(
-            '[UIListenerBridge] removed position, turret, LED, shown-channel and settings listeners'
+            '[UIListenerBridge] removed position, turret, LED, shown-channel, settings and '
+            'optics listeners'
         )

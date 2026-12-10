@@ -106,7 +106,6 @@ class _HeldClock:
 
 
 def _built(monkeypatch, session, cls):
-    fov = []
     popups = []
     clock = _HeldClock()
     monkeypatch.setattr(vc, 'Clock', clock)
@@ -118,20 +117,12 @@ def _built(monkeypatch, session, cls):
             session=session,
             motion_executor=_RunNowExecutor(),
             lumaview=SimpleNamespace(scope=session.scope),
-            motion_settings=SimpleNamespace(
-                ids={
-                    'microscope_settings_id': SimpleNamespace(
-                        refresh_fov_labels=lambda: fov.append(True)
-                    )
-                }
-            ),
         ),
     )
     monkeypatch.setattr(
         notification_popup, 'show_notification_popup', lambda **kw: popups.append(kw)
     )
     built = cls()
-    built.fov = fov
     built.popups = popups
     built.clock = clock
     return built
@@ -173,7 +164,6 @@ class TestTheDisplayIsTheApisAnswer:
         stand.ids['turret_pos_1_btn'].state = 'down'
         stand.show_turret_state()
         assert _down(stand) == []
-        assert stand.fov == [True]
         # Outside a run, an unknown objective asks -- once the event loop
         # runs, never from inside the display: the startup home's display
         # runs before the loop, where a popup opens invisible.
