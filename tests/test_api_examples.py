@@ -58,6 +58,15 @@ EXAMPLES_DIR = REPO_ROOT / 'docs' / 'api_examples'
 EXAMPLES = sorted(
     pathlib.PurePath(rel).stem for rel in tracked_files(('docs/api_examples',), '*.py')
 )
+# Every Python file a reader copies, at any depth, as its path under the
+# folder: what the static checks read. EXAMPLES are the scripts directly in
+# the folder, which the run tests run and wait on; a program in a subfolder
+# (the tutorial's plugin package, a window) never ends as a script does,
+# and is read, never run, here.
+PROGRAMS = [
+    pathlib.PurePosixPath(rel).relative_to('docs/api_examples').as_posix()
+    for rel in tracked_files(('docs/api_examples',), '**/*.py')
+]
 
 _SENTINEL = object()
 
@@ -584,8 +593,13 @@ def _scope_session_calls(path):
 def test_the_derived_corpus_is_not_empty():
     """A roster derived from a glob that matches nothing reports every
     property green over zero files, which is the failure mode a derived
-    roster is supposed to remove rather than hide."""
+    roster is supposed to remove rather than hide. The static checks'
+    roster reaches below the folder itself, where every program that is not
+    a script lives; a one-folder glob would pass over them unread."""
     assert EXAMPLES, f'no examples found under {EXAMPLES_DIR}'
+    assert 'hello_postproc/hello_postproc/__init__.py' in PROGRAMS, (
+        f'the static checks read no file below the folder itself: {PROGRAMS}'
+    )
 
 
 def test_every_example_obtains_a_scope_session():
@@ -611,28 +625,28 @@ def test_every_session_call_resolves_and_binds():
     arguments the example passes it -- resolution, not spelling, so a
     renamed factory is caught here instead of in a customer's terminal."""
 
-    def check(name):
+    def check(program):
         from _lumascope.modules.scope_session import ScopeSession
 
         failures = []
-        for member, nargs, kwnames, lineno in _scope_session_calls(EXAMPLES_DIR / f'{name}.py'):
+        for member, nargs, kwnames, lineno in _scope_session_calls(EXAMPLES_DIR / program):
             target = getattr(ScopeSession, member, None)
             if target is None or not callable(target):
-                failures.append(f'  {name}.py:{lineno}  ScopeSession.{member} does not resolve')
+                failures.append(f'  {program}:{lineno}  ScopeSession.{member} does not resolve')
                 continue
             try:
                 inspect.signature(target).bind(
                     *(_SENTINEL,) * nargs, **dict.fromkeys(kwnames, _SENTINEL)
                 )
             except TypeError as exc:
-                failures.append(f'  {name}.py:{lineno}  ScopeSession.{member}(...) -> {exc}')
+                failures.append(f'  {program}:{lineno}  ScopeSession.{member}(...) -> {exc}')
 
         assert not failures, (
             'A shipped example calls a ScopeSession member the live class will not '
             'accept. Correct the EXAMPLE to match the signature.\n' + '\n'.join(failures)
         )
 
-    failed = failing_cases(EXAMPLES, check)
+    failed = failing_cases(PROGRAMS, check)
     assert not failed, failed
 
 
@@ -678,10 +692,8 @@ def test_every_example_reads_only_api_off_the_session_and_scope(live_roots):
     at every step, so an example cannot teach an internal reader to build on."""
     failures = [
         failure
-        for name in EXAMPLES
-        for failure in _unmarked_calls(
-            f'{name}.py', (EXAMPLES_DIR / f'{name}.py').read_text(), live_roots
-        )
+        for program in PROGRAMS
+        for failure in _unmarked_calls(program, (EXAMPLES_DIR / program).read_text(), live_roots)
     ]
     assert not failures, (
         'A shipped example reaches a member that is not API. Rewrite the EXAMPLE to the '
@@ -695,10 +707,8 @@ def test_every_project_name_an_example_imports_is_api():
 
     failures = [
         failure
-        for name in EXAMPLES
-        for failure in project_name_failures(
-            f'{name}.py', (EXAMPLES_DIR / f'{name}.py').read_text()
-        )
+        for program in PROGRAMS
+        for failure in project_name_failures(program, (EXAMPLES_DIR / program).read_text())
     ]
     assert not failures, (
         'A shipped example imports or calls a project name that is not API. Rewrite the '
