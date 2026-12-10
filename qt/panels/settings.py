@@ -55,7 +55,7 @@ from qt.panels.settings_controls import (
 from qt.panels.settings_support import SupportActions
 
 if TYPE_CHECKING:
-    from lumascope import SettingsChanged
+    from lumascope import OpticsChanged, SettingsChanged
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -159,6 +159,9 @@ class MicroscopeSettingsPanel(Panel):
 
         self.session.add_settings_listener(self._settings_changed)
         self.session.add_status_listener(self._status_edge)
+        # The field of view follows every change of the optics, whatever made
+        # it: a turret turn, an assignment, a frame or binning, a REST client.
+        self.session.scope.runtime_state.add_optics_listener(self._optics_changed)
 
     # ---- building ----
 
@@ -338,6 +341,9 @@ class MicroscopeSettingsPanel(Panel):
         schedule_ui_latest((self, 'settings'), lambda dt: self.redraw())
 
     def _status_edge(self) -> None:
+        schedule_ui_latest((self, 'settings'), lambda dt: self.redraw())
+
+    def _optics_changed(self, changed: OpticsChanged) -> None:
         schedule_ui_latest((self, 'settings'), lambda dt: self.redraw())
 
     # ---- what a person does ----
@@ -529,6 +535,7 @@ class MicroscopeSettingsPanel(Panel):
     def close_panel(self) -> None:
         self.session.remove_settings_listener(self._settings_changed)
         self.session.remove_status_listener(self._status_edge)
+        self.session.scope.runtime_state.remove_optics_listener(self._optics_changed)
         if self._advanced is not None:
             self._advanced.close_dialog()
         self._support.close_boxes()

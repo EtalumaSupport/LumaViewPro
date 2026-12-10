@@ -186,6 +186,35 @@ def main() -> None:
                 'assigned': scope.runtime_state.turret_config(),
             }
 
+            # The window's settings panel beside it. Another slot is assigned an
+            # objective other than slot 2's, then turned to: the turn asks
+            # nothing and writes no setting, so only the optics event tells
+            # the panel's field of view.
+            from _lumascope.modules import common_utils
+            from qt.panels.settings import MicroscopeSettingsPanel
+
+            other_slot = next(slot for slot in panel._turret_buttons if slot not in (start_slot, 2))
+            other_objective = next(
+                o for o in ('4x Oly', '10x Oly') if o != report['question_proposed']
+            )
+            session.assign_turret_objective(other_slot, other_objective)
+            settings_panel = MicroscopeSettingsPanel(context)
+            settings_panel.started()
+            settle()
+            fov_before = settings_panel._fov.text()
+            panel._turret_buttons[other_slot].click()
+            pump_until(lambda: motion.turret_status.slot == other_slot and idle(), 30)
+            settle(1.0)
+            fov_w, fov_h = common_utils.format_field_of_view(
+                scope.runtime_state.optics_status.field_of_view
+            )
+            report['fov_after_a_turn'] = {
+                'before': fov_before,
+                'shown': settings_panel._fov.text(),
+                'optics': f'{fov_w} x {fov_h} um',
+            }
+            settings_panel.close_panel()
+
         # A fine jog right: X grows by the fine XY step.
         x_before = at('X')
         step = motion.jog_step_um('X', coarse=False)

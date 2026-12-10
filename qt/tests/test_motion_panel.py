@@ -221,6 +221,11 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
     # The start's slot was answered too, so slot 2's name is read from the record's slot list.
     assert after['objective'].startswith(f'{report["question_proposed"]} slot=2 turret=[')
     assert f' 2={report["question_proposed"]} ' in after['objective']
+    # Turned to a slot assigned another objective, a turn that writes no
+    # setting: the settings panel's field of view follows the optics event.
+    fov = report['fov_after_a_turn']
+    assert fov['optics'] != fov['before']
+    assert fov['shown'] == fov['optics']
     _common(report, errors)
 
 
