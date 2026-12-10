@@ -39,14 +39,19 @@ refuses; never guess a name, and never hard-code a range the API answers.
    schedule is called on the UI thread). One with none (Tk) stores func and
    calls it from a timer on the UI thread. A web page served from Python:
    the server's event-loop thread is the UI thread, and schedule is
-   loop.call_soon_threadsafe.
+   loop.call_soon_threadsafe. The dispatcher is all you write for the UI
+   thread: hand every callback's work to it with ScopeSession.post_to_ui(fn)
+   for an event, or ScopeSession.post_state_to_ui((<owner>, <name>), fn) for
+   a state (a position, a live frame, a progress line), of which only the
+   newest runs. Write no queue, mailbox or timer of your own for it.
 3. Bring the scope up with ScopeSession.start_create(
    ScopeSession.load_user_settings(<installation>),
    installation_path=<installation>, outcome_listener=..., on_progress=...),
-   <installation> being the LumaViewPro source folder. Never call
-   create on the UI thread. Its Operation settles with the session; its
-   add_done_callback runs on LumaViewPro's callback thread, so hand the
-   session to the UI thread from there. On the simulator pass no
+   <installation> being the LumaViewPro source folder. It is refused until
+   rule 2's dispatcher is set. Never call create on the UI thread. Its
+   Operation settles with the session; its add_done_callback runs on
+   LumaViewPro's callback thread, so hand the session to the UI thread from
+   there, with ScopeSession.post_to_ui. On the simulator pass no
    settings_file: given the installation's own, a simulated session saves
    its objective and settings into it, and the real scope starts from them.
 4. Then session.start_startup_motion(). A move before it is refused, since
@@ -77,8 +82,9 @@ refuses; never guess a name, and never hard-code a range the API answers.
    heading and detail), on the UI thread. Show nothing you caught yourself.
 8. Live view: scope.imaging.add_frame_listener(fn) delivers each frame on the
    camera's thread, which has 24 ms for every listener. Call
-   scope.imaging.display_pixels(frame, max_width=...) there, keep the newest,
-   and draw it on the UI thread from a timer.
+   scope.imaging.display_pixels(frame, max_width=...) there and post the
+   pixels' draw as a state, ScopeSession.post_state_to_ui((<owner>, 'live
+   view'), fn): the UI thread draws only the newest frame.
 9. Hand the toolkit's hook for an uncaught raise (Tk's
    report_callback_exception, Qt's sys.excepthook) to
    ScopeSession.report_uncaught(raised). Before the startup motion has ended,
