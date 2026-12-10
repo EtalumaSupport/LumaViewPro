@@ -276,7 +276,11 @@ client can home again.
   camera, and refuse with the same cause while either is unknown. A display
   reads both as a state: `runtime_state.optics_status` answers the objective
   and the field of view, each its value or the refusal that says why it is
-  unknown, raised to no one.
+  unknown, raised to no one. It follows them with
+  `runtime_state.add_optics_listener` (`optics` on the event stream), told
+  each change whatever caused it -- a turret move, an assignment, a
+  selection, a binning or a frame edit -- so it needs to know none of the
+  causes.
 
 Some scopes report their model and some do not. For one that does not,
 `select_model` stores the model it is brought up as next time. The running
