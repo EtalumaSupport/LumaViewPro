@@ -123,9 +123,7 @@ class SupportActions(QObject):
         )
 
     def _box(self, title: str, body: str) -> None:
-        box = QMessageBox(self._owner.window())
-        box.setWindowTitle(title)
-        box.setText(body)
+        box = questions.headed(QMessageBox(self._owner.window()), title, body)
         box.setStandardButtons(QMessageBox.StandardButton.Ok)
         self._show(box, title, body)
 

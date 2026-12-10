@@ -25,6 +25,24 @@ from _lumascope.modules import gui_logger
 # A close with no button pressed (the title bar's, Alt+F4), recorded in Kivy's words.
 _NO_BUTTON = 'dismissed_without_button'
 
+# Every box's title bar: the box's own title is its heading.
+_BOX_WINDOW_TITLE = 'LumaViewPro'
+
+
+def headed(box: QMessageBox, title: str, body: str) -> QMessageBox:
+    """``box`` headed with ``title`` once on every platform, ``body`` beneath it; returns ``box``.
+
+    The title is the box's heading, as Kivy's popup heads itself, and the
+    title bar names the program: macOS draws no title on a box, and Windows
+    draws the title bar and the heading both. Every message box the window
+    shows is headed here (``test_every_message_box_is_headed_once``); its
+    icon, buttons and modality stay its own.
+    """
+    box.setWindowTitle(_BOX_WINDOW_TITLE)
+    box.setText(title)
+    box.setInformativeText(body)
+    return box
+
 
 def _box(
     parent: QWidget | None,
@@ -38,11 +56,7 @@ def _box(
     alike, where ``buttonClicked`` comes only from a click; the answer is
     connected before the close's record, so the record reads answer, then close.
     """
-    box = QMessageBox(parent)
-    box.setWindowTitle(title)
-    # The title in the box too, as Kivy's popup heads it: macOS draws no title on a box.
-    box.setText(title)
-    box.setInformativeText(message)
+    box = headed(QMessageBox(parent), title, message)
     box.setWindowModality(Qt.WindowModality.ApplicationModal)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.finished.connect(lambda _result: answer(box.clickedButton()))

@@ -98,10 +98,7 @@ class OutcomePresenter:
                 on_confirm=lambda: self._apply_remedy(remedy),
             )
         else:
-            box = QMessageBox(self._parent)
-            box.setWindowTitle(n.title)
-            box.setText(n.title)
-            box.setInformativeText(n.detail)
+            box = questions.headed(QMessageBox(self._parent), n.title, n.detail)
             box.setModal(False)
             box.setStandardButtons(QMessageBox.StandardButton.Ok)
             gui_logger.dialog(n.title, n.detail)

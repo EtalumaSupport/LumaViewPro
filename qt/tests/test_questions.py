@@ -7,6 +7,7 @@ answer and the close are recorded in Kivy's words. No window: the offscreen
 platform carries the boxes, and the records are read from ``gui_logger``.
 """
 
+import sys
 import time
 
 from PySide6.QtCore import Qt
@@ -53,8 +54,13 @@ def test_a_confirmation_is_modal_and_records_its_answer_in_kivys_words(monkeypat
     app.processEvents()
     assert box.windowModality() == Qt.WindowModality.ApplicationModal
     assert [b.text() for b in box.buttons()] == ['Discard', 'Cancel']
-    # The title heads the box, as Kivy's popup's does.
+    # The title heads the box, as Kivy's popup's does, and only there: the
+    # title bar names the program, so Windows draws the title once and the
+    # Mac, whose alert draws no title bar, still shows it. Qt keeps no
+    # window title on a macOS box at all.
     assert box.text() == 'Unsaved Changes'
+    assert box.informativeText() == 'Discard them?'
+    assert box.windowTitle() == ('' if sys.platform == 'darwin' else 'LumaViewPro')
     next(b for b in box.buttons() if b.text() == 'Discard').click()
     app.processEvents()
     assert answers == ['confirm']

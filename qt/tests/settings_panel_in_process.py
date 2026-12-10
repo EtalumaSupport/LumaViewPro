@@ -374,7 +374,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
         _pump_until(app, lambda: bool(boxes()), 30)
         zips = sorted(tmp_path.glob('*.zip'))
         assert len(zips) == 1
-        assert zips[0].name in boxes()[0].text()
+        assert zips[0].name in boxes()[0].informativeText()
         for box in boxes():
             box.close()
 
@@ -386,7 +386,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
         _pump_until(app, lambda: bool(boxes()), 120)
         zips = sorted(tmp_path.glob('*.zip'))
         assert len(zips) == 1
-        assert zips[0].name in boxes()[0].text()
+        assert zips[0].name in boxes()[0].informativeText()
         for box in boxes():
             box.close()
     finally:

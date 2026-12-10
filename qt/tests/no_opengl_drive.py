@@ -8,8 +8,8 @@ PYTHONPATH and the offscreen platform:
 
 A stand-in by design: the window's OpenGL context is one that cannot be
 created, as on a remote session or with no graphics driver, since the PC
-running the suite has OpenGL; and the critical box is recorded rather than
-shown, since nobody can press its OK. It runs ``lumaviewpro_qt.main`` and
+running the suite has OpenGL; and the critical box is recorded as it is
+headed and pressed OK by the drive, since nobody else can. It runs ``lumaviewpro_qt.main`` and
 prints, on one line after the mark, the exit code, the boxes shown, and
 whether the installation's instance lock was released.
 """
@@ -41,16 +41,30 @@ class _ContextThatCannotBeCreated:
 if __name__ == '__main__':
     import _lumascope.modules.lvp_lock as lvp_lock
     import qt.host
-    from PySide6.QtWidgets import QMessageBox
+    import qt.questions
+    from PySide6.QtCore import QTimer
 
     qt.host.QOpenGLContext = _ContextThatCannotBeCreated
     boxes: list[dict] = []
+    real_headed = qt.questions.headed
 
-    def critical(parent, title, text, *args, **kwargs):
-        boxes.append({'title': title, 'text': text})
-        return QMessageBox.StandardButton.Ok
+    def headed(box, title, body):
+        def read_and_press_ok() -> None:
+            boxes.append(
+                {
+                    'window_title': box.windowTitle(),
+                    'heading': box.text(),
+                    'body': box.informativeText(),
+                    'icon': box.icon().name,
+                }
+            )
+            box.accept()
 
-    QMessageBox.critical = staticmethod(critical)
+        # Read and pressed once the box is up, inside its own loop, as a person's OK.
+        QTimer.singleShot(0, read_and_press_ok)
+        return real_headed(box, title, body)
+
+    qt.questions.headed = headed
     released: list[bool] = []
     real_take = lvp_lock.take_instance_lock
 

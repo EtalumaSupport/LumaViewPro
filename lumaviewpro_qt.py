@@ -158,6 +158,17 @@ def _finish_automatically(host, arguments: argparse.Namespace) -> None:
     host.run_when_started(when_started)
 
 
+def _tell_before_the_window(title: str, body: str) -> None:
+    """A critical box shown before the window exists, closed by the person's OK."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from qt import questions
+
+    box = questions.headed(QMessageBox(), title, body)
+    box.setIcon(QMessageBox.Icon.Critical)
+    box.exec()
+
+
 def main(argv: list[str]) -> int:
     arguments, simulated = _arguments(argv)
 
@@ -185,7 +196,7 @@ def main(argv: list[str]) -> int:
 
     settings = load_lvp_settings(logger, installation_path)
 
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtWidgets import QApplication
 
     from qt.live_view import request_gl_format
     from qt.style import KivyLayoutStyle, kivy_palette
@@ -210,8 +221,7 @@ def main(argv: list[str]) -> int:
     instance_lock = lvp_lock.take_instance_lock(installation_path)
     if instance_lock is None:
         logger.error('[LVP Lock ] Another instance of LVP may already be running. Exiting.')
-        QMessageBox.critical(
-            None,
+        _tell_before_the_window(
             'LumaViewPro: already running',
             'Another copy of LumaViewPro is already running.\n\n'
             'This copy will now close. Switch to the existing window, '
@@ -237,7 +247,7 @@ def main(argv: list[str]) -> int:
     except OpenGlNotAvailableError as no_opengl:
         # Before the window exists: logged once, then told in a box of its own.
         notifications.report_outcome(no_opengl, solicited=False, category='Host')
-        QMessageBox.critical(None, no_opengl.title, str(no_opengl))
+        _tell_before_the_window(no_opengl.title, str(no_opengl))
         instance_lock.close()
         return 1
     if arguments.quit_after is not None:

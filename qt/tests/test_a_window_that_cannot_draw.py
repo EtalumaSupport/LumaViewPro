@@ -5,8 +5,8 @@ Pins ``qt.host.drawing_gpu``, where the window first makes an OpenGL
 context: a context that cannot be created or made current, or one below the
 version the live view's shaders are written for, is ``OpenGlNotAvailableError``,
 whose words name the version needed and what the PC gave; and
-``lumaviewpro_qt.main``, which reports it, shows its title and words in a
-critical box, releases the instance lock and returns 1.
+``lumaviewpro_qt.main``, which reports it, shows its title once, as the
+heading of a critical box with its words beneath, releases the instance lock and returns 1.
 
 A stand-in by design: the context is a stand-in, since the PC running the
 suite has the OpenGL the window needs, and no simulator stands for a
@@ -109,8 +109,11 @@ def test_the_launch_on_a_pc_with_no_opengl_shows_why_releases_the_lock_and_exits
         report = json.loads(line[len(mark) :])
         assert report['exit'] == 1
         (box,) = report['boxes']
-        assert box['title'] == 'OpenGL Not Available'
-        assert 'OpenGL 3.3' in box['text']
+        assert box['heading'] == 'OpenGL Not Available'
+        # Qt keeps no window title on a macOS box, whose alert draws none.
+        assert box['window_title'] == ('' if sys.platform == 'darwin' else 'LumaViewPro')
+        assert 'OpenGL 3.3' in box['body']
+        assert box['icon'] == 'Critical'
         assert report['lock_released'] == [True]
         log = (installation.root / 'logs' / 'LVP_Log' / 'lumaviewpro.log').read_text()
         # Reported once: one ERROR record, its traceback beneath it.
