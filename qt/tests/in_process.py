@@ -19,8 +19,10 @@ class LiveViewStandIn:
     def fit(self) -> None:
         pass
 
+    crosshairs_shown = False
+
     def set_crosshairs(self, shown: bool) -> None:
-        pass
+        self.crosshairs_shown = shown
 
     frozen = False
 

@@ -47,9 +47,13 @@ class RecordingLiveView:
         self.held: list[dict] = []
         self.fits = 0
         self.frozen = False
+        self.crosshairs_shown = False
 
     def set_frozen(self, frozen: bool) -> None:
         self.frozen = frozen
+
+    def set_crosshairs(self, shown: bool) -> None:
+        self.crosshairs_shown = shown
 
     def show_held(self, image, significant_bits, *, seconds, channel) -> None:
         self.held.append(held_record(image, significant_bits, seconds, channel))
@@ -179,6 +183,13 @@ def main() -> None:
         # recorded once its files are written, a moment later.
         pump_until(lambda: session.last_save_folder is not None, 10)
         report['last_save_folder'] = str(session.last_save_folder)
+
+        # A still with the crosshairs drawn: its marked copy is saved beside it.
+        live_view.set_crosshairs(True)
+        panel._capture.click()
+        pump_until(lambda: len(saved('*.tif*')) >= 3, 30)
+        report['crosshair_still_files'] = saved('*.tif*')
+        live_view.set_crosshairs(False)
 
         # Fit goes to the live view.
         panel._fit.click()

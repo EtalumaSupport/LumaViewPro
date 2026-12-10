@@ -45,7 +45,8 @@ def _drive(installation) -> dict:
 
 
 def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_session():
-    """Capture saves a still of the shown channel and holds it; Record starts and its Stop ends a recording;
+    """Capture saves a still of the shown channel and holds it, and with the crosshairs drawn saves its marked
+    copy beside it; Record starts and its Stop ends a recording;
     Objective Control's Autofocus runs once and is drawn back; Composite is refused by the engine with too
     few channels and runs with two; a refused save folder is reported and the stored folder kept; Freeze
     holds the picture and lets it go; the row is Kivy's icons in Kivy's order, with Kivy's tooltips.
@@ -59,6 +60,12 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         assert report['held'][0]['channel'] == 'BF'
         assert report['held'][0]['seconds'] == 2.0
         assert report['last_save_folder'].endswith('capture/Manual')
+        # With the crosshairs drawn, the next still is saved with its marked copy, as Kivy's is.
+        assert report['crosshair_still_files'] == [
+            'Manual/live_D6_BF_000001.tiff',
+            'Manual/live_D6_BF_000002.tiff',
+            'Manual/live_D6_BF_000002_overlay.tiff',
+        ]
 
         # The recording: drawn as its Stop while it records, as Record once it has ended, its file written.
         assert report['recording_started'] and report['record_checked_while_recording']

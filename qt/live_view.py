@@ -431,6 +431,11 @@ class LiveView(QOpenGLWidget):
         gui_logger.toggle('LIVE_VIEW_CROSSHAIRS', shown)
         self.update()
 
+    @property
+    def crosshairs_shown(self) -> bool:
+        """Whether the crosshairs are drawn, so a still asks for its marked copy as Kivy's does."""
+        return self._crosshair
+
     def fit(self) -> None:
         """Show the whole image, centered."""
         self._zoom = 1.0
