@@ -37,7 +37,9 @@ docs/api_examples/window/window.py keeps each one in tkinter.
    installation_path=..., outcome_listener=..., on_progress=...). Never call
    create on the UI thread. Its Operation settles with the session; its
    add_done_callback runs on LumaViewPro's callback thread, so hand the
-   session to the UI thread from there.
+   session to the UI thread from there. On the simulator pass no
+   settings_file: given the installation's own, a simulated session saves
+   its objective and settings into it, and the real scope starts from them.
 4. Then session.start_startup_motion(); moves and captures are refused until
    its Operation is done.
 5. When session.objective_question is not None, ask the person and send the

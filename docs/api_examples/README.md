@@ -67,7 +67,9 @@ venv/bin/python docs/api_examples/window/window.py
 ```
 
 It needs Tk, which a python.org Python has; the top of its file says how to
-add it to Homebrew's Python and Linux's.
+add it to Homebrew's Python and Linux's. Like every Python example it saves
+no settings: the objective you confirm in it and the light it sets last
+until it closes.
 
 ## Running a REST example
 

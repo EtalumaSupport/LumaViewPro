@@ -596,6 +596,13 @@ def recorded(name, member):
 ScopeSession.create = classmethod(recorded('create', ScopeSession.create.__func__))
 ScopeSession.shutdown = recorded('close', ScopeSession.shutdown)
 
+settings_file = ScopeSession.user_settings_file('.')
+
+def settings_on_disk():
+    return settings_file.read_bytes() if settings_file.exists() else None
+
+settings_before = settings_on_disk()
+
 root = tk.Tk()
 root.withdraw()
 window = example['Window'](root)
@@ -643,6 +650,7 @@ if mode == 'walk':
 else:
     root.after(0, window.close)
 root.mainloop()
+left['settings_unchanged'] = settings_on_disk() == settings_before
 
 stopped = window.bring_up.exception()
 left['bring_up'] = None if stopped is None else type(stopped).__name__
@@ -674,7 +682,10 @@ def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tm
     """Bring-up ends, a still is saved, a two-well scan ends and the close ends with nothing left.
 
     Bring-up and the close never run on the window's thread, which they
-    would hold for seconds. Not marked ``needs_display``: where there is
+    would hold for seconds. The installation's ``current.json`` is as it
+    was: a simulated session's confirmations are not the scope's, and
+    saved there a scope with no turret brought up from the same folder is
+    never asked which objective is mounted. Not marked ``needs_display``: where there is
     no display Tk's ``TclError`` fails it, so CI runs it under its virtual
     display rather than passing over the one published window.
     """
@@ -686,6 +697,7 @@ def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tm
     assert left['ran_on']['close'] != left['window_thread'], left['ran_on']
     [still] = left['still']
     assert read_file_record(still)['channel'] == 'BF'
+    assert left['settings_unchanged'] is True, left
     assert left['scan'] == ['completed', 2, 2], left
     assert left['closed'] == ['CLOSED', []]
     assert left['threads_left'] == []

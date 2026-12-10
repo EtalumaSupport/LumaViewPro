@@ -162,8 +162,10 @@ class Window:
             # it before the operation settles.
             outcome_listener=self._heard,
             on_progress=self._progress,
-            # A window keeps what the person sets, as LumaViewPro does.
-            settings_file=ScopeSession.user_settings_file('.'),
+            # No settings_file: a simulated scope's settings and objective
+            # are not the real scope's, and saved into this installation's
+            # own file they would be what the real scope starts with. A
+            # window on a real scope passes it to keep what the person sets.
         )
         self.bring_up.add_done_callback(lambda _done: self.handoff.post(self._bring_up_ended))
 
