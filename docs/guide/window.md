@@ -96,13 +96,17 @@ refuses; never guess a name, and never hard-code a range the API answers.
 ## The UI thread stays free
 
 Bring-up takes seconds on a real scope, and the startup motion takes more. A
-window that waits for either on its UI thread freezes. So on the UI thread
-every member that waits for the scope is refused (`'wait_on_ui_thread'`):
+window that waits for either on its UI thread freezes. So on the UI thread,
+once the dispatcher (rule 2) has named it, every member that waits for the
+scope is refused (`'wait_on_ui_thread'`):
 among them `create`, `startup_motion`, `save_still`, every waiting move and
 `home`, `go_to_bookmark`, a protocol runner's `run_` members, and
 `Operation.result()` and `Operation.exception()` before the operation is
 done. A window takes each step through its `start_` member, which returns at
-once with an [`Operation`](python.md#operations).
+once with an [`Operation`](python.md#operations). A window that has named
+no UI thread is refused at its start instead: `start_create` with no
+dispatcher set raises `UiDispatcherNotSetError` (`'no_ui_dispatcher'`) on
+the calling thread, before any thread starts.
 `shutdown` is not refused there: it would hold the window for as long as the
 session has work to finish, which is why a window closes through a request.
 Not every member that touches the hardware is refused: one that is not a

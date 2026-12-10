@@ -53,6 +53,7 @@ from _lumascope.modules.api_surface import (
     raises_of,
 )
 from tests.guards.test_every_outcome_joins_the_root import EXCEPTION_CLASSES, UMBRELLAS
+from tests.ast_seams import MemberNames
 from tests.marked_set import Marked, marked_members, marked_set
 
 # The section, its entries and a quoted reason are read as the REST
@@ -181,11 +182,21 @@ def _waiting_pairs(marked: dict[str, Marked]) -> list[tuple[str, str]]:
     return pairs
 
 
+# A refusal of the start form's own: ``start_create`` is a window's form of
+# bring-up and refuses a window that named no UI thread, while ``create`` is
+# also the form of a host with none (a script, REST, a test), so it does not.
+_THE_START_FORMS_OWN = MemberNames(
+    'src/_lumascope/modules/exceptions.py', {'UiDispatcherNotSetError'}
+)
+
+
 def _uncovered(marked: dict[str, Marked]) -> list[str]:
     found = []
     for waiting, start in _waiting_pairs(marked):
         has = _published(_doc(marked[waiting]))
         for name, reasons in _published(_doc(marked[start])).items():
+            if name in _THE_START_FORMS_OWN:
+                continue
             lacking = 'the class' if name not in has else sorted(reasons - has[name])
             if lacking:
                 found.append(f'{waiting} lacks what {start} raises: {name} {lacking}')

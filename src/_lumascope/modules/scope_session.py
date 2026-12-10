@@ -100,6 +100,7 @@ from _lumascope.modules.exceptions import (
     SettingsFileNotWrittenError,
     SettingsNotSavedNotice,
     TRY_AGAIN,
+    UiDispatcherNotSetError,
     ValueClampedNotice,
 )
 from _lumascope.modules.host_resources import DrawingGpu, HostReading
@@ -2550,6 +2551,11 @@ class ScopeSession:
         operation settles with the session, which the caller then closes
         (``shutdown()``), as a stop only asks.
 
+        A window names its UI thread first (``set_ui_dispatcher``), so
+        what LumaViewPro delivers to it, and what it posts itself
+        (``post_to_ui``, ``post_state_to_ui``), runs on that thread; a start
+        with none named is refused.
+
         Args:
             settings: As ``create``'s.
             installation_path: As ``create``'s.
@@ -2565,9 +2571,14 @@ class ScopeSession:
             drawing_gpu: As ``create``'s.
 
         Raises:
-            Nothing.
+            UiDispatcherNotSetError: ``'no_ui_dispatcher'``, no UI dispatcher
+                set, raised on the caller's thread before any thread is
+                started.
         """
         from _lumascope.modules.caller import calling, current_caller
+
+        if not ui_queue.dispatcher_set():
+            raise UiDispatcherNotSetError('start_create')
 
         # Copied here, on the caller's thread, so a write into the caller's
         # dict after this returns changes no setting, as with create.

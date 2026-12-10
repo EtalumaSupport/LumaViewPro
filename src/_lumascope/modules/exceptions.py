@@ -6700,6 +6700,33 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
         self.member = member
 
 
+class UiDispatcherNotSetError(Refusal, RuntimeError):
+    """A window started the scope without first naming its UI thread.
+
+    ``ScopeSession.start_create`` is a window's form of bring-up, and a
+    window hands LumaViewPro its UI thread first
+    (``ScopeSession.set_ui_dispatcher``). With none named, every callback
+    and post would run on a LumaViewPro thread and touch widgets from it,
+    so the start is refused on the caller's thread before any thread is
+    started. A ``RuntimeError``, as a call made out of its order is.
+
+    Attributes:
+        reason: ``'no_ui_dispatcher'``.
+        member: The member that was called.
+    """
+
+    title = 'No UI Thread Named'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'no_ui_dispatcher': RefusalCause.REQUEST}
+
+    def __init__(self, member: str):
+        super().__init__(
+            f'{member}: a window names its UI thread before it starts the scope; call '
+            'ScopeSession.set_ui_dispatcher first, once for the process'
+        )
+        self.reason = 'no_ui_dispatcher'
+        self.member = member
+
+
 class ClaimStillLentError(Fault, RuntimeError):
     """A diagnostic's block ended with a run it lent its claim to still live.
 

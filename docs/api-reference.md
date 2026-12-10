@@ -368,6 +368,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`StepEditRefusedError`](#StepEditRefusedError)
 - [`StepNotFoundError`](#StepNotFoundError)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError)
+- [`UiDispatcherNotSetError`](#UiDispatcherNotSetError)
 
 **Tables**
 
@@ -1338,8 +1339,7 @@ def start_create(
 ) -> Operation[ScopeSession]
 ```
 
-Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).  
-Raises nothing.
+Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
 
 Start bringing a session up without waiting for it; returns its `Operation`.
 
@@ -1359,6 +1359,11 @@ file written. A stop after bring-up's last step changes nothing: the
 operation settles with the session, which the caller then closes
 (`shutdown()`), as a stop only asks.
 
+A window names its UI thread first (`set_ui_dispatcher`), so
+what LumaViewPro delivers to it, and what it posts itself
+(`post_to_ui`, `post_state_to_ui`), runs on that thread; a start
+with none named is refused.
+
 **Args**
 
 - `settings`: As `create`'s.
@@ -1371,6 +1376,14 @@ operation settles with the session, which the caller then closes
 - `settings_file`: As `create`'s.
 - `on_progress`: As `create`'s, told on the bring-up thread; a step after `stop()` is not told.
 - `drawing_gpu`: As `create`'s.
+
+**Raises**
+
+- `UiDispatcherNotSetError`: `'no_ui_dispatcher'`, no UI dispatcher set, raised on the caller's thread before any thread is started.
+
+**Outcomes**
+
+- [`UiDispatcherNotSetError`](#UiDispatcherNotSetError): [`no_ui_dispatcher`](#reason-no_ui_dispatcher)
 
 <a id="ScopeSession.create_empty_protocol"></a>
 ### `ScopeSession.create_empty_protocol`
@@ -17375,6 +17388,27 @@ report.
 
 Reason `support_report_not_saved`: no cause, REST 500.
 
+<a id="UiDispatcherNotSetError"></a>
+### `lumascope.UiDispatcherNotSetError`
+
+A refusal; bases `Refusal`, `RuntimeError`.
+
+A window started the scope without first naming its UI thread.
+
+`ScopeSession.start_create` is a window's form of bring-up, and a
+window hands LumaViewPro its UI thread first
+(`ScopeSession.set_ui_dispatcher`). With none named, every callback
+and post would run on a LumaViewPro thread and touch widgets from it,
+so the start is refused on the caller's thread before any thread is
+started. A `RuntimeError`, as a call made out of its order is.
+
+**Attributes**
+
+- `reason`: `'no_ui_dispatcher'`.
+- `member`: The member that was called.
+
+Reason `no_ui_dispatcher`: cause request, REST 422.
+
 ### Every reason
 
 Every reason an outcome carries, whether a caller can catch its class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP status a member or the server answers it with, or that it is only reported, to a listener and the log; *Class* the published classes that carry it.
@@ -17598,6 +17632,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_saved_focus"></a>`no_saved_focus` | refusal | state | REST 409 | No Focus Saved | -- | [`NoSavedFocusError`](#NoSavedFocusError) |
 | <a id="reason-no_scale"></a>`no_scale` | refusal | request | REST 422 | Image Has No Scale | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_such_step"></a>`no_such_step` | refusal | request | REST 422 | No Such Step | -- | [`StepNotFoundError`](#StepNotFoundError) |
+| <a id="reason-no_ui_dispatcher"></a>`no_ui_dispatcher` | refusal | request | REST 422 | No UI Thread Named | -- | [`UiDispatcherNotSetError`](#UiDispatcherNotSetError) |
 | <a id="reason-no_wire_form"></a>`no_wire_form` | fault | -- | REST 500 | No Wire Form | -- | [`NoWireFormError`](#NoWireFormError) |
 | <a id="reason-not_a_file"></a>`not_a_file` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |

@@ -153,6 +153,12 @@ def ui_thread() -> threading.Thread | None:
     return None if dispatcher is None else dispatcher.thread
 
 
+def dispatcher_set() -> bool:
+    """Whether a UI dispatcher is set: whether a window has named its UI thread."""
+    with _queue_lock:
+        return _ui_dispatcher is not None
+
+
 def ui_input_count() -> int | None:
     """The input the GUI is handling now, by its own count; None with no GUI or no count."""
     dispatcher = _ui_dispatcher
