@@ -36,10 +36,11 @@ draws what the Session stored, read again at each redraw, and redraws on
 every settings write, every move or lighting of the shown channel, every LED
 change and every status edge.
 
-Which controls a channel offers (the sum on luminescence alone, no Auto
-Gain/Exp there, no false color or threshold on transmitted light) is the
-Kivy window's presentation, ported as it stands there
-(``ui/image_settings.py`` ``show_drawers``); the API offers no read of it.
+False color and the composite brightness threshold are shown where the API
+offers them: ``ScopeSession.channel_settings`` reads None for one it does
+not. The sum on luminescence alone and no Auto Gain/Exp there are the Kivy
+window's presentation, ported as it stands there (``ui/image_settings.py``
+``show_drawers``); the API offers no read of them.
 """
 
 from __future__ import annotations
@@ -184,10 +185,6 @@ def _published(
 
 def _lit_by_an_led(shown: _Shown) -> bool:
     return shown.led_board and shown.record is not None and bool(shown.record.led_addresses)
-
-
-def _colored(shown: _Shown) -> bool:
-    return _modality(shown) not in (None, channel_record.Modality.TRANSMITTED)
 
 
 # The shown channel's numbers, in the order the panel shows them.
@@ -624,7 +621,7 @@ class IlluminationPanel(Panel):
         )
         self._sum_hint.setVisible(hint)
         gui_logger.display(f'SUM_DEPTH_HINT_{shown.channel}', hint)
-        self._false_color.setVisible(_colored(shown))
+        self._false_color.setVisible(settings.false_color is not None)
         with signals_blocked(self._false_color):
             self._false_color.setChecked(bool(settings.false_color))
 
