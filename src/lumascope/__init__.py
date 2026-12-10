@@ -270,6 +270,7 @@ from _lumascope.modules.lumascope_api.protocols import (
 )
 from _lumascope.modules.lumascope_api.runtime_state import (
     FramePointPlate,
+    OpticsChanged,
     OpticsStatus,
     RuntimeState,
 )
@@ -624,6 +625,7 @@ __all__ = [
     'ObjectiveUnknownError',
     'Operation',
     'OperationWaitExpiredError',
+    'OpticsChanged',
     'OpticsStatus',
     'Outcome',
     'OutcomeKind',

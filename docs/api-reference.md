@@ -147,6 +147,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Notification`](#Notification)
 - [`Objective`](#Objective)
 - [`ObjectiveQuestion`](#ObjectiveQuestion)
+- [`OpticsChanged`](#OpticsChanged)
 - [`OpticsStatus`](#OpticsStatus)
 - [`Outcome`](#Outcome)
 - [`PartStatus`](#PartStatus)
@@ -9394,13 +9395,45 @@ The answers for the user configuration a Lumascope acts on
 
 | Member | Summary |
 |---|---|
+| [`add_optics_listener`](#RuntimeState.add_optics_listener) | Register a callback for each change of `optics_status`, whatever changed it. |
 | [`frame_point_distance`](#RuntimeState.frame_point_distance) | The stage distance from the center of the camera's frame to a point of it. |
 | [`frame_point_plate`](#RuntimeState.frame_point_plate) | The plate position of a point of the camera's frame, or why it is unknown. |
 | [`optics_status`](#RuntimeState.optics_status) | The objective in the light path and the frame's extent on the sample, each its value or why it is unknown. |
 | [`pixel_size_um`](#RuntimeState.pixel_size_um) | The effective pixel size: micrometers per pixel at the current objective and the camera's binning, the scale a saved image carries. |
 | [`plate_to_stage`](#RuntimeState.plate_to_stage) | Convert a plate position (mm) to a stage position (um), as `stage_to_plate` inverted. |
+| [`remove_optics_listener`](#RuntimeState.remove_optics_listener) | Unregister an optics listener. |
 | [`stage_offset`](#RuntimeState.stage_offset) | The stage offset for coordinate transformations, from the settings. |
 | [`stage_to_plate`](#RuntimeState.stage_to_plate) | Convert a stage position (um) to a plate position (mm). |
+
+<a id="RuntimeState.add_optics_listener"></a>
+### `RuntimeState.add_optics_listener`
+
+```python
+def add_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None
+```
+
+Marks: in-process; event: [`OpticsChanged`](#OpticsChanged).  
+Raises nothing.
+
+Register a callback for each change of `optics_status`, whatever changed it.
+
+The listener is called with an `OpticsChanged` holding the
+`OpticsStatus` that `optics_status` answers after the change:
+a turret move, an objective assigned to a slot or selected on a
+scope with no turret, a binning or frame-size change. Told once per
+change of the answer, never for a cause that left it as it was, and
+read between camera commands, never inside one. A subscriber reads
+`optics_status` once after subscribing and is told each change
+from then on. A camera or motor board lost is not told; its loss is
+reported as itself.
+
+It fires on the camera lane's worker, so a listener hands any UI
+work to its own UI thread, never waits, and never calls a camera
+member.
+
+**Args**
+
+- `listener`: `callable(changed: OpticsChanged)`
 
 <a id="RuntimeState.frame_point_distance"></a>
 ### `RuntimeState.frame_point_distance`
@@ -9587,6 +9620,22 @@ move to it is refused.
 
 - 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+
+<a id="RuntimeState.remove_optics_listener"></a>
+### `RuntimeState.remove_optics_listener`
+
+```python
+def remove_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Unregister an optics listener.
+
+**Args**
+
+- `listener`: A callable previously passed to `add_optics_listener`. Silently ignores listeners that are not currently registered.
 
 <a id="RuntimeState.stage_offset"></a>
 ### `RuntimeState.stage_offset`
@@ -12246,11 +12295,25 @@ still): a stop that arrives late never touches another operation.
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_not_stoppable`](#reason-home_not_stoppable), [`axis_absent`](#reason-axis_absent), [`not_connected`](#reason-not_connected)
 - [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 
+<a id="OpticsChanged"></a>
+## `lumascope.OpticsChanged`
+
+A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`RuntimeState.remove_optics_listener`](#RuntimeState.remove_optics_listener).  
+Delivered by: [`RuntimeState.add_optics_listener`](#RuntimeState.add_optics_listener).
+
+An optics event: the objective and the frame's extent as `optics_status` answers them after a change.
+
+**Fields**
+
+- <a id="OpticsChanged.status"></a>`status`: `OpticsStatus` -- The `OpticsStatus` after the change.
+
 <a id="OpticsStatus"></a>
 ## `lumascope.OpticsStatus`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`RuntimeState.optics_status`](#RuntimeState.optics_status).
+Returned by: [`RuntimeState.optics_status`](#RuntimeState.optics_status).  
+Held in: [`OpticsChanged.status`](#OpticsChanged.status).
 
 The objective in the light path and the area the camera's frame covers, each its value or why it is unknown.
 
@@ -17869,6 +17932,7 @@ Each event, the member or `RunEvents` field that delivers it, its record (the on
 | `frame` | [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener) | [`Frame`](#Frame) | live view ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `frame_captured` | [`RunEvents.frame_captured`](#RunEvents.frame_captured) | [`FrameCaptured`](#FrameCaptured) | not sent; a run's images are its files ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `led` | [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener) | [`LedReading`](#LedReading) | event stream |
+| `optics` | [`RuntimeState.add_optics_listener`](#RuntimeState.add_optics_listener) | [`OpticsChanged`](#OpticsChanged) | event stream |
 | `outcome` | [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener) | [`Notification`](#Notification) | event stream |
 | `position` | [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener) | [`PositionChanged`](#PositionChanged) | event stream |
 | `run_ended` | [`RunEvents.run_ended`](#RunEvents.run_ended) | [`RunEnded`](#RunEnded) | event stream |

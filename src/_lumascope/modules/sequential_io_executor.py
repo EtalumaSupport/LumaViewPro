@@ -726,6 +726,9 @@ class SequentialIOExecutor:
         # ask_claim: a lane nobody wired to a claim runs what it is given.
         self._claim = None
         self._override_key = None
+        # Run on the worker after each task it runs ends (after_each_task):
+        # None, or the hook and the category its raise is reported under.
+        self._after_each_task: tuple[Callable[[], None], str] | None = None
         # The taking that put this lane in protocol mode. On a lane that asks
         # the claim, the protocol door admits only work under it: the run's
         # queue is the run's, and a lender whose borrowed run is live is not
@@ -823,6 +826,23 @@ class SequentialIOExecutor:
         self._claim = claim
         self._override_key = object()
         return self._override_key
+
+    def after_each_task(self, hook: Callable[[], None], *, category: str) -> None:
+        """Run ``hook`` on this lane's worker each time a task it ran ends.
+
+        Run between tasks: after the task's last line and before its waiter
+        is settled or its callback told, so a caller waiting on the task
+        returns after the hook has run. Work a task runs inline on the
+        worker (``call`` from the lane's own worker) is part of that task,
+        so the hook never runs inside a command. What ``hook`` raises is
+        reported under ``category`` and the lane goes on.
+
+        Raises:
+            RuntimeError: this lane already runs a hook after each task.
+        """
+        if self._after_each_task is not None:
+            raise RuntimeError(f'{self.executor_name}: already runs a hook after each task')
+        self._after_each_task = (hook, category)
 
     def _claim_refusal(
         self, task: IOTask, *, door: bool = False
@@ -1967,6 +1987,10 @@ class SequentialIOExecutor:
                     ],
                     recording_id=profile_trace.NO_RECORDING,
                 )
+        after = self._after_each_task
+        if after is not None:
+            hook, category = after
+            notifications.reported(hook, category=category)
         if caller_fut:
             # This future was returned to a caller - they still hold a reference
             # DON'T null internal state or it will break their .result() call

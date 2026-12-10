@@ -197,6 +197,29 @@ def test_a_listener_members_event_is_its_record(client):
     assert int(led['id']) > 0
 
 
+def test_a_change_of_the_optics_is_sent_as_optics_with_what_optics_status_reads(client, session):
+    other = (
+        '4x Oly' if session.scope.runtime_state.optics_status.objective != '4x Oly' else '20x Oly'
+    )
+    with _reading(client) as stream:
+        stream.until('status')
+        confirmed = client.post('/api/v1/confirm_objective', json={'objective_id': other})
+        assert confirmed.status_code == 200, confirmed.text
+        optics = stream.until('optics')[-1]
+
+    status = session.scope.runtime_state.optics_status
+    assert status.objective == other
+    assert optics['data'] == {
+        'status': {
+            'objective': status.objective,
+            'field_of_view': {
+                'width_um': status.field_of_view.width_um,
+                'height_um': status.field_of_view.height_um,
+            },
+        }
+    }
+
+
 def test_every_event_of_a_run_names_the_run_its_call_handed_out(client, session, monkeypatch):
     home_sim_scope(session.scope)
     session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)

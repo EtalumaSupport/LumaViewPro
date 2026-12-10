@@ -20,13 +20,16 @@ reconnect.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import functools
 import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.coord_transformations as coord_transformations
+from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.exceptions import (
     AxisStateUnknownError,
     HardwareCommandRefusedError,
@@ -37,6 +40,7 @@ from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.finite_number import refuse_outside
 from _lumascope.modules.objectives_loader import OBJECTIVE_CONFIRMED_ON_A_TURRET
 from _lumascope.modules.scope_capabilities import FieldOfView, StageDistance
+from _lumascope.modules.sequential_io_executor import IOTask
 
 if TYPE_CHECKING:
     from _lumascope.modules.labware import Labware
@@ -94,6 +98,35 @@ class OpticsStatus:
     )
 
 
+@api_fields('status')
+@dataclasses.dataclass(frozen=True)
+class OpticsChanged:
+    """An optics event: the objective and the frame's extent as ``optics_status`` answers them after a change.
+
+    Attributes:
+        status: The ``OpticsStatus`` after the change.
+    """
+
+    status: OpticsStatus
+
+
+def _as_told(status: OpticsStatus) -> tuple[object, ...]:
+    """``status`` as a client is told it, to compare two answers by.
+
+    A value is itself; a refusal is its type and what a wire client is sent
+    of it (``outcome_fields``), since a refusal compares by identity and
+    two reads of one unknown are two refusals.
+    """
+    from _lumascope.modules.wire_encoding import outcome_fields
+
+    return tuple(
+        (type(field), outcome_fields(field, lambda value: value))
+        if isinstance(field, BaseException)
+        else field
+        for field in (status.objective, status.field_of_view)
+    )
+
+
 @api_fields('location')
 @dataclasses.dataclass(frozen=True)
 class FramePointPlate:
@@ -138,6 +171,12 @@ class RuntimeState:
         # written once per change of the active objective, not per read.
         self._logged_objective_id: str | None = None
         self._optics_lock = threading.Lock()
+        self._optics_listeners: list[Callable[[OpticsChanged], None]] = []
+        self._optics_listeners_lock = threading.Lock()
+        # The optics answer last told (as _as_told forms it), kept only to
+        # tell a change: written as bring-up ends, then on the camera lane's
+        # worker alone, so it needs no lock.
+        self._optics_told: tuple[object, ...] | None = None
 
         self._coordinate_transformer = coord_transformations.CoordinateTransformer()
 
@@ -357,6 +396,100 @@ class RuntimeState:
             objective=objective_id if unknown is None else unknown,
             field_of_view=self._field_of_view('optics_status', derived),
         )
+
+    @api(in_process=True, event=OpticsChanged)
+    def add_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None:
+        """Register a callback for each change of ``optics_status``, whatever changed it.
+
+        The listener is called with an ``OpticsChanged`` holding the
+        ``OpticsStatus`` that ``optics_status`` answers after the change:
+        a turret move, an objective assigned to a slot or selected on a
+        scope with no turret, a binning or frame-size change. Told once per
+        change of the answer, never for a cause that left it as it was, and
+        read between camera commands, never inside one. A subscriber reads
+        ``optics_status`` once after subscribing and is told each change
+        from then on. A camera or motor board lost is not told; its loss is
+        reported as itself.
+
+        It fires on the camera lane's worker, so a listener hands any UI
+        work to its own UI thread, never waits, and never calls a camera
+        member.
+
+        Args:
+            listener: ``callable(changed: OpticsChanged)``
+
+        Raises:
+            Nothing.
+        """
+        with self._optics_listeners_lock:
+            self._optics_listeners.append(listener)
+
+    @api(in_process=True)
+    def remove_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None:
+        """Unregister an optics listener.
+
+        Args:
+            listener: A callable previously passed to
+                ``add_optics_listener``. Silently ignores listeners that
+                are not currently registered.
+
+        Raises:
+            Nothing.
+        """
+        with self._optics_listeners_lock, contextlib.suppress(ValueError):
+            self._optics_listeners.remove(listener)
+
+    def start_telling_optics(self) -> None:
+        """Tell each change of ``optics_status`` from here on.
+
+        Composition wiring for the scope's bring-up end, not part of the L2
+        API surface. The answer now is recorded as the last told: nobody can
+        subscribe before bring-up ends, and bring-up's own camera writes run
+        off the camera lane. From then on the camera lane asks again after
+        each task it runs, and a turret change queues an ask there
+        (``ask_optics_again``), so every ask is made between camera
+        commands, whichever thread caused it.
+        """
+        self._optics_told = _as_told(self.optics_status)
+        self._scope.camera_lane().after_each_task(self._optics_may_have_changed, category='Optics')
+        self._scope.motion.add_turret_listener(lambda _changed: self.ask_optics_again())
+
+    def ask_optics_again(self) -> None:
+        """Queue an ask of ``optics_status`` on the camera lane, after whatever runs there now.
+
+        A seam for the scope's session, which calls it after each stored
+        batch of settings, not part of the L2 API surface. Queued whatever
+        holds the scope, and never run inline, so an ask caused inside a
+        camera command runs after it. A closed lane drops it: the scope has
+        disconnected, and nothing is left to tell.
+        """
+        try:
+            self._scope.camera_lane().submit(
+                IOTask(
+                    action=functools.partial(
+                        notifications.reported, self._optics_may_have_changed, category='Optics'
+                    )
+                ),
+                'optics_status',
+                override=self._scope._camera_override_key,
+            )
+        except HardwareCommandRefusedError as refusal:
+            if refusal.reason != 'scope_disconnected':
+                raise
+
+    def _optics_may_have_changed(self) -> None:
+        """Tell the listeners ``optics_status`` when it differs from the answer last told.
+
+        Run on the camera lane's worker alone, between commands.
+        """
+        status = self.optics_status
+        told = _as_told(status)
+        if told == self._optics_told:
+            return
+        self._optics_told = told
+        with self._optics_listeners_lock:
+            listeners = list(self._optics_listeners)
+        notifications.tell_listeners(listeners, OpticsChanged(status), category='Optics')
 
     def resolve_field_of_view(self, member: str) -> FieldOfView:
         """``field_of_view`` for a member that acts on the extent.

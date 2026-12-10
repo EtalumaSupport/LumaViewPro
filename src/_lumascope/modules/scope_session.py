@@ -6567,6 +6567,9 @@ class ScopeSession:
         self._tell_clamped_channels()
         self._apply_bring_up_channel()
         self.scope.end_bring_up()
+        # The turret's assignments and the selected objective are settings,
+        # so a stored batch may change the optics the scope now tells.
+        self.add_settings_listener(lambda _changed: self.scope.runtime_state.ask_optics_again())
 
     @api(in_process=True)
     @property

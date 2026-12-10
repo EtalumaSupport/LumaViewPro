@@ -2083,12 +2083,15 @@ class Lumascope:
         Composition wiring for the session, not part of the L2 API surface:
         the session calls it once its bring-up's last camera write (the BF
         hold) is made. From then on ``initialize`` and
-        ``write_camera_at_bring_up`` are refused.
+        ``write_camera_at_bring_up`` are refused, and each change of
+        ``runtime_state.optics_status`` is told.
 
         Raises:
-            Nothing.
+            RuntimeError: bring-up was already ended, so the optics are
+                already told.
         """
         self._bring_up_ended = True
+        self.runtime_state.start_telling_optics()
 
     def _refuse_after_bring_up(self, member: str) -> None:
         """Refuse ``member`` once the session has ended this scope's bring-up."""
