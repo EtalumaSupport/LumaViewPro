@@ -111,8 +111,6 @@ def _finish_automatically(host, arguments: argparse.Namespace) -> None:
 
     def finish() -> None:
         live_view = host.window.live_view
-        if arguments.show_panel and not host.window.select_panel(arguments.show_panel):
-            print(f'--show-panel: no panel titled {arguments.show_panel!r}', file=sys.stderr)
         if arguments.screenshot:
             path = pathlib.Path(arguments.screenshot)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,6 +148,11 @@ def _finish_automatically(host, arguments: argparse.Namespace) -> None:
                 'LIGHT_SHOWN_CHANNEL',
                 lane=session.executor_bundle.worker_pool,
             )
+        # Shown now, not at the screenshot: a panel just selected is laid out
+        # on a later turn of the event loop, and a grab before it draws the
+        # page where the previous layout left it.
+        if arguments.show_panel and not host.window.select_panel(arguments.show_panel):
+            print(f'--show-panel: no panel titled {arguments.show_panel!r}', file=sys.stderr)
         QTimer.singleShot(int(arguments.quit_after * 1000), finish)
 
     host.run_when_started(when_started)
