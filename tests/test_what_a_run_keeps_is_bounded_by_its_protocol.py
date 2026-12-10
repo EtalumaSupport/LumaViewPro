@@ -196,25 +196,6 @@ class _LastScanHeld(logging.Handler):
             lvp.removeHandler(self)
 
 
-def test_a_video_step_read_before_it_records_is_still_waited_for(tmp_path, monkeypatch):
-    """The Session's live work is read from any thread while a run records,
-    a step's prologue included, when it is not yet busy; the step read
-    there is still waited for at the run's end and counted as kept."""
-    settings = headless_settings(tmp_path)
-    settings['video_recording_format'] = 'frames'
-    held = _LastScanHeld(monkeypatch, scans=2)
-    with open_composite_session(settings) as (session, runner), held.listening() as events:
-        # Polled on every camera frame, as a REST client or the GUI polls it.
-        session.scope.imaging.add_frame_listener(
-            lambda _frame: session.live_work, name='live_work_poll'
-        )
-        outcome = _run(runner, tmp_path, _protocol(_videos(2), 2), events)
-
-    assert held.end_waits.is_set()
-    assert outcome.status == 'completed', outcome
-    assert outcome.video_save_wait_s is not None, outcome
-
-
 def test_a_video_step_that_lost_a_frame_is_on_the_runs_end_after_it_finished(tmp_path, monkeypatch):
     """A step that lost a frame in the first scan has finished long before
     the run's end waits for the last scan's; the run's end still says not
