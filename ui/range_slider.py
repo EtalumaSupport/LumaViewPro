@@ -323,8 +323,9 @@ class RangeSlider(Widget):
             return
         # A mouse-wheel touch must not grab a handle or jump its position --
         # let it fall through so the enclosing menu scrolls. Only a click or
-        # drag moves a handle.
-        if 'button' in touch.profile and touch.button in ('scrollup', 'scrolldown'):
+        # drag moves a handle. Every wheel direction: on a Mac, Shift turns
+        # the wheel's roll into a sideways scroll.
+        if touch.is_mouse_scrolling:
             return False
         touch.grab(self)
         t_value = self._touch_normalized_value(touch)

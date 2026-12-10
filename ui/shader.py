@@ -15,6 +15,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.exceptions import Refusal
 from _lumascope.modules.channel_record import GRAY, Color, format_display_color
 from ui.ui_helpers import schedule_ui_interval, work_item_text
+from ui.wheel import wheel_direction
 
 logger = logging.getLogger('LVP.ui.shader')
 
@@ -250,19 +251,19 @@ void main (void) {
                 # when the user stops -- fast scrolling still produces a bigger
                 # move per tick (via speed_factor) but no leftover motion after
                 # the user stops, and sign flips become immediate.
-                if touch.button == 'scrolldown':
-                    self._scroll_z_pending = (speed_factor, coarse)
-                elif touch.button == 'scrollup':
-                    self._scroll_z_pending = (-speed_factor, coarse)
+                direction = wheel_direction(touch)
+                if direction is not None:
+                    self._scroll_z_pending = (direction * speed_factor, coarse)
 
                 # Reset the debounce trigger -- fires 50ms after last scroll event
                 self._scroll_z_trigger()
 
             else:
                 # Digital zoom control
-                if touch.button == 'scrolldown' and self.scale < 100:
+                direction = wheel_direction(touch)
+                if direction == 1 and self.scale < 100:
                     self.scale = self.scale * 1.1
-                elif touch.button == 'scrollup' and self.scale > 1:
+                elif direction == -1 and self.scale > 1:
                     self.scale = max(1, self.scale * 0.8)
         # If some other kind of "touch": Fall back on Scatter's behavior
         else:

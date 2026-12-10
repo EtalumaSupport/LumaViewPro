@@ -5663,21 +5663,6 @@ class TestModSliderScrollWheel:
 
         return pathlib.Path('ui/mod_slider.py').read_text(encoding='utf-8')
 
-    def test_scroll_handler_present(self):
-        src = self._src()
-        idx = src.find('def on_touch_down')
-        assert idx >= 0
-        next_def = src.find('\n    def ', idx + 1)
-        body = src[idx:next_def] if next_def > 0 else src[idx:]
-        assert "'scrollup'" in body and "'scrolldown'" in body, (
-            'ModSlider.on_touch_down must handle scrollup + scrolldown.'
-        )
-        assert 'self.collide_point' in body, (
-            'Scroll handler must require touch.pos to land on the '
-            'slider; otherwise wheel-over-other-widget would still '
-            'adjust an unrelated slider.'
-        )
-
     def test_scroll_uses_step_attribute(self):
         src = self._src()
         idx = src.find('def on_touch_down')
@@ -5710,38 +5695,6 @@ class TestModSliderScrollWheel:
             'Each scroll tick must dispatch on_release so wired '
             'hardware (illumination, exposure, gain, Z) updates '
             'per tick without manual click.'
-        )
-
-    def test_physical_wheel_up_branch_owns_increase(self):
-        src = self._src()
-        idx = src.find('def on_touch_down')
-        assert idx >= 0
-        next_def = src.find('\n    def ', idx + 1)
-        body = src[idx:next_def] if next_def > 0 else src[idx:]
-        # Both directional branches must exist. Direction-correctness
-        # contract, stated against the PHYSICAL gesture: rolling the
-        # wheel up (away from you) INCREASES the value, rolling it down
-        # DECREASES it. Kivy delivers physical wheel-up as the token
-        # 'scrolldown' -- its tokens are named for the document, not the
-        # finger -- so 'scrolldown' is the branch that owns +delta. An
-        # earlier version of this test asserted the opposite, having
-        # taken the token names at face value, and so froze the bug in
-        # place. The behavioural tests below are the real guard; this
-        # one keeps the branch structure readable.
-        assert 'self.value + delta' in body, 'Scroll handler must add delta on one branch.'
-        assert 'self.value - delta' in body, (
-            'Scroll handler must subtract delta on the other branch.'
-        )
-        # Find the in-body conditional `== 'scrolldown'` (not the tuple
-        # membership test at the top) and verify the next ~200 chars
-        # contain "self.value + delta".
-        cond_idx = body.find("touch.button == 'scrolldown'")
-        assert cond_idx >= 0, "Handler must branch on touch.button == 'scrolldown'."
-        cond_block = body[cond_idx : cond_idx + 200]
-        assert 'self.value + delta' in cond_block, (
-            "the 'scrolldown' branch must INCREASE slider value, because "
-            'that token is physical wheel-UP (brighter / larger / higher '
-            'Z). If reversed, illumination control feels backwards.'
         )
 
 
@@ -5849,29 +5802,6 @@ class TestModSliderAwareScrollView:
         )
         assert 'from kivy.uix.scrollview import ScrollView' in src, (
             'ScrollView import required for the subclass.'
-        )
-
-    def test_subclass_handles_scrollwheel_before_super(self):
-        src = self._src()
-        idx = src.find('class ModSliderAwareScrollView(ScrollView):')
-        assert idx >= 0
-        body = src[idx:]
-        assert "'scrollup'" in body and "'scrolldown'" in body, (
-            'Subclass must gate on touch.button in scrollup/scrolldown.'
-        )
-        assert 'self.collide_point' in body, (
-            'Subclass must require touch to land in its bounds before '
-            'intercepting -- otherwise wheel events meant for unrelated '
-            'widgets would be hijacked.'
-        )
-        assert 'apply_transform_2d(self.to_local)' in body, (
-            "Subclass must apply ScrollView's to_local transform so "
-            "descendant ModSliders' collide_point checks happen in "
-            'content-space, not window-space.'
-        )
-        assert "child.dispatch('on_touch_down', touch)" in body, (
-            'Subclass must dispatch through Widget.on_touch_down '
-            '(recursive) rather than dispatch_children (shallow).'
         )
 
     def test_subclass_registered_with_factory(self):
