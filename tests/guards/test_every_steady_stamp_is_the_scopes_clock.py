@@ -9,7 +9,8 @@ the latch bracket read 0 wide on the bench and a frame and a change within
 a step read as one instant. ``host_clock.steady_ns()`` is the one reader,
 and the scope publishes it as ``Lumascope.host_steady_ns()``.
 
-Outside ``src/_lumascope/drivers/host_clock.py`` and this guard, every ``.py`` in the
+Outside ``src/_lumascope/drivers/host_clock.py``, this guard and one bench
+script that runs without LumaViewPro, every ``.py`` in the
 checkout -- drivers, modules, ui, rest, tools, tests and the root -- is
 refused any reference to a nanosecond clock of the time module, called or
 not, any import of one (aliased or not), and any string that names one (a
@@ -29,6 +30,9 @@ from tests.ast_seams import REPO_ROOT, Words, tracked_files
 _THE_CLOCK = 'src/_lumascope/drivers/host_clock.py'
 # This guard names the clocks it refuses.
 _THIS_GUARD = 'tests/guards/test_every_steady_stamp_is_the_scopes_clock.py'
+# A bench script copied to a PC with no LumaViewPro, so it cannot import the
+# clock; its stamps are set only against each other, never against the scope's.
+_STANDALONE = 'qt/bench/upload_gil.py'
 _NANOSECOND_CLOCKS = Words({'monotonic_ns', 'perf_counter_ns', 'time_ns'})
 # A string that is a name -- a getattr's attribute, a patch target -- not prose.
 _A_NAME = re.compile(r'[\w.]+')
@@ -64,7 +68,7 @@ def test_no_steady_stamp_is_read_beside_the_scopes_clock():
     offenders = [
         f'{rel}:{line} {what}'
         for rel in files
-        if rel not in (_THE_CLOCK, _THIS_GUARD)
+        if rel not in (_THE_CLOCK, _THIS_GUARD, _STANDALONE)
         for line, what in _offences(ast.parse((REPO_ROOT / rel).read_text(encoding='utf-8')))
     ]
     assert not offenders, (

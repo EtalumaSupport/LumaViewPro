@@ -58,6 +58,7 @@ from PySide6.QtOpenGL import (
 )
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
+from _lumascope.drivers import host_clock
 from _lumascope.modules import channel_record, gui_logger
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt import gestures
@@ -311,7 +312,7 @@ class LiveView(QOpenGLWidget):
         stays the last one drawn and the one drawn when let go is the newest.
         """
         self._latest = frame
-        self._latest_heard_ns = time.perf_counter_ns()
+        self._latest_heard_ns = host_clock.steady_ns()
         self._frames_heard += 1
         if self._frozen:
             return
@@ -664,7 +665,7 @@ class LiveView(QOpenGLWidget):
         return self._zoom * image_aspect / view_aspect, self._zoom
 
     def paintGL(self) -> None:
-        begun = time.perf_counter_ns()
+        begun = host_clock.steady_ns()
         self._repaint_asked = False
         frame = self._latest
         heard_ns = self._latest_heard_ns
@@ -726,7 +727,7 @@ class LiveView(QOpenGLWidget):
             self._texture.release()
             program.release()
 
-        ended = time.perf_counter_ns()
+        ended = host_clock.steady_ns()
         with self._figures_lock:
             self._paint_ms.append((ended - begun) / 1e6)
             if drew_live:
