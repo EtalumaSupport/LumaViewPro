@@ -243,8 +243,10 @@ it replaces the move under way, whose operation ends
 `MoveSupersededError`. Its refusals are an absent X or Y, an unknown position and
 the motion gate's, as a jog's; then `ObjectiveUnknownError` or
 `PixelSizeUnknownError` when no distance can be measured; then
-`'position_unread'` when the board does not report X or Y, and
-`PositionOutOfRangeError` for a point past the travel.
+`'position_unread'` when the board does not report X or Y. A point past the
+travel is not refused: each axis goes as near it as it reaches, an axis past
+an end to that end, as a jog does; a place that must be reached exactly is
+`start_move_xy`'s, which refuses past the travel.
 `runtime_state.frame_point_distance(x_fraction, y_fraction)` answers the
 distance without moving, refusing as `start_center_on` does when it cannot be
 measured.

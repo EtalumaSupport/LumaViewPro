@@ -16,6 +16,7 @@ position, or the refusal that says why it is unknown, never raised.
 
 from __future__ import annotations
 
+import logging
 import math
 from types import SimpleNamespace
 
@@ -27,7 +28,6 @@ from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     MoveSupersededError,
     ObjectiveUnknownError,
-    PositionOutOfRangeError,
 )
 from _lumascope.modules.axes import AxisState
 from _lumascope.modules.coord_transformations import PlateLocation
@@ -114,21 +114,57 @@ def test_a_point_moves_each_axis_by_its_fraction_of_the_field_from_the_centre(tu
     )
 
 
-def test_a_point_whose_y_is_past_travel_moves_neither(turret_session):
-    """One X and Y request: refused, it moves neither, never X then a refused Y."""
+def _clamp_lines(caplog) -> list[logging.LogRecord]:
+    return [
+        r
+        for r in caplog.records
+        if r.name == 'LVP.outcomes' and 'ClampedToTravel' in r.getMessage()
+    ]
+
+
+def test_a_point_whose_y_is_past_travel_moves_x_to_it_and_y_to_the_end_told_quietly(
+    turret_session, caplog
+):
+    """A person pointing at the picture asks for as near as the stage reaches:
+    X goes to the point, Y to its end, one quiet line for Y and nothing raised."""
     motion = turret_session.scope.motion
-    dy = turret_session.scope.runtime_state.frame_point_distance(0.6, 0.1).dy_um
-    limits = motion.axis_limits('Y')
+    distance = turret_session.scope.runtime_state.frame_point_distance(0.6, 0.1)
+    y_max = motion.axis_limits('Y').max_um
     # Y half the point's distance short of the end it would move past.
-    y = limits.max_um - dy / 2
-    motion.move_xy(60_000.0, y)
+    motion.move_xy(60_000.0, y_max - distance.dy_um / 2)
+    caplog.set_level(logging.INFO, logger='LVP.outcomes')
 
-    with pytest.raises(PositionOutOfRangeError) as refused:
-        motion.start_center_on(0.6, 0.1)
+    motion.start_center_on(0.6, 0.1).result()
 
-    assert (refused.value.reason, refused.value.axis) == ('position_out_of_range', 'Y')
-    motion.wait_until_finished_moving(timeout_s=10.0)
-    assert _xy(motion) == (60_000.0, y)
+    assert _xy(motion) == pytest.approx((60_000.0 + distance.dx_um, y_max), abs=0.01)
+    [line] = _clamp_lines(caplog)
+    assert line.levelno == logging.INFO
+    assert 'start_center_on: Y' in line.getMessage()
+
+
+def test_a_point_past_both_ends_moves_each_axis_to_its_end(turret_session):
+    motion = turret_session.scope.motion
+    distance = turret_session.scope.runtime_state.frame_point_distance(0.9, 0.1)
+    x_max, y_max = (motion.axis_limits(axis).max_um for axis in ('X', 'Y'))
+    motion.move_xy(x_max - distance.dx_um / 2, y_max - distance.dy_um / 2)
+
+    motion.start_center_on(0.9, 0.1).result()
+
+    assert _xy(motion) == (x_max, y_max)
+
+
+def test_a_point_past_an_end_the_axis_is_already_at_leaves_it_there_and_tells_nothing(
+    turret_session, caplog
+):
+    motion = turret_session.scope.motion
+    y_max = motion.axis_limits('Y').max_um
+    motion.move_xy(60_000.0, y_max)
+    caplog.set_level(logging.INFO, logger='LVP.outcomes')
+
+    motion.start_center_on(0.5, 0.1).result()
+
+    assert _xy(motion) == (60_000.0, y_max)
+    assert _clamp_lines(caplog) == []
 
 
 # How long a held move may take to reach its hold, and then to arrive once let
@@ -379,3 +415,34 @@ def test_a_right_click_hands_the_api_the_point_and_the_api_s_refusal_reaches_the
     with pytest.raises(ObjectiveUnknownError) as refused:
         call()
     assert refused.value.reason == 'slot_unassigned'
+
+
+def test_a_right_click_past_the_travel_submits_a_centre_that_takes_the_stage_to_the_end(
+    turret_session, monkeypatch
+):
+    """The GUI's path, which REST's cannot show: a click near the stage's edge
+    hands the reporter a centre that raises nothing, so no dialog is shown."""
+    scope = turret_session.scope
+    y_max = scope.motion.axis_limits('Y').max_um
+    # Y half the clicked point's distance short of the end it would move past.
+    dy = scope.runtime_state.frame_point_distance(0.5, 0.05).dy_um
+    scope.motion.move_xy(60_000.0, y_max - dy / 2)
+    submitted = []
+
+    def submit_move(label, *, axes, call, lane, on_moved=None):
+        # A stand-in by design: the lane task runs here; the reporter it
+        # hands an outcome to is submit_reported's, which needs Kivy.
+        submitted.append(call)
+
+    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope=scope, motion_executor=None))
+    monkeypatch.setattr(ui_helpers, 'xy_gestures_offered', lambda: True)
+    monkeypatch.setattr(ui_helpers, 'submit_move', submit_move)
+    display = SimpleNamespace(norm_image_size=(100.0, 100.0), center_x=50.0, center_y=50.0)
+    # Near the top of the shown image, centred across it: up the stage, past Y's end.
+    event = SimpleNamespace(is_touch=True, device='mouse', button='right', pos=(50.0, 95.0))
+
+    ScopeDisplay.touch(display, None, event)
+
+    [call] = submitted
+    call().result()
+    assert _xy(scope.motion) == (60_000.0, y_max)

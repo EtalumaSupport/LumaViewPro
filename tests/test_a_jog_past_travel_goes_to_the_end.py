@@ -18,7 +18,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 
-_CLAMPED = 'JogClampedToTravel'
+_CLAMPED = 'ClampedToTravel'
 
 
 @pytest.fixture(scope='module')
