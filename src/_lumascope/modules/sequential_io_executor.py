@@ -1069,13 +1069,17 @@ class SequentialIOExecutor:
         # lock, so the mode cannot turn between them.
         overriding = override is not None and override is self._override_key
         with self._state_lock:
+            # A closed lane is answered here, by the raise alone: put and
+            # protocol_put log a refusal for the callers they hand a bare
+            # None, and this caller hears it raised. The close sets the flag
+            # under this lock, so it cannot turn before the put below.
+            if self.pending_shutdown:
+                raise self._closed_answer(member)
             if self._is_protocol_door_holder() or (overriding and self.is_protocol_running()):
                 fut = self.protocol_put(task, return_future=True, override=override, waiter=waiter)
             else:
                 fut = self.put(task, return_future=True, override=override, waiter=waiter)
         if fut is None:
-            if self.pending_shutdown:
-                raise self._closed_answer(member)
             # The run's fence refused work the claim admitted.
             holder = self._claim.holder if self._claim is not None else None
             raise HardwareCommandRefusedError(
