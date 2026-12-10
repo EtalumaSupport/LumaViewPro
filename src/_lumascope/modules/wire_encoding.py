@@ -159,8 +159,10 @@ PROJECT_PACKAGES = frozenset(
     {
         '_lumascope',
         'ui',
+        'qt',
         'tools',
         'lumaviewpro',
+        'lumaviewpro_qt',
     }
 )
 
