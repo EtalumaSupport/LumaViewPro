@@ -30,6 +30,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
@@ -536,6 +537,115 @@ def _gen2_section() -> str:
     )
 
 
+# Who registered each listener on the notification centre: the test running
+# then, the thread and the call. A failed test's report lists every listener
+# registered when it failed, and those it registered and took off, so a
+# listener a test never asked for -- one left by an earlier test, or one
+# something the test started registered -- is named by who put it there.
+# The centre's own methods run unchanged; this only watches them.
+LISTENERS_SECTION = 'notification listeners'
+
+
+class _ListenerRecord:
+    def __init__(self, callback, min_severity):
+        self.callback = callback
+        self.min_severity = min_severity
+        self.registered_in = os.environ.get('PYTEST_CURRENT_TEST', 'between tests')
+        self.thread = threading.current_thread().name
+        # The frames above the watcher, the registering call last, without
+        # pytest's own, which every test's stack shares.
+        self.stack = [
+            frame
+            for frame in traceback.extract_stack()[:-2]
+            if not any(part in frame.filename for part in ('/_pytest/', '/pluggy/'))
+        ]
+        self.removed_in = None
+
+    def describe(self) -> str:
+        name = getattr(self.callback, '__qualname__', repr(self.callback))
+        module = getattr(self.callback, '__module__', '?')
+        severity = getattr(self.min_severity, 'name', self.min_severity)
+        lines = [
+            f'{name} ({module}), at {severity}',
+            f'  registered in {self.registered_in}, thread {self.thread}',
+        ]
+        if self.removed_in is not None:
+            lines.append(f'  removed in {self.removed_in}')
+        lines += [
+            '  ' + line for line in ''.join(traceback.format_list(self.stack[-15:])).splitlines()
+        ]
+        return '\n'.join(lines)
+
+
+_listener_records: list[_ListenerRecord] = []
+
+
+def _watch_listener_registrations() -> None:
+    from _lumascope.modules.notification_center import Severity, notifications
+
+    add, remove = notifications.add_listener, notifications.remove_listener
+
+    def _registered(callback) -> bool:
+        return any(cb == callback for _, cb in notifications._listeners)
+
+    @functools.wraps(add)
+    def watched_add(callback, min_severity=Severity.WARNING):
+        # Kept: what is on the centre, and what this test took off; a
+        # listener the centre no longer holds has nothing left to explain.
+        now = os.environ.get('PYTEST_CURRENT_TEST')
+        _listener_records[:] = [
+            r
+            for r in _listener_records
+            if (r.removed_in is None and _registered(r.callback))
+            or (r.removed_in is not None and r.removed_in == now)
+        ]
+        _listener_records.append(_ListenerRecord(callback, min_severity))
+        return add(callback, min_severity)
+
+    @functools.wraps(remove)
+    def watched_remove(callback):
+        now = os.environ.get('PYTEST_CURRENT_TEST', 'between tests')
+        for record in _listener_records:
+            if record.removed_in is None and record.callback == callback:
+                record.removed_in = now
+        return remove(callback)
+
+    notifications.add_listener = watched_add
+    notifications.remove_listener = watched_remove
+
+
+_watch_listener_registrations()
+
+
+def _listeners_section(nodeid: str) -> str:
+    from _lumascope.modules.notification_center import notifications
+
+    on_the_centre = []
+    for severity, callback in list(notifications._listeners):
+        record = next(
+            (
+                r
+                for r in reversed(_listener_records)
+                if r.removed_in is None and r.callback == callback
+            ),
+            None,
+        )
+        on_the_centre.append(
+            record.describe()
+            if record is not None
+            else f'{getattr(callback, "__qualname__", repr(callback))}, at {severity.name}: no record'
+        )
+    taken_off = [
+        r.describe()
+        for r in _listener_records
+        if r.removed_in is not None and r.removed_in.startswith(f'{nodeid} ')
+    ]
+    parts = [f'on the centre when the test failed: {len(on_the_centre)}', *on_the_centre]
+    if taken_off:
+        parts += [f'registered and taken off during the test: {len(taken_off)}', *taken_off]
+    return '\n'.join(parts)
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield
@@ -554,6 +664,7 @@ def pytest_runtest_makereport(item, call):
         report.longrepr = '\n\n'.join(failures)
     if report.failed:
         report.sections.append((GC_SECTION, _gen2_section()))
+        report.sections.append((LISTENERS_SECTION, _listeners_section(report.nodeid)))
         _write_failure_file(item, report, call)
 
 
