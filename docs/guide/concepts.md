@@ -216,10 +216,27 @@ field: `images_given_up` for `recover_file_writer`, `usb_bindings` for
 
 ## Bringing a session up
 
-Every host brings a scope up the same way: LumaViewPro at launch, the REST
-server as it starts, and a script as
+Every host brings a scope up, and closes it, in one order: LumaViewPro at
+launch, the REST server as it starts, and a script as
 [Bringing a session up in Python](python.md#bringing-a-session-up-in-python)
-shows.
+shows. A script waits for each step on its own thread. A program with a
+window keeps its UI thread free, so it takes each step in its starting form
+and is told on the UI thread when the step ends. On that thread `create`,
+`startup_motion`, `save_still`, a protocol runner's `run_` members and
+`Operation.result()` before the operation is done are refused
+(`'wait_on_ui_thread'`); `shutdown` is not, and would hold the window.
+
+| Step | A script | A window |
+|---|---|---|
+| How a callback reaches the UI thread | Nothing to set: a callback runs on the thread that made it. | `ScopeSession.set_ui_dispatcher`, once for the process, before any session. |
+| Bring the scope up | `ScopeSession.create`, which returns the session. | `ScopeSession.start_create`, which returns at once with an `Operation` that settles with the session. `create` is refused on the UI thread. |
+| Hear what it reports | `create(outcome_listener=...)`, heard from before the scope is built, so bring-up's own outcomes reach it. A raise from `create` is reported to it before it reaches the caller. | The same keyword to `start_create`. The listener is called on the thread that reported, and hands each outcome to the UI thread before it touches a widget. |
+| The startup motion | `session.startup_motion()`. | `session.start_startup_motion()`, its `Operation`'s done callback the sign it has ended. |
+| The objective question | `session.objective_question`, answered with `session.confirm_objective`. | The same question, put to the person, the answer sent as a request. |
+| Work | Each member called, or started and its `Operation` waited for. | Each of the person's requests through `session.start_request`, which runs it on the session's one ordered worker and reports what it raises, so the window shows the outcome from its listener. |
+| The close | `session.shutdown()`, in a `finally`. | `session.start_request(session.shutdown, label=...)`, after the person's earlier requests. The window shows `session.live_work` while the close runs, and is destroyed once the request ends. |
+
+What each step does:
 
 1. `ScopeSession.create` connects the scope and configures it -- the stored
    objective, plate, frame, binning and image mode applied -- with the camera
@@ -242,6 +259,11 @@ shows.
    ([Hearing outcomes](python.md#hearing-outcomes); over REST an `outcome`
    event), and the motion ends there, without the turret move. Read
    `scope.motion.axes_without_position` before you trust a position.
+5. `session.shutdown()` finishes what the session is doing, then turns the
+   LEDs off, stops motion and disconnects
+   ([Shutting down](python.md#shutting-down)). On a UI thread it would hold
+   the window for as long as `live_work` lists anything, which is why a window
+   sends it as a request.
 
 LumaViewPro and the REST server (`python -m lumascope.rest`) run the startup
 motion before a client's first call, and still serve after a failed home, so a

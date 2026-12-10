@@ -67,6 +67,9 @@ if question is not None:                     # until answered, a saved still and
     session.confirm_objective(question.proposed, slot=question.turret_slot)
 ```
 
+The order every host keeps, bring-up to close, with a window's form of each
+step beside a script's, is [Bringing a session up](concepts.md#bringing-a-session-up).
+
 `root` is `'.'` here, so the program runs from the source folder, as the
 examples do. A script kept elsewhere names the source folder in full
 (`root = '/home/me/LumaViewPro'`). `create` may leave `installation_path` out: None is
