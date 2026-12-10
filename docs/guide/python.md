@@ -72,7 +72,8 @@ step beside a script's, is [Bringing a session up](concepts.md#bringing-a-sessio
 
 `root` is `'.'` here, so the program runs from the source folder, as the
 examples do. A script kept elsewhere names the source folder in full
-(`root = '/home/me/LumaViewPro'`). `create` may leave `installation_path` out: None is
+(`root = '/home/me/LumaViewPro'`, or `r'C:\Users\me\LumaViewPro'`
+on Windows). `create` may leave `installation_path` out: None is
 the checkout `lumascope` is imported from, whatever folder the program runs
 in.
 

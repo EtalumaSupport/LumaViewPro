@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""A window on the scope, on the simulator: the shape every GUI on LumaViewPro takes.
+r"""A window on the scope, on the simulator: the shape every GUI on LumaViewPro takes.
 
 A small tkinter program that brings a simulated scope up without freezing
 its window, shows live view, jogs the stage and the focus, saves a still,
@@ -28,7 +28,12 @@ folder above):
 
     venv/bin/python docs/api_examples/window/window.py
 
-It needs Tk: a python.org Python has it; Homebrew's needs
+and on Windows:
+
+    venv\Scripts\python docs\api_examples\window\window.py
+
+It needs Tk: a python.org Python has it (on Windows unless its installer's
+"tcl/tk and IDLE" was unticked); Homebrew's needs
 ``brew install python-tk@3.13``, and Linux's ``sudo apt install python3-tk``.
 Live view is drawn at up to 20 frames a second, at most 640 pixels wide.
 """
