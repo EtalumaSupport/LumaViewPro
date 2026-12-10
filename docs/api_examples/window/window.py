@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""A window on the scope, on the simulator: the shape every GUI on LumaViewPro takes.
+
+A small tkinter program that brings a simulated scope up without freezing
+its window, shows live view, jogs the stage and the focus, saves a still,
+runs a scan of two wells with a Stop, lists every notice and refusal the
+scope sends, and closes cleanly, saying what it is still finishing. It uses
+only names ``lumascope`` publishes. Every part is written the way any
+toolkit needs it written (Qt, wx, a web page): the comments say which
+thread each part runs on and why.
+
+The rules it keeps (``docs/guide/window.md`` states them for any toolkit):
+
+- Nothing that waits on the scope runs on the window's thread. Bring-up
+  is ``ScopeSession.start_create``, which runs on a thread of its own; a
+  person's request goes through ``session.start_request``, which runs it
+  on the session's one ordered worker; the close is a request too.
+- Everything LumaViewPro calls back with (an outcome, a frame, a position,
+  an operation ending) arrives on a thread of LumaViewPro's. The window
+  hands it to its own thread before it touches a widget.
+- The window shows what the outcome listener hands it, and nothing it
+  caught itself: every refusal and failure is reported once, by
+  LumaViewPro, and the listener hears it.
+
+Run it in a LumaViewPro source folder (how, step by step: README.md in the
+folder above):
+
+    venv/bin/python docs/api_examples/window/window.py
+
+It needs Tk: a python.org Python has it; Homebrew's needs
+``brew install python-tk@3.13``, and Linux's ``sudo apt install python3-tk``.
+Live view is drawn at up to 20 frames a second, at most 640 pixels wide.
+"""
+
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+from lumascope import ScopeSession, UiDispatcher
+
+# How often the window's thread takes what other threads handed it, in ms.
+HANDOFF_MS = 15
+# How often the newest live frame is drawn, in ms, and how wide.
+DRAW_MS = 50
+LIVE_WIDTH = 640
+SCAN_WELLS = ('B2', 'B3')
+
+
+class Handoff:
+    """The one way anything reaches the window's thread: a queue other threads put into, a Tk timer takes from.
+
+    Tk has no call another thread may make to run something on its thread,
+    so every thread puts a callable here, and a timer on the window's
+    thread runs what it finds. LumaViewPro hands its callbacks over the same
+    way: the ``UiDispatcher`` below stores what LumaViewPro gives it here,
+    and LumaViewPro keeps their order and asks for one at a time. A toolkit
+    with a post of its own (Qt's queued signal, wx's ``CallAfter``) uses it
+    in place of this queue.
+    """
+
+    def __init__(self, root: tk.Tk) -> None:
+        self._root = root
+        self._waiting: queue.SimpleQueue = queue.SimpleQueue()
+        # Made on the window's thread, so it names the thread it delivers on.
+        self.dispatcher = UiDispatcher(schedule=self._store, thread=threading.current_thread())
+
+    def post(self, func, *args) -> None:
+        """Run ``func(*args)`` on the window's thread, soon; callable from any thread."""
+        self._waiting.put((func, args))
+
+    def _store(self, func, _timeout) -> None:
+        # LumaViewPro's delivery: ``func`` is called with the seconds since
+        # it was asked for, which nothing here reads.
+        self._waiting.put((func, (0.0,)))
+
+    def start(self) -> None:
+        self._root.after(HANDOFF_MS, self._take)
+
+    def _take(self) -> None:
+        # The next take is asked first, so a raise below (reported by Tk's
+        # hook, ``report_callback_exception``) never stops the handoff.
+        self._root.after(HANDOFF_MS, self._take)
+        while True:
+            try:
+                func, args = self._waiting.get_nowait()
+            except queue.Empty:
+                return
+            func(*args)
+
+
+class Window:
+    """The program: its controls, and what each part does on which thread."""
+
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.handoff = Handoff(root)
+        # Set once, for the process, before any session: from here on every
+        # callback LumaViewPro hands a window arrives through the handoff.
+        ScopeSession.set_ui_dispatcher(self.handoff.dispatcher)
+        root.report_callback_exception = self._uncaught
+        root.protocol('WM_DELETE_WINDOW', self.close)
+
+        self.session: ScopeSession | None = None
+        self.started = False
+        self.closing = False
+        self.bring_up = None
+        self.scan = None
+        self._newest_pixels = None
+        self._photo = None
+
+        self._build(root)
+        self.handoff.start()
+        root.after(DRAW_MS, self._draw)
+
+    # ---- the widgets ----
+
+    def _build(self, root: tk.Tk) -> None:
+        root.title('Scope (simulated)')
+        self.status = ttk.Label(root, text='Starting the scope...')
+        self.status.pack(fill='x', padx=6, pady=4)
+        self.live = ttk.Label(root)
+        self.live.pack(padx=6)
+        controls = ttk.Frame(root)
+        controls.pack(fill='x', padx=6, pady=4)
+        self.buttons = {}
+        for name, text, press in (
+            ('left', 'X -', lambda: self.jog('X', -1)),
+            ('right', 'X +', lambda: self.jog('X', 1)),
+            ('down', 'Y -', lambda: self.jog('Y', -1)),
+            ('up', 'Y +', lambda: self.jog('Y', 1)),
+            ('focus_down', 'Z -', lambda: self.jog('Z', -1)),
+            ('focus_up', 'Z +', lambda: self.jog('Z', 1)),
+            ('still', 'Save still', self.save_still),
+            ('scan', 'Scan', self.start_scan),
+            ('stop', 'Stop', self.stop_scan),
+        ):
+            button = ttk.Button(controls, text=text, command=press, state='disabled')
+            button.pack(side='left')
+            self.buttons[name] = button
+        self.position = ttk.Label(root, text='')
+        self.position.pack(fill='x', padx=6)
+        self.notices = tk.Listbox(root, height=6)
+        self.notices.pack(fill='both', expand=True, padx=6, pady=4)
+
+    # ---- bring-up: its start form, which returns at once ----
+
+    def start(self) -> None:
+        """Start bringing the scope up, which would hold the window's thread for seconds.
+
+        ``start_create`` runs ``create`` on a thread of its own, never this
+        one and never the session's worker, so a close asked during
+        bring-up waits behind nothing.
+        """
+        self.bring_up = ScopeSession.start_create(
+            ScopeSession.load_user_settings('.'),
+            installation_path='.',
+            simulate=True,
+            # Heard from before the scope is built, so bring-up's own
+            # notices reach the window; what stops bring-up is reported to
+            # it before the operation settles.
+            outcome_listener=self._heard,
+            on_progress=self._progress,
+            # A window keeps what the person sets, as LumaViewPro does.
+            settings_file=ScopeSession.user_settings_file('.'),
+        )
+        self.bring_up.add_done_callback(lambda _done: self.handoff.post(self._bring_up_ended))
+
+    def _progress(self, share: float, words: str | None) -> None:
+        """On the bring-up thread: says what bring-up is doing."""
+        self.handoff.post(
+            self.status.configure, {'text': f'Starting: {words or ""} ({share:.0f}%)'}
+        )
+
+    def _bring_up_ended(self) -> None:
+        # Already reported to the outcome listener (a stop is logged, not
+        # shown): the window shows nothing of what stopped it, it only
+        # learns that there is no session.
+        if self.bring_up.exception() is not None:
+            if self.closing:
+                self.root.destroy()
+            else:
+                self.status.configure(text='The scope did not start; see the notices.')
+            return
+        self.session = self.bring_up.result()
+        if self.closing:
+            self._close_session()
+            return
+        self.status.configure(text='Homing...')
+        # The controls are live once there is a session to send them to: a
+        # press the scope cannot take yet is refused, and the refusal shown.
+        for button in self.buttons.values():
+            button.configure(state='normal')
+        # The startup motion first: a move or a capture before it is
+        # refused, since the position is unknown. Its starting form, since
+        # the waiting one is refused on the window's thread.
+        motion = self.session.start_startup_motion()
+        motion.add_done_callback(lambda _done: self.handoff.post(self._startup_ended))
+
+    def _startup_ended(self) -> None:
+        if self.closing:
+            return
+        session = self.session
+        self.started = True
+        self.status.configure(text='Ready.')
+        session.scope.motion.add_position_listener(
+            lambda changed: self.handoff.post(self._show_position)
+        )
+        self._ask_objective()
+        # Frames arrive on the camera's thread, which has 24 ms for every
+        # listener: the frame is shrunk and made 8-bit there, and the
+        # newest is drawn on the window's thread. A request like any other,
+        # since a scope whose camera did not come up refuses it, and the
+        # refusal is shown as the answer to it.
+        imaging = session.scope.imaging
+        self.request(lambda: imaging.add_frame_listener(self._frame, name='live view'), 'LIVE_VIEW')
+        self.request(lambda: session.light_shown_channel(True), 'LIGHT')
+
+    # ---- what LumaViewPro sends, on its threads ----
+
+    def _heard(self, notice) -> None:
+        """An outcome, on the thread that reported it: a refusal, a failure, a notice."""
+        if notice.shown:
+            self.handoff.post(self.notices.insert, 'end', f'{notice.heading}: {notice.detail}')
+
+    def _frame(self, frame) -> None:
+        """On the camera's thread: the newest frame, shrunk and 8-bit, kept for the next draw."""
+        self._newest_pixels = self.session.scope.imaging.display_pixels(frame, max_width=LIVE_WIDTH)
+
+    def _draw(self) -> None:
+        self.root.after(DRAW_MS, self._draw)
+        pixels, self._newest_pixels = self._newest_pixels, None
+        if pixels is None:
+            return
+        height, width = pixels.shape
+        pgm = b'P5 %d %d 255\n' % (width, height) + pixels.tobytes()
+        self._photo = tk.PhotoImage(data=pgm)
+        self.live.configure(image=self._photo)
+
+    def _show_position(self) -> None:
+        positions = self.session.scope.motion.axis_positions
+        self.position.configure(
+            text='  '.join(
+                f'{axis} {at.position_um:.1f} um'
+                for axis, at in sorted(positions.items())
+                if at.position_um is not None
+            )
+        )
+
+    def _uncaught(self, kind, raised, _traceback) -> None:
+        """Tk's hook for a raise no callback caught: reported once; before the start has finished, the start failed."""
+        if not isinstance(raised, Exception):
+            self.root.destroy()
+            return
+        ScopeSession.report_uncaught(raised)
+        if not self.started and not self.closing:
+            self.close()
+
+    # ---- a person's requests: off the window's thread, through the session's door ----
+
+    def request(self, call, label: str, redraw=None):
+        """Run ``call`` on the session's worker; what it raises is reported, and the listener shows it."""
+        return self.session.start_request(call, label=label, redraw=redraw)
+
+    def _ask_objective(self) -> None:
+        """The objective question, when the API owes it: a still and a scan are refused until it is answered."""
+        session = self.session
+        question = session.objective_question
+        if question is None:
+            return
+        ask = tk.Toplevel(self.root)
+        ask.title('Which objective is mounted?')
+        picked = tk.StringVar(value=question.proposed)
+        ttk.OptionMenu(ask, picked, question.proposed, *question.choices).pack(padx=8, pady=8)
+
+        def answer() -> None:
+            ask.destroy()
+            self.request(
+                lambda: session.confirm_objective(picked.get(), slot=question.turret_slot),
+                'CONFIRM_OBJECTIVE',
+            )
+
+        ttk.Button(ask, text='OK', command=answer).pack(pady=4)
+        self.objective_dialog = ask
+
+    def jog(self, axis: str, steps: int) -> None:
+        motion = self.session.scope.motion
+        self.request(lambda: motion.start_jog(axis, steps, coarse=False), f'JOG_{axis}')
+
+    def save_still(self) -> None:
+        session = self.session
+        self.request(lambda: session.manual_capture.start_save_still(), 'SAVE_STILL')
+
+    def start_scan(self) -> None:
+        """A protocol with a brightfield step at each well, built and started on the worker."""
+        session = self.session
+
+        def build_and_start():
+            session.set_channel_settings('BF', acquire='image', illumination_ma=5)
+            protocol = session.create_empty_protocol()
+            for well in SCAN_WELLS:
+                session.scope.motion.move_to_well(well)
+                session.add_step(protocol, channels=('BF',))
+            return session.protocol_runner.start_single_scan(protocol)
+
+        started = self.request(build_and_start, 'SCAN', redraw=lambda: self._scan_started(started))
+
+    def _scan_started(self, started) -> None:
+        if started.exception() is not None:
+            return
+        self.scan = started.result()
+        self.status.configure(text='Scanning...')
+        self.scan.add_done_callback(lambda run: self.handoff.post(self._scan_ended, run))
+
+    def _scan_ended(self, run) -> None:
+        outcome = run.result()
+        self.status.configure(
+            text=f'Scan {outcome.status}: {outcome.captures.captured} of {outcome.captures.asked}'
+        )
+
+    def stop_scan(self) -> None:
+        # A stop only asks, and may be called on the window's thread.
+        if self.scan is not None:
+            self.scan.stop()
+
+    # ---- the close ----
+
+    def close(self) -> None:
+        """The window's close button: the scope is closed first, off the window's thread, then the window."""
+        if self.closing:
+            return
+        self.closing = True
+        for button in self.buttons.values():
+            button.configure(state='disabled')
+        if self.bring_up is not None and not self.bring_up.done():
+            # Bring-up ends at its next step, or, past its last, settles
+            # with the session; either way _bring_up_ended closes.
+            self.bring_up.stop()
+            self.status.configure(text='Canceling the start...')
+            return
+        if self.session is None:
+            self.root.destroy()
+            return
+        self._close_session()
+
+    def _close_session(self) -> None:
+        session = self.session
+        session.scope.imaging.remove_frame_listener(self._frame)
+        # After the person's earlier requests, in order; the window goes on
+        # taking deliveries meanwhile, and says what is still finishing.
+        self.request(session.shutdown, 'CLOSE', redraw=self.root.destroy)
+        self._show_closing()
+
+    def _show_closing(self) -> None:
+        work = self.session.live_work
+        still = ', '.join(item.name for item in work.work) if work.work else 'closing'
+        self.status.configure(text=f'Closing: {still}')
+        self.root.after(200, self._show_closing)
+
+
+def main() -> None:
+    root = tk.Tk()
+    window = Window(root)
+    # Started inside the loop, so a settings file that cannot be read is
+    # reported by the window's hook and ends the window, as a start that failed.
+    root.after(0, window.start)
+    root.mainloop()
+
+
+if __name__ == '__main__':
+    main()

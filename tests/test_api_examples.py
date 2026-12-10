@@ -572,6 +572,135 @@ def test_control_session_over_rest_acts_in_it_and_refuses_outside_it_and_after_i
     assert client.get('/api/v1/control').json() is None
 
 
+# The window example, run in a child process as a reader runs it and driven by
+# its own buttons. A child, because the UI dispatcher is the process's one, the
+# suite's stand-ins would make it not the real program, and a raise inside a Tk
+# callback goes to stderr while the loop runs on. The child records the thread
+# each of bring-up and the close ran on, and prints what each step left as
+# one JSON line.
+_WINDOW_DRIVER = r"""
+import json, runpy, sys, threading, tkinter as tk
+
+program, mode = sys.argv[1:]
+example = runpy.run_path(program, run_name='window_example')
+from lumascope import ScopeSession
+
+ran_on = {}
+
+def recorded(name, member):
+    def call(*args, **kwargs):
+        ran_on[name] = threading.current_thread().name
+        return member(*args, **kwargs)
+    return call
+
+ScopeSession.create = classmethod(recorded('create', ScopeSession.create.__func__))
+ScopeSession.shutdown = recorded('close', ScopeSession.shutdown)
+
+root = tk.Tk()
+root.withdraw()
+window = example['Window'](root)
+requests = {}
+send = window.request
+
+def request(call, label, redraw=None):
+    requests[label] = send(call, label, redraw)
+    return requests[label]
+
+window.request = request
+left = {'window_thread': threading.current_thread().name}
+
+def when(ready, then):
+    root.after(20, lambda: then() if ready() else when(ready, then))
+
+def ended(label):
+    sent = requests.get(label)
+    return sent is not None and sent.done() and sent.result().done()
+
+def answer_the_objective():
+    for child in window.objective_dialog.winfo_children():
+        if isinstance(child, tk.ttk.Button):
+            child.invoke()
+    when(lambda: 'CONFIRM_OBJECTIVE' in requests and requests['CONFIRM_OBJECTIVE'].done(), save_a_still)
+
+def save_a_still():
+    window.buttons['still'].invoke()
+    when(lambda: ended('SAVE_STILL'), scan)
+
+def scan():
+    left['still'] = [str(saved.file) for saved in requests['SAVE_STILL'].result().result()]
+    window.buttons['scan'].invoke()
+    when(lambda: window.status.cget('text').startswith('Scan '), close)
+
+def close():
+    outcome = window.scan.result()
+    left['scan'] = [outcome.status, outcome.captures.captured, outcome.captures.asked]
+    left['notices'] = list(window.notices.get(0, 'end'))
+    window.close()
+
+root.after(0, window.start)
+if mode == 'walk':
+    when(lambda: window.started, answer_the_objective)
+else:
+    root.after(0, window.close)
+root.mainloop()
+
+stopped = window.bring_up.exception()
+left['bring_up'] = None if stopped is None else type(stopped).__name__
+if window.session is not None:
+    work = window.session.live_work
+    left['closed'] = [work.lifecycle.name, [item.name for item in work.work]]
+left['ran_on'] = ran_on
+left['threads_left'] = [t.name for t in threading.enumerate() if t is not threading.current_thread() and not t.daemon]
+print('LEFT ' + json.dumps(left))
+"""
+
+
+def _drive_the_window(mode, tmp_path):
+    """What the window example left, driven in a child from the test's installation."""
+    proc = subprocess.run(
+        [sys.executable, '-c', _WINDOW_DRIVER, str(EXAMPLES_DIR / 'window' / 'window.py'), mode],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=os.getcwd(),
+        env=launched_from(linked_checkout(tmp_path)),
+    )
+    assert proc.returncode == 0, f'stderr tail: {proc.stderr[-3000:]}'
+    [line] = [line for line in proc.stdout.splitlines() if line.startswith('LEFT ')]
+    return json.loads(line.removeprefix('LEFT '))
+
+
+def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tmp_path):
+    """Bring-up ends, a still is saved, a two-well scan ends and the close ends with nothing left.
+
+    Bring-up and the close never run on the window's thread, which they
+    would hold for seconds. Not marked ``needs_display``: where there is
+    no display Tk's ``TclError`` fails it, so CI runs it under its virtual
+    display rather than passing over the one published window.
+    """
+    from _lumascope.modules.image_utils import read_file_record
+
+    left = _drive_the_window('walk', tmp_path)
+
+    assert left['ran_on']['create'] != left['window_thread'], left['ran_on']
+    assert left['ran_on']['close'] != left['window_thread'], left['ran_on']
+    [still] = left['still']
+    assert read_file_record(still)['channel'] == 'BF'
+    assert left['scan'] == ['completed', 2, 2], left
+    assert left['closed'] == ['CLOSED', []]
+    assert left['threads_left'] == []
+
+
+def test_the_window_closed_during_bring_up_stops_it_and_ends(tmp_path):
+    """A close asked while the scope comes up stops bring-up at its next step and ends the window."""
+    left = _drive_the_window('close_during_bring_up', tmp_path)
+
+    assert left['bring_up'] == 'CancelledError', left
+    assert 'closed' not in left, left
+    assert left['ran_on'] == {'create': 'bring-up'}
+    assert left['threads_left'] == []
+
+
 def _scope_session_calls(path):
     """Every ``ScopeSession.<member>(...)`` call an example makes, as
     (member, positional count, keyword names, line)."""
