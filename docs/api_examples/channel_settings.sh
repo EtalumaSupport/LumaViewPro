@@ -39,7 +39,7 @@ call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c "$COMPLETED"   # 200
 call -X PUT --json '{"channel": "BF", "illumination_ma": 5, "exposure_ms": 2.0, "gain_db": 1.0}' $API/channel_settings   # 200: BF's settings
 call --json '{"channel": "BF"}' $API/show_channel                                 # 200
 call --json '{"lit": true}' $API/light_shown_channel                              # 200
-BF_JOB=$(call --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202
+BF_JOB=$(call --json '{"bullseye": false, "crosshairs": false}' $API/manual_capture/start_save_still | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$BF_JOB | jq -c "$COMPLETED"   # 200: the still, its frame held for BF
 call --json '{"lit": false}' $API/light_shown_channel                             # 200
 
@@ -47,7 +47,7 @@ call --json '{"lit": false}' $API/light_shown_channel                           
 call -X PUT --json '{"channel": "Ex488", "illumination_ma": 300, "exposure_ms": 100.0, "gain_db": 10.0}' $API/channel_settings   # 200
 call --json '{"channel": "Ex488"}' $API/show_channel                                 # 200
 call --json '{"lit": true}' $API/light_shown_channel                                 # 200
-EX488_JOB=$(call --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202
+EX488_JOB=$(call --json '{"bullseye": false, "crosshairs": false}' $API/manual_capture/start_save_still | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$EX488_JOB | jq -c "$COMPLETED"   # 200
 call --json '{"lit": false}' $API/light_shown_channel                                # 200
 
@@ -58,6 +58,6 @@ call --json '{"channel": "BF"}' $API/show_channel                         # 200
 call --json '{"lit": true}' $API/light_shown_channel                      # 200
 call -X PUT --json '{"exposure_ms": 1.5}' $API/scope/camera/exposure_ms   # 200: 1.5
 call -X PUT --json '{"gain_db": 3.0}' $API/scope/camera/gain_db           # 200: 3.0
-RAW_JOB=$(call --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202
+RAW_JOB=$(call --json '{"bullseye": false, "crosshairs": false}' $API/manual_capture/start_save_still | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$RAW_JOB | jq -c "$COMPLETED"   # 200
 call --json '{"lit": false}' $API/light_shown_channel    # 200

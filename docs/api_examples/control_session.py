@@ -54,7 +54,7 @@ def main():
             scope.motion.move_to_well('B2')
             session.show_channel('BF')
             session.light_shown_channel(True)
-            saving = session.manual_capture.start_save_still()
+            saving = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             still = saving.result(timeout=30)[0]
             session.light_shown_channel(False)
         print(f'Saved in the session: {still.file.name}')

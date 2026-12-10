@@ -283,7 +283,7 @@ class TestAManualStillRecordsItsFrame:
         with _open_session(_settings(tmp_path)) as session:
             well = over_the_first_well(session)
             session.scope.illumination.led_on('BF', 40.0)
-            (path,) = _files(session)
+            (path,) = _files(session, bullseye=False, crosshairs=False)
 
         metadata = read_file_record(path)
         assert metadata.get('illumination_ma') == 40.0, metadata.get('illumination_ma')

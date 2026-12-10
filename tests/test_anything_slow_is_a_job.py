@@ -678,7 +678,9 @@ def test_a_still_job_stopped_while_it_runs_is_accepted_and_ends_as_it_would_have
     # meets it running; the simulated camera captures at once.
     monkeypatch.setattr(session.manual_capture, '_capture_and_save', held)
     try:
-        job = client.post('/api/v1/manual_capture/start_save_still', json={}).json()
+        job = client.post(
+            '/api/v1/manual_capture/start_save_still', json={'bullseye': False, 'crosshairs': False}
+        ).json()
         location = f'/api/v1/jobs/{job["id"]}'
 
         asked = client.post(f'{location}/stop')

@@ -170,7 +170,8 @@ def test_a_still_its_operation_refuses_is_heard_once_under_the_requests_label(
 ):
     """The still's refusal settles in its operation, after the request returned."""
     request = sim_session.start_request(
-        sim_session.manual_capture.start_save_still, label='SAVE_STILL'
+        lambda: sim_session.manual_capture.start_save_still(bullseye=False, crosshairs=False),
+        label='SAVE_STILL',
     )
     still = request.result(timeout=_WAIT_S)
     refused = still.exception(timeout=_WAIT_S)

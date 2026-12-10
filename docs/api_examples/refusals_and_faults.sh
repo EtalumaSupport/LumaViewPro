@@ -38,6 +38,6 @@ call $API/scope/unconnected_parts                        # 200: ["camera"]
 # A still is answered its job (202 while it runs, 200 once it has ended); the job fails with the problem.
 call --json '{"channel": "BF"}' $API/show_channel                         # 200
 call --json '{"lit": true}' $API/light_shown_channel                      # 200
-JOB=$(call --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202
+JOB=$(call --json '{"bullseye": false, "crosshairs": false}' $API/manual_capture/start_save_still | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -ce --arg reason not_connected "$FAILED"   # 200: "status": "failed", its "error" not_connected
 call --json '{"lit": false}' $API/light_shown_channel                     # 200

@@ -84,7 +84,7 @@ def test_a_still_under_a_floored_exposure_states_the_floor_in_its_file(tmp_path)
     settings['BF']['exposure_ms'] = 0.005
     with _open_session(settings) as session:
         floor_ms = session.scope.camera.setting_limits.min_exposure_ms
-        (path,) = _files(session)
+        (path,) = _files(session, bullseye=False, crosshairs=False)
     assert read_file_record(path)['exposure_ms'] == floor_ms
 
 

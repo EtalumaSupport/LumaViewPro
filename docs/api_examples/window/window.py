@@ -290,7 +290,11 @@ class Window:
 
     def save_still(self) -> None:
         session = self.session
-        self.request(lambda: session.manual_capture.start_save_still(), 'SAVE_STILL')
+        # The window draws no overlay on its view, so it asks for no marked copy.
+        self.request(
+            lambda: session.manual_capture.start_save_still(bullseye=False, crosshairs=False),
+            'SAVE_STILL',
+        )
 
     def start_scan(self) -> None:
         """A protocol with a brightfield step at each well, built and started on the worker."""

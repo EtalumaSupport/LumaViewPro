@@ -414,7 +414,9 @@ class TestOneEngineeringMode:
             _load(session, _plugin('engineering', on_register=turn_on))
             runner.run_composite(parent_dir=str(tmp_path / 'runs'))
             token = f'Slot{session.scope.motion.turret_status.slot}'
-            still = session.manual_capture.start_save_still().result(timeout=WAIT_S)
+            still = session.manual_capture.start_save_still(
+                bullseye=False, crosshairs=False
+            ).result(timeout=WAIT_S)
 
         frames = sorted(p.name for p in single_run_dir(tmp_path / 'runs').glob('*.tiff'))
         assert frames, 'the run wrote no frames'

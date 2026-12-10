@@ -24,7 +24,7 @@ up. A refusal met on purpose goes through `request`, which never ends the
 script:
 
 ```matlab
-job = call('POST', '/manual_capture/start_save_still', struct());
+job = call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
 [status, problem] = request('POST', '/scope/motion/start_move_z', struct('z_um', 1000000));
 ```
 

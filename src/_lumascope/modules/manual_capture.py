@@ -184,8 +184,8 @@ class ManualCaptureController:
     def start_save_still(
         self,
         *,
-        bullseye: bool = False,
-        crosshairs: bool = False,
+        bullseye: bool,
+        crosshairs: bool,
         events: RunEvents | None = None,
     ) -> 'Operation[tuple[SavedStill, ...]]':
         """Take one still and save it into the live folder; returns at once with its operation (``ScopeSession.capture_still`` hands back the array instead).
@@ -201,10 +201,14 @@ class ManualCaptureController:
         slot.
 
         Args:
-            bullseye: Also save a copy with the bullseye color map.
-            crosshairs: Also save a copy with the center crosshairs. With
-                either overlay, one extra file is written, from the same
-                frame, beside the unmarked one.
+            bullseye: Whether the marked copy carries the bullseye color map.
+            crosshairs: Whether the marked copy carries the center
+                crosshairs. With either, one marked file is written, from
+                the same frame, beside the unmarked one; with neither, none.
+                Both are required: whether a marked copy is wanted is the
+                caller's word, which no default gives for it, and a call
+                that leaves either out is refused before anything is taken
+                (``TypeError``; over REST a 422 naming the field).
             events: The still sends ``frame_captured`` alone, once its
                 unmarked file is written: the frame as the file got it, a
                 sum when summing, read-only, with its sum count, its depth
@@ -316,8 +320,8 @@ class ManualCaptureController:
     def save_still(
         self,
         *,
-        bullseye: bool = False,
-        crosshairs: bool = False,
+        bullseye: bool,
+        crosshairs: bool,
         events: RunEvents | None = None,
     ) -> tuple[SavedStill, ...]:
         """Take one still and save it into the live folder, and wait for it.
@@ -326,8 +330,8 @@ class ManualCaptureController:
         and raises what its operation would.
 
         Args:
-            bullseye: As ``start_save_still``.
-            crosshairs: As ``start_save_still``.
+            bullseye: As ``start_save_still``; required.
+            crosshairs: As ``start_save_still``; required.
             events: As ``start_save_still``.
 
         Returns:

@@ -30,7 +30,7 @@ fprintf('Not connected: %s\n', strjoin(call('GET', '/scope/unconnected_parts'), 
 % a job's read answers 200 however the job ended, its error the problem.
 call('POST', '/show_channel', struct('channel', 'BF'));
 call('POST', '/light_shown_channel', struct('lit', true));
-job = call('POST', '/manual_capture/start_save_still', struct());
+job = call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
 job = call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60');
 if ~strcmp(job.status, 'failed')
     error('the still did not fail: %s', jsonencode(job));

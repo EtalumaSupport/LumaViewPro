@@ -27,7 +27,7 @@ def body(session):
             sizes = []
             for _ in range(N):
                 t = time.perf_counter()
-                fut = session.manual_capture.start_save_still()
+                fut = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
                 stills = fut.result(timeout=60)
                 samples.append(time.perf_counter() - t)
                 sizes.append(stills[0].file.stat().st_size)

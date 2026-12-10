@@ -521,7 +521,9 @@ def test_a_summed_still_counts_its_frames_down_and_is_gone_once_saved(tmp_path):
         shown = []
 
         session.manual_capture.start_save_still(
-            events=_read_as_the_still_is_shown(session, shown)
+            bullseye=False,
+            crosshairs=False,
+            events=_read_as_the_still_is_shown(session, shown),
         ).result(timeout=30)
 
         # Named a sum from the grab's start, with all its frames left.
@@ -542,7 +544,9 @@ def test_a_still_of_one_frame_is_named_with_no_count(tmp_path):
         shown = []
 
         session.manual_capture.start_save_still(
-            events=_read_as_the_still_is_shown(session, shown)
+            bullseye=False,
+            crosshairs=False,
+            events=_read_as_the_still_is_shown(session, shown),
         ).result(timeout=30)
 
         assert [(item.name, item.left) for item in shown] == [('Capturing a still', None)]
@@ -564,7 +568,7 @@ def test_a_change_mid_sum_starts_the_count_again_and_never_runs_past_the_sum(tmp
         changed = []
         seen = _still_read_at_each_summed_frame(session, also=change_once)
 
-        session.manual_capture.start_save_still().result(timeout=30)
+        session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(timeout=30)
 
         lefts = [item.left for item in seen]
         assert lefts == [3, 2, 1, None, 2, 1, None], lefts
@@ -579,7 +583,9 @@ def test_a_camera_removed_mid_sum_leaves_no_still_and_no_count(tmp_path):
         )
 
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            session.manual_capture.start_save_still().result(timeout=30)
+            session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
+                timeout=30
+            )
 
         assert refused.value.reason == 'not_connected'
         assert live_work.WorkKind.STILL not in _kinds(session)
