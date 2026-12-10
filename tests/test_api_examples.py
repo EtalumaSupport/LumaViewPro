@@ -606,6 +606,9 @@ settings_before = settings_on_disk()
 root = tk.Tk()
 root.withdraw()
 window = example['Window'](root)
+destroyed = []
+destroy = root.destroy
+root.destroy = lambda: (destroyed.append(True), destroy())
 requests = {}
 send = window.request
 
@@ -647,6 +650,16 @@ def close():
 root.after(0, window.start)
 if mode == 'walk':
     when(lambda: window.started, answer_the_objective)
+elif mode == 'close_as_bring_up_ends':
+    # The close pressed after bring-up has settled and before its answer
+    # reaches the window's thread: run first, in the same turn of the loop
+    # that carries the answer, which arrives only if the window still exists.
+    def close_first(answer=window._bring_up_ended):
+        window.close()
+        if not destroyed:
+            answer()
+
+    window._bring_up_ended = close_first
 else:
     root.after(0, window.close)
 root.mainloop()
@@ -700,6 +713,16 @@ def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tm
     assert left['settings_unchanged'] is True, left
     assert left['scan'] == ['completed', 2, 2], left
     assert left['closed'] == ['CLOSED', []]
+    assert left['threads_left'] == []
+
+
+def test_the_window_closed_as_bring_up_ends_closes_the_session(tmp_path):
+    """A close between bring-up settling and the window taking the session still shuts the session down."""
+    left = _drive_the_window('close_as_bring_up_ends', tmp_path)
+
+    assert left['bring_up'] is None, left
+    assert left['closed'] == ['CLOSED', []], left
+    assert left['ran_on']['close'] != left['window_thread'], left['ran_on']
     assert left['threads_left'] == []
 
 

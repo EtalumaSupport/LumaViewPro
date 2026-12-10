@@ -68,9 +68,10 @@ docs/api_examples/window/window.py keeps each one in tkinter.
     called on the UI thread.
 11. Close: remove the frame listener, then
     session.start_request(session.shutdown, label=..., redraw=<destroy the
-    window>), and show session.live_work while it runs. Closed during
-    bring-up: call the bring-up Operation's stop(), and close the session if
-    it settles with one.
+    window>), and show session.live_work while it runs. Closed before the
+    session has reached the UI thread: call the bring-up Operation's stop()
+    if it is still running, and close the session, if it settles with one,
+    where its answer arrives.
 ```
 
 ## The UI thread stays free
@@ -132,4 +133,7 @@ A close asked while the scope is still coming up calls the bring-up
 `Operation`'s `stop()`. Bring-up ends at its next step, tearing down what it
 had started, and the operation settles with `CancelledError`; a stop after its
 last step changes nothing, and the operation settles with the session, which
-the window then closes as above.
+the window then closes as above. Until the operation's answer has reached the
+UI thread, the window does not know whether there is a session, even once the
+operation is done: a close in that moment leaves the closing to the code that
+takes the answer, which closes the session or, with none, the window.

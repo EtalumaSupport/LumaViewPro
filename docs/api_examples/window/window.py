@@ -106,6 +106,9 @@ class Window:
         self.started = False
         self.closing = False
         self.bring_up = None
+        # Whether bring-up's answer has reached this thread: until it has,
+        # only _bring_up_ended knows whether there is a session to close.
+        self.bring_up_answered = False
         self.scan = None
         self._newest_pixels = None
         self._photo = None
@@ -176,6 +179,7 @@ class Window:
         )
 
     def _bring_up_ended(self) -> None:
+        self.bring_up_answered = True
         # Already reported to the outcome listener (a stop is logged, not
         # shown): the window shows nothing of what stopped it, it only
         # learns that there is no session.
@@ -339,11 +343,15 @@ class Window:
         self.closing = True
         for button in self.buttons.values():
             button.configure(state='disabled')
-        if self.bring_up is not None and not self.bring_up.done():
-            # Bring-up ends at its next step, or, past its last, settles
-            # with the session; either way _bring_up_ended closes.
-            self.bring_up.stop()
-            self.status.configure(text='Canceling the start...')
+        if self.bring_up is not None and not self.bring_up_answered:
+            # Bring-up's answer is still on its way here, even when it has
+            # settled: _bring_up_ended closes the session it brings, or the
+            # window when there is none. One still running is stopped: it
+            # ends at its next step, or, past its last, settles with the
+            # session.
+            if not self.bring_up.done():
+                self.bring_up.stop()
+                self.status.configure(text='Canceling the start...')
             return
         if self.session is None:
             self.root.destroy()
