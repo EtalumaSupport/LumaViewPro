@@ -27,7 +27,7 @@ Two things earn a class here rather than a set of closures per listener at the
 registration site. Each listener posts a state under a key of the bridge's
 (``(bridge, 'led', address)``), so a burst of events leaves one UI update
 waiting per key. Each handler reaches the UI thread through the process's
-one UI dispatcher (``ui_queue.schedule_ui_latest``) rather than an
+one UI dispatcher (``ScopeSession.post_state_to_ui``) rather than an
 imported ``Clock``, so a test, which sets none, drives the handlers
 synchronously and asserts what they wrote.
 
@@ -50,7 +50,7 @@ from collections.abc import Callable
 from _lumascope.lvp_logger import logger
 import _lumascope.modules.common_utils as common_utils
 from _lumascope.modules import gui_logger
-from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.lumascope_api.illumination import LedState
 
 
@@ -247,17 +247,17 @@ class UIListenerBridge:
         self._draw_stop()
         if axis in ('X', 'Y'):
 
-            def _draw_xy(dt):
+            def _draw_xy():
                 ctx.motion_settings.update_xy_stage_control_gui()
                 self._stage.draw_labware()
 
-            schedule_ui_latest((self, 'xy'), _draw_xy)
+            ScopeSession.post_state_to_ui((self, 'xy'), _draw_xy)
             return
         z_ctrl = ctx.motion_settings.ids.get('verticalcontrol_id')
         if not z_ctrl:
             return
         if axis == 'Z':
-            schedule_ui_latest((self, 'z'), lambda dt: z_ctrl.show_z(at.position_um))
+            ScopeSession.post_state_to_ui((self, 'z'), lambda: z_ctrl.show_z(at.position_um))
 
     def _on_turret_change(self, changed):
         """Turret listener -- the turret buttons follow every turret change, whoever made it.
@@ -272,7 +272,9 @@ class UIListenerBridge:
             return
         # Display only: a person's own turret press asks the objective
         # question where it ends, never on each event of the move.
-        schedule_ui_latest((self, 'turret'), lambda dt: z_ctrl.show_turret_state(prompt=False))
+        ScopeSession.post_state_to_ui(
+            (self, 'turret'), lambda: z_ctrl.show_turret_state(prompt=False)
+        )
 
     def _on_optics_change(self, changed):
         """Optics listener -- the field-of-view labels follow every change of the optics, whatever changed them.
@@ -282,11 +284,13 @@ class UIListenerBridge:
         labels read ``optics_status`` when they redraw. A state: the UI
         thread draws the newest.
         """
-        schedule_ui_latest((self, 'optics'), lambda dt: _microscope(self._ctx).refresh_fov_labels())
+        ScopeSession.post_state_to_ui(
+            (self, 'optics'), lambda: _microscope(self._ctx).refresh_fov_labels()
+        )
 
     def _draw_stop(self) -> None:
         """STOP follows each move: an axis moving, homing or unknown lights it."""
-        schedule_ui_latest((self, 'stop'), lambda dt: self._ctx.lumaview.draw_stop_button())
+        ScopeSession.post_state_to_ui((self, 'stop'), lambda: self._ctx.lumaview.draw_stop_button())
 
     def _on_led_state_changed(self, changed):
         """LED listener -- rapid stim pulses leave one UI update waiting per address.
@@ -296,7 +300,7 @@ class UIListenerBridge:
 
         address = changed.address
 
-        def _update_led_ui(dt, a=address):
+        def _update_led_ui(a=address):
             if not self._ctx.ready:
                 return
             # Re-read: the event's fields may be stale by now. None with
@@ -307,7 +311,7 @@ class UIListenerBridge:
             if reading is not None and reading.channel is not None:
                 self._write_led_button(reading.channel, lit=reading.state == LedState.LIT)
 
-        schedule_ui_latest((self, 'led', address), _update_led_ui)
+        ScopeSession.post_state_to_ui((self, 'led', address), _update_led_ui)
 
     def _on_shown_channel_changed(self, shown):
         """Shown-channel listener -- the drawers draw the Session's shown channel.
@@ -317,12 +321,12 @@ class UIListenerBridge:
         run's rapid steps draw the newest.
         """
 
-        def _draw(dt):
+        def _draw():
             if not self._ctx.ready:
                 return
             self._ctx.image_settings.draw_shown_channel()
 
-        schedule_ui_latest((self, 'shown_channel'), _draw)
+        ScopeSession.post_state_to_ui((self, 'shown_channel'), _draw)
 
     def _on_settings_changed(self, stored):
         """Settings listener -- every panel showing a changed setting redraws it from the store.
@@ -336,7 +340,7 @@ class UIListenerBridge:
         with self._settings_lock:
             self._settings_pending.update(changed)
 
-        def _draw(dt):
+        def _draw():
             with self._settings_lock:
                 changed, self._settings_pending = self._settings_pending, {}
             if not self._ctx.ready:
@@ -349,7 +353,7 @@ class UIListenerBridge:
                         drawn.add(key)
                         redraw(self._ctx, path)
 
-        schedule_ui_latest((self, 'settings'), _draw)
+        ScopeSession.post_state_to_ui((self, 'settings'), _draw)
 
     def _write_led_button(self, color: str, *, lit: bool) -> None:
         """Write one channel's enable toggle as the API reads its LED.
@@ -378,7 +382,7 @@ class UIListenerBridge:
         read is the run's true end state.
         """
 
-        def _reconcile(dt):
+        def _reconcile():
             # None with no LED board installed: nothing is lit.
             lit = {
                 r.channel
@@ -388,7 +392,7 @@ class UIListenerBridge:
             for color in common_utils.get_channels_with_led():
                 self._write_led_button(color, lit=color in lit)
 
-        schedule_ui(_reconcile)
+        ScopeSession.post_to_ui(_reconcile)
 
     # ------------------ Lifecycle ------------------
 

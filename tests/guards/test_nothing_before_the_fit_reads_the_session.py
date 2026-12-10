@@ -89,7 +89,7 @@ def test_the_scope_comes_up_through_the_start_form_stamped_as_the_gui():
     started = {ast.unparse(n.func) for n in ast.walk(stamped) if isinstance(n, ast.Call)}
     assert 'ScopeSession.start_create' in started, started
     # The hand-over is posted to the Kivy thread, never run on the callback thread.
-    assert 'schedule_ui(lambda dt: self._hand_over(' in ast.unparse(bring_up)
+    assert 'ScopeSession.post_to_ui(lambda: self._hand_over(' in ast.unparse(bring_up)
     assert 'self._start_bring_up(' in ast.unparse(_app_method('on_start'))
 
 

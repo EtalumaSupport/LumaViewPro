@@ -142,6 +142,16 @@ The table's last row is what LumaViewPro hands to the UI thread itself.
 | `Operation.add_done_callback` | LumaViewPro's one callback thread |
 | `start_request`'s `redraw`; a run's events given `RunEvents(on_ui_thread=True)`; the completions of calls on the [lanes](concepts.md#the-lanes) | The UI thread, through the dispatcher |
 
+A callback in the rows above it hands its work on through LumaViewPro's own
+queue to the UI thread, the one the last row arrives by, so what the window
+posts keeps its order with what LumaViewPro delivers there:
+`ScopeSession.post_to_ui(func)` for an event (an operation that ended, an
+outcome heard), which runs `func()` once, after everything posted before it;
+`ScopeSession.post_state_to_ui((owner, name), func)` for a state (a
+position, a live frame, a progress bar), which keeps one entry per key, so a
+UI thread held up holds only the newest. Both may be called from any thread.
+A request's own end is its `redraw`; the posts are for everything else.
+
 The dispatcher (rule 2) is how LumaViewPro reaches the UI thread for that
 last row, so it is set before any session. Its `schedule` never runs `func`
 inside the call: LumaViewPro may call it while the code that posted is

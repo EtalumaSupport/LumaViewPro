@@ -33,7 +33,7 @@ import threading
 import time
 import types
 import typing
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 import _lumascope.modules.settings_init as settings_init
@@ -2105,6 +2105,54 @@ class ScopeSession:
                 for that delivery to finish.
         """
         ui_queue._set_ui_dispatcher(dispatcher)
+
+    @api(in_process=True)
+    @staticmethod
+    def post_to_ui(func: Callable[[], object]) -> None:
+        """Run ``func()`` once on the UI thread, after everything posted before it.
+
+        For an event: an operation that ended, an outcome heard, a popup to
+        open. Callable from any thread. The post joins the one ordered queue
+        LumaViewPro's own callbacks reach the UI thread by (a lane's
+        completion, ``start_request``'s ``redraw``), so it runs after every
+        one of them posted before it, and never ahead of one. With no
+        dispatcher set (``set_ui_dispatcher``) there is no UI thread, and
+        ``func`` runs now, on this thread. A raise from ``func`` reaches the
+        toolkit's handler for an uncaught raise, as any callback's on that
+        thread does; with no dispatcher it is reported.
+
+        Args:
+            func: Called with no arguments, once.
+
+        Raises:
+            Nothing.
+        """
+        ui_queue.schedule_ui(lambda dt: func())
+
+    @api(in_process=True)
+    @staticmethod
+    def post_state_to_ui(key: Hashable, func: Callable[[], object]) -> None:
+        """Show the newest state posted under ``key`` on the UI thread: only the newest runs.
+
+        For an update that shows a state (a position, a frame, a progress
+        bar) and may be posted faster than the UI thread runs it. One entry
+        waits per key, moved to the back of the queue with its newest
+        ``func``, so a held-up UI thread holds one entry per state however
+        long it waits, the state is shown after every event posted before
+        it, and an older value waiting when a newer one arrives is never
+        shown. Callable from any thread; with no dispatcher set, ``func``
+        runs now, on this thread, as for ``post_to_ui``.
+
+        Args:
+            key: Names what the update shows, carrying its owner,
+                ``(owner, name)``, so two windows' states never share an
+                entry.
+            func: Called with no arguments, once each time it runs.
+
+        Raises:
+            Nothing.
+        """
+        ui_queue.schedule_ui_latest(key, lambda dt: func())
 
     @api(in_process=True)
     @classmethod

@@ -346,7 +346,7 @@ else:
 
 from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger, live_work
-from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.app_config import (
     load_mode as _load_mode,
 )
@@ -525,8 +525,8 @@ class LumaViewProApp(TooltipMixin, App):
         holds the scope), when a raise reaching the loop ends the
         application. A member, not a lambda, so the close can remove it.
         """
-        schedule_ui_latest(
-            (self, 'run_state'), lambda dt: run_unasked(self.publish_run_state, 'RUN_STATE')
+        ScopeSession.post_state_to_ui(
+            (self, 'run_state'), lambda: run_unasked(self.publish_run_state, 'RUN_STATE')
         )
 
     def publish_run_state(self, dt: float = 0) -> None:
@@ -844,8 +844,8 @@ class LumaViewProApp(TooltipMixin, App):
         from ui.notification_popup import notification_popup_bridge
 
         def on_progress(percent: float, step: str | None) -> None:
-            schedule_ui_latest(
-                (self, 'bring_up_step'), lambda dt: self._show_bring_up_step(percent, step)
+            ScopeSession.post_state_to_ui(
+                (self, 'bring_up_step'), lambda: self._show_bring_up_step(percent, step)
             )
 
         # The Session composes the instrument -- the scope (the camera
@@ -876,8 +876,8 @@ class LumaViewProApp(TooltipMixin, App):
                 drawing_gpu=self._drawing_gpu,
             )
         self._bring_up.add_done_callback(
-            lambda done: schedule_ui(
-                lambda dt: self._hand_over(done, engineering_mode, on_the_template=on_the_template)
+            lambda done: ScopeSession.post_to_ui(
+                lambda: self._hand_over(done, engineering_mode, on_the_template=on_the_template)
             )
         )
 
@@ -958,7 +958,7 @@ class LumaViewProApp(TooltipMixin, App):
                 use(done.result())
 
         self._bring_up.add_done_callback(
-            lambda done: schedule_ui(lambda dt: _on_the_kivy_thread(done))
+            lambda done: ScopeSession.post_to_ui(lambda: _on_the_kivy_thread(done))
         )
 
     def _fit(self, session: 'ScopeSession') -> None:
@@ -1269,7 +1269,9 @@ class LumaViewProApp(TooltipMixin, App):
         from ui.ui_helpers import move_home_cb
 
         started = ctx.session.start_startup_motion()
-        started.add_done_callback(lambda done: schedule_ui(lambda dt: startup_motion_settled(done)))
+        started.add_done_callback(
+            lambda done: ScopeSession.post_to_ui(lambda: startup_motion_settled(done))
+        )
 
     def _on_resize(self, window, w: int, h: int) -> None:
         """Kivy on_resize hook: re-evaluate motion / image settings layout."""

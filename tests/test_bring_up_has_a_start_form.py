@@ -270,12 +270,18 @@ def _window(tmp_path, monkeypatch, *, held: _Gate | None = None, at: str = 'a st
 
     monkeypatch.setattr(ui.notification_popup, 'notification_popup_bridge', _bridge)
 
+    posted = ui_queue.schedule_ui_latest
+
     def _step_posted(key, func):
         # The refused compose reports no step, so a step after the refusal
         # is the fallback's.
         if held is not None and (at == 'a step' or (at == 'the fallback' and refused.is_set())):
             held(0, None)
-        ui_queue.schedule_ui_latest(key, func)
+        posted(key, func)
+
+    # The window posts its step through ScopeSession.post_state_to_ui, which
+    # reads the queue's state post at each call.
+    monkeypatch.setattr(ui_queue, 'schedule_ui_latest', _step_posted)
 
     nodes = [
         find_def('lumaviewpro.py', name, class_name='LumaViewProApp') for name in _BRING_UP_METHODS
@@ -301,8 +307,6 @@ def _window(tmp_path, monkeypatch, *, held: _Gate | None = None, at: str = 'a st
         'simulate_mode': True,
         'simulated_scope': SimulatedScope(),
         'logger': logging.getLogger('LVP'),
-        'schedule_ui': ui_queue.schedule_ui,
-        'schedule_ui_latest': _step_posted,
         'live_work': live_work,
         'run_unasked': run_unasked,
         'typing': typing,

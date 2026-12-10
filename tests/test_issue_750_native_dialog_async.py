@@ -34,7 +34,7 @@ import time
 import typing
 
 from _lumascope.modules.notification_center import OutcomeKind
-from _lumascope.modules.ui_queue import schedule_ui
+from _lumascope.modules.scope_session import ScopeSession
 
 _SRC_PATH = pathlib.Path(__file__).resolve().parents[1] / 'ui' / 'file_dialogs.py'
 _SRC = _SRC_PATH.read_text()
@@ -218,7 +218,7 @@ def _load_runner(thread_cls=_SyncThread):
     test_logger = logging.getLogger('test_750_runner')
     namespace = {
         'threading': type('T', (), {'Thread': thread_cls}),
-        'schedule_ui': schedule_ui,
+        'ScopeSession': ScopeSession,
         'time': time,
         'logger': test_logger,
         '_dialog_in_flight': guard,

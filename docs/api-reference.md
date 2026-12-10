@@ -452,6 +452,8 @@ Session things are its members; hardware is `scope`
 | [`plugin_run_in_flight`](#ScopeSession.plugin_run_in_flight) | Count a plugin's run as live work from entry to exit, entered and left on any threads. |
 | [`plugins`](#ScopeSession.plugins) | The plugin contract: the namespaces a plugin registers into, as `ctx.plugins`. |
 | [`point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot) | Answer `objective_id`'s turret slot question: its steps now record `slot`. |
+| [`post_state_to_ui`](#ScopeSession.post_state_to_ui) | Show the newest state posted under `key` on the UI thread: only the newest runs. |
+| [`post_to_ui`](#ScopeSession.post_to_ui) | Run `func()` once on the UI thread, after everything posted before it. |
 | [`protocol_size_advisory`](#ScopeSession.protocol_size_advisory) | Warn before a protocol of more than 10,000 steps: its size for one scan and for the full run. |
 | [`put_live_folder_file`](#ScopeSession.put_live_folder_file) | Write `data` as a new file under the live folder: a wire client's upload. |
 | [`remove_outcome_listener`](#ScopeSession.remove_outcome_listener) | Stop `listener` hearing outcomes; a listener never added is a no-op. |
@@ -2501,6 +2503,60 @@ the indexes of the steps pointed, which are empty when no question names it.
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent); [`ArgumentRefusedError`](#ArgumentRefusedError): [`slot_not_holding_objective`](#reason-slot_not_holding_objective)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ScopeSession.post_state_to_ui"></a>
+### `ScopeSession.post_state_to_ui`
+
+```python
+@staticmethod
+def post_state_to_ui(key: Hashable, func: Callable[[], object]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Show the newest state posted under `key` on the UI thread: only the newest runs.
+
+For an update that shows a state (a position, a frame, a progress
+bar) and may be posted faster than the UI thread runs it. One entry
+waits per key, moved to the back of the queue with its newest
+`func`, so a held-up UI thread holds one entry per state however
+long it waits, the state is shown after every event posted before
+it, and an older value waiting when a newer one arrives is never
+shown. Callable from any thread; with no dispatcher set, `func`
+runs now, on this thread, as for `post_to_ui`.
+
+**Args**
+
+- `key`: Names what the update shows, carrying its owner, `(owner, name)`, so two windows' states never share an entry.
+- `func`: Called with no arguments, once each time it runs.
+
+<a id="ScopeSession.post_to_ui"></a>
+### `ScopeSession.post_to_ui`
+
+```python
+@staticmethod
+def post_to_ui(func: Callable[[], object]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Run `func()` once on the UI thread, after everything posted before it.
+
+For an event: an operation that ended, an outcome heard, a popup to
+open. Callable from any thread. The post joins the one ordered queue
+LumaViewPro's own callbacks reach the UI thread by (a lane's
+completion, `start_request`'s `redraw`), so it runs after every
+one of them posted before it, and never ahead of one. With no
+dispatcher set (`set_ui_dispatcher`) there is no UI thread, and
+`func` runs now, on this thread. A raise from `func` reaches the
+toolkit's handler for an uncaught raise, as any callback's on that
+thread does; with no dispatcher it is reported.
+
+**Args**
+
+- `func`: Called with no arguments, once.
 
 <a id="ScopeSession.protocol_size_advisory"></a>
 ### `ScopeSession.protocol_size_advisory`
@@ -13932,7 +13988,10 @@ How the GUI delivers a callback, and the thread it delivers on.
 
 One value, so the thread can never be stale for the dispatcher beside
 it: a wait on that thread for something only a later delivery there can
-do would never return, and a run's waits refuse it.
+do would never return, and a run's waits refuse it. A window hands its
+own work to that thread through LVP's queue as well
+(`ScopeSession.post_to_ui`, `ScopeSession.post_state_to_ui`), so the
+dispatcher is the window's one way onto its thread.
 
 LVP calls `schedule(func, delay)` from any thread, always with
 `delay` 0, meaning: run `func` once, on `thread`, as soon as that

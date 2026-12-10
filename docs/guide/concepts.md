@@ -228,7 +228,7 @@ free](window.md#the-ui-thread-stays-free)).
 
 | Step | A script | A window |
 |---|---|---|
-| How a callback reaches the UI thread | Nothing to set: a callback runs on the thread that made it. | `ScopeSession.set_ui_dispatcher`, once for the process, before any session. |
+| How a callback reaches the UI thread | Nothing to set: a callback runs on the thread that made it. | `ScopeSession.set_ui_dispatcher`, once for the process, before any session; then the window's own callbacks hand their work on with `ScopeSession.post_to_ui` or, for a state, `post_state_to_ui`. |
 | Bring the scope up | `ScopeSession.create`, which returns the session. | `ScopeSession.start_create`, which returns at once with an `Operation` that settles with the session. `create` is refused on the UI thread. |
 | Hear what it reports | `create(outcome_listener=...)`, heard from before the scope is built, so bring-up's own outcomes reach it. A raise from `create` is reported to it before it reaches the caller. | The same keyword to `start_create`. The listener is called on the thread that reported, and hands each outcome to the UI thread before it touches a widget. |
 | The startup motion | `session.startup_motion()`. | `session.start_startup_motion()`, its `Operation`'s done callback the sign it has ended. |

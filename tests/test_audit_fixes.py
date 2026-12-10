@@ -8199,7 +8199,7 @@ class TestShowPopupHostWidgetProxy_F9:
     Aggressive fix: wrap the host in `_HostWidgetProxy` that intercepts
     `__setattr__`, detects Kivy `Property` descriptors at the class
     level, and posts Kivy property writes to the UI thread as states
-    (`schedule_ui_latest`). Non-Kivy attribute writes pass through directly.
+    (`ScopeSession.post_state_to_ui`). Non-Kivy attribute writes pass through directly.
 
     This is the cluster-level fix: any future `@show_popup`-decorated
     method can write `self.<KivyProperty> = ...` safely without the
@@ -8225,7 +8225,7 @@ class TestShowPopupHostWidgetProxy_F9:
 
     def test_proxy_marshals_property_writes_to_the_ui_thread(self):
         """`_HostWidgetProxy.__setattr__` must post writes to the UI thread
-        (schedule_ui_latest) when the attribute is a Kivy Property.
+        (ScopeSession.post_state_to_ui) when the attribute is a Kivy Property.
         Quote/format-agnostic regex on the body."""
         import re
 
@@ -8244,15 +8244,15 @@ class TestShowPopupHostWidgetProxy_F9:
             'descriptors via isinstance check on the class-level '
             'attribute before deciding to marshal.'
         )
-        # Posted write path -- schedule_ui_latest with a setattr lambda
+        # Posted write path -- post_state_to_ui with a setattr lambda
         # that captures the host + name + value.
         assert re.search(
-            r'schedule_ui_latest\s*\(.*?lambda.*?setattr\s*\(',
+            r'post_state_to_ui\s*\(.*?lambda.*?setattr\s*\(',
             body,
             re.DOTALL,
         ), (
             'F9 regression: _HostWidgetProxy must post Kivy property '
-            'writes through schedule_ui_latest with a setattr lambda.'
+            'writes through post_state_to_ui with a setattr lambda.'
         )
 
     def test_show_popup_wraps_host_in_proxy(self):

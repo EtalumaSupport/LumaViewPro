@@ -215,6 +215,38 @@ def test_with_no_ui_thread_it_runs_inline():
     assert ran == [0, 0]
 
 
+def test_a_windows_post_keeps_its_order_with_what_lumaviewpro_posts(held):
+    """``ScopeSession.post_to_ui`` joins the one queue: it runs after LumaViewPro's posts made before it, before those after."""
+    ran = []
+    schedule_ui(lambda dt: ran.append('lane completion'))
+    ScopeSession.post_to_ui(lambda: ran.append('window'))
+    schedule_ui(lambda dt: ran.append('redraw'))
+    assert ran == []
+    held.run()
+    assert ran == ['lane completion', 'window', 'redraw']
+
+
+def test_a_windows_state_post_keeps_one_entry_and_shows_the_newest_after_the_events_before_it(held):
+    """``ScopeSession.post_state_to_ui`` is the queue's state: one entry per key, the newest, behind every event posted before it."""
+    ran = []
+    ScopeSession.post_state_to_ui(('window', 'position'), lambda: ran.append('old'))
+    ScopeSession.post_to_ui(lambda: ran.append('event'))
+    for at in range(3):
+        ScopeSession.post_state_to_ui(('window', 'position'), lambda at=at: ran.append(at))
+    assert ui_backlog() == 2
+    held.run()
+    assert ran == ['event', 2]
+
+
+def test_with_no_ui_thread_a_windows_post_runs_now_on_the_posting_thread():
+    ran = []
+    ScopeSession.post_to_ui(lambda: ran.append(threading.current_thread()))
+    ScopeSession.post_state_to_ui(
+        ('window', 'state'), lambda: ran.append(threading.current_thread())
+    )
+    assert ran == [threading.current_thread()] * 2
+
+
 class _CannotDeliver:
     """A dispatcher whose ``schedule`` raises from its ``fails_from``-th ask on, as Tk's
     ``after()`` does once its main loop has ended; earlier asks wait, as ``_Held``'s do."""
