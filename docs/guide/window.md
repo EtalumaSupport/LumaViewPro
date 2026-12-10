@@ -57,7 +57,7 @@ refuses; never guess a name, and never hard-code a range the API answers.
    as a request (rule 6). Never disable a control on your own reading of the
    scope: a control is live once the session exists, and a still asked
    before the answer, or a move while the startup motion runs, is refused,
-   and the refusal is shown (rule 7). To grey controls while the scope is
+   and the refusal is shown (rule 7). To gray controls while the scope is
    busy, show session.controls_lock, re-read when
    session.add_status_listener calls.
 6. Send every action a person asks for through
