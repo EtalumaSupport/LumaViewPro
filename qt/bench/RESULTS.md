@@ -80,8 +80,11 @@ The code is `qt/bench/`; `README.md` has the commands.
   with the same interpreter (the Qt venv, Python 3.13.16, Kivy 2.3.1,
   PySide6 6.12.1).
   - The probe finds the session and the display by wrapping
-    `ScopeSession.create` and `ScopeSession.enable_metrics(display=...)` as
-    the module is imported. Every host calls both.
+    `ScopeSession.create`, `ScopeSession.attach_metrics_display` (a
+    window's, before its startup motion) and
+    `ScopeSession.start_startup_motion` as the module is imported. The
+    measured window starts `SETTLE_S` after the startup motion's operation
+    settles.
   - Nothing in `src/`, `ui/` or `lumaviewpro.py` is edited.
 - **Each run is a fresh installation** (`qt.testing.make_installation`,
   plus the Kivy window's files), on the template's simulated LS850:
