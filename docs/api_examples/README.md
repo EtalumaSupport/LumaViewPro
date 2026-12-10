@@ -25,7 +25,8 @@ and four of them in a third:
 | A program with a window: live view, the stage and focus moved, a still, a scan and its Stop, every notice, a clean close | [`window/window.py`](window/window.py) | | |
 
 The window is Python alone: a REST client draws its own window from the
-same routes the other twins call.
+same routes the other twins call. How any window drives LumaViewPro, in any
+toolkit, is [window.md](../guide/window.md).
 
 The examples are written for the shipped model, the LS850, and run as the
 model your settings name. `first_still` and `still_as_array` run on every
