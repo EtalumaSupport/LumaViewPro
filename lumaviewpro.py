@@ -858,6 +858,8 @@ class LumaViewProApp(TooltipMixin, App):
         # the API, so it has nothing to tell it and would only reach
         # the user's console. A raise inside the factory tears down
         # what it had started before the operation settles with it.
+        # A simulated run saves nothing: its settings file is the one a
+        # real start from this folder reads.
         with calling(Caller.GUI):
             self._bring_up = ScopeSession.start_create(
                 settings=from_settings,
@@ -867,7 +869,9 @@ class LumaViewProApp(TooltipMixin, App):
                 engineering_mode=engineering_mode,
                 simulated_scope=simulated_scope,
                 outcome_listener=notification_popup_bridge,
-                settings_file=ScopeSession.user_settings_file(installation_path),
+                settings_file=(
+                    None if simulate_mode else ScopeSession.user_settings_file(installation_path)
+                ),
                 on_progress=on_progress,
                 drawing_gpu=self._drawing_gpu,
             )

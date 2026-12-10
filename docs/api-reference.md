@@ -1291,7 +1291,7 @@ bring-up would hold, this is refused.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
 - `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back once it has heard the raise; otherwise the session's `shutdown()` does.
-- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
+- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)` on a scope, and none when simulating. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
 - `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `concurrent.futures.CancelledError` is logged and never shown (`start_create`'s `stop()` raises one). None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
@@ -4151,7 +4151,8 @@ The file the installation at `installation_path` keeps its user configuration in
 For a host that saves accepted writes, to pass to `create`:
 `create(settings, installation_path=root,
 settings_file=ScopeSession.user_settings_file(root))`, as the GUI
-and the REST server do. `load_user_settings` reads this file
+and the REST server do on a scope; simulating, they save nothing,
+since this is the file a real start reads. `load_user_settings` reads this file
 first. Nothing is read or created here.
 
 **Args**

@@ -2185,7 +2185,8 @@ class ScopeSession:
             settings_file: The file the session saves its settings to,
                 one second after the first unsaved write and once at
                 ``shutdown()``, whole or not at all; the hosts name the
-                installation's ``user_settings_file(installation_path)``. None (the default)
+                installation's ``user_settings_file(installation_path)`` on
+                a scope, and none when simulating. None (the default)
                 saves nothing: a script's or a test's handed dict stays in
                 memory. Writes are kept unsaved, and the session says so
                 once (``'settings_provisional'`` or ``'settings_unmeasured'``), while the settings are
@@ -2674,7 +2675,8 @@ class ScopeSession:
         For a host that saves accepted writes, to pass to ``create``:
         ``create(settings, installation_path=root,
         settings_file=ScopeSession.user_settings_file(root))``, as the GUI
-        and the REST server do. ``load_user_settings`` reads this file
+        and the REST server do on a scope; simulating, they save nothing,
+        since this is the file a real start reads. ``load_user_settings`` reads this file
         first. Nothing is read or created here.
 
         Args:
