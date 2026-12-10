@@ -9298,10 +9298,14 @@ polled position, which sits up to a microstep off it. While a Z
 move's backlash leg runs, it is the move's final target, the one it
 approaches from below once the leg arrives. A relative
 move's target is the board's own target plus the offset, so it
-carries that target's microstep rounding. Where no target was
-reached it is the polled position: before the axis's first move,
-after a home, and after a STOP ended the move, its leg included. A
-refused move writes nothing, so the previous target stands.
+carries that target's microstep rounding. While a move is being
+sent, before the board has taken its target, it is where the move
+it replaces was going, which the board still drives to. Where no
+target was reached it is the polled position: before the axis's
+first move, after a home, and after a STOP ended the move, its leg
+included. A refused move writes nothing, so the previous target
+stands, unless the interlock stopped the stage in refusing it: then
+it is the polled position, as after any STOP.
 
 An axis whose position is not known -- UNKNOWN or HOMING, or every
 axis while the motor board is lost, as `axis_positions` answers

@@ -251,6 +251,14 @@ class _Move:
         target: The final target the move wrote to the board, set by
             ``_publish_drive``, or by ``_finish_leg`` after a leg; None until
             written, and for good when a stop withheld it.
+        standing: Where the axis was going when this move took it: the
+            commanded target of the move it replaced, read in the hold that
+            set it MOVING (``_set_axis_state``). The board still drives
+            there until this move's first write lands, so it is the move's
+            target until the move is armed. None when nothing stood -- the
+            axis's first move, after a home or a fault, or a replaced move
+            begun before a STOP the board has since taken -- and cleared by
+            a STOP (``_send_stop``): the stage is where the STOP left it.
         operation: The move as its caller holds it: done by ``publish``,
             once the hold that settled the move has been released and the
             axis's listeners told.
@@ -263,6 +271,7 @@ class _Move:
         'operation',
         'outcome',
         'pending',
+        'standing',
         'stop_generation',
         'target',
     )
@@ -275,6 +284,7 @@ class _Move:
         self.outcome: str | None = None
         self.fault: MoveFaultError | None = None
         self.target: float | None = None
+        self.standing: float | None = None
         self.operation = Operation(stop=stop)
 
     def settle(self, outcome: str, fault: MoveFaultError | None = None) -> bool:
@@ -1238,11 +1248,14 @@ class MotionAPI:
             # A leg the STOP ended has no final target left to drive to:
             # the stage is where the STOP left it. Cleared after the bump,
             # so a drive publishing its leg after this hold sees the bump
-            # and records none (``_publish_drive``).
+            # and records none (``_publish_drive``). Nor is a move whose
+            # first write is still in flight going where the move it
+            # replaced was: the STOP halted that too.
             with self._axis_state_lock:
                 for move in self._current_move.values():
                     if move is not None:
                         move.pending = None
+                        move.standing = None
         logger.info('[SCOPE API ] stop_motion: motors stopped')
 
     @contextlib.contextmanager
@@ -2689,6 +2702,10 @@ class MotionAPI:
         arrives (``_Move.pending``): a move in its leg is going there, and
         every reader -- the published targets, the turret's Z restore, a
         home's restore, a relative move's base -- answers that one place.
+        A move whose first write is not yet known (not armed) answers where
+        the move it replaced was going (``_Move.standing``): the board
+        drives there until the write lands, so a chain of moves never reads
+        back to the polled position between two targets.
 
         Called with ``_axis_state_lock`` held, so the move cannot be settled
         between the tests. An UNKNOWN after an arrival leaves the move
@@ -2700,6 +2717,8 @@ class MotionAPI:
             or move.outcome not in (None, 'arrived')
         ):
             return None
+        if not move.armed:
+            return move.standing
         if move.target is not None:
             return float(move.target)
         if move.pending is not None:
@@ -2732,10 +2751,14 @@ class MotionAPI:
         move's backlash leg runs, it is the move's final target, the one it
         approaches from below once the leg arrives. A relative
         move's target is the board's own target plus the offset, so it
-        carries that target's microstep rounding. Where no target was
-        reached it is the polled position: before the axis's first move,
-        after a home, and after a STOP ended the move, its leg included. A
-        refused move writes nothing, so the previous target stands.
+        carries that target's microstep rounding. While a move is being
+        sent, before the board has taken its target, it is where the move
+        it replaces was going, which the board still drives to. Where no
+        target was reached it is the polled position: before the axis's
+        first move, after a home, and after a STOP ended the move, its leg
+        included. A refused move writes nothing, so the previous target
+        stands, unless the interlock stopped the stage in refusing it: then
+        it is the polled position, as after any STOP.
 
         An axis whose position is not known -- UNKNOWN or HOMING, or every
         axis while the motor board is lost, as ``axis_positions`` answers
@@ -4652,6 +4675,15 @@ class MotionAPI:
             ):
                 return False
             current = self._current_move.get(axis)
+            # Read before the replaced move is settled, which ends its answer.
+            # A move begun before a STOP the board has since taken is not
+            # going where it was: the STOP left the stage short of it.
+            if (
+                move is not None
+                and current is not None
+                and current.stop_generation == self._stop_generation
+            ):
+                move.standing = self._commanded_target(old_state, current)
             ended = None
             if old_state == AxisState.MOVING and current is not None:
                 if state == AxisState.IDLE:
