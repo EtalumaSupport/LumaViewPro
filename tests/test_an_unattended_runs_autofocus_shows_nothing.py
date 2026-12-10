@@ -50,13 +50,16 @@ UNATTENDED_AUTOFOCUS = [
 def shown():
     """What the real centre delivers to a listener, i.e. what a person sees."""
     delivered: list = []
-    notifications.add_listener(
-        (lambda n: n.shown and delivered.append(n)), min_severity=Severity.INFO
-    )
+
+    def heard(n):
+        if n.shown:
+            delivered.append(n)
+
+    notifications.add_listener(heard, min_severity=Severity.INFO)
     try:
         yield delivered
     finally:
-        notifications.remove_listener(delivered.append)
+        notifications.remove_listener(heard)
         notifications.close_run_scope()
 
 

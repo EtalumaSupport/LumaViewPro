@@ -46,7 +46,8 @@ try:
     import _lumascope.modules.settings_init as settings_init
     from _lumascope.lvp_logger import logger
 
-    loaded, rejected = settings_init.prepare_settings(logger, str(root), fall_back_to_template=True)
+    loaded = settings_init.prepare_settings(logger, str(root), fall_back_to_template=True)
+    rejected = settings_init.take_set_aside(loaded)
     _common.ok(
         'prepare_settings loaded the saved file',
         loaded['live_folder'] == str(live),

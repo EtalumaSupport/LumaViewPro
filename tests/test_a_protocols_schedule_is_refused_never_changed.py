@@ -311,7 +311,7 @@ class TestAStoredDefaultOutOfRange:
     @pytest.mark.slow
     def test_the_replacement_is_told_once_when_the_session_has_a_listener(self, tmp_path):
         root = _appdata_with_stored_protocol(tmp_path, period=0.001)
-        settings, _rejected = settings_init.prepare_settings(
+        settings = settings_init.prepare_settings(
             logging.getLogger(__name__), root, fall_back_to_template=False
         )
         settings['live_folder'] = str(tmp_path / 'live')
@@ -338,7 +338,7 @@ class TestAStoredDefaultOutOfRange:
     def test_a_stored_default_in_range_is_kept_and_nothing_is_told(self, tmp_path):
         root = _appdata_with_stored_protocol(tmp_path, period=0, duration=0)
 
-        settings, _rejected = settings_init.prepare_settings(
+        settings = settings_init.prepare_settings(
             logging.getLogger(__name__), root, fall_back_to_template=False
         )
 
@@ -346,7 +346,7 @@ class TestAStoredDefaultOutOfRange:
             0,
             0,
         )
-        assert settings_init.take_stored_replacements() == []
+        assert settings_init.take_stored_replacements(settings) == []
 
 
 def test_the_clamp_is_gone():

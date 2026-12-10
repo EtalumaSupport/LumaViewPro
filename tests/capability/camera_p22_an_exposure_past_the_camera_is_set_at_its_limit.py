@@ -71,7 +71,9 @@ def body(session):
         )
         check('the clamp is told once', len(clamps) == 1, f'{len(clamps)} clamp notices')
 
-        stills = session.manual_capture.start_save_still().result(timeout=60)
+        stills = session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
+            timeout=60
+        )
         path = stills[0].file
         record = read_file_record(path)
         figure('still', str(path))

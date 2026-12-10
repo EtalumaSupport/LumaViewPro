@@ -16,7 +16,10 @@ None, and a caller asking for a waiter still gets a waiter.
 import logging
 import threading
 
+import pytest
+
 import _lumascope.modules.sequential_io_executor as sio
+from _lumascope.modules.exceptions import HardwareCommandRefusedError
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import (
     ENQUEUED,
@@ -148,6 +151,23 @@ def test_the_two_lanes_do_not_close_each_others_episodes(caplog):
             ex.protocol_put(IOTask(action=lambda: None))  # accepted
         lines = _episode_lines(caplog)
         assert len(lines) == 1, f"the accepting lane reopened the fenced lane's episode: {lines}"
+
+
+def test_a_submit_to_a_shut_lane_is_answered_by_its_raise_alone(caplog):
+    """A refusal is logged once, where its flight stops: ``submit`` raises the
+    closed lane's answer to its caller, so the lane logs no line of its own;
+    ``put``, whose caller gets a bare None, still does."""
+    ex = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST')
+    ex.start()
+    ex.shutdown()
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            ex.submit(IOTask(action=lambda: None), 'probe')
+        assert refused.value.reason == 'scope_disconnected'
+        assert _episode_lines(caplog) == []
+
+        assert ex.put(IOTask(action=lambda: None)) is None
+        assert 'the lane is shut down' in _warnings(caplog)
 
 
 class TestWorkerAlive:

@@ -34,15 +34,22 @@ def test_the_data_folder_is_a_path(session):
     assert session.installation_path == session.scope.installation_path
 
 
-def test_the_settings_file_set_aside_and_its_retired_name_are_paths(session, monkeypatch, tmp_path):
+def test_the_settings_file_set_aside_and_its_retired_name_are_paths(tmp_path):
+    from _lumascope.modules.scope_session import ScopeSession
+    from tests.settings_fixtures import complete_settings
+
     current = tmp_path / 'current.json'
     current.write_text('{not json', encoding='utf-8')
-    monkeypatch.setattr(settings_init, 'rejected_current_json', (str(current), 'unparseable'))
+    settings = complete_settings(live_folder=str(tmp_path))
+    settings[settings_init.SET_ASIDE] = (str(current), 'unparseable')
+    session = ScopeSession.create(settings, simulate=True)
+    try:
+        set_aside = session.bring_up_record.settings_set_aside
+        retired = session.retire_set_aside_settings()
+    finally:
+        session.shutdown()
 
-    set_aside = session.bring_up_record.settings_set_aside
     assert set_aside.path == current
     assert isinstance(set_aside.path, pathlib.Path)
-
-    retired = session.retire_set_aside_settings()
     assert isinstance(retired, pathlib.Path)
     assert retired.is_file() and retired.parent == tmp_path

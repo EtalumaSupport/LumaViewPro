@@ -55,19 +55,15 @@ def test_every_preparation_path_gives_every_key_a_block_and_holds_no_defaults(tm
     keys = channel_record.release_catalog()
     fluorescence = _shipped_fluorescence_block()
 
-    fresh, _ = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
+    fresh = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
 
     (data / 'current.json').write_text('{ not json')
-    corrupt, rejected = settings_init.prepare_settings(
-        logger, str(tmp_path), fall_back_to_template=True
-    )
+    corrupt = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=True)
+    rejected = settings_init.take_set_aside(corrupt)
     assert rejected is not None
 
     shutil.copy(SHIPPED_TEMPLATE, data / 'current.json')
-    try:
-        late = settings_init.fall_back_to_template(logger, str(tmp_path), 'a late rejection')
-    finally:
-        settings_init.rejected_current_json = None
+    late = settings_init.fall_back_to_template(logger, str(tmp_path), 'a late rejection')
 
     for name, prepared in (('fresh', fresh), ('corrupt', corrupt), ('late', late)):
         assert 'channel_defaults' not in prepared, name
@@ -137,9 +133,8 @@ def test_a_stored_led2_illumination_is_kept(tmp_path):
     stored[LED2]['illumination_ma'] = 350.0
     (data / 'current.json').write_text(json.dumps(stored))
 
-    prepared, rejected = settings_init.prepare_settings(
-        logger, str(tmp_path), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
+    rejected = settings_init.take_set_aside(prepared)
 
     assert rejected is None
     assert prepared[LED2]['illumination_ma'] == 350.0

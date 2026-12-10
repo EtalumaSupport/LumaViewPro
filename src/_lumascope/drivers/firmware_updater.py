@@ -710,6 +710,15 @@ def _restore_configs(
             stage=UpdateStage.RESTORING_CONFIG,
         ) from failed
 
+    # A restore that only read closes quietly on a board that had no firmware
+    # answering when it opened; the update still owes a running one.
+    if not files.answered:
+        raise _UpdateError(
+            f'The {board_config.label} board kept its configuration, and no firmware answers '
+            f'after the update. The backup is in {kept_in}.',
+            stage=UpdateStage.RESTORING_CONFIG,
+        )
+
     return True
 
 

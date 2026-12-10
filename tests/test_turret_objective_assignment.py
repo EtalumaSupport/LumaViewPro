@@ -273,7 +273,7 @@ class TestBothHostsAgreeOnTheSlotKeyType:
         # The shipped template, which the preparation reads as the schema.
         shipped = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data')
         shutil.copy(os.path.join(shipped, 'settings.json'), data / 'settings.json')
-        prepared, _ = si.prepare_settings(
+        prepared = si.prepare_settings(
             logging.getLogger('t'), str(tmp_path), fall_back_to_template=True
         )
         return prepared
@@ -298,7 +298,6 @@ class TestBothHostsAgreeOnTheSlotKeyType:
         import os
         import shutil
 
-        import _lumascope.modules.settings_init as si
         from _lumascope.modules.scope_session import ScopeSession
 
         shipped = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data')
@@ -315,9 +314,6 @@ class TestBothHostsAgreeOnTheSlotKeyType:
             '"4": "60x w/collar", "3": "4x Oly", "2": "20x Oly", '
             '"1": "1.25x Oly"}}'
         )
-        # A verdict left by an earlier load would make the session provisional.
-        monkeypatch.setattr(si, 'rejected_current_json', None)
-
         session = ScopeSession.create(
             ScopeSession.load_user_settings(str(tmp_path)),
             installation_path=str(tmp_path),

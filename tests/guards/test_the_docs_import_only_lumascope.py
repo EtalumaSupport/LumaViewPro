@@ -3,8 +3,9 @@
 
 ``lumascope`` is the API's one public module; ``_lumascope`` is internal and
 can change in any release, and ``tests``, ``ui`` and ``tools`` are not
-installed for a reader at all. Every example script under
-``docs/api_examples/`` and every Python fence (labelled ``python`` or
+installed for a reader at all. Every Python file under
+``docs/api_examples/``, at any depth (a script, a plugin package, a
+window), and every Python fence (labelled ``python`` or
 unlabelled) of the guide, the plugin tutorial, the manual and the
 READMEs is read by
 its AST, and an import whose first segment names a module or package of
@@ -85,7 +86,7 @@ def private_imports(label: str, source: str, start: int, heads: frozenset[str]) 
 
 def taught_sources():
     """``(label, first_lineno, source)`` for every example file and every doc fence."""
-    for rel in tracked_files(('docs/api_examples',), '*.py'):
+    for rel in tracked_files(('docs/api_examples',), '**/*.py'):
         yield rel, 1, (REPO_ROOT / rel).read_text(encoding='utf-8')
     for rel in _DOCS:
         for start, source in python_fences((REPO_ROOT / rel).read_text(encoding='utf-8')):
@@ -110,9 +111,11 @@ def test_the_docs_import_only_lumascope():
         '`lumascope`, the one public module. Import the name from `lumascope`.\n'
         + '\n'.join(failures)
     )
-    assert {'docs/api-guide.md', 'docs/plugin-tutorial.md'} <= read, (
-        f'the walk read no Python fence of a doc it must read: it read {sorted(read)}'
-    )
+    assert {
+        'docs/api-guide.md',
+        'docs/plugin-tutorial.md',
+        'docs/api_examples/hello_postproc/hello_postproc/__init__.py',
+    } <= read, f'the walk read no Python of a doc or example it must read: it read {sorted(read)}'
 
 
 def test_a_planted_private_import_is_reported_and_the_public_one_is_not():

@@ -43,7 +43,7 @@ def _loaded(tmp_path, edit):
     current = json.loads(TEMPLATE.read_text())
     edit(current)
     (data_dir / 'current.json').write_text(json.dumps(current))
-    settings, _ = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
     )
     settings['live_folder'] = str(tmp_path)

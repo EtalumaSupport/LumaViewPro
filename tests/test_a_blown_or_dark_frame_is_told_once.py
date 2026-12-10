@@ -177,7 +177,7 @@ def test_a_blown_still_is_told_once_by_the_still(tmp_path, monkeypatch, caplog):
     with _open_session(_settings(tmp_path)) as session:
         _frames_made(monkeypatch, session.scope._camera_driver, _blown)
         with caplog.at_level(logging.WARNING, logger='LVP.modules.manual_capture'):
-            (still,) = _capture(session)
+            (still,) = _capture(session, bullseye=False, crosshairs=False)
 
     assert still.file.is_file(), 'a blown still is saved'
     assert still.record.blown is True
@@ -197,7 +197,7 @@ def test_a_saved_file_states_what_its_frame_was(tmp_path, monkeypatch):
         # The still's light is on, so a frame with no lit pixel is judged dark.
         session.scope.illumination.led_on('BF', 50)
         _frames_made(monkeypatch, session.scope._camera_driver, _dark)
-        paths = _files(session)
+        paths = _files(session, bullseye=False, crosshairs=False)
 
     saved = read_file_record(paths[0])
     assert (saved.get('dark'), saved.get('saturated_fraction')) == (True, 0.0), saved

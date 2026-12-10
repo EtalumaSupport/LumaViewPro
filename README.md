@@ -92,7 +92,8 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 
 ### Manual Install: Windows
 
-1. **Install Python 3.12+** from [python.org](https://www.python.org/downloads/)
+1. **Install Python 3.12 or 3.13** from [python.org](https://www.python.org/downloads/)
+   (its newest Python is offered first; a newer one is refused)
    - Check "Add python.exe to PATH"
    - Check "Install launcher for all users"
    - Click "Install Now"
@@ -126,7 +127,7 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 
 ### Manual Install: macOS
 
-1. **Install Python 3.12+**
+1. **Install Python 3.12 or 3.13**
    - Download from [python.org](https://www.python.org/downloads/macos/), or:
    ```bash
    brew install python@3.13
@@ -169,7 +170,7 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 
 ### Manual Install: Linux
 
-1. **Install Python 3.12+ and system dependencies**
+1. **Install Python 3.12 or 3.13 and system dependencies**
 
    Ubuntu/Debian:
    ```bash

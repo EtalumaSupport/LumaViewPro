@@ -147,6 +147,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Notification`](#Notification)
 - [`Objective`](#Objective)
 - [`ObjectiveQuestion`](#ObjectiveQuestion)
+- [`OpticsChanged`](#OpticsChanged)
 - [`OpticsStatus`](#OpticsStatus)
 - [`Outcome`](#Outcome)
 - [`PartStatus`](#PartStatus)
@@ -1290,7 +1291,7 @@ bring-up would hold, this is refused.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
 - `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back once it has heard the raise; otherwise the session's `shutdown()` does.
-- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
+- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)` on a scope, and none when simulating. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
 - `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `concurrent.futures.CancelledError` is logged and never shown (`start_create`'s `stop()` raises one). None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
@@ -4150,7 +4151,8 @@ The file the installation at `installation_path` keeps its user configuration in
 For a host that saves accepted writes, to pass to `create`:
 `create(settings, installation_path=root,
 settings_file=ScopeSession.user_settings_file(root))`, as the GUI
-and the REST server do. `load_user_settings` reads this file
+and the REST server do on a scope; simulating, they save nothing,
+since this is the file a real start reads. `load_user_settings` reads this file
 first. Nothing is read or created here.
 
 **Args**
@@ -4196,8 +4198,8 @@ One still at a time, captured on the camera lane and saved.
 def save_still(
     self,
     *,
-    bullseye: bool = False,
-    crosshairs: bool = False,
+    bullseye: bool,
+    crosshairs: bool,
     events: RunEvents | None = None,
 ) -> tuple[SavedStill, ...]
 ```
@@ -4211,8 +4213,8 @@ and raises what its operation would.
 
 **Args**
 
-- `bullseye`: As `start_save_still`.
-- `crosshairs`: As `start_save_still`.
+- `bullseye`: As `start_save_still`; required.
+- `crosshairs`: As `start_save_still`; required.
 - `events`: As `start_save_still`.
 
 **Returns**
@@ -4248,8 +4250,8 @@ A `SavedStill` per file written, the unmarked file first.
 def start_save_still(
     self,
     *,
-    bullseye: bool = False,
-    crosshairs: bool = False,
+    bullseye: bool,
+    crosshairs: bool,
     events: RunEvents | None = None,
 ) -> Operation[tuple[SavedStill, ...]]
 ```
@@ -4271,8 +4273,8 @@ slot.
 
 **Args**
 
-- `bullseye`: Also save a copy with the bullseye color map.
-- `crosshairs`: Also save a copy with the center crosshairs. With either overlay, one extra file is written, from the same frame, beside the unmarked one.
+- `bullseye`: Whether the marked copy carries the bullseye color map.
+- `crosshairs`: Whether the marked copy carries the center crosshairs. With either, one marked file is written, from the same frame, beside the unmarked one; with neither, none. Both are required: whether a marked copy is wanted is the caller's word, which no default gives for it, and a call that leaves either out is refused before anything is taken (`TypeError`; over REST a 422 naming the field).
 - `events`: The still sends `frame_captured` alone, once its unmarked file is written: the frame as the file got it, a sum when summing, read-only, with its sum count, its depth and the channel it was named for; on the camera lane, which waits for it, so it must not block. A handler's raise is reported once and fails nothing. None for none.
 
 **Returns**
@@ -5517,7 +5519,7 @@ runs, which it must do anyway for the measurements to be comparable.
 **Args**
 
 - `channel`: Which channel to focus on ('BF', 'Ex488', ...).
-- `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`max_safe_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep. No move it chooses goes above the safe maximum; a final pass scoring highest there fails (`'best_at_safe_max'`), and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
+- `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`max_safe_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep, its first window twice the objective's autofocus half-range either side, so a second surface the sweep merged with the first is searched too. No move it chooses goes above the safe maximum; a final pass scoring highest there fails (`'best_at_safe_max'`), and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
 - `save_characterization_data`: Whether to write the per-position focus scores this sweep measured; None follows the session's `engineering_mode`, read once when the run starts, so a caller outside engineering mode that does not ask gets no folder. When the data is saved, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a headless caller can tell a delivered file from a requested one.
 - `parent_dir`: Where characterization data goes. Defaults to 'Autofocus Characterization' under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
 - `events`: The run's event handlers (`RunEvents`); None for none.
@@ -9203,6 +9205,17 @@ the scope may move: while an axis has no known position the
 objective is not what stops the jog, and the gate's refusal names
 what helps, a home of the scope.
 
+A jog that would pass either end of the axis's travel goes to that
+end, and one asked at that end, toward it, stays there. A jog is a
+person driving the stage by hand -- the wheel's focus, the jog
+buttons -- for whom "as far as it goes" is what the gesture asks,
+and a refusal mid-gesture stops them short of the end. The clamp is
+a quiet outcome, logged and never shown; `axis_positions` says
+where the jog ended. A move by an exact distance,
+`start_move_z_by` or `start_move_xy_by`, refuses a target past
+travel instead, since a number typed or computed that stopped short
+would be a wrong result.
+
 **Args**
 
 - `axis`: The axis to jog: `'X'`, `'Y'` or `'Z'`.
@@ -9219,7 +9232,7 @@ The move's `Operation`, as `start_move_z_by`'s.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no such axis; `'position_unread'`, the board did not report a target to add to; `'monitor_ended'`, as `start_move_z_by`; `'lid_open_before_motion'`, as `start_move_xy_by`. Nothing was driven.
 - `AxisStateUnknownError`: An axis of the scope does not know its position, whichever axis is jogged. Nothing was driven.
 - `ObjectiveUnknownError`: The scope may move but its active objective is unknown, so no step can be sized: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'`, or `'objective_not_confirmed'` (no turret, no objective confirmed). Nothing was driven.
-- `PositionOutOfRangeError`: `'position_out_of_range'`, the jog is beyond the safety limit or its target is outside the axis's travel. Nothing was driven.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the jog is beyond the safety limit. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
 
 **Outcomes by REST status**
@@ -9285,10 +9298,14 @@ polled position, which sits up to a microstep off it. While a Z
 move's backlash leg runs, it is the move's final target, the one it
 approaches from below once the leg arrives. A relative
 move's target is the board's own target plus the offset, so it
-carries that target's microstep rounding. Where no target was
-reached it is the polled position: before the axis's first move,
-after a home, and after a STOP ended the move, its leg included. A
-refused move writes nothing, so the previous target stands.
+carries that target's microstep rounding. While a move is being
+sent, before the board has taken its target, it is where the move
+it replaces was going, which the board still drives to. Where no
+target was reached it is the polled position: before the axis's
+first move, after a home, and after a STOP ended the move, its leg
+included. A refused move writes nothing, so the previous target
+stands, unless the interlock stopped the stage in refusing it: then
+it is the polled position, as after any STOP.
 
 An axis whose position is not known -- UNKNOWN or HOMING, or every
 axis while the motor board is lost, as `axis_positions` answers
@@ -9383,13 +9400,45 @@ The answers for the user configuration a Lumascope acts on
 
 | Member | Summary |
 |---|---|
+| [`add_optics_listener`](#RuntimeState.add_optics_listener) | Register a callback for each change of `optics_status`, whatever changed it. |
 | [`frame_point_distance`](#RuntimeState.frame_point_distance) | The stage distance from the center of the camera's frame to a point of it. |
 | [`frame_point_plate`](#RuntimeState.frame_point_plate) | The plate position of a point of the camera's frame, or why it is unknown. |
 | [`optics_status`](#RuntimeState.optics_status) | The objective in the light path and the frame's extent on the sample, each its value or why it is unknown. |
 | [`pixel_size_um`](#RuntimeState.pixel_size_um) | The effective pixel size: micrometers per pixel at the current objective and the camera's binning, the scale a saved image carries. |
 | [`plate_to_stage`](#RuntimeState.plate_to_stage) | Convert a plate position (mm) to a stage position (um), as `stage_to_plate` inverted. |
+| [`remove_optics_listener`](#RuntimeState.remove_optics_listener) | Unregister an optics listener. |
 | [`stage_offset`](#RuntimeState.stage_offset) | The stage offset for coordinate transformations, from the settings. |
 | [`stage_to_plate`](#RuntimeState.stage_to_plate) | Convert a stage position (um) to a plate position (mm). |
+
+<a id="RuntimeState.add_optics_listener"></a>
+### `RuntimeState.add_optics_listener`
+
+```python
+def add_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None
+```
+
+Marks: in-process; event: [`OpticsChanged`](#OpticsChanged).  
+Raises nothing.
+
+Register a callback for each change of `optics_status`, whatever changed it.
+
+The listener is called with an `OpticsChanged` holding the
+`OpticsStatus` that `optics_status` answers after the change:
+a turret move, an objective assigned to a slot or selected on a
+scope with no turret, a binning or frame-size change. Told once per
+change of the answer, never for a cause that left it as it was, and
+read between camera commands, never inside one. A subscriber reads
+`optics_status` once after subscribing and is told each change
+from then on. A camera or motor board lost is not told; its loss is
+reported as itself.
+
+It fires on the camera lane's worker, so a listener hands any UI
+work to its own UI thread, never waits, and never calls a camera
+member.
+
+**Args**
+
+- `listener`: `callable(changed: OpticsChanged)`
 
 <a id="RuntimeState.frame_point_distance"></a>
 ### `RuntimeState.frame_point_distance`
@@ -9576,6 +9625,22 @@ move to it is refused.
 
 - 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+
+<a id="RuntimeState.remove_optics_listener"></a>
+### `RuntimeState.remove_optics_listener`
+
+```python
+def remove_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Unregister an optics listener.
+
+**Args**
+
+- `listener`: A callable previously passed to `add_optics_listener`. Silently ignores listeners that are not currently registered.
 
 <a id="RuntimeState.stage_offset"></a>
 ### `RuntimeState.stage_offset`
@@ -12235,11 +12300,25 @@ still): a stop that arrives late never touches another operation.
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_not_stoppable`](#reason-home_not_stoppable), [`axis_absent`](#reason-axis_absent), [`not_connected`](#reason-not_connected)
 - [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 
+<a id="OpticsChanged"></a>
+## `lumascope.OpticsChanged`
+
+A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`RuntimeState.remove_optics_listener`](#RuntimeState.remove_optics_listener).  
+Delivered by: [`RuntimeState.add_optics_listener`](#RuntimeState.add_optics_listener).
+
+An optics event: the objective and the frame's extent as `optics_status` answers them after a change.
+
+**Fields**
+
+- <a id="OpticsChanged.status"></a>`status`: `OpticsStatus` -- The `OpticsStatus` after the change.
+
 <a id="OpticsStatus"></a>
 ## `lumascope.OpticsStatus`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`RuntimeState.optics_status`](#RuntimeState.optics_status).
+Returned by: [`RuntimeState.optics_status`](#RuntimeState.optics_status).  
+Held in: [`OpticsChanged.status`](#OpticsChanged.status).
 
 The objective in the light path and the area the camera's frame covers, each its value or why it is unknown.
 
@@ -17318,6 +17397,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-channels_unresolved"></a>`channels_unresolved` | fault | -- | REST 500 | Scope Model Not Known | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-chunk_rejected"></a>`chunk_rejected` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-claim_still_lent"></a>`claim_still_lent` | fault | -- | REST 500 | Run Still Holds the Microscope | -- | [`ClaimStillLentError`](#ClaimStillLentError) |
+| <a id="reason-clamped_to_travel"></a>`clamped_to_travel` | quiet outcome | request | reported, never an answer | Jog Stopped at the End of Travel | -- | -- |
 | <a id="reason-cleanup_failed"></a>`cleanup_failed` | fault | -- | reported, never an answer | Run Cleanup Failed | -- | -- |
 | <a id="reason-client_not_allowed"></a>`client_not_allowed` | refusal | request | REST 403, the server | Client Not Allowed | -- | -- |
 | <a id="reason-collision"></a>`collision` | refusal | request | REST 422 | Output Names Collide | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
@@ -17857,6 +17937,7 @@ Each event, the member or `RunEvents` field that delivers it, its record (the on
 | `frame` | [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener) | [`Frame`](#Frame) | live view ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `frame_captured` | [`RunEvents.frame_captured`](#RunEvents.frame_captured) | [`FrameCaptured`](#FrameCaptured) | not sent; a run's images are its files ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `led` | [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener) | [`LedReading`](#LedReading) | event stream |
+| `optics` | [`RuntimeState.add_optics_listener`](#RuntimeState.add_optics_listener) | [`OpticsChanged`](#OpticsChanged) | event stream |
 | `outcome` | [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener) | [`Notification`](#Notification) | event stream |
 | `position` | [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener) | [`PositionChanged`](#PositionChanged) | event stream |
 | `run_ended` | [`RunEvents.run_ended`](#RunEvents.run_ended) | [`RunEnded`](#RunEnded) | event stream |

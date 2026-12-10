@@ -94,7 +94,7 @@ def test_a_still_is_saved_in_its_channels_override(tmp_path):
         session.set_channel_settings(LED2, display_color=MAGENTA)
         session.set_channel_settings(LED2, false_color=True)
 
-        (path,) = _files(session)
+        (path,) = _files(session, bullseye=False, crosshairs=False)
 
         with tifffile.TiffFile(path) as tif:
             brightest = [int(v) for v in tif.pages[0].colormap[:, -1]]

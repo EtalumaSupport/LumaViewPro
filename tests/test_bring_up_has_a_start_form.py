@@ -335,6 +335,9 @@ class TestTheWindowOnTheStartForm:
         (closed,) = window.closed
         assert closed is window._bring_up.result() and window._bring_up is not first
         assert closed.selected_model != 'LS999'
+        # The fallback's session is on the template, so it keeps the user's
+        # file out of reach: it is provisional, its own load's verdict.
+        assert closed.bring_up_record.settings_set_aside is not None
         assert handed_to_the_remedy == [closed]
         assert window.fitted == []
 

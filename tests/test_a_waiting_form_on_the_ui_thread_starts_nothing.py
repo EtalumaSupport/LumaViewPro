@@ -67,7 +67,7 @@ _WAITING_FORMS = {
         2 if s.scope.motion.turret_status.slot == 1 else 1
     ),
     'startup_motion': lambda s, r, d: s.startup_motion(),
-    'save_still': lambda s, r, d: s.manual_capture.save_still(),
+    'save_still': lambda s, r, d: s.manual_capture.save_still(bullseye=False, crosshairs=False),
     'run_composite': lambda s, r, d: r.run_composite(parent_dir=str(d)),
     'run_single_scan': lambda s, r, d: r.run_single_scan(_far_step(s), parent_dir=str(d)),
     'run_protocol': lambda s, r, d: r.run_protocol(_far_step(s), parent_dir=str(d)),

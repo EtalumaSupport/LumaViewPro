@@ -69,10 +69,9 @@ def test_a_part_that_did_not_come_up_is_in_the_zip_with_its_reason(monkeypatch, 
 def test_a_settings_file_set_aside_is_in_the_zip_with_its_message(monkeypatch, tmp_path):
     from _lumascope.modules import settings_init
 
-    monkeypatch.setattr(
-        settings_init, 'rejected_current_json', ('/x/data/current.json', 'not valid JSON')
-    )
-    session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
+    settings = complete_settings(live_folder=str(tmp_path))
+    settings[settings_init.SET_ASIDE] = ('/x/data/current.json', 'not valid JSON')
+    session = ScopeSession.create(settings, simulate=True)
     try:
         saved = session.make_logs_zip(output_dir=tmp_path / 'out')
     finally:

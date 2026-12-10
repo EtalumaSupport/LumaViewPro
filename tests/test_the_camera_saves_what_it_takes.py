@@ -288,7 +288,7 @@ def test_an_older_settings_file_without_the_region_takes_the_shipped_one(tmp_pat
     del older['frame']['native_height']
     (data_dir / 'current.json').write_text(json.dumps(older))
 
-    prepared, _rejected = settings_init.prepare_settings(
+    prepared = settings_init.prepare_settings(
         logging.getLogger('test'), str(tmp_path), fall_back_to_template=False
     )
 

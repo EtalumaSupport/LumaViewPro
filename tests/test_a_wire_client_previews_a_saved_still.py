@@ -45,7 +45,7 @@ def summed(tmp_path):
     with _open_session(settings) as session:
         session.scope.motion.move_z(session.scope._camera_driver.get_nominal_focal_z())
         session.scope.illumination.led_on('BF', 200.0)
-        stills = _capture(session)
+        stills = _capture(session, bullseye=False, crosshairs=False)
         with TestClient(build_app(session)) as client:
             yield session, client, stills
 
@@ -85,7 +85,7 @@ def test_a_colour_file_previews_grey(tmp_path):
     with _open_session(_settings(tmp_path, live_format='JPG')) as session:
         session.show_channel(LED0)
         session.set_channel_settings(LED0, false_color=True)
-        (still,) = _capture(session)
+        (still,) = _capture(session, bullseye=False, crosshairs=False)
         assert image_utils.load_pixels(still.file)[0].ndim == 3, 'the JPG is colour'
         with TestClient(build_app(session)) as client:
             shown = _jpeg(client.get(f'/api/v1/previews/{_name(session, still)}?max_width=200'))

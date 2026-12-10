@@ -76,7 +76,13 @@ def window(tmp_path, monkeypatch):
         motion_settings=SimpleNamespace(
             update_xy_stage_control_gui=xy.get_xy_positions,
             # No vertical control: the Z and turret handlers return early.
-            ids={},
+            # The field of view's redraw is the API's read; the label write
+            # is Kivy's.
+            ids={
+                'microscope_settings_id': SimpleNamespace(
+                    refresh_fov_labels=lambda: session.scope.runtime_state.optics_status
+                )
+            },
         ),
         image_settings=SimpleNamespace(draw_shown_channel=lambda: None),
     )

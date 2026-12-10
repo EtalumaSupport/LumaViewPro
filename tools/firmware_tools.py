@@ -126,7 +126,10 @@ def cmd_backup(args):
         print(f'ERROR: Backup failed: {e}')
         sys.exit(1)
 
-    print(f'Firmware running: {" ".join(files.answered)[:60]}')
+    if files.answered:
+        print(f'Firmware running: {" ".join(files.answered)[:60]}')
+    else:
+        print('No firmware answered, before the session or after it: the board is as it was.')
     print(f'\nBackup complete: {len(backed_up)} files -> {backup_dir}')
 
 

@@ -14,18 +14,12 @@ from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     InstallationFileError,
     SettingsFileNotReplacedError,
-    StoredSettingReplacedNotice,
 )
 from _lumascope.modules.path_utils import read_installation_file, resolve_data_file
 from _lumascope.modules.python_values import python_values
 
 # A setting's value: what one leaf of the settings file holds.
 type SettingValue = str | int | float | bool | list | dict | None
-
-# The stored values the last preparation replaced, as notices not yet
-# reported. The preparation runs before any host has a listener to show them
-# to, so the Session reports them once it has one.
-_stored_replacements: list[StoredSettingReplacedNotice] = []
 
 debug_setting = None
 
@@ -468,18 +462,6 @@ def migrate_block_key_names_dict(settings_dict: dict) -> bool:
     return _move_renamed_paths(settings_dict, channels=False)
 
 
-# Set when current.json could not be used and the app came up on the shipped
-# template instead. Holds the rejected file's path and why, until a human
-# decides what to do about it.
-#
-# Read it as `settings_init.rejected_current_json`, never via
-# `from _lumascope.modules.settings_init import rejected_current_json`: that
-# second way copies the value at import time, and for a flag that changes
-# during startup it would freeze the answer to whatever it was before the
-# settings even loaded.
-rejected_current_json = None
-
-
 # A setting a release retired, as its dotted path: nothing reads it, so a
 # stored copy is removed at load whatever it holds. ``*`` is any channel.
 # Retiring a setting is a row here.
@@ -686,19 +668,41 @@ def forget_shipped_focus(settings_dict: dict) -> list[str]:
     return forgotten
 
 
-def take_stored_replacements() -> list[StoredSettingReplacedNotice]:
-    """The replacements not yet reported, handed over once."""
-    taken = list(_stored_replacements)
-    _stored_replacements.clear()
-    return taken
-
-
-# The reserved top-level key the stock rename leaves in the dict it
-# prepared: each old channel name it moved, and the stock key it moved to --
-# names only. The session's factory takes it out before the dict is any
-# session's store (``take_old_channel_blocks``), so it never reaches a file;
-# the shape and range checks walk the template, which has no such key.
+# The reserved top-level keys a preparation leaves in the dict it prepared,
+# each a fact of that load for the session the dict is handed to. The
+# session's factory takes them out before the dict is any session's store
+# (the ``take_`` functions below), so they never reach a file; the shape and
+# range checks walk the template, which has no such key. Held in the dict,
+# never in this module: a load whose dict no session takes (a test's, a
+# window closed before its bring-up) tells no other session what it found.
+#
+# Each old channel name the stock rename moved, and the stock key it moved
+# to -- names only.
 OLD_CHANNEL_BLOCKS = '_old_channel_blocks'
+# The stored values the load replaced, as ``(path, saved, used)``, not yet
+# told: the preparation runs before any host has a listener to show them to,
+# so the session tells them once it has one.
+STORED_REPLACEMENTS = '_stored_replacements'
+# The user's settings file the load set aside, as ``(path, reason)``: the
+# dict is the shipped template, and its session is provisional.
+SET_ASIDE = '_settings_set_aside'
+
+
+def _tell_replaced(settings_dict: dict, replacements: list[tuple[str, object, object]]) -> None:
+    """Record ``replacements`` in ``settings_dict``, for its session to tell."""
+    settings_dict.setdefault(STORED_REPLACEMENTS, []).extend(replacements)
+
+
+def take_stored_replacements(settings_dict: dict) -> list[tuple[str, object, object]]:
+    """The stored values the load of ``settings_dict`` replaced, taken out of it;
+    empty when it replaced none."""
+    return settings_dict.pop(STORED_REPLACEMENTS, [])
+
+
+def take_set_aside(settings_dict: dict) -> tuple[str, str] | None:
+    """The user's settings file the load of ``settings_dict`` set aside, as
+    ``(path, reason)``, taken out of it; None when the load used it."""
+    return settings_dict.pop(SET_ASIDE, None)
 
 
 def take_old_channel_blocks(settings_dict: dict) -> dict[str, str]:
@@ -745,7 +749,7 @@ def fold_old_channel_blocks(logger: logging.Logger, settings_dict: dict) -> None
             + ', '.join(f'{old} -> {stock}' for old, stock in moved.items())
         )
     if dropped:
-        _stored_replacements.append(StoredSettingReplacedNotice(dropped))
+        _tell_replaced(settings_dict, dropped)
 
 
 def _apply_load_migrations(logger, settings_dict: dict) -> None:
@@ -792,7 +796,7 @@ def _load_and_validate(logger, filepath: str) -> dict:
     """
     loaded, duplicates = read_settings_json(filepath, logger)
     if duplicates:
-        _stored_replacements.append(StoredSettingReplacedNotice(duplicates))
+        _tell_replaced(loaded, duplicates)
     fold_old_channel_blocks(logger, loaded)
     _validate_settings(loaded, filepath, logger)
     return loaded
@@ -917,7 +921,7 @@ def bring_up_live_folder(live_folder: str, directory: str) -> tuple[str, OSError
 
 def prepare_settings(
     logger: logging.Logger, directory: str, *, fall_back_to_template: bool
-) -> tuple:
+) -> dict:
     """Read the settings file and make it USABLE. Every host runs this.
 
     Reading the file is only the first step. A settings dict is not usable
@@ -935,13 +939,12 @@ def prepare_settings(
     gets the exception.
 
     Returns:
-        (settings dict, rejected) where rejected is None, or
-        (path, reason) naming the user's file that was set aside.
+        The prepared settings. When the user's file was set aside they are
+        the template's, and carry ``(path, reason)`` under ``SET_ASIDE``.
     """
     current_path = current_json_path(directory)
     template_path = template_path_for(directory)
     data_dir = os.path.dirname(current_path)
-    rejected = None
 
     if os.path.exists(current_path):
         # Read first, outside the except below: a template that will not
@@ -949,7 +952,6 @@ def prepare_settings(
         # is never reported as "current.json could not be used", which
         # would send the user to delete the one file that was still good.
         template = load_template(logger, template_path)
-        told_before = len(_stored_replacements)
         try:
             prepared = _load_and_validate(logger, current_path)
             _retire_shipped_values(logger, prepared)
@@ -957,9 +959,8 @@ def prepare_settings(
                 logger, prepared, template, directory, source=current_path, handed=False
             )
         except (json.JSONDecodeError, ValueError) as e:
-            # Nothing in a file the app does not run on was replaced: what
-            # its read recorded is not this load's to tell.
-            _stored_replacements[told_before:] = []
+            # What the unusable file's read replaced goes with its dict:
+            # nothing in a file the app does not run on is this load's to tell.
             if not fall_back_to_template:
                 raise
             # current.json is unusable. Come up on the shipped template so the
@@ -980,8 +981,8 @@ def prepare_settings(
                 source=template_path,
                 handed=False,
             )
-            rejected = (current_path, str(e))
-        return prepared, rejected
+            prepared[SET_ASIDE] = (current_path, str(e))
+        return prepared
 
     if os.path.exists(template_path):
         template = load_template(logger, template_path)
@@ -993,7 +994,7 @@ def prepare_settings(
             source=template_path,
             handed=False,
         )
-        return prepared, None
+        return prepared
 
     if not os.path.isdir(data_dir):
         raise FileNotFoundError(f"Couldn't find 'data' directory at {data_dir}")
@@ -1154,7 +1155,7 @@ def prepare_loaded(
         replaced = replace_refused_stored_values(loaded, template)
         told = dropped + (replaced.replacements if replaced is not None else [])
         if told:
-            _stored_replacements.append(StoredSettingReplacedNotice(told))
+            _tell_replaced(loaded, told)
     store_counts_as_integers(loaded, template)
     # A folder that cannot be created stays the person's: replacing it would
     # send their captures somewhere they will not look and save the
@@ -1182,23 +1183,14 @@ def load_lvp_settings(logger: logging.Logger, lvp_appdata: str) -> dict:
 
     The preparation itself is prepare_settings, which every host shares.
     What is specific to the app is the fallback and its verdict: a
-    current.json it cannot use is answered with the template, and
-    ``rejected_current_json`` says so, which makes the session provisional.
+    current.json it cannot use is answered with the template, carrying
+    ``SET_ASIDE``, which makes the session it is handed to provisional.
 
     Returns:
         The prepared settings: the dict the app hands to
         ``ScopeSession.create``, which takes its own copy.
     """
-    global rejected_current_json
-
-    # Reset per call: a second load (tests) must not inherit the first's
-    # verdict.
-    rejected_current_json = None
-
-    settings, rejected_current_json = prepare_settings(
-        logger, lvp_appdata, fall_back_to_template=True
-    )
-    return settings
+    return prepare_settings(logger, lvp_appdata, fall_back_to_template=True)
 
 
 def fall_back_to_template(logger: logging.Logger, lvp_appdata: str, reason: str) -> dict:
@@ -1214,16 +1206,15 @@ def fall_back_to_template(logger: logging.Logger, lvp_appdata: str, reason: str)
     The caller composes its session from the dict returned; the session
     takes its own copy, so nothing else holds the rejected values.
 
-    Setting ``rejected_current_json`` is the half that keeps the promise:
-    it makes the session provisional, so the session saves nothing and
-    says so, instead of writing template values over the only copy of the
-    user's configuration. The file itself is not touched.
+    The dict carries ``(path, reason)`` under ``SET_ASIDE``, the half that
+    keeps the promise: the session it is handed to is provisional, so it
+    saves nothing and says so, instead of writing template values over the
+    only copy of the user's configuration. The file itself is not touched.
 
     Returns:
-        The shipped template, prepared as a stored file is.
+        The shipped template, prepared as a stored file is, carrying
+        ``SET_ASIDE``.
     """
-    global rejected_current_json
-
     current_path = current_json_path(lvp_appdata)
     template_path = template_path_for(lvp_appdata)
     template = load_template(logger, template_path)
@@ -1236,12 +1227,12 @@ def fall_back_to_template(logger: logging.Logger, lvp_appdata: str, reason: str)
     prepared = prepare_loaded(
         logger, copy.deepcopy(template), template, lvp_appdata, source=template_path, handed=False
     )
-    rejected_current_json = (current_path, reason)
+    prepared[SET_ASIDE] = (current_path, reason)
     return prepared
 
 
-def retire_rejected_current_json() -> pathlib.Path | None:
-    """Move the unusable current.json aside so a fresh one can take its place.
+def retire_rejected_current_json(path: str) -> pathlib.Path:
+    """Move the unusable current.json at ``path`` aside so a fresh one can take its place.
 
     Renamed, never deleted: it is the user's only copy of their
     configuration, and support can often read what they had out of it even
@@ -1255,31 +1246,16 @@ def retire_rejected_current_json() -> pathlib.Path | None:
         SettingsFileNotReplacedError: The rename failed. The settings stay
             provisional, so the question can be answered again.
     """
-    global rejected_current_json
-    if rejected_current_json is None:
-        return None
-    path, _reason = rejected_current_json
     stamp = time.strftime('%Y%m%d-%H%M%S')
     retired = pathlib.Path(f'{path}.rejected-{stamp}')
     try:
         os.replace(path, retired)
     except OSError as e:
         raise SettingsFileNotReplacedError(path, e) from e
-    rejected_current_json = None
     logging.getLogger('LVP').warning(
         f'[Settings ] settings reset by user choice; previous file kept at {retired}'
     )
     return retired
-
-
-def settings_are_provisional() -> bool:
-    """True while the app is running on defaults nobody has agreed to keep.
-
-    Writing current.json in this state would replace a user's whole
-    configuration with the template, so the session saves nothing while it
-    holds.
-    """
-    return rejected_current_json is not None
 
 
 def current_json_path(directory: str | os.PathLike) -> str:

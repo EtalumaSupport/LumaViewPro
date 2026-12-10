@@ -55,6 +55,7 @@ from _lumascope.modules.exceptions import (
     HomingFailedError,
     HomingFaultError,
     HomingStoppedError,
+    JogClampedToTravel,
     MissingPart,
     MotorStopFailedError,
     MoveFaultError,
@@ -250,6 +251,14 @@ class _Move:
         target: The final target the move wrote to the board, set by
             ``_publish_drive``, or by ``_finish_leg`` after a leg; None until
             written, and for good when a stop withheld it.
+        standing: Where the axis was going when this move took it: the
+            commanded target of the move it replaced, read in the hold that
+            set it MOVING (``_set_axis_state``). The board still drives
+            there until this move's first write lands, so it is the move's
+            target until the move is armed. None when nothing stood -- the
+            axis's first move, after a home or a fault, or a replaced move
+            begun before a STOP the board has since taken -- and cleared by
+            a STOP (``_send_stop``): the stage is where the STOP left it.
         operation: The move as its caller holds it: done by ``publish``,
             once the hold that settled the move has been released and the
             axis's listeners told.
@@ -262,6 +271,7 @@ class _Move:
         'operation',
         'outcome',
         'pending',
+        'standing',
         'stop_generation',
         'target',
     )
@@ -274,6 +284,7 @@ class _Move:
         self.outcome: str | None = None
         self.fault: MoveFaultError | None = None
         self.target: float | None = None
+        self.standing: float | None = None
         self.operation = Operation(stop=stop)
 
     def settle(self, outcome: str, fault: MoveFaultError | None = None) -> bool:
@@ -1237,11 +1248,14 @@ class MotionAPI:
             # A leg the STOP ended has no final target left to drive to:
             # the stage is where the STOP left it. Cleared after the bump,
             # so a drive publishing its leg after this hold sees the bump
-            # and records none (``_publish_drive``).
+            # and records none (``_publish_drive``). Nor is a move whose
+            # first write is still in flight going where the move it
+            # replaced was: the STOP halted that too.
             with self._axis_state_lock:
                 for move in self._current_move.values():
                     if move is not None:
                         move.pending = None
+                        move.standing = None
         logger.info('[SCOPE API ] stop_motion: motors stopped')
 
     @contextlib.contextmanager
@@ -2688,6 +2702,10 @@ class MotionAPI:
         arrives (``_Move.pending``): a move in its leg is going there, and
         every reader -- the published targets, the turret's Z restore, a
         home's restore, a relative move's base -- answers that one place.
+        A move whose first write is not yet known (not armed) answers where
+        the move it replaced was going (``_Move.standing``): the board
+        drives there until the write lands, so a chain of moves never reads
+        back to the polled position between two targets.
 
         Called with ``_axis_state_lock`` held, so the move cannot be settled
         between the tests. An UNKNOWN after an arrival leaves the move
@@ -2699,6 +2717,8 @@ class MotionAPI:
             or move.outcome not in (None, 'arrived')
         ):
             return None
+        if not move.armed:
+            return move.standing
         if move.target is not None:
             return float(move.target)
         if move.pending is not None:
@@ -2731,10 +2751,14 @@ class MotionAPI:
         move's backlash leg runs, it is the move's final target, the one it
         approaches from below once the leg arrives. A relative
         move's target is the board's own target plus the offset, so it
-        carries that target's microstep rounding. Where no target was
-        reached it is the polled position: before the axis's first move,
-        after a home, and after a STOP ended the move, its leg included. A
-        refused move writes nothing, so the previous target stands.
+        carries that target's microstep rounding. While a move is being
+        sent, before the board has taken its target, it is where the move
+        it replaces was going, which the board still drives to. Where no
+        target was reached it is the polled position: before the axis's
+        first move, after a home, and after a STOP ended the move, its leg
+        included. A refused move writes nothing, so the previous target
+        stands, unless the interlock stopped the stage in refusing it: then
+        it is the polled position, as after any STOP.
 
         An axis whose position is not known -- UNKNOWN or HOMING, or every
         axis while the motor board is lost, as ``axis_positions`` answers
@@ -3089,6 +3113,27 @@ class MotionAPI:
         """
         self.refuse_absent(member, axis)
         refuse_unless_finite_number(distance, argument)
+        self._refuse_past_safety(axis, distance)
+
+        # This path does NOT route through the absolute one, so it needs
+        # the gate of its own.
+        self._pre_drive(member)
+
+        target_pos = self._relative_base(member, axis) + float(distance)
+
+        # The same travel refusal as the absolute path, against the target
+        # this move is about to publish. Without it the driver turned the
+        # offset into an absolute move beyond travel and nothing refused it,
+        # so a relative move past a limit reported success from wherever the
+        # stage stopped.
+        limits = self.axis_limits(axis)
+        if limits is not None and not (limits.min_um <= target_pos <= limits.max_um):
+            raise PositionOutOfRangeError(axis, target_pos, limits.min_um, limits.max_um)
+        return target_pos
+
+    @staticmethod
+    def _refuse_past_safety(axis: str, distance: float) -> None:
+        """Refuse a move of ``axis`` by ``distance`` beyond the safety limit."""
         if abs(distance) > MOTOR_POSITION_LIMIT:
             # Same refusal as the absolute path, reachable the same way.
             raise PositionOutOfRangeError(
@@ -3100,10 +3145,13 @@ class MotionAPI:
                 quantity='distance',
             )
 
-        # This path does NOT route through the absolute one, so it needs
-        # the gate of its own.
-        self._pre_drive(member)
+    def _relative_base(self, member: str, axis: str) -> float:
+        """Where a move of ``axis`` by a distance starts from: the target the board is driving to.
 
+        Raises:
+            HardwareCommandRefusedError: ``'position_unread'``, no move is in
+                flight and the board did not report its target.
+        """
         # The offset is added to the board's own target: a move still in
         # flight on this axis is added to, so chained jogs accumulate, and
         # after a stop the target is where the stage stopped. This one
@@ -3121,17 +3169,7 @@ class MotionAPI:
                 start_pos = self._driver.target_pos(axis)
             except HardwareError as e:
                 raise self._position_unread(member) from e
-        target_pos = start_pos + float(distance)
-
-        # The same travel refusal as the absolute path, against the target
-        # this move is about to publish. Without it the driver turned the
-        # offset into an absolute move beyond travel and nothing refused it,
-        # so a jog past a limit reported success from wherever the stage
-        # stopped.
-        limits = self.axis_limits(axis)
-        if limits is not None and not (limits.min_um <= target_pos <= limits.max_um):
-            raise PositionOutOfRangeError(axis, target_pos, limits.min_um, limits.max_um)
-        return target_pos
+        return start_pos
 
     def _move_xy_impl(
         self, member: str, x_um: float | None, y_um: float | None, ignore_limits: bool
@@ -3976,6 +4014,17 @@ class MotionAPI:
         objective is not what stops the jog, and the gate's refusal names
         what helps, a home of the scope.
 
+        A jog that would pass either end of the axis's travel goes to that
+        end, and one asked at that end, toward it, stays there. A jog is a
+        person driving the stage by hand -- the wheel's focus, the jog
+        buttons -- for whom "as far as it goes" is what the gesture asks,
+        and a refusal mid-gesture stops them short of the end. The clamp is
+        a quiet outcome, logged and never shown; ``axis_positions`` says
+        where the jog ended. A move by an exact distance,
+        ``start_move_z_by`` or ``start_move_xy_by``, refuses a target past
+        travel instead, since a number typed or computed that stopped short
+        would be a wrong result.
+
         Args:
             axis: The axis to jog: ``'X'``, ``'Y'`` or ``'Z'``.
             steps: How many steps, signed: ``1`` or ``-1`` for one step up
@@ -4004,8 +4053,7 @@ class MotionAPI:
                 ``'not_in_catalog'``, or ``'objective_not_confirmed'`` (no turret, no
                 objective confirmed). Nothing was driven.
             PositionOutOfRangeError: ``'position_out_of_range'``, the jog
-                is beyond the safety limit or its target is outside the
-                axis's travel. Nothing was driven.
+                is beyond the safety limit. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; ``'board_lost'``, the board is no longer connected.
         """
@@ -4017,17 +4065,31 @@ class MotionAPI:
         )
 
     def _jog_impl(self, axis: StageAxis, steps: float, coarse: bool) -> Operation:
-        """Start a jog on the lane: the axis and argument checks, the gate, the step, the move."""
+        """Start a jog on the lane: the axis and argument checks, the gate, the step, the move to its target within travel."""
         axis = refuse_unless_offered(StageAxis, axis, 'axis')
         self.refuse_absent('start_jog', axis)
         refuse_unless_finite_number(steps, 'steps')
         self._pre_drive('start_jog')
         distance = steps * self.jog_step_um(axis, coarse=coarse)
+        self._refuse_past_safety(axis, distance)
+        base = self._relative_base('start_jog', axis)
+        asked = base + distance
+        target = asked
+        limits = self.axis_limits(axis)
+        if limits is not None:
+            target = min(max(asked, limits.min_um), limits.max_um)
+        said = f'jog {axis}={distance:+.1f}um'
         if axis == StageAxis.Z:
-            return self._move_z_by_impl(distance, False)
-        if axis == StageAxis.X:
-            return self._move_xy_by_impl(distance, None)
-        return self._move_xy_by_impl(None, distance)
+            started = self._drive('start_jog', axis, target, False, said)
+        else:
+            started = self._drive_xy('start_jog', ((axis, target, said),))
+        # Told only for a jog that moved toward the end: a tick asked with
+        # the axis already there is the same gesture held, not news.
+        if target != asked and target != base:
+            notifications.report_outcome(
+                JogClampedToTravel(axis, asked, target), solicited=True, category='Motion'
+            )
+        return started
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_center_on(self, x_fraction: float, y_fraction: float) -> Operation[None]:
@@ -4613,6 +4675,15 @@ class MotionAPI:
             ):
                 return False
             current = self._current_move.get(axis)
+            # Read before the replaced move is settled, which ends its answer.
+            # A move begun before a STOP the board has since taken is not
+            # going where it was: the STOP left the stage short of it.
+            if (
+                move is not None
+                and current is not None
+                and current.stop_generation == self._stop_generation
+            ):
+                move.standing = self._commanded_target(old_state, current)
             ended = None
             if old_state == AxisState.MOVING and current is not None:
                 if state == AxisState.IDLE:

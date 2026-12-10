@@ -22,11 +22,16 @@ and four of them in a third:
 | A saved z-stack and its maximum projection | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) | |
 | Refusals, one of each cause | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) | [`refusals_and_faults.m`](refusals_and_faults.m) |
 | Taking the control session | [`control_session.py`](control_session.py) | [`control_session.sh`](control_session.sh) | |
+| A program with a window: live view, the stage and focus moved, a still, a scan and its Stop, every notice, a clean close | [`window/window.py`](window/window.py) | | |
+
+The window is Python alone: a REST client draws its own window from the
+same routes the other twins call. How any window drives LumaViewPro, in any
+toolkit, is [window.md](../guide/window.md).
 
 The examples are written for the shipped model, the LS850, and run as the
 model your settings name. `first_still` and `still_as_array` run on every
-model. `channel_settings`, `scan`, `listen`, `stop_a_run`, `z_stack_saved`
-and `control_session` move to well B2, so they need an XY stage and a well
+model. `channel_settings`, `scan`, `listen`, `stop_a_run`, `z_stack_saved`,
+`control_session` and the window's scan move to well B2, so they need an XY stage and a well
 plate; a scope without them refuses the move.
 What each one does and prints is at the top of its file. How the API fits
 together is the guide, [`api-guide.md`](../api-guide.md); every
@@ -54,6 +59,20 @@ A Python example needs LumaViewPro's source: it imports the API from
 
 It prints what it did. Its images are saved in the live folder your
 LumaViewPro settings name: `capture/` under the source folder, as shipped.
+
+The window example runs the same way, and opens a window until you close it:
+
+```text
+venv/bin/python docs/api_examples/window/window.py
+```
+
+(`venv\Scripts\python docs\api_examples\window\window.py` on Windows.)
+
+It needs Tk, which a python.org Python has (on Windows unless its installer's
+"tcl/tk and IDLE" was unticked); the top of its file says how to add it to
+Homebrew's Python and Linux's. Like every Python example it saves
+no settings: the objective you confirm in it and the light it sets last
+until it closes.
 
 ## Running a REST example
 

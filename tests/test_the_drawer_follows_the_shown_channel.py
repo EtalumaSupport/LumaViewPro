@@ -35,7 +35,14 @@ def _bridge(session, *, ready=True):
         draw_shown_channel=lambda: drawn.append(session.shown_channel.channel),
         channel_control_lookup=lambda channel: led_button,
     )
-    ctx = SimpleNamespace(ready=ready, session=session, image_settings=image_settings)
+    ctx = SimpleNamespace(
+        ready=ready,
+        session=session,
+        image_settings=image_settings,
+        motion_settings=SimpleNamespace(
+            ids={'microscope_settings_id': SimpleNamespace(refresh_fov_labels=lambda: None)}
+        ),
+    )
     bridge = UIListenerBridge(scope=session.scope, ctx=ctx, stage=SimpleNamespace())
     bridge.register_all()
     return drawn

@@ -38,7 +38,7 @@ from _lumascope.modules.image_mode import ImageMode, OutputFormat
 from _lumascope.modules.run_events import RunEvents
 from tests.settings_fixtures import offered_by
 from tests.protocol_drives import wait_until_not_running
-from tests.scope_fakes import home_sim_scope
+from tests.scope_fakes import drain_camera_lane, home_sim_scope
 from tests.test_composite_run_config import _settings as _base_settings
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES
 from tests.installation_fixtures import copy_installation_files
@@ -94,8 +94,9 @@ def headless_settings(
 def open_composite_session(settings, installation_path='.', engineering_mode=False):
     """A headless session on simulated hardware, ready to run a composite.
 
-    Yields ``(session, runner)`` with the executors started and the scope
-    homed, and tears both down on exit. The other headless composite files
+    Yields ``(session, runner)`` with the executors started, the scope
+    homed and every optics ask its home queued on the camera lane run, and
+    tears both down on exit. The other headless composite files
     build their own settings and open the session through this, so there
     is exactly one description of what a ready headless scope is.
 
@@ -120,6 +121,7 @@ def open_composite_session(settings, installation_path='.', engineering_mode=Fal
     scope._motion_driver.set_timing_mode('fast')
     scope._camera_driver.set_timing_mode('fast')
     home_sim_scope(scope)
+    drain_camera_lane(scope)
 
     runner = session.protocol_runner
     try:

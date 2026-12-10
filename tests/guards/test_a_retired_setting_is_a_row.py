@@ -34,6 +34,10 @@ _REMOVERS = MemberNames(
         # A channel's block under an older release's name, folded to its key.
         'take_old_channel_blocks',
         'fold_old_channel_blocks',
+        # A load's other facts, its reserved keys, taken out by the session
+        # they are for before the dict is its store: no setting.
+        'take_stored_replacements',
+        'take_set_aside',
         # The template's defaults block, consumed as each channel is filled.
         '_give_every_channel_a_block',
         # A channel field its channel's template block does not carry: a

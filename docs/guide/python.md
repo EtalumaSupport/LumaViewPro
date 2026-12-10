@@ -67,9 +67,13 @@ if question is not None:                     # until answered, a saved still and
     session.confirm_objective(question.proposed, slot=question.turret_slot)
 ```
 
+The order every host keeps, bring-up to close, with a window's form of each
+step beside a script's, is [Bringing a session up](concepts.md#bringing-a-session-up).
+
 `root` is `'.'` here, so the program runs from the source folder, as the
 examples do. A script kept elsewhere names the source folder in full
-(`root = '/home/me/LumaViewPro'`). `create` may leave `installation_path` out: None is
+(`root = '/home/me/LumaViewPro'`, or `r'C:\Users\me\LumaViewPro'`
+on Windows). `create` may leave `installation_path` out: None is
 the checkout `lumascope` is imported from, whatever folder the program runs
 in.
 
@@ -224,12 +228,9 @@ it is doing while it runs, such as a progress bar or a status line, pass
 before each step, on the thread that called `create`. It is given the
 percentage of the steps already done (0, 25, 50, 75) and the step's words (`Connecting the Motor Controller`,
 `Connecting the LED Controller`, `Connecting the Camera`, `Configuring the scope`).
-A window brings its session up with `ScopeSession.start_create`, which takes
-what `create` takes and returns at once with an `Operation` that settles with
-the session; `on_progress` is then called on the bring-up thread, and the
-operation's `stop()` ends bring-up at its next step. LumaViewPro brings its own
-session up this way and shows these steps while its window stays live;
-`create` itself is refused on a window's UI thread.
+A window brings its session up with `ScopeSession.start_create` instead, and
+`on_progress` is then called on the bring-up thread
+([A window on the scope](window.md)).
 
 ### Shutting down
 
@@ -345,10 +346,10 @@ MOTION lane or the motion monitor for a move, the IO lane for an LED, the camera
 thread for a frame. So a listener
 returns quickly, and does not call back into the API and wait. A listener's
 raise is reported once and the other listeners are still called, so a listener
-need not guard itself. A host with a window tells the process once, before its
-first session, how to reach its UI thread (`ScopeSession.set_ui_dispatcher`).
-Run events given `on_ui_thread=True` and the lanes' completions arrive there, while a listener
-still schedules its own drawing. A script never sets it.
+need not guard itself. A host with a window tells the process how to reach its
+UI thread, and hands each listener's work to it
+([A window on the scope](window.md#what-arrives-on-which-thread)); a script
+never does.
 
 **A run's events** are the `RunEvents` handlers given to its start:
 `scan_started`, `step_started`, `frame_captured`, `scan_ended`, `run_ended`

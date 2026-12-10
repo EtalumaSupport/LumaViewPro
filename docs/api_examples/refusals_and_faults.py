@@ -51,7 +51,11 @@ def main():
         print(f'Not connected: {[part.value for part in scope.unconnected_parts]}')
         session.show_channel('BF')
         session.light_shown_channel(True)
-        no_camera = refused(lambda: session.manual_capture.start_save_still().result(timeout=30))
+        no_camera = refused(
+            lambda: session.manual_capture.start_save_still(
+                bullseye=False, crosshairs=False
+            ).result(timeout=30)
+        )
         session.light_shown_channel(False)
         return before_home, past_travel, no_camera
     finally:

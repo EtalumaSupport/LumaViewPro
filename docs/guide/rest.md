@@ -100,8 +100,9 @@ is installation-only: no call changes it, from any caller
 (`'installation_only'`). So it is edited in the
 [installation](concepts.md#the-installation)'s `data/current.json`
 ([Settings](python.md#settings)),
-with LumaViewPro and the server closed. Each of them writes the whole settings
-file back as it runs and when it closes, over an edit made meanwhile. A source
+with LumaViewPro and the server closed. Each of them on a scope writes the whole
+settings file back as it runs and when it closes, over an edit made meanwhile;
+run with `--simulate`, neither saves. A source
 folder neither has run in has no `current.json`, and serves from the template's
 `rest_api`. To change it there, copy `data/settings.json` to
 `data/current.json` and edit the copy. The port is
