@@ -203,21 +203,25 @@ class RuntimeState:
         # bring-up, so there is no scale to explain.
         if not self._scope.camera.active:
             return
+        import _lumascope.modules.config_helpers as config_helpers
+
+        # Written under the lock that marks it: a reader on another thread
+        # (the camera lane reads after each task) that finds the change
+        # marked returns only once its line is in the log. The write takes
+        # only the camera cache's lock, and no log handler reads the scope.
         with self._optics_lock:
             if objective_id == self._logged_objective_id:
                 return
             self._logged_objective_id = objective_id
-        import _lumascope.modules.config_helpers as config_helpers
-
-        # The binning the camera last reported, not a fresh read: an
-        # objective read asks the camera nothing, and an unknown binning is
-        # recorded as the scale it leaves unknown.
-        config_helpers.log_resolved_optics(
-            objective_id,
-            objective.focal_length_mm,
-            self._scope.camera.binning,
-            capabilities=self._scope.capabilities,
-        )
+            # The binning the camera last reported, not a fresh read: an
+            # objective read asks the camera nothing, and an unknown binning
+            # is recorded as the scale it leaves unknown.
+            config_helpers.log_resolved_optics(
+                objective_id,
+                objective.focal_length_mm,
+                self._scope.camera.binning,
+                capabilities=self._scope.capabilities,
+            )
 
     def _derive(self) -> tuple[str | None, Objective | None, ObjectiveUnknownError | None]:
         if not self._scope.capabilities.has_turret:
