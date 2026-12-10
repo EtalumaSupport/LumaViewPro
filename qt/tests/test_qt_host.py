@@ -356,6 +356,44 @@ def test_the_window_is_laid_out_as_kivys_image_under_two_fold_tab_panels_and_the
     assert interactions.count('IMAGE_SETTINGS_PANEL') == 1
 
 
+def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
+    """The side panels are Kivy's dark grey and the section bars Kivy's, on any platform, in light mode too.
+
+    The platform's own palette is light on Windows and on macOS in light
+    mode, where the panels came out white and the headings tinted for a dark
+    panel all but vanished; the window states Kivy's colours itself.
+    """
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_colours_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.window_colours_drive'],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'WINDOW_COLOURS_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        report = json.loads(line[len(mark) :])
+    finally:
+        installation.remove()
+    assert report == {
+        'exit': 0,
+        'left_section': [29, 29, 29],
+        'right_panel': [29, 29, 29],
+        'open_bar': [50, 164, 206],
+        'closed_bar': [88, 88, 88],
+    }
+
+
 def _run_start_fails_drive(*flags: str) -> dict:
     """Run ``qt.tests.start_fails_drive`` with ``flags`` in an installation of its own; its report."""
     import os

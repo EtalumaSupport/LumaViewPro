@@ -12,10 +12,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QToolBox, QWidget
 
 from _lumascope.modules import gui_logger
 from qt.panels import Section
+from qt.style import SECTION_BARS_SHEET
 
 
 class LoggedSections(QToolBox):
@@ -28,6 +30,10 @@ class LoggedSections(QToolBox):
         page: Callable[[Section], QWidget] = lambda section: section.widget,
     ) -> None:
         super().__init__()
+        # A tool box paints its pages in the button colour; Kivy's sections
+        # are the panel's own, and their bars Kivy's.
+        self.setBackgroundRole(QPalette.ColorRole.Window)
+        self.setStyleSheet(SECTION_BARS_SHEET)
         self._log_group = log_group
         self._sections = sections
         self._choosing = False

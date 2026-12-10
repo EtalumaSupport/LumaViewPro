@@ -10,9 +10,9 @@ It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished, opens each left section in turn, each tool of a
 section that is itself an accordion (Post Processing's), and each channel's
 drawer on the right, and reads every scroll area shown: the width its
-content needs against the width its viewport gives it, a vertical scroll bar
-that takes room (one that is not an overlay, as on Windows) counted as
-there. Then it closes. It prints, on one line after the mark, what it read.
+content needs against the width its viewport gives it, the part of a
+vertical scroll bar the style stands beside the page rather than over it
+counted as there. Then it closes. It prints, on one line after the mark, what it read.
 """
 
 from __future__ import annotations
@@ -53,8 +53,13 @@ def _measure(side_panel, page: str) -> None:
             continue
         areas += 1
         need = max(content.minimumSizeHint().width(), content.minimumWidth())
-        overlay = area.style().styleHint(QStyle.StyleHint.SH_ScrollBar_Transient, None, area)
-        bar = 0 if overlay else area.verticalScrollBar().sizeHint().width()
+        # The style's overlap is how much of the bar lies over the page rather
+        # than beside it; a transient bar is not an overlay unless it says so.
+        scroll_bar = area.verticalScrollBar()
+        overlap = scroll_bar.style().pixelMetric(
+            QStyle.PixelMetric.PM_ScrollView_ScrollBarOverlap, None, scroll_bar
+        )
+        bar = max(scroll_bar.sizeHint().width() - overlap, 0)
         room = area.maximumViewportSize().width() - bar
         if need > room:
             _report['over'].append({'page': page, 'need': need, 'room': room})

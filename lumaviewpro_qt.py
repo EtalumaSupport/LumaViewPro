@@ -185,7 +185,7 @@ def main(argv: list[str]) -> int:
     from PySide6.QtWidgets import QApplication, QMessageBox
 
     from qt.live_view import request_gl_format
-    from qt.style import KivyLayoutStyle
+    from qt.style import KivyLayoutStyle, kivy_palette
 
     # The GL format is the process's default before the application exists.
     request_gl_format()
@@ -198,6 +198,7 @@ def main(argv: list[str]) -> int:
         make_background_app(app)
     app.setApplicationName('LumaViewPro')
     app.setStyle(KivyLayoutStyle())
+    app.setPalette(kivy_palette())
 
     # One LumaViewPro per installation: taken before the window opens, so a
     # second launch exits before it touches the scope.
