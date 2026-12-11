@@ -160,10 +160,12 @@ class Window:
 
         ``start_create`` runs ``create`` on a thread of its own, never this
         one and never the session's worker, so a close asked during
-        bring-up waits behind nothing.
+        bring-up waits behind nothing. The settings are left to it: it reads
+        the installation's own there, and a file that cannot be used, or a
+        folder that is no installation, reaches the listener as everything
+        else that stops bring-up does.
         """
         self.bring_up = ScopeSession.start_create(
-            ScopeSession.load_user_settings('.'),
             installation_path='.',
             simulate=True,
             # Heard from before the scope is built, so bring-up's own
@@ -171,10 +173,9 @@ class Window:
             # it before the operation settles.
             outcome_listener=self._heard,
             on_progress=self._progress,
-            # No settings_file: a simulated scope's settings and objective
-            # are not the real scope's, and saved into this installation's
-            # own file they would be what the real scope starts with. A
-            # window on a real scope passes it to keep what the person sets.
+            # Nothing is saved on a simulated scope, whose settings are not
+            # the real scope's; on a real one they are saved to the
+            # installation's own file.
         )
         self.bring_up.add_done_callback(lambda _done: ScopeSession.post_to_ui(self._bring_up_ended))
 
@@ -221,7 +222,7 @@ class Window:
         session.scope.motion.add_position_listener(
             lambda changed: ScopeSession.post_state_to_ui((self, 'position'), self._show_position)
         )
-        self._ask_objective()
+        self._ask_about_set_aside_settings()
         # Frames arrive on the camera's thread, which has 24 ms for every
         # listener: the frame is shrunk and made 8-bit there, and posted as
         # a state, so the window's thread draws only the newest. A request like any other,
@@ -274,6 +275,41 @@ class Window:
     def request(self, call, label: str, redraw=None):
         """Run ``call`` on the session's worker; what it raises is reported, and the listener shows it."""
         return self.session.start_request(call, label=label, redraw=redraw)
+
+    def _ask_about_set_aside_settings(self) -> None:
+        """The settings question, when the user's file could not be used and the defaults stand in.
+
+        The session is provisional until the person answers: nothing is
+        saved, and the objective question waits (``objective_question`` is
+        None meanwhile), so it is asked once this one is answered.
+        """
+        session = self.session
+        set_aside = session.bring_up_record.settings_set_aside
+        if set_aside is None:
+            self._ask_objective()
+            return
+        ask = tk.Toplevel(self.root)
+        ask.title('Your settings could not be used')
+        ttk.Label(
+            ask,
+            text=f'{set_aside.path} could not be used: {set_aside.message}\n'
+            'The scope is running on the shipped defaults and saves nothing.\n'
+            'Keep the defaults (the file is moved aside, not deleted), or quit '
+            'and repair it.',
+        ).pack(padx=8, pady=8)
+
+        def keep() -> None:
+            ask.destroy()
+            self.request(
+                session.retire_set_aside_settings, 'USE_DEFAULTS', redraw=self._ask_objective
+            )
+
+        def quit_() -> None:
+            ask.destroy()
+            self.close()
+
+        ttk.Button(ask, text='Keep the defaults', command=keep).pack(side='left', padx=8, pady=4)
+        ttk.Button(ask, text='Quit', command=quit_).pack(side='left', padx=8, pady=4)
 
     def _ask_objective(self) -> None:
         """The objective question, when the API owes it: a still and a scan are refused until it is answered."""
@@ -404,10 +440,9 @@ class Window:
 def main() -> None:
     root = tk.Tk()
     window = Window(root)
-    # Started inside the loop, so a settings file that cannot be read, or a
-    # folder that is no installation, reaches the window's hook and ends the
-    # window, as a start that failed. With no session yet no listener hears
-    # the report: it is logged, and the window shows nothing of it.
+    # Started inside the loop, so what bring-up reports (a folder that is no
+    # installation among it) reaches the listener with the loop there to
+    # show it.
     root.after(0, window.start)
     root.mainloop()
 
