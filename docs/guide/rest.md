@@ -579,7 +579,7 @@ call -X PUT --json '{"channel": "BF", "acquire": "image"}' $API/channel_settings
 PROTOCOL=$(call --json '{}' $API/create_empty_protocol | jq -r .handle)        # 200
 MOVE=$(call --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
-call --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_step   # 200: ["custom0000_BF"]
+call --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_step   # 200: [0], the new step's index
 JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/protocol_runner/start_single_scan | jq -r .id)   # 202
 call -H 'Prefer: respond-async' $API/jobs/$JOB           # 200: the job as it stands, its "progress" where the run has got
 FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r .files.id)   # 200: "status": "completed", "result" the RunOutcome

@@ -694,7 +694,7 @@ def add_step(
     before_step_index: int | None = None,
     after_step_index: int | None = None,
     use_zstacking: bool = False,
-) -> list[str]
+) -> list[int]
 ```
 
 Marks: enters: `guarded_write`.  
@@ -707,8 +707,9 @@ position on the protocol's plate, with the current objective, in
 the settings' channel order (the window's Add Step). It is refused
 when nothing would be added.
 
-Returns the inserted step names, in protocol order: each stack's
-slices when stacked.
+Returns the inserted steps' indexes, in protocol order: each
+stack's slices when stacked. They sit together, so
+`protocol.step_records[i]` reads each one.
 
 **Args**
 

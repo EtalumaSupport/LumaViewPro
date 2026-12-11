@@ -4023,7 +4023,7 @@ class ScopeSession:
         before_step_index: int | None = None,
         after_step_index: int | None = None,
         use_zstacking: bool = False,
-    ) -> list[str]:
+    ) -> list[int]:
         """Add a step to ``protocol`` from this session's settings and live position.
 
         One step per channel whose ``acquire`` is set, at the live stage
@@ -4031,8 +4031,9 @@ class ScopeSession:
         the settings' channel order (the window's Add Step). It is refused
         when nothing would be added.
 
-        Returns the inserted step names, in protocol order: each stack's
-        slices when stacked.
+        Returns the inserted steps' indexes, in protocol order: each
+        stack's slices when stacked. They sit together, so
+        ``protocol.step_records[i]`` reads each one.
 
         Args:
             protocol: The protocol the steps are added to.

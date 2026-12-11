@@ -93,8 +93,7 @@ def test_new_and_add_run_a_places_channels_in_one_order(session):
     built = protocol.steps()
     new_order = list(built[built['Well'] == built['Well'].iloc[0]]['channel'])
 
-    names = session.add_step(protocol)
+    indexes = session.add_step(protocol)
 
-    by_name = protocol.steps().set_index('Name')['channel']
-    added = [by_name[name] for name in names]
+    added = [protocol.step_records[idx].channel for idx in indexes]
     assert added == new_order == _drawer_order()

@@ -1246,7 +1246,6 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeModel.filterset field': _FILTERSET,
     'ScopeModel.id field': _MODEL,
     'ScopeSession.acting_in_control parameter control_session_id': _CONTROL,
-    'ScopeSession.add_step return': _STEP,
     'ScopeSession.add_step parameter channels': _CHANNEL,
     'ScopeSession.app_version return': _VERSION,
     'ScopeSession.apply_focus_to_channel_steps parameter channel': _CHANNEL,

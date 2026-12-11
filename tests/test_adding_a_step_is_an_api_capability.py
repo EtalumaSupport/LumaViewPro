@@ -7,7 +7,7 @@ the channels, and called the protocol module directly once per layer --
 and when no layer was set to acquire it returned bare, so the click did
 nothing and said nothing. The protocols API now owns the add: it refuses
 through its one funnel, a typed exception the caller's boundary reports,
-and returns the names it inserted, and the Session composes
+and answers the indexes it inserted at, and the Session composes
 the inputs from its own settings so a script can add a step the way the
 GUI does.
 """
@@ -135,7 +135,7 @@ class TestTheApiAdds:
     def test_one_step_per_acquiring_layer_in_the_channel_order_given(self, scope):
         protocol = _empty_protocol_for_add()
 
-        names = _add(
+        added = _add(
             scope,
             protocol,
             _layer_configs(BF='image', **{LED0: 'image'}),
@@ -143,9 +143,8 @@ class TestTheApiAdds:
             before_step_index=0,
         )
 
-        assert len(names) == 2
+        assert added == [0, 1]
         assert protocol.steps()['channel'].tolist() == [LED0, 'BF']
-        assert protocol.steps()['Name'].tolist() == names
         assert protocol.steps()['Objective'].tolist() == [OBJECTIVE, OBJECTIVE]
 
     def test_layers_absent_from_the_order_follow_it(self, scope):
@@ -182,9 +181,9 @@ class TestAScriptAddsAStepThroughTheSession:
         _only_acquiring(session, 'BF')
         protocol = session.create_empty_protocol()
 
-        names = session.add_step(protocol, before_step_index=0)
+        added = session.add_step(protocol, before_step_index=0)
 
-        assert len(names) == 1
+        assert added == [0]
         step = protocol.step_row(step_index=0)
         assert step['channel'] == 'BF'
         assert step['Objective'] == session.scope.runtime_state.resolve_current_objective()[0]
@@ -214,10 +213,10 @@ class TestAScriptAddsAStepThroughTheSession:
         protocol = session.create_empty_protocol()
         at = PlateLocation(x_mm=20.0, y_mm=15.0, z_um=6000.0)
 
-        names = session.add_step(protocol, channels=(LED0, 'BF'), at=at)
+        added = session.add_step(protocol, channels=(LED0, 'BF'), at=at)
 
         steps = protocol.steps()
-        assert len(names) == 2
+        assert added == [0, 1]
         assert steps['channel'].tolist() == [LED0, 'BF']
         assert steps['Acquire'].tolist() == ['image', 'image']
         assert steps[['X', 'Y', 'Z']].values.tolist() == [[20.0, 15.0, 6000.0]] * 2
@@ -292,6 +291,37 @@ def _stack_settings(session, *, range_um, step_size_um):
     session.set_setting('zstack.position', 'center')
 
 
+def test_an_add_answers_the_indexes_its_steps_were_put_at(session):
+    # The window's Add Step recomputed where the API put the steps; the
+    # answer is the indexes, so no caller recomputes the placement. Each
+    # case adds two channels into a protocol of two earlier steps; the
+    # added steps are the ones of the add's own group.
+    _only_acquiring(session, 'BF', LED0)
+    _stack_settings(session, range_um=10.0, step_size_um=5.0)
+    wrong = []
+    for case, place, stacked in (
+        ('at the end', {}, False),
+        ('before the first', {'before_step_index': 0}, False),
+        ('after the first', {'after_step_index': 0}, False),
+        ('at the end, stacked', {}, True),
+        ('before the second, stacked', {'before_step_index': 1}, True),
+    ):
+        protocol = session.create_empty_protocol()
+        session.add_step(protocol)
+        groups_before = {step.channel_group_id for step in protocol.step_records}
+
+        answered = session.add_step(protocol, use_zstacking=stacked, **place)
+
+        placed = [
+            idx
+            for idx, step in enumerate(protocol.step_records)
+            if step.channel_group_id not in groups_before
+        ]
+        if answered != placed:
+            wrong.append(f'{case}: answered {answered}, the steps are at {placed}')
+    assert not wrong, '\n'.join(wrong)
+
+
 class TestAnAddCanBeAZStack:
     """``add_step(use_zstacking=True)`` stacks the steps it adds, and only those.
 
@@ -308,12 +338,12 @@ class TestAnAddCanBeAZStack:
 
         _only_acquiring(session, 'BF', LED0)
         _stack_settings(session, range_um=10.0, step_size_um=5.0)
-        names = session.add_step(protocol, use_zstacking=True)
+        indexes = session.add_step(protocol, use_zstacking=True)
 
         steps = protocol.steps()
         assert steps.iloc[0].to_dict() == earlier
         added = steps.iloc[1:]
-        assert added['Name'].tolist() == names
+        assert indexes == list(range(1, protocol.num_steps))
         for color in ('BF', LED0):
             stack = added[added['channel'] == color].sort_values('Z-Slice')
             assert stack['Z-Slice'].tolist() == [0, 1, 2]

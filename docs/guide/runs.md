@@ -31,7 +31,7 @@ session.set_channel_settings('BF', acquire='image', illumination_ma=5)   # BF is
 
 protocol = session.create_empty_protocol()
 scope.motion.move_to_well('B2')
-print(session.add_step(protocol, channels=('BF',)))     # a step here, on the protocol's plate
+print(session.add_step(protocol, channels=('BF',)))     # [0]: the new step's index, here on the protocol's plate
 print(protocol.step_records[0])
 
 path = session.save_protocol(protocol, session.live_folder_path('Protocols/guide.tsv'))
