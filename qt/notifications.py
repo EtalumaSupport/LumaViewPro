@@ -19,17 +19,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.notification_center import Notification
-from _lumascope.modules.ui_queue import schedule_ui
+from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
 
-if TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP.qt.notifications')
 
@@ -61,7 +58,7 @@ class OutcomePresenter:
         """The outcome listener, on whichever thread posted ``n``."""
         if not n.shown:
             return
-        schedule_ui(lambda dt: self._show_superseding(n))
+        ScopeSession.post_to_ui(lambda: self._show_superseding(n))
 
     @property
     def open_boxes(self) -> tuple[QMessageBox, ...]:

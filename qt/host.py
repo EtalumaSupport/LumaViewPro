@@ -45,7 +45,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
-from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.live_view import GL_VERSION_NEEDED
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
 from qt.main_window import MainWindow, work_item_text
@@ -56,7 +56,6 @@ from qt.progress_dialog import hold_the_window
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.simulation import SimulatedScope
     from _lumascope.modules.operation import Operation
-    from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP.qt.host')
 
@@ -185,14 +184,12 @@ class QtHost:
         recovers a file it cannot use on the shipped defaults, and saves
         them to the installation's file, or to none when simulating.
         """
-        from _lumascope.modules.scope_session import ScopeSession
-
         options = self.options
 
         def on_progress(percent: float, step: str | None) -> None:
-            schedule_ui_latest(
+            ScopeSession.post_state_to_ui(
                 (self, 'bring_up_step'),
-                lambda dt: self.window.bring_up_view.show_step(percent, step),
+                lambda: self.window.bring_up_view.show_step(percent, step),
             )
 
         self.bring_up = ScopeSession.start_create(
@@ -204,7 +201,9 @@ class QtHost:
             on_progress=on_progress,
             drawing_gpu=self._gpu,
         )
-        self.bring_up.add_done_callback(lambda done: schedule_ui(lambda dt: self._hand_over(done)))
+        self.bring_up.add_done_callback(
+            lambda done: ScopeSession.post_to_ui(lambda: self._hand_over(done))
+        )
 
     def _hand_over(self, done: Operation[ScopeSession]) -> None:
         """On the UI thread, once: the session goes to a close begun during bring-up, else to the window.
@@ -232,7 +231,9 @@ class QtHost:
             if done.exception() is None:
                 use(done.result())
 
-        self.bring_up.add_done_callback(lambda done: schedule_ui(lambda dt: on_the_ui_thread(done)))
+        self.bring_up.add_done_callback(
+            lambda done: ScopeSession.post_to_ui(lambda: on_the_ui_thread(done))
+        )
 
     def _fit(self, session: ScopeSession) -> None:
         self._fitted = True
@@ -243,7 +244,9 @@ class QtHost:
         session.attach_metrics_display(self.window.live_view)
         started = session.start_startup_motion(skip_motion=self.options.skip_motion)
         started.add_done_callback(
-            lambda motion: schedule_ui(lambda dt: self._startup_motion_settled(session, motion))
+            lambda motion: ScopeSession.post_to_ui(
+                lambda: self._startup_motion_settled(session, motion)
+            )
         )
 
     def _startup_motion_settled(
@@ -485,7 +488,6 @@ class QtHost:
             return
         bring_up = self.bring_up
         if not bring_up.done():
-            from _lumascope.modules.scope_session import ScopeSession
             from _lumascope.modules.ui_queue import UiDispatcher
 
             self._prepare_the_close()
@@ -522,4 +524,6 @@ class QtHost:
 
     def run_when_started(self, use: Callable[[ScopeSession], None]) -> None:
         """Hand ``use`` the session on the UI thread once the start has finished; for automation."""
-        self.started.add_done_callback(lambda done: schedule_ui(lambda dt: use(self.session)))
+        self.started.add_done_callback(
+            lambda done: ScopeSession.post_to_ui(lambda: use(self.session))
+        )

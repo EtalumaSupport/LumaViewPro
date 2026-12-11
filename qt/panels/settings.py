@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 
 from _lumascope.modules import binning, common_utils, gui_logger, gui_request, image_mode
 from _lumascope.modules.settings_paths import JPG_QUALITY_RANGE
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.settings_controls import (
@@ -57,8 +57,6 @@ from qt.panels.settings_support import SupportActions
 if TYPE_CHECKING:
     from lumascope import OpticsChanged, SettingsChanged
 
-if typing.TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ScopeSession
 
 # A frame box takes digits only; an empty box is put back, not sent.
 _DIGITS = r'\d{0,6}'
@@ -338,13 +336,13 @@ class MicroscopeSettingsPanel(Panel):
     # ---- events from the API ----
 
     def _settings_changed(self, changed: SettingsChanged) -> None:
-        schedule_ui_latest((self, 'settings'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'settings'), lambda: self.redraw())
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'settings'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'settings'), lambda: self.redraw())
 
     def _optics_changed(self, changed: OpticsChanged) -> None:
-        schedule_ui_latest((self, 'settings'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'settings'), lambda: self.redraw())
 
     # ---- what a person does ----
 

@@ -20,8 +20,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import typing
-
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
@@ -46,7 +44,7 @@ from _lumascope.modules.settings_paths import (
     LIVE_VIEW_FPS_LIMIT,
     VIDEO_MAX_FPS_LIMIT,
 )
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt.panels.settings_controls import (
     GENERAL_ROWS,
@@ -61,8 +59,6 @@ from qt.panels.settings_controls import (
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
 
-if typing.TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ScopeSession
 
 _DIGITS = r'\d{0,6}'
 
@@ -282,10 +278,10 @@ class AdvancedSettingsDialog(QDialog):
             self.session.remove_status_listener(self._status_edge)
 
     def _settings_changed(self, changed: SettingsChanged) -> None:
-        schedule_ui_latest((self, 'redraw'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'redraw'), lambda: self.redraw())
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'redraw'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'redraw'), lambda: self.redraw())
 
     # ---- what a person does ----
 

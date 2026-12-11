@@ -10,19 +10,16 @@ happened.
 
 from __future__ import annotations
 
-import typing
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger, gui_request, path_utils
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
 from qt.progress_dialog import ProgressDialog
 
-if typing.TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ScopeSession
 
 _SUPPORT_REPORT_TITLE = 'Tech Support Report'
 
@@ -99,11 +96,11 @@ class SupportActions(QObject):
         produced: dict[str, object] = {}
 
         def progress(percent: float, message: str) -> None:
-            def shown(dt: float) -> None:
+            def shown() -> None:
                 popup.progress(percent)
                 popup.say(message)
 
-            schedule_ui_latest((popup, 'progress'), shown)
+            ScopeSession.post_state_to_ui((popup, 'progress'), shown)
 
         def made() -> None:
             produced['saved'] = make(progress)

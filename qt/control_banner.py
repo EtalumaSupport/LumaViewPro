@@ -16,16 +16,11 @@ closes.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
-from _lumascope.modules.ui_queue import schedule_ui_latest
-
-if TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.scope_session import ScopeSession
 
 
 class ControlBanner(QFrame):
@@ -64,7 +59,7 @@ class ControlBanner(QFrame):
         return False
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'control'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'control'), lambda: self.redraw())
 
     def redraw(self) -> None:
         """Show who holds the scope, or nothing when nobody does."""

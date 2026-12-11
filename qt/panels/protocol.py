@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
 
 from _lumascope.modules import common_utils, gui_logger, gui_request
 from _lumascope.modules.protocol import schedule_from_units
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
 from qt.commit_box import CommitBox
 from qt.dispatch import leave_field
@@ -347,11 +347,11 @@ class ProtocolPanel(Panel):
     # ---- the API's events ----
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'status'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'status'), lambda: self.redraw())
 
     def _settings_written(self, changed: SettingsChanged) -> None:
         if 'protocol.labware' in changed.paths or 'protocol' in changed.paths:
-            schedule_ui_latest((self, 'labware'), lambda dt: self._draw_labware())
+            ScopeSession.post_state_to_ui((self, 'labware'), lambda: self._draw_labware())
 
     def sections(self) -> list[Section]:
         return [Section(self.title, self.log_item, self, self._map_holder, self.runs)]

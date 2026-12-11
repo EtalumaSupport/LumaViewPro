@@ -56,7 +56,7 @@ from _lumascope.modules.image_utils import IMAGE_SUFFIXES
 from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.post_processing_api import Video, ZProject
 from _lumascope.modules.stitch_mode import StitchMode
-from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.commit_box import CommitBox
 from qt.logged_sections import LoggedSections
 from qt.panels import Panel, PanelContext, Section
@@ -441,8 +441,8 @@ class PostProcessingPanel(Panel):
         # view's, since the build may reuse its buffer.
         shown = image.copy()
         live_view = self.context.live_view
-        schedule_ui(
-            lambda dt: live_view.show_held(shown, significant_bits, seconds=_HELD_S, channel=None)
+        ScopeSession.post_to_ui(
+            lambda: live_view.show_held(shown, significant_bits, seconds=_HELD_S, channel=None)
         )
 
     def _switch(self, step: str, enabled: bool) -> None:
@@ -455,11 +455,11 @@ class PostProcessingPanel(Panel):
         )
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'status'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'status'), lambda: self.redraw())
 
     def _settings_stored(self, changed: SettingsChanged) -> None:
         if any(path.startswith('quick_enhance') for path in changed.paths):
-            schedule_ui_latest((self, 'settings'), lambda dt: self.redraw())
+            ScopeSession.post_state_to_ui((self, 'settings'), lambda: self.redraw())
 
     def redraw(self) -> None:
         session = self.session

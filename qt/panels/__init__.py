@@ -25,8 +25,8 @@ What a panel may do, and how (``qt/README.md`` has the example):
   ``add_settings_listener``, ``add_shown_channel_listener``,
   ``scope.<api>.add_*_listener``): they are called on the thread that changed
   the state, so a listener only posts its redraw to the UI thread, with
-  ``ui_queue.schedule_ui_latest((self, '<what>'), lambda dt: self.redraw())``
-  for a state or ``ui_queue.schedule_ui(lambda dt: ...)`` for an event.
+  ``ScopeSession.post_state_to_ui((self, '<what>'), lambda: self.redraw())``
+  for a state or ``ScopeSession.post_to_ui(lambda: ...)`` for an event.
   Every listener added is removed in ``close_panel``.
 - Log each widget action once, at its handler, through
   ``_lumascope.modules.gui_logger`` (``button``, ``toggle``, ``slider``,

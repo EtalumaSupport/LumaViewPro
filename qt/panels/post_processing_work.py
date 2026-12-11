@@ -15,18 +15,15 @@ from __future__ import annotations
 
 import pathlib
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QFileDialog, QPushButton, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.post_processing_api import BuildResult, CellCountResult
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.progress_dialog import ProgressDialog
 
-if TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ScopeSession
 
 # A build: given the target path and the progress callback, it calls one
 # ``session.post_processing`` member and answers its result, which carries
@@ -101,9 +98,9 @@ def run_build(
         # The bar and the words are each the newest posted, as Kivy's
         # proxy keeps one write per attribute: a step that says nothing new
         # leaves the last words up.
-        schedule_ui_latest((popup, 'progress'), lambda dt: popup.progress(percent))
+        ScopeSession.post_state_to_ui((popup, 'progress'), lambda: popup.progress(percent))
         if text is not None:
-            schedule_ui_latest((popup, 'words'), lambda dt: popup.say(text))
+            ScopeSession.post_state_to_ui((popup, 'words'), lambda: popup.say(text))
 
     def call() -> None:
         produced['result'] = build(target, progress)

@@ -43,7 +43,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton
 
 from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.run_events import FrameCaptured, RunEvents
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.held_frames import hold, hold_brief
@@ -139,7 +139,7 @@ class CapturePanel(Panel):
     # ---- the API's events, posted to the UI thread ----
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'draw'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'draw'), lambda: self.redraw())
 
     # ---- held frames ----
 
@@ -194,7 +194,7 @@ class CapturePanel(Panel):
                 events=RunEvents(frame_captured=self._hold_still),
             )
             still.add_done_callback(
-                lambda _done: schedule_ui_latest((self, 'draw'), lambda dt: self.redraw())
+                lambda _done: ScopeSession.post_state_to_ui((self, 'draw'), lambda: self.redraw())
             )
             return still
 
@@ -256,7 +256,7 @@ class CapturePanel(Panel):
         def start() -> None:
             started = recording.start()
             started.add_done_callback(
-                lambda _done: schedule_ui_latest((self, 'draw'), lambda dt: self.redraw())
+                lambda _done: ScopeSession.post_state_to_ui((self, 'draw'), lambda: self.redraw())
             )
 
         # On the worker pool: the start opens the encoder and probes the disk.

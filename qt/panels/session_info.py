@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QFormLayout, QLabel
 
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 
 from qt.panels import Panel, PanelContext
 
@@ -58,7 +58,7 @@ class SessionInfoPanel(Panel):
         self._tick = context.scheduler.schedule_interval(self._draw_figures, 0.5)
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'status'), lambda dt: self._draw_status())
+        ScopeSession.post_state_to_ui((self, 'status'), lambda: self._draw_status())
 
     def _draw_status(self) -> None:
         session = self.session

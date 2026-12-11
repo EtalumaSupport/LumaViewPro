@@ -58,7 +58,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.config_helpers import find_nearest_step
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
-from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt import gestures
 from qt.commit_box import CommitBox
@@ -388,16 +388,16 @@ class MotionPanel(Panel):
     # -- the API's events, posted to the UI thread ---------------------------
 
     def _position_changed(self, changed: PositionChanged) -> None:
-        schedule_ui_latest((self, 'motion'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'motion'), lambda: self.redraw())
 
     def _turret_changed(self, changed: TurretChanged) -> None:
-        schedule_ui_latest((self, 'motion'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'motion'), lambda: self.redraw())
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'motion'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'motion'), lambda: self.redraw())
 
     def _settings_written(self, changed: SettingsChanged) -> None:
-        schedule_ui_latest((self, 'motion'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'motion'), lambda: self.redraw())
 
     # -- drawing ---------------------------------------------------------------
 
@@ -618,7 +618,7 @@ class MotionPanel(Panel):
 
         def start() -> Operation:
             homing = session.scope.motion.start_home(axis)
-            homing.add_done_callback(lambda _done: schedule_ui(lambda dt: drawn()))
+            homing.add_done_callback(lambda _done: ScopeSession.post_to_ui(lambda: drawn()))
             return homing
 
         gui_request.submit_reported(

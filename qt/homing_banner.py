@@ -13,17 +13,14 @@ none. Each run-state edge records ``HOMING_BANNER``, as Kivy's
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from _lumascope.modules import gui_logger, live_work
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 
-if TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ScopeSession
 
 # Kivy's: one turn of the arc a second, an 84 dp box with 28 x 18 dp padding and 18 dp spacing.
 _TURN_S = 1.0
@@ -112,7 +109,7 @@ class HomingBanner(QWidget):
         return False
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'homing'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'homing'), lambda: self.redraw())
 
     def redraw(self) -> None:
         """Show the banner while a home holds the scope, and hide it otherwise; on the UI thread."""

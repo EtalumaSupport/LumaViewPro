@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
 from _lumascope.modules.exceptions import PostProcessingOperation
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt.panels.rows import narrow
 from qt.range_slider import RangeSlider
@@ -439,7 +439,7 @@ class CellCountPanel(Panel):
     # -- what the panel shows ---------------------------------------------
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'status'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'status'), lambda: self.redraw())
 
     def redraw(self) -> None:
         # Grayed while a run holds the scope; a recording alone leaves the

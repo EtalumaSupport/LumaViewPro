@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 
 if TYPE_CHECKING:
     import numpy as np
@@ -34,9 +34,9 @@ def hold(
     channel: str | None,
 ) -> None:
     """Show ``image`` on the live view for ``seconds``; from any thread, drawn on the UI thread, newest only."""
-    schedule_ui_latest(
+    ScopeSession.post_state_to_ui(
         (live_view, 'held'),
-        lambda dt: live_view.show_held(image, significant_bits, seconds=seconds, channel=channel),
+        lambda: live_view.show_held(image, significant_bits, seconds=seconds, channel=channel),
     )
 
 

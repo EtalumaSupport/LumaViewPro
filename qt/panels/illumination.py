@@ -71,7 +71,7 @@ from _lumascope.modules import channel_record, gui_logger, gui_request, image_mo
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.finite_number import SUM_COUNT_RANGE
 from _lumascope.modules.settings_paths import COMPOSITE_THRESHOLD_RANGE
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt import gestures
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.illumination_histogram import Histogram
@@ -81,7 +81,6 @@ if TYPE_CHECKING:
     from lumascope import LedReading, SettingsChanged, ShownChannel
     from _lumascope.modules.channel_record import ChannelRecord
     from _lumascope.modules.protocol import ChannelSettings
-    from _lumascope.modules.scope_session import ScopeSession
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
 # How often the shown channel's histogram is drawn, as the Kivy window draws it.
@@ -514,10 +513,10 @@ class IlluminationPanel(Panel):
     # -- the API's events, on whatever thread changed the state --------------
 
     def _shown_channel_moved(self, shown: ShownChannel) -> None:
-        schedule_ui_latest((self, 'settings'), lambda dt: self._draw_settings())
+        ScopeSession.post_state_to_ui((self, 'settings'), lambda: self._draw_settings())
 
     def _settings_changed(self, changed: SettingsChanged) -> None:
-        schedule_ui_latest((self, 'settings'), lambda dt: self._draw_settings())
+        ScopeSession.post_state_to_ui((self, 'settings'), lambda: self._draw_settings())
 
     def _draw_settings(self) -> None:
         """The shown channel's stored settings drawn again, recorded as Kivy's drawer records it."""
@@ -525,10 +524,10 @@ class IlluminationPanel(Panel):
         self.redraw()
 
     def _led_changed(self, reading: LedReading) -> None:
-        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'shown'), lambda: self.redraw())
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'shown'), lambda: self.redraw())
 
     # -- drawing --------------------------------------------------------------
 

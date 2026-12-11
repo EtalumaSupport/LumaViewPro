@@ -24,7 +24,8 @@ The repaint request is a queued signal, not a post to LVP's UI queue: what
 crosses threads is "draw the newest frame", which the widget's ``update()``
 coalesces by itself, and the frame record is read at the paint, so a paint
 never shows an older frame than the newest stored. Events and states that
-must run in order with other posts still go through ``ui_queue``.
+must run in order with other posts still go through the one queue, posted
+with ``ScopeSession.post_to_ui`` or ``post_state_to_ui``.
 
 What the Kivy display does that this one does not yet: the bullseye focus
 map, live histogram equalisation, the engineering statistics overlay, the
@@ -60,13 +61,12 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from _lumascope.drivers import host_clock
 from _lumascope.modules import channel_record, gui_logger
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt import gestures
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged, ShownChannel
     from _lumascope.drivers.camera import Frame
-    from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP.qt.live_view')
 
@@ -514,10 +514,10 @@ class LiveView(QOpenGLWidget):
     # ---- color ----
 
     def _shown_channel_moved(self, shown: ShownChannel) -> None:
-        schedule_ui_latest((self, 'color'), lambda dt: self._follow_color())
+        ScopeSession.post_state_to_ui((self, 'color'), lambda: self._follow_color())
 
     def _settings_changed(self, changed: SettingsChanged) -> None:
-        schedule_ui_latest((self, 'color'), lambda dt: self._follow_color())
+        ScopeSession.post_state_to_ui((self, 'color'), lambda: self._follow_color())
 
     def _follow_color(self) -> None:
         """Draw live frames in the shown channel's color: its display color with false color on, gray without."""

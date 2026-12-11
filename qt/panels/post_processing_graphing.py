@@ -19,7 +19,6 @@ without it, and a later axis change does not ask for the refused fit again.
 from __future__ import annotations
 
 import pathlib
-from typing import TYPE_CHECKING
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
@@ -38,11 +37,9 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger
 from _lumascope.modules.graph_analysis import Trendline
 from _lumascope.modules.gui_request import run_reported, submit_reported
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.commit_box import CommitBox
 
-if TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ScopeSession
 
 # The axis pickers' words while no column is chosen, and the labels' first words, as Kivy's.
 _NO_X_AXIS = 'X-Axis'
@@ -333,7 +330,7 @@ class GraphingPanel(QWidget):
     # -- what the panel shows ---------------------------------------------
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'status'), lambda dt: self._show_lock())
+        ScopeSession.post_state_to_ui((self, 'status'), lambda: self._show_lock())
 
     def _show_lock(self) -> None:
         # Grayed while a run holds the scope, as Kivy's.

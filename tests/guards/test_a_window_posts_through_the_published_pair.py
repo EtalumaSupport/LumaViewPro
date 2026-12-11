@@ -6,8 +6,10 @@ LumaViewPro's one ordered queue onto the UI thread is published as
 (a state). LumaViewPro's own window once posted through the queue's module
 functions directly, a door no customer's window had, so the example wrote a
 queue of its own. This walk refuses those functions in every window LVP
-ships: the Kivy window and its panels, and the API examples, imported by
-name or reached through the module.
+ships: the Kivy window and its panels, the Qt window and its panels, and the
+API examples, imported by name or reached through the module. Qt's bench and
+its tests are not windows: the bench times the queue's own path, and a test of
+the dispatcher drives the queue it serves.
 """
 
 from __future__ import annotations
@@ -22,9 +24,17 @@ _QUEUE_POSTS = MemberNames(
 )
 
 
+_NOT_WINDOWS = ('qt/bench/', 'qt/tests/')
+
+
 def _windows():
     yield 'lumaviewpro.py', parse_module('lumaviewpro.py')
     yield from iter_package_modules(('ui', 'docs/api_examples'))
+    yield from (
+        (rel_path, tree)
+        for rel_path, tree in iter_package_modules(('qt',))
+        if not rel_path.startswith(_NOT_WINDOWS)
+    )
 
 
 def _queue_aliases(tree: ast.Module) -> set[str]:

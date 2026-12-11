@@ -34,10 +34,10 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.modules import gui_logger, gui_request
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 
 if TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ObjectiveQuestion, ScopeSession
+    from _lumascope.modules.scope_session import ObjectiveQuestion
 
 _TITLE = 'Objective'
 
@@ -99,7 +99,7 @@ class ObjectiveAsker:
     def _status_edge(self) -> None:
         # The Session withholds the question while an activity holds the
         # scope; the edge that ends the hold asks it again.
-        schedule_ui_latest((self, 'edge'), lambda dt: self.ask())
+        ScopeSession.post_state_to_ui((self, 'edge'), lambda: self.ask())
 
     def _resolve(self, on_resolved: Continuation | None) -> None:
         if on_resolved is None:

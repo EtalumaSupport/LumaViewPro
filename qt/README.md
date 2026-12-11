@@ -66,8 +66,9 @@ Flags: `--simulate`, `--skip-startup-motion`,
    `add_settings_listener`, `add_shown_channel_listener`,
    `scope.<api>.add_*_listener`) arrive on whatever thread changed the
    state. Post the redraw to the UI thread:
-   `ui_queue.schedule_ui_latest((self, 'what'), lambda dt: self.redraw())`
-   for a state, `ui_queue.schedule_ui(lambda dt: ...)` for an event. A
+   `ScopeSession.post_state_to_ui((self, 'what'), lambda: self.redraw())`
+   for a state, `ScopeSession.post_to_ui(lambda: ...)` for an event, the
+   published posts onto LVP's one queue (a guard refuses `ui_queue`'s own). A
    status listener is also called once, at once, when added.
 8. Log every widget action once, in its handler, through
    `_lumascope.modules.gui_logger` (`button`, `toggle`, `slider`, `select`,
@@ -88,7 +89,7 @@ decide it in the panel: leave a labeled stub and report the gap.
 from PySide6.QtWidgets import QPushButton, QVBoxLayout
 
 from _lumascope.modules import gui_logger, gui_request
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.panels import Panel, PanelContext
 
 
@@ -107,10 +108,10 @@ class LedPanel(Panel):
         self.redraw()
 
     def _moved(self, channel: str, lit: bool) -> None:
-        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'shown'), lambda: self.redraw())
 
     def _edge(self) -> None:
-        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'shown'), lambda: self.redraw())
 
     def _pressed(self, checked: bool) -> None:
         gui_logger.toggle('SHOWN_CHANNEL_LIGHT', checked)

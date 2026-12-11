@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QPushButton
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from qt.panels.held_frames import hold_brief
 
 if TYPE_CHECKING:
@@ -87,7 +87,7 @@ class FocusButton(QPushButton):
         self._context.scheduler.unschedule(self._tick)
 
     def _status_edge(self) -> None:
-        schedule_ui_latest((self, 'draw'), lambda dt: self.redraw())
+        ScopeSession.post_state_to_ui((self, 'draw'), lambda: self.redraw())
 
     def _pressed(self) -> None:
         kind = self.kind

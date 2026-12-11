@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.zstack_config import ZStackReference
 from qt.commit_box import CommitBox
 from qt.panels.held_frames import hold_brief
@@ -142,7 +142,7 @@ class ZStack(QWidget):
 
     def _settings_written(self, changed: SettingsChanged) -> None:
         if any(path == 'zstack' or path.startswith('zstack.') for path in changed.paths):
-            schedule_ui_latest((self, 'zstack'), lambda dt: self.redraw())
+            ScopeSession.post_state_to_ui((self, 'zstack'), lambda: self.redraw())
 
     # ---- the run ----
 
