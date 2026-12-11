@@ -2,11 +2,14 @@
 """Bring-up has a start form, as every other wait does: ``ScopeSession.start_create``.
 
 It returns at once with an ``Operation`` that settles with the session, or
-with what stopped it, which ``create`` has already reported. Its ``stop()``
-ends a bring-up in flight at its next step, tearing down what it had made;
-a stop after the last step settles with the session. So a window writes no
-bring-up thread of its own, and ``create`` on the UI thread is refused
-(``tests/test_a_waiting_form_on_the_ui_thread_starts_nothing.py``).
+with what stopped it, which the outcome listener has already heard; it
+raises nothing. Its ``stop()`` ends a bring-up in flight at its next step,
+tearing down what it had made; a stop after the last step settles with the
+session. So a window writes no bring-up thread of its own, and ``create`` on
+the UI thread is refused
+(``tests/test_a_waiting_form_on_the_ui_thread_starts_nothing.py``). A window
+that leaves its settings out has the installation's own read and recovered
+there, as LumaViewPro's windows recover them.
 
 The second half runs LumaViewPro's own window on it: its bring-up methods
 compiled out of ``lumaviewpro.py`` (which builds a widget tree at import, so
@@ -18,6 +21,7 @@ from __future__ import annotations
 import ast
 import enum
 import inspect
+import json
 import logging
 import queue
 import threading
@@ -30,6 +34,7 @@ import pytest
 from _lumascope.modules import live_work, ui_queue
 from _lumascope.modules.caller import Caller, calling, current_caller
 from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
     CatalogNameRefusedError,
     ObjectiveUnknownError,
     UiDispatcherNotSetError,
@@ -40,7 +45,7 @@ from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.settings_init import fall_back_to_template
 from tests.ast_seams import find_def
-from tests.installation_fixtures import write_installation
+from tests.installation_fixtures import an_installation_holding, write_installation
 from tests.settings_fixtures import complete_settings
 
 BOUND_S = 30.0
@@ -82,54 +87,52 @@ def a_window_that_named_its_ui_thread():
 
 
 class TestAWindowThatNamedNoUiThread:
-    def test_its_start_is_refused_on_its_own_thread_naming_set_ui_dispatcher_and_starts_nothing(
+    def test_its_start_settles_with_the_refusal_heard_naming_set_ui_dispatcher_and_starts_nothing(
         self, tmp_path
     ):
         heard = []
         steps = []
         alive_before = {t for t in threading.enumerate() if t.name == 'bring-up'}
 
-        with pytest.raises(UiDispatcherNotSetError) as refused:
-            ScopeSession.start_create(
-                complete_settings(live_folder=str(tmp_path)),
-                simulate=True,
-                outcome_listener=heard.append,
-                on_progress=lambda percent, step: steps.append(step),
-            )
+        brought_up = ScopeSession.start_create(
+            complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            outcome_listener=heard.append,
+            on_progress=lambda percent, step: steps.append(step),
+        )
 
-        assert refused.value.reason == 'no_ui_dispatcher'
-        assert 'ScopeSession.set_ui_dispatcher' in str(refused.value)
+        refused = brought_up.exception(0)
+        assert isinstance(refused, UiDispatcherNotSetError) and refused.reason == 'no_ui_dispatcher'
+        assert 'ScopeSession.set_ui_dispatcher' in str(refused)
+        assert [(n.reason, n.shown) for n in heard] == [('no_ui_dispatcher', True)]
         started = {t for t in threading.enumerate() if t.name == 'bring-up'} - alive_before
-        assert started == set() and steps == [] and heard == []
+        assert started == set() and steps == []
 
 
 @pytest.mark.usefixtures('a_window_that_named_its_ui_thread')
 class TestTheStartForm:
     def test_it_takes_what_create_takes(self):
-        # Every argument of create's reaches a window through the start form.
-        start = inspect.signature(ScopeSession.start_create).parameters
-        create = inspect.signature(ScopeSession.create).parameters
+        # Every argument of create's reaches a window through the start form;
+        # the settings and the mode it may leave to the installation.
+        start = dict(inspect.signature(ScopeSession.start_create).parameters)
+        create = dict(inspect.signature(ScopeSession.create).parameters)
+        left_out = {'settings': (dict | None, None), 'engineering_mode': (bool | None, None)}
+        for name, (annotation, default) in left_out.items():
+            assert (start[name].annotation, start[name].default) == (annotation, default), name
+            start[name] = create[name]
         assert start == create, sorted(set(start.items()) ^ set(create.items()))
 
-    def test_a_write_into_the_callers_dict_after_the_start_changes_no_setting(self, monkeypatch):
-        handed = []
+    def test_a_write_into_the_callers_dict_after_the_start_changes_no_setting(self, tmp_path):
+        chosen = str(tmp_path / 'the caller chose this')
+        settings = complete_settings(live_folder=chosen)
 
-        # a stand-in by design: the subject is what the start form hands
-        # create, at the call; a real create copies on its own thread, after
-        # a write the caller makes at once could already have landed.
-        def _create(settings, *_args, **_kwargs):
-            handed.append(settings)
-            return 'a session'
-
-        monkeypatch.setattr(ScopeSession, 'create', _create)
-        settings = {'live_folder': 'the caller chose this', 'objective': {'id': '4x'}}
-
-        brought_up = ScopeSession.start_create(settings)
-        settings['live_folder'] = 'written after the start'
-        settings['objective']['id'] = '10x'
-        brought_up.result(BOUND_S)
-
-        assert handed == [{'live_folder': 'the caller chose this', 'objective': {'id': '4x'}}]
+        brought_up = ScopeSession.start_create(settings, simulate=True)
+        settings['live_folder'] = str(tmp_path / 'written after the start')
+        session = brought_up.result(BOUND_S)
+        try:
+            assert session.settings['live_folder'] == chosen
+        finally:
+            session.shutdown()
 
     def test_it_returns_before_bring_up_ends_and_settles_with_a_working_session(self, tmp_path):
         gate = _Gate()
@@ -204,6 +207,146 @@ class TestTheStartForm:
         brought_up.result(BOUND_S).shutdown()
 
         assert stamped and set(stamped) == {Caller.GUI}, stamped
+
+
+def _refused_model(tmp_path):
+    return complete_settings(live_folder=str(tmp_path / 'captures'), microscope='LS999')
+
+
+def _unreadable(installation):
+    current = installation / 'data' / 'current.json'
+    current.write_text('{ not json', encoding='utf-8')
+    return current
+
+
+@pytest.mark.usefixtures('a_window_that_named_its_ui_thread')
+class TestAWindowThatLeftItsSettingsOut:
+    """The installation's own settings, read on the bring-up thread and recovered as LumaViewPro's windows recover them."""
+
+    def test_a_folder_that_is_no_installation_settles_the_start_with_its_refusal_heard(
+        self, tmp_path
+    ):
+        heard = []
+
+        brought_up = ScopeSession.start_create(
+            installation_path=str(tmp_path), simulate=True, outcome_listener=heard.append
+        )
+
+        refused = brought_up.exception(BOUND_S)
+        assert isinstance(refused, ArgumentRefusedError)
+        assert refused.reason == 'not_an_installation'
+        assert [(n.reason, n.shown) for n in heard] == [('not_an_installation', True)]
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_save_file_named_beside_them_is_refused_heard(self, tmp_path):
+        heard = []
+        installation = an_installation_holding(tmp_path, complete_settings())
+
+        brought_up = ScopeSession.start_create(
+            installation_path=str(installation),
+            simulate=True,
+            settings_file=str(tmp_path / 'elsewhere.json'),
+            outcome_listener=heard.append,
+        )
+
+        refused = brought_up.exception(BOUND_S)
+        assert isinstance(refused, ArgumentRefusedError) and refused.reason == 'needs_settings'
+        assert [n.reason for n in heard] == ['needs_settings']
+
+    def test_they_are_brought_up_with_their_mode_and_a_simulated_scope_saves_none_of_them(
+        self, tmp_path
+    ):
+        chosen = str(tmp_path / 'the user chose this')
+        installation = an_installation_holding(
+            tmp_path, complete_settings(live_folder=chosen, mode='engineering')
+        )
+        stored = (installation / 'data' / 'current.json').read_bytes()
+
+        session = ScopeSession.start_create(
+            installation_path=str(installation), simulate=True
+        ).result(BOUND_S)
+        try:
+            assert session.settings['live_folder'] == chosen
+            assert session.engineering_mode is True
+            assert session.bring_up_record.settings_set_aside is None
+            session.set_setting('protocol_led_on', not session.settings['protocol_led_on'])
+        finally:
+            session.shutdown()
+        assert (installation / 'data' / 'current.json').read_bytes() == stored
+
+    def test_a_file_that_cannot_be_read_is_set_aside_untouched_and_the_defaults_come_up(
+        self, tmp_path
+    ):
+        installation = an_installation_holding(tmp_path, {})
+        current = _unreadable(installation)
+
+        session = ScopeSession.start_create(
+            installation_path=str(installation), simulate=True
+        ).result(BOUND_S)
+        try:
+            set_aside = session.bring_up_record.settings_set_aside
+            assert set_aside is not None and set_aside.path == current
+        finally:
+            session.shutdown()
+        assert current.read_text(encoding='utf-8') == '{ not json'
+
+    def test_a_stored_model_the_scope_cannot_be_built_as_is_heard_then_the_defaults_come_up(
+        self, tmp_path
+    ):
+        heard = []
+        installation = an_installation_holding(tmp_path, _refused_model(tmp_path))
+        stored = (installation / 'data' / 'current.json').read_bytes()
+
+        session = ScopeSession.start_create(
+            installation_path=str(installation), simulate=True, outcome_listener=heard.append
+        ).result(BOUND_S)
+        try:
+            assert [n.reason for n in heard if n.reason == 'model_unknown'] == ['model_unknown']
+            assert session.bring_up_record.settings_set_aside is not None
+            assert session.settings['microscope'] != 'LS999'
+        finally:
+            session.shutdown()
+        assert (installation / 'data' / 'current.json').read_bytes() == stored
+
+    def test_defaults_the_scope_cannot_be_built_from_end_the_start_with_one_refusal(self, tmp_path):
+        heard = []
+        installation = an_installation_holding(tmp_path, {})
+        _unreadable(installation)
+        template = installation / 'data' / 'settings.json'
+        shipped = json.loads(template.read_text(encoding='utf-8'))
+        template.write_text(json.dumps(shipped | {'microscope': 'LS999'}), encoding='utf-8')
+
+        brought_up = ScopeSession.start_create(
+            installation_path=str(installation), simulate=True, outcome_listener=heard.append
+        )
+
+        refused = brought_up.exception(BOUND_S)
+        assert isinstance(refused, CatalogNameRefusedError) and refused.reason == 'model_unknown'
+        assert [n.reason for n in heard if n.reason == 'model_unknown'] == ['model_unknown']
+
+    def test_a_stop_while_the_stored_settings_are_refused_starts_no_bring_up_on_the_defaults(
+        self, tmp_path
+    ):
+        installation = an_installation_holding(tmp_path, _refused_model(tmp_path))
+        returned = threading.Event()
+        steps = []
+        holder = {}
+
+        def _stop_on_the_refusal(notification):
+            if notification.reason == 'model_unknown':
+                assert returned.wait(BOUND_S)
+                holder['brought_up'].stop()
+
+        holder['brought_up'] = ScopeSession.start_create(
+            installation_path=str(installation),
+            simulate=True,
+            outcome_listener=_stop_on_the_refusal,
+            on_progress=lambda _percent, step: steps.append(step),
+        )
+        returned.set()
+
+        assert isinstance(holder['brought_up'].exception(BOUND_S), CancelledError)
+        assert steps == []
 
 
 # ---------------------------------------------------------------------------

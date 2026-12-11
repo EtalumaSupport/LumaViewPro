@@ -5173,6 +5173,9 @@ class ArgumentRefusedError(Refusal, ValueError):
               so one setting has one read.
             - ``'needs_simulated_scope'`` -- an argument that exists only
               on a simulated scope, given for a real one.
+            - ``'needs_settings'`` -- a save file named for a bring-up
+              that reads the installation's own settings, which saves to
+              the installation's own file.
             - ``'needs_simulated_camera'`` -- an argument that exists only
               on the simulated camera, given for a model simulated with
               an FX2.
@@ -5319,6 +5322,11 @@ class ArgumentRefusedError(Refusal, ValueError):
         'needs_simulated_scope': (
             'Needs a Simulated Scope',
             '{argument} needs a simulated scope (simulate=True).',
+        ),
+        'needs_settings': (
+            'Needs Settings',
+            "{argument} needs settings: a bring-up that reads the installation's own "
+            'settings saves them to its own file.',
         ),
         'needs_simulated_camera': (
             'Needs the Simulated Camera',

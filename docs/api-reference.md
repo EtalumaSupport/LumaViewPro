@@ -1325,12 +1325,12 @@ bring-up would hold, this is refused.
 @classmethod
 def start_create(
     cls,
-    settings: dict,
+    settings: dict | None = None,
     installation_path: FilePath | None = None,
     *,
     simulate: bool = False,
     warn_pre_release: bool = True,
-    engineering_mode: bool = False,
+    engineering_mode: bool | None = None,
     simulated_scope: SimulatedScope | None = None,
     outcome_listener: Callable[[Notification], None] | None = None,
     settings_file: FilePath | None = None,
@@ -1348,42 +1348,57 @@ never the caller's: a window's UI thread stays free while the scope
 comes up, and a close asked meanwhile waits behind nothing. The
 thread acts for the caller this one acts for.
 
-The operation settles with the session, or with what `create`
-raised, which `create` has already reported: a reader of the
-operation shows nothing of it itself.
+A window that leaves `settings` out has the installation's own read
+there and recovered as LumaViewPro's windows recover them, since a
+window has a person to ask: a `current.json` that cannot be used,
+or one holding a model or objective the scope cannot be configured
+from (`CatalogNameRefusedError`, `ObjectiveUnknownError`, which
+is reported first), is set aside untouched, and the scope comes up
+on the shipped defaults, its session provisional
+(`bring_up_record.settings_set_aside`) until the person answers
+(`retire_set_aside_settings`). Its settings are saved to the
+installation's own file (`user_settings_file`), or to none on a
+simulated scope, whose settings are not the real scope's. A dict
+handed in is brought up as `create` brings it up, with no recovery.
 
-`stop()` ends a bring-up in flight at its next step: the operation
-settles with `concurrent.futures.CancelledError`, logged and never
-shown, and what bring-up had started is torn down, with no settings
-file written. A stop after bring-up's last step changes nothing: the
+Nothing is raised here: the operation settles with the session, or
+with what stopped bring-up, which is reported to `outcome_listener`
+first, as `create` reports its raises, so a window shows it from
+its listener alone: the refusals below, and what `create` raises,
+the defaults' bring-up's included. A window names its UI thread
+first so that what LumaViewPro delivers to it, and what it posts
+itself (`post_to_ui`, `post_state_to_ui`), runs on that thread.
+
+`stop()` ends a bring-up in flight at its next step, the defaults'
+bring-up included: the operation settles with
+`concurrent.futures.CancelledError`, logged and never shown, and
+what bring-up had started is torn down, with no settings file
+written. A stop after bring-up's last step changes nothing: the
 operation settles with the session, which the caller then closes
 (`shutdown()`), as a stop only asks.
 
-A window names its UI thread first (`set_ui_dispatcher`), so
-what LumaViewPro delivers to it, and what it posts itself
-(`post_to_ui`, `post_state_to_ui`), runs on that thread; a start
-with none named is refused.
-
 **Args**
 
-- `settings`: As `create`'s.
+- `settings`: As `create`'s; None (the default) is the installation's own, read and recovered as above.
 - `installation_path`: As `create`'s.
 - `simulate`: As `create`'s.
 - `warn_pre_release`: As `create`'s.
-- `engineering_mode`: As `create`'s.
+- `engineering_mode`: As `create`'s; None (the default) is the mode the installation's settings name when `settings` is left out, kept by the defaults' bring-up, and False for a dict handed in.
 - `simulated_scope`: As `create`'s.
 - `outcome_listener`: As `create`'s; what bring-up reports reaches it on the bring-up thread.
-- `settings_file`: As `create`'s.
-- `on_progress`: As `create`'s, told on the bring-up thread; a step after `stop()` is not told.
+- `settings_file`: As `create`'s, with `settings` handed in.
+- `on_progress`: As `create`'s, told on the bring-up thread, from 0 again for the defaults' bring-up; a step after `stop()` is not told.
 - `drawing_gpu`: As `create`'s.
 
 **Raises**
 
-- `UiDispatcherNotSetError`: `'no_ui_dispatcher'`, no UI dispatcher set, raised on the caller's thread before any thread is started.
+- `UiDispatcherNotSetError`: `'no_ui_dispatcher'`, no UI thread named (`set_ui_dispatcher`). Never raised: the operation settles with it before any thread is started.
+- `ArgumentRefusedError`: `'needs_settings'`, a `settings_file` with `settings` left out. Never raised: the operation settles with it, with nothing brought up.
 
 **Outcomes**
 
 - [`UiDispatcherNotSetError`](#UiDispatcherNotSetError): [`no_ui_dispatcher`](#reason-no_ui_dispatcher)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_settings`](#reason-needs_settings)
 
 <a id="ScopeSession.create_empty_protocol"></a>
 ### `ScopeSession.create_empty_protocol`
@@ -15504,6 +15519,7 @@ replaces were, so a caller catching a bad argument keeps working.
   - `'not_a_setting'` -- a dotted path that names no setting. The same fact a write is refused for as `SettingRefusedError('not_a_setting')`; this type says a read asked it.
   - `'has_member'` -- a dotted path to a setting that has a read of its own, named in `member` by its path from the session, so one setting has one read.
   - `'needs_simulated_scope'` -- an argument that exists only on a simulated scope, given for a real one.
+  - `'needs_settings'` -- a save file named for a bring-up that reads the installation's own settings, which saves to the installation's own file.
   - `'needs_simulated_camera'` -- an argument that exists only on the simulated camera, given for a model simulated with an FX2.
   - `'needs_simulated_firmware'` -- an argument that exists only on the simulated field motor firmware (the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `field`), given for a simulated scope whose motor board, named in `board`, does not run it.
   - `'exposure_not_recorded'` -- a frame the simulated camera holds no exposure record for: one it did not deliver, or one older than the records it keeps.
@@ -15547,6 +15563,7 @@ them beside the words; the client already holds the value it sent.
 | `led_address_unknown` | request | 422 |
 | `led_total_exceeded` | state | 409 |
 | `missing_key` | request | 422 |
+| `needs_settings` | request | 422 |
 | `needs_simulated_camera` | request | 422 |
 | `needs_simulated_firmware` | request | 422 |
 | `needs_simulated_scope` | request | 422 |
@@ -17610,6 +17627,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-motor_stop_failed"></a>`motor_stop_failed` | fault | -- | REST 500 | Motor Stop Failed | -- | [`MotorStopFailedError`](#MotorStopFailedError) |
 | <a id="reason-name_taken"></a>`name_taken` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-names_exhausted"></a>`names_exhausted` | refusal | state | REST 409 | No File Name Free | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-needs_settings"></a>`needs_settings` | refusal | request | REST 422 | Needs Settings | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_camera"></a>`needs_simulated_camera` | refusal | request | REST 422 | Needs the Simulated Camera | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs the Simulated Field Motor Firmware | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_scope"></a>`needs_simulated_scope` | refusal | request | REST 422 | Needs a Simulated Scope | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
