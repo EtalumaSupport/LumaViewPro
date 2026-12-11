@@ -84,9 +84,12 @@ refuses; never guess a name, and never hard-code a range the API answers.
    the work ends under your label, where a call that returns nothing is
    reported at its return alone, and a failure of the work it started
    reaches no one. Inside call a short waiting member is fine; long work is
-   a start_ member, returned. On the UI thread call directly only reads,
-   adding or removing a listener the API cannot refuse, and an Operation's
-   stop(); everything else goes through start_request. Never call a member
+   a start_ member, returned. On the UI thread call directly only reads
+   the reference says raise nothing, adding or removing a listener the API
+   cannot refuse, and an Operation's stop(); everything else goes through
+   start_request, a read that refuses too
+   (session.current_slot_objective_question, refused while the turret is
+   between slots). Never call a member
    that waits, on the UI thread, and never wrap a call in try/except to show
    what it raised.
 7. Show what the outcome listener is handed when its `shown` is True (its
@@ -95,14 +98,16 @@ refuses; never guess a name, and never hard-code a range the API answers.
    camera's thread, which has 24 ms for every listener. Call
    scope.imaging.display_pixels(frame, max_width=...) there and post the
    pixels' draw as a state, ScopeSession.post_state_to_ui((<owner>, 'live
-   view'), fn): the UI thread draws only the newest frame.
+   view'), fn): the UI thread draws only the newest frame. Light the shown
+   channel, session.light_shown_channel(True), as a request: unlit, every
+   frame is dark.
 9. Hand the toolkit's hook for an uncaught raise (Tk's
    report_callback_exception, Qt's sys.excepthook) to
    ScopeSession.report_uncaught(raised). Before the startup motion has ended,
    such a raise is a start that failed: end the window.
 10. Stop a run through its Operation's stop(), which only asks and may be
     called on the UI thread.
-11. Close: remove the frame listener, then
+11. Close: remove the frame listener and the objective question listener, then
     session.start_request(session.shutdown, label=..., redraw=<destroy the
     window>), and show session.live_work while it runs. Closed before the
     session has reached the UI thread: call the bring-up Operation's stop()
@@ -161,6 +166,8 @@ The table's last row is what LumaViewPro hands to the UI thread itself.
 | `on_progress` of `start_create` | The bring-up thread |
 | A frame listener (`scope.imaging.add_frame_listener`) | The camera's thread |
 | A position listener (`scope.motion.add_position_listener`) | The thread that moved the axis |
+| The objective question listener (`session.add_objective_question_listener`) | The session's own worker for it |
+| A status listener (`session.add_status_listener`) | Once on the thread that adds it, then the thread that changed the run state |
 | `Operation.add_done_callback` | LumaViewPro's one callback thread |
 | `start_request`'s `redraw`; a run's events given `RunEvents(on_ui_thread=True)`; the completions of calls on the [lanes](concepts.md#the-lanes) | The UI thread, through the dispatcher |
 
@@ -204,7 +211,8 @@ LumaViewPro" (`'low_system_resources'`) names what the host is short of,
 often the free space on a development machine. On Windows the simulator
 runs only its fast tier, said once as "Simulator on the Fast Tier"
 (`'simulator_tier_fallback'`): moves and homes end at once, so a scan may
-end before its Stop is pressed.
+end before its Stop is pressed. Until 4.0 ships, bring-up also prints a
+`FutureWarning` that the API is pre-release; it is not a fault.
 
 ## On a real scope
 
@@ -213,8 +221,9 @@ LumaViewPro must be closed: one scope takes one session, and a second is
 refused (`ScopeInUseError`, [One session per
 scope](concepts.md#one-session-per-scope)). Bring-up can come up with a part missing, the
 camera say, and tells why; what the scope lacks is refused when asked for,
-and `scope.unconnected_parts` lists it. On a real scope pass `settings_file`
-(rule 3) to keep what the person sets, as LumaViewPro does.
+and `scope.unconnected_parts` lists it. What the person sets is saved to
+the installation's own file, as LumaViewPro saves it (rule 3); a
+`settings_file` passed without `settings` is refused (`'needs_settings'`).
 `create`'s `drawing_gpu` is for a window that draws with OpenGL, and is
 left out otherwise.
 
@@ -226,8 +235,8 @@ person's earlier requests, in order. While it runs, the window goes on taking
 deliveries and shows what the session is still finishing:
 `session.live_work`, read from any thread, lists it, and its `lifecycle` is
 `CLOSING`. The request's `redraw` is the sign the close has returned; the
-window is destroyed then. The frame listener is removed first (rule 11),
-so no frame is handed to a window that is going. While the close runs, no outcome is shown: a
+window is destroyed then. The frame and objective question listeners are
+removed first (rule 11), so nothing is handed to a window that is going. While the close runs, no outcome is shown: a
 failure of work the close cut off, or a disconnect that failed, goes to the
 log and the support bundle, not to a closing window.
 
