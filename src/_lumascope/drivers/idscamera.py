@@ -2920,20 +2920,25 @@ class IDSCamera(Camera):
     def set_black_level(self, value: float) -> float | None:
         """Set BlackLevel. Returns as ``gain`` does: the level read back.
 
-        Refused while BlackLevelAuto is not Off: a camera holding its black
-        level automatically would overwrite the value, so it is not written.
+        Written under BlackLevelAuto Off, where BlackLevel is the level, and
+        under ContinuousWithOffset, where the camera holds the true black and
+        BlackLevel is the offset above it (IDS's BlackLevelAuto reference).
+        Refused under any other mode (Continuous): the camera overwrites the
+        value, so it is not written.
 
         Raises:
-            CameraWriteFailedError: BlackLevelAuto is not Off, so nothing was
-                written; or the camera does not offer BlackLevel, or did not
-                take the write.
+            CameraWriteFailedError: BlackLevelAuto is neither Off nor
+                ContinuousWithOffset, so nothing was written; or the camera
+                does not offer BlackLevel, or did not take the write.
             CameraReadFailedError: the BlackLevelAuto read the write waits on
                 failed, a timeout included; nothing was written.
             CameraNoAnswerError: the camera did not answer the BlackLevel
                 write, so whether it was applied is not known.
         """
         auto = self.read_node('BlackLevelAuto', 'device')
-        if auto is not None and not (isinstance(auto, CameraNodeValue) and auto.value == 'Off'):
+        if auto is not None and not (
+            isinstance(auto, CameraNodeValue) and auto.value in ('Off', 'ContinuousWithOffset')
+        ):
             held = auto.value if isinstance(auto, CameraNodeValue) else auto
             raise CameraWriteFailedError(
                 f'BlackLevel {value} was not written: BlackLevelAuto is {held}'
