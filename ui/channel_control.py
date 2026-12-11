@@ -15,6 +15,7 @@ import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules import gui_logger
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.gui_request import run_reported, submit_reported
+from _lumascope.modules.operation import Operation
 from ui.ui_helpers import show_on_slider, slider_value, typed_number
 
 logger = logging.getLogger('LVP.ui.channel_control')
@@ -79,11 +80,26 @@ class ChannelControl(BoxLayout):
         # Flag to prevent apply_settings during initialization
         self._initializing = True
 
+        # The last write submitted of each setting a slider and a box share,
+        # slider or typed: while it is on its lane, the store is older than
+        # what the person set, and the write's own redraw draws it once it
+        # answers.
+        self._last_write: dict[str, Operation] = {}
+
         self._init_ui_retries = 0
         Clock.schedule_once(self._init_ui, 0)
         # Defer the depth-hint binding: scope_display (the image_mode owner) is
         # built later in the app startup, so bind on the next frame.
         Clock.schedule_once(self._bind_depth_hint, 0)
+
+    def on_kv_post(self, base_widget):
+        # A slider is not redrawn under the person's hand, so a write answered
+        # during the press is drawn at the release, unless a later one is
+        # still on its lane. Bound here, not in __init__: built inside a
+        # drawer's rule, the panel's own rule, and so its ids, are applied
+        # after __init__ returns.
+        for slider_id, _, key in _CHANNEL_VALUE_WIDGETS:
+            self.ids[slider_id].bind(on_release=lambda *_, key=key: self._show_stored(key))
 
     def _bind_depth_hint(self, *args):
         """Observe image_mode changes so the summing depth-loss hint stays
@@ -200,12 +216,13 @@ class ChannelControl(BoxLayout):
             gui_logger.text_input(record_name, typed_text)
 
             def shown_once_written():
-                show_stored()
+                if self._last_write_answered(field):
+                    show_stored()
                 if raw != stored_value():
                     gui_logger.text_input(f'{record_name}_APPLIED', stored_value())
 
             session = _app_ctx.ctx.session
-            submit_reported(
+            self._last_write[field] = submit_reported(
                 lambda: session.set_channel_settings(self.channel, **{field: raw}),
                 shown_once_written,
                 record_name,
@@ -287,25 +304,44 @@ class ChannelControl(BoxLayout):
         each tick in order on that one lane. A stored write reaches the
         widgets through the store and the listeners; a refused one stores
         nothing and tells no listener, so the setting's own slider and box
-        are drawn from the store once the write has answered, whatever it
-        answered, and a refused drag shows the setting it left in place.
+        are drawn from the store once its last write has answered, whatever
+        it answered, and a refused drag shows the setting it left in place.
         The other settings' widgets are left to their own writes.
         """
-        ctx = _app_ctx.ctx
-        session = ctx.session
-        (slider_id, text_id) = next((s, t) for s, t, k in _CHANNEL_VALUE_WIDGETS if k == key)
-
-        def show_stored():
-            with ctx.settings_lock:
-                stored = ctx.settings[self.channel][key]
-            self._show_value_on_widgets(slider_id, text_id, stored)
-
-        submit_reported(
+        session = _app_ctx.ctx.session
+        self._last_write[key] = submit_reported(
             lambda: session.set_channel_settings(self.channel, **{key: value}),
-            show_stored,
+            lambda: self._show_stored(key),
             f'{name}_{self.channel}',
             lane=lane,
         )
+
+    def _last_write_answered(self, key: str) -> bool:
+        """Whether the last write submitted of ``key`` has answered, so the store holds its outcome.
+
+        True when none was submitted. ``submit_reported`` settles the write's
+        ``Operation`` before it posts the write's redraw to this thread, so
+        on this thread an unanswered write is one whose redraw is still to
+        come: a draw from the store now would show an older value, and the
+        handle would jump back and then forward.
+        """
+        last = self._last_write.get(key)
+        return last is None or last.done()
+
+    def _show_stored(self, key: str) -> None:
+        """Draw ``key``'s stored value on its slider and box, once its last write has answered.
+
+        A write's own redraw and a slider's release both come here. The
+        store holds what the writer kept, or the value left in place when
+        it refused, so a refused value is never left on the widgets.
+        """
+        if not self._last_write_answered(key):
+            return
+        ctx = _app_ctx.ctx
+        (slider_id, text_id) = next((s, t) for s, t, k in _CHANNEL_VALUE_WIDGETS if k == key)
+        with ctx.settings_lock:
+            stored = ctx.settings[self.channel][key]
+        self._show_value_on_widgets(slider_id, text_id, stored)
 
     def ill_slider(self):
         # Early return on programmatic updates (#617): when another code
@@ -753,7 +789,9 @@ class ChannelControl(BoxLayout):
                     key: stored[key] for _, _, key in _CHANNEL_VALUE_WIDGETS if key in stored
                 }
         for slider_id, text_id, settings_key in _CHANNEL_VALUE_WIDGETS:
-            if settings_key in channel_config:
+            # A setting with a write still on its lane is drawn by that
+            # write's redraw: the store here is older than it.
+            if settings_key in channel_config and self._last_write_answered(settings_key):
                 self._show_value_on_widgets(slider_id, text_id, channel_config[settings_key])
 
     def sync_widgets_from_settings(self):

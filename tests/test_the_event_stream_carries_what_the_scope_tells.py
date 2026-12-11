@@ -220,6 +220,41 @@ def test_a_change_of_the_optics_is_sent_as_optics_with_what_optics_status_reads(
     }
 
 
+def test_the_objective_question_is_sent_as_objective_question_each_time_it_changes(live):
+    session = ScopeSession.create(
+        complete_settings(
+            live_folder=str(live),
+            microscope='LS850T',
+            objective_confirmed=True,
+            turret_objectives={'1': '4x Oly', '2': None, '3': None, '4': None},
+        ),
+        simulate=True,
+    )
+    try:
+        session.startup_motion()
+        assert session.objective_question is None, 'slot 1 is assigned'
+        with _serving(session) as client, _reading(client) as stream:
+            stream.until('status')
+            session.scope.motion.move_turret(2)
+            told = stream.until('objective_question')[-1]
+            question = session.objective_question
+            assert question.turret_slot == 2
+            assert told['data'] == {
+                'question': {
+                    'turret_slot': 2,
+                    'proposed': question.proposed,
+                    'choices': list(question.choices),
+                }
+            }
+            confirmed = client.post(
+                '/api/v1/confirm_objective', json={'objective_id': '10x Oly', 'slot': 2}
+            )
+            assert confirmed.status_code == 200, confirmed.text
+            assert stream.until('objective_question')[-1]['data'] == {'question': None}
+    finally:
+        session.shutdown()
+
+
 def test_every_event_of_a_run_names_the_run_its_call_handed_out(client, session, monkeypatch):
     home_sim_scope(session.scope)
     session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)

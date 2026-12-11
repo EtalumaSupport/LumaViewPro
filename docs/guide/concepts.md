@@ -233,7 +233,7 @@ free](window.md#the-ui-thread-stays-free)).
 | The user's settings | `ScopeSession.load_user_settings(root)`, handed to `create`; a file it cannot use is refused, since a script has nobody to ask. | Left out of `start_create`, which reads them on the bring-up thread: a file it cannot use is set aside untouched and the scope comes up on the shipped defaults, saving nothing (`bring_up_record.settings_set_aside`) until the person answers. |
 | Hear what it reports | `create(outcome_listener=...)`, heard from before the scope is built, so bring-up's own outcomes reach it. A raise from `create` is reported to it before it reaches the caller. | The same keyword to `start_create`. The listener is called on the thread that reported, and hands each outcome to the UI thread before it touches a widget. |
 | The startup motion | `session.startup_motion()`. | `session.start_startup_motion()`, its `Operation`'s done callback the sign it has ended. |
-| The objective question | `session.objective_question`, answered with `session.confirm_objective`. | The same question, put to the person, the answer sent as a request. |
+| The objective question | `session.objective_question`, answered with `session.confirm_objective`. | `session.add_objective_question_listener`, added before the startup motion: each question told is put to the person, the answer sent as a request, and a None told closes any box open. |
 | Work | Each member called, or started and its `Operation` waited for. | Each of the person's requests through `session.start_request`, which runs it on the session's one ordered worker and reports what it raises, so the window shows the outcome from its listener. |
 | The close | `session.shutdown()`, in a `finally`. | `session.start_request(session.shutdown, label=...)`, after the person's earlier requests. The window shows `session.live_work` while the close runs, and is destroyed once the request ends. |
 
@@ -289,7 +289,12 @@ client can home again.
   the slot holds none).
 - **The objective question.** Where nobody has said which objective is in the
   light path, the session asks rather than guesses. `objective_question`
-  answers the question owed, or None, and `confirm_objective` answers it.
+  answers the question owed, or None while none can be asked (a run or a
+  control session holds the scope, the turret is between slots), and
+  `confirm_objective` answers it. A window follows it with
+  `add_objective_question_listener` (`objective_question` on the event
+  stream), told the startup motion's answer at its end and each change of the
+  answer after, whatever caused it.
   `current_slot_objective_question` always answers, proposing the objective the
   scope already knows once one is confirmed, so a script that confirms
   whatever is asked needs no branch. On a

@@ -121,8 +121,12 @@ class ModSlider(Slider):
         if self.collide_point(*touch.pos):
             self._arm()
         out = super().on_touch_down(touch)
-        # If the slider accepted the touch, it will grab it.
-        if touch.grab_current == self:
+        # The hold starts when this slider took the press: Slider grabs the
+        # touch it accepts. grab_current is not the question here -- Kivy sets
+        # it only while it delivers a grabbed touch's move and up, never during
+        # the down -- so a click without a drag was never held, and a redraw
+        # during it (a Z move's position) pulled the handle from under it.
+        if any(ref() is self for ref in touch.grab_list):
             self.user_interacting = True
         return out
 

@@ -77,8 +77,14 @@ def microscope():
     return 'LS850'
 
 
+@pytest.fixture
+def simulator_tier():
+    """The simulator's tier: the fast one, unless a test needs a board's firmware (a home that fails)."""
+    return 'fast'
+
+
 @pytest.fixture(autouse=True)
-def prepared_settings(tmp_path, monkeypatch, microscope):
+def prepared_settings(tmp_path, monkeypatch, microscope, simulator_tier):
     """The settings an example reads, for the test's length.
 
     An example reads ``load_user_settings('.')``, the installation it is run
@@ -93,7 +99,10 @@ def prepared_settings(tmp_path, monkeypatch, microscope):
     through ``served``, answers that itself or is refused.
     """
     settings = complete_settings(
-        live_folder=str(tmp_path / 'live'), objective_confirmed=None, microscope=microscope
+        live_folder=str(tmp_path / 'live'),
+        objective_confirmed=None,
+        microscope=microscope,
+        simulator_tier=simulator_tier,
     )
     monkeypatch.chdir(an_installation_holding(tmp_path / 'run_from', settings))
     return settings
@@ -579,7 +588,7 @@ def test_control_session_over_rest_acts_in_it_and_refuses_outside_it_and_after_i
 # each of bring-up and the close ran on, and prints what each step left as
 # one JSON line.
 _WINDOW_DRIVER = r"""
-import json, runpy, sys, threading, tkinter as tk
+import json, runpy, sys, threading, time, tkinter as tk
 
 program, mode = sys.argv[1:]
 example = runpy.run_path(program, run_name='window_example')
@@ -627,11 +636,47 @@ def ended(label):
     sent = requests.get(label)
     return sent is not None and sent.done() and sent.result().done()
 
-def answer_the_objective():
+def asked():
+    box = getattr(window, 'objective_dialog', None)
+    return box is not None and box.winfo_exists()
+
+def answer_the_objective(then):
     for child in window.objective_dialog.winfo_children():
         if isinstance(child, tk.ttk.Button):
             child.invoke()
-    when(lambda: 'CONFIRM_OBJECTIVE' in requests and requests['CONFIRM_OBJECTIVE'].done(), save_a_still)
+    when(lambda: 'CONFIRM_OBJECTIVE' in requests and requests['CONFIRM_OBJECTIVE'].done(), then)
+
+def until(ready, then, record, seconds=20):
+    # A bounded wait for what may never come, recorded either way, so the
+    # parent hears False and the window still closes.
+    give_up = time.monotonic() + seconds
+    def check():
+        if ready() or time.monotonic() > give_up:
+            left[record] = bool(ready())
+            then()
+        else:
+            root.after(20, check)
+    root.after(20, check)
+
+def move_the_turret():
+    first = window.objective_dialog
+    motion = window.session.scope.motion
+    window.request(lambda: motion.move_turret(2), 'TURRET')
+    until(lambda: asked() and window.objective_dialog is not first, window.close, 'asked_after_move')
+
+def answer_elsewhere():
+    # Answered as another client would answer it, not from the window's box.
+    session = window.session
+    question = session.objective_question
+    window.request(
+        lambda: session.confirm_objective(question.proposed, slot=question.turret_slot), 'ELSEWHERE'
+    )
+    until(lambda: not asked(), window.close, 'box_closed')
+
+def record_the_start():
+    left['status'] = window.status.cget('text')
+    left['without_position'] = sorted(window.session.scope.motion.axes_without_position)
+    window.close()
 
 def save_a_still():
     window.buttons['still'].invoke()
@@ -651,7 +696,22 @@ def close():
 
 root.after(0, window.start)
 if mode == 'walk':
-    when(lambda: window.started, answer_the_objective)
+    when(lambda: window.started and asked(), lambda: answer_the_objective(save_a_still))
+elif mode == 'turret_moved':
+    when(lambda: window.started and asked(), lambda: answer_the_objective(move_the_turret))
+elif mode == 'answered_elsewhere':
+    when(lambda: window.started and asked(), answer_elsewhere)
+elif mode == 'home_failed':
+    # The firmware's home of X stalls, injected before the startup motion
+    # homes, as a scope whose X motor stalls does.
+    start_startup_motion = ScopeSession.start_startup_motion
+
+    def failing(session, *args, **kwargs):
+        session.scope.simulation.fail_home('X', 'stall')
+        return start_startup_motion(session, *args, **kwargs)
+
+    ScopeSession.start_startup_motion = failing
+    when(lambda: window.started, record_the_start)
 elif mode == 'close_as_bring_up_ends':
     # The close pressed after bring-up has settled and before its answer
     # reaches the window's thread: run first, in the same turn of the loop
@@ -727,6 +787,47 @@ def test_the_window_closed_as_bring_up_ends_closes_the_session(tmp_path):
     assert left['closed'] == ['CLOSED', []], left
     assert left['ran_on']['close'] != left['window_thread'], left['ran_on']
     assert left['threads_left'] == []
+
+
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_the_window_asks_the_objective_again_when_the_turret_moves_to_an_unassigned_slot(
+    microscope, tmp_path
+):
+    """The window hears the objective question's event, not one read at the startup's end.
+
+    Answered for slot 1, a move to slot 2, which has no objective assigned,
+    owes the question again: the window opens a new box for it, so a still
+    and a scan are not refused ``objective_not_confirmed`` until a restart.
+    """
+    left = _drive_the_window('turret_moved', tmp_path)
+
+    assert left['asked_after_move'] is True, left
+    assert left['closed'] == ['CLOSED', []], left
+
+
+def test_the_window_closes_its_objective_box_when_the_question_is_answered_elsewhere(tmp_path):
+    """A None told closes the box open: an answer sent from it then would be refused or stale."""
+    left = _drive_the_window('answered_elsewhere', tmp_path)
+
+    assert left['box_closed'] is True, left
+    assert left['closed'] == ['CLOSED', []], left
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('simulator_tier', ['firmware'])
+def test_the_window_says_which_axes_have_no_position_after_a_failed_home(simulator_tier, tmp_path):
+    """A startup home that failed is never "Ready.": the status names each axis with no position.
+
+    The firmware tier, since the fast motor board runs no firmware to fail
+    a home (``fail_home``'s ``'not_injectable_on_board'``).
+    """
+    left = _drive_the_window('home_failed', tmp_path)
+
+    assert left['without_position'], left
+    assert left['status'] != 'Ready.', left
+    for axis in left['without_position']:
+        assert axis in left['status'], left
+    assert left['closed'] == ['CLOSED', []], left
 
 
 def test_the_window_closed_during_bring_up_stops_it_and_ends(tmp_path):

@@ -69,6 +69,7 @@ def _panel(monkeypatch, *, initializing, set_setting=None):
     panel = ChannelControl.__new__(ChannelControl)
     panel.channel = LED0
     panel._initializing = initializing
+    panel._last_write = {}
     panel.ids = {}
     for slider, text, _key, value, step in _HANDLERS:
         panel.ids[slider] = SimpleNamespace(

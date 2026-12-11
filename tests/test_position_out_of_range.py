@@ -55,7 +55,7 @@ def test_it_is_a_valueerror_subclass():
 
 
 def test_the_message_names_the_axis_the_request_and_the_range(motion):
-    """The popup shows str(exception) verbatim: a whole number reads as one.
+    """The popup shows str(exception) verbatim: a whole number reads as one, in its unit.
 
     The attributes keep the request exact, so a caller reading the
     published fields corrects the move without parsing the sentence.
@@ -63,7 +63,7 @@ def test_the_message_names_the_axis_the_request_and_the_range(motion):
     with pytest.raises(PositionOutOfRangeError) as caught:
         motion.move_xy(y_um=200000.0)
 
-    assert str(caught.value) == 'Y position 200000 is outside the travel range 0 to 77000.'
+    assert str(caught.value) == 'Y position 200000 um is outside the travel range 0 to 77000 um.'
     assert (caught.value.axis, caught.value.requested) == ('Y', 200000.0)
 
 
@@ -123,32 +123,56 @@ def test_each_refusal_states_what_was_asked_and_its_limits_in_the_unit_of_what_w
 
     ``unit`` is read from what was refused, so a client reading ``requested``
     and ``limits`` knows their unit without reading the sentence, and the
-    limits are named by their ends wherever a refusal carries them.
+    limits are named by their ends wherever a refusal carries them. The
+    sentence a person reads names the same unit after the request and
+    after the range; a slot names none, the sentence already calling it one.
     """
     reach = motion.plate_reach('Y')
     cases = [
-        (lambda: motion.move_xy(y_um=200000.0), 200000.0, 'um', Limits(0.0, 77000.0)),
+        (
+            lambda: motion.move_xy(y_um=200000.0),
+            200000.0,
+            'um',
+            Limits(0.0, 77000.0),
+            ('Y position 200000 um is outside', '77000 um.'),
+        ),
         (
             lambda: motion.move_xy_by(dx_um=MOTOR_POSITION_LIMIT + 1),
             MOTOR_POSITION_LIMIT + 1,
             'um',
             Limits(-MOTOR_POSITION_LIMIT, MOTOR_POSITION_LIMIT),
+            ('X distance 1000001 um is outside', '1000000 um.'),
         ),
         (
             lambda: motion.move_to_plate(PlateLocation(x_mm=None, y_mm=180.0, z_um=None)),
             180.0,
             'mm',
             Limits(reach.min_mm, reach.max_mm),
+            ('Y plate position 180 mm is outside', ' mm.'),
         ),
-        (lambda: motion.move_turret(7), 7, 'slot', Limits(1, 4)),
+        (
+            lambda: motion.move_turret(7),
+            7,
+            'slot',
+            Limits(1, 4),
+            ('T slot 7 is outside', 'turret slots 1 to 4.'),
+        ),
     ]
     stated = []
-    for refuse, *_ in cases:
+    for refuse, _, _, _, (opening, ending) in cases:
         with pytest.raises(PositionOutOfRangeError) as caught:
             refuse()
-        stated.append((caught.value.requested, caught.value.unit, caught.value.limits))
+        sentence = str(caught.value)
+        stated.append(
+            (
+                caught.value.requested,
+                caught.value.unit,
+                caught.value.limits,
+                sentence.startswith(opening) and sentence.endswith(ending),
+            )
+        )
 
-    assert stated == [tuple(case[1:]) for case in cases]
+    assert stated == [(*case[1:4], True) for case in cases]
 
 
 def test_axis_state_unknown_is_a_separate_failure():

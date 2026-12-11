@@ -147,6 +147,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Notification`](#Notification)
 - [`Objective`](#Objective)
 - [`ObjectiveQuestion`](#ObjectiveQuestion)
+- [`ObjectiveQuestionChanged`](#ObjectiveQuestionChanged)
 - [`OpticsChanged`](#OpticsChanged)
 - [`OpticsStatus`](#OpticsStatus)
 - [`Outcome`](#Outcome)
@@ -391,6 +392,7 @@ Session things are its members; hardware is `scope`
 | Member | Summary |
 |---|---|
 | [`acting_in_control`](#ScopeSession.acting_in_control) | Act in the control session named by its id for the length of a `with` block. |
+| [`add_objective_question_listener`](#ScopeSession.add_objective_question_listener) | Tell `listener` each change of `objective_question`'s answer, whatever changed it. |
 | [`add_outcome_listener`](#ScopeSession.add_outcome_listener) | Hear every outcome the scope reports from now on. |
 | [`add_settings_listener`](#ScopeSession.add_settings_listener) | Call `listener(changed)` after each write that stores settings. |
 | [`add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener) | Tell `listener` the `ShownChannel` each time the shown channel moves, or the session lights or darkens it. |
@@ -446,7 +448,7 @@ Session things are its members; hardware is `scope`
 | [`model_at_next_start`](#ScopeSession.model_at_next_start) | The model this scope's next start runs as, when it is not the one running, else None. |
 | [`new_protocol`](#ScopeSession.new_protocol) | Build a protocol from this session's settings (the window's New). |
 | [`objective_id`](#ScopeSession.objective_id) | The active objective's catalog key. |
-| [`objective_question`](#ScopeSession.objective_question) | The question to ask a person before a capture can be stamped with an objective, or None when none is owed. |
+| [`objective_question`](#ScopeSession.objective_question) | The question to ask a person before a capture can be stamped with an objective, or None when none can be asked now. |
 | [`plate_position`](#ScopeSession.plate_position) | The stage's position in plate coordinates, on the session's labware. |
 | [`plugin_api_level`](#ScopeSession.plugin_api_level) | The plugin API level, an integer that rises with each addition a plugin may rely on. |
 | [`plugin_health`](#ScopeSession.plugin_health) | The loaded plugins, the ones that did not load, and their runtime errors. |
@@ -457,6 +459,7 @@ Session things are its members; hardware is `scope`
 | [`post_to_ui`](#ScopeSession.post_to_ui) | Run `func()` once on the UI thread, after everything posted before it. |
 | [`protocol_size_advisory`](#ScopeSession.protocol_size_advisory) | Warn before a protocol of more than 10,000 steps: its size for one scan and for the full run. |
 | [`put_live_folder_file`](#ScopeSession.put_live_folder_file) | Write `data` as a new file under the live folder: a wire client's upload. |
+| [`remove_objective_question_listener`](#ScopeSession.remove_objective_question_listener) | Stop telling `listener`; a listener never added is a no-op. |
 | [`remove_outcome_listener`](#ScopeSession.remove_outcome_listener) | Stop `listener` hearing outcomes; a listener never added is a no-op. |
 | [`remove_settings_listener`](#ScopeSession.remove_settings_listener) | Stop telling `listener`; a listener never added is a no-op. |
 | [`remove_shown_channel_listener`](#ScopeSession.remove_shown_channel_listener) | Stop telling `listener`; a listener never added is a no-op. |
@@ -546,6 +549,47 @@ The session.
 **Outcomes**
 
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_ended`](#reason-control_session_ended)
+
+<a id="ScopeSession.add_objective_question_listener"></a>
+### `ScopeSession.add_objective_question_listener`
+
+```python
+def add_objective_question_listener(
+    self,
+    listener: Callable[[ObjectiveQuestionChanged], None],
+) -> None
+```
+
+Marks: in-process; event: [`ObjectiveQuestionChanged`](#ObjectiveQuestionChanged).  
+Raises nothing.
+
+Tell `listener` each change of `objective_question`'s answer, whatever changed it.
+
+The listener is called with an `ObjectiveQuestionChanged` holding
+the answer after the change: a question to ask the person, or None
+when nothing can be asked now. Told once per change of the answer,
+never for a cause that left it as it was: the turret landing on a
+slot with no assignment, an answer given, a run, a home or another
+activity taking the scope or releasing it, a control session taken
+or ended, provisional settings retired.
+
+Nothing is told before the session's first startup motion ends
+(`start_startup_motion`). At its end every listener is told the
+answer then, None too, so a window hears the startup's answer
+exactly once. A listener added after that is told the answer now,
+once, and each change from then on. A window shows the question when
+told one, and closes any it shows when told None: an answer sent
+then would be refused or stale. It is told when one can be asked.
+Over REST, the event stream sends each change as
+`objective_question` from when a reader connects, so a client
+reads `objective_question` once when it connects.
+
+It fires on the session's own worker, so a listener hands any UI
+work to its own UI thread and never waits.
+
+**Args**
+
+- `listener`: `callable(changed: ObjectiveQuestionChanged)`
 
 <a id="ScopeSession.add_outcome_listener"></a>
 ### `ScopeSession.add_outcome_listener`
@@ -2380,25 +2424,22 @@ objective_question: ObjectiveQuestion | None  # property
 ```
 
 Marks: reads (changes nothing).  
-Route: `GET /api/v1/objective_question`.
+Route: `GET /api/v1/objective_question`.  
+Raises nothing.
 
-The question to ask a person before a capture can be stamped with an objective, or None when none is owed.
+The question to ask a person before a capture can be stamped with an objective, or None when none can be asked now.
 
 Owed when no person has confirmed the objective for this scope's
 light path, or the turret slot in the light path has no objective.
 Withheld (None) with no hardware, while settings are provisional,
-while an activity holds the scope, or while another client holds
-the control session: an answer would be refused or lost, so ask
-again when that ends. Answer through
+while an activity holds the scope, or while any control session is
+held, its holder's included: an answer would be refused or lost.
+None too while the turret is in no known slot: there is no slot to
+answer for until it lands. The answer is the same whichever client
+reads it. `add_objective_question_listener` tells each change of
+it, so a window asks when it is told a question and never works out
+when to read. Answer through
 `confirm_objective(question.proposed, slot=question.turret_slot)`.
-
-**Raises**
-
-- `ObjectiveUnknownError`: `'slot_unknown'`, the objective is not confirmed for this light path and the turret model's slot is unknown -- there is no slot to answer for until the turret is homed or moved.
-
-**Outcomes by REST status**
-
-- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown)
 
 <a id="ScopeSession.plate_position"></a>
 ### `ScopeSession.plate_position`
@@ -2644,6 +2685,25 @@ The file written.
 
 - [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
 - [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError): [`live_folder_file_not_written`](#reason-live_folder_file_not_written)
+
+<a id="ScopeSession.remove_objective_question_listener"></a>
+### `ScopeSession.remove_objective_question_listener`
+
+```python
+def remove_objective_question_listener(
+    self,
+    listener: Callable[[ObjectiveQuestionChanged], None],
+) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Stop telling `listener`; a listener never added is a no-op.
+
+**Args**
+
+- `listener`: The callable `add_objective_question_listener` registered.
 
 <a id="ScopeSession.remove_outcome_listener"></a>
 ### `ScopeSession.remove_outcome_listener`
@@ -12220,7 +12280,8 @@ One objective of the installation's catalog, read once at bring-up.
 ## `lumascope.ObjectiveQuestion`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`ScopeSession.current_slot_objective_question`](#ScopeSession.current_slot_objective_question), [`ScopeSession.objective_question`](#ScopeSession.objective_question).
+Returned by: [`ScopeSession.current_slot_objective_question`](#ScopeSession.current_slot_objective_question), [`ScopeSession.objective_question`](#ScopeSession.objective_question).  
+Held in: [`ObjectiveQuestionChanged.question`](#ObjectiveQuestionChanged.question).
 
 Which objective is in the light path; what to ask the user.
 
@@ -12240,6 +12301,19 @@ of assuming silently, and a host renders it however it likes. The answer goes ba
 - <a id="ObjectiveQuestion.choices"></a>`choices`: `tuple[str, ...]` -- The catalog, in its shipped order.
 - <a id="ObjectiveQuestion.proposed"></a>`proposed`: `str` -- The catalog id to offer as the default.
 - <a id="ObjectiveQuestion.turret_slot"></a>`turret_slot`: `int | None` -- The slot the answer binds to, or None on a non-turret model.
+
+<a id="ObjectiveQuestionChanged"></a>
+## `lumascope.ObjectiveQuestionChanged`
+
+A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`ScopeSession.remove_objective_question_listener`](#ScopeSession.remove_objective_question_listener).  
+Delivered by: [`ScopeSession.add_objective_question_listener`](#ScopeSession.add_objective_question_listener).
+
+An objective question event: `objective_question`'s answer after a change of it.
+
+**Fields**
+
+- <a id="ObjectiveQuestionChanged.question"></a>`question`: `ObjectiveQuestion | None` -- The question to ask a person now, or None when nothing can be asked now.
 
 <a id="Operation"></a>
 ## `lumascope.Operation`
@@ -16781,10 +16855,12 @@ kind of bad argument as a non-numeric one, and callers already
 written to catch ValueError from this call keep working.
 
 The message reaches the user verbatim, so it names the axis, the
-request, and the range that refused it, each a whole number as one and
-any other to two decimals: a plate position converted from a click is
-a float of sixteen digits, and the range it is refused against is
-rounded to two. The attributes keep the exact values.
+request, and the range that refused it, each in its unit and each a
+whole number as one and any other to two decimals: a plate position
+converted from a click is a float of sixteen digits, and the range it
+is refused against is rounded to two. The attributes keep the exact
+values. A slot states no unit after its number: the sentence already
+calls it a slot.
 
 `bound` names WHICH limit refused, because two of them can: the
 axis's own travel, and the coarse safety ceiling that rejects a
@@ -18055,6 +18131,7 @@ Each event, the member or `RunEvents` field that delivers it, its record (the on
 | `frame` | [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener) | [`Frame`](#Frame) | live view ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `frame_captured` | [`RunEvents.frame_captured`](#RunEvents.frame_captured) | [`FrameCaptured`](#FrameCaptured) | not sent; a run's images are its files ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `led` | [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener) | [`LedReading`](#LedReading) | event stream |
+| `objective_question` | [`ScopeSession.add_objective_question_listener`](#ScopeSession.add_objective_question_listener) | [`ObjectiveQuestionChanged`](#ObjectiveQuestionChanged) | event stream |
 | `optics` | [`RuntimeState.add_optics_listener`](#RuntimeState.add_optics_listener) | [`OpticsChanged`](#OpticsChanged) | event stream |
 | `outcome` | [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener) | [`Notification`](#Notification) | event stream |
 | `position` | [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener) | [`PositionChanged`](#PositionChanged) | event stream |

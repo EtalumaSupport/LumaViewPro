@@ -29,6 +29,7 @@ def test_the_window_hears_no_camera_report():
         session=SimpleNamespace(
             add_shown_channel_listener=lambda listener: None,
             add_settings_listener=lambda listener: None,
+            add_objective_question_listener=lambda listener: None,
         ),
         motion_settings=SimpleNamespace(
             ids={'microscope_settings_id': SimpleNamespace(refresh_fov_labels=lambda: None)}

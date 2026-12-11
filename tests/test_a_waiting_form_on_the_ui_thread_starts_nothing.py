@@ -17,6 +17,7 @@ import pytest
 from _lumascope.modules import ui_queue
 from _lumascope.modules.exceptions import BlockingCallRefusedError
 from _lumascope.modules.scope_session import ScopeSession
+from tests.scope_fakes import drain_objective_question
 from tests.test_a_wait_returns_after_its_own_callbacks import _DeferringDispatcher
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 from tests.test_going_to_a_step_is_the_sessions_move import _PLATE, _protocol, _step
@@ -87,6 +88,8 @@ def test_a_waiting_form_on_the_ui_thread_is_refused_before_it_starts(member, ui,
         # when the refusal comes back.
         session.scope._motion_driver.set_timing_mode('realistic')
         never_written = tmp_path / 'refused'
+        # Bring-up's own asks of the objective question are not the form's.
+        drain_objective_question(session)
 
         how, answer = ui.call(lambda: _WAITING_FORMS[member](session, runner, never_written))
         started = session.in_flight_named()

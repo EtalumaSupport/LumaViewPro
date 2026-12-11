@@ -570,16 +570,17 @@ class _CappedDropDown(DropDown):
         super().__init__(**kwargs)
 
 
-# At most one objective question may be outstanding: the prompt is
-# cancel-less and every trigger asks the same thing, so a second popup
-# would stack a duplicate whose answer silently overwrites the first.
-# Cleared by the popup's own dismiss, which fires before the answer is
-# applied.
-_objective_popup_open = False
-# Continuations belonging to requests folded into the prompt already on
-# screen. Showing one dialog instead of two is right; losing the second
-# caller's work is not.
-_objective_popup_folded: list[typing.Callable[[], None]] = []
+# The objective box on screen, or None. One at a time: a second box would
+# stack a duplicate whose answer overwrites the first's, so a box opened
+# while one is shown takes its place. Cleared by the box's own dismiss,
+# which fires before the answer is applied.
+_objective_popup = None
+
+
+def close_objective_popup() -> None:
+    """Take the objective box down unanswered: nothing is written and nothing runs."""
+    if _objective_popup is not None:
+        _objective_popup.dismiss()
 
 
 def show_objective_selection_popup(
@@ -589,7 +590,6 @@ def show_objective_selection_popup(
     current_objective_id: str,
     on_confirm: typing.Callable[[str], None],
     on_cancel: typing.Callable[[], None],
-    on_folded: typing.Callable[[], None],
 ):
     """Modal prompt asking the user which objective is in the light path.
 
@@ -598,13 +598,14 @@ def show_objective_selection_popup(
     from a measured one afterwards -- so when the app cannot know the
     objective (first run, or a turret position with no assignment), it
     asks instead of assuming silently. Cancel leaves the objective as
-    unknown as it was: every capture then refuses, saying to assign it,
-    and pressing the slot (or Assign Objective, without a turret) asks
-    again. Without it a person who does
-    not know what is installed could only answer by writing an objective
-    nobody named -- the catalog default, preselected. The popup has no
-    X: Cancel is the one way to leave it unanswered, and it runs every
-    folded caller's continuation as Confirm does.
+    unknown as it was: every capture then refuses, saying to assign it.
+    Without it a person who does not know what is installed could only
+    answer by writing an objective nobody named -- the catalog default,
+    preselected. The popup has no X: Cancel is the one way to leave it
+    unanswered.
+
+    A box already on screen is taken down unanswered first, running
+    neither of its callbacks: the question shown is the newest.
 
     Args:
         title: Short noun phrase.
@@ -613,29 +614,10 @@ def show_objective_selection_popup(
             naming the maker is shown above each maker's first.
         current_objective_id: Pre-selected value (the proposed default).
         on_confirm: Called with the chosen objective id: applies the answer.
-        on_cancel: This request's continuation when the person cancels:
-            nothing is written, and whatever waits on the question going
-            away -- the startup protocol load -- still runs.
-        on_folded: This request's continuation, run instead of ``on_confirm``
-            when the request is folded into a prompt already on screen.
-            The answer is applied once, by the prompt on screen, to the
-            question it shows; applying it again for a folded request
-            wrote one answer into two slots when the turret had moved
-            between the two requests.
+        on_cancel: Called when the person cancels: nothing is written.
     """
-    global _objective_popup_open, _objective_popup_folded
-    if _objective_popup_open:
-        # Every trigger asks the same question -- objective_question takes
-        # no arguments and is a pure read of the store -- so the prompt on
-        # screen IS this caller's prompt, and a second cancel-less modal
-        # would stack a duplicate whose answer overwrites the first. The
-        # caller's continuation is a different matter: at startup the folded
-        # caller is the one carrying the persisted-protocol load, so simply
-        # returning meant the saved protocol silently never loaded, on every
-        # turreted scope whose current slot is unassigned.
-        logger.info('[Popup    ] objective prompt already open -- request folded into it')
-        _objective_popup_folded.append(on_folded)
-        return
+    global _objective_popup
+    close_objective_popup()
     content = BoxLayout(orientation='vertical', padding=10, spacing=10)
     # The message is sized to its text, and three equal stretches -- above
     # it, between it and the spinner, between the spinner and Confirm --
@@ -704,44 +686,27 @@ def show_objective_selection_popup(
     popup.must_answer = True
 
     def _on_confirm(*_a):
-        global _objective_popup_folded
         chosen = spinner.text
         _log_response(title, f'OBJECTIVE:{chosen}')
-        # Taken BEFORE the dismiss below, which clears the list: every
-        # caller that asked is owed its continuation, the folded ones
-        # included -- after the answer has been applied, once.
-        folded, _objective_popup_folded = _objective_popup_folded, []
         popup.dismiss()
         on_confirm(chosen)
-        for continuation in folded:
-            continuation()
 
     def _on_cancel(*_a):
-        global _objective_popup_folded
         _log_response(title, 'CANCEL')
-        # As in _on_confirm: the folded callers asked and are owed their
-        # continuations; only the answer is withheld.
-        folded, _objective_popup_folded = _objective_popup_folded, []
         popup.dismiss()
         on_cancel()
-        for continuation in folded:
-            continuation()
 
     def _on_dismiss(*_a):
-        global _objective_popup_open, _objective_popup_folded
-        _objective_popup_open = False
-        # A prompt that goes away without being answered takes its folded
-        # continuations with it. Left behind, one would fire on the NEXT
-        # prompt's answer -- a startup step run against a question nobody
-        # asked it about.
-        _objective_popup_folded = []
+        global _objective_popup
+        if _objective_popup is popup:
+            _objective_popup = None
 
     confirm_button.bind(on_release=_on_confirm)
     cancel_button.bind(on_release=_on_cancel)
     # Dismiss (which confirm fires before applying the answer) clears the
-    # outstanding-question flag, so a failure while applying cannot leave
-    # the app unable to ever ask again. The flag is set only after a
+    # box on screen, so a failure while applying cannot leave the app
+    # unable to ever ask again. The box is recorded only after a
     # successful open for the same reason in the other direction.
     popup.bind(on_dismiss=_on_dismiss)
     popup.open()
-    _objective_popup_open = True
+    _objective_popup = popup

@@ -534,6 +534,20 @@ def drain_camera_lane(scope) -> None:
     scope.camera_lane().call(IOTask(action=lambda: None), 'drain', 30)
 
 
+def drain_objective_question(session) -> None:
+    """Return once every ask of the objective question queued before this call has been told.
+
+    Each change of one of the answer's inputs queues an ask on the
+    session's OBJECTIVE_QUESTION worker, which runs them in order, so one
+    put behind them ends after them.
+    """
+    from _lumascope.modules.sequential_io_executor import IOTask
+
+    session.executor_bundle.objective_question_executor.call(
+        IOTask(action=lambda: None), 'drain', 30
+    )
+
+
 def led_reading(scope, address):
     """The reading of one LED board address, named or not, from ``led_states``.
 
