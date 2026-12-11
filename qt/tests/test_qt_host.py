@@ -439,3 +439,41 @@ def test_a_shutdown_that_raises_at_a_failed_start_still_lets_go_of_the_window_an
     report = _run_start_fails_drive('--shutdown-raises')
     assert report['exit'] == 1
     assert report['events'] == ['shutdown', 'disposed', 'lock released']
+
+
+def test_a_loop_that_ends_during_bring_up_stops_it_rather_than_waiting_it_out():
+    """The event loop ended while the scope comes up: bring-up is asked to stop, settles stopped, and nothing starts.
+
+    The host's close after the loop (``close_what_no_close_closed``) has a
+    deadline when the platform ends the loop, so it stops bring-up at its
+    next step instead of waiting for the scope, which a held bring-up would
+    otherwise make it wait out.
+    """
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_quit_during_bring_up_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.quit_during_bring_up_drive'],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'QUIT_DURING_BRING_UP_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        report = json.loads(line[len(mark) :])
+    finally:
+        installation.remove()
+    assert report == {
+        'exit': 0,
+        'stop_asked': True,
+        'bring_up_ended_with': 'CancelledError',
+        'started': False,
+    }, report
