@@ -629,7 +629,7 @@ kv = Builder.load_string(
 
             # Full width as well: the offer and a refusal's words need the
             # room. Collapsed with no serial LED board, its buttons with it,
-            # so an invisible button cannot take a neighbour's click.
+            # so an invisible button cannot take a neighbor's click.
             BoxLayout:
                 id: firmware_box
                 orientation: 'vertical'

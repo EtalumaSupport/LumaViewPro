@@ -71,6 +71,8 @@ _ROSTER = {
     'AdvancedSettings.line_noise_reduction': ('LINE_NOISE_REDUCTION',),
     'AdvancedSettings.display_max_fps_slider': ('DISPLAY_MAX_FPS',),
     'AdvancedSettings.capture_shown_slider': ('CAPTURE_SHOWN_S',),
+    'AdvancedSettings.firmware_update_btn': ('FIRMWARE_UPDATE',),
+    'AdvancedSettings.firmware_withdraw_btn': ('FIRMWARE_WITHDRAW',),
     'AdvancedSettings.protocol_led_on_btn': ('PROTOCOL_LED_ON',),
     'AdvancedSettings.recording_max_fps_slider': ('RECORDING_MAX_FPS',),
     'AdvancedSettings.restore_after_home_id': ('RESTORE_AFTER_HOME',),
