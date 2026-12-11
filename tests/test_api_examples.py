@@ -602,7 +602,7 @@ def recorded(name, member):
         return member(*args, **kwargs)
     return call
 
-# Bring-up's body, which create and start_create both run.
+# Bring-up's body, which create and start_window_bring_up both run.
 ScopeSession._compose = classmethod(recorded('create', ScopeSession._compose.__func__))
 ScopeSession.shutdown = recorded('close', ScopeSession.shutdown)
 

@@ -2234,7 +2234,7 @@ class ScopeSession:
         nothing of it itself; one that is not an ``Exception`` (a
         ``KeyboardInterrupt``) is not.
 
-        A window brings its session up with ``start_create``, which runs this
+        A window brings its session up with ``start_window_bring_up``, which runs this
         on a thread of its own and returns at once; on the UI thread, which
         bring-up would hold, this is refused.
 
@@ -2289,7 +2289,7 @@ class ScopeSession:
                 thread can say what bring-up is doing. A raise from it is a
                 raise from here, reported and torn down as any other; a
                 ``concurrent.futures.CancelledError`` is logged and never
-                shown (``start_create``'s ``stop()`` raises one).
+                shown (``start_window_bring_up``'s ``stop()`` raises one).
                 None (the default) reports the steps to the log only.
             drawing_gpu: The GPU the host's window draws on, as its OpenGL
                 context names it, read on the thread that owns the context;
@@ -2299,7 +2299,7 @@ class ScopeSession:
 
         Raises:
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread, whose form is ``start_create``. Nothing was started.
+                UI thread, whose form is ``start_window_bring_up``. Nothing was started.
             ArgumentRefusedError: ``'not_an_installation'``, an ``installation_path``
                 that holds no ``data/settings.json`` template.
                 ``'needs_simulated_scope'``, ``simulated_scope``
@@ -2604,7 +2604,7 @@ class ScopeSession:
 
     @api(in_process=True, stop='Operation.stop')
     @classmethod
-    def start_create(
+    def start_window_bring_up(
         cls,
         settings: dict | None = None,
         installation_path: FilePath | None = None,
@@ -2618,12 +2618,16 @@ class ScopeSession:
         on_progress: ProgressCallback | None = None,
         drawing_gpu: DrawingGpu | None = None,
     ) -> 'Operation[ScopeSession]':
-        """Start bringing a session up without waiting for it; returns its ``Operation``.
+        """Start a window's bring-up without waiting for it; returns its ``Operation``.
 
-        ``create``, run on a daemon thread of its own named ``bring-up``,
-        never the caller's: a window's UI thread stays free while the scope
-        comes up, and a close asked meanwhile waits behind nothing. The
-        thread acts for the caller this one acts for.
+        A window's bring-up, not ``create`` started: ``create`` is the one
+        bring-up a host hands its settings to, and refuses a host that
+        hands none, since a script has nobody to ask; a window has a person
+        to ask, so this reads and recovers the installation's own settings
+        when they are left out. Bring-up runs on a daemon thread of its own
+        named ``bring-up``, never the caller's: a window's UI thread stays
+        free while the scope comes up, and a close asked meanwhile waits
+        behind nothing. The thread acts for the caller this one acts for.
 
         A window that leaves ``settings`` out has the installation's own read
         there and recovered as LumaViewPro's windows recover them, since a
@@ -2638,13 +2642,14 @@ class ScopeSession:
         simulated scope, whose settings are not the real scope's. A dict
         handed in is brought up as ``create`` brings it up, with no recovery.
 
-        Nothing is raised here: the operation settles with the session, or
-        with what stopped bring-up, which is reported to ``outcome_listener``
-        first, as ``create`` reports its raises, so a window shows it from
-        its listener alone: the refusals below, and what ``create`` raises,
-        the defaults' bring-up's included. A window names its UI thread
-        first so that what LumaViewPro delivers to it, and what it posts
-        itself (``post_to_ui``, ``post_state_to_ui``), runs on that thread.
+        What is known at the call, the refusals below, is raised here before
+        any thread starts; anything later settles the operation instead,
+        with what ``create`` raises, the defaults' bring-up's included.
+        Either is reported to ``outcome_listener`` first, as ``create``
+        reports its raises, so a window shows it from its listener alone. A
+        window names its UI thread first so that what LumaViewPro delivers
+        to it, and what it posts itself (``post_to_ui``,
+        ``post_state_to_ui``), runs on that thread.
 
         ``stop()`` ends a bring-up in flight at its next step, the defaults'
         bring-up included: the operation settles with
@@ -2675,11 +2680,10 @@ class ScopeSession:
 
         Raises:
             UiDispatcherNotSetError: ``'no_ui_dispatcher'``, no UI thread
-                named (``set_ui_dispatcher``). Never raised: the operation
-                settles with it before any thread is started.
+                named (``set_ui_dispatcher``). No thread was started.
             ArgumentRefusedError: ``'needs_settings'``, a ``settings_file``
-                with ``settings`` left out. Never raised: the operation
-                settles with it, with nothing brought up.
+                with ``settings`` left out: the installation's own settings
+                are saved to its own file. No thread was started.
         """
         from _lumascope.modules.app_config import load_mode
         from _lumascope.modules.caller import calling, current_caller
@@ -2711,18 +2715,22 @@ class ScopeSession:
                 drawing_gpu=drawing_gpu,
             )
 
-        if not ui_queue.dispatcher_set():
-
-            def unnamed(_root: pathlib.Path) -> _BroughtUpFrom:
-                raise UiDispatcherNotSetError('start_create')
+        def refused_now(refusal: Exception) -> None:
+            def source(_root: pathlib.Path) -> _BroughtUpFrom:
+                raise refusal
 
             # On the caller's thread, through bring-up's own reporting, so
-            # the listener hears it once; no thread is started.
-            try:
-                compose(unnamed, None)
-            except Exception as refused:
-                concurrent.futures.Future.set_exception(bringing_up, refused)
-            return bringing_up
+            # the listener hears it once; it raises, and no thread is started.
+            compose(source, None)
+
+        if not ui_queue.dispatcher_set():
+            refused_now(UiDispatcherNotSetError('start_window_bring_up'))
+        if settings is None and settings_file is not None:
+            refused_now(
+                ArgumentRefusedError(
+                    'needs_settings', argument='settings_file', value=settings_file
+                )
+            )
 
         # What the installation's own read brought up from, for the defaults'
         # bring-up, which keeps its mode and is not run when it already was
@@ -2735,10 +2743,6 @@ class ScopeSession:
             return None if simulate else cls.user_settings_file(root)
 
         def the_installations(root: pathlib.Path) -> _BroughtUpFrom:
-            if settings_file is not None:
-                raise ArgumentRefusedError(
-                    'needs_settings', argument='settings_file', value=settings_file
-                )
             # Asked for its refusal alone: a folder that is no installation is
             # refused as the caller's mistake ('not_an_installation'), before
             # the read fails on a file the folder lacks.

@@ -6717,7 +6717,7 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
 class UiDispatcherNotSetError(Refusal, RuntimeError):
     """A window started the scope without first naming its UI thread.
 
-    ``ScopeSession.start_create`` is a window's form of bring-up, and a
+    ``ScopeSession.start_window_bring_up`` is a window's form of bring-up, and a
     window hands LumaViewPro its UI thread first
     (``ScopeSession.set_ui_dispatcher``). With none named, every callback
     and post would run on a LumaViewPro thread and touch widgets from it,

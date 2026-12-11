@@ -101,7 +101,7 @@ def test_a_waiting_form_on_the_ui_thread_is_refused_before_it_starts(member, ui,
 
 
 def test_bring_up_on_the_ui_thread_is_refused_before_it_builds_anything(ui, tmp_path):
-    # create is bring-up's waiting form: start_create is the UI thread's.
+    # create is bring-up's waiting form: start_window_bring_up is the UI thread's.
     never_written = tmp_path / 'current.json'
     heard = []
 

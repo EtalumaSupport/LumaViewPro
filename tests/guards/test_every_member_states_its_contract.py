@@ -53,7 +53,6 @@ from _lumascope.modules.api_surface import (
     raises_of,
 )
 from tests.guards.test_every_outcome_joins_the_root import EXCEPTION_CLASSES, UMBRELLAS
-from tests.ast_seams import MemberNames, Words
 from tests.marked_set import Marked, marked_members, marked_set
 
 # The section, its entries and a quoted reason are read as the REST
@@ -182,25 +181,12 @@ def _waiting_pairs(marked: dict[str, Marked]) -> list[tuple[str, str]]:
     return pairs
 
 
-# The start form's own refusals: ``start_create`` is a window's form of
-# bring-up, which refuses a window that named no UI thread, and reads the
-# installation's own settings when they are left out, saving them to its own
-# file, so a save file named beside them is refused; ``create`` is also the
-# form of a host with no UI thread (a script, REST, a test), and always takes
-# its settings, so it refuses neither.
-_THE_START_FORMS_OWN = MemberNames(
-    'src/_lumascope/modules/exceptions.py', {'UiDispatcherNotSetError'}
-)
-_THE_START_FORMS_OWN_REASONS = Words({'needs_settings'})
-
-
 def _uncovered(marked: dict[str, Marked]) -> list[str]:
     found = []
     for waiting, start in _waiting_pairs(marked):
         has = _published(_doc(marked[waiting]))
         for name, reasons in _published(_doc(marked[start])).items():
-            reasons = reasons - _THE_START_FORMS_OWN_REASONS
-            if name in _THE_START_FORMS_OWN or not reasons:
+            if not reasons:
                 continue
             lacking = 'the class' if name not in has else sorted(reasons - has[name])
             if lacking:

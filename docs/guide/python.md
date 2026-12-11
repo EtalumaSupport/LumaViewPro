@@ -228,7 +228,7 @@ it is doing while it runs, such as a progress bar or a status line, pass
 before each step, on the thread that called `create`. It is given the
 percentage of the steps already done (0, 25, 50, 75) and the step's words (`Connecting the Motor Controller`,
 `Connecting the LED Controller`, `Connecting the Camera`, `Configuring the scope`).
-A window brings its session up with `ScopeSession.start_create` instead, and
+A window brings its session up with `ScopeSession.start_window_bring_up` instead, and
 `on_progress` is then called on the bring-up thread
 ([A window on the scope](window.md)).
 

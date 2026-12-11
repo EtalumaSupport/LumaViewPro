@@ -170,7 +170,7 @@ for MATLAB; its [README](api_examples/README.md) says how to run them.
 | Call the API from MATLAB, over REST | `matlab.net.http.RequestMessage`, the examples' `call` and `request` helpers | `first_still`, `scan`, `stop_a_run`, `refusals_and_faults` | [matlab.md](guide/matlab.md), [rest.md](guide/rest.md) |
 | Serve REST, on this computer or for a client on another; learn it from a worked session with `curl` ([Serving it](guide/rest.md#serving-it), [A walkthrough](guide/rest.md#a-walkthrough), [Serving another computer](guide/rest.md#serving-another-computer)) | `python -m lumascope.rest`, `build_server` | the walkthrough | [rest.md](guide/rest.md) |
 | Write a plugin | `PluginSpec`, `ctx.plugins.<namespace>.register` | | [plugin-tutorial.md](plugin-tutorial.md), [python.md](guide/python.md) |
-| Write a program with a window (Tk, Qt, wx), or have an assistant write one ([The prompt](guide/window.md#the-prompt)) | `ScopeSession.set_ui_dispatcher`, `ScopeSession.start_create`, `session.start_request`, `ScopeSession.report_uncaught`, `scope.imaging.display_pixels` | `window` | [window.md](guide/window.md), [python.md](guide/python.md) |
+| Write a program with a window (Tk, Qt, wx), or have an assistant write one ([The prompt](guide/window.md#the-prompt)) | `ScopeSession.set_ui_dispatcher`, `ScopeSession.start_window_bring_up`, `session.start_request`, `ScopeSession.report_uncaught`, `scope.imaging.display_pixels` | `window` | [window.md](guide/window.md), [python.md](guide/python.md) |
 
 ## Plugins
 

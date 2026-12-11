@@ -21,7 +21,7 @@ cannot use. To build one yourself, the prompt is the checklist.
 
 ```text
 Build a window on an Etaluma microscope with LumaViewPro's Python API, in
-<toolkit>, on the simulator (ScopeSession.start_create(..., simulate=True)).
+<toolkit>, on the simulator (ScopeSession.start_window_bring_up(..., simulate=True)).
 Keep every rule below; the page docs/guide/window.md says why, and
 docs/api_examples/window/window.py keeps each one in tkinter. Look up every
 member you use in docs/api-reference.md, with its arguments and what it
@@ -44,7 +44,7 @@ refuses; never guess a name, and never hard-code a range the API answers.
    for an event, or ScopeSession.post_state_to_ui((<owner>, <name>), fn) for
    a state (a position, a live frame, a progress line), of which only the
    newest runs. Write no queue, mailbox or timer of your own for it.
-3. Bring the scope up with ScopeSession.start_create(
+3. Bring the scope up with ScopeSession.start_window_bring_up(
    installation_path=<installation>, outcome_listener=..., on_progress=...),
    <installation> being the LumaViewPro source folder. Pass no settings and
    no settings_file: it reads the installation's own settings on its
@@ -127,10 +127,9 @@ among them `create`, `startup_motion`, `save_still`, every waiting move and
 `Operation.result()` and `Operation.exception()` before the operation is
 done. A window takes each step through its `start_` member, which returns at
 once with an [`Operation`](python.md#operations). A window that has named
-no UI thread is refused at its start instead: `start_create` with no
-dispatcher set settles its `Operation` with `UiDispatcherNotSetError`
-(`'no_ui_dispatcher'`), which the outcome listener has heard, before any
-thread starts.
+no UI thread is refused at its start instead: `start_window_bring_up` with no
+dispatcher set raises `UiDispatcherNotSetError` (`'no_ui_dispatcher'`),
+which the outcome listener has heard, before any thread starts.
 `shutdown` is not refused there: it would hold the window for as long as the
 session has work to finish, which is why a window closes through a request.
 Not every member that touches the hardware is refused: one that is not a
@@ -164,7 +163,7 @@ The table's last row is what LumaViewPro hands to the UI thread itself.
 | Callback | Thread |
 |---|---|
 | The outcome listener (`create`'s `outcome_listener=`, `session.add_outcome_listener`) | The thread that reported the outcome |
-| `on_progress` of `start_create` | The bring-up thread |
+| `on_progress` of `start_window_bring_up` | The bring-up thread |
 | A frame listener (`scope.imaging.add_frame_listener`) | The camera's thread |
 | A position listener (`scope.motion.add_position_listener`) | The thread that moved the axis |
 | The objective question listener (`session.add_objective_question_listener`) | The session's own worker for it |
