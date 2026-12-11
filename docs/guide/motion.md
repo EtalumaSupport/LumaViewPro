@@ -164,8 +164,8 @@ axis moving now has stopped, and raises if one did not stop well.
 `target_positions` answers where each axis was last commanded to go, and
 None for an axis whose position is not known. A move you started is judged by
 its own operation's `result()`. Whether anything moves now is one read,
-`session.status` (`GET /api/v1/status`): an axis in `axes`, or the turret in
-`turret`, whose `state` is `moving` or `homing` is moving. The wait is
+`session.status` (`GET /api/v1/status`): an axis in `axis_positions`, or the turret in
+`turret_status`, whose `state` is `moving` or `homing` is moving. The wait is
 in-process. A REST client polls `status`, or hears each axis's state change on
 the event stream's `position` events.
 

@@ -46,8 +46,8 @@ def test_an_idle_session_answers_each_field_from_its_owner(sim_session):
 
     assert isinstance(status, Status)
     assert status.live_work == sim_session.live_work
-    assert status.axes == sim_session.scope.motion.axis_positions
-    assert all(axis.state == AxisState.IDLE for axis in status.axes.values())
+    assert status.axis_positions == sim_session.scope.motion.axis_positions
+    assert all(axis.state == AxisState.IDLE for axis in status.axis_positions.values())
     assert status.camera_streaming is True
     assert status.controls_lock == sim_session.controls_lock
     assert (status.controls_lock.run_named, status.controls_lock.recording) == (None, False)
@@ -73,8 +73,8 @@ def test_a_home_in_progress_is_the_work_and_no_axis_has_a_position(sim_session):
     assert seen, 'the home never read a position'
     status = seen[0]
     assert [item.kind for item in status.live_work.work] == [live_work.WorkKind.HOME]
-    assert {axis.state for axis in status.axes.values()} == {AxisState.HOMING}
-    assert all(axis.position_um is None for axis in status.axes.values())
+    assert {axis.state for axis in status.axis_positions.values()} == {AxisState.HOMING}
+    assert all(axis.position_um is None for axis in status.axis_positions.values())
 
 
 def test_a_stopped_camera_reads_not_streaming(sim_session):

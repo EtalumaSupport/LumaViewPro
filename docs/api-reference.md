@@ -10810,7 +10810,7 @@ An axis's travel, in um: a move outside it is refused.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.axis_positions`](#MotionAPI.axis_positions).  
-Held in: [`PositionChanged.axis_position`](#PositionChanged.axis_position), [`Status.axes`](#Status.axes).
+Held in: [`PositionChanged.axis_position`](#PositionChanged.axis_position), [`Status.axis_positions`](#Status.axis_positions).
 
 One stage axis's state and its position, read together: X, Y or Z.
 
@@ -13841,11 +13841,16 @@ What the scope is doing, in one read, for a client that has just connected.
 event carries it as read at a run-state edge. Each field is read from
 its owner, one after another rather than under one lock, so two fields
 can describe slightly different moments: an axis can read HOMING in
-`axes` a moment before the home appears in `live_work`.
+`axis_positions` a moment before the home appears in `live_work`.
+Each field carries the name of the member it copies but
+`camera_streaming`: a fresh read of the camera
+(`ImagingAPI.read_streaming`), named for the camera in a session-wide
+record, where `streaming` alone would name a held read that does not
+exist.
 
 **Fields**
 
-- <a id="Status.axes"></a>`axes`: `dict[StageAxis, AxisPosition]` -- Each stage axis's state and position, None where the position is not known (`MotionAPI.axis_positions`): X, Y and Z, in um. Moving now: an axis whose state is `moving` or `homing`, or `turret` in either.
+- <a id="Status.axis_positions"></a>`axis_positions`: `dict[StageAxis, AxisPosition]` -- Each stage axis's state and position, None where the position is not known (`MotionAPI.axis_positions`): X, Y and Z, in um. Moving now: an axis whose state is `moving` or `homing`, or `turret_status` in either.
 - <a id="Status.camera_streaming"></a>`camera_streaming`: `bool | None` -- Whether the camera is grabbing frames, asked of the camera itself (`ImagingAPI.read_streaming`); None when the camera did not answer, the failure reported in the log at each ask.
 - <a id="Status.control"></a>`control`: `ControlSession | None` -- The control session held, None when none is (`ScopeSession.control`).
 - <a id="Status.controls_lock"></a>`controls_lock`: `ControlsLock` -- Which of a person's controls the Session locks, and why (`ScopeSession.controls_lock`): its editing policy, not a refusal.
@@ -13854,8 +13859,8 @@ can describe slightly different moments: an axis can read HOMING in
 - <a id="Status.run_refused"></a>`run_refused`: `ProtocolRunRefusedError | None` -- The refusal a run's start would give now for the scope's state alone, None when the state refuses none. None does not promise a run starts: the protocol, an axis's position, the camera feed and the interlocks are judged when the run is asked.
 - <a id="Status.simulator_tier"></a>`simulator_tier`: `SimulatorTier | None` -- The tier the simulated scope runs on: the `simulator_tier` setting's, or `fast` where this computer has no MicroPython runtime for it, told then as `'simulator_tier_fallback'`. None on a real scope.
 - <a id="Status.slow_camera_stop"></a>`slow_camera_stop`: `SlowCameraStop | None` -- The camera's slow stop (`SlowCameraStop`): the first stop this session that outlasted the camera's maximum exposure by 5 s, told then as `'camera_stop_stalled'`. None until one is told.
-- <a id="Status.something_to_stop"></a>`something_to_stop`: `bool` -- Whether a press of STOP has anything to stop (`ScopeSession.something_to_stop`). A `status` event's is as of its run-state edge, as its `axes` are; to follow moves, watch the position and turret events.
-- <a id="Status.turret"></a>`turret`: `TurretStatus | None` -- The turret's state and slot (`MotionAPI.turret_status`), None on a scope with no turret; `moving` or `homing` while it turns.
+- <a id="Status.something_to_stop"></a>`something_to_stop`: `bool` -- Whether a press of STOP has anything to stop (`ScopeSession.something_to_stop`). A `status` event's is as of its run-state edge, as its `axis_positions` are; to follow moves, watch the position and turret events.
+- <a id="Status.turret_status"></a>`turret_status`: `TurretStatus | None` -- The turret's state and slot (`MotionAPI.turret_status`), None on a scope with no turret; `moving` or `homing` while it turns.
 
 <a id="SteadyRule"></a>
 ## `lumascope.SteadyRule`
@@ -14073,7 +14078,7 @@ to one of these steps are refused.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.turret_status`](#MotionAPI.turret_status).  
-Held in: [`Status.turret`](#Status.turret), [`TurretChanged.status`](#TurretChanged.status).
+Held in: [`Status.turret_status`](#Status.turret_status), [`TurretChanged.status`](#TurretChanged.status).
 
 The turret's state and the slot in the light path, read together.
 
@@ -15372,7 +15377,7 @@ The slide a simulated scope is brought up with.
 ### `lumascope.StageAxis`
 
 Returned by: [`MotionAPI.axis_positions`](#MotionAPI.axis_positions), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.target_positions`](#MotionAPI.target_positions).  
-Held in: [`MissingPart.axis`](#MissingPart.axis), [`PositionChanged.axis`](#PositionChanged.axis), [`Status.axes`](#Status.axes).  
+Held in: [`MissingPart.axis`](#MissingPart.axis), [`PositionChanged.axis`](#PositionChanged.axis), [`Status.axis_positions`](#Status.axis_positions).  
 Taken by: [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark).
 
 A stage axis, X, Y or Z: an axis with a position in um.

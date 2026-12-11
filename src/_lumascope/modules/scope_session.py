@@ -541,8 +541,8 @@ class ControlsLock:
     'control',
     'something_to_stop',
     'run_refused',
-    'axes',
-    'turret',
+    'axis_positions',
+    'turret_status',
     'camera_streaming',
     'host_reading',
     'slow_camera_stop',
@@ -556,7 +556,12 @@ class Status:
     event carries it as read at a run-state edge. Each field is read from
     its owner, one after another rather than under one lock, so two fields
     can describe slightly different moments: an axis can read HOMING in
-    ``axes`` a moment before the home appears in ``live_work``.
+    ``axis_positions`` a moment before the home appears in ``live_work``.
+    Each field carries the name of the member it copies but
+    ``camera_streaming``: a fresh read of the camera
+    (``ImagingAPI.read_streaming``), named for the camera in a session-wide
+    record, where ``streaming`` alone would name a held read that does not
+    exist.
 
     Attributes:
         live_work: Everything the session is still doing
@@ -568,17 +573,17 @@ class Status:
             (``ScopeSession.control``).
         something_to_stop: Whether a press of STOP has anything to stop
             (``ScopeSession.something_to_stop``). A ``status`` event's is as
-            of its run-state edge, as its ``axes`` are; to follow moves,
+            of its run-state edge, as its ``axis_positions`` are; to follow moves,
             watch the position and turret events.
         run_refused: The refusal a run's start would give now for the
             scope's state alone, None when the state refuses none. None does not
             promise a run starts: the protocol, an axis's position, the
             camera feed and the interlocks are judged when the run is asked.
-        axes: Each stage axis's state and position, None where the
+        axis_positions: Each stage axis's state and position, None where the
             position is not known (``MotionAPI.axis_positions``): X, Y and
             Z, in um. Moving now: an axis whose state is ``moving`` or
-            ``homing``, or ``turret`` in either.
-        turret: The turret's state and slot (``MotionAPI.turret_status``),
+            ``homing``, or ``turret_status`` in either.
+        turret_status: The turret's state and slot (``MotionAPI.turret_status``),
             None on a scope with no turret; ``moving`` or ``homing`` while
             it turns.
         camera_streaming: Whether the camera is grabbing frames, asked of
@@ -602,8 +607,8 @@ class Status:
     control: ControlSession | None
     something_to_stop: bool
     run_refused: ProtocolRunRefusedError | None
-    axes: dict[StageAxis, AxisPosition]
-    turret: TurretStatus | None
+    axis_positions: dict[StageAxis, AxisPosition]
+    turret_status: TurretStatus | None
     camera_streaming: bool | None
     host_reading: HostReading | None
     slow_camera_stop: SlowCameraStop | None
@@ -1741,8 +1746,8 @@ class ScopeSession:
             'control': self._activity_claim.control,
             'something_to_stop': self.something_to_stop,
             'run_refused': self._sequenced_capture_runner.state_refusal(self._activity_claim),
-            'axes': self.scope.motion.axis_positions,
-            'turret': self.scope.motion.turret_status,
+            'axis_positions': self.scope.motion.axis_positions,
+            'turret_status': self.scope.motion.turret_status,
             'host_reading': self._host_reading,
             'slow_camera_stop': self.scope.imaging.slow_camera_stop,
             'simulator_tier': self._simulator_tier_run,

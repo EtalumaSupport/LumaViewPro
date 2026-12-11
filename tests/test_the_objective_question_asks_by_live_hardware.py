@@ -126,7 +126,7 @@ def test_a_turret_scope_whose_board_did_not_come_up_has_a_turret_in_no_known_slo
         assert session.scope.capabilities.has_turret is True
         unknown = TurretStatus(AxisState.UNKNOWN, None)
         assert session.scope.motion.turret_status == unknown
-        assert session.status.turret == unknown
+        assert session.status.turret_status == unknown
         with pytest.raises(ObjectiveUnknownError) as excinfo:
             session.scope.runtime_state.resolve_current_objective()
         assert excinfo.value.reason == 'slot_unknown'

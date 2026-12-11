@@ -154,9 +154,9 @@ def test_a_board_lost_while_every_axis_is_idle_reads_as_lost(model):
 
         unknown = AxisPosition(AxisState.UNKNOWN, None)
         assert motion.axis_positions == dict.fromkeys(('X', 'Y', 'Z'), unknown)
-        assert session.status.axes == dict.fromkeys(('X', 'Y', 'Z'), unknown)
+        assert session.status.axis_positions == dict.fromkeys(('X', 'Y', 'Z'), unknown)
         turret = TurretStatus(AxisState.UNKNOWN, None) if 'T' in scope.capabilities.axes else None
-        assert (motion.turret_status, session.status.turret) == (turret, turret)
+        assert (motion.turret_status, session.status.turret_status) == (turret, turret)
         assert motion.axes_without_position.keys() - {'T'}
         with pytest.raises(HardwareCommandRefusedError) as refused:
             motion.read_interlocks()

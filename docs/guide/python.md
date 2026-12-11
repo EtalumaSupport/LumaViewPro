@@ -209,7 +209,7 @@ Every record the API answers -- the bring-up record,
 `session.status`, a still's record -- has [`to_dict()`](../api-reference.md#to_dict): its fields as a dict, a
 nested record a dict, an enum value its string, a sequence a list. A path, a
 handle and a running call stay the objects they are, and a key keeps its type:
-`session.status.to_dict()['axes']` is keyed by `StageAxis`. So the dict is not
+`session.status.to_dict()['axis_positions']` is keyed by `StageAxis`. So the dict is not
 JSON, and `json.dumps` of one holding a path raises; a caller that wants JSON
 reads the record over REST. `to_dict()` is for a caller that takes a dict and
 not a record, such as MATLAB's `struct()`:
