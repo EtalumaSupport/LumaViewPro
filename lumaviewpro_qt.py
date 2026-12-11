@@ -193,8 +193,10 @@ def main(argv: list[str]) -> int:
 
     matplotlib.use('Agg')
 
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
+    from _lumascope.lib.build_files import build_file
     from qt.live_view import request_gl_format
     from qt.style import KivyLayoutStyle, kivy_palette
 
@@ -208,6 +210,9 @@ def main(argv: list[str]) -> int:
         # launch has finished draws once and stops.
         make_background_app(app)
     app.setApplicationName('LumaViewPro')
+    # Kivy's icon, the Etaluma sphere: the Dock's on the Mac and every
+    # window's title bar and taskbar button on Windows, not the interpreter's.
+    app.setWindowIcon(QIcon(build_file('data/icons/icon.png')))
     app.setStyle(KivyLayoutStyle())
     app.setPalette(kivy_palette())
 

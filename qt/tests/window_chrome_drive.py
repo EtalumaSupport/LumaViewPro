@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Qt window's chrome is Kivy's: no menu bar, and the control banner over the image's top center.
+"""The Qt window's chrome is Kivy's: its icon, no menu bar, and the control banner over the image's top center.
 
 Run from an installation's root (``qt.testing.make_installation``), with no
 PYTHONPATH:
@@ -7,9 +7,9 @@ PYTHONPATH:
     python -m qt.tests.window_chrome_drive
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
-the start has finished, reads the menu bar, takes a control session as a
-client would, reads the banner, takes control back and closes. It prints,
-on one line after the mark, what it read.
+the start has finished, reads the window's icon and the menu bar, takes a
+control session as a client would, reads the banner, takes control back and
+closes. It prints, on one line after the mark, what it read.
 """
 
 from __future__ import annotations
@@ -25,6 +25,17 @@ REPORT_MARK = 'WINDOW_CHROME_REPORT '
 _report: dict = {}
 
 
+def _shown_icon_is_kivys(window) -> bool:
+    """Whether the window's icon draws as Kivy's ``data/icons/icon.png``, not the interpreter's or none."""
+    from PySide6.QtGui import QIcon
+
+    from _lumascope.lib.build_files import build_file
+
+    shown = window.windowIcon().pixmap(64, 64).toImage()
+    kivys = QIcon(build_file('data/icons/icon.png')).pixmap(64, 64).toImage()
+    return not shown.isNull() and shown == kivys
+
+
 def _drive(host, arguments) -> None:
     from qt.tests.host_drive import Steps
 
@@ -34,6 +45,7 @@ def _drive(host, arguments) -> None:
     def when_started(session) -> None:
         window = host.window
         _report['menus'] = [action.text() for action in window.menuBar().actions()]
+        _report['icon_is_kivys'] = _shown_icon_is_kivys(window)
         banner = window.control_banner
         image = window.live_view
         canvas = window.centralWidget()
