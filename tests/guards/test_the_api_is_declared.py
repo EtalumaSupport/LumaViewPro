@@ -805,8 +805,8 @@ def test_the_walk_is_not_vacuous(marked: dict[str, Marked], rendered: str) -> No
 
 
 # A parameter naming one of these takes a file-system path.
-_PATH_NAMES = Words({'Path', 'PathLike', 'FilePath'})
-_DECLARED_PATH = {'FilePath', 'FilePath | None'}
+_PATH_NAMES = Words({'Path', 'PathLike', 'FilePath', 'ExistingPath'})
+_DECLARED_PATH = {'FilePath', 'FilePath | None', 'ExistingPath', 'ExistingPath | None'}
 # A wire path parameter whose absence would mean the walk lost its way.
 KNOWN_WIRE_PATH = 'ScopeSession.load_protocol parameter file_path'
 
@@ -825,7 +825,7 @@ def test_every_wire_path_is_declared(universe: dict[str, type], marked: dict[str
                 undeclared.append(f'{name} {edge}: {text}')
     assert KNOWN_WIRE_PATH in seen, f'the walk did not reach {KNOWN_WIRE_PATH}'
     assert not undeclared, (
-        'A path parameter on the wire must be annotated FilePath or FilePath | None '
+        'A path parameter on the wire must be annotated FilePath or ExistingPath, or either | None '
         '(_lumascope.modules.api_surface), so a wire client knows which arguments are paths:\n  '
         + '\n  '.join(undeclared)
     )

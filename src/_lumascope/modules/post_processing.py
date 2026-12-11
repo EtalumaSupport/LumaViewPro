@@ -261,10 +261,13 @@ def load_cell_count_method(path: str | os.PathLike) -> CellCountMethod:
     loads is one the count can use.
 
     Raises:
+        PathRefusedError: ``'path_not_found'``, nothing is at ``path``;
+            ``'not_a_file'``, a folder is.
         PostProcessingRefusedError: the file cannot be read, is not a
             method file, or holds a method the count cannot use; the message
             names the file.
     """
+    path = path_utils.existing_file(path)
 
     def refuse(reason: str, problem: str) -> PostProcessingRefusedError:
         return PostProcessingRefusedError(

@@ -64,7 +64,14 @@ from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
 from _lumascope.modules.sequential_io_executor import IOTask
 from _lumascope.modules.stitch_mode import StitchAlgorithm, StitchMode
 from _lumascope.modules.zproject_method import ZProjectMethod
-from _lumascope.modules.api_surface import Admission, FilePath, api, api_fields, host_wiring
+from _lumascope.modules.api_surface import (
+    Admission,
+    ExistingPath,
+    FilePath,
+    api,
+    api_fields,
+    host_wiring,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -931,7 +938,7 @@ class PostProcessingAPI:
     @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
     def build(
         self,
-        folder: FilePath,
+        folder: ExistingPath,
         *,
         zproject: ZProject | None = None,
         stitch: Stitch | None = None,
@@ -1023,7 +1030,7 @@ class PostProcessingAPI:
     @api(admitted_by=(Admission.POST_PROCESSING,))
     def start_build(
         self,
-        folder: FilePath,
+        folder: ExistingPath,
         *,
         zproject: ZProject | None = None,
         stitch: Stitch | None = None,
@@ -1346,7 +1353,7 @@ class PostProcessingAPI:
     @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
     def enhance(
         self,
-        target: FilePath,
+        target: ExistingPath,
         *,
         on_progress: ProgressCallback | None = None,
         on_derived_image: Callable[[np.ndarray, int], None] | None = None,
@@ -1399,7 +1406,7 @@ class PostProcessingAPI:
     @api(admitted_by=(Admission.POST_PROCESSING,))
     def start_enhance(
         self,
-        target: FilePath,
+        target: ExistingPath,
         *,
         on_progress: ProgressCallback | None = None,
         on_derived_image: Callable[[np.ndarray, int], None] | None = None,
@@ -1481,7 +1488,7 @@ class PostProcessingAPI:
         return CELL_COUNT_LIMITS
 
     @api(reads=True)
-    def load_cell_count_method(self, file_path: FilePath) -> CellCountMethod:
+    def load_cell_count_method(self, file_path: ExistingPath) -> CellCountMethod:
         """The cell-count method saved in the file at ``file_path``.
 
         Read on the caller's thread, not the post-processing lane, so a
@@ -1495,6 +1502,8 @@ class PostProcessingAPI:
                 writes it.
 
         Raises:
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``file_path``; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'method_unreadable'``, the
                 file cannot be read or is not a method file;
                 ``'method_invalid'``, it holds a method the count cannot use.
@@ -1590,7 +1599,7 @@ class PostProcessingAPI:
         )
 
     @api(in_process=True, reads=True)
-    def read_cell_count_image(self, file_path: FilePath) -> CellCountImage:
+    def read_cell_count_image(self, file_path: ExistingPath) -> CellCountImage:
         """The image saved at ``file_path``, as ``preview_cell_count`` counts it.
 
         One read answers the pixels with their payload depth, the channel
@@ -1682,7 +1691,7 @@ class PostProcessingAPI:
     @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
     def count_cells(
         self,
-        folder: FilePath,
+        folder: ExistingPath,
         *,
         method: CellCountMethod,
         channel: str | None = None,
@@ -1752,7 +1761,7 @@ class PostProcessingAPI:
     @api(admitted_by=(Admission.POST_PROCESSING,))
     def start_count_cells(
         self,
-        folder: FilePath,
+        folder: ExistingPath,
         *,
         method: CellCountMethod,
         channel: str | None = None,
@@ -1821,7 +1830,7 @@ class PostProcessingAPI:
 
     @api(reads=True)
     def graph_options(
-        self, results: FilePath, *, x: str | None = None, y: str | None = None
+        self, results: ExistingPath, *, x: str | None = None, y: str | None = None
     ) -> GraphOptions:
         """The columns of the cell-count ``results`` file a graph can take, and
         the trendlines the axes given so far take.
@@ -1891,7 +1900,7 @@ class PostProcessingAPI:
     @api(admitted_by=(Admission.POST_PROCESSING,))
     def graph(
         self,
-        results: FilePath | None,
+        results: ExistingPath | None,
         file_path: FilePath,
         *,
         x: str | None,

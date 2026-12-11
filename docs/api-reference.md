@@ -21,6 +21,7 @@ A member's doors are named beside its marks (`enters:`):
 A name in a signature with no section of its own is a type alias: it stands for the type beside it, and `lumascope` does not export it.
 
 - <a id="BoardConfigValue"></a>`BoardConfigValue`: `str | int | float | bool | list | dict | None`
+- <a id="ExistingPath"></a>`ExistingPath`: `str | PathLike[str]`
 - <a id="FilePath"></a>`FilePath`: `str | PathLike[str]`
 - <a id="ProgressCallback"></a>`ProgressCallback`: `Callable[[float, str | None], None]`
 - <a id="SettableAutoMode"></a>`SettableAutoMode`: `Literal[CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS]`
@@ -2011,7 +2012,7 @@ Call it once, after `create`.
 ### `ScopeSession.load_protocol`
 
 ```python
-def load_protocol(self, file_path: FilePath) -> Protocol
+def load_protocol(self, file_path: ExistingPath) -> Protocol
 ```
 
 Marks: enters: `guarded_write`.  
@@ -4609,7 +4610,7 @@ The post-processing builds, each run on the post-processing lane.
 ```python
 def build(
     self,
-    folder: FilePath,
+    folder: ExistingPath,
     *,
     zproject: ZProject | None = None,
     stitch: Stitch | None = None,
@@ -4681,7 +4682,7 @@ out.
 ```python
 def start_build(
     self,
-    folder: FilePath,
+    folder: ExistingPath,
     *,
     zproject: ZProject | None = None,
     stitch: Stitch | None = None,
@@ -4784,7 +4785,7 @@ methods bound get most of the travel.
 ```python
 def count_cells(
     self,
-    folder: FilePath,
+    folder: ExistingPath,
     *,
     method: CellCountMethod,
     channel: str | None = None,
@@ -4841,7 +4842,7 @@ The results table, the method file, how many images were counted, each image lef
 ```python
 def start_count_cells(
     self,
-    folder: FilePath,
+    folder: ExistingPath,
     *,
     method: CellCountMethod,
     channel: str | None = None,
@@ -4900,7 +4901,7 @@ The default cell-count method, for `count_cells(method=)`:
 ```python
 def enhance(
     self,
-    target: FilePath,
+    target: ExistingPath,
     *,
     on_progress: ProgressCallback | None = None,
     on_derived_image: Callable[[np.ndarray, int], None] | None = None,
@@ -4950,7 +4951,7 @@ Each derived file, the folder they are in, and the outcome in words.
 ```python
 def start_enhance(
     self,
-    target: FilePath,
+    target: ExistingPath,
     *,
     on_progress: ProgressCallback | None = None,
     on_derived_image: Callable[[np.ndarray, int], None] | None = None,
@@ -5013,7 +5014,7 @@ Every other build, and a folder not there yet, at the live folder.
 ```python
 def graph(
     self,
-    results: FilePath | None,
+    results: ExistingPath | None,
     file_path: FilePath,
     *,
     x: str | None,
@@ -5065,7 +5066,7 @@ The PNG written and the outcome in words.
 ```python
 def graph_options(
     self,
-    results: FilePath,
+    results: ExistingPath,
     *,
     x: str | None = None,
     y: str | None = None,
@@ -5100,7 +5101,7 @@ filling its choices does not wait behind a build.
 ### `PostProcessingAPI.load_cell_count_method`
 
 ```python
-def load_cell_count_method(self, file_path: FilePath) -> CellCountMethod
+def load_cell_count_method(self, file_path: ExistingPath) -> CellCountMethod
 ```
 
 Marks: reads (changes nothing).  
@@ -5120,11 +5121,12 @@ once.
 
 **Raises**
 
+- `PathRefusedError`: `'path_not_found'`, nothing is at `file_path`; `'not_a_file'`, a folder is.
 - `PostProcessingRefusedError`: `'method_unreadable'`, the file cannot be read or is not a method file; `'method_invalid'`, it holds a method the count cannot use. The message names the file.
 
 **Outcomes by REST status**
 
-- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_unreadable`](#reason-method_unreadable), [`method_invalid`](#reason-method_invalid)
+- 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_unreadable`](#reason-method_unreadable), [`method_invalid`](#reason-method_invalid)
 
 <a id="PostProcessingAPI.preview_cell_count"></a>
 ### `PostProcessingAPI.preview_cell_count`
@@ -5175,7 +5177,7 @@ the image's color, brightened to full, and orange on gray.
 ### `PostProcessingAPI.read_cell_count_image`
 
 ```python
-def read_cell_count_image(self, file_path: FilePath) -> CellCountImage
+def read_cell_count_image(self, file_path: ExistingPath) -> CellCountImage
 ```
 
 Marks: in-process; reads (changes nothing).
@@ -14495,7 +14497,7 @@ The `Outcome` the API reports for `exception`: its kind, title, words and remedy
 ## `lumascope.read_file_record`
 
 ```python
-def read_file_record(path: FilePath) -> dict | None
+def read_file_record(path: ExistingPath) -> dict | None
 ```
 
 Marks: in-process.
@@ -14519,10 +14521,12 @@ The record, a dict keyed by the facts the reference's Saved-file facts table nam
 
 **Raises**
 
-- `InputFramesUnusableError`: `'image_unreadable'`, the path does not exist, the file cannot be opened or decoded (a ValueError), or its record states a fact that does not parse (a time that is no time, a scale that is no number).
+- `PathRefusedError`: `'path_not_found'`, nothing is at `path`; `'not_a_file'`, a folder is.
+- `InputFramesUnusableError`: `'image_unreadable'`, the file cannot be opened or decoded (a ValueError), or its record states a fact that does not parse (a time that is no time, a scale that is no number).
 
 **Outcomes**
 
+- [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file)
 - [`InputFramesUnusableError`](#InputFramesUnusableError): [`image_unreadable`](#reason-image_unreadable)
 
 ## Closed sets

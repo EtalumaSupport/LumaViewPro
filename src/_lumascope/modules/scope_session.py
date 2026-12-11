@@ -164,6 +164,7 @@ from _lumascope.modules.sequential_io_executor import (
 from _lumascope.modules.api_surface import (
     API,
     Admission,
+    ExistingPath,
     FilePath,
     ProgressCallback,
     api,
@@ -3305,7 +3306,7 @@ class ScopeSession:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def load_protocol(self, file_path: FilePath) -> 'Protocol':
+    def load_protocol(self, file_path: ExistingPath) -> 'Protocol':
         """Load the protocol at ``file_path`` and put the scope on its plate.
 
         A protocol's positions are stated against the plate it names, so it

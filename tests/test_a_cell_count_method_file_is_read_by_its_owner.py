@@ -170,9 +170,9 @@ def test_a_file_that_is_not_a_usable_method_is_refused_naming_it(
 
 def test_a_missing_file_is_refused_naming_it(post, tmp_path):
     path = str(tmp_path / 'nowhere.json')
-    with pytest.raises(PostProcessingRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         post.load_cell_count_method(path)
-    assert refused.value.reason == 'method_unreadable'
+    assert refused.value.reason == 'path_not_found'
     assert path in str(refused.value)
 
 

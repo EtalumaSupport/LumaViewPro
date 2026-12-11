@@ -233,8 +233,9 @@ saved file's record into one dict, whatever container holds it and whichever
 build wrote it: its keys are the API's words, the same in every container,
 and each value is typed (`pixel_size_um` a number, `dark` a bool, `datetime` a
 time, a structured fact such as `objective` a dict of its fields). It answers
-None for a file that carries no record (a PNG, another program's TIFF), and
-refuses a file it cannot open or whose record does not parse
+None for a file that carries no record (a PNG, another program's TIFF),
+refuses a path that names nothing (`PathRefusedError`, `'path_not_found'`),
+and refuses a file it cannot open or whose record does not parse
 (`'image_unreadable'`). The reference's saved-file facts table gives each
 key's unit. The Plane block is LumaViewPro's own, its names OME's and
 LumaViewPro's, kept for the readers that parse it, so a key and its Plane name
