@@ -142,6 +142,7 @@ def main() -> None:
     installation = Installation(ROOT)
     with isolated_session(installation) as session:
         from qt.dispatch import QtScheduler, install_ui_dispatcher
+        from _lumascope.rest.server import ServedBeside
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
         from qt.panels.motion_stage_map import StageMap
@@ -172,6 +173,7 @@ def main() -> None:
             stage_map=StageMap(session, protocol=lambda: None),
             open_channel_panel=lambda: None,
             protocol_editor=lambda: None,
+            rest=ServedBeside(lambda session: session.shutdown()),
         )
         # The panel in its sidebar, in a window at the main window's least size:
         # Object Analysis opens at 85% of the window, as Kivy's popup.

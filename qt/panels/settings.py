@@ -424,7 +424,7 @@ class MicroscopeSettingsPanel(Panel):
         from qt.panels.settings_advanced import AdvancedSettingsDialog
 
         if self._advanced is None:
-            self._advanced = AdvancedSettingsDialog(self.session, self.window())
+            self._advanced = AdvancedSettingsDialog(self.session, self.context.rest, self.window())
         self._advanced.show()
         self._advanced.raise_()
         self._advanced.activateWindow()

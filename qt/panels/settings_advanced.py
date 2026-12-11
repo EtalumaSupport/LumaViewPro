@@ -57,6 +57,7 @@ from qt.panels.settings_controls import (
 )
 
 if TYPE_CHECKING:
+    from _lumascope.rest.server import ServedBeside
     from lumascope import SettingsChanged
 
 
@@ -96,9 +97,10 @@ class _CapSlider(QWidget):
 class AdvancedSettingsDialog(QDialog):
     """The dialog; ``redraw`` shows every row's stored value and the hardware's gates."""
 
-    def __init__(self, session: ScopeSession, parent: QWidget | None) -> None:
+    def __init__(self, session: ScopeSession, rest: ServedBeside, parent: QWidget | None) -> None:
         super().__init__(parent)
         self.session = session
+        self._served = rest
         self.setWindowTitle('Advanced Settings')
         self.setModal(False)
         self.setMinimumWidth(460)
@@ -403,11 +405,7 @@ class AdvancedSettingsDialog(QDialog):
 
         stim = caps.has_firmware_stim
         show_row(self._rows.widget(STIMULATION_ROW), stim)
-        # The Qt window starts no REST server, whatever the settings say.
-        rest_enabled = session.setting('rest_api.enabled')
-        self._rest.setText(
-            'REST server: ' + ('Not served by the Qt window' if rest_enabled else 'Off')
-        )
+        self._rest.setText('REST server: ' + self._served.line)
 
         # Offered unless the camera answered it lacks the mode: an unknown
         # (its probe failed at bring-up) is offered, and the member asks the

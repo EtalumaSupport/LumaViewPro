@@ -78,6 +78,7 @@ def main() -> None:
         from _lumascope.modules.acquire_mode import AcquireMode
         from _lumascope.modules.caller import Caller, calling
 
+        from _lumascope.rest.server import ServedBeside
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
         from qt.panels.motion_stage_map import StageMap
@@ -123,6 +124,7 @@ def main() -> None:
                 stage_map=StageMap(session, protocol=lambda: None),
                 open_channel_panel=lambda: channel_panel_opens.append(True),
                 protocol_editor=lambda: None,
+                rest=ServedBeside(lambda session: session.shutdown()),
             )
         )
         # The section's page as the window builds it: the panel, its runs footer under it.

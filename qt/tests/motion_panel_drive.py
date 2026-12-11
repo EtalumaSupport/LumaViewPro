@@ -53,6 +53,7 @@ def main() -> None:
     report: dict = {'outcomes': []}
     with isolated_session(INSTALLATION) as session:
         install_ui_dispatcher()
+        from _lumascope.rest.server import ServedBeside
         from qt.panels import PanelContext
         from qt.dispatch import QtScheduler
         from qt.objective_question import ObjectiveAsker
@@ -115,6 +116,7 @@ def main() -> None:
             stage_map=StageMap(session, protocol=lambda: editors[0].protocol),
             open_channel_panel=lambda: None,
             protocol_editor=lambda: editors[0],
+            rest=ServedBeside(lambda session: session.shutdown()),
         )
         editors.append(ProtocolPanel(context))
         panel = MotionPanel(context)

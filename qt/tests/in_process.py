@@ -35,6 +35,7 @@ def panel_context(session):
     from qt.dispatch import QtScheduler
     from qt.objective_question import ObjectiveAsker
     from qt.panels.motion_stage_map import StageMap
+    from _lumascope.rest.server import ServedBeside
     from qt.panels import PanelContext
 
     return PanelContext(
@@ -45,6 +46,7 @@ def panel_context(session):
         stage_map=StageMap(session, protocol=lambda: None),
         open_channel_panel=lambda: None,
         protocol_editor=lambda: None,
+        rest=ServedBeside(lambda session: session.shutdown()),
     )
 
 

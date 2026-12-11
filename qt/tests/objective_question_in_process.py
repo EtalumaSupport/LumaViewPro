@@ -218,6 +218,7 @@ def test_none_told_while_the_box_is_open_closes_it_and_settles(started, window, 
 
 def _motion_panel(session, asker):
     from qt.dispatch import QtScheduler
+    from _lumascope.rest.server import ServedBeside
     from qt.panels import PanelContext
     from qt.panels.motion import MotionPanel
     from qt.panels.motion_stage_map import StageMap
@@ -232,6 +233,7 @@ def _motion_panel(session, asker):
             stage_map=StageMap(session, protocol=lambda: None),
             open_channel_panel=lambda: None,
             protocol_editor=lambda: None,
+            rest=ServedBeside(lambda session: session.shutdown()),
         )
     )
 

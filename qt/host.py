@@ -46,6 +46,7 @@ from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.rest.server import ServedBeside
 from qt.live_view import GL_VERSION_NEEDED
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
 from qt.main_window import MainWindow, work_item_text
@@ -156,6 +157,9 @@ class QtHost:
         self.started: concurrent.futures.Future[None] = concurrent.futures.Future()
         self.closed: concurrent.futures.Future[None] = concurrent.futures.Future()
         self.presenter = OutcomePresenter(self.with_the_session)
+        # The REST server beside the window, made here so every close finds
+        # it, a close during bring-up included.
+        self.rest = ServedBeside(self._shut_the_session_down)
         self.window = MainWindow(options.title, self.request_close)
         self.presenter.set_parent(self.window)
         self._closing_begun = False
@@ -238,7 +242,7 @@ class QtHost:
     def _fit(self, session: ScopeSession) -> None:
         self._fitted = True
         self.hold_watch.set_session(session)
-        self.window.fit(session)
+        self.window.fit(session, self.rest)
         # The session's metrics, started at the startup motion's end, log
         # this display's drawn rate beside the camera's.
         session.attach_metrics_display(self.window.live_view)
@@ -261,6 +265,10 @@ class QtHost:
         self.window.panels_started()
         self._ask_about_rejected_settings(session)
         self.window.objective.start_asking(self._start_questions_settled)
+        # Served after the metrics, which the session started at the startup
+        # motion's end. A port already taken is reported, and the window runs
+        # on without a server.
+        gui_request.run_unasked(lambda: self.rest.start(session), 'START_REST_SERVER')
         # The last step: from here the loop's handler reports a raise and
         # the window stays up.
         self.loop_handler.started = True
@@ -386,6 +394,10 @@ class QtHost:
         self._closing_begun = True
         self.hold_watch.stop()
         if self._fitted:
+            # A client's take_control landing after the take-back below would
+            # hold the scope again and refuse the close's Discard, so the
+            # server refuses every call first.
+            self.rest.refuse_calls()
             gui_request.run_unasked(self.session.take_back_control, 'CLOSE_TAKE_BACK_CONTROL')
             self.window.release()
 
@@ -421,7 +433,7 @@ class QtHost:
         if self._close_request is not None:
             return
         self._close_request = session.start_request(
-            lambda: self._shut_the_session_down(session), label='CLOSE'
+            lambda: self.rest.end_session(session), label='CLOSE'
         )
         timer = QTimer(self.window)
         timer.setInterval(int(CLOSE_WATCH_S * 1000))
@@ -454,6 +466,9 @@ class QtHost:
     @staticmethod
     def _shut_the_session_down(session: ScopeSession) -> None:
         """The session's close, as the GUI; a held control session was taken back before it.
+
+        Called by ``rest.end_session``: inside the REST server's close while
+        it serves, so its clients are answered, else directly.
 
         Its raise is the request door's to report, once, to the log; the
         watch sees the request settle and the window quits.
@@ -505,7 +520,7 @@ class QtHost:
         logger.info('[LVP Qt    ] the loop ended with the session open; closing it')
         if not self._closing_begun:
             self._prepare_the_close()
-        gui_request.run_unasked(lambda: self._shut_the_session_down(session), 'CLOSE')
+        gui_request.run_unasked(lambda: self.rest.end_session(session), 'CLOSE')
 
     def dispose(self) -> None:
         """Delete the window while the application still exists; after the event loop has returned.

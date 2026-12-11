@@ -39,6 +39,7 @@ from _lumascope.modules.caller import Caller, calling  # noqa: E402
 from _lumascope.modules.channel_record import Modality  # noqa: E402
 from _lumascope.modules.scope_session import ScopeSession  # noqa: E402
 from qt.dispatch import QtScheduler, advance_input, install_ui_dispatcher  # noqa: E402
+from _lumascope.rest.server import ServedBeside  # noqa: E402
 from qt.panels import PanelContext  # noqa: E402
 from qt.objective_question import ObjectiveAsker  # noqa: E402
 from qt.panels.motion_stage_map import StageMap  # noqa: E402
@@ -146,6 +147,7 @@ def main() -> None:
         stage_map=StageMap(session, protocol=lambda: None),
         open_channel_panel=lambda: None,
         protocol_editor=lambda: editors[0],
+        rest=ServedBeside(lambda session: session.shutdown()),
     )
     # The window's protocol panel, whose open protocol To All Steps writes.
     editors.append(ProtocolPanel(context))

@@ -470,3 +470,77 @@ def test_a_loop_that_ends_during_bring_up_stops_it_rather_than_waiting_it_out():
         'bring_up_ended_with': 'CancelledError',
         'started': False,
     }, report
+
+
+def _run_rest_beside_drive(installation, port: int) -> dict:
+    """Turn REST on at ``port`` in ``installation``'s settings, run ``rest_beside_drive`` there and return its report."""
+    import os
+    import subprocess
+    import sys
+
+    settings_path = installation.root / 'data' / 'settings.json'
+    settings = json.loads(settings_path.read_text())
+    settings['rest_api']['enabled'] = True
+    settings['rest_api']['port'] = port
+    settings_path.write_text(json.dumps(settings, indent=2))
+    environment = dict(os.environ)
+    environment.pop('PYTHONPATH', None)
+    done = subprocess.run(
+        [sys.executable, '-m', 'qt.tests.rest_beside_drive'],
+        cwd=installation.root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert done.returncode == 0, done.stderr[-4000:]
+    mark = 'REST_BESIDE_REPORT '
+    line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+    return json.loads(line[len(mark) :])
+
+
+def test_with_rest_on_a_client_reaches_the_scope_beside_the_window_and_the_close_ends_the_server():
+    """``rest_api.enabled`` true serves the session beside the Qt window, as beside Kivy's.
+
+    A client's status call is answered while the window is up, Advanced
+    Settings names where it is served, and the window's close closes the
+    session and the server with it: the port takes no connection after.
+    """
+    import socket
+
+    with socket.create_server(('127.0.0.1', 0)) as probe:
+        port = probe.getsockname()[1]
+    installation = make_installation(prefix='lvp_qt_rest_test_')
+    try:
+        report = _run_rest_beside_drive(installation, port)
+    finally:
+        installation.remove()
+    assert report.get('raised') is None, report
+    assert report['exit'] == 0
+    assert report['status_code'] == 200, report
+    assert report['advanced_line'].startswith(f'REST server: Serving 127.0.0.1:{port}'), report
+    assert report['posts'] == []
+    assert report['lifecycle'] == 'closed'
+    assert report['port_after_close'] == 'refuses'
+
+
+def test_with_rest_on_a_port_already_taken_is_shown_once_and_the_window_runs_without_a_server():
+    """A REST start the port refuses is reported once, where the start is, and the window runs and closes without a server.
+
+    Advanced Settings says it was not started and why, in the system's own
+    words; the close closes the session directly.
+    """
+    import socket
+
+    installation = make_installation(prefix='lvp_qt_rest_taken_test_')
+    try:
+        with socket.create_server(('127.0.0.1', 0)) as taken:
+            report = _run_rest_beside_drive(installation, taken.getsockname()[1])
+    finally:
+        installation.remove()
+    assert report.get('raised') is None, report
+    assert report['exit'] == 0
+    assert report['posts'] == [{'shown': True}]
+    assert report['advanced_line'].startswith('REST server: Not started ('), report
+    assert 'status_code' not in report
+    assert report['lifecycle'] == 'closed'

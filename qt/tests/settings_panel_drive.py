@@ -42,6 +42,7 @@ def _pump(app, seconds: float) -> None:
 def main() -> None:
     app = QApplication.instance() or QApplication(['drive', '-platform', 'offscreen'])
     from _lumascope.modules.scope_session import ScopeSession
+    from _lumascope.rest.server import ServedBeside
     from qt.panels import PanelContext
     from qt.objective_question import ObjectiveAsker
     from qt.panels.motion_stage_map import StageMap
@@ -59,6 +60,7 @@ def main() -> None:
                 stage_map=StageMap(session, protocol=lambda: None),
                 open_channel_panel=lambda: None,
                 protocol_editor=lambda: None,
+                rest=ServedBeside(lambda session: session.shutdown()),
             )
         )
         window.setCentralWidget(panel)

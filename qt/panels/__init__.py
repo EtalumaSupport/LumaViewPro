@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from _lumascope.modules.scope_session import ScopeSession
+    from _lumascope.rest.server import ServedBeside
     from qt.dispatch import QtScheduler
     from qt.live_view import LiveView
     from qt.objective_question import ObjectiveAsker
@@ -116,6 +117,8 @@ class PanelContext:
             protocol open in it (``protocol``) and the redraw of its steps
             once another panel has written them (``steps_changed``), as
             Kivy's channel drawer reaches its protocol settings.
+        rest: The window's REST server beside it, whose ``line`` Advanced
+            Settings shows.
     """
 
     session: ScopeSession
@@ -125,6 +128,7 @@ class PanelContext:
     stage_map: StageMap
     open_channel_panel: Callable[[], None]
     protocol_editor: Callable[[], ProtocolPanel]
+    rest: ServedBeside
 
 
 class Panel(QWidget):

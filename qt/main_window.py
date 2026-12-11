@@ -53,6 +53,7 @@ from qt.style import ROUNDED_BUTTON_SHEET, kivy_font
 if TYPE_CHECKING:
     from _lumascope.modules.live_work import WorkItem
     from _lumascope.modules.scope_session import ScopeSession
+    from _lumascope.rest.server import ServedBeside
     from qt.panels.protocol import ProtocolPanel
 
 logger = logging.getLogger('LVP.qt.main_window')
@@ -319,8 +320,11 @@ class MainWindow(QMainWindow):
 
     # ---- fitting over the session ----
 
-    def fit(self, session: ScopeSession) -> None:
-        """Build the live view and every registered panel over ``session``; on the UI thread, once."""
+    def fit(self, session: ScopeSession, rest: ServedBeside) -> None:
+        """Build the live view and every registered panel over ``session``; on the UI thread, once.
+
+        ``rest`` is the host's REST server beside the window, for the panels.
+        """
         self._session = session
         live_view = LiveView(session)
         self.live_view = live_view
@@ -340,6 +344,7 @@ class MainWindow(QMainWindow):
             stage_map=stage_map,
             open_channel_panel=self._open_channel_panel,
             protocol_editor=self._protocol_editor,
+            rest=rest,
         )
         built = []
         for index, line in enumerate(PANELS):
