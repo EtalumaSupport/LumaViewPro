@@ -266,6 +266,7 @@ class _AnsweringPort:
         self._unread = bytearray()
         self.timeout = None
         self.asked = []
+        self.closed = False
 
     @property
     def in_waiting(self):
@@ -286,7 +287,7 @@ class _AnsweringPort:
         return taken
 
     def close(self):
-        pass
+        self.closed = True
 
 
 class _OnePortBackend:

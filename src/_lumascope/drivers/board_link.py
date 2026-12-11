@@ -168,8 +168,18 @@ def is_a_status_line_of_this_language(text: str) -> bool:
 
 
 def key_values(words: str) -> dict[str, str]:
-    """``key=value`` words by key."""
-    return dict(word.split('=', 1) for word in words.split())
+    """``key=value`` words by key.
+
+    Raises:
+        BoardReplyUnreadableError: a word holds no ``=``.
+    """
+    stated = {}
+    for word in words.split():
+        key, mark, value = word.partition('=')
+        if not mark:
+            raise BoardReplyUnreadableError(f'the word {word!r} of {words!r} is no key=value')
+        stated[key] = value
+    return stated
 
 
 @dataclass(frozen=True)
@@ -387,18 +397,21 @@ class LinkedBoard:
             except serial.SerialException as ex:
                 logger.warning(f'{self.LABEL} {info.device} could not be opened: {ex}')
                 continue
+            # The judgement of what answered sits in this one try, so the
+            # port is closed on any raise: a port left open refuses every
+            # later open of it in the process.
             try:
                 reply = link.ask('INFO', timeout_s=REPLY_TIMEOUT_S)
+                stated = key_values(reply.values)
             except (BoardNoReplyError, BoardReplyUnreadableError) as ex:
                 # Not this language: a field board, or a board answering
                 # nothing. The field driver is the one that judges those.
                 link.close()
                 logger.info(f'{self.LABEL} {info.device} is not a 5.0 board; closed ({ex})')
                 continue
-            except HardwareError:
+            except BaseException:
                 link.close()
                 raise
-            stated = key_values(reply.values)
             if (
                 stated.get('board') != self.BOARD_WORD
                 or stated.get('proto') not in PROTOCOL_VERSIONS

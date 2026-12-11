@@ -264,3 +264,17 @@ def test_a_5_0_led_board_that_states_no_limits_fails_the_connect():
 
     with pytest.raises(BoardReplyUnreadableError, match='no channels, max or total'):
         El0940LedBoard(backend=_OneLedPortBackend(port))
+
+
+def test_an_info_holding_a_word_that_is_no_key_value_closes_the_port_it_opened():
+    """A port left open refuses every later open of it in the process, so
+    the connect closes it whatever its judgement of the answer raised."""
+    # a stand-in by design: no simulator fault changes a reply's '=' (a
+    # simulator gap: the change faults change letters and digits alone).
+    port = _AnsweringPort(
+        {'INFO': ['+ HEAP INFO OFF ON REPL', 'OK board=led fw5.0.0 proto=1 channels=8']}
+    )
+
+    board = El0940LedBoard(backend=_OneLedPortBackend(port))
+
+    assert (board.found, port.closed) == (False, True)

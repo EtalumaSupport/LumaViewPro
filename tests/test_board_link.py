@@ -236,6 +236,16 @@ def test_every_exchange_is_in_the_serial_trace_with_what_it_ended_in(wired, capl
     assert re.search(r"b'>ON 5#\w\w\\n' -> BoardReportedError \(\d", refused), refused
 
 
+def test_key_values_reads_each_word_by_key_and_a_word_with_no_mark_is_unreadable():
+    assert board_link.key_values('board=led fw=5.0.0 a=b=c') == {
+        'board': 'led',
+        'fw': '5.0.0',
+        'a': 'b=c',
+    }
+    with pytest.raises(BoardReplyUnreadableError, match=r"'fw5\.0\.0'"):
+        board_link.key_values('board=led fw5.0.0')
+
+
 @pytest.mark.firmware_tier
 def test_the_link_writes_no_timeout_to_its_port_after_the_open():
     """On Windows a timeout written to the port reconfigures it, and bytes
