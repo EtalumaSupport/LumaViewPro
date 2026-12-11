@@ -382,6 +382,13 @@ def run_loop_ready_runner(step, n_scans=1, **state):
     # frame, its moves queued on the io executor mock.
     runner._scope.capabilities.has_turret = False
     stand_in_step_targets(runner._scope, plate_to_stage=(0.0, 0.0))
+    # Every move the run starts arrives: the move back to the first step
+    # between scans is waited and judged, and a bare mock's operation
+    # answers its exception() with a mock, a failure.
+    arrived = concurrent.futures.Future()
+    arrived.set_result(None)
+    runner._scope.motion.start_move_xy.return_value = arrived
+    runner._scope.motion.start_move_z.return_value = arrived
     runner._cleanup = MagicMock()
     # The loop's first act takes the camera: it snapshots the camera and
     # takes the auto-gain arm out of that snapshot. A bare mock snapshot

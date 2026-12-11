@@ -47,6 +47,11 @@ if TYPE_CHECKING:
 from _lumascope.modules.run_events import StepStarted, deliver
 
 
+# How often a wait on the run's moves looks for the run's abort; a Stop is
+# heard within this.
+_MOVE_POLL_S = 0.01
+
+
 def _ending_of_a_failed_autofocus(failed: BaseException) -> RunEnding:
     """How a single-autofocus run ends when its autofocus did not focus, in its words."""
     if isinstance(failed, AutofocusOutOfTravelError):
@@ -547,9 +552,11 @@ class ProtocolStepRunner:
         door on the lane, and a refusal raises rather than letting the step
         capture wherever the last move left the stage; a refusal of either
         axis moves neither. X, Y and Z are started one after another and
-        travel together; the run's tick waits for them by polling
-        ``is_any_axis_moving`` and judges them before the step commits
-        (``_raise_a_stopped_move``).
+        travel together; within a scan the run's tick waits for them by
+        polling ``is_any_axis_moving`` and judges them before the step
+        commits (``_raise_a_stopped_move``). The move back to the first step
+        between scans has no tick after it: it is judged when it ends
+        (``raise_a_failed_move_or_return_on_abort``).
         """
         move = self._p._scope.motion.start_move_xy(x_um, y_um)
         self._p._step_moves.append(move)
@@ -577,6 +584,32 @@ class ProtocolStepRunner:
         for move in moves:
             failure = move.exception()
             if isinstance(failure, MoveStoppedError):
+                raise failure
+
+    def raise_a_failed_move_or_return_on_abort(self) -> None:
+        """Wait for the moves started since the last step committed to end, and raise the first that failed; return at once on the run's abort.
+
+        For the move back to the first step between scans, which no step's
+        tick follows: unjudged, a motor board lost while it traveled left the
+        run in its period wait until the next scan's first move was refused
+        or the connection check came round. Every failure is raised, for the
+        run loop's classification to decide (a lost part, a lost position, a
+        STOP, else one strike), and a failure inside a scan reaches it the
+        same way.
+
+        Polled against the abort rather than waited: a Stop only signals the
+        run and does not halt the stage, so a wait on the moves alone would
+        hold the Stop until they arrived. ``done()`` only says when to read a
+        move; ``exception()`` says how it ended, after its listeners have run.
+        """
+        p = self._p
+        moves, p._step_moves = p._step_moves, []
+        while not all(move.done() for move in moves):
+            if p._aborted.wait(_MOVE_POLL_S):
+                return
+        for move in moves:
+            failure = move.exception()
+            if failure is not None:
                 raise failure
 
     def _move_turret_on_the_motion_lane(self, slot: int) -> None:

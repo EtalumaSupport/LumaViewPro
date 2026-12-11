@@ -14,12 +14,19 @@ the leg's refusal would tell the loss a second time, as "Protocol cleanup
 issues" beside the ending. The outcome still names each such leg as not
 put back.
 
+A time-lapse's move back to its first step between scans is judged when it
+ends, not at the next scan: a motor board lost while it travels ends the
+run as the move fails, and a Stop sent while it travels is not held for
+its arrival.
+
 Driven end to end on the simulated scope: the part leaves as the run's
-first step starts.
+first step starts, or while the between-scan move travels.
 """
 
 import contextlib
+import datetime
 import threading
+import time
 
 import pytest
 
@@ -36,6 +43,12 @@ from tests.test_autofocus_all_steps_writes_the_focus import (
     _three_steps,
 )
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
+from tests.test_run_refusal_contract import _build_real_protocol
+from tests.test_a_stop_press_ends_the_live_run import (  # noqa: F401 -- fixture
+    _HOLD_WAIT_S,
+    _steps,
+    session,
+)
 
 
 @contextlib.contextmanager
@@ -215,3 +228,91 @@ class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
         assert outcome.unconnected_parts == (Board.LED,), outcome
         assert 'Restore LED states' in outcome.cleanup_failures, outcome.cleanup_failures
         assert cleanup_reported == [], cleanup_reported
+
+
+def _a_timelapse_of_two_places(period_s):
+    """Three scans of two steps at different X, so the move back to the first step drives X."""
+    protocol = _build_real_protocol(_steps(40.0, 80.0))
+    protocol.modify_time_params(
+        period=datetime.timedelta(seconds=period_s),
+        duration=datetime.timedelta(seconds=2.5 * period_s),
+    )
+    return protocol
+
+
+@contextlib.contextmanager
+def _the_return_held_after_scan_0(session):
+    """Events that hold the X move after the first scan, and an event set once it travels, held.
+
+    The hold is the simulator's: the move's command is accepted and X halts
+    part of the way, never arriving, so what follows lands while the
+    between-scan move is in flight.
+    """
+    held = threading.Event()
+    waiters = []
+
+    def _scan_ended(ended):
+        if ended.scan_index != 0:
+            return
+        hold = session.scope.simulation.start_hold_axis('X')
+
+        def _wait_for_the_hold():
+            hold.result(_HOLD_WAIT_S)
+            held.set()
+
+        waiter = threading.Thread(target=_wait_for_the_hold, name='hold waiter')
+        waiter.start()
+        waiters.append(waiter)
+
+    try:
+        yield RunEvents(scan_ended=_scan_ended), held
+    finally:
+        for waiter in waiters:
+            waiter.join(_HOLD_WAIT_S)
+
+
+class TestABetweenScanMoveIsJudgedWhenItEnds:
+    def test_a_motor_board_lost_during_it_ends_the_run_as_the_move_fails(self, session, tmp_path):
+        """Before: the run went on into its period wait and ended at the next
+        scan's refusal or the 30 s connection check, about 30 s after the
+        loss at a one-minute period. The move fails 3 s after the loss (the
+        motion monitor's lost-board fault)."""
+        with _the_return_held_after_scan_0(session) as (events, held):
+            run = session.protocol_runner.start_protocol(
+                _a_timelapse_of_two_places(period_s=60.0),
+                parent_dir=str(tmp_path),
+                events=events,
+            )
+            assert held.wait(_HOLD_WAIT_S), 'the between-scan move never reached its hold'
+            session.scope.simulation.unplug(Board.MOTOR)
+            lost_at = time.monotonic()
+            outcome = run.result(timeout=WAIT_S)
+            ended_after_s = time.monotonic() - lost_at
+
+        assert (outcome.status, outcome.reason) == ('failed', 'hardware_disconnected'), outcome
+        assert outcome.unconnected_parts == (Board.MOTOR,), outcome
+        assert ended_after_s < 10.0, (
+            f'the run ended {ended_after_s:.1f} s after the motor board was lost '
+            'mid-move: it waited for the next scan or the connection check'
+        )
+
+    def test_a_stop_sent_during_it_is_not_held_for_its_arrival(self, session, tmp_path):
+        """The held move never arrives, so a run that waited for the move
+        before hearing its Stop would not end at all."""
+        with _the_return_held_after_scan_0(session) as (events, held):
+            run = session.protocol_runner.start_protocol(
+                _a_timelapse_of_two_places(period_s=60.0),
+                parent_dir=str(tmp_path),
+                events=events,
+            )
+            assert held.wait(_HOLD_WAIT_S), 'the between-scan move never reached its hold'
+            stopped_at = time.monotonic()
+            run.stop()
+            outcome = run.result(timeout=WAIT_S)
+            ended_after_s = time.monotonic() - stopped_at
+
+        assert (outcome.status, outcome.reason) == ('aborted', 'stopped'), outcome
+        assert ended_after_s < 5.0, (
+            f'the run ended {ended_after_s:.1f} s after its Stop, sent while the '
+            'between-scan move travelled'
+        )
