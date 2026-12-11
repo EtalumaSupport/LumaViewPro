@@ -83,7 +83,7 @@ def test_a_line_is_read_as_one_of_the_four_kinds_or_as_none():
         b'OK': ReplyLine('OK', '', None),
         b'ERR HW_ERROR ZeroDivisionError #a': ReplyLine('ERR', 'HW_ERROR ZeroDivisionError', 'a'),
         b'ERR BAD_PARAM': ReplyLine('ERR', 'BAD_PARAM', None),
-        b'+ HEAP INFO REPL': ReplyLine('+', 'HEAP INFO REPL', None),
+        b'+ HEAP INFO': ReplyLine('+', 'HEAP INFO', None),
         b'! BOOT board=led fw=5.0.0': ReplyLine('!', 'BOOT board=led fw=5.0.0', None),
         # The first piece of a reply the bridge split, read as a line.
         b'R': None,
@@ -114,7 +114,7 @@ def wired(request):
 def test_a_reply_is_read_to_its_status_line(wired):
     link, _board, _port, micropython = wired
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
-    assert reply.data == ('HEAP INFO OFF ON REPL',)
+    assert reply.data == ('HEAP INFO OFF ON',)
     assert re.fullmatch(
         r'board=led fw=5\.0\.0 build=[0-9a-f]{8} proto=1 '
         rf'mp={re.escape(micropython)} uid=e661410353494d01 reset=power '
@@ -185,7 +185,7 @@ def test_a_request_cut_short_does_nothing_and_the_next_gets_its_own_reply(wired)
     link, _board, port, _ = wired
     port.write(b'>HEAP 99')
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
-    assert reply.data == ('HEAP INFO OFF ON REPL',)
+    assert reply.data == ('HEAP INFO OFF ON',)
     assert reply.values.startswith('board=')
 
 
@@ -202,7 +202,7 @@ def test_a_request_cut_short_is_dropped_once_no_byte_has_come_for_its_silence(wi
     # host only lengthens it.
     time.sleep(0.4)
     port.write(b'\n' + checked('>INFO#aa').encode() + b'\n')
-    assert port.readline() == checked('+ HEAP INFO OFF ON REPL').encode() + b'\n'
+    assert port.readline() == checked('+ HEAP INFO OFF ON').encode() + b'\n'
 
 
 @pytest.mark.firmware_tier
@@ -241,7 +241,7 @@ def test_every_exchange_is_in_the_serial_trace_with_what_it_ended_in(wired, capl
     assert [level for level, _ in traced] == [VERBOSE, logging.INFO]
     answered, refused = (message for _, message in traced)
     assert re.search(
-        r"b'>INFO#\w\w\*[0-9a-f]{8}\\n' -> 'board=led .*' \('HEAP INFO OFF ON REPL',\) \(\d",
+        r"b'>INFO#\w\w\*[0-9a-f]{8}\\n' -> 'board=led .*' \('HEAP INFO OFF ON',\) \(\d",
         answered,
     )
     assert re.search(r"b'>ON 5#\w\w\*[0-9a-f]{8}\\n' -> BoardReportedError \(\d", refused), refused
@@ -290,7 +290,7 @@ def test_only_a_line_a_5_0_board_writes_reads_as_this_languages():
         checked('OK board=motor fw=5.0.0 build=b7c223bb proto=1 mp=1.29.0'): True,
         checked('OK board=led fw=5.0.0 proto=1 #k3') + '\r': True,
         checked('ERR UNKNOWN_CMD'): True,
-        checked('+ CONFIG DRV HEAP HOME INFO MOVE PARAM POS REPL STOP'): True,
+        checked('+ CONFIG DRV HEAP HOME INFO MOVE PARAM POS STOP'): True,
         checked('! BOOT'): True,
         checked('OK'): True,
         whole.replace('182304', '182305'): True,

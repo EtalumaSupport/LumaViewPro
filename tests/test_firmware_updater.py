@@ -17,6 +17,7 @@ import pytest
 import serial
 
 from _lumascope.drivers import board_files, firmware_packages
+from _lumascope.drivers.board_files import BoardFiles, stated_by_a_5_0_board
 from _lumascope.drivers.exceptions import FirmwareUpdateFailedError
 from _lumascope.drivers.firmware_packages import FirmwarePackage
 from _lumascope.drivers.firmware_updater import TRIED, install_led_build
@@ -145,6 +146,26 @@ def test_a_board_on_the_build_is_installed_again_over_itself(board, tmp_path):
     _install(uid=STUB_UID, backup_to=tmp_path / 'second')
 
     assert _files(board.folder) == dict(stub_package().files)
+
+
+@pytest.mark.firmware_tier
+def test_a_running_5_0_build_is_entered_by_mpremote_and_its_files_read(board):
+    """mpremote's own entry, which failed on the bench with ``could not
+    enter raw repl`` while the 5.0 loop caught Ctrl-C, takes a board whose
+    build is running: the session keeps the build's answer to its INFO,
+    lists the board's files and reads one whole."""
+    package = stub_package()
+    for name, data in package.files.items():
+        (board.folder / name).write_bytes(data)
+
+    with BoardFiles(PYSERIAL, 'mpy://led', '[Test]') as files:
+        opened = stated_by_a_5_0_board(files.opened)
+        names = files.names()
+        read = files.read('build_id.py')
+
+    assert opened['build'] == STUB_BUILD
+    assert set(names) == set(package.files)
+    assert read == package.files['build_id.py']
 
 
 # ---------------------------------------------------------------------------

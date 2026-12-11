@@ -3,7 +3,7 @@
 as ``boards[name]`` (a `ScriptedBoard`).
 
 For what the real runtime behind ``mpy://`` cannot be made to do: a
-firmware answering ``INFO`` and ``REPL`` on either side of a file session,
+firmware answering ``INFO`` on either side of a file session,
 and a port that fails. It holds the three states a board's port can be in
 (a firmware's loop, the MicroPython prompt, the raw REPL) and moves between
 them on the control bytes MicroPython defines. It runs no code: a raw REPL
@@ -34,10 +34,6 @@ class ScriptedBoard:
     Attributes:
         answers: What the firmware's loop answers each line with, by the
             line; a line with no entry is answered with nothing.
-        catches_ctrl_c: Whether the loop survives Ctrl-C, as a 5.0
-            firmware's does; a field firmware's ends at the prompt.
-        leaves_on: The line the loop leaves for the prompt on, after
-            answering it: ``>REPL#bf`` on a 5.0 board.
         start_up: What a restart prints before the loop reads; a restart
             puts the board back in its loop.
         starts: Whether a restart reaches the loop at all; False leaves the
@@ -65,8 +61,6 @@ class ScriptedBoard:
     """
 
     answers: dict[str, list[str]] = field(default_factory=dict)
-    catches_ctrl_c: bool = False
-    leaves_on: str | None = None
     start_up: list[str] = field(default_factory=list)
     starts: bool = True
     prompt_runs_a_line_feed: bool = True
@@ -146,7 +140,7 @@ class Serial:
         if board.state == 'raw':
             self._take_raw(byte)
         elif byte == 3:
-            if board.state == 'firmware' and not board.catches_ctrl_c:
+            if board.state == 'firmware':
                 board.state = 'prompt'
                 self._out += b'KeyboardInterrupt:\r\n' + _PROMPT
         elif byte == 1 and board.state == 'prompt':
@@ -173,9 +167,6 @@ class Serial:
             return
         for answer in board.answers.get(line, []):
             self._out += answer.encode() + b'\r\n'
-        if line and line == board.leaves_on:
-            board.state = 'prompt'
-            self._out += b'MicroPython v1.29.0\r\n' + _PROMPT
 
     def _restart(self) -> None:
         board = self._board

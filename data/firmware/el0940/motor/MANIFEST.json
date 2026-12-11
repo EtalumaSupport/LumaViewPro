@@ -1,27 +1,27 @@
 {
   "board": "motor",
-  "build": "cfbd6621",
+  "build": "9024be5c",
   "micropython": "v1.29.0",
   "files": {
     "build_id.mpy": {
       "size": 66,
-      "sha256": "e40557f221171814fa6ff5b19a27dc9a7565b77ee054c7da1b19a4fc1c46d8ae"
+      "sha256": "f11b11ff5d8f8ef527f4e96580e27b3495aa078f37fe00b24adfa14f76b717e7"
     },
     "commands.mpy": {
-      "size": 2198,
-      "sha256": "4df64593210930123d286c918dadf2b768491967f4fcc08f1c008cd0c1437c20"
+      "size": 2043,
+      "sha256": "716fef31fac548f53a869035c4eca242c2f2f9f2452a9a29c2ab4c85f46b29d4"
     },
     "led.mpy": {
-      "size": 1951,
-      "sha256": "d0550b6a7ce1331677687db17db2c525a80003b6785eafc83bda0a67d9163f6c"
+      "size": 1936,
+      "sha256": "bca0ecf38a7281affa5d7bc6e61a9cc59bd488738ead5adaf55f3168da83a652"
     },
     "main.py": {
       "size": 32,
       "sha256": "c020c3deb074edc47fb2b26e3ef75c97fdb1eb2b2c03dee860e8c89c82891ac0"
     },
     "motor.mpy": {
-      "size": 6892,
-      "sha256": "e00956548ebe0eac4f153b86563f3c75adb6491b54accb6f944490f891845943"
+      "size": 6835,
+      "sha256": "74948402f3c680509c795f40d4f8c2f5495f64039d8bfd1b6b32316f4b381167"
     },
     "parts.mpy": {
       "size": 1381,

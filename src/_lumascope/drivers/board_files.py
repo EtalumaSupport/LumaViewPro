@@ -7,8 +7,6 @@ mpremote is its reference implementation. The session here uses mpremote's
 the read and the write, and adds what a board in an instrument needs round
 them:
 
-- A board on the 5.0 firmware catches Ctrl-C in its loop, so it is asked to
-  leave with ``REPL`` and its prompt is read before the entry.
 - A write goes to a temporary name, is hashed on the board, and is swapped in
   by one command, the file it replaces kept as ``.bak``: the old file stays
   until the new one is whole on the board.
@@ -40,10 +38,7 @@ from collections.abc import Iterator
 import serial
 
 from _lumascope.drivers.board_link import (
-    ERR,
     OK,
-    REPLY_TIMEOUT_S,
-    build_request,
     is_a_line_of_this_language,
     key_values,
     read_line,
@@ -73,12 +68,9 @@ HEARD_KEPT = 400
 INFO_WINDOW_S = 0.5
 
 # How long the opening asks INFO before it goes to the entry unanswered: a
-# 5.0 board still starting is silent, and would catch the entry's Ctrl-C.
+# 5.0 board still starting is silent, and its answer is the record `opened`
+# keeps, which an install reads to know the board.
 OPENING_ASK_S = 2.0
-
-# How long a 5.0 board has, after its OK to REPL, to finish its exit routine
-# and show the prompt.
-PROMPT_AFTER_REPL_S = 5.0
 
 # How long a restarted firmware has to answer INFO. A bound for a board
 # that never answers; the firmware answers in the first seconds.
@@ -88,10 +80,6 @@ _PROMPT = b'>>> '
 
 # What MicroPython prints as a soft reset begins, on every runtime.
 _RESTART_MARK = 'soft reboot'
-
-# The id the one REPL request carries. The session sends no other request
-# in the 5.0 language, so no reply can be another's.
-_REPL_REQUEST_ID = 'bf'
 
 # Hashes a file on the board into ``h``. The runtime the field firmware
 # shipped on names the module uhashlib.
@@ -183,8 +171,8 @@ class BoardFiles:
 
     Attributes:
         opened: The lines the running firmware answered the opening's
-            ``INFO`` with, as `_asked_for_5_0` read them; empty for a board
-            that answered nothing, at its prompt among them.
+            ``INFO`` with, as `_ask_the_running_firmware` read them; empty
+            for a board that answered nothing, at its prompt among them.
         answered: The lines the restarted firmware answered ``INFO`` with;
             empty until `close` has returned, and after it for a board that
             came back with no firmware as the session found it.
@@ -201,9 +189,8 @@ class BoardFiles:
             BoardPortFailedError: the port could not be opened (another
                 program holds it, the board is gone, or the backend's
                 boards have no files), or it failed.
-            BoardReplyUnreadableError: a 5.0 board's answer to ``INFO`` or
-                to ``REPL`` was damaged; nothing was written.
-            BoardReportedError: a 5.0 board refused ``REPL``.
+            BoardReplyUnreadableError: a 5.0 board's answer to ``INFO`` was
+                damaged; nothing was written.
             BoardNoReplyError: the board did not enter the raw REPL.
         """
         self._label = label
@@ -219,8 +206,7 @@ class BoardFiles:
         self._transport.serial = self._port
         _serial_log.info(f'{label} FILES open port={port}')
         try:
-            if self._asked_for_5_0():
-                self._leave_the_5_0_loop()
+            self._ask_the_running_firmware()
             with self._told('entering the raw REPL'):
                 self._transport.enter_raw_repl()
         except BaseException:
@@ -413,13 +399,13 @@ class BoardFiles:
     # ------------------------------------------------------------------
     # The firmware on either side of the session
     # ------------------------------------------------------------------
-    def _asked_for_5_0(self) -> bool:
-        """Ask ``INFO`` and answer whether a 5.0 firmware is the one running.
+    def _ask_the_running_firmware(self) -> None:
+        """Ask ``INFO`` and keep the running firmware's answer as ``opened``.
 
         ``INFO`` as a plain line is the one request every firmware answers.
-        A field firmware's answer, either REPL's and silence all go to the
-        entry, which interrupts a running program and takes a board at
-        either REPL. The answer that decided is kept as ``opened``.
+        A 5.0 firmware's answer, a field firmware's, either REPL's and
+        silence all go on to the entry, whose Ctrl-C stops a running program
+        and leaves the board at its prompt, on every firmware.
 
         Raises:
             BoardReplyUnreadableError: a 5.0 board answered, and a line of
@@ -431,57 +417,12 @@ class BoardFiles:
             if any(is_a_line_of_this_language(line) for line in lines):
                 self._judge_the_5_0_lines(lines, "the opening's INFO")
                 self.opened = tuple(lines)
-                return True
+                return
             if any(INFO_ANSWER_MARK in line for line in lines):
                 self.opened = tuple(lines)
-                return False
+                return
             if answered_by_a_repl(lines):
-                return False
-        return False
-
-    def _leave_the_5_0_loop(self) -> None:
-        """Send ``REPL`` and read the prompt.
-
-        The board writes its ``OK`` before its exit routine runs (the LED
-        board's turns every channel dark), so an entry sent on the ``OK``
-        could interrupt it; the prompt comes after it.
-
-        Raises:
-            BoardReportedError: the board answered ``ERR`` and is still in
-                its loop.
-            BoardReplyUnreadableError: a line of the language came damaged.
-            BoardNoReplyError: no status line came, or no prompt after it.
-        """
-        request = build_request('REPL', (), _REPL_REQUEST_ID)
-        self._port.write(request)
-        deadline = time.monotonic() + REPLY_TIMEOUT_S
-        while True:
-            raw = self._next_line(deadline)
-            if raw is None:
-                raise self._failure(
-                    BoardNoReplyError, f'{request!r}: no status line in {REPLY_TIMEOUT_S} s'
-                )
-            if not is_a_line_of_this_language(raw.decode('ascii', 'replace')):
-                continue
-            line = read_line(self._checked(raw, f'{request!r}'))
-            if line is None or line.request_id != _REPL_REQUEST_ID:
-                continue
-            if line.kind == ERR:
-                raise self._failure(
-                    BoardReportedError,
-                    f'{request!r}: the board answered {raw!r} and has not left its loop',
-                    code=line.words.partition(' ')[0] or None,
-                )
-            if line.kind == OK:
-                break
-        deadline = time.monotonic() + PROMPT_AFTER_REPL_S
-        while not self._unread.endswith(_PROMPT):
-            if not self._take(deadline):
-                raise self._failure(
-                    BoardNoReplyError,
-                    f'{request!r}: answered OK, and no prompt came in {PROMPT_AFTER_REPL_S} s',
-                )
-        self._unread.clear()
+                return
 
     def _firmware_answer(self) -> tuple[str, ...]:
         """Ask ``INFO`` until the restarted firmware answers; its lines.

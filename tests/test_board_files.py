@@ -32,10 +32,6 @@ from tests.language_lines import checked
 # The field LED firmware's answer to INFO, and a 5.0 board's.
 FIELD_INFO = ['Etaluma LED Controller', 'Firmware: 2024-02-01', 'EL-0940-01']
 FIVE_INFO = [checked('OK fw=5.0.1 board=led proto=1')]
-# The file session's one request in the 5.0 language, as the board receives
-# it, and the board's OK to it.
-REPL = checked('>REPL#bf')
-REPL_OK = [checked('OK #bf')]
 
 # Every byte value, the control bytes the raw REPL acts on among them.
 EVERY_BYTE = bytes(range(256)) * 12
@@ -182,24 +178,6 @@ def test_a_session_that_only_read_a_board_found_at_its_prompt_closes_as_it_found
 # ---------------------------------------------------------------------------
 
 
-def test_a_5_0_board_is_sent_repl_and_no_entry_byte_before_its_prompt(file_ports):
-    board = _scripted(
-        file_ports,
-        answers={'INFO': FIVE_INFO, REPL: REPL_OK},
-        catches_ctrl_c=True,
-        leaves_on=REPL,
-    )
-
-    files = _on_the_script()
-
-    sent = board.sent()
-    assert REPL.encode() + b'\n' in sent
-    assert b'\x03' not in sent[: sent.index(REPL.encode() + b'\n')]
-    assert b'\x01' not in sent[: sent.index(REPL.encode() + b'\n')]
-    assert board.state == 'raw'
-    files.leave_running('pass')
-
-
 def test_a_5_0_boards_damaged_answer_at_the_opening_is_raised_before_any_write(file_ports):
     """A line of the language whose check does not hold is the board
     failing: the opening raises it with the port closed, and nothing but
@@ -207,9 +185,7 @@ def test_a_5_0_boards_damaged_answer_at_the_opening_is_raised_before_any_write(f
     damaged = FIVE_INFO[0].replace('fw=5.0.1', 'fw=5.0.7')
     board = _scripted(
         file_ports,
-        answers={'INFO': [damaged], REPL: REPL_OK},
-        catches_ctrl_c=True,
-        leaves_on=REPL,
+        answers={'INFO': [damaged]},
     )
 
     with pytest.raises(BoardReplyUnreadableError, match='check does not hold') as told:
@@ -218,35 +194,22 @@ def test_a_5_0_boards_damaged_answer_at_the_opening_is_raised_before_any_write(f
     assert (told.value.in_the_language, board.sent(), board.closed) == (True, b'INFO\n', True)
 
 
-def test_a_5_0_board_that_refuses_repl_raises_its_refusal_and_the_port_is_closed(file_ports):
-    board = _scripted(
-        file_ports,
-        answers={'INFO': FIVE_INFO, REPL: [checked('ERR HW_ERROR the lights did not go dark #bf')]},
-        catches_ctrl_c=True,
-    )
-
-    with pytest.raises(BoardReportedError, match='has not left its loop') as told:
-        _on_the_script()
-
-    assert told.value.code == 'HW_ERROR'
-    assert b'\x01' not in board.sent()
-    assert board.closed
-
-
 @pytest.mark.parametrize(
     'facts',
     [
+        pytest.param({'answers': {'INFO': FIVE_INFO}}, id='a 5.0 firmware'),
         pytest.param({'answers': {'INFO': FIELD_INFO}}, id='a field firmware'),
         pytest.param({'state': 'prompt'}, id='the prompt'),
         pytest.param({}, id='silence'),
     ],
 )
-def test_a_board_not_on_5_0_goes_to_the_entry_with_no_repl_sent(file_ports, facts):
+def test_every_board_goes_from_the_openings_info_to_mpremotes_entry(file_ports, facts):
+    """One way in for every firmware: the entry's Ctrl-C stops a running
+    loop, a 5.0 one as a field one, and its Ctrl-A takes the prompt."""
     board = _scripted(file_ports, **facts)
 
     files = _on_the_script()
 
-    assert b'REPL' not in board.sent()
     assert board.state == 'raw'
     files.leave_running('pass')
 
@@ -260,11 +223,7 @@ def test_the_opening_keeps_what_the_running_firmware_answered_and_nothing_from_a
     five = [checked('OK board=led fw=5.0.0 build=cd061785 proto=1 mp=1.19.1 uid=e661410353494d01')]
     cases = {
         'a 5.0 board': (
-            {
-                'answers': {'INFO': five, REPL: REPL_OK},
-                'catches_ctrl_c': True,
-                'leaves_on': REPL,
-            },
+            {'answers': {'INFO': five}},
             tuple(five),
         ),
         'a field board': ({'answers': {'INFO': FIELD_INFO}}, tuple(FIELD_INFO)),
@@ -325,12 +284,7 @@ def test_a_field_firmware_with_no_start_up_print_is_answered_on_its_second_info(
 
 
 def test_a_5_0_boards_ok_stating_its_board_is_the_answer_at_once(file_ports):
-    board = _scripted(
-        file_ports,
-        answers={'INFO': FIVE_INFO, REPL: REPL_OK},
-        catches_ctrl_c=True,
-        leaves_on=REPL,
-    )
+    board = _scripted(file_ports, answers={'INFO': FIVE_INFO})
     files = _on_the_script()
 
     assert files.close() == tuple(FIVE_INFO)

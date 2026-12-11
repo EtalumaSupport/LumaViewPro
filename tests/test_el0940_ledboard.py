@@ -210,9 +210,8 @@ def test_a_5_0_led_board_at_its_prompt_is_reset_and_comes_up_on_this_driver():
     )
     port = backend.open(port=LED_DEVICE, timeout=0.1)
     try:
-        # Written to the port, never asked through a link: a link takes
-        # every byte waiting with the status line, the prompt after it too.
-        port.write(build_request('REPL', (), '00'))
+        # Ctrl-C ends the loop, as on a field board.
+        port.write(b'\x03')
         shown = bytearray()
         ends = time.monotonic() + _PATIENCE_S
         while not shown.endswith(REPL_PROMPT):
@@ -267,9 +266,9 @@ def test_a_whole_info_the_driver_cannot_read_is_that_5_0_board_failing_and_its_p
     # shape, so no simulated board can write these (a simulator gap: the
     # change faults change letters and digits, which breaks the check).
     answers = {
-        'no limits': ['+ HEAP INFO OFF ON REPL', 'OK board=led fw=5.0.0 proto=1'],
+        'no limits': ['+ HEAP INFO OFF ON', 'OK board=led fw=5.0.0 proto=1'],
         'a word that is no key=value': [
-            '+ HEAP INFO OFF ON REPL',
+            '+ HEAP INFO OFF ON',
             'OK board=led fw5.0.0 proto=1 channels=8',
         ],
         'a line of none of the four kinds': ['WHAT board=led', 'OK board=led fw=5.0.0 proto=1'],

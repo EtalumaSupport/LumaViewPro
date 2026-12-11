@@ -5,17 +5,16 @@ A board at its prompt runs no firmware: it answers ``INFO`` with the
 prompt's ``NameError`` traceback. The field detect (`SerialBoard`'s, which
 meets every board first) reads that as no firmware answering, so its reset
 sequence goes on to the soft reset, the firmware starts again, and the
-board comes up with its axes on the driver that is its own. A 5.0 board
-reaches its prompt when a ``0x03`` ends its loop; here its ``REPL`` verb
-sends it there. Pinned against each firmware's own image in the simulator;
-nothing here has run on a board.
+board comes up with its axes on the driver that is its own. A board on
+either firmware reaches its prompt when a ``0x03`` ends its loop. Pinned
+against each firmware's own image in the simulator; nothing here has run
+on a board.
 """
 
 import time
 
 import pytest
 
-from _lumascope.drivers.board_link import build_request
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.serialboard import SerialBoard
@@ -43,7 +42,7 @@ def _a_board_at_its_prompt(dialect: str) -> EmulatedBoard:
         # Written to the port, never asked through a link: a link takes every
         # byte waiting with the status line, the prompt after it too, and
         # the read below would wait on bytes it never sees.
-        port.write(build_request('REPL', (), '00') if dialect == '5.0' else b'\x03')
+        port.write(b'\x03')
         shown = bytearray()
         ends = time.monotonic() + _PATIENCE_S
         while not shown.endswith(REPL_PROMPT):
