@@ -40,6 +40,9 @@ _STATE_WORK = frozenset(
         'self._commanded_target',  # reads the move's fields and compares; a float at most
         'self._current_move.get',
         'self._current_move.values',
+        # the monitor's sleep is cleared in the hold that found every axis at
+        # rest, so a move going MOVING after it keeps its wake
+        'self._motion_wake.clear',
         'self._position_known',  # a set-membership test on the state
         'self._stop_reason',  # a dict read of the interlock stops' reasons
         'host_clock.steady_ns',

@@ -5282,6 +5282,13 @@ class MotionAPI:
                     moving_axes = [
                         ax for ax, st in self._axis_state.items() if st == AxisState.MOVING
                     ]
+                    # Cleared in the hold that found every axis at rest: a
+                    # move goes MOVING in this lock and sets the wake after
+                    # it, so a move that starts once the lock is let go
+                    # wakes the sleep below. Cleared after the lock, that
+                    # move's wake was erased and it was never judged.
+                    if not moving_axes:
+                        self._motion_wake.clear()
 
                 # A stall clock left over from a finished move would fault
                 # the axis's NEXT move at whatever time the old entry says,
@@ -5295,7 +5302,6 @@ class MotionAPI:
 
                 if not moving_axes:
                     # All axes arrived -- go back to sleep
-                    self._motion_wake.clear()
                     break
 
                 # Query firmware for each MOVING axis
