@@ -5946,7 +5946,7 @@ class ClampedToTravel(Quiet, Exception):  # noqa: N818 -- a quiet outcome, not a
     title = 'Stopped at the End of Travel'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'clamped_to_travel': RefusalCause.REQUEST}
 
-    def __init__(self, member: str, axis: str, asked_um: float, end_um: float):
+    def __init__(self, member: str, axis: StageAxis, asked_um: float, end_um: float):
         super().__init__(
             f'{member}: {axis} asked for {asked_um:.1f} um, past the end of travel, '
             f'and went to {end_um:.1f} um'

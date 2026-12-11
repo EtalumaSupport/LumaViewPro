@@ -26,7 +26,7 @@ class _Boundary:
     def __init__(self):
         self.submits = []
 
-    def submit_reported(self, call, redraw, label, *, stop=False, lane=None):
+    def submit_reported(self, call, redraw, label, *, ahead_of_queue=False, lane=None):
         self.submits.append(SimpleNamespace(call=call, redraw=redraw, label=label, lane=lane))
         call()
 

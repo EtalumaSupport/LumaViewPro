@@ -2023,7 +2023,7 @@ class ScopeSession:
         *,
         label: str,
         redraw: Callable[[], None] | None = None,
-        stop: bool = False,
+        ahead_of_queue: bool = False,
     ) -> 'Operation[R]':
         """Start a person's request from a window, off its UI thread; report what it raises, then redraw.
 
@@ -2040,8 +2040,8 @@ class ScopeSession:
         given, then runs once on the UI thread (``set_ui_dispatcher``),
         whatever the outcome, to show the state read back from the API.
 
-        A request sent after an earlier one waits for it, a ``stop``
-        request included: ``stop=True`` goes ahead of every request still
+        A request sent after an earlier one waits for it, a Stop
+        included: ``ahead_of_queue=True`` goes ahead of every request still
         queued, not ahead of the one running. What a request started is
         stopped through the request's own ``Operation.stop()``, which only
         asks and may be called on the window's thread: it stops the
@@ -2062,7 +2062,7 @@ class ScopeSession:
                 is ``UI:<label>``.
             redraw: Shows the API's state on the UI thread once the request
                 has ended; None for none.
-            stop: A Stop: ahead of every request still queued.
+            ahead_of_queue: A Stop: ahead of every request still queued.
 
         Returns:
             The request's ``Operation``, settled before ``redraw`` is run:
@@ -2080,7 +2080,11 @@ class ScopeSession:
         from _lumascope.modules.gui_request import submit_reported
 
         return submit_reported(
-            call, redraw, label, stop=stop, lane=self.executor_bundle.worker_pool
+            call,
+            redraw,
+            label,
+            ahead_of_queue=ahead_of_queue,
+            lane=self.executor_bundle.worker_pool,
         )
 
     @api(in_process=True)
@@ -3101,7 +3105,7 @@ class ScopeSession:
         whether it applies now, and refuses if not.
 
         Args:
-            remedy: The name of the remedy taken, the ``member`` of the
+            remedy: The name of the remedy taken, the ``name`` of the
                 ``Remedy`` the outcome carried: ``recover_file_writer`` gives up on a finished
                 run's unwritten images and unlocks its stuck file writer;
                 ``repair_camera_driver`` installs LumaViewPro's driver for a

@@ -36,7 +36,7 @@ def stop(monkeypatch, centre_posts):
     def _stop(run):
         redraws = []
         gui_request.submit_reported(
-            run.stop, lambda: redraws.append(1), 'STOP', stop=True, lane=pool
+            run.stop, lambda: redraws.append(1), 'STOP', ahead_of_queue=True, lane=pool
         )
         return redraws
 

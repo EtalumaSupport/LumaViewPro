@@ -363,7 +363,7 @@ class VerticalControl(BoxLayout):
         ctx = _app_ctx.ctx
         run = getattr(self, focus.run_attr)
         if run is not None and run.progress().is_live:
-            self._submit_focus_request(focus, run.stop, stop=True)
+            self._submit_focus_request(focus, run.stop, ahead_of_queue=True)
             return
         if start_pressed_off_a_refused_edit(focus.idle_text, lambda: self.draw_focus_button(focus)):
             return
@@ -386,7 +386,9 @@ class VerticalControl(BoxLayout):
 
         self._submit_focus_request(focus, _start)
 
-    def _submit_focus_request(self, focus: _FocusButton, call, stop: bool = False) -> None:
+    def _submit_focus_request(
+        self, focus: _FocusButton, call, ahead_of_queue: bool = False
+    ) -> None:
         # The button is disabled until this request's own redraw, so a
         # second press cannot race the first one to the pool.
         setattr(self, focus.pending_attr, True)
@@ -395,7 +397,9 @@ class VerticalControl(BoxLayout):
             setattr(self, focus.pending_attr, False)
             self.draw_focus_button(focus)
 
-        submit_reported(call, _done, focus.record, stop=stop, lane=_app_ctx.ctx.worker_pool)
+        submit_reported(
+            call, _done, focus.record, ahead_of_queue=ahead_of_queue, lane=_app_ctx.ctx.worker_pool
+        )
 
     def draw_focus_buttons(self) -> None:
         """Draw each focus button from its own run, on the run-state edge."""

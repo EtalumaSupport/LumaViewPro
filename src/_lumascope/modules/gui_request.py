@@ -129,7 +129,7 @@ def submit_reported(
     redraw: typing.Callable[[], None] | None,
     label: str,
     *,
-    stop: bool = False,
+    ahead_of_queue: bool = False,
     lane: SequentialIOExecutor,
     budget_of: typing.Callable[..., object] | None = None,
 ) -> Operation:
@@ -177,7 +177,7 @@ def submit_reported(
     One executor path runs no callback, so its redraw is lost: a task whose
     worker was abandoned by wedge recovery while stuck inside it.
 
-    ``stop`` is for a Stop: it goes ahead of every queued request, so a
+    ``ahead_of_queue`` is for a Stop: it goes ahead of every queued request, so a
     person stopping a run is never kept waiting behind work they asked for
     before it.
 
@@ -247,7 +247,7 @@ def submit_reported(
     if budget is not None:
         setattr(_off_the_gui_thread, SLOW_TASK_BUDGET_ATTR, budget)
 
-    priority = PRIORITY_HIGH if stop else PRIORITY_MED
+    priority = PRIORITY_HIGH if ahead_of_queue else PRIORITY_MED
     queued = lane.put(
         IOTask(action=_off_the_gui_thread, callback=_redraw, pass_result=True, priority=priority)
     )

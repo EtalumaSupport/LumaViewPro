@@ -10,7 +10,9 @@ thread of its own when it waits on a lane.
 from __future__ import annotations
 
 
-def inline_submit_reported(call, redraw, label, *, stop=False, lane=None, budget_of=None) -> None:
+def inline_submit_reported(
+    call, redraw, label, *, ahead_of_queue=False, lane=None, budget_of=None
+) -> None:
     """A ``submit_reported`` stand-in: *call* and *redraw* here, as ``run_reported`` runs them.
 
     For a test of a handler's decision, where the lane the call runs on is
@@ -25,7 +27,9 @@ def inline_submit_reported(call, redraw, label, *, stop=False, lane=None, budget
 _WORKER_WAIT_S = 120.0
 
 
-def worker_submit_reported(call, redraw, label, *, stop=False, lane=None, budget_of=None) -> None:
+def worker_submit_reported(
+    call, redraw, label, *, ahead_of_queue=False, lane=None, budget_of=None
+) -> None:
     """A ``submit_reported`` stand-in: *call* on a thread of its own, then *redraw* here.
 
     For a handler whose call waits on a lane, which the inline boundary

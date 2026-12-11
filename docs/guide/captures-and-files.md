@@ -228,7 +228,7 @@ TIFF's first `ImageDescription`, an ImageJ TIFF's `Info`), which an image
 viewer lists with the file's metadata (in Fiji, the Bio-Formats importer's
 *Display metadata*).
 
-**The record a program reads.** `lumascope.read_file_record(path)` reads a
+**The record a program reads.** `lumascope.read_file_record(file_path)` reads a
 saved file's record into one dict, whatever container holds it and whichever
 build wrote it: its keys are the API's words, the same in every container,
 and each value is typed (`pixel_size_um` a number, `dark` a bool, `datetime` a

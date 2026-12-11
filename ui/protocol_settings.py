@@ -1240,7 +1240,7 @@ class ProtocolSettings(FloatLayout):
         run = self._runs_started_here.get(trigger)
         if run is not None and run.progress().is_live:
             log_stop()
-            self._submit_panel_request(trigger, run.stop, stop=True)
+            self._submit_panel_request(trigger, run.stop, ahead_of_queue=True)
             return
         # The click that left a refused edit: starting would run the value
         # the person just tried to change. The toggle Kivy flipped is put back.
@@ -1253,7 +1253,7 @@ class ProtocolSettings(FloatLayout):
         self._submit_panel_request(trigger, build_start())
 
     def _submit_panel_request(
-        self, trigger: str, call: typing.Callable[[], None], stop: bool = False
+        self, trigger: str, call: typing.Callable[[], None], ahead_of_queue: bool = False
     ) -> None:
         # The button is disabled until this request's own redraw, so a
         # second press cannot race the first one to the pool.
@@ -1262,7 +1262,7 @@ class ProtocolSettings(FloatLayout):
             call,
             lambda: self._panel_request_done(trigger),
             _PANEL_RUN_BUTTONS[trigger].label,
-            stop=stop,
+            ahead_of_queue=ahead_of_queue,
             lane=_app_ctx.ctx.worker_pool,
         )
 

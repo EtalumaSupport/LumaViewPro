@@ -813,7 +813,7 @@ whether it applies now, and refuses if not.
 
 **Args**
 
-- `remedy`: The name of the remedy taken, the `member` of the `Remedy` the outcome carried: `recover_file_writer` gives up on a finished run's unwritten images and unlocks its stuck file writer; `repair_camera_driver` installs LumaViewPro's driver for a Lumascope Classic and binds its USB identities to it, on the scope PC's desktop, where Windows asks for an administrator's approval.
+- `remedy`: The name of the remedy taken, the `name` of the `Remedy` the outcome carried: `recover_file_writer` gives up on a finished run's unwritten images and unlocks its stuck file writer; `repair_camera_driver` installs LumaViewPro's driver for a Lumascope Classic and binds its USB identities to it, on the scope PC's desktop, where Windows asks for an administrator's approval.
 
 **Returns**
 
@@ -3819,7 +3819,7 @@ def start_request(
     *,
     label: str,
     redraw: Callable[[], None] | None = None,
-    stop: bool = False,
+    ahead_of_queue: bool = False,
 ) -> Operation[R]
 ```
 
@@ -3841,8 +3841,8 @@ reported at its return alone. `redraw`, when
 given, then runs once on the UI thread (`set_ui_dispatcher`),
 whatever the outcome, to show the state read back from the API.
 
-A request sent after an earlier one waits for it, a `stop`
-request included: `stop=True` goes ahead of every request still
+A request sent after an earlier one waits for it, a Stop
+included: `ahead_of_queue=True` goes ahead of every request still
 queued, not ahead of the one running. What a request started is
 stopped through the request's own `Operation.stop()`, which only
 asks and may be called on the window's thread: it stops the
@@ -3861,7 +3861,7 @@ called directly, never through here.
 - `call`: The request, closed over every value the window holds; it reads no widget.
 - `label`: The request's name in the log; its outcome's category is `UI:<label>`.
 - `redraw`: Shows the API's state on the UI thread once the request has ended; None for none.
-- `stop`: A Stop: ahead of every request still queued.
+- `ahead_of_queue`: A Stop: ahead of every request still queued.
 
 **Returns**
 
@@ -8209,7 +8209,12 @@ to focus on lies below it, so a focus search starts here, and
 ### `MotionAPI.home`
 
 ```python
-def home(self, target: HomeTarget = HomeTarget.ALL, restore: bool | None = None) -> None
+def home(
+    self,
+    target: HomeTarget = HomeTarget.ALL,
+    *,
+    restore: bool | None = None,
+) -> None
 ```
 
 Marks: in-process; enters: `lane_call`.
@@ -8275,6 +8280,7 @@ runs as that activity's work and takes no claim of its own.
 def start_home(
     self,
     target: HomeTarget = HomeTarget.ALL,
+    *,
     restore: bool | None = None,
 ) -> Operation[None]
 ```
@@ -14497,7 +14503,7 @@ The `Outcome` the API reports for `exception`: its kind, title, words and remedy
 ## `lumascope.read_file_record`
 
 ```python
-def read_file_record(path: ExistingPath) -> dict | None
+def read_file_record(file_path: ExistingPath) -> dict | None
 ```
 
 Marks: in-process.
@@ -14513,7 +14519,7 @@ container it landed in. A PNG or JPEG carries no record.
 
 **Args**
 
-- `path`: The saved file: a TIFF any build of LumaViewPro wrote, or any other image, which carries no record.
+- `file_path`: The saved file: a TIFF any build of LumaViewPro wrote, or any other image, which carries no record.
 
 **Returns**
 
@@ -14521,7 +14527,7 @@ The record, a dict keyed by the facts the reference's Saved-file facts table nam
 
 **Raises**
 
-- `PathRefusedError`: `'path_not_found'`, nothing is at `path`; `'not_a_file'`, a folder is.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `file_path`; `'not_a_file'`, a folder is.
 - `InputFramesUnusableError`: `'image_unreadable'`, the file cannot be opened or decoded (a ValueError), or its record states a fact that does not parse (a time that is no time, a scale that is no number).
 
 **Outcomes**

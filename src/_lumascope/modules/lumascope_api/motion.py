@@ -177,7 +177,7 @@ if TYPE_CHECKING:
     from _lumascope.drivers.protocols import MotorBoardProtocol
 
 
-def _plate_axes_given(at: PlateLocation) -> tuple[tuple[str, float], ...]:
+def _plate_axes_given(at: PlateLocation) -> tuple[tuple[StageAxis, float], ...]:
     """The X and Y ``at`` gives, as ``(axis, mm)``, each refused unless it is a finite number; a Z is refused.
 
     The one check of a plate move's argument, for every plate move.
@@ -191,7 +191,11 @@ def _plate_axes_given(at: PlateLocation) -> tuple[tuple[str, float], ...]:
         raise ArgumentRefusedError(
             'plate_frame_axis', argument='axis', value='Z', offered=_PLATE_AXES
         )
-    given = tuple((axis, mm) for axis, mm in (('X', at.x_mm), ('Y', at.y_mm)) if mm is not None)
+    given = tuple(
+        (axis, mm)
+        for axis, mm in ((StageAxis.X, at.x_mm), (StageAxis.Y, at.y_mm))
+        if mm is not None
+    )
     for axis, mm in given:
         refuse_unless_finite_number(mm, f'at.{axis.lower()}_mm')
     return given
@@ -3527,7 +3531,7 @@ class MotionAPI:
         return self.start_move_to_plate_nearest(at).result()
 
     def _nearest_plate_moves_on_lane(
-        self, at: PlateLocation, given: tuple[tuple[str, float], ...]
+        self, at: PlateLocation, given: tuple[tuple[StageAxis, float], ...]
     ) -> Operation[PlateLocation]:
         """The lane half of ``start_move_to_plate_nearest``: every axis given converted, held to travel, then one XY request."""
         member = 'start_move_to_plate_nearest'
@@ -4290,7 +4294,7 @@ class MotionAPI:
             # Told after the drive, so a drive that raises leaves no line,
             # and only for an axis that moved toward the end: a click past
             # an end the axis already rests at is the gesture repeated.
-            for axis in ('X', 'Y'):
+            for axis in (StageAxis.X, StageAxis.Y):
                 if held[axis] != asked[axis] and held[axis] != here[axis]:
                     notifications.report_outcome(
                         ClampedToTravel('start_center_on', axis, asked[axis], held[axis]),
@@ -4300,7 +4304,7 @@ class MotionAPI:
             return started
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
-    def home(self, target: HomeTarget = HomeTarget.ALL, restore: bool | None = None) -> None:
+    def home(self, target: HomeTarget = HomeTarget.ALL, *, restore: bool | None = None) -> None:
         """Home the given target, and wait for it.
 
         Returns only when the home established a reference: every homed
@@ -4404,7 +4408,7 @@ class MotionAPI:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_SUBMIT,))
     def start_home(
-        self, target: HomeTarget = HomeTarget.ALL, restore: bool | None = None
+        self, target: HomeTarget = HomeTarget.ALL, *, restore: bool | None = None
     ) -> Operation[None]:
         """Start the home ``home`` runs, without waiting for it; returns its ``Operation``.
 

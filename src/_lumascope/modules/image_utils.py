@@ -1448,7 +1448,7 @@ def _structured_metadata(tif: 'tf.TiffFile') -> dict | None:
 
 
 @api(in_process=True)
-def read_file_record(path: ExistingPath) -> dict | None:
+def read_file_record(file_path: ExistingPath) -> dict | None:
     """A saved frame's record, read from its file whatever container holds it.
 
     The one reader of a saved file's record, for every consumer: a shaped
@@ -1459,7 +1459,7 @@ def read_file_record(path: ExistingPath) -> dict | None:
     container it landed in. A PNG or JPEG carries no record.
 
     Args:
-        path: The saved file: a TIFF any build of LumaViewPro wrote, or any
+        file_path: The saved file: a TIFF any build of LumaViewPro wrote, or any
             other image, which carries no record.
 
     Returns:
@@ -1470,14 +1470,14 @@ def read_file_record(path: ExistingPath) -> dict | None:
         reads back as ``pixel_size_um`` None.
 
     Raises:
-        PathRefusedError: ``'path_not_found'``, nothing is at ``path``;
+        PathRefusedError: ``'path_not_found'``, nothing is at ``file_path``;
             ``'not_a_file'``, a folder is.
         InputFramesUnusableError: ``'image_unreadable'``, the file cannot
             be opened or decoded (a ValueError), or its record states a fact
             that does not parse (a time that is no time, a scale that is no
             number).
     """
-    path = path_utils.existing_file(path)
+    path = path_utils.existing_file(file_path)
     if not is_tiff(path):
         _refuse_unless_present(path)
         return None
