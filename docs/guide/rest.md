@@ -283,12 +283,12 @@ what it ended with kept:
 | A stopped | Kept |
 |---|---|
 | move, home | `error`: kind `notice`, reason `stopped` |
+| move another command superseded | `error`: kind `quiet`, reason `superseded`, title "Move Superseded" |
 | recording | `result`, its `end_reason` `stopped` |
 | run | `result`, its `status` `aborted`, its `reason` `stopped` or `stage_stopped` |
 
-A move another command superseded, or the lid stopped, did not end by a stop:
-its job is `failed`. A run that ended any other way is `completed`, its
-`result` saying how it ended.
+A move the lid stopped did not end by a command: its job is `failed`. A run
+that ended any other way is `completed`, its `result` saying how it ended.
 
 A run's job also carries `files`, the job of
 the run's images, its `result` the run's `RunFiles`

@@ -855,17 +855,39 @@ def test_a_recording_job_stopped_reads_stopped_its_result_kept(client):
     assert ended['result']['end_reason'] == 'stopped', ended
 
 
-def test_a_job_reads_stopped_only_when_a_stop_ended_it():
-    """A move, a home or a hold a stop ended answers with ``stopped`` marked;
-    one another command superseded, the lid stopped or a clear released does
-    not, nor does a fault."""
+def test_a_move_a_later_command_superseded_ends_its_job_stopped(client, session):
+    # The move is held part of the way, so the second command finds it
+    # under way; nothing failed, so the first job is not ``failed``.
+    home_sim_scope(session.scope)
+    held = session.scope.simulation.start_hold_axis('Z')
+    first = client.post('/api/v1/scope/motion/start_move_z_by', json={'dz_um': 100.0}).json()
+    held.result(10)
+
+    later = client.post('/api/v1/scope/motion/start_move_z_by', json={'dz_um': -100.0}).json()
+    ended = client.get(f'/api/v1/jobs/{first["id"]}', headers={'Prefer': 'wait=30'}).json()
+
+    assert ended['status'] == 'stopped', ended
+    error = ended['error']
+    assert (error['reason'], error['kind'], error['title']) == (
+        'superseded',
+        'quiet',
+        'Move Superseded',
+    ), error
+    session.scope.simulation.clear()
+    client.get(f'/api/v1/jobs/{later["id"]}', headers={'Prefer': 'wait=30'})
+
+
+def test_a_job_reads_stopped_only_when_a_stop_or_a_later_command_ended_it():
+    """A move, a home or a hold a stop ended, or a move another command
+    superseded, answers with ``stopped`` marked; one the lid stopped or a
+    clear released does not, nor does a fault."""
     stops = [
         MoveStoppedError(Axis.X, 'stopped'),
+        MoveSupersededError(Axis.X, 'superseded'),
         HomingStoppedError(HomeTarget.Z, 'stopped', (Axis.Z,)),
         HoldEndedError(Axis.X, 'stopped'),
     ]
     others = [
-        MoveSupersededError(Axis.X, 'superseded'),
         MoveStoppedError(Axis.X, STOPPED_MID_MOVE['lid_open']),
         HoldEndedError(Axis.X, 'released'),
         RuntimeError('a fault'),

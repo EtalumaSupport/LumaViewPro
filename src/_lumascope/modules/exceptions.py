@@ -5969,7 +5969,7 @@ class MoveSupersededError(Quiet, MoveNotCompletedError):
             ``SimulationAPI.start_hold_axis`` held.
     """
 
-    title = 'Move Stopped'
+    title = 'Move Superseded'
     _SENTENCES: ClassVar[dict[str, str]] = {
         'superseded': 'another command on the {axis} axis was given before it arrived.',
     }

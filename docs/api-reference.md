@@ -17883,7 +17883,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-stimulation_not_performed"></a>`stimulation_not_performed` | refusal | request | REST 422 | Protocol Refused | -- | [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError) |
 | <a id="reason-stopped"></a>`stopped` | notice | state | REST 409 | Stopped | none | [`HoldEndedError`](#HoldEndedError), [`HomingStoppedError`](#HomingStoppedError), [`MoveStoppedError`](#MoveStoppedError) |
 | <a id="reason-stored_setting_replaced"></a>`stored_setting_replaced` | notice | -- | reported, never an answer | Saved Settings Replaced | caution | -- |
-| <a id="reason-superseded"></a>`superseded` | quiet outcome | state | REST 409 | Move Stopped | -- | [`MoveSupersededError`](#MoveSupersededError) |
+| <a id="reason-superseded"></a>`superseded` | quiet outcome | state | REST 409 | Move Superseded | -- | [`MoveSupersededError`](#MoveSupersededError) |
 | <a id="reason-support_report_not_saved"></a>`support_report_not_saved` | fault | -- | REST 500 | Support Report Not Saved | -- | [`SupportReportNotSavedError`](#SupportReportNotSavedError) |
 | <a id="reason-swap_in_delivery"></a>`swap_in_delivery` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-sweep_run_ended"></a>`sweep_run_ended` | quiet outcome | state | reported, never an answer | Autofocus Not Started | -- | -- |
