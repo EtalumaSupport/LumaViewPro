@@ -57,20 +57,24 @@ def test_a_loop_whose_frames_report_no_exposure_is_waited_to_its_ceiling(sim_sco
 
 
 def test_the_lock_says_the_loop_held_still(sim_scope):
-    """The lock reads how the settle ended once it has turned the loop off."""
+    """The lock reads how the settle ended once it has turned the loop off.
+
+    The wait is for the arm's change to be met, never for a frame number
+    past the window: a frame dropped before it is stored leaves its number
+    unused, so a number past the window does not say the window was counted.
+    """
     held = threading.Event()
     camera = sim_scope.camera
     camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
-    armed = sim_scope.imaging.recorded_changes()[FrameValiditySource.AUTO_GAIN]
 
     def watch(frame):
-        if frame.seq > armed.at_seq + STEADY.frames:
+        if sim_scope.imaging.recorded_changes()[FrameValiditySource.AUTO_GAIN].met_before(None):
             held.set()
 
     sim_scope.imaging.add_frame_listener(watch)
     try:
         sim_scope.imaging.enable_streaming()
-        assert held.wait(10), 'the simulator delivered no frames under the arm'
+        assert held.wait(10), "the arm's change was not met within 10 s"
     finally:
         sim_scope.imaging.remove_frame_listener(watch)
 
