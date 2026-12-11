@@ -1,10 +1,11 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The window's field-of-view labels follow the API's optics event.
 
-The labels show ``optics_status.field_of_view``. They are drawn once as
-the listener bridge subscribes, so a window started on a scope shows its
-extent before anything changes (#658: blank until a frame or objective
-edit), and redrawn on each ``OpticsChanged``, whatever caused it: a turret
+The labels show ``optics_status.field_of_view``. They are drawn from the
+optics event's greeting when the listener bridge subscribes, so a window
+started on a scope shows its extent before anything changes (#658: blank
+until a frame or objective edit), and redrawn on each ``OpticsChanged``,
+whatever caused it: a turret
 move, a frame edit, the startup home. Neither the turret's drawing nor the
 framing redraw draws them; a window that followed those alone went stale
 after a turn.
@@ -97,6 +98,8 @@ def turreted(tmp_path):
 def test_the_labels_show_the_extent_at_startup_on_a_scope_with_no_turret(sim_session, ui):
     bridge, drawn = _window(sim_session)
     try:
+        _drained(sim_session)
+        ui.run()
         assert drawn == [sim_session.scope.runtime_state.optics_status.field_of_view]
         assert drawn[0].width_um > 0
     finally:
@@ -106,6 +109,8 @@ def test_the_labels_show_the_extent_at_startup_on_a_scope_with_no_turret(sim_ses
 def test_the_labels_show_the_startup_homes_objective(turreted, ui):
     bridge, drawn = _window(turreted)
     try:
+        _drained(turreted)
+        ui.run()
         home_sim_scope(turreted.scope)
         _drained(turreted)
         ui.run()

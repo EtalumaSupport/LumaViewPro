@@ -368,8 +368,14 @@ names each. A still (`manual_capture.start_save_still`) takes
 **Levels and edges.** `session.add_status_listener` is a level: its listener
 is called with no arguments once at registration, then at every run-state
 change, and reads `session.status`, so a display that registers late is not
-wrong. Every other listener hears changes from its registration on; read the
-current value first. A run you did not start -- the window's, another
+wrong. An event told from a worker of its own is a level too, its first call
+made on that worker before any later change: `runtime_state.add_optics_listener`
+is told the optics now when it is added, and
+`session.add_objective_question_listener` the question now once the first
+startup motion has ended. An event fired on the thread that made the change --
+position, turret, LED, the shown channel -- is an edge: it hears changes from
+its registration on, so read the current value after registering. The settings
+event tells a write, the paths it changed, never a value to start from. A run you did not start -- the window's, another
 script's -- is `session.last_run()` (`POST /api/v1/last_run`), the last run's
 operation, live or ended, None before any run: its progress and its end, not
 its per-step events, which stay with its starter.

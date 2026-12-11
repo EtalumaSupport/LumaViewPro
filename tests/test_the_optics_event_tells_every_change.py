@@ -7,18 +7,21 @@ slot in the light path, a selection on a scope with no turret, a binning
 or a frame-size change, and needs to know none of the causes. Told once
 per change of the answer, never for a cause that left it as it was, and
 read between camera commands, so a binning pick's middle is never told.
+A listener added is told the answer now, once, before any later change.
 """
 
 from __future__ import annotations
 
 import contextlib
 import itertools
+import threading
 
 import pytest
 
 from _lumascope.modules.lumascope_api.runtime_state import OpticsChanged
 from _lumascope.modules.scope_capabilities import FieldOfView
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.sequential_io_executor import IOTask
 from tests.scope_fakes import drain_camera_lane
 from tests.settings_fixtures import complete_settings
 
@@ -37,9 +40,12 @@ def _drained(session) -> None:
 
 @contextlib.contextmanager
 def _hearing(session):
+    """The changes told from here on; the greeting, pinned by its own tests, is left out."""
     heard: list[OpticsChanged] = []
     runtime_state = session.scope.runtime_state
     runtime_state.add_optics_listener(heard.append)
+    _drained(session)
+    heard.clear()
     try:
         yield heard
     finally:
@@ -49,6 +55,24 @@ def _hearing(session):
 def _assert_each_told_once(heard) -> None:
     shown = [_shown(changed.status) for changed in heard]
     assert all(a != b for a, b in itertools.pairwise(shown)), shown
+
+
+@contextlib.contextmanager
+def _lane_held(session):
+    """The camera lane running a task that ends as the block ends, so what is queued meanwhile waits."""
+    started, release = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        started.set()
+        release.wait(30)
+
+    session.scope.camera_lane().submit(IOTask(action=hold), 'held by the test')
+    assert started.wait(30), 'the held task never ran'
+    try:
+        yield
+    finally:
+        release.set()
+    _drained(session)
 
 
 def _turn_to(session, slot: int) -> None:
@@ -177,6 +201,50 @@ def test_a_scope_with_no_turret_and_an_uncatalogued_stored_objective_comes_up(tm
         session.shutdown()
 
     assert objective.reason == 'objective_not_confirmed'
+
+
+def test_a_listener_added_is_told_the_optics_now_once(sim_session):
+    session = sim_session
+    _drained(session)
+    heard: list[OpticsChanged] = []
+    runtime_state = session.scope.runtime_state
+    runtime_state.add_optics_listener(heard.append)
+    try:
+        _drained(session)
+    finally:
+        runtime_state.remove_optics_listener(heard.append)
+
+    assert [changed.status for changed in heard] == [runtime_state.optics_status]
+
+
+def test_a_change_queued_before_the_greeting_is_told_to_the_new_listener_once(turreted):
+    """The assignment's ask is queued on the lane before the listener is
+    added, so it runs first: the listener, not yet greeted, is left to its
+    greeting, which tells the answer after the change, once."""
+    session = turreted
+    _turn_to(session, 1)
+    heard: list[OpticsChanged] = []
+    runtime_state = session.scope.runtime_state
+    try:
+        with _lane_held(session):
+            session.assign_turret_objective(1, '4x Oly')
+            runtime_state.add_optics_listener(heard.append)
+    finally:
+        runtime_state.remove_optics_listener(heard.append)
+        session.assign_turret_objective(1, '10x Oly')
+
+    assert [changed.status.objective for changed in heard] == ['4x Oly']
+
+
+def test_a_listener_removed_before_its_greeting_runs_is_told_nothing(sim_session):
+    session = sim_session
+    heard: list[OpticsChanged] = []
+    runtime_state = session.scope.runtime_state
+    with _lane_held(session):
+        runtime_state.add_optics_listener(heard.append)
+        runtime_state.remove_optics_listener(heard.append)
+
+    assert heard == []
 
 
 @pytest.fixture

@@ -9626,10 +9626,12 @@ The listener is called with an `OpticsChanged` holding the
 a turret move, an objective assigned to a slot or selected on a
 scope with no turret, a binning or frame-size change. Told once per
 change of the answer, never for a cause that left it as it was, and
-read between camera commands, never inside one. A subscriber reads
-`optics_status` once after subscribing and is told each change
-from then on. A camera or motor board lost is not told; its loss is
-reported as itself.
+read between camera commands, never inside one. A listener added is
+told the answer now, once, on the same worker as every change, so
+the answer it is greeted with is never newer than the next change it
+is told; a subscriber needs no read of its own. Nothing is told
+before the scope's bring-up ends. A camera or motor board lost is
+not told; its loss is reported as itself.
 
 It fires on the camera lane's worker, so a listener hands any UI
 work to its own UI thread, never waits, and never calls a camera

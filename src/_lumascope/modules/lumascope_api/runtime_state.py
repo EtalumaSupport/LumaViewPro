@@ -173,10 +173,14 @@ class RuntimeState:
         self._optics_lock = threading.Lock()
         self._optics_listeners: list[Callable[[OpticsChanged], None]] = []
         self._optics_listeners_lock = threading.Lock()
-        # The optics answer last told (as _as_told forms it), kept only to
-        # tell a change: written as bring-up ends, then on the camera lane's
+        # Listeners added and not yet greeted, under _optics_listeners_lock:
+        # a change told before a listener's greeting runs is left to the
+        # greeting, so no listener is told one answer twice.
+        self._optics_ungreeted: list[Callable[[OpticsChanged], None]] = []
+        # The optics event last told, kept to tell a change and to greet a
+        # listener: written as bring-up ends, then on the camera lane's
         # worker alone, so it needs no lock.
-        self._optics_told: tuple[object, ...] | None = None
+        self._optics_told: OpticsChanged | None = None
 
         self._coordinate_transformer = coord_transformations.CoordinateTransformer()
 
@@ -406,10 +410,12 @@ class RuntimeState:
         a turret move, an objective assigned to a slot or selected on a
         scope with no turret, a binning or frame-size change. Told once per
         change of the answer, never for a cause that left it as it was, and
-        read between camera commands, never inside one. A subscriber reads
-        ``optics_status`` once after subscribing and is told each change
-        from then on. A camera or motor board lost is not told; its loss is
-        reported as itself.
+        read between camera commands, never inside one. A listener added is
+        told the answer now, once, on the same worker as every change, so
+        the answer it is greeted with is never newer than the next change it
+        is told; a subscriber needs no read of its own. Nothing is told
+        before the scope's bring-up ends. A camera or motor board lost is
+        not told; its loss is reported as itself.
 
         It fires on the camera lane's worker, so a listener hands any UI
         work to its own UI thread, never waits, and never calls a camera
@@ -423,6 +429,8 @@ class RuntimeState:
         """
         with self._optics_listeners_lock:
             self._optics_listeners.append(listener)
+            self._optics_ungreeted.append(listener)
+        self._on_the_camera_lane(functools.partial(self._greet_with_the_optics, listener))
 
     @api(in_process=True)
     def remove_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None:
@@ -436,8 +444,10 @@ class RuntimeState:
         Raises:
             Nothing.
         """
-        with self._optics_listeners_lock, contextlib.suppress(ValueError):
-            self._optics_listeners.remove(listener)
+        with self._optics_listeners_lock:
+            for held in (self._optics_listeners, self._optics_ungreeted):
+                with contextlib.suppress(ValueError):
+                    held.remove(listener)
 
     def start_telling_optics(self) -> None:
         """Tell each change of ``optics_status`` from here on.
@@ -450,7 +460,7 @@ class RuntimeState:
         (``ask_optics_again``), so every ask is made between camera
         commands, whichever thread caused it.
         """
-        self._optics_told = _as_told(self.optics_status)
+        self._optics_told = OpticsChanged(self.optics_status)
         self._scope.camera_lane().after_each_task(self._optics_may_have_changed, category='Optics')
         self._scope.motion.add_turret_listener(lambda _changed: self.ask_optics_again())
 
@@ -463,13 +473,18 @@ class RuntimeState:
         camera command runs after it. A closed lane drops it: the scope has
         disconnected, and nothing is left to tell.
         """
+        self._on_the_camera_lane(self._optics_may_have_changed)
+
+    def _on_the_camera_lane(self, action: Callable[[], None]) -> None:
+        """Queue ``action`` on the camera lane, after whatever runs there now, its raise reported.
+
+        Queued whatever holds the scope, so a run holding the lane delays it
+        and blocks nothing. A closed lane drops it: the scope has
+        disconnected, and nothing is left to tell.
+        """
         try:
             self._scope.camera_lane().submit(
-                IOTask(
-                    action=functools.partial(
-                        notifications.reported, self._optics_may_have_changed, category='Optics'
-                    )
-                ),
+                IOTask(action=functools.partial(notifications.reported, action, category='Optics')),
                 'optics_status',
                 override=self._scope._camera_override_key,
             )
@@ -478,18 +493,40 @@ class RuntimeState:
                 raise
 
     def _optics_may_have_changed(self) -> None:
-        """Tell the listeners ``optics_status`` when it differs from the answer last told.
+        """Tell the greeted listeners ``optics_status`` when it differs from the answer last told.
 
         Run on the camera lane's worker alone, between commands.
         """
         status = self.optics_status
-        told = _as_told(status)
-        if told == self._optics_told:
+        told = self._optics_told
+        if told is not None and _as_told(status) == _as_told(told.status):
             return
-        self._optics_told = told
+        changed = OpticsChanged(status)
+        self._optics_told = changed
         with self._optics_listeners_lock:
-            listeners = list(self._optics_listeners)
-        notifications.tell_listeners(listeners, OpticsChanged(status), category='Optics')
+            listeners = [
+                listener
+                for listener in self._optics_listeners
+                if listener not in self._optics_ungreeted
+            ]
+        notifications.tell_listeners(listeners, changed, category='Optics')
+
+    def _greet_with_the_optics(self, listener: Callable[[OpticsChanged], None]) -> None:
+        """Tell ``listener``, added and not removed since, the answer now.
+
+        Run on the camera lane's worker alone. A change not yet told is told
+        to the greeted listeners first, so the greeting is the answer now and
+        no one is told it twice; before bring-up ends nothing is told.
+        """
+        if self._optics_told is not None:
+            self._optics_may_have_changed()
+        with self._optics_listeners_lock:
+            if listener not in self._optics_ungreeted:
+                return
+            self._optics_ungreeted.remove(listener)
+        told = self._optics_told
+        if told is not None:
+            notifications.tell_listeners([listener], told, category='Optics')
 
     def resolve_field_of_view(self, member: str) -> FieldOfView:
         """``field_of_view`` for a member that acts on the extent.
