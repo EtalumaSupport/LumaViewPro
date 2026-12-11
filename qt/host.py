@@ -9,11 +9,11 @@ host's, the shape of the Kivy host's:
    dispatcher (``qt.dispatch.install_ui_dispatcher``), the loop's one
    exception handler, the GPU the window's GL context names.
 2. As the GUI (``Caller.GUI``), through ``ScopeSession.start_create``, which
-   runs ``create`` off the UI thread: the outcome listener, the
-   installation's settings file, the progress callback and the drawing GPU;
-   started again on the shipped template, from the hand-over, if the stored
-   settings name a model or objective the installation cannot configure.
-   The window shows bring-up's steps meanwhile.
+   runs ``create`` off the UI thread: the outcome listener, the progress
+   callback and the drawing GPU. The installation's settings are left to the
+   start, which reads them, recovers a file it cannot use on the shipped
+   defaults, and saves them to the installation's file, or to none when
+   simulating. The window shows bring-up's steps meanwhile.
 3. Back on the UI thread: the window is fitted over the session (live view
    and panels), then the startup motion starts; when it ends, the two
    startup questions are asked (a settings file set aside, the objective),
@@ -24,7 +24,8 @@ host's, the shape of the Kivy host's:
    for while ``session.shutdown()``, which mutes what its own teardown
    reports, runs as the window's last request on the session's ordered
    worker (``start_request``); when it settles the application quits. A
-   close during bring-up waits for the scope to be up.
+   close during bring-up waits for the scope to be up; a quit after the
+   event loop has ended stops bring-up instead.
 """
 
 from __future__ import annotations
@@ -70,7 +71,6 @@ class HostOptions:
 
     Attributes:
         installation_path: The installation's data root.
-        settings: The prepared settings (``settings_init.load_lvp_settings``).
         title: The window's title.
         simulate: Build a simulated scope.
         simulated: The simulated scope's record and faults; None for the
@@ -79,7 +79,6 @@ class HostOptions:
     """
 
     installation_path: str
-    settings: dict
     title: str
     simulate: bool = False
     simulated: SimulatedScope | None = None
@@ -151,10 +150,9 @@ class QtHost:
         self.loop_handler.install()
         install_ui_dispatcher()
         self.hold_watch = UiHoldWatch()
-        # The current bring-up's operation (``ScopeSession.start_create``):
-        # the first, or the template fallback's once the hand-over has
-        # started it. Replaced only on the UI thread; the hand-over, the
-        # close and a bring-up box's remedy all take the session from it.
+        # Bring-up's operation (``ScopeSession.start_create``), set once, on
+        # the UI thread; the hand-over, the close and a bring-up box's remedy
+        # all take the session from it.
         self.bring_up: Operation[ScopeSession] | None = None
         self.started: concurrent.futures.Future[None] = concurrent.futures.Future()
         self.closed: concurrent.futures.Future[None] = concurrent.futures.Future()
@@ -175,21 +173,18 @@ class QtHost:
 
     def start(self) -> None:
         """Show the window and start bring-up; on the UI thread, as the GUI."""
-        from _lumascope.modules.app_config import load_mode
-
         self.window.show()
-        # Read before the factory, which a plugin may then turn on; the
-        # fallback's second compose starts from the same mode.
-        self._start_bring_up(
-            self.options.settings, load_mode(self.options.settings), on_the_template=False
-        )
+        self._start_bring_up()
 
     # ---- bring-up ----
 
-    def _start_bring_up(
-        self, from_settings: dict, engineering_mode: bool, *, on_the_template: bool
-    ) -> None:
-        """Start composing the session from ``from_settings`` and post its end to the hand-over; on the UI thread, which ``bring_up`` is replaced on."""
+    def _start_bring_up(self) -> None:
+        """Start composing the session and post its end to the hand-over; on the UI thread.
+
+        The installation's settings are left to the start, which reads them,
+        recovers a file it cannot use on the shipped defaults, and saves
+        them to the installation's file, or to none when simulating.
+        """
         from _lumascope.modules.scope_session import ScopeSession
 
         options = self.options
@@ -201,51 +196,25 @@ class QtHost:
             )
 
         self.bring_up = ScopeSession.start_create(
-            settings=from_settings,
             installation_path=options.installation_path,
             simulate=options.simulate,
             warn_pre_release=False,
-            engineering_mode=engineering_mode,
             simulated_scope=options.simulated,
             outcome_listener=self.presenter.listener,
-            settings_file=ScopeSession.user_settings_file(options.installation_path),
             on_progress=on_progress,
             drawing_gpu=self._gpu,
         )
-        self.bring_up.add_done_callback(
-            lambda done: schedule_ui(
-                lambda dt: self._hand_over(done, engineering_mode, on_the_template=on_the_template)
-            )
-        )
+        self.bring_up.add_done_callback(lambda done: schedule_ui(lambda dt: self._hand_over(done)))
 
-    def _hand_over(
-        self, done: Operation[ScopeSession], engineering_mode: bool, *, on_the_template: bool
-    ) -> None:
-        """On the UI thread, once per bring-up: the session goes to a close begun during bring-up, else to the window.
+    def _hand_over(self, done: Operation[ScopeSession]) -> None:
+        """On the UI thread, once: the session goes to a close begun during bring-up, else to the window.
 
         A raise from bring-up is raised here and ends the application
-        through the loop's handler, since the start has not finished.
+        through the loop's handler, since the start has not finished: the
+        start has recovered every stored value the shipped defaults can
+        stand in for, and reported what it raises.
         """
-        from _lumascope.lvp_logger import logger as lvp_logger
-        from _lumascope.modules.exceptions import CatalogNameRefusedError, ObjectiveUnknownError
-        from _lumascope.modules.settings_init import fall_back_to_template
-
-        # A stored model or objective the installation cannot configure the
-        # scope from comes up on the shipped template, marked provisional,
-        # the recovery the Kivy host runs; any other raise is a start that
-        # failed. A close begun meanwhile still takes the fallback's
-        # session, at its hand-over.
-        try:
-            session = done.result()
-        except (CatalogNameRefusedError, ObjectiveUnknownError) as unusable:
-            if on_the_template:
-                raise
-            self._start_bring_up(
-                fall_back_to_template(lvp_logger, self.options.installation_path, str(unusable)),
-                engineering_mode,
-                on_the_template=True,
-            )
-            return
+        session = done.result()
         if self._closing_begun:
             self._run_the_close(session)
             return
@@ -255,16 +224,12 @@ class QtHost:
         """Hand ``use`` the session on the UI thread: once bring-up has brought it up, or at once if it has.
 
         For what is offered before the window is fitted, a bring-up box's
-        remedy. A bring-up the template fallback replaced hands on to the
-        fallback's: its hand-over, posted before this, has started it. A
-        bring-up that raised otherwise hands nothing: that ends the
+        remedy. A bring-up that raised hands nothing: that ends the
         application (``_hand_over``).
         """
 
         def on_the_ui_thread(done: Operation[ScopeSession]) -> None:
-            if done is not self.bring_up:
-                self.with_the_session(use)
-            elif done.exception() is None:
+            if done.exception() is None:
                 use(done.result())
 
         self.bring_up.add_done_callback(lambda done: schedule_ui(lambda dt: on_the_ui_thread(done)))
@@ -501,17 +466,20 @@ class QtHost:
         The loop ends without a close when a raise on the UI thread ends a
         start that has not finished (the loop's handler exits it), so the
         window would be deleted and the instance lock released with the
-        scope still up. Bring-up is waited for; one that failed made nothing
-        to close. A session it made is closed as the window's close closes
-        it, the window's part first, and a raise from the close is reported,
-        not raised, so the window and the lock are still let go after it.
-        A close the window already ran leaves nothing to do.
+        scope still up. A bring-up still running is stopped, and waited
+        for: a platform quit has a deadline, and bring-up ends at its next
+        step, the shipped defaults' bring-up included, tearing down what it
+        had made; past its last step it settles with the session. One that
+        failed or was stopped made nothing to close. A session it made is
+        closed as the window's close closes it, the window's part first, and
+        a raise from the close is reported, not raised, so the window and
+        the lock are still let go after it. A close the window already ran
+        leaves nothing to do.
 
-        The loop has ended, so a bring-up still running is waited for with
-        the dispatcher's ended form in place: what is posted to this thread
-        from here on runs nowhere, so its hand-over never fits and no
-        template fallback starts, and with no UI thread named the wait on
-        this thread is not refused.
+        The loop has ended, so the wait runs with the dispatcher's ended
+        form in place: what is posted to this thread from here on runs
+        nowhere, so the hand-over never fits, and with no UI thread named
+        the wait on this thread is not refused.
         """
         if self.closed.done():
             return
@@ -524,9 +492,10 @@ class QtHost:
             ScopeSession.set_ui_dispatcher(
                 UiDispatcher(schedule=lambda func, delay: None, thread=None)
             )
+            bring_up.stop()
         if bring_up.exception() is not None:
-            # Reported by the factory, which tore down what it had made:
-            # there is no session to close.
+            # Reported by the factory, or stopped above: what it had made is
+            # torn down, so there is no session to close.
             logger.info(
                 f'[LVP Qt    ] bring-up ended with {bring_up.exception()!r}; nothing to close'
             )

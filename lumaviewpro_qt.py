@@ -7,8 +7,9 @@
 The host's launch duties, as ``lumaviewpro.py`` does them for the Kivy
 window: the checkout's own API first on the path, the camera SDKs preloaded
 while the process is nearly empty, the program's logging started before
-anything can log, the installation's settings prepared, the single-instance
-lock taken before a window opens. The window itself is ``qt.host.QtHost``.
+anything can log, the single-instance lock taken before a window opens. The
+window itself is ``qt.host.QtHost``, whose bring-up reads the installation's
+settings.
 
 Automation flags, for a check or a benchmark with no person at the screen:
 ``--quit-after=S`` closes the window S seconds after the start has finished,
@@ -192,10 +193,6 @@ def main(argv: list[str]) -> int:
 
     matplotlib.use('Agg')
 
-    from _lumascope.modules.settings_init import load_lvp_settings
-
-    settings = load_lvp_settings(logger, installation_path)
-
     from PySide6.QtWidgets import QApplication
 
     from qt.live_view import request_gl_format
@@ -237,7 +234,6 @@ def main(argv: list[str]) -> int:
         host = QtHost(
             HostOptions(
                 installation_path=installation_path,
-                settings=settings,
                 title=f'LumaViewPro {title_version} (Qt)',
                 simulate=arguments.simulate,
                 simulated=simulated,
