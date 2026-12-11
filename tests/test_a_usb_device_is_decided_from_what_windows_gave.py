@@ -11,6 +11,7 @@ since whether the device is usable is then not known.
 
 import pytest
 
+from _lumascope.drivers.exceptions import CameraUsbLookupFailedError
 from _lumascope.drivers.usb_driver_binding import DeviceProperties, binding_from
 
 _OURS = {'oem12.inf'}
@@ -43,8 +44,10 @@ def test_a_log_only_property_of_an_unread_type_is_recorded_and_the_device_still_
 
 
 def test_a_deciding_property_of_an_unread_type_fails_the_read_naming_it():
-    with pytest.raises(Exception) as refused:
+    """The failure is the published lookup fault with its one listed reason,
+    so a caller branching on the reference's reasons catches it."""
+    with pytest.raises(CameraUsbLookupFailedError) as refused:
         binding_from(_code_31_on_ours(service='type 0x19'), _OURS)
 
-    assert refused.value.reason == 'camera_usb_property_unread'
+    assert refused.value.reason == 'camera_usb_lookup_failed'
     assert 'could not be read: service (type 0x19)' in str(refused.value)
