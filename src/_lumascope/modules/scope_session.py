@@ -785,6 +785,14 @@ def _read_only(value):
     return value
 
 
+class _BroughtUpFrom(typing.NamedTuple):
+    """What a bring-up configures its session from: the prepared settings, the file it saves them to, and its engineering mode."""
+
+    settings: dict
+    settings_file: FilePath | None
+    engineering_mode: bool
+
+
 @api_fields('manual_capture', 'manual_recording', 'post_processing', 'protocol_runner', 'scope')
 @host_wiring(
     'io_executor',
@@ -2320,6 +2328,62 @@ class ScopeSession:
                 never answered as the scope came up. Nothing it started is
                 left running.
         """
+        return cls._compose(
+            cls._handed(settings, installation_path, settings_file, engineering_mode),
+            installation_path,
+            simulate=simulate,
+            warn_pre_release=warn_pre_release,
+            simulated_scope=simulated_scope,
+            outcome_listener=outcome_listener,
+            on_progress=on_progress,
+            drawing_gpu=drawing_gpu,
+        )
+
+    @staticmethod
+    def _handed(
+        settings: dict,
+        installation_path: FilePath | None,
+        settings_file: FilePath | None,
+        engineering_mode: bool,
+    ) -> 'Callable[[pathlib.Path], _BroughtUpFrom]':
+        """The source ``_compose`` brings a dict handed in up from, saved to ``settings_file``."""
+
+        def source(root: pathlib.Path) -> _BroughtUpFrom:
+            # The one preparation every settings dict gets: a dict a caller
+            # hands in is completed from the shipped template as the file is,
+            # so nothing below hedges for a key it lacks, and is held to the
+            # writer's ranges as a write is. On a copy: the store is the
+            # session's alone, so a write into the caller's dict reaches no
+            # setting past set_setting's checks.
+            template = settings_init.load_template(
+                logger, settings_init.handed_installation_template(installation_path)
+            )
+            prepared = settings_init.prepare_loaded(
+                logger, copy.deepcopy(settings), template, str(root), source='settings', handed=True
+            )
+            return _BroughtUpFrom(prepared, settings_file, engineering_mode)
+
+        return source
+
+    @classmethod
+    def _compose(
+        cls,
+        source: 'Callable[[pathlib.Path], _BroughtUpFrom]',
+        installation_path: FilePath | None,
+        *,
+        simulate: bool,
+        warn_pre_release: bool,
+        simulated_scope: 'SimulatedScope | None',
+        outcome_listener: Callable[['Notification'], None] | None,
+        on_progress: ProgressCallback | None,
+        drawing_gpu: DrawingGpu | None,
+    ) -> 'ScopeSession':
+        """``create``'s bring-up, from what ``source`` gives for the installation's root.
+
+        ``source`` runs inside the region the listener hears, after the log
+        is started, so a settings read that fails is reported as every raise
+        of bring-up's is.
+        """
         from _lumascope.lvp_logger import log_environment_banner, start_session_logging, version
         from _lumascope.modules.app_environment import camera_sdk_probe
         from _lumascope.modules.lumascope_api._lumascope import (
@@ -2371,19 +2435,8 @@ class ScopeSession:
                 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 
                 simulated_scope = SimulatedScope()
-            # The one preparation every settings dict gets: a dict a caller
-            # hands in is completed from the shipped template as the file is,
-            # so nothing below hedges for a key it lacks, and is held to the
-            # writer's ranges as a write is. On a copy: the store is the
-            # session's alone, so a write into the caller's dict reaches no
-            # setting past set_setting's checks.
             root = get_source_root(installation_path)
-            template = settings_init.load_template(
-                logger, settings_init.handed_installation_template(installation_path)
-            )
-            settings = settings_init.prepare_loaded(
-                logger, copy.deepcopy(settings), template, str(root), source='settings', handed=True
-            )
+            settings, settings_file, engineering_mode = source(root)
             # Taken before the dict is any session's store: what its load
             # found, carried in the dict so no other load's can reach this
             # session -- the old channel blocks it renamed, for the bring-up
@@ -2521,12 +2574,12 @@ class ScopeSession:
     @classmethod
     def start_create(
         cls,
-        settings: dict,
+        settings: dict | None = None,
         installation_path: FilePath | None = None,
         *,
         simulate: bool = False,
         warn_pre_release: bool = True,
-        engineering_mode: bool = False,
+        engineering_mode: bool | None = None,
         simulated_scope: 'SimulatedScope | None' = None,
         outcome_listener: Callable[['Notification'], None] | None = None,
         settings_file: FilePath | None = None,
@@ -2540,49 +2593,65 @@ class ScopeSession:
         comes up, and a close asked meanwhile waits behind nothing. The
         thread acts for the caller this one acts for.
 
-        The operation settles with the session, or with what ``create``
-        raised, which ``create`` has already reported: a reader of the
-        operation shows nothing of it itself.
+        A window that leaves ``settings`` out has the installation's own read
+        there and recovered as LumaViewPro's windows recover them, since a
+        window has a person to ask: a ``current.json`` that cannot be used,
+        or one holding a model or objective the scope cannot be configured
+        from (``CatalogNameRefusedError``, ``ObjectiveUnknownError``, which
+        is reported first), is set aside untouched, and the scope comes up
+        on the shipped defaults, its session provisional
+        (``bring_up_record.settings_set_aside``) until the person answers
+        (``retire_set_aside_settings``). Its settings are saved to the
+        installation's own file (``user_settings_file``), or to none on a
+        simulated scope, whose settings are not the real scope's. A dict
+        handed in is brought up as ``create`` brings it up, with no recovery.
 
-        ``stop()`` ends a bring-up in flight at its next step: the operation
-        settles with ``concurrent.futures.CancelledError``, logged and never
-        shown, and what bring-up had started is torn down, with no settings
-        file written. A stop after bring-up's last step changes nothing: the
+        Nothing is raised here: the operation settles with the session, or
+        with what stopped bring-up, which is reported to ``outcome_listener``
+        first, as ``create`` reports its raises, so a window shows it from
+        its listener alone: the refusals below, and what ``create`` raises,
+        the defaults' bring-up's included. A window names its UI thread
+        first so that what LumaViewPro delivers to it, and what it posts
+        itself (``post_to_ui``, ``post_state_to_ui``), runs on that thread.
+
+        ``stop()`` ends a bring-up in flight at its next step, the defaults'
+        bring-up included: the operation settles with
+        ``concurrent.futures.CancelledError``, logged and never shown, and
+        what bring-up had started is torn down, with no settings file
+        written. A stop after bring-up's last step changes nothing: the
         operation settles with the session, which the caller then closes
         (``shutdown()``), as a stop only asks.
 
-        A window names its UI thread first (``set_ui_dispatcher``), so
-        what LumaViewPro delivers to it, and what it posts itself
-        (``post_to_ui``, ``post_state_to_ui``), runs on that thread; a start
-        with none named is refused.
-
         Args:
-            settings: As ``create``'s.
+            settings: As ``create``'s; None (the default) is the
+                installation's own, read and recovered as above.
             installation_path: As ``create``'s.
             simulate: As ``create``'s.
             warn_pre_release: As ``create``'s.
-            engineering_mode: As ``create``'s.
+            engineering_mode: As ``create``'s; None (the default) is the
+                mode the installation's settings name when ``settings`` is
+                left out, kept by the defaults' bring-up, and False for a
+                dict handed in.
             simulated_scope: As ``create``'s.
             outcome_listener: As ``create``'s; what bring-up reports
                 reaches it on the bring-up thread.
-            settings_file: As ``create``'s.
-            on_progress: As ``create``'s, told on the bring-up thread; a
-                step after ``stop()`` is not told.
+            settings_file: As ``create``'s, with ``settings`` handed in.
+            on_progress: As ``create``'s, told on the bring-up thread, from
+                0 again for the defaults' bring-up; a step after ``stop()``
+                is not told.
             drawing_gpu: As ``create``'s.
 
         Raises:
-            UiDispatcherNotSetError: ``'no_ui_dispatcher'``, no UI dispatcher
-                set, raised on the caller's thread before any thread is
-                started.
+            UiDispatcherNotSetError: ``'no_ui_dispatcher'``, no UI thread
+                named (``set_ui_dispatcher``). Never raised: the operation
+                settles with it before any thread is started.
+            ArgumentRefusedError: ``'needs_settings'``, a ``settings_file``
+                with ``settings`` left out. Never raised: the operation
+                settles with it, with nothing brought up.
         """
+        from _lumascope.modules.app_config import load_mode
         from _lumascope.modules.caller import calling, current_caller
 
-        if not ui_queue.dispatcher_set():
-            raise UiDispatcherNotSetError('start_create')
-
-        # Copied here, on the caller's thread, so a write into the caller's
-        # dict after this returns changes no setting, as with create.
-        settings = copy.deepcopy(settings)
         stopped = threading.Event()
 
         def told(percent: float, step: str | None) -> None:
@@ -2596,21 +2665,93 @@ class ScopeSession:
         bringing_up: Operation[ScopeSession] = Operation(stop=stopped.set)
         caller = current_caller()
 
+        def compose(
+            source: 'Callable[[pathlib.Path], _BroughtUpFrom]', progress: ProgressCallback | None
+        ) -> 'ScopeSession':
+            return cls._compose(
+                source,
+                installation_path,
+                simulate=simulate,
+                warn_pre_release=warn_pre_release,
+                simulated_scope=simulated_scope,
+                outcome_listener=outcome_listener,
+                on_progress=progress,
+                drawing_gpu=drawing_gpu,
+            )
+
+        if not ui_queue.dispatcher_set():
+
+            def unnamed(_root: pathlib.Path) -> _BroughtUpFrom:
+                raise UiDispatcherNotSetError('start_create')
+
+            # On the caller's thread, through bring-up's own reporting, so
+            # the listener hears it once; no thread is started.
+            try:
+                compose(unnamed, None)
+            except Exception as refused:
+                concurrent.futures.Future.set_exception(bringing_up, refused)
+            return bringing_up
+
+        # What the installation's own read brought up from, for the defaults'
+        # bring-up, which keeps its mode and is not run when it already was
+        # the defaults (taken before bring-up takes the verdict out).
+        read: dict = {}
+
+        def saves_to(root: pathlib.Path) -> FilePath | None:
+            # A simulated scope's settings are not the real scope's: saved
+            # into the installation's file they would be what it starts with.
+            return None if simulate else cls.user_settings_file(root)
+
+        def the_installations(root: pathlib.Path) -> _BroughtUpFrom:
+            if settings_file is not None:
+                raise ArgumentRefusedError(
+                    'needs_settings', argument='settings_file', value=settings_file
+                )
+            # Asked for its refusal alone: a folder that is no installation is
+            # refused as the caller's mistake ('not_an_installation'), before
+            # the read fails on a file the folder lacks.
+            settings_init.handed_installation_template(installation_path)
+            prepared = settings_init.load_lvp_settings(logger, str(root))
+            read['defaults'] = settings_init.SET_ASIDE in prepared
+            read['mode'] = load_mode(prepared) if engineering_mode is None else engineering_mode
+            return _BroughtUpFrom(prepared, saves_to(root), read['mode'])
+
+        def the_defaults(unusable: Exception) -> 'Callable[[pathlib.Path], _BroughtUpFrom]':
+            def source(root: pathlib.Path) -> _BroughtUpFrom:
+                # A stop that came while the first bring-up was refused
+                # starts none of this one.
+                if stopped.is_set():
+                    raise concurrent.futures.CancelledError('bring-up stopped')
+                return _BroughtUpFrom(
+                    settings_init.fall_back_to_template(logger, str(root), str(unusable)),
+                    saves_to(root),
+                    read['mode'],
+                )
+
+            return source
+
+        # A dict handed in is copied here, on the caller's thread, so a write
+        # into it after this returns changes no setting, as with create.
+        first = (
+            the_installations
+            if settings is None
+            else cls._handed(
+                copy.deepcopy(settings), installation_path, settings_file, bool(engineering_mode)
+            )
+        )
+
         def bring_up() -> None:
             try:
                 with calling(caller):
-                    session = cls.create(
-                        settings,
-                        installation_path,
-                        simulate=simulate,
-                        warn_pre_release=warn_pre_release,
-                        engineering_mode=engineering_mode,
-                        simulated_scope=simulated_scope,
-                        outcome_listener=outcome_listener,
-                        settings_file=settings_file,
-                        on_progress=told,
-                        drawing_gpu=drawing_gpu,
-                    )
+                    try:
+                        session = compose(first, told)
+                    except (CatalogNameRefusedError, ObjectiveUnknownError) as unusable:
+                        # Only the installation's own settings are recovered,
+                        # and only once: settings already the defaults' have
+                        # nothing to fall back to.
+                        if settings is not None or read['defaults']:
+                            raise
+                        session = compose(the_defaults(unusable), told)
             except BaseException as raised:
                 concurrent.futures.Future.set_exception(bringing_up, raised)
             else:

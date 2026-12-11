@@ -581,14 +581,15 @@ class TestTheProvisionalStateIsTheSessions:
             assert min(prepared) < min(torn), f"{name} must prepare BEFORE the session's close"
 
         # The teardown is the session's, whole: no part of the app's close
-        # stops a thread, lane or hardware itself.
+        # stops a thread, lane or hardware itself. A stop asked of bring-up's
+        # operation is the API's: bring-up tears down what it had started.
         for name in ('on_stop', '_prepare_the_close', '_shut_the_session_down'):
             stray = [
                 (node.lineno, ast.unparse(node.func))
                 for node in _calls(methods[name])
                 if node.func.attr in ('disconnect', 'shutdown_threads', 'stop_motion')
                 or (node.func.attr == 'shutdown' and _chain(node.func.value) != ['session'])
-                or node.func.attr == 'stop'
+                or (node.func.attr == 'stop' and _chain(node.func.value) != ['bring_up'])
             ]
             assert stray == [], f'{name} performs teardown steps itself: {stray}'
 

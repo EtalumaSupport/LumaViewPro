@@ -45,15 +45,21 @@ refuses; never guess a name, and never hard-code a range the API answers.
    a state (a position, a live frame, a progress line), of which only the
    newest runs. Write no queue, mailbox or timer of your own for it.
 3. Bring the scope up with ScopeSession.start_create(
-   ScopeSession.load_user_settings(<installation>),
    installation_path=<installation>, outcome_listener=..., on_progress=...),
-   <installation> being the LumaViewPro source folder. It is refused until
-   rule 2's dispatcher is set. Never call create on the UI thread. Its
-   Operation settles with the session; its add_done_callback runs on
+   <installation> being the LumaViewPro source folder. Pass no settings and
+   no settings_file: it reads the installation's own settings on its
+   bring-up thread, and saves them to the installation's file on a real
+   scope, to none on the simulator. It is refused until rule 2's
+   dispatcher is set. Never call create on the UI thread. Its Operation
+   settles with the session, or with what stopped bring-up, which the
+   outcome listener has already heard; its add_done_callback runs on
    LumaViewPro's callback thread, so hand the session to the UI thread from
-   there, with ScopeSession.post_to_ui. On the simulator pass no
-   settings_file: given the installation's own, a simulated session saves
-   its objective and settings into it, and the real scope starts from them.
+   there, with ScopeSession.post_to_ui. When
+   session.bring_up_record.settings_set_aside is not None, the user's
+   settings file could not be used and the scope runs on the shipped
+   defaults, saving nothing: ask the person to keep the defaults
+   (session.retire_set_aside_settings, as a request, rule 6, which moves
+   the file aside) or to quit and repair it.
 4. Then session.start_startup_motion(). A move before it is refused, since
    the position is unknown, and until its Operation is done it holds the
    scope: a move or a capture is refused.
@@ -111,8 +117,9 @@ among them `create`, `startup_motion`, `save_still`, every waiting move and
 done. A window takes each step through its `start_` member, which returns at
 once with an [`Operation`](python.md#operations). A window that has named
 no UI thread is refused at its start instead: `start_create` with no
-dispatcher set raises `UiDispatcherNotSetError` (`'no_ui_dispatcher'`) on
-the calling thread, before any thread starts.
+dispatcher set settles its `Operation` with `UiDispatcherNotSetError`
+(`'no_ui_dispatcher'`), which the outcome listener has heard, before any
+thread starts.
 `shutdown` is not refused there: it would hold the window for as long as the
 session has work to finish, which is why a window closes through a request.
 Not every member that touches the hardware is refused: one that is not a

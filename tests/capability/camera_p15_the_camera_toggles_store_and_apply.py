@@ -14,15 +14,18 @@ stored exposure read 132.59 and 254.92); the exposure is then put back.
 Each toggle is also turned on and off once while live view grabs, as the
 GUI's toggle may be. Each toggle ends as it began.
 
-On a camera with high conversion gain, two more facts are read (the
-camera comparison plan's V6): the gain and exposure range
-(``setting_limits``, re-read after the toggle) with the mode off and on;
-and whether the mode survives the two readout writes a person makes, an
-image mode (pixel format) and a binning. For each, the mode is turned on,
-the write made, and the camera's own node read back
-(``read_camera_node('HighConversionGain')``) beside the API's held state:
-a camera that drops the mode while the API holds it on is the finding.
-The image mode, binning and mode are put back after.
+On a camera with high conversion gain, the gain and exposure range
+(``setting_limits``, re-read after the toggle) is read with the mode off
+and on (the camera comparison plan's V6).
+
+On every camera, each readout write a person makes -- an image mode (pixel
+format), a binning, a frame size -- is made, and the camera's own gain,
+exposure and black level are read fresh beside what the API holds; on a
+camera with high conversion gain the mode is turned on first and its own
+node (``read_camera_node('HighConversionGain')``) read back beside the
+API's held state too (the IDS conversion gain plan's V6 and V6b). A camera
+that drops a setting while the API holds it is the finding. The image
+mode, binning, frame and mode are put back after.
 
 On a camera without a mode (the capability probe found no node: the
 simulated camera, and the LS850T's daA3840-45um, which has neither), on is
@@ -36,6 +39,7 @@ current.json is left as it was, which ``hardware_session()`` checks.
 """
 
 import argparse
+import math
 import sys
 
 import harness
@@ -169,59 +173,104 @@ def _conversion_gain_range(session):
     )
 
 
-def _conversion_gain_survives(session, label, write):
-    """On, then ``write``: the camera's own node and the API's held state, both still on."""
+# The settings a readout write must leave as the API holds them, each with
+# the fresh read of the camera's own value. A value within 1 % (or 0.01 of
+# its unit) of the held one is kept: a node rounds a write to its own step,
+# and a dropped setting is a reset to the camera's default, far outside that.
+_KEPT_SETTINGS = (
+    ('gain_db', lambda camera: camera.read_gain_db()),
+    ('exposure_ms', lambda camera: camera.read_exposure_ms()),
+    ('black_level', lambda camera: camera.read_black_level()),
+)
+
+
+def _same(held, on_camera):
+    if held is None or on_camera is None:
+        return held is on_camera
+    return math.isclose(held, on_camera, rel_tol=0.01, abs_tol=0.01)
+
+
+def _readout_write_keeps(session, label, write, has_cg):
+    """``write``, then the camera's own gain, exposure, black level (and mode) against the API's.
+
+    The held values are taken before the camera is read, since a fresh read
+    holds what it answers.
+    """
     camera = session.scope.camera
-    camera.set_high_conversion_gain(True)
+    if has_cg:
+        camera.set_high_conversion_gain(True)
     try:
         write()
     except LumascopeError as refused:
         check(
-            f'high conversion gain survives a {label} write',
+            f'the camera holds what the API holds after a {label} write',
             False,
             f'the write was refused: {getattr(refused, "reason", None)}: {refused}',
         )
         return
-    node = session.scope.diagnostics.read_camera_node('HighConversionGain')
-    on_camera = None if node is None else node.value
-    figure(
-        f'after_a_{label.replace(" ", "_")}_write',
-        {
-            'camera_node': on_camera,
-            'api_held': camera.high_conversion_gain,
-            'range_um': _range(camera),
-        },
-    )
+    held = {name: getattr(camera, name) for name, _ in _KEPT_SETTINGS}
+    held_cg = camera.high_conversion_gain
+    on_camera = {name: read(camera) for name, read in _KEPT_SETTINGS}
+    record = {'api_held': held, 'camera': on_camera}
+    dropped = sorted(name for name in held if not _same(held[name], on_camera[name]))
+    if has_cg:
+        node = session.scope.diagnostics.read_camera_node('HighConversionGain')
+        node_cg = None if node is None else node.value
+        record['high_conversion_gain'] = {'camera_node': node_cg, 'api_held': held_cg}
+        record['range'] = _range(camera)
+        check(
+            f'high conversion gain survives a {label} write',
+            node_cg is True and held_cg is True,
+            f'camera node {node_cg!r}, API held {held_cg!r}',
+        )
+    figure(f'after_a_{label.replace(" ", "_")}_write', record)
     check(
-        f'high conversion gain survives a {label} write',
-        on_camera is True and camera.high_conversion_gain is True,
-        f'camera node {on_camera!r}, API held {camera.high_conversion_gain!r}',
+        f"the camera holds the API's gain, exposure and black level after a {label} write",
+        not dropped,
+        ', '.join(f'{name}: API {held[name]!r}, camera {on_camera[name]!r}' for name in dropped),
     )
 
 
-def _conversion_gain_across_the_readout(session):
-    """Whether the mode survives an image-mode write and a binning write; all put back."""
+def _settings_across_the_readout(session, has_cg):
+    """Each readout write a person makes (image mode, binning, frame size), and what it kept.
+
+    Every camera runs it; the mode is read only on a camera that has it.
+    The image mode, binning, frame and mode are put back after.
+    """
     camera = session.scope.camera
     start_mode = camera.image_mode
     start_binning = camera.read_binning()
+    start_frame = camera.read_frame_size()
     other_mode = ImageMode.SCIENTIFIC if start_mode is ImageMode.EIGHT_BIT else ImageMode.EIGHT_BIT
     other_binning = 2 if start_binning == 1 else 1
+    writes = (
+        ('pixel format', lambda: camera.set_image_mode(other_mode)),
+        ('binning', lambda: camera.set_binning(other_binning)),
+        # Half of the frame the binning write left, so the write is a change.
+        (
+            'frame size',
+            lambda: camera.set_frame_size(
+                camera.frame_size.width // 2, camera.frame_size.height // 2
+            ),
+        ),
+    )
     figure(
         'readout_writes',
         {
             'image_mode': (str(start_mode), str(other_mode)),
             'binning': (start_binning, other_binning),
+            'frame_size': (start_frame.width, start_frame.height),
         },
     )
     try:
-        _conversion_gain_survives(
-            session, 'pixel format', lambda: camera.set_image_mode(other_mode)
-        )
-        _conversion_gain_survives(session, 'binning', lambda: camera.set_binning(other_binning))
+        for label, write in writes:
+            _readout_write_keeps(session, label, write, has_cg)
     finally:
         camera.set_image_mode(start_mode)
         camera.set_binning(start_binning)
-        camera.set_high_conversion_gain(False)
+        camera.set_frame_size(start_frame.width, start_frame.height)
+        if has_cg:
+            camera.set_high_conversion_gain(False)
 
 
 def _absent(session, name, setter, held, reason):
@@ -290,7 +339,6 @@ def main():
             session.show_channel(args.layer)
             _conversion_gain_brightens(session)
             _conversion_gain_range(session)
-            _conversion_gain_across_the_readout(session)
         if has_ln:
             _toggle(
                 session,
@@ -306,6 +354,7 @@ def main():
                 'line_noise_reduction',
                 'line_noise_reduction',
             )
+        _settings_across_the_readout(session, has_cg)
         if has_cg is False:
             _absent(
                 session,
