@@ -2242,15 +2242,17 @@ class CatalogNameRefusedError(Refusal, ConfigError):
 @api_fields('min', 'max')
 @dataclass(frozen=True)
 class Limits:
-    """The lowest and highest value a refused value could have taken, ends included.
+    """The lowest and highest value a setting, argument or move takes, ends included.
 
-    One shape for every refusal that names its range, a setting's, an
-    argument's or a move's, so a client reads the two ends by name
-    wherever it meets them, as ``FilterBounds`` and ``SliderSpan`` are read.
+    One shape for every range the API states: one a refusal names, a
+    setting's, an argument's or a move's, and one a member reads
+    (``CameraAPI.read_black_level_range``), so a client reads the two ends
+    by name wherever it meets them, as ``FilterBounds`` and ``SliderSpan``
+    are read.
 
     Attributes:
-        min: The lowest value taken, in the refused value's unit.
-        max: The highest value taken, in the refused value's unit.
+        min: The lowest value taken, in the value's unit.
+        max: The highest value taken, in the value's unit.
     """
 
     min: float

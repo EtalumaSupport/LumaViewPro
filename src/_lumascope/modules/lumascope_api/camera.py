@@ -49,6 +49,7 @@ from _lumascope.modules.exceptions import (
     ExposureAtMaximumNotice,
     ExposureAtMinimumNotice,
     HardwareCommandRefusedError,
+    Limits,
     MissingPart,
     SettingRefusedError,
     ValueClampedNotice,
@@ -573,23 +574,6 @@ class CameraSettingLimits:
     max_analog_gain_db: float | None
     min_exposure_ms: float | None
     max_exposure_ms: float | None
-
-
-@api_fields('min', 'max')
-@dataclasses.dataclass(frozen=True)
-class BlackLevelLimits:
-    """The black level the attached camera takes now (``CameraAPI.read_black_level_range``).
-
-    The camera's own range for its current pixel format, in the units of
-    ``read_black_level``; it changes with the format.
-
-    Attributes:
-        min: The lowest black level the camera takes.
-        max: The highest black level the camera takes.
-    """
-
-    min: float
-    max: float
 
 
 def _a_number(value: object) -> float | None:
@@ -3525,7 +3509,7 @@ class CameraAPI:
         return self._read_fresh('black_level')
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
-    def read_black_level_range(self) -> BlackLevelLimits | None:
+    def read_black_level_range(self) -> Limits | None:
         """Read the range ``set_black_level`` accepts, live, in the units of
         ``read_black_level``.
 
@@ -3552,13 +3536,13 @@ class CameraAPI:
         """
         return self._read_on_lane(self._read_black_level_range_impl, 'read_black_level_range')
 
-    def _read_black_level_range_impl(self) -> BlackLevelLimits | None:
+    def _read_black_level_range_impl(self) -> Limits | None:
         limits = self._read_unheld(
             'read_black_level_range',
             'black level range',
             lambda driver: driver.read_black_level_range(),
         )
-        return None if limits is None else BlackLevelLimits(*limits)
+        return None if limits is None else Limits(*limits)
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_frame_rate_fps(self) -> float | None:

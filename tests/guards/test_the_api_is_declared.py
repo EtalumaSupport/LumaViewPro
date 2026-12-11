@@ -916,8 +916,8 @@ UNITLESS: dict[str, str] = {
     # concurrent.futures.Future's name, kept so an Operation is waited on as any Future is.
     'Operation.exception parameter timeout': "the Future's name for a wait in seconds",
     'Operation.result parameter timeout': "the Future's name for a wait in seconds",
-    'Limits.min field': "a refusal's lowest value, in the refused value's unit",
-    'Limits.max field': "a refusal's highest value, in the refused value's unit",
+    'Limits.min field': "a range's lowest value, in the value's unit",
+    'Limits.max field': "a range's highest value, in the value's unit",
     'CameraSettingFailedError.requested field': "a camera setting's value, in the unit its setting names",
     'CameraSettingFailedError.in_effect field': "a camera setting's value, in the unit its setting names",
     'PositionOutOfRangeError.requested field': (
@@ -925,8 +925,6 @@ UNITLESS: dict[str, str] = {
     ),
     'CameraNodeValue.value field': "the camera's value, in the unit its node states beside it",
     'CameraAPI.set_black_level parameter level': 'a raw sensor level',
-    'BlackLevelLimits.min field': 'a raw sensor level',
-    'BlackLevelLimits.max field': 'a raw sensor level',
     'FrameRecord.black_level field': 'a raw sensor level',
     'SensorExposure.black_level field': 'a raw sensor level',
     'SensorExposure.light field': (

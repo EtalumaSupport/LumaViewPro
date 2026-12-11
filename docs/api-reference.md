@@ -81,7 +81,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`AutoGainSettings`](#AutoGainSettings)
 - [`AxisLimits`](#AxisLimits)
 - [`AxisPosition`](#AxisPosition)
-- [`BlackLevelLimits`](#BlackLevelLimits)
 - [`BringUpRecord`](#BringUpRecord)
 - [`BuildResult`](#BuildResult)
 - [`BuildStep`](#BuildStep)
@@ -6678,7 +6677,7 @@ float | None: The black level; None when the camera reports none.
 ### `CameraAPI.read_black_level_range`
 
 ```python
-def read_black_level_range(self) -> BlackLevelLimits | None
+def read_black_level_range(self) -> Limits | None
 ```
 
 Marks: reads (changes nothing); enters: `lane_override`.  
@@ -10847,22 +10846,6 @@ The turret has a slot, not a position: `TurretStatus`.
 - <a id="AxisPosition.position_um"></a>`position_um`: `float | None` -- The axis's last reported position, in um. None unless the axis is IDLE or MOVING: an axis whose reference is lost or still being established keeps answering the last number it reported, and a caller writing a position into a file must not be handed it.
 - <a id="AxisPosition.state"></a>`state`: `AxisState` -- The axis's `AxisState`.
 
-<a id="BlackLevelLimits"></a>
-## `lumascope.BlackLevelLimits`
-
-A record ([`to_dict()`](#to_dict)).  
-Returned by: [`CameraAPI.read_black_level_range`](#CameraAPI.read_black_level_range).
-
-The black level the attached camera takes now (`CameraAPI.read_black_level_range`).
-
-The camera's own range for its current pixel format, in the units of
-`read_black_level`; it changes with the format.
-
-**Fields**
-
-- <a id="BlackLevelLimits.max"></a>`max`: `float` -- The highest black level the camera takes.
-- <a id="BlackLevelLimits.min"></a>`min`: `float` -- The lowest black level the camera takes.
-
 <a id="BringUpRecord"></a>
 ## `lumascope.BringUpRecord`
 
@@ -12102,18 +12085,21 @@ An image in a counted folder the count left out, and why.
 ## `lumascope.Limits`
 
 A record ([`to_dict()`](#to_dict)).  
+Returned by: [`CameraAPI.read_black_level_range`](#CameraAPI.read_black_level_range).  
 Held in: [`ArgumentRefusedError.limits`](#ArgumentRefusedError.limits), [`PositionOutOfRangeError.limits`](#PositionOutOfRangeError.limits), [`SettingRefusedError.limits`](#SettingRefusedError.limits).
 
-The lowest and highest value a refused value could have taken, ends included.
+The lowest and highest value a setting, argument or move takes, ends included.
 
-One shape for every refusal that names its range, a setting's, an
-argument's or a move's, so a client reads the two ends by name
-wherever it meets them, as `FilterBounds` and `SliderSpan` are read.
+One shape for every range the API states: one a refusal names, a
+setting's, an argument's or a move's, and one a member reads
+(`CameraAPI.read_black_level_range`), so a client reads the two ends
+by name wherever it meets them, as `FilterBounds` and `SliderSpan`
+are read.
 
 **Fields**
 
-- <a id="Limits.max"></a>`max`: `float` -- The highest value taken, in the refused value's unit.
-- <a id="Limits.min"></a>`min`: `float` -- The lowest value taken, in the refused value's unit.
+- <a id="Limits.max"></a>`max`: `float` -- The highest value taken, in the value's unit.
+- <a id="Limits.min"></a>`min`: `float` -- The lowest value taken, in the value's unit.
 
 <a id="LiveFolderEntry"></a>
 ## `lumascope.LiveFolderEntry`
