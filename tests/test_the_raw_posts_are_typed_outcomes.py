@@ -214,9 +214,7 @@ def test_a_notice_is_headed_by_its_level_under_its_types_title(centre_posts):
     the title, and the title stays the type's, so every record that names a
     title reads the same string. A refusal has no level."""
     for outcome in (
-        exc.WindowsUpdateNotice(
-            restart_waiting=True, update_source_reachable=False, drivers_excluded=False
-        ),
+        exc.WindowsUpdateNotice(),
         exc.ExposureAtMaximumNotice(200.0, 20.0),
         exc.HyperstacksSavingNotice(),
         exc.ProtocolRunRefusedError('already_running', 'A run is live.'),

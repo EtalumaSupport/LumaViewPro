@@ -505,9 +505,7 @@ def test_an_outcomes_event_carries_its_cause_and_a_plain_post_none(client):
 
 
 def test_an_outcomes_event_carries_a_notices_level_and_a_refusal_none(client):
-    notice = WindowsUpdateNotice(
-        restart_waiting=True, update_source_reachable=False, drivers_excluded=False
-    )
+    notice = WindowsUpdateNotice()
     refused = PathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
     with _reading(client) as stream:
         stream.until('status')

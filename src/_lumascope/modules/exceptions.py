@@ -690,49 +690,26 @@ class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, no
 
 
 class WindowsUpdateNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """Windows can stop a run on this PC: a restart is waiting, or Windows Update can install updates.
+    """Windows can stop a run on this PC: a restart is waiting to finish updates.
 
     Told on Windows when a session's startup motion ends, once a session,
     and when a full protocol run starts, as an answer to its start. A
-    graphics driver installed while LumaViewPro runs closes it, and a restart
-    for an update stops the run; Windows offers a program no way to hold
-    either off, so the words say what the person can do. Whether updates are
-    paused cannot be read, so a paused PC that can reach an update source is
-    told too.
-
-    Attributes:
-        restart_waiting: Windows has installed updates that need a restart.
-        update_source_reachable: Windows Update can reach the internet, or
-            on any network the update server the PC's policy names.
-        drivers_excluded: The PC's policy leaves drivers out of Windows
-            Update, so the words name no graphics driver.
+    restart for an update stops the run, and Windows offers a program no
+    way to hold it off, so the words say what the person can do. That the
+    PC can reach an update source is logged with every read, never told: a
+    notice at every start of every online PC is a dialog nobody reads.
     """
 
     title = 'Windows Can Stop a Run'
     notice_level = NoticeLevel.WARNING
     causes: ClassVar[dict[str, RefusalCause | None]] = {'windows_update_can_stop_a_run': None}
 
-    def __init__(
-        self, *, restart_waiting: bool, update_source_reachable: bool, drivers_excluded: bool
-    ):
-        sentences = []
-        if restart_waiting:
-            sentences.append(
-                'Windows is waiting to restart this PC to finish updates, and may restart it '
-                'during a run. Restart the PC before a long run.'
-            )
-        if update_source_reachable:
-            driver = '' if drivers_excluded else ', including a graphics driver,'
-            sentences.append(
-                f'Windows Update may install updates{driver} or restart this PC during a run, '
-                'which closes LumaViewPro. Before a long run, pause updates (Settings > '
-                'Windows Update) or disconnect from the network.'
-            )
-        sentences.append('See "Setting up Windows for a time-lapse" in the user manual.')
-        super().__init__(' '.join(sentences))
-        self.restart_waiting = restart_waiting
-        self.update_source_reachable = update_source_reachable
-        self.drivers_excluded = drivers_excluded
+    def __init__(self):
+        super().__init__(
+            'Windows is waiting to restart this PC to finish updates, and may restart it '
+            'during a run. Restart the PC before a long run. See "Setting up Windows for a '
+            'time-lapse" in the user manual.'
+        )
 
 
 class CameraStopStalledNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
