@@ -33,7 +33,7 @@ from __future__ import annotations
 import functools
 
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
-from PySide6.QtWidgets import QLayout, QProxyStyle, QStyle, QStyleOption, QWidget
+from PySide6.QtWidgets import QComboBox, QLayout, QProxyStyle, QStyle, QStyleOption, QWidget
 
 from _lumascope.lib.build_files import build_file
 from _lumascope.modules.exceptions import InstallationFileError
@@ -110,6 +110,19 @@ class KivyLayoutStyle(QProxyStyle):
             return SCROLL_BAR_PX
         return super().pixelMetric(metric, option, widget)
 
+    def polish(self, target):
+        # A drop-down's open list in Kivy's option colours: Fusion draws it
+        # in the panel's colour with a text box's black words, which cannot
+        # be read on the dark panel.
+        if isinstance(target, QComboBox):
+            view = target.view()
+            palette = QPalette(view.palette())
+            for role, rgb in _KIVY_OPTION_ROLES.items():
+                palette.setColor(QPalette.ColorGroup.Active, role, QColor(*rgb))
+                palette.setColor(QPalette.ColorGroup.Inactive, role, QColor(*rgb))
+            view.setPalette(palette)
+        return super().polish(target)
+
 
 # Kivy's colours by role, in 0-255. The panel is Kivy's ``rgba: 0.1, 0.1,
 # 0.1, 0.7`` (``ui/lumaviewpro.kv``) as it shows beside the image; Kivy's
@@ -130,6 +143,15 @@ _KIVY_ROLES = {
     QPalette.ColorRole.ToolTipBase: (255, 255, 255),
     QPalette.ColorRole.ToolTipText: (0, 0, 0),
     QPalette.ColorRole.Link: (51, 181, 229),
+}
+# A drop-down's open list: Kivy's ``SpinnerOption`` is its default button,
+# mid-grey with white words, lighter than the panel and the closed box, so
+# the list stands apart from what it opens over.
+_KIVY_OPTION_ROLES = {
+    QPalette.ColorRole.Window: (88, 88, 88),
+    QPalette.ColorRole.Base: (88, 88, 88),
+    QPalette.ColorRole.WindowText: (255, 255, 255),
+    QPalette.ColorRole.Text: (255, 255, 255),
 }
 # A disabled control's words, as Kivy greys them.
 _KIVY_DISABLED_WORDS = (128, 128, 128)
