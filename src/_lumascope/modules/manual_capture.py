@@ -316,7 +316,7 @@ class ManualCaptureController:
             raise
         return Operation.following(told)
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=(Admission.LANE_SUBMIT,))
     def save_still(
         self,
         *,

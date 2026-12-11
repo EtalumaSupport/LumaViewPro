@@ -986,7 +986,7 @@ def capture_still(
 ) -> CapturedStill
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `lane_call`.
 
 Take one image and hand it back with its record; nothing is saved (`manual_capture.start_save_still` saves one).
 
@@ -1021,12 +1021,15 @@ CapturedStill: The image and the instrument's record of its frame.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`camera_not_streaming`](#reason-camera_not_streaming), [`channel_not_shown`](#reason-channel_not_shown), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held), [`not_on_this_scope`](#reason-not_on_this_scope), [`not_connected`](#reason-not_connected)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`camera_not_streaming`](#reason-camera_not_streaming), [`channel_not_shown`](#reason-channel_not_shown), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`out_of_range`](#reason-out_of_range), [`not_a_number`](#reason-not_a_number)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
 - [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed)
 - [`CameraSettingFailedError`](#CameraSettingFailedError): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="ScopeSession.channel_auto_gain_lock"></a>
 ### `ScopeSession.channel_auto_gain_lock`
@@ -2582,7 +2585,7 @@ A `ProtocolSizeAdvisory`, or None for 10,000 steps or fewer. Advisory only: a ru
 def put_live_folder_file(self, name: str, data: bytes) -> Path
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `guarded_write`.
 
 Write `data` as a new file under the live folder: a wire client's upload.
 
@@ -2607,7 +2610,9 @@ The file written.
 **Outcomes**
 
 - [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError): [`live_folder_file_not_written`](#reason-live_folder_file_not_written)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.remove_objective_question_listener"></a>
 ### `ScopeSession.remove_objective_question_listener`
@@ -3230,7 +3235,7 @@ prepared keeps the mode it was prepared with.
 def set_live_folder(self, folder: FilePath) -> None
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `guarded_write`.
 
 Make `folder` the live folder, where captures and runs are saved.
 
@@ -3247,6 +3252,8 @@ Stored in `live_folder` as a load stores it, as text.
 **Outcomes**
 
 - [`SettingRefusedError`](#SettingRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`wrong_kind`](#reason-wrong_kind)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.set_protocol_file_name_prefix"></a>
 ### `ScopeSession.set_protocol_file_name_prefix`
@@ -3950,7 +3957,7 @@ operation settles with the session, which the caller then closes
 def startup_motion(self, *, skip_motion: bool = False) -> None
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `lane_call`.
 
 Run the standard startup motion, and wait for it.
 
@@ -3970,8 +3977,10 @@ operation would.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`scope_held`](#reason-scope_held), [`scope_disconnected`](#reason-scope_disconnected)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_inline`](#reason-blocking_inline)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.start_startup_motion"></a>
@@ -3981,7 +3990,7 @@ operation would.
 def start_startup_motion(self, *, skip_motion: bool = False) -> Operation[None]
 ```
 
-Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
+Marks: in-process; stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.
 
 Start the standard startup motion without waiting for it; returns its `Operation`.
 
@@ -4054,7 +4063,10 @@ has ended finds both.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`scope_held`](#reason-scope_held)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.status"></a>
@@ -4362,7 +4374,7 @@ def save_still(
 ) -> tuple[SavedStill, ...]
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `lane_submit`.
 
 Take one still and save it into the live folder, and wait for it.
 
@@ -4392,9 +4404,10 @@ A `SavedStill` per file written, the unmarked file first.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
 - [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker)
 - [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed)
 - [`ImageSaveError`](#ImageSaveError): [`image_save_failed`](#reason-image_save_failed)

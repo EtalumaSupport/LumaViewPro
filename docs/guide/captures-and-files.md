@@ -10,7 +10,10 @@ what the instrument was when the frame was taken. `channel` is the shown
 channel (another is refused `'channel_not_shown'`), and another LED lit is
 refused `'other_led_lit'`. `capture_still()` with no channel takes the frame
 with the camera and the LEDs as they are; its record's `held_channel` is still
-the shown channel, whose settings the camera holds. The image keeps the depth the image
+the shown channel, whose settings the camera holds. A still is taken on the
+camera's lane, so it is refused while other work holds the scope
+(`'scope_held'`), and while another client holds [the control
+session](concepts.md#the-control-session) (`'control_session_held'`). The image keeps the depth the image
 mode captures; `force_to_8bit=True` converts it to 8 bits. `frames_summed`
 sums 1 to 100 frames (one above 100 sums 100 and reports `'value_clamped'`).
 `still.significant_bits` is the image's depth. The record's

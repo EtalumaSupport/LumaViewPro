@@ -708,7 +708,7 @@ class DiagnosticsAPI:
             unreadable=census.unreadable,
         )
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def run_camera_bandwidth_test(
         self,
         num_frames: int,
@@ -825,7 +825,11 @@ class DiagnosticsAPI:
         )
         return results
 
-    @api(in_process=True, engineering=True)
+    @api(
+        in_process=True,
+        engineering=True,
+        admitted_by=(Admission.LANE_CALL, Admission.LANE_OVERRIDE, Admission.GUARDED_WRITE),
+    )
     def run_grab_lifecycle_benchmark(
         self,
         num_cycles: int = 100,
@@ -1096,7 +1100,7 @@ class DiagnosticsAPI:
         )
         return results
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def run_pylon_diagnostic_probe(
         self,
         duration_s: float = 3.0,
@@ -1519,7 +1523,7 @@ class DiagnosticsAPI:
             return None
         return {'spin_up_s': drv.fan_spin_up_s, 'spin_down_s': drv.fan_spin_down_s}
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def set_motor_fan_duty(self, duty_pct: int) -> None:
         """Set motor-board fan PWM duty cycle (0..100), and wait for the board to take it.
 
@@ -1578,7 +1582,7 @@ class DiagnosticsAPI:
         if not hasattr(self._scope._led_driver, 'enter_engineering_mode'):
             raise _lacking(Part.LED_ENGINEERING_MODE, member)
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def enter_led_engineering_mode(self, timeout_s: float = 5.0) -> None:
         """Enter LED engineering mode via the driver-canonical handshake, and wait for it.
 
@@ -1618,7 +1622,7 @@ class DiagnosticsAPI:
     def _enter_led_engineering_mode_impl(drv, timeout_s: float) -> None:
         drv.enter_engineering_mode(timeout=timeout_s)
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def exit_led_engineering_mode(self) -> None:
         """Exit LED engineering mode via the driver-canonical handshake, and wait for it.
 
@@ -1706,8 +1710,8 @@ class DiagnosticsAPI:
             command_set = LedCommandSet.LEGACY
         return LedBoardInfo(**_firmware_identity(drv), command_set=command_set)
 
-    @api(in_process=True, reads=True, engineering=True)
-    def read_led_currents_ma(self) -> dict[int, float | None]:
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
+    def measure_led_currents_ma(self) -> dict[int, float | None]:
         """Read the measured current of every LED channel, in mA.
 
         One pass over the board's channels on the LED board's lane. The v2 firmware
@@ -1726,11 +1730,11 @@ class DiagnosticsAPI:
             BoardReplyUnreadableError: the board answered a read with no
                 current in it.
         """
-        self._scope.illumination.refuse_controller_not_connected('read_led_currents_ma')
+        self._scope.illumination.refuse_controller_not_connected('measure_led_currents_ma')
         return self._scope._call_on_board(
             Board.LED,
             self._read_led_currents_impl,
-            'read_led_currents_ma',
+            'measure_led_currents_ma',
             args=(self._scope._led_driver,),
             timeout_s=self._BOARD_QUEUE_MARGIN_S,
         )
@@ -1739,7 +1743,7 @@ class DiagnosticsAPI:
     def _read_led_currents_impl(drv) -> dict[int, float | None]:
         return {ch: drv.read_led_current(ch) for ch in drv.available_channels()}
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def run_led_selftest(self, timeout_s: float = 90) -> str:
         """Run the LED board's SELFTEST, leave every LED dark and able to light, and wait for it.
 

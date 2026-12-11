@@ -3808,7 +3808,7 @@ class ScopeSession:
             return None
         return self.scope.camera.hold_channel(channel)
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
     def capture_still(
         self,
         channel: str | None = None,
@@ -6156,7 +6156,7 @@ class ScopeSession:
         finally:
             self._channel_store_open = False
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def set_live_folder(self, folder: FilePath) -> None:
         """Make ``folder`` the live folder, where captures and runs are saved.
@@ -6243,7 +6243,7 @@ class ScopeSession:
             )
         return (root / name).resolve()
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def put_live_folder_file(self, name: str, data: bytes) -> pathlib.Path:
         """Write ``data`` as a new file under the live folder: a wire client's upload.
@@ -8451,7 +8451,7 @@ class ScopeSession:
             for listener in list(self._outcome_listeners):
                 self.remove_outcome_listener(listener)
 
-    @api(in_process=True, stop='Operation.stop')
+    @api(in_process=True, stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_startup_motion(
         self,
         *,
@@ -8706,7 +8706,7 @@ class ScopeSession:
         if self._activity_claim.lifecycle != SessionLifecycle.OPEN:
             raise SessionClosingError(None, work='start_startup_motion')
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
     def startup_motion(
         self,
         *,

@@ -4390,7 +4390,7 @@ class CameraAPI:
         return self._camera_has_auto_exposure()
 
     # --- Save / restore ---
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def save_camera_state(self, tag: str) -> dict:
         """Snapshot the camera's settings, for restoration.
 
@@ -4524,7 +4524,11 @@ class CameraAPI:
             now[key] = self._held(key)
         return now
 
-    @api(in_process=True, engineering=True)
+    @api(
+        in_process=True,
+        engineering=True,
+        admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE),
+    )
     @_guarded_write
     def restore_camera_state(self, snapshot: dict) -> None:
         """Restore every camera setting a saved state holds, and wait.
