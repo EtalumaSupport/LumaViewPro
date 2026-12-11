@@ -8,15 +8,14 @@ used to load the saved protocol from its own constructor, before that
 question was even asked. So the protocol was judged against a turret
 configuration that was about to change.
 
-The question is asked from three places: startup, the provisional-settings
-dialog resolving, and the turret arriving at an unassigned slot. Each is a
-good reason to ask again; none is a reason to re-load the saved protocol
-over whatever the user has done since. Hence the latch.
+The objective settles more than once: each answer, each cancel, each time
+the Session tells that nothing is owed. None is a reason to re-load the
+saved protocol over whatever the user has done since. Hence the latch.
 
-And the continuation cannot hang on the answer alone. A question that
-raises is reported to the user and answers nothing, and the renderer
-returns when no question is owed -- a load hung only on an answer would
-never run on either, leaving the app with no protocol and no reason given.
+And the continuation cannot hang on the answer alone. A box that cannot be
+shown is reported and answers nothing, and a confirmed install is told no
+question at all -- a load hung only on an answer would never run on either,
+leaving the app with no protocol and no reason given.
 """
 
 from __future__ import annotations
@@ -57,15 +56,14 @@ class TestTheStartupOrder:
         )
 
     def test_the_startup_sequence_hangs_the_load_on_the_question(self):
-        fn = find_def('lumaviewpro.py', '_prompt_objective_if_needed')
+        fn = find_def('lumaviewpro.py', 'after_the_startup_motion', class_name='LumaViewProApp')
         assert fn is not None
         src = ast.unparse(fn)
 
-        assert 'on_resolved' in src, (
-            'the startup prompt no longer passes a continuation, so the saved '
+        assert 'start_asking(self._load_persisted_protocol_once)' in src, (
+            'the startup no longer hands the asker its continuation, so the saved '
             'protocol is never loaded'
         )
-        assert '_load_persisted_protocol_once' in src
 
 
 class TestTheLatch:
@@ -120,28 +118,28 @@ class TestTheLatch:
 
 class TestTheContinuationRunsOnEveryOutcome:
     def _prompt_source(self) -> str:
-        fn = find_def('ui/vertical_control.py', 'prompt_if_objective_unknown')
+        fn = find_def('ui/vertical_control.py', '_show_the_told_question')
         assert fn is not None
         return ast.unparse(fn)
 
     def test_it_runs_when_no_question_is_owed(self):
         src = self._prompt_source()
         assert '_resolve_objective' in src, (
-            'nothing resolves the continuation when no question is owed, so an '
+            'nothing resolves the continuation when None is told, so an '
             'already-confirmed scope never loads its saved protocol'
         )
 
     def test_it_is_withheld_while_settings_are_provisional(self):
-        """The one None that must NOT resolve: the host re-asks later."""
+        """The one None that must NOT resolve: the retire tells the question later."""
         src = self._prompt_source()
         assert 'settings_set_aside' in src, (
             'the continuation runs even while settings are provisional, where '
             'the question is owed but its answer could not be kept'
         )
 
-    # A question that raises -- refused or faulted -- is reported and still
-    # runs the continuation once: run against the real renderer in
-    # test_objective_selection_prompt.py, TestTheContinuationFollowsTheQuestion.
+    # A box that cannot be shown is reported and still runs the continuation
+    # once: run against the real asker in
+    # tests/guards/test_objective_prompt_single_flight.py.
 
     def test_it_runs_after_the_answer_even_if_rendering_it_fails(self):
         fn = find_def('ui/vertical_control.py', '_apply_objective_answer')

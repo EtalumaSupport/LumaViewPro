@@ -7,12 +7,14 @@ registered listeners (``add_position_listener``, ``add_turret_listener``,
 ``add_led_listener``, ``add_gain_listener``, ``add_exposure_listener``), and
 the Session the channel it shows (``add_shown_channel_listener``) and each
 change to the settings store (``add_settings_listener``), and the runtime
-state each change of the optics (``add_optics_listener``). This module
-holds the GUI's handlers for position, turret, LED, shown channel,
-settings and optics: stage redraw on motion, the turret buttons on a
-turret change, LED button state on LED change, the open drawer on a
-change of the shown channel, the redraw of every panel showing a setting
-that changed, and the field of view on a change of the optics, whoever
+state each change of the optics (``add_optics_listener``), and the Session
+each change of the objective question (``add_objective_question_listener``).
+This module holds the GUI's handlers for position, turret, LED, shown
+channel, settings, optics and the objective question: stage redraw on
+motion, the turret buttons on a turret change, LED button state on LED
+change, the open drawer on a change of the shown channel, the redraw of
+every panel showing a setting that changed, the field of view on a change
+of the optics, and the objective box on a change of the question, whoever
 made it -- the window, or a REST client served beside it.
 Camera-setting changes have no GUI handler: a channel's gain and exposure
 boxes show the stored setting, and what the camera applied (a quantizing
@@ -85,7 +87,7 @@ def _redraw_model(ctx, path: str) -> None:
 
 
 def _redraw_turret(ctx, path: str) -> None:
-    ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state(prompt=False)
+    ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state()
 
 
 def _redraw_labware(ctx, path: str) -> None:
@@ -270,11 +272,7 @@ class UIListenerBridge:
         z_ctrl = self._ctx.motion_settings.ids.get('verticalcontrol_id')
         if not z_ctrl:
             return
-        # Display only: a person's own turret press asks the objective
-        # question where it ends, never on each event of the move.
-        ScopeSession.post_state_to_ui(
-            (self, 'turret'), lambda: z_ctrl.show_turret_state(prompt=False)
-        )
+        ScopeSession.post_state_to_ui((self, 'turret'), z_ctrl.show_turret_state)
 
     def _on_optics_change(self, changed):
         """Optics listener -- the field-of-view labels follow every change of the optics, whatever changed them.
@@ -286,6 +284,19 @@ class UIListenerBridge:
         """
         ScopeSession.post_state_to_ui(
             (self, 'optics'), lambda: _microscope(self._ctx).refresh_fov_labels()
+        )
+
+    def _on_objective_question_changed(self, changed):
+        """Objective question listener -- the box shows the question the Session told last.
+
+        The Session decides when the question is owed and tells each change
+        of the answer, from a turret move, an answer, a run's end or a REST
+        client's control session ending alike. ``changed`` is the
+        ``ObjectiveQuestionChanged``. A state: the UI thread shows the newest.
+        """
+        z_ctrl = self._ctx.motion_settings.ids['verticalcontrol_id']
+        ScopeSession.post_state_to_ui(
+            (self, 'objective_question'), lambda: z_ctrl.show_objective_question(changed)
         )
 
     def _draw_stop(self) -> None:
@@ -409,9 +420,10 @@ class UIListenerBridge:
         self._ctx.session.add_shown_channel_listener(self._on_shown_channel_changed)
         self._ctx.session.add_settings_listener(self._on_settings_changed)
         self._scope.runtime_state.add_optics_listener(self._on_optics_change)
+        self._ctx.session.add_objective_question_listener(self._on_objective_question_changed)
         logger.info(
-            '[UIListenerBridge] registered position, turret, LED, shown-channel, settings and '
-            'optics listeners'
+            '[UIListenerBridge] registered position, turret, LED, shown-channel, settings, '
+            'optics and objective question listeners'
         )
         # Drawn once from the read, after subscribing: the optics event tells
         # each change from here on, never the answer before it.
@@ -430,7 +442,8 @@ class UIListenerBridge:
         self._ctx.session.remove_shown_channel_listener(self._on_shown_channel_changed)
         self._ctx.session.remove_settings_listener(self._on_settings_changed)
         self._scope.runtime_state.remove_optics_listener(self._on_optics_change)
+        self._ctx.session.remove_objective_question_listener(self._on_objective_question_changed)
         logger.info(
-            '[UIListenerBridge] removed position, turret, LED, shown-channel, settings and '
-            'optics listeners'
+            '[UIListenerBridge] removed position, turret, LED, shown-channel, settings, '
+            'optics and objective question listeners'
         )

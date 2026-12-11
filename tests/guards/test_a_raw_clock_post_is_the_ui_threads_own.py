@@ -46,10 +46,6 @@ _UI_THREAD = {
         1,
         "the window's and live image's settled-geometry trigger, built on the UI thread",
     ),
-    ('lumaviewpro.py', 'LumaViewProApp._prompt_objective_if_needed'): (
-        1,
-        'called from after_the_startup_motion and the fit step, both on the Clock',
-    ),
     ('lumaviewpro.py', 'LumaViewProApp.on_request_close'): (2, "Kivy's close request"),
     ('ui/advanced_settings.py', 'AdvancedSettings.set_acceleration_limit_pct'): (1, _DEBOUNCE),
     ('ui/image_settings.py', 'ImageSettings.__init__'): (1, _CONSTRUCTION),
@@ -85,10 +81,6 @@ _UI_THREAD = {
         'the one repeating schedule; each caller schedules from the UI thread',
     ),
     ('ui/vertical_control.py', 'VerticalControl.__init__'): (1, _CONSTRUCTION),
-    ('ui/vertical_control.py', 'VerticalControl.show_turret_state'): (
-        1,
-        "the bridge's posted turret draw and widget handlers",
-    ),
     ('ui/vertical_control.py', 'VerticalControl.update_gui'): (
         1,
         'every caller is on the UI thread: a posted redraw, a widget handler, the Clock',

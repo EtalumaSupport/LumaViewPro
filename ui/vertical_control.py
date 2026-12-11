@@ -1,5 +1,6 @@
 # Copyright Etaluma, Inc.
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from kivy.clock import Clock
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
+    from _lumascope.modules.scope_session import ObjectiveQuestionChanged
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.gui_request import (
     run_reported,
@@ -90,6 +92,12 @@ class VerticalControl(BoxLayout):
         # names. The engine answers whether it is live.
         self._autofocus_run: Operation | None = None
         self._find_focus_run: Operation | None = None
+        # The objective question the Session told last, as its event record:
+        # None until the first tell. The startup's step waiting on the
+        # objective, None until the startup has ended; nothing is shown
+        # before then.
+        self._objective_question_told: ObjectiveQuestionChanged | None = None
+        self._on_objective_settled: Callable[[], None] | None = None
 
         self.queue_slider_position_trigger = Clock.create_trigger(
             lambda dt: self.queue_slider_position(), 0.1
@@ -254,7 +262,7 @@ class VerticalControl(BoxLayout):
         logger.info('[LVP Main  ] VerticalControl.home()')
         run_reported(lambda: move_home(axis='Z'), None, 'HOME_Z')
 
-    def show_turret_state(self, prompt=True):
+    def show_turret_state(self):
         """Show what the API says: the turret slot in the light path, each
         slot's assignment, and the active objective.
 
@@ -264,14 +272,9 @@ class VerticalControl(BoxLayout):
         API reports and none is down while that slot is unknown, so the
         working objective is the name on the pressed button; each button
         names the objective assigned to its slot. On a scope without a
-        turret, Assign Objective names the active objective.
-
-        Args:
-            prompt: Ask the objective question when the objective is
-                unknown. The Session decides whether a question is owed,
-                and owes none while an activity holds the scope: a prompt
-                must never interrupt an unattended run, and a recording
-                would refuse the answer.
+        turret, Assign Objective names the active objective. It asks
+        nothing: the objective question is the Session's event, shown by
+        ``show_objective_question``.
         """
         ctx = _app_ctx.ctx
         turret = ctx.scope.motion.turret_status
@@ -286,9 +289,14 @@ class VerticalControl(BoxLayout):
         # The objective, or the refusal that says why it is unknown.
         objective = ctx.scope.runtime_state.optics_status.objective
         objective_id = objective if isinstance(objective, str) else None
-        self.ids['assign_objective_btn'].text = objective_id or 'Assign Objective'
+        # The turret's buttons name each slot's objective, so on a turret
+        # scope the button says only what it does.
+        has_turret = ctx.scope.capabilities.has_turret
+        self.ids['assign_objective_btn'].text = (
+            'Assign Objective' if has_turret else objective_id or 'Assign Objective'
+        )
         shown = objective_id or f'Unknown ({objective.reason})'
-        if ctx.scope.capabilities.has_turret:
+        if has_turret:
             # The turret row is shown only on a scope that has one.
             slots = ' '.join(
                 f'{position}={self.ids[f"turret_pos_{position}_btn"].text}'
@@ -296,12 +304,6 @@ class VerticalControl(BoxLayout):
             )
             shown += f' slot={slot} turret=[{slots}]'
         gui_logger.display('OBJECTIVE', shown)
-        if objective_id is None and prompt:
-            # Scheduled, never opened from here: the startup home's display
-            # runs before the event loop, and a popup opened then is painted
-            # under the app root -- open, and invisible. On the Clock it
-            # waits for the loop and folds into the startup question.
-            Clock.schedule_once(lambda dt: self.prompt_if_objective_unknown(), 0)
 
     def run_autofocus_from_ui(self):
         """Autofocus on the open channel around the stage's Z, or stop the autofocus this button started."""
@@ -426,17 +428,19 @@ class VerticalControl(BoxLayout):
         gui_logger.button('RESET_TURRET_OBJECTIVE')
         run_reported(
             _app_ctx.ctx.session.clear_current_turret_objective,
-            redraw=lambda: self.show_turret_state(prompt=False),
+            redraw=self.show_turret_state,
             label='RESET_TURRET_OBJECTIVE',
         )
 
-        # No prompt follows, deliberately. The press IS the user saying
-        # this slot is empty; asking straight back which objective is in
-        # it is a question they have just answered. Pressing the slot
-        # names its glass when they want to.
+        # The slot cleared is unassigned, so the Session tells the question
+        # for it, and Cancel keeps it empty.
 
     def assign_objective(self):
-        """Ask which objective is installed, on a scope without a turret.
+        """Ask which objective is in the light path, a person's request at any time.
+
+        On a turret scope it asks about the slot in the light path, assigned
+        or not, so a person who canceled the owed question can still answer
+        it.
 
         The question is the Session's, asked whether or not one is owed,
         and is shown by the one objective popup; its answer and its
@@ -453,43 +457,65 @@ class VerticalControl(BoxLayout):
             label='ASSIGN_OBJECTIVE',
         )
 
-    def prompt_if_objective_unknown(self, on_resolved=None):
-        """Ask the Session whether the objective needs confirming; render the answer.
+    def start_asking(self, on_settled: Callable[[], None]) -> None:
+        """Show the objective question from the startup's end on, the one told last first.
 
-        The decision is the Session's (first run, or an unassigned slot at
-        the current position; withheld with no hardware and while settings
-        are provisional). This widget only shows the question and hands
-        the choice back. The question runs through the boundary: this runs
-        on Clock callbacks, which nothing waits on, and the Session's
-        refusal -- the turret in no known slot, an unreadable catalog --
-        is shown once by the one reporter, in its own words.
+        Called once, by the startup motion's continuation, after it has set
+        ``ctx.ready``. A question told before then waits for it: the first
+        tell and that continuation reach this thread from two threads, so the
+        tell can come first, and a saved protocol adopted before ``ctx.ready``
+        would leave its panels unredrawn, since the settings redraws are
+        dropped until then.
 
         Args:
-            on_resolved: Run once the objective is settled, however it
-                settles -- answered, not owed, or the question itself
-                failing. The startup sequence hangs the persisted protocol
-                load on it, because what the turret carries decides
-                whether that protocol can be performed at all. It is NOT
-                run while settings are provisional: the question is owed
-                but unanswerable, and the host re-asks when they resolve.
-                Hanging it only on the answer would strand the load behind
-                a question that raised, which is reported and answers
-                nothing.
+            on_settled: The startup's step waiting on the objective, run each
+                time the objective settles: the box answered or canceled,
+                or None told while no settings file is set aside. The
+                startup hangs the saved protocol's load on it, latched there,
+                because what the turret carries decides whether that protocol
+                can be performed at all.
         """
+        self._on_objective_settled = on_settled
+        if self._objective_question_told is not None:
+            self._show_the_told_question()
+
+    def show_objective_question(self, changed: 'ObjectiveQuestionChanged') -> None:
+        """Show what ``add_objective_question_listener`` told: the one asker.
+
+        The Session decides when a question is owed and tells each change of
+        the answer; this shows the one told last. A question opens the box,
+        in place of any box on screen: the turret moved to another
+        unassigned slot, and the box now asks about that one. None closes
+        a box on screen unanswered, since an answer sent then would be
+        refused or stale. Before the startup has ended (``start_asking``)
+        the answer is only kept.
+        """
+        self._objective_question_told = changed
+        if self._on_objective_settled is not None:
+            self._show_the_told_question()
+
+    def _show_the_told_question(self) -> None:
+        on_settled = self._on_objective_settled
+        question = self._objective_question_told.question
 
         def _ask():
-            question = _app_ctx.ctx.session.objective_question
-            if question is None:
-                if _app_ctx.ctx.session.bring_up_record.settings_set_aside is None:
-                    self._resolve_objective(on_resolved)
+            if question is not None:
+                self._render_objective_question(question, on_resolved=on_settled)
                 return
-            self._render_objective_question(question, on_resolved=on_resolved)
+            from ui.notification_popup import close_objective_popup
 
-        # Runs only when the question raised. A continuation that ran inside
-        # and raised was contained by _resolve_objective, so it is never run
-        # twice.
+            close_objective_popup()
+            # While a settings file is set aside the question is owed but
+            # withheld: its answer could not be kept. The startup step waits
+            # for the question told once the file is retired.
+            if _app_ctx.ctx.session.bring_up_record.settings_set_aside is None:
+                self._resolve_objective(on_settled)
+
+        # Runs only when the box could not be shown. A continuation that ran
+        # inside and raised was contained by _resolve_objective, so it is
+        # never run twice.
         if not run_unasked(_ask, 'OBJECTIVE_QUESTION'):
-            self._resolve_objective(on_resolved)
+            self._resolve_objective(on_settled)
 
     def _resolve_objective(self, on_resolved) -> None:
         """Run the continuation through the boundary; a raise is reported, not raised.
@@ -524,7 +550,6 @@ class VerticalControl(BoxLayout):
                 chosen, question.turret_slot, on_resolved=on_resolved
             ),
             on_cancel=lambda: self._resolve_objective(on_resolved),
-            on_folded=lambda: self._resolve_objective(on_resolved),
         )
 
     def _apply_objective_answer(self, chosen, slot, on_resolved=None):
@@ -532,9 +557,6 @@ class VerticalControl(BoxLayout):
 
         def _redraw():
             try:
-                # Asks again only if the objective is still unknown -- the
-                # turret moved to an unassigned slot while this question was
-                # on screen -- and then about that slot, not this one.
                 self.show_turret_state()
             finally:
                 # Whatever the rendering above did, the objective question

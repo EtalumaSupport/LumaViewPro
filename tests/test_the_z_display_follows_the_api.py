@@ -174,12 +174,12 @@ def test_a_homing_z_draws_the_z_display_with_no_position(bridge):
     z_ctrl.show_z.assert_called_once_with(None)
 
 
-def test_a_turret_change_draws_the_turret_without_asking_the_objective(bridge):
+def test_a_turret_change_draws_the_turret(bridge):
     b, z_ctrl, _ = bridge
 
     b._on_turret_change(TurretChanged(TurretStatus(AxisState.IDLE, 2)))
 
-    z_ctrl.show_turret_state.assert_called_once_with(prompt=False)
+    z_ctrl.show_turret_state.assert_called_once_with()
 
 
 def test_an_xy_change_draws_the_stage_and_not_the_z_display(bridge):

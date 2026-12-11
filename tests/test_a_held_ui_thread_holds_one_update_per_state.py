@@ -70,7 +70,7 @@ def _bridge(session, drawn):
 
     z_ctrl = SimpleNamespace(
         show_z=lambda um: drawn.append(('z', um)),
-        show_turret_state=lambda prompt: drawn.append(('turret',)),
+        show_turret_state=lambda: drawn.append(('turret',)),
     )
     ctx = SimpleNamespace(
         ready=True,

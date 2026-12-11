@@ -14,7 +14,6 @@ and the objective question a hold would refuse the answer to is not asked
 until the hold ends.
 """
 
-import ast
 import logging
 import threading
 
@@ -29,7 +28,6 @@ from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
 from _lumascope.modules.lumascope_api.frame_record import TimestampSource
 from _lumascope.modules.video_recording import RecordingConfig, VideoRecordingEngine
-from tests.ast_seams import find_def
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 from tests.protocol_drives import run_identity
@@ -274,24 +272,6 @@ class TestTheObjectiveQuestionDuringAHold:
         finally:
             held.release()
         assert session.objective_question is not None
-
-    def test_the_gui_redraws_the_turret_on_every_run_state_edge(self):
-        publish = find_def('lumaviewpro.py', 'publish_run_state', class_name='LumaViewProApp')
-        called = [
-            sub.func.attr
-            for sub in ast.walk(publish)
-            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute)
-        ]
-        assert 'show_turret_state' in called, (
-            'a question withheld during a hold is asked again only when the turret is redrawn'
-        )
-
-    def test_the_gui_leaves_the_decision_to_the_session(self):
-        show = find_def('ui/vertical_control.py', 'show_turret_state', class_name='VerticalControl')
-        source = ast.unparse(show)
-        assert 'is_protocol_running' not in source, (
-            "whether the question is asked during a hold is the Session's answer"
-        )
 
 
 class TestTheManualRecordingReadsItsClaimsUnderTheClaim:

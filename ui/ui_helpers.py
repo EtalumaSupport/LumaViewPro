@@ -614,8 +614,6 @@ def _redraw_gesture_axes(axes: tuple[str, ...]) -> None:
     if 'Z' in axes:
         vertical_control.update_gui()
     if 'T' in axes:
-        # A person's turret move: after a failed one the objective question
-        # is asked again.
         vertical_control.show_turret_state()
 
 

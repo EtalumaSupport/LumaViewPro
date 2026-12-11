@@ -1,15 +1,15 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """An unknowable objective gets ASKED about, never assumed silently.
 
-Whether the objective is unknowable is the Session's decision (see
-test_session_objective_question.py). This widget only renders the
-question the Session returns, hands the choice back through
-``confirm_objective`` and shows what happened -- and every failure on
-that path becomes a notification in its own words, because it runs on
-Clock callbacks, which nothing waits on.
+Whether the objective is unknowable, and when, is the Session's decision
+(test_session_objective_question.py,
+test_the_objective_question_event_tells_every_change.py). This widget only
+shows the question the Session told last, hands the choice back through
+``confirm_objective`` and shows what happened -- and every failure on that
+path becomes a notification in its own words, because it runs on UI
+callbacks, which nothing waits on.
 """
 
-import ast
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,9 +19,7 @@ import pytest
 import _lumascope.modules.app_context as _app_ctx
 import ui.notification_popup as notification_popup
 import ui.vertical_control as vc
-from _lumascope.modules.exceptions import ConfigurationDefectError
-from _lumascope.modules.scope_session import ObjectiveQuestion
-from tests.ast_seams import parse_module
+from _lumascope.modules.scope_session import ObjectiveQuestion, ObjectiveQuestionChanged
 from tests.objective_records import SHIPPED_OBJECTIVES
 from ui.vertical_control import VerticalControl
 
@@ -31,10 +29,9 @@ CHOICES = ('4x Oly', '10x Oly', '20x Oly')
 
 
 class _ScriptedSession:
-    """The Session as the renderer sees it: a question, and an answer."""
+    """The Session as the renderer sees it: a settings file set aside or not, and an answer."""
 
-    def __init__(self, question=None, *, changed=True, provisional=False):
-        self.question = question
+    def __init__(self, *, changed=True, provisional=False):
         self.changed = changed
         self.provisional = provisional
         self.confirmed = []
@@ -42,17 +39,11 @@ class _ScriptedSession:
         self.scope = SimpleNamespace(objective=SHIPPED_OBJECTIVES.__getitem__)
 
     @property
-    def objective_question(self):
-        if isinstance(self.question, Exception):
-            raise self.question
-        return self.question
-
-    @property
     def bring_up_record(self):
-        # The renderer asks whether a settings file is set aside before
-        # running a startup continuation on a question that is not owed:
-        # while settings are provisional the host re-asks later, so nothing
-        # may be hung on this pass.
+        # The asker asks whether a settings file is set aside before running
+        # the startup continuation on a told None: while settings are
+        # provisional the question is owed but withheld, and the Session
+        # tells it once the file is retired.
         return SimpleNamespace(settings_set_aside=object() if self.provisional else None)
 
     def confirm_objective(self, objective_id, slot=None):
@@ -71,7 +62,9 @@ class _ScriptedSession:
 class _Stand:
     """The real renderer methods; the widget tree and the FOV refresh stood in."""
 
-    prompt_if_objective_unknown = VerticalControl.prompt_if_objective_unknown
+    start_asking = VerticalControl.start_asking
+    show_objective_question = VerticalControl.show_objective_question
+    _show_the_told_question = VerticalControl._show_the_told_question
     _render_objective_question = VerticalControl._render_objective_question
     _apply_objective_answer = VerticalControl._apply_objective_answer
     # Borrowed, not stubbed: it decides whether a startup step waiting on
@@ -80,12 +73,14 @@ class _Stand:
     reset_turret_objective = VerticalControl.reset_turret_objective
 
     def __init__(self):
-        self.shown = []
+        self.shown = 0
+        self._objective_question_told = None
+        self._on_objective_settled = None
 
-    def show_turret_state(self, prompt=True):
+    def show_turret_state(self):
         # The display is the API's answer; its own tests run it against a
         # real session. Here only that the widget hands over to it.
-        self.shown.append(prompt)
+        self.shown += 1
 
 
 class _ImmediateClock:
@@ -128,8 +123,10 @@ class _Harness:
         # trigger from a deleted one. Run it inline.
         monkeypatch.setattr(vc, 'Clock', _ImmediateClock)
 
-    def prompt(self):
-        self.stand.prompt_if_objective_unknown()
+    def tell(self, question, on_settled=lambda: None):
+        """The Session's tell of *question*, after the startup's end."""
+        self.stand.start_asking(on_settled)
+        self.stand.show_objective_question(ObjectiveQuestionChanged(question))
 
     def answer(self, chosen):
         assert len(self.popups) == 1
@@ -138,14 +135,14 @@ class _Harness:
 
 class TestTheQuestionIsRendered:
     def test_no_question_renders_nothing(self, monkeypatch):
-        h = _Harness(monkeypatch, _ScriptedSession(None))
-        h.prompt()
+        h = _Harness(monkeypatch, _ScriptedSession())
+        h.tell(None)
         assert h.popups == [] and h.error_popups == []
 
     def test_a_question_renders_once_with_its_choices_and_proposal(self, monkeypatch):
         question = ObjectiveQuestion(turret_slot=2, proposed='10x Oly', choices=CHOICES)
-        h = _Harness(monkeypatch, _ScriptedSession(question))
-        h.prompt()
+        h = _Harness(monkeypatch, _ScriptedSession())
+        h.tell(question)
         assert len(h.popups) == 1
         popup = h.popups[0]
         assert [o.id for o in popup['objectives']] == list(CHOICES)
@@ -154,103 +151,69 @@ class TestTheQuestionIsRendered:
 
     def test_a_question_without_a_position_says_so(self, monkeypatch):
         question = ObjectiveQuestion(turret_slot=None, proposed='4x Oly', choices=CHOICES)
-        h = _Harness(monkeypatch, _ScriptedSession(question))
-        h.prompt()
+        h = _Harness(monkeypatch, _ScriptedSession())
+        h.tell(question)
         assert 'turret position' not in h.popups[0]['message']
-
-    def test_a_failed_query_is_one_notification_and_no_question(self, monkeypatch, centre_posts):
-        from _lumascope.modules.notification_center import Severity
-
-        h = _Harness(
-            monkeypatch,
-            _ScriptedSession(
-                ConfigurationDefectError('scope_not_composed', 'no session has bound this scope')
-            ),
-        )
-        h.prompt()
-        assert h.popups == []
-        # A defect's words are a developer's: the person reads the title and
-        # the generic sentence, and the log carries the rest.
-        assert [(n.severity, n.title) for n in centre_posts] == [
-            (Severity.ERROR, 'Configuration Fault')
-        ]
-        assert 'bound' not in centre_posts[0].detail
-        assert h.error_popups == []
 
 
 class TestTheContinuationFollowsTheQuestion:
     """The startup step hung on the question runs once the objective is
-    settled -- answered, not owed, or the question raised -- and never
-    while the question is still on screen or settings are provisional."""
+    settled -- answered, cancelled, or None told -- and never while the
+    question is still on screen or settings are provisional."""
 
-    def _prompt(self, h):
+    def _tell(self, h, question):
         runs = []
-        h.stand.prompt_if_objective_unknown(on_resolved=lambda: runs.append(1))
+        h.tell(question, on_settled=lambda: runs.append(1))
         return runs
-
-    def test_a_refusal_is_shown_in_its_own_words_and_the_continuation_runs_once(
-        self, monkeypatch, centre_posts
-    ):
-        from _lumascope.modules.exceptions import ObjectiveUnknownError
-
-        h = _Harness(monkeypatch, _ScriptedSession(ObjectiveUnknownError('slot_unknown')))
-        runs = self._prompt(h)
-        assert [n.title for n in centre_posts] == ['Objective Unknown']
-        assert 'home the scope' in centre_posts[0].detail
-        assert h.popups == [] and h.error_popups == []
-        assert runs == [1]
-
-    def test_a_fault_is_shown_once_and_the_continuation_runs_once(self, monkeypatch, centre_posts):
-
-        h = _Harness(
-            monkeypatch,
-            _ScriptedSession(
-                ConfigurationDefectError('scope_not_composed', 'no session has bound this scope')
-            ),
-        )
-        runs = self._prompt(h)
-        assert len(centre_posts) == 1
-        assert runs == [1]
 
     def test_a_rendered_question_runs_nothing_until_it_is_answered(self, monkeypatch):
         question = ObjectiveQuestion(turret_slot=2, proposed='10x Oly', choices=CHOICES)
-        h = _Harness(monkeypatch, _ScriptedSession(question))
-        runs = self._prompt(h)
+        h = _Harness(monkeypatch, _ScriptedSession())
+        runs = self._tell(h, question)
         assert runs == []
         h.answer('20x Oly')
         assert runs == [1]
 
-    def test_a_rendered_question_runs_it_once_when_folded(self, monkeypatch):
+    def test_a_cancelled_question_runs_it_once(self, monkeypatch):
         question = ObjectiveQuestion(turret_slot=2, proposed='10x Oly', choices=CHOICES)
-        h = _Harness(monkeypatch, _ScriptedSession(question))
-        runs = self._prompt(h)
-        assert runs == []
-        h.popups[0]['on_folded']()
+        h = _Harness(monkeypatch, _ScriptedSession())
+        runs = self._tell(h, question)
+        h.popups[0]['on_cancel']()
         assert runs == [1]
 
-    def test_no_question_owed_runs_it_once(self, monkeypatch):
-        h = _Harness(monkeypatch, _ScriptedSession(None))
-        assert self._prompt(h) == [1]
+    def test_none_told_runs_it_once(self, monkeypatch):
+        h = _Harness(monkeypatch, _ScriptedSession())
+        assert self._tell(h, None) == [1]
 
-    def test_provisional_settings_run_nothing(self, monkeypatch):
-        h = _Harness(monkeypatch, _ScriptedSession(None, provisional=True))
-        assert self._prompt(h) == []
+    def test_none_told_while_settings_are_provisional_runs_nothing(self, monkeypatch):
+        h = _Harness(monkeypatch, _ScriptedSession(provisional=True))
+        assert self._tell(h, None) == []
+
+    def test_a_question_told_before_the_startup_s_end_waits_for_it(self, monkeypatch):
+        """The first tell can reach the UI thread before the startup's
+        continuation has set ``ctx.ready``; the box waits for it."""
+        question = ObjectiveQuestion(turret_slot=2, proposed='10x Oly', choices=CHOICES)
+        h = _Harness(monkeypatch, _ScriptedSession())
+        h.stand.show_objective_question(ObjectiveQuestionChanged(question))
+        assert h.popups == []
+        h.stand.start_asking(lambda: None)
+        assert len(h.popups) == 1
 
     def test_a_continuation_that_raises_with_no_question_owed_runs_once(
         self, monkeypatch, centre_posts
     ):
-        """The question's boundary would run the continuation again if the
+        """The box's boundary would run the continuation again if the
         continuation's own raise reached it; it must not, and the raise must
-        not leave the Clock callback."""
+        not leave the UI callback."""
 
-        h = _Harness(monkeypatch, _ScriptedSession(None))
+        h = _Harness(monkeypatch, _ScriptedSession())
         runs = []
 
         def _continuation():
             runs.append(1)
             raise RuntimeError('the saved protocol would not load')
 
-        h.stand.prompt_if_objective_unknown(on_resolved=_continuation)
+        h.tell(None, on_settled=_continuation)
         assert runs == [1]
         assert len(centre_posts) == 1
 
@@ -260,38 +223,36 @@ class TestTheAnswerReachesTheSession:
         return ObjectiveQuestion(turret_slot=position, proposed='10x Oly', choices=CHOICES)
 
     def test_the_answer_goes_through_confirm_objective(self, monkeypatch):
-        session = _ScriptedSession(self._question())
+        session = _ScriptedSession()
         h = _Harness(monkeypatch, session)
-        h.prompt()
+        h.tell(self._question())
         h.answer('20x Oly')
         assert session.confirmed == [('20x Oly', 2)]
-        # The display follows the Session's answer, once. It may ask again
-        # -- the Session decides -- if the objective is still unknown: the
-        # turret moved to an unassigned slot while this question was shown.
-        assert h.stand.shown == [True]
+        # The display follows the Session's answer, once.
+        assert h.stand.shown == 1
 
     def test_the_answer_is_recorded_once_by_the_popup_not_again_here(self, monkeypatch):
         # The popup's response line is the interaction record. A second
         # record here, and the spinner write that used to reach the Session
         # a second time, made one answer read as two in the bundle.
-        h = _Harness(monkeypatch, _ScriptedSession(self._question(), changed=True))
-        h.prompt()
+        h = _Harness(monkeypatch, _ScriptedSession(changed=True))
+        h.tell(self._question())
         h.answer('20x Oly')
         assert h.gui_log == []
 
     def test_an_unchanged_answer_still_shows_the_stand(self, monkeypatch):
-        h = _Harness(monkeypatch, _ScriptedSession(self._question(), changed=False))
-        h.prompt()
+        h = _Harness(monkeypatch, _ScriptedSession(changed=False))
+        h.tell(self._question())
         h.answer('10x Oly')
-        assert h.stand.shown == [True]
+        assert h.stand.shown == 1
 
     def test_no_position_hands_the_answer_over_without_one(self, monkeypatch):
-        session = _ScriptedSession(self._question(position=None))
+        session = _ScriptedSession()
         h = _Harness(monkeypatch, session)
-        h.prompt()
+        h.tell(self._question(position=None))
         h.answer('20x Oly')
         assert session.confirmed == [('20x Oly', None)]
-        assert h.stand.shown == [True]
+        assert h.stand.shown == 1
 
     def test_a_raise_inside_the_answer_is_one_notification(self, monkeypatch, centre_posts):
         from _lumascope.modules.exceptions import CatalogNameRefusedError
@@ -301,114 +262,36 @@ class TestTheAnswerReachesTheSession:
         refused = CatalogNameRefusedError(
             'objective_not_in_catalog', argument='objective_id', value='x', offered=('20x Oly',)
         )
-        session = _ScriptedSession(self._question(), changed=refused)
+        session = _ScriptedSession(changed=refused)
         h = _Harness(monkeypatch, session)
-        h.prompt()
+        h.tell(self._question())
         h.answer('x')
         assert [(n.severity, n.detail) for n in centre_posts] == [(Severity.WARNING, str(refused))]
         assert h.error_popups == []
 
 
-def _method_calls(rel_path: str, class_name: str, method_name: str) -> set[str]:
-    module = parse_module(rel_path)
-    cls = next(
-        node for node in module.body if isinstance(node, ast.ClassDef) and node.name == class_name
-    )
-    method = next(
-        node
-        for node in cls.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == method_name
-    )
-    names = set()
-    for node in ast.walk(method):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            names.add(node.func.attr)
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            names.add(node.func.id)
-    return names
-
-
-class TestUnknownObjectiveEventsReachThePrompt:
-    """Seam pins: the two mid-session generators of an unknowable
-    objective must route into the prompt (behavior verified in the unit
-    tests above and in the sim; these lock the wiring so a refactor
-    cannot quietly drop a trigger)."""
-
-    def test_turret_select_wires_the_prompt(self):
-        # One hop: the move hands its outcome to show_turret_state as the
-        # boundary's redraw, which runs on success and on failure alike, and
-        # that asks.
-        module = parse_module('ui/vertical_control.py')
-        cls = next(
-            node
-            for node in module.body
-            if isinstance(node, ast.ClassDef) and node.name == 'VerticalControl'
-        )
-        turret_select = next(
-            node
-            for node in cls.body
-            if isinstance(node, ast.FunctionDef) and node.name == 'turret_select'
-        )
-        redraws = [
-            node.args[1].attr
-            for node in ast.walk(turret_select)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == 'submit_reported'
-            and len(node.args) > 1
-            and isinstance(node.args[1], ast.Attribute)
-        ]
-        assert redraws == ['show_turret_state']
-        outcome = _method_calls('ui/vertical_control.py', 'VerticalControl', 'show_turret_state')
-        assert 'prompt_if_objective_unknown' in outcome
-
-    def test_reset_turret_objective_does_not_wire_the_prompt(self):
-        """The one trigger that must NOT exist.
-
-        Clearing a slot is the user saying the slot is empty; asking
-        them straight back which objective is in it, through a modal
-        with no cancel path, is a question they have just answered --
-        and it re-assigned the slot they had cleared, which made the
-        button dead at every position it can reach. The two triggers
-        above still ask, so nothing assumes an objective at a position
-        the user has not been asked about.
-        """
-        calls = _method_calls('ui/vertical_control.py', 'VerticalControl', 'reset_turret_objective')
-        assert 'prompt_if_objective_unknown' not in calls
-
-
 class TestResetLeavesTheSlotCleared:
-    """The behaviour the seam pin above protects."""
+    """Reset clears the slot through the Session and writes no answer; the
+    question for the emptied slot is the Session's to tell
+    (test_the_gui_displays_the_turret.py), and its Cancel keeps it empty."""
 
-    def _reset_at(self, monkeypatch, position, question):
-        h = _Harness(monkeypatch, _ScriptedSession(question))
+    def test_a_reset_clears_the_current_slot_and_writes_no_answer(self, monkeypatch):
+        h = _Harness(monkeypatch, _ScriptedSession())
         h.stand.reset_turret_objective()
-        return h
-
-    def test_a_reset_clears_the_current_slot_and_opens_no_popup(self, monkeypatch):
-        # The session has a question to ask -- hardware present, settings
-        # resolved -- which is exactly when the old trigger fired.
-        question = ObjectiveQuestion(turret_slot=3, proposed='10x Oly', choices=CHOICES)
-        h = self._reset_at(monkeypatch, 3, question)
-        # The slot is the API's; the widget names none.
+        # The slot is the API's; the widget names none. The re-assignment
+        # the dead button once performed went through confirm_objective;
+        # nothing may reach it from a reset.
         assert h.session.cleared == ['current']
         assert h.popups == []
         assert h.session.confirmed == []
-        assert h.stand.shown == [False]
-
-    def test_the_cleared_slot_is_not_re_assigned(self, monkeypatch):
-        question = ObjectiveQuestion(turret_slot=2, proposed='4x Oly', choices=CHOICES)
-        h = self._reset_at(monkeypatch, 2, question)
-        # The re-assignment the dead button performed went through
-        # confirm_objective; nothing may reach it from a reset.
-        assert h.session.confirmed == []
+        assert h.stand.shown == 1
 
     def test_a_refused_reset_is_shown_and_the_display_still_follows(
         self, monkeypatch, centre_posts
     ):
         from _lumascope.modules.exceptions import ObjectiveUnknownError
 
-        session = _ScriptedSession(None)
+        session = _ScriptedSession()
 
         def _refuse():
             raise ObjectiveUnknownError('slot_unknown')
@@ -419,7 +302,7 @@ class TestResetLeavesTheSlotCleared:
         assert [n.title for n in centre_posts] == ['Objective Unknown']
         assert 'home the scope' in centre_posts[0].detail
         assert h.error_popups == []
-        assert h.stand.shown == [False]
+        assert h.stand.shown == 1
 
 
 def test_template_ships_the_unconfirmed_flag():
@@ -452,7 +335,7 @@ def test_an_empty_slot_renders_its_position_bracketed_from_the_start():
 
 class TestAnUnknownSlotAsksNothingYet:
     """With the turret in no known slot there is no slot to ask about: the
-    Session answers no question, so nothing is put up, and a capture asked
+    Session tells no question, so nothing is put up, and a capture asked
     for meanwhile is refused at the capture with why -- an unknown objective
     is never stamped as a guessed scale."""
 
@@ -461,6 +344,7 @@ class TestAnUnknownSlotAsksNothingYet:
     ):
         from _lumascope.modules.exceptions import ObjectiveUnknownError
         from _lumascope.modules.scope_session import ScopeSession
+        from tests.scope_fakes import drain_objective_question
         from tests.settings_fixtures import complete_settings
 
         session = ScopeSession.create(
@@ -470,10 +354,14 @@ class TestAnUnknownSlotAsksNothingYet:
             simulate=True,
         )
         try:
-            # Bring-up alone leaves the slot unknown, and nothing is confirmed.
+            # A skipped startup motion leaves the slot unknown, and nothing is
+            # confirmed.
             monkeypatch.setattr(type(session.scope), 'no_hardware', property(lambda self: False))
             h = _Harness(monkeypatch, session)
-            h.prompt()
+            session.add_objective_question_listener(h.stand.show_objective_question)
+            h.stand.start_asking(lambda: None)
+            session.startup_motion(skip_motion=True)
+            drain_objective_question(session)
 
             assert h.popups == [] and h.error_popups == []
             assert centre_posts == []

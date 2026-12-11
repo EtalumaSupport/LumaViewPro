@@ -241,7 +241,7 @@ def cold_start(tmp_path, monkeypatch, caplog):
             ids={
                 'protocol_settings_id': labware,
                 'verticalcontrol_id': SimpleNamespace(
-                    ids={'zstack_id': zstack}, show_turret_state=lambda prompt: None
+                    ids={'zstack_id': zstack}, show_turret_state=lambda: None
                 ),
             }
         ),

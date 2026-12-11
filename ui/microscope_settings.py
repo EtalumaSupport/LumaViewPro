@@ -201,10 +201,9 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         # widget existed: the labware selected, scope.initialize()
         # applied. The turret, its assignments and the objective shown
         # are the API's answers -- on a turreted scope the objective is
-        # unknown until the turret is in a known slot. The startup
-        # sequence owns the objective question, so this display asks
-        # nothing.
-        ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state(prompt=False)
+        # unknown until the turret is in a known slot. The objective
+        # question is the Session's event, so this display asks nothing.
+        ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state()
 
         protocol_settings = ctx.motion_settings.ids['protocol_settings_id']
         protocol_settings.ids['labware_spinner'].text = settings['protocol']['labware']

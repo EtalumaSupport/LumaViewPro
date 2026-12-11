@@ -530,10 +530,6 @@ class LumaViewProApp(TooltipMixin, App):
         gui_logger.display('HOMING_BANNER', self.live_work.has(live_work.WorkKind.HOME))
         self._draw_run_controls()
         ctx.lumaview.draw_stop_button()
-        # The objective question is withheld while an activity holds the
-        # scope; this edge is the one that fires when the hold ends, so the
-        # question is asked again here rather than at the next turret move.
-        ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state()
 
     def _draw_run_controls(self) -> None:
         """Redraw each run control from its own run, on the same edge.
@@ -570,30 +566,6 @@ class LumaViewProApp(TooltipMixin, App):
         if app_runtime().frozen:
             pyi_splash.close()
 
-    def _prompt_objective_if_needed(self) -> None:
-        """Ask the objective question when the objective is unknowable.
-
-        Clock-deferred: a popup opened before the frame has rendered
-        appears under no window and is never seen. Called at startup and
-        again when the provisional-settings dialog resolves -- while
-        settings were provisional the question was suppressed because
-        its answer could not be kept.
-
-        The persisted protocol load is hung on the answer. Whether the
-        scope can perform that protocol depends on what the turret
-        carries, and on a turreted scope the slot at the current position
-        is only assigned once this question is answered -- so loading
-        first meant judging the protocol against a configuration that was
-        about to change.
-        """
-        vertical_control = ctx.motion_settings.ids['verticalcontrol_id']
-        Clock.schedule_once(
-            lambda dt: vertical_control.prompt_if_objective_unknown(
-                on_resolved=self._load_persisted_protocol_once
-            ),
-            0,
-        )
-
     def _bring_up_owes(self) -> list[str]:
         """What bring-up has not finished after the startup motion, for a walk waiting to start.
 
@@ -622,12 +594,17 @@ class LumaViewProApp(TooltipMixin, App):
     def _load_persisted_protocol_once(self) -> None:
         """Load the saved protocol, the first time the objective settles.
 
-        Latched because the objective question is asked from more than one
-        place: this startup path, the provisional-settings dialog
-        resolving, and the turret arriving at an unassigned slot. Each is
-        a legitimate reason to ask again; none is a reason to re-load the
-        saved protocol over whatever the user has done since, which a
-        naive continuation would do on every one of them.
+        The persisted protocol load is hung on the objective. Whether the
+        scope can perform that protocol depends on what the turret
+        carries, and on a turreted scope the slot at the current position
+        is only assigned once the objective question is answered -- so
+        loading first meant judging the protocol against a configuration
+        that was about to change.
+
+        Latched because the objective settles more than once: each answer,
+        each cancel, each time the question goes away. None is a reason to
+        re-load the saved protocol over whatever the user has done since,
+        which a naive continuation would do on every one of them.
 
         The latch is set BEFORE the load rather than after, so a load that
         raises does not leave the door open for the next question to try
@@ -668,13 +645,10 @@ class LumaViewProApp(TooltipMixin, App):
             # The retire is a file rename that can fail under a Windows
             # AV/indexer lock. The session still says provisional then, so
             # the question is put back -- nothing is saved until it is
-            # resolved. Otherwise settings can be kept again, so the
-            # objective question suppressed while they were provisional is
-            # asked now.
+            # resolved. Otherwise the Session tells the objective question
+            # it withheld while they were provisional.
             if ctx.session.bring_up_record.settings_set_aside is not None:
                 self._ask_about_rejected_settings()
-            else:
-                self._prompt_objective_if_needed()
 
         def _revert():
             run_reported(ctx.session.retire_set_aside_settings, _after_revert, 'USE_DEFAULTS')
@@ -1163,14 +1137,14 @@ class LumaViewProApp(TooltipMixin, App):
             # finishes, so a raise here is a start that failed.
             if walk is not None:
                 start_the_walk()
-            ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state(prompt=False)
+            vertical_control = ctx.motion_settings.ids['verticalcontrol_id']
+            vertical_control.show_turret_state()
 
-            # Both startup questions may only fire once the session is up and
-            # the frame has rendered; each helper owns its own deferral. The
+            # Both startup questions wait for the startup motion's end. The
             # settings question comes first -- while it is unresolved, every
-            # save is refused and the objective prompt suppresses itself.
+            # save is refused and the Session withholds the objective one.
             self._ask_about_rejected_settings()
-            self._prompt_objective_if_needed()
+            vertical_control.start_asking(self._load_persisted_protocol_once)
 
             # Objective and LEDs are set by scope.initialize() during load_settings();
             # the shown channel's settings are applied by the Session's bring-up.
