@@ -261,14 +261,21 @@ class Answer:
         )
 
 
+# The reasons a job ends ``stopped`` with: a run a person's stop ended
+# (``STOP_REASONS``), and a call a stop or a later command ended before it
+# finished, with nothing failed. A move the lid stopped is not here: the
+# hardware's state ended it, not a command.
+_STOPPED_BY = STOP_REASONS | {'stopped', 'superseded'}
+
+
 def result(value: object, encoded: object) -> Answer:
     """A call's result: *value* as the member answered it, *encoded* its wire form.
 
-    A stop ended it when it is a run a person's stop ended (its reason one
-    of ``STOP_REASONS``) or a recording a stop ended.
+    A stop ended it when it is a run whose reason is one of
+    ``_STOPPED_BY`` or a recording a stop ended.
     """
     if isinstance(value, RunOutcome):
-        stopped = value.reason in STOP_REASONS
+        stopped = value.reason in _STOPPED_BY
     elif isinstance(value, RecordingFinished):
         stopped = value.end_reason == RecordingEndReason.STOPPED
     else:
@@ -399,9 +406,10 @@ def answered_by_member(exception: Exception, request_id: str) -> Answer:
     Logged and shown to nobody: the problem is the answer, given to the
     client that asked. The log line carries the request's id, the one the
     problem's ``instance`` names, so a fault's developer words, which the
-    client is not sent, are found from the client's answer. A stop ended
-    the call when its outcome's reason is ``'stopped'``: a move, a home or
-    a hold a stop ended, never one another command superseded.
+    client is not sent, are found from the client's answer. The call
+    ended ``stopped`` when its outcome's reason is one of ``_STOPPED_BY``:
+    a move, a home or a hold a stop ended, or one a later command
+    superseded; it ended before it finished, and nothing failed.
     """
     notification_center.notifications.report_outcome(
         exception, solicited=True, category=f'REST {request_id}', log_only=True
@@ -417,4 +425,4 @@ def answered_by_member(exception: Exception, request_id: str) -> Answer:
         'status': status,
         'instance': f'urn:uuid:{request_id}',
     }
-    return Answer(status, body, stopped=outcome.reason == 'stopped')
+    return Answer(status, body, stopped=outcome.reason in _STOPPED_BY)

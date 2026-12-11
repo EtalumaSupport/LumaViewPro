@@ -122,11 +122,13 @@ _RETURNS_NOTHING = frozenset(
     }
 )
 
-# A member that answers with the frame the camera delivers. The frame
-# setter's body is the frame write, so its probe answers a frame; the
-# binning setter's body answers only whether the camera was there, and the
-# frame it then applies at the new binning is the camera's own.
-_RETURNS_THE_FRAME = frozenset({'set_frame_size', 'set_binning'})
+# A member that answers with the frame the camera delivers: the frame
+# setter's body is the frame write, so its probe answers a frame.
+_RETURNS_THE_FRAME = frozenset({'set_frame_size'})
+# A member that answers the value it set, as its read gives it: the binning
+# setter's body answers only whether the camera was there, and the member
+# answers the binning it was handed once the body has run.
+_RETURNS_WHAT_IT_SET = {'set_binning': 'binning'}
 _PROBE_ANSWER = {'set_frame_size': {'width': 640, 'height': 480}, 'set_binning': True}
 
 # A member whose body is not named after it: the start members share the
@@ -255,9 +257,9 @@ def test_live_executor_submits_and_blocks(sim_scope, executors, family, member, 
     )
     assert caller not in threads
     if member in _RETURNS_THE_FRAME:
-        assert result == (
-            FrameSize(**_PROBE_ANSWER[member]) if member == 'set_frame_size' else sub.frame_size
-        )
+        assert result == FrameSize(**_PROBE_ANSWER[member])
+    elif member in _RETURNS_WHAT_IT_SET:
+        assert result == kwargs[_RETURNS_WHAT_IT_SET[member]]
     else:
         assert result is (None if member in _RETURNS_NOTHING else IMPL_RESULT)
 

@@ -242,7 +242,7 @@ class ProtocolRunner:
             ObjectiveUnknownError: The objective in the light path is
                 unknown, so no frame could say what it was taken with. On a
                 turret scope ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'``: the slot in the light path is not
+                ``'slot_objective_not_in_catalog'``: the slot in the light path is not
                 known, has no objective, or has one the catalog lacks.
                 Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is started.
@@ -396,7 +396,7 @@ class ProtocolRunner:
             ObjectiveUnknownError: The objective in the light path is
                 unknown, so the focus could not say what it was found with.
                 On a turret scope ``'slot_unknown'``, ``'slot_unassigned'``
-                or ``'not_in_catalog'``: the slot in the light path is not
+                or ``'slot_objective_not_in_catalog'``: the slot in the light path is not
                 known, has no objective, or has one the catalog lacks.
                 Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is started.
@@ -624,7 +624,7 @@ class ProtocolRunner:
             ObjectiveUnknownError: The objective in the light path is
                 unknown, so no slice could say what it was taken with. On a
                 turret scope ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'``: the slot in the light path is not
+                ``'slot_objective_not_in_catalog'``: the slot in the light path is not
                 known, has no objective, or has one the catalog lacks.
                 Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is started.
@@ -892,7 +892,7 @@ class ProtocolRunner:
                 ``'activity_ended'``, as ``start_autofocus``. Nothing was
                 started.
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, as
+                ``'slot_objective_not_in_catalog'`` or ``'objective_not_confirmed'``, as
                 ``start_autofocus``. Nothing was started.
             ProtocolRunRefusedError: As ``start_autofocus``; nothing was
                 started: ``'already_running'``, ``'autofocus_running'``,
@@ -1035,7 +1035,7 @@ class ProtocolRunner:
             HardwareCommandRefusedError: ``'not_connected'``, as
                 ``start_zstack``. Nothing was started.
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, as
+                ``'slot_objective_not_in_catalog'`` or ``'objective_not_confirmed'``, as
                 ``start_zstack``. Nothing was started.
             ProtocolRunRefusedError: As ``start_zstack``; nothing was
                 started: ``'zstack_not_configured'``, ``'zslices_outside_travel'``,
@@ -1162,7 +1162,7 @@ class ProtocolRunner:
             HardwareCommandRefusedError: ``'not_connected'``, as
                 ``start_composite``. Nothing was started.
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, as
+                ``'slot_objective_not_in_catalog'`` or ``'objective_not_confirmed'``, as
                 ``start_composite``. Nothing was started.
             CompositeFailedError: no composite was produced, so a caller can
                 tell an aborted run from a failed merge:

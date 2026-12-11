@@ -127,19 +127,19 @@ class TestBringUpIsHeard:
 
 
 def _create_as_a_window_does(**kwargs):
-    """Bring a session up as a customer's window does, through ``start_create``; its session or raise.
+    """Bring a session up as a customer's window does, through ``start_window_bring_up``; its session or raise.
 
     The listener given in ``kwargs`` hears on the bring-up thread; the
     raise is read off the operation, as a window reads it on its UI thread.
     """
-    # The window has named its UI thread, as start_create asks; none is
+    # The window has named its UI thread, as start_window_bring_up asks; none is
     # named as the thread whose waits are refused, so this one reads the
     # operation.
     ScopeSession.set_ui_dispatcher(
         UiDispatcher(schedule=lambda func, delay: func(delay), thread=None)
     )
     try:
-        brought_up = ScopeSession.start_create(**kwargs)
+        brought_up = ScopeSession.start_window_bring_up(**kwargs)
     finally:
         ScopeSession.set_ui_dispatcher(None)
     raised = brought_up.exception()
@@ -485,7 +485,7 @@ class TestTheGuiIsOneSubscriber:
             for node in ast.walk(bring_up)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
-            and node.func.attr == 'start_create'
+            and node.func.attr == 'start_window_bring_up'
             and ast.unparse(node.func.value) == 'ScopeSession'
         ]
         assert len(creates) == 1, 'the App composes its session through one factory call'

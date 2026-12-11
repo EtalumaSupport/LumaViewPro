@@ -919,7 +919,9 @@ class TestAFailedStartIsRecordedOnce:
         # bring-up raised settles the operation, and the hand-over raises it
         # again on the Kivy thread.
         bring_up_defs = [
-            find_def('src/_lumascope/modules/scope_session.py', 'start_create', 'ScopeSession'),
+            find_def(
+                'src/_lumascope/modules/scope_session.py', 'start_window_bring_up', 'ScopeSession'
+            ),
             find_def('lumaviewpro.py', '_start_bring_up', class_name='LumaViewProApp'),
             find_def('lumaviewpro.py', '_hand_over', class_name='LumaViewProApp'),
         ]

@@ -105,6 +105,11 @@ def require_capture_location(live_folder: str | pathlib.Path) -> pathlib.Path:
 def existing_file(path: str | os.PathLike, *, given: str | None = None) -> pathlib.Path:
     """``path`` as a path, if a file is there to read.
 
+    Refused only for what the system answers: a path it will not let us
+    look at (a folder above it this process may not search) is handed on,
+    so the read that follows refuses it in the system's words rather than
+    calling a file that may be there missing.
+
     Args:
         given: The name the caller gave, when it is not ``path`` itself (a
             wire caller's name under the live folder); the refusal names it.
@@ -115,9 +120,13 @@ def existing_file(path: str | os.PathLike, *, given: str | None = None) -> pathl
     """
     path = pathlib.Path(path)
     name = str(path) if given is None else given
-    if path.is_file():
+    try:
+        is_file, is_dir = path.is_file(), path.is_dir()
+    except OSError:
         return path
-    if path.is_dir():
+    if is_file:
+        return path
+    if is_dir:
         raise PathRefusedError(
             'not_a_file', name, f'{name} is a folder, not a file. Give the path of a file.'
         )
@@ -129,6 +138,9 @@ def existing_file(path: str | os.PathLike, *, given: str | None = None) -> pathl
 def existing_folder(path: str | os.PathLike, *, given: str | None = None) -> pathlib.Path:
     """``path`` as a path, if a folder is there to read.
 
+    Refused only for what the system answers, as ``existing_file``: a path
+    it will not let us look at is handed on to the read that follows.
+
     Args:
         given: The name the caller gave, when it is not ``path`` itself (a
             wire caller's name under the live folder); the refusal names it.
@@ -139,9 +151,13 @@ def existing_folder(path: str | os.PathLike, *, given: str | None = None) -> pat
     """
     path = pathlib.Path(path)
     name = str(path) if given is None else given
-    if path.is_dir():
+    try:
+        is_dir, exists = path.is_dir(), path.exists()
+    except OSError:
         return path
-    if path.exists():
+    if is_dir:
+        return path
+    if exists:
         raise PathRefusedError(
             'not_a_folder', name, f'{name} is a file, not a folder. Give the path of a folder.'
         )

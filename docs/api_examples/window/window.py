@@ -13,7 +13,7 @@ thread each part runs on and why.
 The rules it keeps (``docs/guide/window.md`` states them for any toolkit):
 
 - Nothing that waits on the scope runs on the window's thread. Bring-up
-  is ``ScopeSession.start_create``, which runs on a thread of its own; a
+  is ``ScopeSession.start_window_bring_up``, which runs on a thread of its own; a
   person's request goes through ``session.start_request``, which runs it
   on the session's one ordered worker; the close is a request too.
 - Everything LumaViewPro calls back with (an outcome, a frame, a position,
@@ -161,14 +161,14 @@ class Window:
     def start(self) -> None:
         """Start bringing the scope up, which would hold the window's thread for seconds.
 
-        ``start_create`` runs ``create`` on a thread of its own, never this
+        ``start_window_bring_up`` runs bring-up on a thread of its own, never this
         one and never the session's worker, so a close asked during
         bring-up waits behind nothing. The settings are left to it: it reads
         the installation's own there, and a file that cannot be used, or a
         folder that is no installation, reaches the listener as everything
         else that stops bring-up does.
         """
-        self.bring_up = ScopeSession.start_create(
+        self.bring_up = ScopeSession.start_window_bring_up(
             installation_path='.',
             simulate=True,
             # Heard from before the scope is built, so bring-up's own

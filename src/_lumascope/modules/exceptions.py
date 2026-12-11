@@ -2085,7 +2085,7 @@ class ObjectiveUnknownError(Refusal, ConfigError):
             scope. A turret home or move is not one of them, since the
             motion gate refuses both while any axis has no known position.
             ``'slot_unassigned'`` -- the slot in the light path has no
-            objective assigned. ``'not_in_catalog'`` -- the slot in the
+            objective assigned. ``'slot_objective_not_in_catalog'`` -- the slot in the
             light path is assigned an objective that is not in the objective
             catalog. ``'objective_not_confirmed'`` -- no objective has been
             confirmed, as on a scope with no turret before a person says
@@ -2104,7 +2104,7 @@ class ObjectiveUnknownError(Refusal, ConfigError):
         'slot_unassigned': (
             'turret slot {slot} has no objective assigned -- assign the objective installed there'
         ),
-        'not_in_catalog': (
+        'slot_objective_not_in_catalog': (
             'turret slot {slot} is assigned an objective that is not in the catalog'
             ' -- assign the objective installed there'
         ),
@@ -2242,15 +2242,17 @@ class CatalogNameRefusedError(Refusal, ConfigError):
 @api_fields('min', 'max')
 @dataclass(frozen=True)
 class Limits:
-    """The lowest and highest value a refused value could have taken, ends included.
+    """The lowest and highest value a setting, argument or move takes, ends included.
 
-    One shape for every refusal that names its range, a setting's, an
-    argument's or a move's, so a client reads the two ends by name
-    wherever it meets them, as ``FilterBounds`` and ``SliderSpan`` are read.
+    One shape for every range the API states: one a refusal names, a
+    setting's, an argument's or a move's, and one a member reads
+    (``CameraAPI.read_black_level_range``), so a client reads the two ends
+    by name wherever it meets them, as ``FilterBounds`` and ``SliderSpan``
+    are read.
 
     Attributes:
-        min: The lowest value taken, in the refused value's unit.
-        max: The highest value taken, in the refused value's unit.
+        min: The lowest value taken, in the value's unit.
+        max: The highest value taken, in the value's unit.
     """
 
     min: float
@@ -5794,10 +5796,14 @@ class MoveNotCompletedError(_Umbrella, Exception):
     ``except MoveNotCompletedError`` catches every way a move ends short;
     the child raised says which, and its kind with it: ``MoveFaultError``
     when the move failed, ``MoveStoppedError`` when a stop ended it,
-    ``MoveSupersededError`` when a later command did.
+    ``MoveSupersededError`` when a later command did, and
+    ``MoveBehindAFailureError`` for a person's request queued behind
+    their own move that failed.
 
     Attributes:
-        axis: The axis whose move did not complete, an ``Axis``.
+        axis: The axis whose move did not complete, an ``Axis``; for
+            ``MoveBehindAFailureError``, the axis of the failed move that
+            answers the request.
         reason: The child's code for how the move ended.
     """
 
@@ -5942,7 +5948,7 @@ class ClampedToTravel(Quiet, Exception):  # noqa: N818 -- a quiet outcome, not a
     title = 'Stopped at the End of Travel'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'clamped_to_travel': RefusalCause.REQUEST}
 
-    def __init__(self, member: str, axis: str, asked_um: float, end_um: float):
+    def __init__(self, member: str, axis: StageAxis, asked_um: float, end_um: float):
         super().__init__(
             f'{member}: {axis} asked for {asked_um:.1f} um, past the end of travel, '
             f'and went to {end_um:.1f} um'
@@ -5969,9 +5975,37 @@ class MoveSupersededError(Quiet, MoveNotCompletedError):
             ``SimulationAPI.start_hold_axis`` held.
     """
 
-    title = 'Move Stopped'
+    title = 'Move Superseded'
     _SENTENCES: ClassVar[dict[str, str]] = {
         'superseded': 'another command on the {axis} axis was given before it arrived.',
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
+
+
+class MoveBehindAFailureError(Quiet, MoveNotCompletedError):
+    """A person's request, asked while an earlier move of theirs was under way, met that move's failure: it is not run.
+
+    Quiet: the failure lost the axis's position and was shown to that
+    person when it happened, so a request of theirs queued behind it, asked
+    while the position was still known, is answered by that failure rather
+    than by a second message. Raised only to a request from a window
+    (``Caller.GUI``) running on the motion lane, behind a move of a window's
+    that ended ``'faulted'``. A request asked after the loss, or behind a
+    failure a window was not shown, is refused ``AxisStateUnknownError``.
+    ``except MoveNotCompletedError`` catches it.
+
+    Attributes:
+        axis: The axis whose failed move answers the request, which need not
+            be the axis the request drives.
+        reason: ``'behind_a_failure'``.
+    """
+
+    title = ProtocolRunRefusedError.titles['position_unknown']
+    _SENTENCES: ClassVar[dict[str, str]] = {
+        'behind_a_failure': (
+            'a request asked while it was under way is not run, and the failure '
+            'already told is its answer.'
+        ),
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
@@ -6717,7 +6751,7 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
 class UiDispatcherNotSetError(Refusal, RuntimeError):
     """A window started the scope without first naming its UI thread.
 
-    ``ScopeSession.start_create`` is a window's form of bring-up, and a
+    ``ScopeSession.start_window_bring_up`` is a window's form of bring-up, and a
     window hands LumaViewPro its UI thread first
     (``ScopeSession.set_ui_dispatcher``). With none named, every callback
     and post would run on a LumaViewPro thread and touch widgets from it,

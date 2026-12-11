@@ -1297,7 +1297,7 @@ class IlluminationAPI:
             return
         self._led_off_impl(address, member='led_off')
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def led_on_by_address(self, address: int, illumination_ma: float) -> float:
         """Light an LED board address at the specified current, and wait for it.
 
@@ -1353,7 +1353,7 @@ class IlluminationAPI:
         ):
             return self._led_on_impl(address, illumination_ma, member='led_on_by_address')
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def led_off_by_address(self, address: int) -> None:
         """Darken an LED board address, and wait for it.
 

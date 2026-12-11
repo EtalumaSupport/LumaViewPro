@@ -805,8 +805,8 @@ def test_the_walk_is_not_vacuous(marked: dict[str, Marked], rendered: str) -> No
 
 
 # A parameter naming one of these takes a file-system path.
-_PATH_NAMES = Words({'Path', 'PathLike', 'FilePath'})
-_DECLARED_PATH = {'FilePath', 'FilePath | None'}
+_PATH_NAMES = Words({'Path', 'PathLike', 'FilePath', 'ExistingPath'})
+_DECLARED_PATH = {'FilePath', 'FilePath | None', 'ExistingPath', 'ExistingPath | None'}
 # A wire path parameter whose absence would mean the walk lost its way.
 KNOWN_WIRE_PATH = 'ScopeSession.load_protocol parameter file_path'
 
@@ -825,7 +825,7 @@ def test_every_wire_path_is_declared(universe: dict[str, type], marked: dict[str
                 undeclared.append(f'{name} {edge}: {text}')
     assert KNOWN_WIRE_PATH in seen, f'the walk did not reach {KNOWN_WIRE_PATH}'
     assert not undeclared, (
-        'A path parameter on the wire must be annotated FilePath or FilePath | None '
+        'A path parameter on the wire must be annotated FilePath or ExistingPath, or either | None '
         '(_lumascope.modules.api_surface), so a wire client knows which arguments are paths:\n  '
         + '\n  '.join(undeclared)
     )
@@ -916,8 +916,8 @@ UNITLESS: dict[str, str] = {
     # concurrent.futures.Future's name, kept so an Operation is waited on as any Future is.
     'Operation.exception parameter timeout': "the Future's name for a wait in seconds",
     'Operation.result parameter timeout': "the Future's name for a wait in seconds",
-    'Limits.min field': "a refusal's lowest value, in the refused value's unit",
-    'Limits.max field': "a refusal's highest value, in the refused value's unit",
+    'Limits.min field': "a range's lowest value, in the value's unit",
+    'Limits.max field': "a range's highest value, in the value's unit",
     'CameraSettingFailedError.requested field': "a camera setting's value, in the unit its setting names",
     'CameraSettingFailedError.in_effect field': "a camera setting's value, in the unit its setting names",
     'PositionOutOfRangeError.requested field': (
@@ -925,8 +925,6 @@ UNITLESS: dict[str, str] = {
     ),
     'CameraNodeValue.value field': "the camera's value, in the unit its node states beside it",
     'CameraAPI.set_black_level parameter level': 'a raw sensor level',
-    'BlackLevelLimits.min field': 'a raw sensor level',
-    'BlackLevelLimits.max field': 'a raw sensor level',
     'FrameRecord.black_level field': 'a raw sensor level',
     'SensorExposure.black_level field': 'a raw sensor level',
     'SensorExposure.light field': (
@@ -1246,7 +1244,6 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeModel.filterset field': _FILTERSET,
     'ScopeModel.id field': _MODEL,
     'ScopeSession.acting_in_control parameter control_session_id': _CONTROL,
-    'ScopeSession.add_step return': _STEP,
     'ScopeSession.add_step parameter channels': _CHANNEL,
     'ScopeSession.app_version return': _VERSION,
     'ScopeSession.apply_focus_to_channel_steps parameter channel': _CHANNEL,
@@ -1273,8 +1270,11 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.rename_step return': _STEP,
     'ScopeSession.rename_step parameter label': _STEP,
     'ScopeSession.renew_control parameter control_session_id': _CONTROL,
+    'ScopeSession.select_labware return': _LABWARE,
     'ScopeSession.select_labware parameter labware_id': _LABWARE,
+    'ScopeSession.select_model return': _MODEL,
     'ScopeSession.select_model parameter model': _MODEL,
+    'ScopeSession.select_objective return': _OBJECTIVE,
     'ScopeSession.select_objective parameter objective_id': _OBJECTIVE,
     'ScopeSession.set_channel_settings parameter channel': _CHANNEL,
     'ScopeSession.set_channel_settings parameter display_color': _COLOUR,
@@ -1284,6 +1284,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.show_channel parameter channel': _CHANNEL,
     'ScopeSession.start_go_to_channel_focus parameter channel': _CHANNEL,
     'ScopeSession.start_request parameter label': _NAME,
+    'ScopeSession.start_select_objective return': _OBJECTIVE,
     'ScopeSession.start_select_objective parameter objective_id': _OBJECTIVE,
     'ScopeSession.take_control parameter name': _CONTROL,
     'ScopeSession.turret_objective return': _OBJECTIVE,

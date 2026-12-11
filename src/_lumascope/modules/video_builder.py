@@ -20,6 +20,7 @@ from _lumascope.modules.common_utils import PostFunction, causes_in_words
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     InputFramesUnusableError,
+    PathRefusedError,
     PostProcessingRefusedError,
     Quiet,
     RefusalCause,
@@ -78,12 +79,12 @@ def _recording_folder(filepath: object) -> str:
 def _states_a_time(frame_path: pathlib.Path) -> bool:
     """Whether a frame's record states the time it was taken.
 
-    Read from the record alone, not the pixels. An unreadable frame states
-    none; the encode skips it and counts it.
+    Read from the record alone, not the pixels. A frame that is gone or
+    unreadable states none; the encode skips it and counts it.
     """
     try:
         record = image_utils.read_file_record(frame_path)
-    except InputFramesUnusableError:
+    except (PathRefusedError, InputFramesUnusableError):
         return False
     return image_utils.stated_frame_time(record) is not None
 

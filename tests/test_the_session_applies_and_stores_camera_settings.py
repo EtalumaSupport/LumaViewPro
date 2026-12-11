@@ -141,7 +141,8 @@ class TestTheFrame:
         session.scope.camera.set_binning(2)
         session.scope.camera.set_frame_size(maximum.width // 2 + 1, maximum.height // 2 + 1)
 
-        assert session.scope.camera.set_binning(1) == FrameSize(maximum.width, maximum.height)
+        assert session.scope.camera.set_binning(1) == 1
+        assert session.scope.camera.frame_size == FrameSize(maximum.width, maximum.height)
 
     def test_an_odd_request_keeps_the_region_it_implies(self, session):
         # The region is the request's intent, not the delivered frame times
@@ -245,13 +246,13 @@ class TestTheBinning:
 
     def test_it_keeps_the_framed_region_and_divides_it(self, session):
         session.scope.camera.set_frame_size(1200, 800)
-        delivered = session.scope.camera.set_binning(2)
+        assert session.scope.camera.set_binning(2) == session.scope.camera.binning == 2
+        delivered = session.scope.camera.frame_size
 
         assert session.settings['binning']['size'] == '2x2'
         frame = _stored_frame(session)
         assert (frame['native_width'], frame['native_height']) == (1200, 800)
         assert delivered.to_dict() == {'width': frame['width'], 'height': frame['height']}
-        assert delivered == session.scope.camera.frame_size
         assert delivered.width <= 600 and delivered.height == 400
 
     def test_cycling_the_binning_comes_back_to_the_same_frame(self, session):
@@ -259,7 +260,9 @@ class TestTheBinning:
         session.scope.camera.set_binning(4)
         session.scope.camera.set_binning(2)
 
-        assert session.scope.camera.set_binning(1) == first
+        session.scope.camera.set_binning(1)
+
+        assert session.scope.camera.frame_size == first
 
     def test_a_refused_binning_stores_nothing(self, session, monkeypatch):
         before = (session.settings['binning']['size'], _stored_frame(session))
@@ -328,7 +331,8 @@ class TestTheBinning:
 
         assert writes == [], 'a preview must not reach the camera'
         assert (session.settings['binning']['size'], _stored_frame(session)) == before
-        assert session.scope.camera.set_binning(2) == preview
+        session.scope.camera.set_binning(2)
+        assert session.scope.camera.frame_size == preview
 
 
 class TestTheImageMode:

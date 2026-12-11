@@ -180,7 +180,11 @@ class TestThePoolForm:
         )
         done = threading.Event()
         submit_reported(
-            lambda: order.append('stop'), done.set, 'STOP', stop=True, lane=_app_ctx.ctx.worker_pool
+            lambda: order.append('stop'),
+            done.set,
+            'STOP',
+            ahead_of_queue=True,
+            lane=_app_ctx.ctx.worker_pool,
         )
         release.set()
         assert done.wait(_WAIT_S)

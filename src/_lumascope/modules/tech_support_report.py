@@ -1361,7 +1361,7 @@ class FirmwareDiagnostics:
                 }
             currents = {}
             failed = self._what_the_hardware_said(
-                lambda: currents.update(self._scope.diagnostics.read_led_currents_ma())
+                lambda: currents.update(self._scope.diagnostics.measure_led_currents_ma())
             )
             if failed is not None:
                 return {

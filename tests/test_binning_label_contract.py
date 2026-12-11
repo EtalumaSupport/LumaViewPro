@@ -131,7 +131,7 @@ class TestTheStartBoundsTheFailure:
     settings judges it (``settings_paths``) and replaces it with the shipped
     one. What only bring-up can refuse -- a stored model the installation's
     catalogue does not list, an objective it does not hold -- is recovered by
-    ``ScopeSession.start_create`` on the shipped defaults, for a window that
+    ``ScopeSession.start_window_bring_up`` on the shipped defaults, for a window that
     left it the settings (``tests/test_bring_up_has_a_start_form.py`` pins
     the recovery). The boundary names those refusals and nothing else: a
     program or installation defect is not repaired by the template.
@@ -140,7 +140,7 @@ class TestTheStartBoundsTheFailure:
     @staticmethod
     def _build_def():
         return ast_seams.find_def(
-            'src/_lumascope/modules/scope_session.py', 'start_create', 'ScopeSession'
+            'src/_lumascope/modules/scope_session.py', 'start_window_bring_up', 'ScopeSession'
         )
 
     @staticmethod

@@ -103,6 +103,24 @@ Everything published is imported from one module,
 under `_lumascope` is internal and may change in any release. A member marked
 *in-process* has no route; its REST form is in [Routes](rest.md#routes).
 
+A setting for the whole process, not for one session, has two homes, and
+this release keeps both. The logging, the file record and the outcome of an
+exception are module functions of `lumascope` (`configure_logging`, `read_file_record`,
+`outcome_of`). The UI thread's dispatch and the user's settings file are
+static members of `ScopeSession` (`set_ui_dispatcher`, `post_to_ui`,
+`post_state_to_ui`, `report_uncaught`, `load_user_settings`,
+`user_settings_file`), called on the class, not on a session.
+
+A waiting member waits for its work to end, with no bound of its own: its
+bound is the starting form's `Operation`, `start_x(...).result(timeout=...)`.
+The six `ProtocolRunner.run_*` members alone also take `timeout_s`, which
+raises `OperationWaitExpiredError` (`'still_running'`) as `result(timeout=)`
+does, the run going on. `MotionAPI.wait_until_finished_moving` waits for
+motion it did not start, so it has no `Operation`. It bounds its wait at
+`timeout_s`, 120 s unless you pass another, and when that runs out it raises
+`MoveWaitExpiredError` (`'still_moving'`). Both are `TimeoutError`s: the wait
+ran out, and the work goes on.
+
 ## Outcomes
 
 Everything the API does ends in a return or an outcome, and every outcome is an
@@ -125,6 +143,13 @@ Each outcome class is of one kind:
 
 In Python each kind is a base class to catch (`Refusal`, `Fault`, `Notice`,
 `Quiet`); over REST it is the problem's `kind`.
+
+A notice also has a level, `notice_level` (`NoticeLevel`): `warning` when its
+case can lose a run or its data, or leaves the scope unable to do what it is
+asked until someone acts; `caution` when it may slow or degrade the work;
+`none` when it only reports. A display heads a notice `Warning: <title>` or
+`Caution: <title>` at those levels, and with the title alone otherwise; in
+Python that string is the outcome's `heading`.
 
 ### Reasons and causes
 
@@ -214,6 +239,14 @@ applies now. It answers a `RemedyAnswer`, the remedy's own answer in its own
 field: `images_given_up` for `recover_file_writer`, `usb_bindings` for
 `repair_camera_driver`.
 
+An exception you caught carries the same facts. `lumascope.outcome_of(raised)`
+returns the `Outcome` the API reports for it, the one a listener would be
+told: its `kind`, `title`, `notice_level`, `reason`, `remedy` and
+`shown_words`, the words a person reads. It takes any exception, one the API
+does not declare included, and raises nothing. So a caught outcome is
+answered as a heard one is: when its `remedy` is not None, through
+`session.apply_remedy(lumascope.outcome_of(raised).remedy.name)`.
+
 ## Bringing a session up
 
 Every host brings a scope up, and closes it, in one order: LumaViewPro at
@@ -229,9 +262,10 @@ free](window.md#the-ui-thread-stays-free)).
 | Step | A script | A window |
 |---|---|---|
 | How a callback reaches the UI thread | Nothing to set: a callback runs on the thread that made it. | `ScopeSession.set_ui_dispatcher`, once for the process, before any session; then the window's own callbacks hand their work on with `ScopeSession.post_to_ui` or, for a state, `post_state_to_ui`. |
-| Bring the scope up | `ScopeSession.create`, which returns the session. | `ScopeSession.start_create`, which returns at once with an `Operation` that settles with the session, or with what stopped bring-up (a start with no dispatcher set among it), which the listener has heard. `create` is refused on the UI thread once the dispatcher is set. |
-| The user's settings | `ScopeSession.load_user_settings(root)`, handed to `create`; a file it cannot use is refused, since a script has nobody to ask. | Left out of `start_create`, which reads them on the bring-up thread: a file it cannot use is set aside untouched and the scope comes up on the shipped defaults, saving nothing (`bring_up_record.settings_set_aside`) until the person answers. |
-| Hear what it reports | `create(outcome_listener=...)`, heard from before the scope is built, so bring-up's own outcomes reach it. A raise from `create` is reported to it before it reaches the caller. | The same keyword to `start_create`. The listener is called on the thread that reported, and hands each outcome to the UI thread before it touches a widget. |
+| Bring the scope up | `ScopeSession.create`, which returns the session. | `ScopeSession.start_window_bring_up`, a window's own bring-up, which returns at once with an `Operation` that settles with the session, or with what stopped bring-up, which the listener has heard; what it knows at the call (no dispatcher set) it raises there, heard first. `create` is refused on the UI thread once the dispatcher is set. |
+| The user's settings | `ScopeSession.load_user_settings(root)`, handed to `create`; a file it cannot use is refused, since a script has nobody to ask. | Left out of `start_window_bring_up`, which reads them on the bring-up thread: a file it cannot use is set aside untouched and the scope comes up on the shipped defaults, saving nothing (`bring_up_record.settings_set_aside`) until the person answers. |
+| Hear what it reports | `create(outcome_listener=...)`, heard from before the scope is built, so bring-up's own outcomes reach it. A raise from `create` is reported to it before it reaches the caller. | The same keyword to `start_window_bring_up`. The listener is called on the thread that reported, and hands each outcome to the UI thread before it touches a widget. |
+| Load plugins (a host that has them) | `session.load_plugins()`, once, after `create` and before the startup motion: the motion's end starts the session's metrics at the cadence read then, so a plugin that sets it is loaded first. | The same call, on the UI thread once bring-up has settled with the session, before `start_startup_motion()`. |
 | The startup motion | `session.startup_motion()`. | `session.start_startup_motion()`, its `Operation`'s done callback the sign it has ended. |
 | The objective question | `session.objective_question`, answered with `session.confirm_objective`. | `session.add_objective_question_listener`, added before the startup motion: each question told is put to the person, the answer sent as a request, and a None told closes any box open. |
 | Work | Each member called, or started and its `Operation` waited for. | Each of the person's requests through `session.start_request`, which runs it on the session's one ordered worker and reports what it raises, so the window shows the outcome from its listener. |
@@ -306,9 +340,9 @@ client can home again.
   and the field of view, each its value or the refusal that says why it is
   unknown, raised to no one. It follows them with
   `runtime_state.add_optics_listener` (`optics` on the event stream), told
-  each change whatever caused it -- a turret move, an assignment, a
-  selection, a binning or a frame edit -- so it needs to know none of the
-  causes.
+  the answer now when it is added and each change whatever caused it -- a
+  turret move, an assignment, a selection, a binning or a frame edit -- so it
+  needs to know none of the causes and reads nothing first.
 
 Some scopes report their model and some do not. For one that does not,
 `select_model` stores the model it is brought up as next time. The running
@@ -325,7 +359,7 @@ as while it differs from the running one, else None.
 # On a simulated LS850T:
 print([plate.id for plate in scope.all_labware])        # every plate offered
 print(scope.labware('384 well microplate').columns)     # 24
-print(session.select_labware('384 well microplate'))    # True: the plate changed
+print(session.select_labware('384 well microplate'))    # the plate selected, as labware_id reads it
 question = session.objective_question
 if question is not None:                                # which objective is in slot 1?
     # On a real scope, name the objective mounted: one of question.choices.
@@ -483,6 +517,19 @@ A loss is told when work meets it: the operation running ends, and the next
 command to the part is refused. A part lost while nothing runs is told to no
 outcome listener. A long-lived client reads `scope.unconnected_parts` to learn of it
 before its next command.
+
+### Diagnostics
+
+A support or integration script reads what the scope is built from through
+`scope.diagnostics`, each read changing nothing. `led_info` and `motor_info`
+answer each board's firmware and identity, as the board reported it when it
+connected, with each field None when unknown, and all of them with no board
+connected.
+`read_camera_link()` reads the camera's link live, and
+`read_camera_temperatures_degc()` each of its sensors by the camera's own
+name; both answer None with no camera connected. `read_usb_census()` lists
+every device of a Lumascope's vendors on the host's USB bus, with its driver
+and speed.
 
 ## State and settings
 

@@ -212,7 +212,7 @@ def test_with_no_led_board_the_api_refuses_a_current_read_and_names_no_command_s
     monkeypatch.setattr(type(session.scope), 'led_connected', property(lambda self: False))
     monkeypatch.setattr(session.scope._led_driver, 'is_connected', lambda: False)
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        session.scope.diagnostics.read_led_currents_ma()
+        session.scope.diagnostics.measure_led_currents_ma()
     assert (refused.value.reason, refused.value.missing) == ('not_connected', MissingPart(Part.LED))
     assert session.scope.diagnostics.led_info.command_set is None
 

@@ -1089,16 +1089,13 @@ class ProtocolSettings(FloatLayout):
             before_step_index = self.curr_step
 
         session = _app_ctx.ctx.session
-        names = session.add_step(
+        added = session.add_step(
             self._protocol,
             before_step_index=before_step_index,
             after_step_index=after_step_index,
             use_zstacking=self.ids['acquire_zstack_id'].active,
         )
 
-        # The added steps sit together, in the order the names came back.
-        first_added = self.curr_step + 1 if after_current_step else max(self.curr_step, 0)
-        added = range(first_added, first_added + len(names))
         shown = session.shown_channel.channel
         of_shown = [idx for idx in added if self._protocol.step_row(idx)['channel'] == shown]
         if len(of_shown) > 1:
@@ -1110,7 +1107,7 @@ class ProtocolSettings(FloatLayout):
             z = _app_ctx.ctx.scope.motion.axis_positions['Z'].position_um
             if z is not None:
                 of_shown.sort(key=lambda idx: abs(self._protocol.step_row(idx)['Z'] - z))
-        self.curr_step = of_shown[0] if of_shown else first_added
+        self.curr_step = of_shown[0] if of_shown else added[0]
 
         self.go_to_step(step_index=self.curr_step)
 
@@ -1243,7 +1240,7 @@ class ProtocolSettings(FloatLayout):
         run = self._runs_started_here.get(trigger)
         if run is not None and run.progress().is_live:
             log_stop()
-            self._submit_panel_request(trigger, run.stop, stop=True)
+            self._submit_panel_request(trigger, run.stop, ahead_of_queue=True)
             return
         # The click that left a refused edit: starting would run the value
         # the person just tried to change. The toggle Kivy flipped is put back.
@@ -1256,7 +1253,7 @@ class ProtocolSettings(FloatLayout):
         self._submit_panel_request(trigger, build_start())
 
     def _submit_panel_request(
-        self, trigger: str, call: typing.Callable[[], None], stop: bool = False
+        self, trigger: str, call: typing.Callable[[], None], ahead_of_queue: bool = False
     ) -> None:
         # The button is disabled until this request's own redraw, so a
         # second press cannot race the first one to the pool.
@@ -1265,7 +1262,7 @@ class ProtocolSettings(FloatLayout):
             call,
             lambda: self._panel_request_done(trigger),
             _PANEL_RUN_BUTTONS[trigger].label,
-            stop=stop,
+            ahead_of_queue=ahead_of_queue,
             lane=_app_ctx.ctx.worker_pool,
         )
 

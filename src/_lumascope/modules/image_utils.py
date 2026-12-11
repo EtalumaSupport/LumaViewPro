@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 import tifffile as tf
 
-from _lumascope.modules.api_surface import FilePath, api, api_fields, fields_of
+from _lumascope.modules.api_surface import ExistingPath, api, api_fields, fields_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     FrameDepthError,
@@ -1448,7 +1448,7 @@ def _structured_metadata(tif: 'tf.TiffFile') -> dict | None:
 
 
 @api(in_process=True)
-def read_file_record(path: FilePath) -> dict | None:
+def read_file_record(file_path: ExistingPath) -> dict | None:
     """A saved frame's record, read from its file whatever container holds it.
 
     The one reader of a saved file's record, for every consumer: a shaped
@@ -1459,7 +1459,7 @@ def read_file_record(path: FilePath) -> dict | None:
     container it landed in. A PNG or JPEG carries no record.
 
     Args:
-        path: The saved file: a TIFF any build of LumaViewPro wrote, or any
+        file_path: The saved file: a TIFF any build of LumaViewPro wrote, or any
             other image, which carries no record.
 
     Returns:
@@ -1470,12 +1470,14 @@ def read_file_record(path: FilePath) -> dict | None:
         reads back as ``pixel_size_um`` None.
 
     Raises:
-        InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,
-            the file cannot be opened or decoded (a ValueError), or its
-            record states a fact that does not parse (a time that is no
-            time, a scale that is no number).
+        PathRefusedError: ``'path_not_found'``, nothing is at ``file_path``;
+            ``'not_a_file'``, a folder is.
+        InputFramesUnusableError: ``'image_unreadable'``, the file cannot
+            be opened or decoded (a ValueError), or its record states a fact
+            that does not parse (a time that is no time, a scale that is no
+            number).
     """
-    path = pathlib.Path(path)
+    path = path_utils.existing_file(file_path)
     if not is_tiff(path):
         _refuse_unless_present(path)
         return None
@@ -1730,6 +1732,8 @@ def read_pixel_size_um(path: pathlib.Path) -> float | None:
     derived encoding of it for external readers.
 
     Raises:
+        PathRefusedError: ``'path_not_found'`` or ``'not_a_file'``, as
+            read_file_record.
         InputFramesUnusableError: ``'image_unreadable'``, as read_file_record.
     """
     return stated_pixel_size_um(read_file_record(path))

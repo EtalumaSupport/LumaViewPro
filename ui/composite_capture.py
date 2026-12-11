@@ -104,7 +104,7 @@ class CompositeCapture(FloatLayout):
                 run.stop,
                 self._composite_request_done,
                 'COMPOSITE_CAPTURE',
-                stop=True,
+                ahead_of_queue=True,
                 lane=_app_ctx.ctx.worker_pool,
             )
             return

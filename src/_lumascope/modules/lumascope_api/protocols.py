@@ -379,7 +379,7 @@ class ProtocolsAPI:
         before_step_index: int | None = None,
         after_step_index: int | None = None,
         zstack_params: dict | None = None,
-    ) -> list[str]:
+    ) -> list[int]:
         """Add one step per acquiring channel to ``protocol`` at ``plate_position``.
 
         The GUI's Add Step and a script's add are this one call. A channel
@@ -408,8 +408,9 @@ class ProtocolsAPI:
         they are, where they are. The stack is judged before anything is
         added, so a stack that cannot be built adds nothing.
 
-        Returns the inserted step names, in protocol order: each stack's
-        slices when stacked.
+        Returns the inserted steps' indexes, in protocol order: each
+        stack's slices when stacked. The inserted steps sit together, so a
+        caller reads them without recomputing where the add put them.
 
         Raises:
             ProtocolRunRefusedError: an axis does not know its position, or
@@ -473,12 +474,12 @@ class ProtocolsAPI:
             )
         first_added = before_step_index if before_step_index is not None else after_step_index + 1
 
-        names: list[str] = []
+        added = 0
         channel_group_id = protocol.new_channel_group_id()
         turret_slot = self._live_turret_slot()
         for channel in acquiring:
             channel_config = channel_configs[channel]
-            name = protocol.insert_step(
+            protocol.insert_step(
                 step_name=None,
                 channel=channel,
                 channel_config=channel_config,
@@ -489,7 +490,7 @@ class ProtocolsAPI:
                 before_step_index=before_step_index,
                 after_step_index=after_step_index,
             )
-            names.append(name)
+            added += 1
             # The next channel goes after this one. Handing every channel the
             # same index puts each new step AT that index, which reads the
             # channels back in reverse. The index is arithmetic, not a
@@ -503,15 +504,11 @@ class ProtocolsAPI:
             protocol.apply_zstacking(
                 zstack_params,
                 self._travel_limits(),
-                only=range(first_added, first_added + len(names)),
+                only=range(first_added, first_added + added),
             )
-            added = len(names) + protocol.num_steps - steps_before
-            names = [
-                protocol.step_row(step_index=idx)['Name']
-                for idx in range(first_added, first_added + added)
-            ]
+            added += protocol.num_steps - steps_before
         self._report_invalid_steps(protocol, solicited=True)
-        return names
+        return list(range(first_added, first_added + added))
 
     def _refuse_channel_already_in_add(
         self, protocol: Protocol, step_index: int, channel: str

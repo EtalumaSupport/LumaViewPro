@@ -184,7 +184,7 @@ def turret_session():
 class TestTheMove:
     def test_the_step_is_driven_on_the_protocols_plate_not_the_selected_one(self, session):
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
-        assert session.select_labware(_OTHER_PLATE)
+        assert session.select_labware(_OTHER_PLATE) == _OTHER_PLATE
 
         session.go_to_step(protocol, 0)
 

@@ -23,7 +23,9 @@ while an in-process caller passes them as it likes. Each is a parameter
 with a default, refused at decoration otherwise.
 
 A parameter that takes a file-system path is annotated ``FilePath``, so a
-wire client can tell a path from a string. One that takes a progress
+wire client can tell a path from a string; one the member reads, a file or
+folder that must already be there, is annotated ``ExistingPath``, and a path
+that names nothing is refused ``PathRefusedError('path_not_found')``. One that takes a progress
 callback is annotated ``ProgressCallback``, so a host that carries the
 call elsewhere -- the REST server's jobs -- passes its own and reports
 how far the call has got.
@@ -143,6 +145,10 @@ IN_PROCESS = 'in_process'
 # A ``type`` statement, not an assignment: an assignment's alias evaluates to
 # its union and loses the name a wire client and the guard read.
 type FilePath = str | os.PathLike[str]
+# A path the member reads: a file or folder already there, refused
+# 'path_not_found' when nothing is. The kind is the signature's, so a guard
+# holds every reading member by its annotation.
+type ExistingPath = str | os.PathLike[str]
 # How a long call tells its caller how far it has got: the percentage done,
 # 0 to 100, and a status line when it has one to say. A callable rather than
 # a surface to write to, so whoever asked -- a widget, a script, a remote

@@ -242,6 +242,15 @@ def test_ids_with_auto_black_level_off_writes_and_reads_back():
     node.SetValue.assert_called_once_with(3.0)
 
 
+def test_ids_with_auto_black_level_holding_an_offset_writes_the_offset():
+    """Under ContinuousWithOffset the camera holds the true black and BlackLevel
+    is the offset above it, so the write lands: the U3-34L on 3.95 reads this
+    mode, and refusing it left no black level settable on the camera."""
+    cam, node = _ids(auto='ContinuousWithOffset')
+    assert cam.set_black_level(3.0) == 3.0
+    node.SetValue.assert_called_once_with(3.0)
+
+
 def test_ids_failed_write_raises():
     cam, node = _ids(auto='Off')
     node.SetValue.side_effect = ids_peak.Exception('peak: write failed')

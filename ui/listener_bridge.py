@@ -425,9 +425,6 @@ class UIListenerBridge:
             '[UIListenerBridge] registered position, turret, LED, shown-channel, settings, '
             'optics and objective question listeners'
         )
-        # Drawn once from the read, after subscribing: the optics event tells
-        # each change from here on, never the answer before it.
-        _microscope(self._ctx).refresh_fov_labels()
 
     def unregister_all(self):
         """Remove every listener register_all added; a second call removes nothing.

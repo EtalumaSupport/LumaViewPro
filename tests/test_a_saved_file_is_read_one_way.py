@@ -554,7 +554,9 @@ def test_a_saved_still_reads_back_its_record_through_the_published_reader(tmp_pa
 
 
 def test_a_caller_catches_the_published_readers_refusal_by_its_published_class(tmp_path):
+    damaged = tmp_path / 'damaged.tiff'
+    damaged.write_bytes(b'not a tiff')
     with pytest.raises(lumascope.InputFramesUnusableError) as refused:
-        lumascope.read_file_record(tmp_path / 'never_saved.tiff')
+        lumascope.read_file_record(damaged)
 
     assert refused.value.reason == 'image_unreadable'
