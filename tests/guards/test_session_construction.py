@@ -351,9 +351,10 @@ class TestTheGuiTakesTheFactory:
         ]
         assert len(factory) == 1, 'the bring-up composes the session through the one factory'
         passed = {kw.arg for kw in factory[0].keywords}
-        assert set(HOST_INJECTIONS) <= passed, (
-            f'the host passes every injection by name; missing {set(HOST_INJECTIONS) - passed}'
-        )
+        # The engineering mode is left to the start, which takes it from the
+        # installation's settings it reads.
+        named = set(HOST_INJECTIONS) - {'engineering_mode'}
+        assert named <= passed, f'the host passes every injection by name; missing {named - passed}'
 
     def test_the_executor_registry_reaches_no_app_context(self):
         tree = ast_seams.parse_module('src/_lumascope/modules/executor_registry.py')

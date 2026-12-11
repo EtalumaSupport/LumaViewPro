@@ -53,7 +53,7 @@ from _lumascope.modules.api_surface import (
     raises_of,
 )
 from tests.guards.test_every_outcome_joins_the_root import EXCEPTION_CLASSES, UMBRELLAS
-from tests.ast_seams import MemberNames
+from tests.ast_seams import MemberNames, Words
 from tests.marked_set import Marked, marked_members, marked_set
 
 # The section, its entries and a quoted reason are read as the REST
@@ -191,7 +191,7 @@ def _waiting_pairs(marked: dict[str, Marked]) -> list[tuple[str, str]]:
 _THE_START_FORMS_OWN = MemberNames(
     'src/_lumascope/modules/exceptions.py', {'UiDispatcherNotSetError'}
 )
-_THE_START_FORMS_OWN_REASONS = frozenset({'needs_settings'})
+_THE_START_FORMS_OWN_REASONS = Words({'needs_settings'})
 
 
 def _uncovered(marked: dict[str, Marked]) -> list[str]:

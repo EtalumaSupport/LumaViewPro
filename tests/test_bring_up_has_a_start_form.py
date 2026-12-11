@@ -36,16 +36,14 @@ from _lumascope.modules.caller import Caller, calling, current_caller
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     CatalogNameRefusedError,
-    ObjectiveUnknownError,
     UiDispatcherNotSetError,
 )
 from _lumascope.modules.gui_request import run_unasked
 from _lumascope.modules.lumascope_api.bring_up import STEPS
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_session import ScopeSession
-from _lumascope.modules.settings_init import fall_back_to_template
 from tests.ast_seams import find_def
-from tests.installation_fixtures import an_installation_holding, write_installation
+from tests.installation_fixtures import an_installation_holding
 from tests.settings_fixtures import complete_settings
 
 BOUND_S = 30.0
@@ -432,8 +430,10 @@ class _TheRestOfTheWindow:
 _BRING_UP_METHODS = ('_start_bring_up', '_hand_over', 'with_the_session', 'on_stop')
 
 
-def _window(tmp_path, monkeypatch, *, held: _Gate | None = None, at: str = 'a step'):
-    """LumaViewPro's real bring-up methods over ``_TheRestOfTheWindow``, on an installation of its own.
+def _window(
+    tmp_path, monkeypatch, settings: dict, *, held: _Gate | None = None, at: str = 'a step'
+):
+    """LumaViewPro's real bring-up methods over ``_TheRestOfTheWindow``, on an installation of its own holding ``settings``.
 
     ``held`` holds bring-up until it is opened, ``at``: ``'a step'``, its
     first step's report; ``'the refusal'``, the popups hearing the stored
@@ -484,10 +484,7 @@ def _window(tmp_path, monkeypatch, *, held: _Gate | None = None, at: str = 'a st
         '_TheRestOfTheWindow': _TheRestOfTheWindow,
         '_Phase': _Phase,
         'ScopeSession': ScopeSession,
-        'CatalogNameRefusedError': CatalogNameRefusedError,
-        'ObjectiveUnknownError': ObjectiveUnknownError,
-        'fall_back_to_template': fall_back_to_template,
-        'installation_path': str(write_installation(tmp_path / 'installation')),
+        'installation_path': str(an_installation_holding(tmp_path / 'installation', settings)),
         'simulate_mode': True,
         'simulated_scope': SimulatedScope(),
         'logger': logging.getLogger('LVP'),
@@ -500,102 +497,94 @@ def _window(tmp_path, monkeypatch, *, held: _Gate | None = None, at: str = 'a st
 
 
 def _unknown_model(tmp_path):
-    # A stored model the catalogue does not list: the template repairs it.
+    # A stored model the catalogue does not list: the defaults stand in.
     return complete_settings(live_folder=str(tmp_path), microscope='LS999')
 
 
 class TestTheWindowOnTheStartForm:
-    def test_an_unknown_model_falls_back_to_the_template_and_a_close_takes_the_fallbacks_session(
+    def test_an_unknown_model_comes_up_on_the_defaults_and_a_close_begun_meanwhile_takes_it(
         self, kivy, tmp_path, monkeypatch
     ):
-        window = _window(tmp_path, monkeypatch)
+        window = _window(tmp_path, monkeypatch, _unknown_model(tmp_path))
         remedied = threading.Event()
         handed_to_the_remedy = []
 
-        window._start_bring_up(_unknown_model(tmp_path), False, on_the_template=False)
-        first = window._bring_up
-        # A remedy offered during the first compose, and a close begun then.
+        window._start_bring_up()
+        # A remedy offered during bring-up, and a close begun then.
         window.with_the_session(lambda s: (handed_to_the_remedy.append(s), remedied.set()))
         window._closing_begun = True
         kivy.pump_until(window.handed, remedied)
 
-        assert first.exception().reason == 'model_unknown'
         (closed,) = window.closed
-        assert closed is window._bring_up.result() and window._bring_up is not first
+        assert closed is window._bring_up.result()
         assert closed.selected_model != 'LS999'
-        # The fallback's session is on the template, so it keeps the user's
-        # file out of reach: it is provisional, its own load's verdict.
+        # On the defaults, so it keeps the user's file out of reach: it is
+        # provisional, its own load's verdict.
         assert closed.bring_up_record.settings_set_aside is not None
         assert handed_to_the_remedy == [closed]
         assert window.fitted == []
 
-    def test_a_quit_during_bring_up_closes_its_session_and_runs_nothing_posted(
+    def test_a_quit_during_bring_up_stops_it_and_runs_nothing_posted(
         self, kivy, tmp_path, monkeypatch
     ):
         gate = _Gate()
-        window = _window(tmp_path, monkeypatch, held=gate)
+        window = _window(
+            tmp_path, monkeypatch, complete_settings(live_folder=str(tmp_path)), held=gate
+        )
         _open_once_the_loop_has_ended(monkeypatch, gate)
 
-        window._start_bring_up(
-            complete_settings(live_folder=str(tmp_path)), False, on_the_template=False
-        )
+        window._start_bring_up()
         assert gate.reached.wait(BOUND_S)
         window.on_stop()
 
-        (closed,) = window.closed
-        assert closed is window._bring_up.result()
-        assert closed.live_work.lifecycle == live_work.SessionLifecycle.CLOSED
-        assert window.fitted == []
+        assert isinstance(window._bring_up.exception(), CancelledError)
+        assert window.closed == [] and window.fitted == []
         # Neither the step's display nor the hand-over ran, on any thread.
         assert window.shown == []
         assert not window.handed.is_set()
+        assert _bring_up_thread_ended(gate)
 
     def test_a_quit_once_fitted_swaps_no_dispatcher(self, kivy, tmp_path, monkeypatch):
-        window = _window(tmp_path, monkeypatch)
+        window = _window(tmp_path, monkeypatch, complete_settings(live_folder=str(tmp_path)))
 
-        window._start_bring_up(
-            complete_settings(live_folder=str(tmp_path)), False, on_the_template=False
-        )
+        window._start_bring_up()
         kivy.pump_until(window.handed)
         window.on_stop()
 
         assert window.fitted == window.closed
         assert ui_queue.ui_thread() is kivy.thread
 
-    def test_a_quit_during_a_first_compose_the_template_would_repair_closes_nothing(
+    def test_a_quit_while_the_stored_settings_are_refused_starts_no_bring_up_on_the_defaults(
         self, kivy, tmp_path, monkeypatch
     ):
         gate = _Gate()
-        window = _window(tmp_path, monkeypatch, held=gate, at='the refusal')
+        window = _window(
+            tmp_path, monkeypatch, _unknown_model(tmp_path), held=gate, at='the refusal'
+        )
         _open_once_the_loop_has_ended(monkeypatch, gate)
 
-        window._start_bring_up(_unknown_model(tmp_path), False, on_the_template=False)
-        first = window._bring_up
+        window._start_bring_up()
         assert gate.reached.wait(BOUND_S)
         window.on_stop()
 
-        assert isinstance(first.exception(), CatalogNameRefusedError)
-        assert window._bring_up is first, 'a fallback was started'
+        assert isinstance(window._bring_up.exception(), CancelledError)
         assert window.closed == []
         assert _bring_up_thread_ended(gate)
 
-    def test_a_quit_during_the_fallbacks_compose_closes_the_fallbacks_session(
-        self, kivy, tmp_path, monkeypatch
-    ):
+    def test_a_quit_during_the_defaults_bring_up_stops_it(self, kivy, tmp_path, monkeypatch):
         gate = _Gate()
-        window = _window(tmp_path, monkeypatch, held=gate, at='the fallback')
+        window = _window(
+            tmp_path, monkeypatch, _unknown_model(tmp_path), held=gate, at='the fallback'
+        )
         _open_once_the_loop_has_ended(monkeypatch, gate)
 
-        window._start_bring_up(_unknown_model(tmp_path), False, on_the_template=False)
-        first = window._bring_up
+        window._start_bring_up()
         kivy.pump_until(gate.reached)
         window.on_stop()
 
-        (closed,) = window.closed
-        assert window._bring_up is not first
-        assert closed is window._bring_up.result()
-        assert closed.selected_model != 'LS999'
-        assert window.fitted == []
+        assert isinstance(window._bring_up.exception(), CancelledError)
+        assert window.closed == [] and window.fitted == []
+        assert _bring_up_thread_ended(gate)
 
 
 def _open_once_the_loop_has_ended(monkeypatch, gate: _Gate) -> None:
