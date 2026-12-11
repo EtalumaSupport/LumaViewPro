@@ -214,7 +214,7 @@ class CapturePanel(Panel):
                 self._composite_done,
                 'COMPOSITE_CAPTURE',
                 lane=session.executor_bundle.worker_pool,
-                stop=True,
+                ahead_of_queue=True,
             )
             return
         if gui_request.start_pressed_off_a_refused_edit('Composite', self._composite_done):
@@ -247,7 +247,7 @@ class CapturePanel(Panel):
                 self.redraw,
                 'RECORD',
                 lane=session.executor_bundle.worker_pool,
-                stop=True,
+                ahead_of_queue=True,
             )
             return
         if gui_request.start_pressed_off_a_refused_edit('Recording', self.redraw):

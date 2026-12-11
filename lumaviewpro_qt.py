@@ -255,7 +255,7 @@ def main(argv: list[str]) -> int:
         _finish_automatically(host, arguments)
     # Every call the Qt main thread makes is the GUI's, bring-up's start with
     # them; the threads the GUI hands work to are stamped where it hands it
-    # (gui_request, start_create).
+    # (gui_request, start_window_bring_up).
     try:
         with calling(Caller.GUI):
             host.start()

@@ -776,20 +776,18 @@ class ProtocolPanel(Panel):
         target: list[int] = []
 
         def _add() -> None:
-            names = self.session.add_step(
+            added = self.session.add_step(
                 protocol, after_step_index=current, use_zstacking=use_zstacking
             )
-            # The added steps sit together after the current one. Of them, the
-            # one for the channel being viewed, so adding changes nothing on
-            # screen; of a stack's slices, the one nearest where Z stands.
-            first = current + 1
-            added = range(first, first + len(names))
+            # Of the added steps, the one for the channel being viewed, so
+            # adding changes nothing on screen; of a stack's slices, the one
+            # nearest where Z stands.
             of_shown = [index for index in added if protocol.step_row(index)['channel'] == shown]
             if len(of_shown) > 1:
                 z = self.session.scope.motion.axis_positions['Z'].position_um
                 if z is not None:
                     of_shown.sort(key=lambda index: abs(protocol.step_row(index)['Z'] - z))
-            target.append(of_shown[0] if of_shown else first)
+            target.append(of_shown[0] if of_shown else added[0])
 
         def _after() -> None:
             if target and protocol is self.protocol:

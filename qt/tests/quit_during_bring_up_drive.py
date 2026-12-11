@@ -39,9 +39,9 @@ def _drive(host, arguments) -> None:
     from _lumascope.modules.scope_session import ScopeSession
 
     stop_asked = threading.Event()
-    real_start_create = ScopeSession.start_create
+    real_start_window_bring_up = ScopeSession.start_window_bring_up
 
-    def start_create(*args, on_progress=None, **kwargs):
+    def start_window_bring_up(*args, on_progress=None, **kwargs):
         held = threading.Event()
 
         def at_a_step(percent, step):
@@ -52,7 +52,7 @@ def _drive(host, arguments) -> None:
                 _report['stop_asked'] = stop_asked.wait(HOLD_S)
             on_progress(percent, step)
 
-        operation = real_start_create(*args, on_progress=at_a_step, **kwargs)
+        operation = real_start_window_bring_up(*args, on_progress=at_a_step, **kwargs)
         real_stop = operation.stop
 
         def stop() -> None:
@@ -62,7 +62,7 @@ def _drive(host, arguments) -> None:
         operation.stop = stop
         return operation
 
-    ScopeSession.start_create = start_create
+    ScopeSession.start_window_bring_up = start_window_bring_up
     real_close = host.close_what_no_close_closed
 
     def close_what_no_close_closed() -> None:

@@ -159,6 +159,8 @@ class MicroscopeSettingsPanel(Panel):
         self.session.add_status_listener(self._status_edge)
         # The field of view follows every change of the optics, whatever made
         # it: a turret turn, an assignment, a frame or binning, a REST client.
+        # Added, the listener is told the optics now, so the field of view is
+        # drawn at the start too.
         self.session.scope.runtime_state.add_optics_listener(self._optics_changed)
 
     # ---- building ----

@@ -8,8 +8,8 @@ host's, the shape of the Kivy host's:
 1. On the Qt main thread, before anything is built: the process's UI
    dispatcher (``qt.dispatch.install_ui_dispatcher``), the loop's one
    exception handler, the GPU the window's GL context names.
-2. As the GUI (``Caller.GUI``), through ``ScopeSession.start_create``, which
-   runs ``create`` off the UI thread: the outcome listener, the progress
+2. As the GUI (``Caller.GUI``), through ``ScopeSession.start_window_bring_up``,
+   a window's own bring-up, run off the UI thread: the outcome listener, the progress
    callback and the drawing GPU. The installation's settings are left to the
    start, which reads them, recovers a file it cannot use on the shipped
    defaults, and saves them to the installation's file, or to none when
@@ -150,7 +150,7 @@ class QtHost:
         self.loop_handler.install()
         install_ui_dispatcher()
         self.hold_watch = UiHoldWatch()
-        # Bring-up's operation (``ScopeSession.start_create``), set once, on
+        # Bring-up's operation (``ScopeSession.start_window_bring_up``), set once, on
         # the UI thread; the hand-over, the close and a bring-up box's remedy
         # all take the session from it.
         self.bring_up: Operation[ScopeSession] | None = None
@@ -196,7 +196,7 @@ class QtHost:
                 lambda: self.window.bring_up_view.show_step(percent, step),
             )
 
-        self.bring_up = ScopeSession.start_create(
+        self.bring_up = ScopeSession.start_window_bring_up(
             installation_path=options.installation_path,
             simulate=options.simulate,
             warn_pre_release=False,

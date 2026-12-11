@@ -179,7 +179,7 @@ class ProtocolRuns(QWidget):
         progress = None if run is None else run.progress()
         if progress is not None and progress.is_live:
             gui_logger.protocol_action(look.log_stop)
-            self._submit(look, run.stop, stop=True)
+            self._submit(look, run.stop, ahead_of_queue=True)
             return
         if gui_request.start_pressed_off_a_refused_edit(look.idle_text, self.redraw):
             gui_logger.protocol_action(look.log_start, 'not started: the press left a refused edit')
@@ -195,7 +195,9 @@ class ProtocolRuns(QWidget):
         """Take the button of ``trigger`` off the panel: a run the scope's hardware cannot offer."""
         self._buttons[trigger].parentWidget().hide()
 
-    def _submit(self, look: _RunButton, call: Callable[[], object], *, stop: bool = False) -> None:
+    def _submit(
+        self, look: _RunButton, call: Callable[[], object], *, ahead_of_queue: bool = False
+    ) -> None:
         self._pending.add(look.trigger)
         self.redraw()
         gui_request.submit_reported(
@@ -203,7 +205,7 @@ class ProtocolRuns(QWidget):
             lambda: self._done(look.trigger),
             look.label,
             lane=self.session.executor_bundle.worker_pool,
-            stop=stop,
+            ahead_of_queue=ahead_of_queue,
         )
 
     def _done(self, trigger: str) -> None:
