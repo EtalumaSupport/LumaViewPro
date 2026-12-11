@@ -1080,7 +1080,7 @@ class TestSetBinningSizeAnswersByRaising:
     method dropped the driver's True return and implicitly returned None;
     char-tool's `if not ok:` check then misreported every successful binning
     op as a failure. A status any caller can drop is the defect: the member
-    returns the frame the camera delivers, never a success flag, and every
+    returns the binning the camera holds, never a success flag, and every
     failure raises, so there is no status to misread.
     """
 
@@ -1091,10 +1091,10 @@ class TestSetBinningSizeAnswersByRaising:
             'src/_lumascope/modules/lumascope_api/camera.py',
             'set_binning',
             params=['self', 'binning'],
-            returns='FrameSize',
+            returns='int',
             msg=(
-                'CameraAPI.set_binning must declare `-> FrameSize`, the frame '
-                'it delivers, never a status: a failure raises (Rule 37)'
+                'CameraAPI.set_binning must declare `-> int`, the binning '
+                'it holds, never a status: a failure raises (Rule 37)'
             ),
         )
 
@@ -1130,7 +1130,7 @@ class TestSetBinningSizeAnswersByRaising:
         source = pathlib.Path('src/_lumascope/modules/lumascope_api/camera.py').read_text(
             encoding='utf-8'
         )
-        idx = source.find('def set_binning(self, binning: int) -> FrameSize:')
+        idx = source.find('def set_binning(self, binning: int) -> int:')
         assert idx != -1, 'set_binning is not declared where this reads it'
         next_def = source.find('\n    def ', idx + 1)
         body = source[idx:next_def] if next_def != -1 else source[idx : idx + 2000]

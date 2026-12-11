@@ -155,7 +155,7 @@ def test_selecting_another_objective_with_no_turret_tells_it(sim_session):
         '20x Oly' if session.scope.runtime_state.optics_status.objective != '20x Oly' else '4x Oly'
     )
     with _hearing(session) as heard:
-        assert session.select_objective(other)
+        assert session.select_objective(other) == other
         _drained(session)
 
     assert [changed.status.objective for changed in heard] == [other]

@@ -193,8 +193,9 @@ scope.camera.set_auto_gain(CameraAutoMode.OFF)
 `read_black_level()` reads it fresh, and `read_black_level_range()` answers its
 range. Every saved file records it.
 
-**Geometry and image mode.** `set_binning(binning)` and
-`set_frame_size(width, height)` answer the `FrameSize` the camera delivers.
+**Geometry and image mode.** `set_binning(binning)` answers the binning the
+camera holds, and `set_frame_size(width, height)` the `FrameSize` it delivers;
+after a binning, `frame_size` reads the frame.
 A side below `camera_limits.min_frame` (the smallest frame the camera
 delivers, 2 x 2 on every camera) is set at that limit and reported
 (`'value_clamped'`). So is a side above the largest frame at the binning in
@@ -209,7 +210,7 @@ lacks a binning factor or a feature refuses it `CameraSettingUnsupportedError`.
 ```python
 from lumascope import ImageMode
 
-print(scope.camera.set_binning(2))
+print(scope.camera.set_binning(2))       # 2, the binning held; scope.camera.frame_size the frame
 print(scope.camera.set_frame_size(960, 600))
 scope.camera.set_binning(1)
 scope.camera.set_image_mode(ImageMode.EIGHT_BIT)

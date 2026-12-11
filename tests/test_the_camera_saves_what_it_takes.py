@@ -119,7 +119,8 @@ def test_a_restore_puts_back_the_saved_frame_and_the_region_it_came_from(session
     camera.restore_camera_state(snapshot)
 
     assert _saved_geometry(session) == before
-    assert camera.set_binning(2).to_dict() == {
+    assert camera.set_binning(2) == 2
+    assert camera.frame_size.to_dict() == {
         'width': before['frame.native_width'] // 2,
         'height': before['frame.native_height'] // 2,
     }

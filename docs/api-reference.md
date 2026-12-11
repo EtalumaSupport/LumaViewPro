@@ -470,9 +470,9 @@ Session things are its members; hardware is `scope`
 | [`save_bookmark`](#ScopeSession.save_bookmark) | Save where the stage is on `axes` as the bookmark (the window's bookmark buttons). |
 | [`save_protocol`](#ScopeSession.save_protocol) | Write a protocol to a file, with this session's Layer Settings. |
 | [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) | Whether captured images are drawn with the scale bar, as `set_scale_bar_enabled` set it. |
-| [`select_labware`](#ScopeSession.select_labware) | Make `labware_id` the current plate. Returns whether it changed. |
-| [`select_model`](#ScopeSession.select_model) | Save the operator's scope model, for a scope that does not report its own. |
-| [`select_objective`](#ScopeSession.select_objective) | Make `objective_id` the active objective. Returns whether it changed. |
+| [`select_labware`](#ScopeSession.select_labware) | Make `labware_id` the current plate. Returns the plate selected, as `labware_id` reads it. |
+| [`select_model`](#ScopeSession.select_model) | Save the operator's scope model, for a scope that does not report its own; returns it, as `selected_model` reads it. |
+| [`select_objective`](#ScopeSession.select_objective) | Make `objective_id` the active objective. Returns it, as `objective_id` reads it. |
 | [`start_select_objective`](#ScopeSession.start_select_objective) | Start the pick `select_objective` makes, without waiting for the turret; returns its `Operation`. |
 | [`selected_model`](#ScopeSession.selected_model) | The saved scope model: the one `select_model` saved. |
 | [`set_channel_settings`](#ScopeSession.set_channel_settings) | Write any of `channel`'s settings, judged whole: all of them are stored, or none. |
@@ -2916,13 +2916,13 @@ Whether captured images are drawn with the scale bar, as `set_scale_bar_enabled`
 ### `ScopeSession.select_labware`
 
 ```python
-def select_labware(self, labware_id: str) -> bool
+def select_labware(self, labware_id: str) -> str
 ```
 
 Marks: sets [`labware_id`](#ScopeSession.labware_id); enters: `guarded_write`.  
 Route: `PUT /api/v1/labware_id`; it answers [`labware_id`](#ScopeSession.labware_id) as read after the write, not what this member returns.
 
-Make `labware_id` the current plate. Returns whether it changed.
+Make `labware_id` the current plate. Returns the plate selected, as `labware_id` reads it.
 
 The plate the settings name, which the scope reads.
 
@@ -2955,13 +2955,13 @@ on one would image one field under every well's name.
 ### `ScopeSession.select_model`
 
 ```python
-def select_model(self, model: str) -> None
+def select_model(self, model: str) -> str
 ```
 
 Marks: sets [`selected_model`](#ScopeSession.selected_model); enters: `guarded_write`.  
 Route: `PUT /api/v1/selected_model`; it answers [`selected_model`](#ScopeSession.selected_model) as read after the write, not what this member returns.
 
-Save the operator's scope model, for a scope that does not report its own.
+Save the operator's scope model, for a scope that does not report its own; returns it, as `selected_model` reads it.
 
 The running scope is not changed. A scope whose motor board does
 not name its model (a Classic FX2) is brought up as the selection at
@@ -2993,12 +2993,12 @@ client hears that it applies at the next start.
 ### `ScopeSession.select_objective`
 
 ```python
-def select_objective(self, objective_id: str) -> bool
+def select_objective(self, objective_id: str) -> str
 ```
 
 Marks: in-process; sets [`objective_id`](#ScopeSession.objective_id); enters: `lane_call`, `guarded_write`.
 
-Make `objective_id` the active objective. Returns whether it changed.
+Make `objective_id` the active objective. Returns it, as `objective_id` reads it.
 
 The one writer of the active objective for every host. With no
 turret, the selected objective is the `objective_id` setting, which
@@ -3044,7 +3044,7 @@ objective already active is a no-op.
 ### `ScopeSession.start_select_objective`
 
 ```python
-def start_select_objective(self, objective_id: str) -> Operation[bool]
+def start_select_objective(self, objective_id: str) -> Operation[str]
 ```
 
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_submit`, `guarded_write`.  
@@ -3056,8 +3056,8 @@ For a caller that must not block for a turret change, such as a
 UI thread.
 Every refusal `select_objective` makes is made before this
 returns. On a turret scope the operation is the turret change
-(`MotionAPI.start_move_turret`), done with True once it has
-ended, or with its raise; its `stop()` is the change's. Picking
+(`MotionAPI.start_move_turret`), done with `objective_id` once it
+has ended, or with its raise; its `stop()` is the change's. Picking
 the objective already active, or picking on a scope with no turret,
 is done when this returns, with what `select_objective` returns.
 
@@ -3067,7 +3067,7 @@ is done when this returns, with what `select_objective` returns.
 
 **Returns**
 
-The pick's `Operation`: its `result()` is whether the active objective changed, or raises as `move_turret` does -- `AxisStateUnknownError`, `MoveFaultError`, `MoveStoppedError`, `MoveSupersededError` -- the slot unknown afterwards, and after a stop Z where the stop left it.
+The pick's `Operation`: its `result()` is the objective selected, as `objective_id` reads it, or raises as `move_turret` does -- `AxisStateUnknownError`, `MoveFaultError`, `MoveStoppedError`, `MoveSupersededError` -- the slot unknown afterwards, and after a stop Z where the stop left it.
 
 **Raises**
 
@@ -6935,7 +6935,7 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 ### `CameraAPI.set_binning`
 
 ```python
-def set_binning(self, binning: int) -> FrameSize
+def set_binning(self, binning: int) -> int
 ```
 
 Marks: sets [`binning`](#CameraAPI.binning); enters: `lane_call`, `guarded_write`.  
@@ -6958,7 +6958,7 @@ out against a binning the camera has not reached.
 
 **Returns**
 
-The frame the camera delivers.
+The binning the camera holds, as `binning` reads it; the frame it delivers at it is `frame_size`.
 
 **Raises**
 
@@ -11738,7 +11738,7 @@ The frames a source's changes wait, and where the count came from.
 ## `lumascope.FrameSize`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`CameraAPI.frame_at_binning`](#CameraAPI.frame_at_binning), [`CameraAPI.frame_size`](#CameraAPI.frame_size), [`CameraAPI.pixel_alignment`](#CameraAPI.pixel_alignment), [`CameraAPI.read_frame_size`](#CameraAPI.read_frame_size), [`CameraAPI.set_binning`](#CameraAPI.set_binning), [`CameraAPI.set_frame_size`](#CameraAPI.set_frame_size).  
+Returned by: [`CameraAPI.frame_at_binning`](#CameraAPI.frame_at_binning), [`CameraAPI.frame_size`](#CameraAPI.frame_size), [`CameraAPI.pixel_alignment`](#CameraAPI.pixel_alignment), [`CameraAPI.read_frame_size`](#CameraAPI.read_frame_size), [`CameraAPI.set_frame_size`](#CameraAPI.set_frame_size).  
 Held in: [`CameraLimits.max_frame`](#CameraLimits.max_frame), [`CameraLimits.min_frame`](#CameraLimits.min_frame), [`ScopeModel.max_frame`](#ScopeModel.max_frame).
 
 A frame's size, in pixels.

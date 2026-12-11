@@ -6531,8 +6531,8 @@ class ScopeSession:
 
     @api(sets='selected_model', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def select_model(self, model: str) -> None:
-        """Save the operator's scope model, for a scope that does not report its own.
+    def select_model(self, model: str) -> str:
+        """Save the operator's scope model, for a scope that does not report its own; returns it, as ``selected_model`` reads it.
 
         The running scope is not changed. A scope whose motor board does
         not name its model (a Classic FX2) is brought up as the selection at
@@ -6578,6 +6578,7 @@ class ScopeSession:
                 solicited=True,
                 category='Microscope',
             )
+        return model
 
     @api
     @property
@@ -6631,7 +6632,7 @@ class ScopeSession:
         if self.scope.capabilities.has_xy_stage:
             return
         stored = self._settings['protocol']['labware']
-        if not self.select_labware(CENTER_PLATE):
+        if self.select_labware(CENTER_PLATE) == stored:
             return
         logger.info(
             f'[Session  ] stored plate {stored!r} replaced by {CENTER_PLATE!r}: '
@@ -7665,8 +7666,8 @@ class ScopeSession:
         admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE),
     )
     @_guarded_write
-    def select_objective(self, objective_id: str) -> bool:
-        """Make ``objective_id`` the active objective. Returns whether it changed.
+    def select_objective(self, objective_id: str) -> str:
+        """Make ``objective_id`` the active objective. Returns it, as ``objective_id`` reads it.
 
         The one writer of the active objective for every host. With no
         turret, the selected objective is the ``objective_id`` setting, which
@@ -7717,24 +7718,24 @@ class ScopeSession:
         """
         refuse_waiting_on_ui_thread('select_objective')
         if not self._objective_changes(objective_id, 'select_objective'):
-            return False
+            return objective_id
         if self.scope.capabilities.has_turret:
             self.scope.motion.move_turret(self._the_slot_holding(objective_id), restore_z=True)
         else:
             self._store_selected_objective(objective_id)
-        return True
+        return objective_id
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_SUBMIT, Admission.GUARDED_WRITE))
     @_guarded_write
-    def start_select_objective(self, objective_id: str) -> Operation[bool]:
+    def start_select_objective(self, objective_id: str) -> Operation[str]:
         """Start the pick ``select_objective`` makes, without waiting for the turret; returns its ``Operation``.
 
         For a caller that must not block for a turret change, such as a
         UI thread.
         Every refusal ``select_objective`` makes is made before this
         returns. On a turret scope the operation is the turret change
-        (``MotionAPI.start_move_turret``), done with True once it has
-        ended, or with its raise; its ``stop()`` is the change's. Picking
+        (``MotionAPI.start_move_turret``), done with ``objective_id`` once it
+        has ended, or with its raise; its ``stop()`` is the change's. Picking
         the objective already active, or picking on a scope with no turret,
         is done when this returns, with what ``select_objective`` returns.
 
@@ -7742,8 +7743,9 @@ class ScopeSession:
             objective_id: The objective's catalog key.
 
         Returns:
-            The pick's ``Operation``: its ``result()`` is whether the active
-            objective changed, or raises as ``move_turret`` does --
+            The pick's ``Operation``: its ``result()`` is the objective
+            selected, as ``objective_id`` reads it, or raises as
+            ``move_turret`` does --
             ``AxisStateUnknownError``, ``MoveFaultError``,
             ``MoveStoppedError``, ``MoveSupersededError`` -- the slot
             unknown afterwards, and after a stop Z where the stop left it.
@@ -7760,14 +7762,14 @@ class ScopeSession:
                 ``'axis_absent'``, as ``MotionAPI.start_move_turret``.
         """
         if not self._objective_changes(objective_id, 'start_select_objective'):
-            return Operation.all_of((), result=False)
+            return Operation.all_of((), result=objective_id)
         if self.scope.capabilities.has_turret:
             turn = self.scope.motion.start_move_turret(
                 self._the_slot_holding(objective_id), restore_z=True
             )
-            return Operation.all_of((turn,), result=True)
+            return Operation.all_of((turn,), result=objective_id)
         self._store_selected_objective(objective_id)
-        return Operation.all_of((), result=True)
+        return Operation.all_of((), result=objective_id)
 
     def _objective_changes(self, objective_id: str, member: str) -> bool:
         """Whether picking ``objective_id`` changes the active objective, refusing a pick that cannot."""
@@ -7849,8 +7851,8 @@ class ScopeSession:
 
     @api(sets='labware_id', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def select_labware(self, labware_id: str) -> bool:
-        """Make ``labware_id`` the current plate. Returns whether it changed.
+    def select_labware(self, labware_id: str) -> str:
+        """Make ``labware_id`` the current plate. Returns the plate selected, as ``labware_id`` reads it.
 
         The plate the settings name, which the scope reads.
 
@@ -7889,12 +7891,12 @@ class ScopeSession:
         if labware_id == self._settings['protocol']['labware']:
             # A holder is refused only a different plate: the GUI re-selects
             # the current one whenever its panels redraw, under any hold.
-            return False
+            return labware_id
         self._refuse_configuration_change_while_held('select_labware')
         with self.settings_lock:
             self._store_setting('protocol.labware', labware_id)
         logger.info(f'[Session  ] Labware set to {labware_id!r}')
-        return True
+        return labware_id
 
     @api(sets='turret_objective', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write

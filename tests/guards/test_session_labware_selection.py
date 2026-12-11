@@ -70,7 +70,7 @@ class TestSelectingAPlate:
     def test_a_new_plate_moves_both_stores(self, sessions):
         session = sessions()
 
-        assert session.select_labware(OTHER_PLATE) is True
+        assert session.select_labware(OTHER_PLATE) == OTHER_PLATE
 
         assert session.settings['protocol']['labware'] == OTHER_PLATE
         assert _runtime_plate(session) == _expected_plate(OTHER_PLATE)
@@ -78,7 +78,7 @@ class TestSelectingAPlate:
     def test_selecting_the_held_plate_is_a_no_op(self, sessions):
         session = sessions()
 
-        assert session.select_labware(STARTING_PLATE) is False
+        assert session.select_labware(STARTING_PLATE) == STARTING_PLATE
 
         assert session.settings['protocol']['labware'] == STARTING_PLATE
 
@@ -94,16 +94,17 @@ class TestSelectingAPlate:
         """
         session = sessions()
 
-        assert session.select_labware(RENAMED_PLATE_OLD_NAME) is True
+        # Answered in the catalogue's spelling, as the read gives it.
+        assert session.select_labware(RENAMED_PLATE_OLD_NAME) == OTHER_PLATE
 
         assert session.settings['protocol']['labware'] == OTHER_PLATE
         assert _runtime_plate(session) == _expected_plate(OTHER_PLATE)
 
     def test_the_old_name_of_the_held_plate_is_a_no_op(self, sessions):
-        # "Changed" is decided on the key, not the spelling handed in.
+        # The held plate is decided on the key, not the spelling handed in.
         session = sessions(labware=OTHER_PLATE)
 
-        assert session.select_labware(RENAMED_PLATE_OLD_NAME) is False
+        assert session.select_labware(RENAMED_PLATE_OLD_NAME) == OTHER_PLATE
 
         assert session.settings['protocol']['labware'] == OTHER_PLATE
 

@@ -392,7 +392,7 @@ class TestT10SelectObjective:
         held = session.scope.runtime_state.get_current_objective_id()
         assert held == '4x Oly'  # slot 1's assignment, derived
         caplog.clear()
-        assert session.select_objective(held) is False
+        assert session.select_objective(held) == held
         assert not any('[Optics' in line for line in _lines(caplog)), _lines(caplog)
 
     def test_a_new_id_turns_to_its_slot_and_records_the_optics(self, caplog, sessions):
@@ -407,7 +407,7 @@ class TestT10SelectObjective:
         # Slot 1's objective read (and so recorded) before the act.
         assert session.scope.runtime_state.get_current_objective_id() == '4x Oly'
         caplog.clear()
-        assert session.select_objective('10x Oly') is True
+        assert session.select_objective('10x Oly') == '10x Oly'
         assert session.scope.motion.turret_status.slot == 2
         assert session.settings['turret_objectives'][1] == '4x Oly'
         assert session.scope.runtime_state.get_current_objective_id() == '10x Oly'
@@ -442,7 +442,7 @@ class TestT10SelectObjective:
         session = _at_slot(sessions(**_turret_settings()), 1)
         held = session.scope.runtime_state.get_current_objective_id()
         assert held in session.scope.objective_helper.get_objectives_list()
-        assert session.select_objective(held) is False
+        assert session.select_objective(held) == held
 
     def test_a_pick_before_the_turret_is_homed_is_refused_by_the_move(self, sessions):
         # Bring-up alone leaves the turret unhomed: the move refuses, and no

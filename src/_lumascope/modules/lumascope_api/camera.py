@@ -2864,7 +2864,7 @@ class CameraAPI:
 
     @api(sets='binning', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_binning(self, binning: int) -> FrameSize:
+    def set_binning(self, binning: int) -> int:
         """Bin the camera by ``binning``, keep the framed region, and save both.
 
         The one writer of the binning for every host. The framed region is
@@ -2881,7 +2881,8 @@ class CameraAPI:
                 (``ScopeCapabilities.camera_binning_sizes``).
 
         Returns:
-            The frame the camera delivers.
+            The binning the camera holds, as ``binning`` reads it; the frame
+            it delivers at it is ``frame_size``.
 
         Raises:
             HardwareCommandRefusedError: ``'scope_held'``, a
@@ -2911,8 +2912,8 @@ class CameraAPI:
             falsifies_recording=True,
         )
 
-    def _bin_and_save_impl(self, size: int) -> FrameSize:
-        """On the camera lane: bin by ``size`` and save it, then frame the saved region at it."""
+    def _bin_and_save_impl(self, size: int) -> int:
+        """On the camera lane: bin by ``size`` and save it, then frame the saved region at it; the binning taken."""
         native = self._native_frame()
         self._set_binning_impl(size)
         # The frame the camera holds at the new binning, saved beside it; one
@@ -2923,7 +2924,8 @@ class CameraAPI:
         if held is not None:
             saved.update({'frame.width': int(held['width']), 'frame.height': int(held['height'])})
         self._scope._store_settings(saved)
-        return self._apply_frame_impl(native, self._target_frame(native, size))
+        self._apply_frame_impl(native, self._target_frame(native, size))
+        return size
 
     @api(sets='frame_size', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write

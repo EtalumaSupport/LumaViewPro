@@ -102,7 +102,7 @@ class TestPickingAnObjectiveTurnsTheTurret:
     def test_the_pick_moves_to_the_slot_holding_it_and_writes_no_slot(self, turret_session):
         before = dict(turret_session.settings['turret_objectives'])
 
-        assert turret_session.select_objective('20x Oly') is True
+        assert turret_session.select_objective('20x Oly') == '20x Oly'
 
         assert turret_session.scope.motion.turret_status.slot == 2
         assert turret_session.settings['turret_objectives'] == before
@@ -159,10 +159,10 @@ class TestPickingAnObjectiveTurnsTheTurret:
         assert excinfo.value.offered == ()
         assert 'the turret holds nothing.' in str(excinfo.value)
 
-    def test_a_started_pick_turns_the_turret_and_answers_that_it_changed(self, turret_session):
+    def test_a_started_pick_turns_the_turret_and_answers_the_objective(self, turret_session):
         pick = turret_session.start_select_objective('20x Oly')
 
-        assert pick.result(timeout=10) is True
+        assert pick.result(timeout=10) == '20x Oly'
         assert turret_session.scope.motion.turret_status.slot == 2
         assert turret_session.scope.runtime_state.get_current_objective_id() == '20x Oly'
 
@@ -180,7 +180,8 @@ class TestPickingAnObjectiveTurnsTheTurret:
         pick = turret_session.start_select_objective(active)
 
         assert pick.done()
-        assert pick.result() is False
+        assert pick.result() == active
+        assert turret_session.scope.motion.turret_status.slot == 1
 
     def test_a_started_pick_without_a_turret_is_stored_when_it_returns(self, turretless_session):
         """With nothing to turn, the pick is said and confirmed at the call."""
@@ -189,7 +190,7 @@ class TestPickingAnObjectiveTurnsTheTurret:
         pick = turretless_session.start_select_objective('4x Oly')
 
         assert pick.done()
-        assert pick.result() is True
+        assert pick.result() == '4x Oly'
         assert turretless_session.objective_id == '4x Oly'
 
     def test_a_confirmation_on_a_turret_scope_names_its_slot(self, turret_session):

@@ -325,7 +325,7 @@ as while it differs from the running one, else None.
 # On a simulated LS850T:
 print([plate.id for plate in scope.all_labware])        # every plate offered
 print(scope.labware('384 well microplate').columns)     # 24
-print(session.select_labware('384 well microplate'))    # True: the plate changed
+print(session.select_labware('384 well microplate'))    # the plate selected, as labware_id reads it
 question = session.objective_question
 if question is not None:                                # which objective is in slot 1?
     # On a real scope, name the objective mounted: one of question.choices.

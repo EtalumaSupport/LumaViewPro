@@ -45,11 +45,11 @@ def main():
         s.assign_turret_objective(1, first)
         s.assign_turret_objective(4, other)
         slots_before = dict(s.settings['turret_objectives'])
-        changed = s.select_objective(other)
+        answered = s.select_objective(other)
         now_id, info = s.scope.runtime_state.resolve_current_objective()
         check(
             'select_objective turns the turret to the slot holding it and writes no slot',
-            changed
+            answered == other
             and now_id == other
             and m.turret_status.slot == 4
             and s.settings['turret_objectives'] == slots_before,
