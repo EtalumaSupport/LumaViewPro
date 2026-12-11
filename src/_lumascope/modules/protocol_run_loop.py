@@ -153,17 +153,21 @@ class ProtocolRunLoop:
         is left where the last scan ended.
 
         A failure propagates to the run loop's classification like any scan
-        failure. Caught here, a move that lost its axis position would leave
-        the run waiting out a whole period before the next scan found it --
-        and this move queues behind the end-of-scan grease routine on the
-        same lane, so it is also where a position the grease lost is first
-        seen.
+        failure: a refusal of the command at once, and a failure while it
+        travels (a motor board lost, a position lost, a STOP) when the move
+        ends, waited for here, not at the next scan. Caught or left unjudged,
+        a move that lost its axis position would leave the run waiting out a
+        whole period before the next scan found it -- and this move queues
+        behind the end-of-scan grease routine on the same lane, so it is also
+        where a position the grease lost is first seen. A Stop is heard while
+        it travels; the run does not wait for its arrival.
         """
         p = self._p
         if not self._inter_scan_wait_follows():
             return
         first_step = p._protocol.step_row(step_index=0)
         p._step_executor.default_move(px=first_step['X'], py=first_step['Y'], z=first_step['Z'])
+        p._step_executor.raise_a_failed_move_or_return_on_abort()
 
     def _run_loop_inner(self, run: EngineRun) -> RunEnding:
         """The run loop body; returns how the run ended, for run_loop to unwind."""

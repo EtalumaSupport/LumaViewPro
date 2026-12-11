@@ -193,8 +193,10 @@ def submit_reported(
         when it returned; with what it raised, reported first, when it
         raised; with the executor's answer when the executor refused it or
         let it go unrun; with ``SessionClosingError`` when the executor was
-        not taking work. LVP's own widgets ignore it; ``ScopeSession.start_request``
-        hands it to its caller.
+        not taking work. LVP's own widgets read at most its ``done()``; ``ScopeSession.start_request``
+        hands it to its caller. Its ``stop()`` stops the ``Operation`` the
+        call returns: held while the request is queued or its call runs,
+        sent on the moment the call returns, and sent straight on after.
     """
     from _lumascope.modules.executor_registry import session_lane_closed
     from _lumascope.modules.sequential_io_executor import (
@@ -204,7 +206,8 @@ def submit_reported(
         IOTask,
     )
 
-    request: Operation = Operation()
+    held = _HeldStop()
+    request: Operation = Operation(stop=held.stop, stops_after_done=True)
     # The call's outcome once it has run: its return and what it raised.
     ran: list[tuple[object, Exception | None]] = []
 
@@ -227,6 +230,10 @@ def submit_reported(
             ran.append((None, raised))
             raise
         ran.append((result, None))
+        # After the return is kept: a stop asked before it that raises is
+        # reported under the label, and the request still settles with the
+        # Operation the call started.
+        held.started(result)
 
     def _off_the_gui_thread():
         # The GUI's request, on whichever worker or lane runs it.
@@ -247,6 +254,38 @@ def submit_reported(
     if queued is None:
         _redraw(exception=session_lane_closed(f'UI:{label}'))
     return request
+
+
+class _HeldStop:
+    """A request's stop: held until its call returns the Operation it started, then that one's.
+
+    A stop asked before the return reaches the started Operation once, on
+    the request's worker as the call returns; one asked after reaches it on
+    the asker's thread. Neither is sent while the lock is held: a run's
+    stop takes the run's own lock, and a move's reaches the board.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._asked = False
+        self._started: Operation | None = None
+
+    def stop(self) -> None:
+        with self._lock:
+            self._asked = True
+            started = self._started
+        if started is not None:
+            started.stop()
+
+    def started(self, returned: object) -> None:
+        """The call's return: an Operation is stopped now when a stop was asked before it."""
+        if not isinstance(returned, Operation):
+            return
+        with self._lock:
+            self._started = returned
+            asked = self._asked
+        if asked:
+            returned.stop()
 
 
 def press_stop(stop_motion: typing.Callable[[], object]) -> None:

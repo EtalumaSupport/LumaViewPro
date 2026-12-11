@@ -2036,11 +2036,14 @@ class ScopeSession:
 
         A request sent after an earlier one waits for it, a ``stop``
         request included: ``stop=True`` goes ahead of every request still
-        queued, not ahead of the one running. Work already running is
-        stopped through its own ``Operation.stop()``, which only asks and
-        may be called on the window's thread: a scan started here is
-        stopped through the ``Operation`` its start returned, read from
-        this request's result. A window's close is
+        queued, not ahead of the one running. What a request started is
+        stopped through the request's own ``Operation.stop()``, which only
+        asks and may be called on the window's thread: it stops the
+        ``Operation`` the call returns, held while the request is queued or
+        its call runs and sent on the moment the call returns, so a scan's
+        Stop pressed while the request still moves the stage ends the scan
+        before it captures. It does not shorten the call's own waits. A
+        window's close is
         ``start_request(session.shutdown, label=...)``, after the person's
         earlier requests, in order; a request sent after it waits for the
         whole close, so the close's escape, ``discard_pending_video``, is
@@ -2061,7 +2064,9 @@ class ScopeSession:
             with what it raised, after it was reported, so reporting it
             again shows nothing; with ``SessionClosingError``
             (``'session_closing'``) when the session closed before it ran.
-            Its ``stop()`` does nothing.
+            Its ``stop()`` stops the ``Operation`` the call returned, before
+            and after the request settled; with any other return it stops
+            nothing.
 
         Raises:
             Nothing.

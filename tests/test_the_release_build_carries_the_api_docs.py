@@ -39,7 +39,9 @@ def _landing(path: str, source: str, dest: str) -> PurePosixPath | None:
     source_path = PurePosixPath(source)
     if source_path in file.parents:
         return PurePosixPath(dest) / file.relative_to(source_path)
-    if file.full_match(source):
+    # The whole path matched, as full_match would, which needs 3.13: match()
+    # anchors only at the right, so the same number of parts anchors both ends.
+    if len(file.parts) == len(source_path.parts) and file.match(source):
         return PurePosixPath(dest) / file.name
     return None
 
