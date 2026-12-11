@@ -1,6 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The live image's motion gestures are Kivy's: Ctrl+wheel focuses, a right click centers, neither while locked;
-and its Freeze is Kivy's.
+"""The live image's motion gestures are Kivy's: Ctrl+wheel focuses, Ctrl+Shift+wheel coarsely, a right click
+centers, none while locked; and its Freeze is Kivy's.
 
 Driven by ``live_view_gestures_drive`` in a process of its own, from an
 installation of its own, in a native window: the GL live view does not draw
@@ -73,6 +73,17 @@ def test_ctrl_wheel_focuses_a_right_click_centers_and_neither_moves_while_locked
         ['SCOPE_CLICK_TO_CENTER', 'unavailable: no XY stage or controls locked']
     ]
     assert report['outcomes'] == []
+
+
+def test_ctrl_shift_wheel_focuses_coarsely_with_the_roll_macos_sends_sideways(report):
+    """macOS sends a Shift-held roll as the horizontal part, with the sign the roll has unshifted:
+    the notch away jogs Z up by the coarse step, more than Ctrl+wheel's fine one, and back down."""
+    z0, z_up, _z_down = report['free']['z']
+    before, up, back = report['free']['coarse']
+    assert up - before > (z_up - z0) + 0.05
+    assert back == pytest.approx(before, abs=0.05)
+    locked = report['locked']['coarse']
+    assert locked == pytest.approx([locked[0]] * 3, abs=0.01)
 
 
 def test_a_frozen_picture_draws_no_new_frame_and_keeps_a_held_still_until_let_go(report):

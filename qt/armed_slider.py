@@ -28,6 +28,7 @@ from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen, QWhe
 from PySide6.QtWidgets import QSlider, QWidget
 
 from _lumascope.lib.build_files import build_file
+from qt.wheel import rolled_angle
 
 # Qt's angle for one notch of a wheel; a trackpad sends it in smaller parts.
 _NOTCH = 120
@@ -144,9 +145,7 @@ class ArmedSlider(QSlider):
             event.ignore()
             return
         event.accept()
-        delta = event.angleDelta()
-        # Shift turns a vertical wheel horizontal on some platforms.
-        self._wheel_angle += delta.y() or delta.x()
+        self._wheel_angle += rolled_angle(event)
         notches = int(self._wheel_angle / _NOTCH)
         if notches == 0:
             return

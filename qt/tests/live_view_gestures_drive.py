@@ -6,7 +6,8 @@ by ``test_live_view_gestures.py``: the GL live view draws only on the
 platform's own windows. Argument: the installation's root.
 
 Ctrl+wheel focuses (Kivy's viewer: the last notch's jog, sent once the
-wheel rests), a plain wheel zooms, and a right click centers the stage on
+wheel rests), Ctrl+Shift+wheel focuses coarsely, its roll sent sideways as
+macOS sends it, a plain wheel zooms, and a right click centers the stage on
 the point clicked; while a control session locks the controls neither
 moves anything, and the right click is recorded as unavailable.
 """
@@ -87,15 +88,16 @@ def main() -> None:
             pump_until(lambda: not motion.is_any_axis_moving(), 20)
             pump_until(lambda: False, 0.2)
 
-        def wheel(up: bool, modifiers) -> None:
+        def wheel(up: bool, modifiers, sideways: bool = False) -> None:
             center = QPointF(live_view.rect().center())
+            angle = 120 if up else -120
             QApplication.sendEvent(
                 live_view,
                 QWheelEvent(
                     center,
                     QPointF(live_view.mapToGlobal(live_view.rect().center())),
                     QPoint(),
-                    QPoint(0, 120 if up else -120),
+                    QPoint(angle, 0) if sideways else QPoint(0, angle),
                     Qt.MouseButton.NoButton,
                     modifiers,
                     Qt.ScrollPhase.NoScrollPhase,
@@ -140,6 +142,14 @@ def main() -> None:
                 'view': [live_view.width(), live_view.height()],
                 'image': list(live_view._image_wh),
             }
+            coarse = FOCUS_MODIFIER | Qt.KeyboardModifier.ShiftModifier
+            z_before_coarse = at('Z')
+            wheel(True, coarse, sideways=True)
+            settled()
+            z_coarse_up = at('Z')
+            wheel(False, coarse, sideways=True)
+            settled()
+            report[name]['coarse'] = [z_before_coarse, z_coarse_up, at('Z')]
 
         gestures('free')
         session.take_control('a test client')

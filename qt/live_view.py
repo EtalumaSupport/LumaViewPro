@@ -63,6 +63,7 @@ from _lumascope.drivers import host_clock
 from _lumascope.modules import channel_record, gui_logger
 from _lumascope.modules.scope_session import ScopeSession
 from qt import gestures
+from qt.wheel import rolled_angle
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged, ShownChannel
@@ -766,7 +767,7 @@ class LiveView(QOpenGLWidget):
         )
 
     def wheelEvent(self, event: QWheelEvent) -> None:
-        steps = event.angleDelta().y()
+        steps = rolled_angle(event)
         if steps == 0:
             return
         if event.modifiers() & FOCUS_MODIFIER:

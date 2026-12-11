@@ -6,7 +6,8 @@ through it:
 - unclicked, it lets the wheel through to the panel and stays where it is;
 - a click arms it, and disarms the slider armed before;
 - armed, a wheel notch moves it one step, five with Shift, and is one
-  ``set_by_hand``;
+  ``set_by_hand``; a roll macOS turns sideways under Shift counts as the
+  same roll, and a sideways scroll without Shift moves nothing;
 - the pointer leaving disarms it.
 A row writes once per notch. No session: the offscreen platform carries the
 widgets.
@@ -47,8 +48,11 @@ def panel(app):
     area.close()
 
 
-def wheel(widget, notches: float, shift: bool = False) -> bool:
+def wheel(widget, notches: float, shift: bool = False, sideways: bool = False) -> bool:
     """One wheel event over ``widget``'s center; positive rolls away. True when the widget took it.
+
+    ``sideways`` sends the angle as the horizontal part, as macOS sends a
+    wheel's roll while Shift is held, or a trackpad's sideways drift.
 
     A real wheel's event is spontaneous, and Qt hands one a widget ignores to
     its parent, so the panel scrolls; a test's is not, and Qt hands it on to
@@ -59,7 +63,7 @@ def wheel(widget, notches: float, shift: bool = False) -> bool:
         center,
         QPointF(widget.mapToGlobal(center.toPoint())),
         QPoint(),
-        QPoint(0, round(notches * 120)),
+        QPoint(round(notches * 120), 0) if sideways else QPoint(0, round(notches * 120)),
         Qt.MouseButton.NoButton,
         Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier,
         Qt.ScrollPhase.NoScrollPhase,
@@ -103,6 +107,20 @@ def test_a_clicked_slider_takes_the_wheel_a_step_a_notch_and_five_with_shift(pan
     wheel(first, -1)
     wheel(first, 1, shift=True)
     assert sets == [51, 50, 49, 54]
+
+
+def test_a_roll_turned_sideways_under_shift_steps_five_and_a_sideways_drift_alone_none(panel):
+    """macOS sends a Shift-held roll as the horizontal part, with the sign the roll has unshifted."""
+    _area, first, _second = panel
+    click(first)
+    sets = []
+    first.set_by_hand.connect(lambda: sets.append(first.value()))
+    assert wheel(first, 1, sideways=True)
+    assert sets == []
+    wheel(first, 1, shift=True, sideways=True)
+    wheel(first, -1, shift=True, sideways=True)
+    wheel(first, -1, shift=True, sideways=True)
+    assert sets == [55, 50, 45]
 
 
 def test_a_trackpads_parts_of_a_notch_make_one_step(panel):
