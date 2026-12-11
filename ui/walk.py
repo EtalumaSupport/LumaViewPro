@@ -310,6 +310,14 @@ class Walk:
                 if time.monotonic() > deadline:
                     raise WalkStepError(f'{step["path"]}: the press opened no file dialog')
                 yield _POLL_S
+            # The dialog took the answer at the press; the path reaches the
+            # window only when the UI thread runs its delivery, and the next
+            # step reads what that did.
+            deadline = time.monotonic() + _ANSWER_TIMEOUT_S
+            while file_dialogs.dialog_in_flight():
+                if time.monotonic() > deadline:
+                    raise WalkStepError(f'{step["path"]}: the chosen path never reached the window')
+                yield _POLL_S
         finally:
             # Never leave an answer behind for a dialog a person opens later.
             file_dialogs.withdraw_scripted_answer()

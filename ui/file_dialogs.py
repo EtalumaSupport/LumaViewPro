@@ -313,6 +313,11 @@ def scripted_answer_waiting() -> bool:
     return bool(_scripted_answer)
 
 
+def dialog_in_flight() -> bool:
+    """Whether a dialog's answer has yet to reach the window: from its open until its delivery runs on the UI thread."""
+    return _dialog_in_flight['active']
+
+
 def withdraw_scripted_answer() -> None:
     """Drop a scripted answer no dialog took, so a person's next dialog is native."""
     _scripted_answer.clear()
