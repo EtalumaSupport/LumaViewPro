@@ -8,7 +8,9 @@ through it:
 - armed, a wheel notch moves it one step, five with Shift, and is one
   ``set_by_hand``; a roll macOS turns sideways under Shift counts as the
   same roll, and a sideways scroll without Shift moves nothing;
-- the pointer leaving disarms it.
+- the pointer leaving disarms it;
+- a press on the track, off the handle, puts the handle at the press, as
+  Kivy's slider jumps to a touch, and its let-go is one ``set_by_hand``.
 A row writes once per notch. No session: the offscreen platform carries the
 widgets.
 """
@@ -226,5 +228,30 @@ def test_the_track_from_the_minimum_to_the_handle_is_drawn_in_its_color(app, ori
             else image.pixelColor(middle, 260)
         )
         assert (repainted.red(), repainted.green(), repainted.blue()) == (0, 0, 255)
+    finally:
+        slider.close()
+
+
+@pytest.mark.parametrize('orientation', [Qt.Orientation.Horizontal, Qt.Orientation.Vertical])
+def test_a_press_on_the_track_puts_the_handle_there(app, orientation):
+    """Kivy's slider jumps to a touch on its track; a page toward it would leave Z 700 um short.
+
+    Parametrized because vertical's minimum is its foot: a press near the top is near the maximum.
+    """
+    slider = ArmedSlider(orientation)
+    slider.setRange(0, 100)
+    slider.setValue(50)
+    horizontal = orientation == Qt.Orientation.Horizontal
+    slider.resize(300, 60) if horizontal else slider.resize(60, 300)
+    slider.show()
+    QTest.qWaitForWindowExposed(slider)
+    sets = []
+    slider.set_by_hand.connect(lambda: sets.append(slider.value()))
+    try:
+        # A tenth of the way from the maximum's end: 90 of 100, give or take the handle's width.
+        press = QPoint(270, 30) if horizontal else QPoint(30, 30)
+        QTest.mouseClick(slider, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, press)
+        assert abs(slider.value() - 90) <= 5
+        assert sets == [slider.value()]
     finally:
         slider.close()

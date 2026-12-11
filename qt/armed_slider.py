@@ -12,6 +12,10 @@ It looks as Kivy's: a 5 px track, the part from the minimum to the handle
 in its ``track`` color (Kivy's white unless the slider names one), and an
 image for a handle (``slider_cursor.png`` at 20 px unless it names another).
 
+A left press on the track, off the handle, puts the handle there and a drag
+goes on from it, as Kivy's slider jumps to a touch; Qt's own press would
+move it a page toward the press.
+
 ``set_by_hand`` is the one signal a slider's owner writes on: the person
 let go of it (a drag, a press on its track) or stepped it with the wheel,
 as Kivy's ``on_release``. ``valueChanged`` alone is no request: it also
@@ -23,9 +27,9 @@ from __future__ import annotations
 import pathlib
 import weakref
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen, QWheelEvent
-from PySide6.QtWidgets import QSlider, QWidget
+from PySide6.QtWidgets import QSlider, QStyle, QStyleOptionSlider, QWidget
 
 from _lumascope.lib.build_files import build_file
 from qt.wheel import rolled_angle
@@ -129,7 +133,41 @@ class ArmedSlider(QSlider):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         self._arm()
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._jump_to(event.position().toPoint())
         super().mousePressEvent(event)
+
+    def _jump_to(self, point: QPoint) -> None:
+        """Put the handle's center at ``point`` when it is on the track, not the handle, as Kivy's slider.
+
+        Qt's own press then lands on the handle, so a drag goes on from there.
+        The arithmetic is Qt's own for its absolute-set button
+        (``QSliderPrivate::pixelPosToRangeValue``), so the press and the
+        handle's drawing agree on where each value sits.
+        """
+        option = QStyleOptionSlider()
+        self.initStyleOption(option)
+        style = self.style()
+        handle = style.subControlRect(
+            QStyle.ComplexControl.CC_Slider, option, QStyle.SubControl.SC_SliderHandle, self
+        )
+        if handle.contains(point):
+            return
+        groove = style.subControlRect(
+            QStyle.ComplexControl.CC_Slider, option, QStyle.SubControl.SC_SliderGroove, self
+        )
+        centred = point - (handle.center() - handle.topLeft())
+        if self.orientation() == Qt.Orientation.Horizontal:
+            position, start = centred.x(), groove.x()
+            span = groove.right() - handle.width() + 1 - start
+        else:
+            position, start = centred.y(), groove.y()
+            span = groove.bottom() - handle.height() + 1 - start
+        self.setValue(
+            QStyle.sliderValueFromPosition(
+                self.minimum(), self.maximum(), position - start, span, option.upsideDown
+            )
+        )
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         super().mouseReleaseEvent(event)

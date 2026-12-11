@@ -354,9 +354,6 @@ class MotionPanel(Panel):
             round(travel.min_um * _Z_SLIDER_STEPS_PER_UM),
             round(travel.max_um * _Z_SLIDER_STEPS_PER_UM),
         )
-        self._z_slider.setPageStep(
-            max(1, round((travel.max_um - travel.min_um) * _Z_SLIDER_STEPS_PER_UM / 20))
-        )
         self._z_slider.set_by_hand.connect(
             lambda: self._z_slider_moved(self._z_slider.value() / _Z_SLIDER_STEPS_PER_UM)
         )
