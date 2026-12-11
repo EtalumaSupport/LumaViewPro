@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import threading
 
+from serial import SerialBase
 from serial.serialutil import SerialException
 
 from _lumascope.drivers.el0940_ledboard import El0940LedBoard
@@ -53,14 +54,32 @@ class WatchedPort(EmulatedPort):
     bytes in order. A held reply lands all at once when its delay ends, and
     a write-only command's reply lands with no read waiting for it;
     `wait_for_lines` is how a test knows it has.
+
+    ``timeout_writes`` holds every write of the port's read or write
+    timeout, the open's among them, as (``'timeout'`` or
+    ``'write_timeout'``, the value, how many writes had gone out). On
+    Windows each reconfigures the port, which changes bytes the board is
+    still sending; the emulated port changes none, so the write is what is
+    observed.
     """
 
     def __init__(self, *args, **kwargs):
         self.wrote = threading.Event()
         self.written: list[bytes] = []
+        self.timeout_writes: list[tuple[str, float | None, int]] = []
         self._landed = threading.Condition()
         self._lines = 0
         super().__init__(*args, **kwargs)
+
+    @SerialBase.timeout.setter
+    def timeout(self, value):
+        self.timeout_writes.append(('timeout', value, len(self.written)))
+        SerialBase.timeout.fset(self, value)
+
+    @SerialBase.write_timeout.setter
+    def write_timeout(self, value):
+        self.timeout_writes.append(('write_timeout', value, len(self.written)))
+        SerialBase.write_timeout.fset(self, value)
 
     def write(self, data):
         written = super().write(data)
@@ -85,7 +104,7 @@ class WatchedPort(EmulatedPort):
             return self._landed.wait_for(lambda: self._lines >= count, timeout)
 
 
-class _WatchedBackend(SimWireBackend):
+class WatchedBackend(SimWireBackend):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # Every port a driver opened, oldest first.
@@ -110,7 +129,7 @@ def motor_on_the_wire(
     holds the board's first reply, its answer to the connect's wake, that
     long: a board still booting when the driver opens its port.
     """
-    backend = _WatchedBackend(MotorBoardSpec(model, frozenset(axes), **spec))
+    backend = WatchedBackend(MotorBoardSpec(model, frozenset(axes), **spec))
     if first_reply_late_s is not None:
         backend.motor_board.delay_next_reply(first_reply_late_s)
     board = MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
@@ -119,7 +138,7 @@ def motor_on_the_wire(
 
 
 def motor_5_0_on_the_wire(
-    model: str = 'LS850T', axes: str = 'XYZT', backend: _WatchedBackend | None = None, **spec
+    model: str = 'LS850T', axes: str = 'XYZT', backend: WatchedBackend | None = None, **spec
 ):
     """(El0940MotorBoard, its backend) on the 5.0 firmware's motor build.
 
@@ -131,7 +150,7 @@ def motor_5_0_on_the_wire(
     milliseconds.
     """
     if backend is None:
-        backend = _WatchedBackend(MotorBoardSpec(model, frozenset(axes), dialect='5.0', **spec))
+        backend = WatchedBackend(MotorBoardSpec(model, frozenset(axes), dialect='5.0', **spec))
     board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
     _TEARDOWNS.append(board.disconnect)
     return board, backend
@@ -146,9 +165,9 @@ def motor_by_auto_on_the_wire(board):
     each with what was ``written`` to it.
     """
     if isinstance(board, MotorBoardSpec):
-        backend = _WatchedBackend(board)
+        backend = WatchedBackend(board)
     else:
-        backend = _WatchedBackend(None)
+        backend = WatchedBackend(None)
         backend.motor_board = board
     driver, fallback = motor_registry.create_with_fallback(
         'auto', backend=backend, motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS
@@ -162,7 +181,7 @@ def led_on_the_wire(model: str = 'LS850T', **spec):
 
     *spec* goes to `LedBoardSpec`: ``timing``, ``oracle``.
     """
-    backend = _WatchedBackend(None, led=LedBoardSpec(model, **spec))
+    backend = WatchedBackend(None, led=LedBoardSpec(model, **spec))
     board = LEDBoard(backend=backend)
     _TEARDOWNS.append(board.disconnect)
     return board, backend.led_board
@@ -175,7 +194,7 @@ def led_5_0_on_the_wire(build: str = FIELD_LED_BUILD, **spec):
     the driver opened to it (``opened``). *spec* goes to `LedBoardSpec`:
     ``timing``, ``oracle``.
     """
-    backend = _WatchedBackend(None, led=LedBoardSpec('LS850T', firmware='5.0', build=build, **spec))
+    backend = WatchedBackend(None, led=LedBoardSpec('LS850T', firmware='5.0', build=build, **spec))
     board = El0940LedBoard(backend=backend)
     _TEARDOWNS.append(board.disconnect)
     return board, backend
@@ -190,9 +209,9 @@ def led_by_auto_on_the_wire(board):
     each with what was ``written`` to it.
     """
     if isinstance(board, LedBoardSpec):
-        backend = _WatchedBackend(None, led=board)
+        backend = WatchedBackend(None, led=board)
     else:
-        backend = _WatchedBackend(None)
+        backend = WatchedBackend(None)
         backend.led_board = board
     driver, fallback = led_registry.create_with_fallback('auto', backend=backend)
     _TEARDOWNS.append(driver.disconnect)
@@ -207,7 +226,7 @@ def field_led_driver_over(board):
     The backend holds every port the driver opened (``opened``), each with
     what was ``written`` to it.
     """
-    backend = _WatchedBackend(None)
+    backend = WatchedBackend(None)
     backend.led_board = board
     driver = LEDBoard(backend=backend)
     _TEARDOWNS.append(driver.disconnect)

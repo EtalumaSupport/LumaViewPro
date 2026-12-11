@@ -524,7 +524,13 @@ class BoardFiles:
 
     def _next_line(self, deadline: float) -> bytes | None:
         """The next whole line, without its ending; None when the deadline
-        passes first, the piece that has come staying held."""
+        passes first, the piece that has come staying held.
+
+        `BoardLink` reads lines by deadline too, on a port it opened at a
+        read timeout of its own. This port's timeout is mpremote's, five
+        seconds, and is never written here, so a read waits for nothing:
+        `_take` polls ``in_waiting``.
+        """
         while True:
             end = self._unread.find(b'\n')
             if end >= 0:

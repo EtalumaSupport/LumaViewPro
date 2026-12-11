@@ -22,10 +22,9 @@ from _lumascope.drivers.exceptions import (
     BoardReplyUnreadableError,
     BoardReportedError,
 )
-from _lumascope.drivers.sim_wire.backend import LedBoardSpec
-from _lumascope.drivers.sim_wire.port import EmulatedBoard
+from _lumascope.drivers.sim_wire.backend import LED_DEVICE, LedBoardSpec
 from _lumascope.lib.log_helpers import VERBOSE
-from tests.wire_boards import WatchedPort
+from tests.wire_boards import WatchedBackend, led_5_0_on_the_wire, motor_5_0_on_the_wire
 
 # How long a reply may take before a test fails: a bound on a failure, never a
 # wait a pass depends on.
@@ -92,13 +91,13 @@ def test_a_line_is_read_as_one_of_the_four_kinds_or_as_none():
     ids=['mp1.19.1', 'mp1.29.0'],
 )
 def wired(request):
-    """An LED board running one build of the tree, a port open to it, and the
-    link on that port: (link, board, port, the runtime's version)."""
+    """An LED board running one build of the tree, and the link on a port
+    open to it: (link, board, port, the runtime's version)."""
     build, micropython = request.param
-    board = EmulatedBoard(LedBoardSpec('LS850T', firmware='5.0', build=build).image())
-    port = WatchedPort(board, port='simwire:el0940', baudrate=115200, write_timeout=1)
-    yield BoardLink(port, f'[{build}]'), board, port, micropython
-    port.close()
+    backend = WatchedBackend(None, led=LedBoardSpec('LS850T', firmware='5.0', build=build))
+    link = BoardLink(backend, LED_DEVICE, f'[{build}]')
+    yield link, backend.led_board, backend.opened[-1], micropython
+    link.close()
 
 
 @pytest.mark.firmware_tier
@@ -235,6 +234,28 @@ def test_every_exchange_is_in_the_serial_trace_with_what_it_ended_in(wired, capl
         r"b'>INFO#\w\w\\n' -> 'board=led .*' \('HEAP INFO OFF ON REPL',\) \(\d", answered
     )
     assert re.search(r"b'>ON 5#\w\w\\n' -> BoardReportedError \(\d", refused), refused
+
+
+@pytest.mark.firmware_tier
+def test_the_link_writes_no_timeout_to_its_port_after_the_open():
+    """On Windows a timeout written to the port reconfigures it, and bytes
+    arriving then are changed: the link sets both timeouts at the open and
+    none after, across an LED board's and a motor board's bring-up, a light
+    on and off, and a home and a move."""
+    led, led_backend = led_5_0_on_the_wire()
+    led.led_on(0, 100)
+    led.led_off(0)
+    motor, motor_backend = motor_5_0_on_the_wire()
+    motor.home()
+    motor.move_abs_pos('X', 1000.0)
+
+    opened = (*led_backend.opened, *motor_backend.opened)
+    assert [port.timeout_writes for port in opened] == [
+        [
+            ('timeout', board_link.READ_TICK_S, 0),
+            ('write_timeout', board_link.REPLY_TIMEOUT_S, 0),
+        ]
+    ] * len(opened)
 
 
 def test_only_a_5_0_boards_status_line_reads_as_this_languages():

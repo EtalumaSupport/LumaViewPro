@@ -66,6 +66,12 @@ PROTOCOL_VERSIONS = frozenset({'1'})
 # a bare Pico; the bound is for a board that has stopped answering.
 REPLY_TIMEOUT_S = 1.0
 
+# The port's read timeout, set when the link opens the port and never
+# after. A read returns at its first byte, so a reply's time does not wait
+# on it; it bounds how far past its deadline a read with nothing to read
+# can run.
+READ_TICK_S = 0.05
+
 # The longest line a board takes, its start character and its line feed
 # included; a longer one is refused whole by the board.
 LINE_LIMIT = 64
@@ -180,12 +186,25 @@ class Reply:
 
 
 class BoardLink:
-    """One board's port, and the exchanges made over it one at a time."""
+    """One board's port, and the exchanges made over it one at a time.
 
-    def __init__(self, port: serial.SerialBase, label: str):
-        """Take an open port, from `serial_backend`'s opener, and the name
-        the board goes by in the log and in what is raised."""
-        self._port = port
+    The link opens the port itself, at a read timeout of ``READ_TICK_S``,
+    and nothing writes the port's timeouts after that: on Windows pyserial's
+    timeout setter reconfigures the port (``SetCommTimeouts`` and the whole
+    DCB by ``SetCommState``), and bytes arriving while it does are changed.
+    Each reply's deadline is kept by the link's own clock.
+    """
+
+    def __init__(self, backend: SerialBackend, device: str, label: str):
+        """Open the port on ``device`` through ``backend``; ``label`` is the
+        name the board goes by in the log and in what is raised.
+
+        Raises:
+            serial.SerialException: the port could not be opened.
+        """
+        self._port = backend.open(
+            port=device, baudrate=115200, timeout=READ_TICK_S, write_timeout=REPLY_TIMEOUT_S
+        )
         self._label = label
         self._lock = threading.Lock()
         # Two characters, so 1296 requests pass before an id comes round
@@ -291,18 +310,30 @@ class BoardLink:
 
     def _next_line(self, deadline: float) -> bytes | None:
         """The next whole line, without its line feed; None when the deadline
-        passes first, whatever piece has come staying held for its end."""
+        passes first, whatever piece has come staying held for its end.
+
+        Each read waits at most the port's ``READ_TICK_S``, so the deadline
+        is kept to within one tick with no timeout written to the port.
+        `BoardFiles` reads lines by deadline too, on mpremote's port, whose
+        timeout is mpremote's: it polls ``in_waiting`` instead.
+        """
         while True:
             end = self._unread.find(b'\n')
             if end >= 0:
                 line = bytes(self._unread[:end])
                 del self._unread[: end + 1]
                 return line
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            if time.monotonic() >= deadline:
                 return None
-            self._port.timeout = remaining
             self._unread += self._port.read(max(1, self._port.in_waiting))
+
+    def close(self) -> None:
+        """Close the port.
+
+        Raises:
+            serial.SerialException: the close failed.
+        """
+        self._port.close()
 
 
 class LinkedBoard:
@@ -336,7 +367,6 @@ class LinkedBoard:
 
     def __init__(self, backend: SerialBackend):
         self._backend = backend
-        self._port: serial.SerialBase | None = None
         self._link: BoardLink | None = None
         self.port: str | None = None
         self.firmware_version: str | None = None
@@ -353,33 +383,27 @@ class LinkedBoard:
             if (info.vid, info.pid) != self.USB_ID:
                 continue
             try:
-                port = self._backend.open(
-                    port=info.device,
-                    baudrate=115200,
-                    timeout=REPLY_TIMEOUT_S,
-                    write_timeout=REPLY_TIMEOUT_S,
-                )
+                link = BoardLink(self._backend, info.device, self.LABEL)
             except serial.SerialException as ex:
                 logger.warning(f'{self.LABEL} {info.device} could not be opened: {ex}')
                 continue
-            link = BoardLink(port, self.LABEL)
             try:
                 reply = link.ask('INFO', timeout_s=REPLY_TIMEOUT_S)
             except (BoardNoReplyError, BoardReplyUnreadableError) as ex:
                 # Not this language: a field board, or a board answering
                 # nothing. The field driver is the one that judges those.
-                port.close()
+                link.close()
                 logger.info(f'{self.LABEL} {info.device} is not a 5.0 board; closed ({ex})')
                 continue
             except HardwareError:
-                port.close()
+                link.close()
                 raise
             stated = key_values(reply.values)
             if (
                 stated.get('board') != self.BOARD_WORD
                 or stated.get('proto') not in PROTOCOL_VERSIONS
             ):
-                port.close()
+                link.close()
                 self.another_drivers_board = (
                     f'a 5.0 board stating board={stated.get("board")} proto={stated.get("proto")}'
                 )
@@ -388,7 +412,7 @@ class LinkedBoard:
                     f'board in a language version known here ({stated}); closed'
                 )
                 continue
-            self._port, self._link, self.port = port, link, info.device
+            self._link, self.port = link, info.device
             self.firmware_version = stated.get('fw')
             self.info = stated
             self.verbs = frozenset(word for line in reply.data for word in line.split())
@@ -417,12 +441,12 @@ class LinkedBoard:
             raise
 
     def disconnect(self) -> None:
-        port, self._port, self._link = self._port, None, None
-        if port is not None:
+        link, self._link = self._link, None
+        if link is not None:
             try:
-                port.close()
+                link.close()
             except serial.SerialException as ex:
                 logger.warning(f'{self.LABEL} Closing {self.port} failed: {ex}')
 
     def is_connected(self) -> bool:
-        return self._port is not None
+        return self._link is not None
