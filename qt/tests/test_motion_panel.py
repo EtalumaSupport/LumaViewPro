@@ -189,7 +189,8 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
     start = report['shown_at_start']
     assert start['turret_buttons'] == ['< 1 >', '< 2 >', '< 3 >', '< 4 >']
     # Not known: recorded with the refusal's reason, as Kivy's record.
-    assert start['objective'].startswith('Unknown (') and start['assign'] is None
+    # Assign Objective on every model, plainly labelled on a turret scope.
+    assert start['objective'].startswith('Unknown (') and start['assign'] == 'Assign Objective'
     _jogs, rest = _objective_control(report)
     assert [row[1] for row in rest if row[0] == 'QLabel'] == [
         'Adjust Focus',
@@ -200,16 +201,17 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
         'Range (um)',
         '# of Steps',
     ]
-    # The turret's rows, then Acquire Z Stack at the section's foot.
+    # The turret's rows and Assign Objective, then Acquire Z Stack at the section's foot.
     assert rest[-1] == ('QPushButton', 'Acquire', 'Acquire Z-stack')
-    assert [row[1:] for row in rest[-10:-5]] == [
+    assert [row[1:] for row in rest[-11:-5]] == [
         ('< 1 >', 'Select turret position 1'),
         ('< 2 >', 'Select turret position 2'),
         ('< 3 >', 'Select turret position 3'),
         ('< 4 >', 'Select turret position 4'),
         ('Reset Turret Objective', ''),
+        ('Assign Objective', ''),
     ]
-    # The start's unassigned slot is asked as the window starts listening;
+    # The start's unassigned slot is told as the window starts asking;
     # then slot 2 pressed: the turret turns there, its unassigned slot owes
     # the question, and the answer assigns the proposed objective to slot 2.
     assert report['asked_at_start']

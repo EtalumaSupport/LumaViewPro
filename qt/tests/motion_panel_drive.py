@@ -103,6 +103,8 @@ def main() -> None:
         from qt.panels.protocol import ProtocolPanel
 
         objective = ObjectiveAsker(session, None)
+        # Shown from here on, as the host starts it at the start's end.
+        objective.start_asking(lambda: None)
         # The window's protocol panel: the map's step markers and its right click are its protocol's.
         editors: list[ProtocolPanel] = []
         context = PanelContext(
@@ -135,7 +137,7 @@ def main() -> None:
             'y': panel._y_box.text(),
             'z': panel._z_box.text(),
             'objective': objective_shown(),
-            'assign': None if panel._assign_button is None else panel._assign_button.text(),
+            'assign': panel._assign_button.text(),
             'turret_buttons': [b.text() for b in panel._turret_buttons.values()],
         }
         # Each section's labels and buttons, with their tooltips and places.
@@ -159,9 +161,8 @@ def main() -> None:
         report['xy_control'] = controls(sections[1].widget) if len(sections) > 1 else None
 
         if scope.capabilities.has_turret:
-            # The slot the start left unassigned is asked as the window starts
-            # listening for run-state edges, as Kivy's; answered here, so the
-            # press's question is the next one.
+            # The slot the start left unassigned is told as the window starts
+            # asking; answered here, so the press's question is the next one.
             start_slot = motion.turret_status.slot
             report['asked_at_start'] = pump_until(lambda: objective._box is not None, 10)
             if report['asked_at_start']:

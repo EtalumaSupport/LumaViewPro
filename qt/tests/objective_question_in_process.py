@@ -1,11 +1,12 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Qt window's objective question is Kivy's: one modal box, Cancel, folding, and Kivy's triggers.
+"""The Qt window's objective question is the Session's event: one modal box, the question told last.
 
-Each check runs over a simulated LS850T, whose four turret slots carry no
-assignment in the shipped template, so the question is owed wherever the
-turret stops. A box is answered by its own buttons. The module enters an
-installation at import, so it runs in a pytest process of its own, started
-by ``test_objective_question``.
+Each check runs over a simulated LS850T. Each starts with the slot in the
+light path assigned and every other slot empty, so nothing is owed until a
+check makes it owed. The asker is told by ``add_objective_question_listener``;
+a box is answered by its own buttons. The module enters an installation at
+import, so it runs in a pytest process of its own, started by
+``test_objective_question``.
 """
 
 import qt.testing as testing  # before the API's first import, so its logs go to the installation
@@ -13,11 +14,12 @@ import qt.testing as testing  # before the API's first import, so its logs go to
 _INSTALLATION = testing.make_installation(microscope='LS850T', prefix='lvp_qt_objective_')
 testing.enter(_INSTALLATION)
 
+import contextlib  # noqa: E402
 import threading  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from qt.dispatch import install_ui_dispatcher  # noqa: E402
 from qt.tests.in_process import pump_until  # noqa: E402
@@ -39,68 +41,124 @@ def started():
         _INSTALLATION.remove()
 
 
-@pytest.fixture
-def asker(started):
-    """The window's question over the session, a slot owed: the turret's slot unassigned again.
-
-    Built with nothing owed, since it asks once as it starts listening, as
-    Kivy's run-state listener does.
-    """
-    app, session = started
-    from qt.objective_question import ObjectiveAsker
-
+def _nothing_owed(session) -> None:
+    """The slot in the light path assigned its proposed objective, every other slot empty."""
     owed = session.objective_question
     if owed is not None:
         session.confirm_objective(owed.proposed, slot=owed.turret_slot)
-    made = ObjectiveAsker(session, None)
-    app.processEvents()
-    assert made._box is None
-    session.clear_current_turret_objective()
-    yield made
-    made.release()
-    app.processEvents()
+    here = session.scope.motion.turret_status.slot
+    for slot, assigned in session.scope.runtime_state.turret_config().items():
+        if slot != here and assigned is not None:
+            session.clear_turret_objective(slot)
 
 
-def _box(asker):
-    return asker._box
+class _Window:
+    """An asker listening from the start's end, as the host starts it, and what settled it."""
+
+    def __init__(self, app, session) -> None:
+        from qt.objective_question import ObjectiveAsker
+
+        self.asker = ObjectiveAsker(session, None)
+        self.settled: list[bool] = []
+        self.asker.start_asking(lambda: self.settled.append(True))
+        # The answer now, None, told once to a listener added after the start.
+        pump_until(app, lambda: self.settled == [True], 10)
+
+    @property
+    def box(self):
+        return self.asker._box
 
 
-def test_an_owed_question_is_one_modal_box_with_no_close_and_cancel_runs_the_continuation_once(
-    started, asker
-):
+@contextlib.contextmanager
+def _started_window(app, session):
+    made = _Window(app, session)
+    try:
+        yield made
+    finally:
+        made.asker.release()
+        app.processEvents()
+
+
+@pytest.fixture
+def window(started):
     app, session = started
-    resolved = []
+    _nothing_owed(session)
+    with _started_window(app, session) as made:
+        yield made
+    _nothing_owed(session)
 
-    asker.ask(on_resolved=lambda: resolved.append('first'))
-    box = _box(asker)
-    assert box is not None and resolved == []
-    assert box.windowModality() == Qt.WindowModality.ApplicationModal
-    assert not box.windowFlags() & Qt.WindowType.WindowCloseButtonHint
-    from PySide6.QtWidgets import QPushButton
 
-    assert [b.text() for b in box.findChildren(QPushButton)] == ['Cancel', 'Confirm']
-
-    # A second request while it is open folds into it: no second box.
-    asker.ask(on_resolved=lambda: resolved.append('second'))
-    asker.ask_to_assign()
-    assert _box(asker) is box
-
+def _cancel(app, box) -> None:
     box.findChildren(QPushButton)[0].click()
     app.processEvents()
-    assert _box(asker) is None
-    assert sorted(resolved) == ['first', 'second']
-    assert session.objective_question is not None  # still owed: Cancel answers nothing
 
 
-def test_a_confirm_assigns_the_slot_the_box_named_and_runs_the_continuation(started, asker):
+def _confirm(app, box) -> None:
+    box.findChildren(QPushButton)[1].click()
+    app.processEvents()
+
+
+def _by_another_client(work) -> None:
+    """What a REST client or a script does: on a thread of its own, this window pressing nothing."""
+    thread = threading.Thread(target=work)
+    thread.start()
+    thread.join(60)
+    assert not thread.is_alive()
+
+
+def _an_empty_slot(session) -> int:
+    here = session.scope.motion.turret_status.slot
+    config = session.scope.runtime_state.turret_config()
+    return next(slot for slot, assigned in config.items() if slot != here and assigned is None)
+
+
+def test_a_question_told_before_the_start_ends_waits_for_it(started):
     app, session = started
-    from PySide6.QtWidgets import QComboBox, QPushButton
+    from qt.objective_question import ObjectiveAsker
+
+    _nothing_owed(session)
+    waiting = ObjectiveAsker(session, None)
+    try:
+        # A window already started shows the question; the one still starting shows nothing.
+        with _started_window(app, session) as shown:
+            session.clear_current_turret_objective()
+            pump_until(app, lambda: shown.box is not None, 10)
+            assert waiting._box is None
+        settled = []
+        waiting.start_asking(lambda: settled.append(True))
+        assert waiting._box is not None and settled == []
+    finally:
+        waiting.release()
+        app.processEvents()
+        _nothing_owed(session)
+
+
+def test_a_told_question_is_one_modal_box_with_no_close_and_cancel_settles_writing_nothing(
+    started, window
+):
+    app, session = started
+    slot = session.scope.motion.turret_status.slot
+
+    session.clear_current_turret_objective()
+    pump_until(app, lambda: window.box is not None, 10)
+    box = window.box
+    assert box.windowModality() == Qt.WindowModality.ApplicationModal
+    assert not box.windowFlags() & Qt.WindowType.WindowCloseButtonHint
+    assert [b.text() for b in box.findChildren(QPushButton)] == ['Cancel', 'Confirm']
+
+    _cancel(app, box)
+    assert window.box is None and window.settled == [True, True]
+    assert session.scope.runtime_state.turret_config()[slot] is None
+
+
+def test_a_confirm_assigns_the_slot_the_box_named_and_settles(started, window):
+    app, session = started
+    from PySide6.QtWidgets import QComboBox
 
     slot = session.scope.motion.turret_status.slot
-    resolved = []
-    asker.ask(on_resolved=lambda: resolved.append(True))
-    box = _box(asker)
-    choices = box.findChild(QComboBox)
+    session.clear_current_turret_objective()
+    pump_until(app, lambda: window.box is not None, 10)
+    choices = window.box.findChild(QComboBox)
     # The makers head their objectives and are no choice.
     model = choices.model()
     headers = [
@@ -112,47 +170,60 @@ def test_a_confirm_assigns_the_slot_the_box_named_and_runs_the_continuation(star
     assert set(headers) == makers
     proposed = choices.currentData(Qt.ItemDataRole.UserRole)
 
-    box.findChildren(QPushButton)[1].click()
-    app.processEvents()
-    assert resolved == [True]
+    _confirm(app, window.box)
+    # Settled by the answer, and again by the None told after it: the host latches it.
+    pump_until(app, lambda: len(window.settled) >= 2, 10)
     assert session.scope.runtime_state.turret_config()[slot] == proposed
-    assert session.objective_question is None and _box(asker) is None
+    assert session.objective_question is None and window.box is None
 
 
-def test_a_raising_read_is_reported_once_unasked_and_the_continuation_runs_once(
-    started, asker, monkeypatch
-):
-    app, _session = started
-    from _lumascope.modules.notification_center import Severity, notifications
-    from _lumascope.modules.scope_session import ObjectiveUnknownError, ScopeSession
+def test_another_clients_turret_move_to_an_empty_slot_opens_the_box(started, window):
+    app, session = started
+    motion = session.scope.motion
+    there = _an_empty_slot(session)
 
-    heard = []
-    notifications.add_listener(heard.append, min_severity=Severity.DEBUG)
-
-    # A stand-in by design: the simulator's fast motor board cannot leave the
-    # turret unhomed after the start, so the slot-unknown read is raised here.
-    def unknown(self):
-        raise ObjectiveUnknownError('slot_unknown')
-
-    monkeypatch.setattr(ScopeSession, 'objective_question', property(unknown))
-    resolved = []
-    try:
-        asker.ask(on_resolved=lambda: resolved.append(True))
-        app.processEvents()
-    finally:
-        notifications.remove_listener(heard.append)
-    assert resolved == [True] and _box(asker) is None
-    (post,) = [n for n in heard if n.category == 'UI:OBJECTIVE_QUESTION']
-    assert post.solicited is False
+    _by_another_client(lambda: motion.move_turret(there))
+    pump_until(app, lambda: window.box is not None, 10)
+    assert f'turret position {there}' in window.box._words
 
 
-def _panel(session, asker, panel_class):
+def test_a_question_told_while_the_box_is_open_replaces_it(started, window, caplog):
+    app, session = started
+    motion = session.scope.motion
+    session.clear_current_turret_objective()
+    pump_until(app, lambda: window.box is not None, 10)
+    first = window.box
+    there = _an_empty_slot(session)
+
+    _by_another_client(lambda: motion.move_turret(there))
+    pump_until(app, lambda: window.box is not None and window.box is not first, 10)
+    assert f'turret position {there}' in window.box._words
+    # The box taken down settled nothing, and is recorded as no person's
+    # answer: the one on screen is owed it.
+    assert window.settled == [True]
+    assert not [r for r in caplog.records if 'POPUP_RESPONSE' in r.getMessage()]
+
+
+def test_none_told_while_the_box_is_open_closes_it_and_settles(started, window, caplog):
+    app, session = started
+    session.clear_current_turret_objective()
+    pump_until(app, lambda: window.box is not None, 10)
+
+    # Another client answers: the box on screen would ask a settled question.
+    _by_another_client(lambda: _nothing_owed(session))
+    pump_until(app, lambda: window.box is None, 10)
+    assert window.settled == [True, True]
+    assert not [r for r in caplog.records if 'POPUP_RESPONSE' in r.getMessage()]
+
+
+def _motion_panel(session, asker):
     from qt.dispatch import QtScheduler
     from qt.panels import PanelContext
+    from qt.panels.motion import MotionPanel
     from qt.panels.motion_stage_map import StageMap
     from qt.tests.in_process import LiveViewStandIn
 
-    return panel_class(
+    return MotionPanel(
         PanelContext(
             session=session,
             live_view=LiveViewStandIn(),
@@ -165,70 +236,34 @@ def _panel(session, asker, panel_class):
     )
 
 
-def test_a_full_home_asks_and_a_scripted_turret_move_asks_nothing(started, asker):
+def test_reset_turret_objective_is_followed_by_the_box_and_cancel_keeps_the_slot_empty(
+    started, window
+):
     app, session = started
-    from qt.panels.motion import MotionPanel
-
-    panel = _panel(session, asker, MotionPanel)
+    slot = session.scope.motion.turret_status.slot
+    panel = _motion_panel(session, window.asker)
     try:
-        # A turret move nobody pressed in this window (a script, REST): the
-        # listener redraws, and asks nothing.
-        motion = session.scope.motion
-        here = motion.turret_status.slot
-        script = threading.Thread(target=motion.move_turret, args=(1 if here != 1 else 2,))
-        script.start()
-        pump_until(app, lambda: not script.is_alive(), 60)
-        session.clear_current_turret_objective()
-        # The listener's redraw is posted: pumped until the panel has drawn it.
-        pump_until(app, lambda: panel._turret_buttons[motion.turret_status.slot].isChecked(), 10)
-        app.processEvents()
-        assert _box(asker) is None
-
-        panel._home('ALL', 'HOME_XY')
-        pump_until(app, lambda: _box(asker) is not None, 60)
+        panel._reset_turret_objective()
+        pump_until(app, lambda: window.box is not None, 10)
+        assert f'turret position {slot}' in window.box._words
+        _cancel(app, window.box)
+        assert session.scope.runtime_state.turret_config()[slot] is None
     finally:
         panel.close_panel()
 
 
-def test_a_run_state_edge_asks(started, asker):
+def test_assign_objective_on_a_turret_scope_asks_about_the_slot_in_the_light_path(started, window):
     app, session = started
-    session.notify_run_state()
-    pump_until(app, lambda: _box(asker) is not None, 10)
-
-
-def test_a_go_to_step_on_a_turreted_scope_asks(started, asker):
-    app, session = started
-    from qt.panels.protocol import ProtocolPanel
-
-    from _lumascope.modules.notification_center import Severity, notifications
-
-    heard = []
-    notifications.add_listener(heard.append, min_severity=Severity.DEBUG)
-    panel = _panel(session, asker, ProtocolPanel)
+    slot = session.scope.motion.turret_status.slot
+    panel = _motion_panel(session, window.asker)
     try:
-        # New needs the objective in the light path and a channel that
-        # acquires; built with them, its own first go-to asks nothing owed.
-        from _lumascope.modules.acquire_mode import AcquireMode
-
-        session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
-        owed = session.objective_question
-        session.confirm_objective(owed.proposed, slot=owed.turret_slot)
-        panel._new()
-        try:
-            pump_until(app, lambda: panel.protocol.num_steps > 0 and panel.curr_step == 0, 60)
-        except AssertionError:
-            raise AssertionError(
-                [panel.protocol.num_steps, panel.curr_step]
-                + [(n.category, n.detail) for n in heard]
-            ) from None
-        assert _box(asker) is None
-
-        session.clear_current_turret_objective()
-        panel.go_to_step(0)
-        try:
-            pump_until(app, lambda: _box(asker) is not None, 60)
-        except AssertionError:
-            raise AssertionError([(n.category, n.detail) for n in heard]) from None
+        # Nothing owed: the slot is assigned, and Assign asks about it anyway.
+        panel.redraw()
+        assert panel._assign_button.text() == 'Assign Objective'
+        panel._assign_button.click()
+        app.processEvents()
+        assert window.box is not None
+        assert f'turret position {slot}' in window.box._words
+        _cancel(app, window.box)
     finally:
-        notifications.remove_listener(heard.append)
         panel.close_panel()

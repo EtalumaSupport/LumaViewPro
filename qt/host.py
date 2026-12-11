@@ -260,7 +260,7 @@ class QtHost:
         motion.result()
         self.window.panels_started()
         self._ask_about_rejected_settings(session)
-        self.window.objective.ask(on_resolved=self._start_questions_settled)
+        self.window.objective.start_asking(self._start_questions_settled)
         # The last step: from here the loop's handler reports a raise and
         # the window stays up.
         self.loop_handler.started = True
@@ -295,18 +295,17 @@ class QtHost:
         )
 
     def _after_retire(self, session: ScopeSession) -> None:
+        # The retire can fail under a Windows file lock and leave the file
+        # set aside: the question is put back. Otherwise the Session tells
+        # the objective question it withheld while the file was set aside.
         if session.bring_up_record.settings_set_aside is not None:
             self._ask_about_rejected_settings(session)
-        else:
-            # Withheld while the settings were set aside: asked now, and
-            # what waits on the start's questions with it.
-            self.window.objective.ask(on_resolved=self._start_questions_settled)
 
     def _start_questions_settled(self) -> None:
         """The start's questions are settled, answered or cancelled: the panels' first acts that wait on them; once.
 
-        Latched before the call, so a second settling (the question asked
-        again after the settings question resolves) runs nothing twice.
+        Latched before the call, so a second settling (each answer, each
+        cancel, each time the question goes away) runs nothing twice.
         """
         if self._start_questions_done:
             return

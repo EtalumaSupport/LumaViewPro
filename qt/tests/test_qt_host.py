@@ -216,19 +216,19 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
         installation.remove()
 
 
-def test_a_turreted_start_with_the_slot_unknown_shows_the_question_once_and_opens_the_protocol_once():
-    """The Session's raising read is shown once, unasked, and the window starts, as Kivy's.
+def test_a_turreted_start_with_the_slot_unknown_asks_nothing_and_opens_the_protocol_once():
+    """With the turret in no known slot nothing is owed yet: no box, no notice, and the saved protocol opens once.
 
-    The saved protocol opens once the start's question is settled, and the
-    question asked again (the settings question resolving) opens it no
-    second time.
+    The Session tells the start's answer, None, once; the window settles on it
+    and opens the saved protocol, as Kivy's. The failed home is reported as
+    itself, never again as an "Objective Unknown" notice.
     """
     import os
     import subprocess
     import sys
 
     installation = make_installation(microscope='LS850T', prefix='lvp_qt_objective_start_')
-    # Never confirmed on this install: with the slot unknown, the Session's read raises.
+    # Never confirmed on this install: with the slot unknown, the Session owes nothing yet.
     settings_path = installation.root / 'data' / 'settings.json'
     settings = json.loads(settings_path.read_text())
     settings['objective_confirmed'] = None
@@ -252,14 +252,7 @@ def test_a_turreted_start_with_the_slot_unknown_shows_the_question_once_and_open
         installation.remove()
     assert report['exit'] == 0, report
     assert report['slot'] is None
-    # Asked where Kivy asks (the run-state edge heard as the window starts
-    # listening, then the start), each ask posting the raise unasked; the
-    # reporter's repeat window shows it once.
-    for moment in ('at_start', 'asked_again'):
-        questions = report[moment]['questions']
-        assert questions['posted'] >= 1 and questions['solicited'] == [], report
-        assert questions['shown'] == 1, report
-        assert report[moment]['opened'] == 1, report
+    assert report['at_start'] == {'questions': 0, 'box': False, 'opened': 1}, report
 
 
 def test_the_window_has_no_menu_bar_and_shows_the_control_banner_over_the_image():

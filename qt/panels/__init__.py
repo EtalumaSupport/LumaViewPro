@@ -103,8 +103,9 @@ class PanelContext:
             the UI thread (``schedule_interval(callback, seconds)``, handle
             to ``unschedule``); a tick's raise is reported and the schedule
             goes on.
-        objective: The window's one objective question, for a panel whose
-            press Kivy follows with it (``ask``, ``ask_to_assign``).
+        objective: The window's one objective question, shown when the
+            Session tells it; a panel's Assign Objective asks it
+            (``ask_to_assign``).
         stage_map: The window's one plate map, which the window moves into
             the open section's ``map_holder``, as Kivy moves its one stage
             widget; a panel hears its presses (``plate_clicked``).

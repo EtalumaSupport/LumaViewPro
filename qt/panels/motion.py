@@ -10,11 +10,15 @@ which holds the window's one plate map while it is open (``ui/stage.py``):
   (Z's jogs, the slider, the Z box and the stored-Z buttons), Autofocus,
   then Turret Selection, a button per slot (pressed for the slot the API
   reports in the light path and named for the objective assigned to it,
-  which turns the turret there) and Reset Turret Objective; on a scope
-  without a turret, Assign Objective, named for the active objective once
-  one is known, asks which objective is installed. The active objective is
-  the pressed slot's name or Assign Objective's, as Kivy shows it, and is
-  recorded (``OBJECTIVE``).
+  which turns the turret there) and Reset Turret Objective; then, on every
+  model, Assign Objective, which asks which objective is in the light path
+  (on a turret scope about the slot there, assigned or not), named for the
+  active objective once one is known on a scope without a turret and
+  labelled plainly on a turret scope, whose buttons name each slot's. The
+  active objective is the pressed slot's name or Assign Objective's, as
+  Kivy shows it, and is recorded (``OBJECTIVE``). The objective question
+  itself is the window's (``qt.objective_question``), shown when the
+  Session tells it.
 - XY Stage Control, as Kivy's: Home Stage (every axis), then a column per
   axis: the plate position where the stage is, in mm, the box committing a
   typed position as a move to that plate position, Set and Go to its
@@ -182,12 +186,11 @@ class MotionPanel(Panel):
     # -- building ---------------------------------------------------------
 
     def _build_objective(self, layout: QVBoxLayout, *, has_turret: bool) -> None:
-        """Turret Selection, a button per slot and Reset Turret Objective; or, with no turret, Assign Objective."""
+        """Turret Selection, a button per slot and Reset Turret Objective, with a turret; then Assign Objective."""
         self._turret_buttons: dict[int, QPushButton] = {}
         # The rows the controls lock grays, as Kivy's turret_btn_box,
         # turret_objective_btn_box and assign_objective_box.
         self._objective_rows: list[QWidget] = []
-        self._assign_button: QPushButton | None = None
         if has_turret:
             layout.addWidget(heading('Turret Selection'))
             slots = QWidget()
@@ -207,11 +210,12 @@ class MotionPanel(Panel):
             reset.clicked.connect(lambda _checked=False: self._reset_turret_objective())
             self._objective_rows += [slots, narrow(reset)]
             layout.addWidget(self._objective_rows[-1])
-        else:
-            self._assign_button = QPushButton('Assign Objective')
-            self._assign_button.clicked.connect(lambda _checked=False: self._assign_objective())
-            self._objective_rows.append(narrow(self._assign_button))
-            layout.addWidget(self._objective_rows[-1])
+        # Every model: a person asks which objective is in the light path,
+        # as Kivy's assign_objective_box.
+        self._assign_button = QPushButton('Assign Objective')
+        self._assign_button.clicked.connect(lambda _checked=False: self._assign_objective())
+        self._objective_rows.append(narrow(self._assign_button))
+        layout.addWidget(self._objective_rows[-1])
 
     def _build_xy(self) -> QWidget:
         """Kivy's XY Stage Control: Home Stage, then an X and a Y column, then the plate map's place."""
@@ -430,8 +434,11 @@ class MotionPanel(Panel):
         # The objective, or the refusal that says why it is unknown.
         objective = scope.runtime_state.optics_status.objective
         objective_id = objective if isinstance(objective, str) else None
-        if self._assign_button is not None:
-            self._assign_button.setText(objective_id or 'Assign Objective')
+        # The turret's buttons name each slot's objective, so on a turret
+        # scope the button says only what it does.
+        self._assign_button.setText(
+            'Assign Objective' if self._turret_buttons else objective_id or 'Assign Objective'
+        )
         shown = objective_id or f'Unknown ({objective.reason})'
         if self._turret_buttons:
             slots = ' '.join(
@@ -609,16 +616,9 @@ class MotionPanel(Panel):
         if gestures.motion_locked(session, axis):
             return
 
-        def drawn() -> None:
-            self.redraw()
-            # A full home turns the turret too: asked when the slot it
-            # reached holds no assignment, whatever the home's outcome.
-            if axis == 'ALL' and session.scope.capabilities.has_turret:
-                self.context.objective.ask()
-
         def start() -> Operation:
             homing = session.scope.motion.start_home(axis)
-            homing.add_done_callback(lambda _done: ScopeSession.post_to_ui(lambda: drawn()))
+            homing.add_done_callback(lambda _done: ScopeSession.post_to_ui(self.redraw))
             return homing
 
         gui_request.submit_reported(
@@ -631,21 +631,16 @@ class MotionPanel(Panel):
         motion = self.session.scope.motion
         gui_request.submit_reported(
             lambda: motion.move_turret(slot),
-            self._after_turret_move,
+            self.redraw,
             f'TURRET_POS_{slot}',
             lane=self.session.motion_executor,
             budget_of=motion.move_turret,
         )
 
-    def _after_turret_move(self) -> None:
-        """Draw where the turret is; then ask the objective question, which shows only when one is owed there."""
-        self.redraw()
-        self.context.objective.ask()
-
     def _reset_turret_objective(self) -> None:
         gui_logger.button('RESET_TURRET_OBJECTIVE')
-        # No question follows: the press is the person saying this slot is
-        # empty.
+        # The slot cleared is unassigned, so the Session tells the question
+        # for it, and Cancel keeps it empty.
         gui_request.submit_reported(
             self.session.clear_current_turret_objective,
             self.redraw,

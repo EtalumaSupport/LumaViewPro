@@ -1,18 +1,18 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The window's one objective question: which objective is in the light path, as Kivy asks it.
 
-The question is the Session's: ``objective_question`` when one is owed (first
-run, or the turret on a slot with no assignment; withheld while the scope is
-held or the settings are set aside), ``current_slot_objective_question`` when
-a person asks to assign one. ``ObjectiveAsker`` asks it wherever Kivy does
-(the start, the settings question resolving, a turret press, a go-to-step and
-a full home on a turreted scope, every run-state edge, Assign Objective) and
-shows it in one box: modal, with no close button, Cancel the one way to leave
-it unanswered. A second request while the box is open is folded into it: the
-box on screen is that request's question, and its continuation runs when the
-box is answered or cancelled. An answer goes to ``confirm_objective`` for the
-slot the box named, and the question is asked again, which shows a box only
-when the turret moved meanwhile to another unassigned slot.
+The question is the Session's, and so is the moment to ask it: the Session
+tells each change of ``objective_question``'s answer
+(``add_objective_question_listener``), whatever caused it, a turret move, an
+answer, a run's end or another client's control session ending alike.
+``ObjectiveAsker`` shows the question told last in one box: modal, with no
+close button, Cancel the one way to leave it unanswered. A question told
+while the box is open replaces it, since the turret moved to another
+unassigned slot; None told closes it unanswered, since an answer sent then
+would be refused or stale. A person's Assign Objective asks
+``current_slot_objective_question``, owed or not, in the same box. An answer
+goes to ``confirm_objective`` for the slot the box named; the Session tells
+what follows.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.scope_session import ScopeSession
 
 if TYPE_CHECKING:
-    from _lumascope.modules.scope_session import ObjectiveQuestion
+    from _lumascope.modules.scope_session import ObjectiveQuestion, ObjectiveQuestionChanged
 
 _TITLE = 'Objective'
 
@@ -51,41 +51,37 @@ class ObjectiveAsker:
         self._session = session
         self._parent = parent
         self._box: _ObjectiveBox | None = None
-        self._folded: list[Continuation] = []
-        session.add_status_listener(self._status_edge)
+        # The event record the Session told last, None until its first tell;
+        # the start's step waiting on the objective, None until the start has
+        # ended. Nothing is shown before then.
+        self._told: ObjectiveQuestionChanged | None = None
+        self._on_settled: Continuation | None = None
+        session.add_objective_question_listener(self._question_told)
 
     def release(self) -> None:
         """Stop listening, and take down a box still open, running nothing; as the window closes."""
-        self._session.remove_status_listener(self._status_edge)
-        self._folded = []
-        if self._box is not None:
-            box, self._box = self._box, None
-            box.closed_with = lambda chosen: None
-            box.done(QDialog.DialogCode.Rejected)
+        self._session.remove_objective_question_listener(self._question_told)
+        self._on_settled = None
+        self._take_down_the_box()
 
-    def ask(self, on_resolved: Continuation | None = None) -> None:
-        """Ask the question the Session owes, if it owes one; then ``on_resolved``, however it settles.
+    def start_asking(self, on_settled: Continuation) -> None:
+        """Show the question from the start's end on, the one told last first; called once by the host.
 
-        ``on_resolved`` runs once the objective is settled: answered,
-        cancelled, folded into a box already open, not owed, or the question
-        itself raising (reported once, unasked). It is not run while the
-        settings are set aside: the question is owed but unanswerable, and
-        the host asks again once they resolve.
+        A question told before then waits for it: the Session's first tell
+        and the host's end of the startup motion reach the UI thread from two
+        threads, so the tell can come first, and the panels the box's answer
+        redraws are started only at the start's end.
+
+        Args:
+            on_settled: The start's step waiting on the objective, run each
+                time the objective settles: the box answered or cancelled, or
+                None told while no settings file is set aside. The host
+                latches it, because what the turret carries decides whether
+                the saved protocol can be performed at all.
         """
-        session = self._session
-
-        def _ask() -> None:
-            question = session.objective_question
-            if question is None:
-                if session.bring_up_record.settings_set_aside is None:
-                    self._resolve(on_resolved)
-                return
-            self._show(question, on_resolved)
-
-        # False only when the read raised: a continuation run inside it was
-        # contained by _resolve, so it is never run twice.
-        if not gui_request.run_unasked(_ask, 'OBJECTIVE_QUESTION'):
-            self._resolve(on_resolved)
+        self._on_settled = on_settled
+        if self._told is not None:
+            self._show_the_told_question()
 
     def ask_to_assign(self) -> None:
         """A person's Assign Objective: the question for the slot in the light path, owed or not."""
@@ -96,10 +92,44 @@ class ObjectiveAsker:
             'ASSIGN_OBJECTIVE',
         )
 
-    def _status_edge(self) -> None:
-        # The Session withholds the question while an activity holds the
-        # scope; the edge that ends the hold asks it again.
-        ScopeSession.post_state_to_ui((self, 'edge'), lambda: self.ask())
+    def _question_told(self, changed: ObjectiveQuestionChanged) -> None:
+        # On the Session's worker: a state, so the UI thread shows the newest.
+        ScopeSession.post_state_to_ui(
+            (self, 'objective_question'), lambda: self._show_told(changed)
+        )
+
+    def _show_told(self, changed: ObjectiveQuestionChanged) -> None:
+        self._told = changed
+        if self._on_settled is not None:
+            self._show_the_told_question()
+
+    def _show_the_told_question(self) -> None:
+        on_settled = self._on_settled
+        question = self._told.question
+
+        def _ask() -> None:
+            if question is not None:
+                self._show(question, on_settled)
+                return
+            self._take_down_the_box()
+            # While a settings file is set aside the question is owed but
+            # withheld: its answer could not be kept. The start's step waits
+            # for the question told once the file is retired.
+            if self._session.bring_up_record.settings_set_aside is None:
+                self._resolve(on_settled)
+
+        # False only when the box could not be shown: a continuation run
+        # inside was contained by _resolve, so it is never run twice.
+        if not gui_request.run_unasked(_ask, 'OBJECTIVE_QUESTION'):
+            self._resolve(on_settled)
+
+    def _take_down_the_box(self) -> None:
+        """Close the box on screen unanswered, running nothing."""
+        if self._box is None:
+            return
+        box, self._box = self._box, None
+        box.closed_with = lambda chosen: None
+        box.done(QDialog.DialogCode.Rejected)
 
     def _resolve(self, on_resolved: Continuation | None) -> None:
         if on_resolved is None:
@@ -107,21 +137,16 @@ class ObjectiveAsker:
         gui_request.run_unasked(on_resolved, 'OBJECTIVE_CONTINUATION')
 
     def _show(self, question: ObjectiveQuestion, on_resolved: Continuation | None) -> None:
-        if self._box is not None:
-            gui_logger.dialog(_TITLE, 'request folded into the question on screen')
-            self._folded.append(lambda: self._resolve(on_resolved))
-            return
+        # The newest question takes the screen: the one before it is stale.
+        self._take_down_the_box()
         box = _ObjectiveBox(self._session, question, self._parent)
 
         def _closed(chosen: str | None) -> None:
             self._box = None
-            folded, self._folded = self._folded, []
             if chosen is not None:
                 self._apply(chosen, question.turret_slot, on_resolved)
             else:
                 self._resolve(on_resolved)
-            for continuation in folded:
-                continuation()
 
         box.closed_with = _closed
         self._box = box
@@ -129,16 +154,10 @@ class ObjectiveAsker:
 
     def _apply(self, chosen: str, slot: int | None, on_resolved: Continuation | None) -> None:
         session = self._session
-
-        def _after() -> None:
-            # Asked again: a box shows only when the turret moved, while this
-            # one was open, to another slot with no assignment. The Session
-            # has the answer either way, so the continuation runs.
-            self.ask()
-            self._resolve(on_resolved)
-
         gui_request.run_reported(
-            lambda: session.confirm_objective(chosen, slot=slot), _after, 'OBJECTIVE_ANSWER'
+            lambda: session.confirm_objective(chosen, slot=slot),
+            lambda: self._resolve(on_resolved),
+            'OBJECTIVE_ANSWER',
         )
 
 
@@ -186,8 +205,8 @@ class _ObjectiveBox(QDialog):
 
         cancel = QPushButton('Cancel')
         confirm = QPushButton('Confirm')
-        cancel.clicked.connect(self.reject)
-        confirm.clicked.connect(self.accept)
+        cancel.clicked.connect(self._cancel_pressed)
+        confirm.clicked.connect(self._confirm_pressed)
         buttons = QHBoxLayout()
         buttons.addWidget(cancel)
         buttons.addWidget(confirm)
@@ -209,13 +228,21 @@ class _ObjectiveBox(QDialog):
             return
         super().keyPressEvent(event)
 
+    # The response is recorded at the press, as Kivy's: a box taken down
+    # unanswered (replaced, or closed by None told) is no person's answer.
+    def _cancel_pressed(self) -> None:
+        gui_logger.popup_response(_TITLE, 'CANCEL')
+        self.reject()
+
+    def _confirm_pressed(self) -> None:
+        chosen = self._choices.currentData(Qt.ItemDataRole.UserRole)
+        gui_logger.popup_response(_TITLE, f'OBJECTIVE:{chosen}')
+        self.accept()
+
     def _finished(self, result: int) -> None:
         gui_logger.dialog_closed(_TITLE)
         self.deleteLater()
         if result == QDialog.DialogCode.Accepted:
-            chosen = self._choices.currentData(Qt.ItemDataRole.UserRole)
-            gui_logger.popup_response(_TITLE, f'OBJECTIVE:{chosen}')
-            self.closed_with(chosen)
+            self.closed_with(self._choices.currentData(Qt.ItemDataRole.UserRole))
         else:
-            gui_logger.popup_response(_TITLE, 'CANCEL')
             self.closed_with(None)
