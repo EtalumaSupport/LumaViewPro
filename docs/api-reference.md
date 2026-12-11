@@ -2121,11 +2121,13 @@ Where the ZIP is, and the words that say where to send it.
 
 **Raises**
 
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_make_logs_zip`. Nothing was started.
 - `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
 - `SupportReportNotSavedError`: no ZIP was saved; chained from the failure, whose words it carries.
 
 **Outcomes**
 
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 
@@ -2199,11 +2201,13 @@ Where the ZIP is, and the words that say where to send it.
 
 **Raises**
 
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_make_support_report`. Nothing was started.
 - `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
 - `SupportReportNotSavedError`: no ZIP was saved; chained from the failure, whose words it carries: a failure that is not the hardware's answer, such as the data folder's copy.
 
 **Outcomes**
 
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 
@@ -3008,6 +3012,7 @@ objective already active is a no-op.
 
 **Raises**
 
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_select_objective`. Nothing was started.
 - `CatalogNameRefusedError`: `'objective_not_in_catalog'`, `objective_id` is not exactly a catalog key. The refusal lands before any write or move.
 - `ArgumentRefusedError`: On a turret scope, `'objective_in_several_slots'`, two or more slots hold `objective_id` (`offered`: the slots), or `'turret_objectives_unassigned'`, none does (`offered`: what the slots hold; assign it and ask again). Nothing is moved.
 - `HardwareCommandRefusedError`: A run, a diagnostic or a recording holds the scope (`'scope_held'`), nothing written or moved; or the turret move's own refusal, `'not_connected'` or `'axis_absent'`, nothing moved.
@@ -3024,8 +3029,8 @@ objective already active is a no-op.
 - [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
 - [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -4638,6 +4643,7 @@ out.
 
 **Raises**
 
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_build`. Nothing was started.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses, before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read). A build with nothing to do is skipped, never raised.
 - `PostProcessingFailedError`: the build that stopped the call did not produce everything; its `operation` names it: `'post_processing_failed'`, it produced nothing; `'post_processing_incomplete'`, it produced part, named in `produced_paths`.
@@ -4647,6 +4653,7 @@ out.
 **Outcomes**
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 - [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
@@ -4794,6 +4801,7 @@ The results table, the method file, how many images were counted, each image lef
 
 **Raises**
 
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_count_cells`. Nothing was started.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels, before the count is queued.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses; `'protocol_data_unreadable'`, the run's record, its protocol or its post-processing record cannot be read, or the protocol is gone; `'names_exhausted'`, every numbered name for the results is taken; `'no_images'`, the folder holds no image file; or its images hold nothing to count (`'no_data'`).
@@ -4804,6 +4812,7 @@ The results table, the method file, how many images were counted, each image lef
 **Outcomes**
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`method_invalid`](#reason-method_invalid), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 - [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
@@ -4905,6 +4914,7 @@ Each derived file, the folder they are in, and the outcome in words.
 
 **Raises**
 
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_enhance`. Nothing was started.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `target`.
 - `PostProcessingRefusedError`: `'image_unreadable'`, `target` is a file that is not an image Quick Enhance can read; `'no_images'`, a folder that holds no image file; `'no_data'`, a folder whose images are none it can read.
 - `PostProcessingFailedError`: a file could not be enhanced; a folder's images after it are still tried. The disk had no room for an image, its size and 500 MB more, as a run's write is judged: the enhance stopped there, and no image after it was tried. `'post_processing_failed'`, no image was written; `'post_processing_incomplete'`, some of a folder's were, named in `produced_paths`.
@@ -4913,6 +4923,7 @@ Each derived file, the folder they are in, and the outcome in words.
 **Outcomes**
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`image_unreadable`](#reason-image_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found)
 - [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)

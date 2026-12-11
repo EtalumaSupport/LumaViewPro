@@ -60,7 +60,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.live_work import WorkItem
 from _lumascope.modules.notification_center import cause_in_words
-from _lumascope.modules.operation import Operation
+from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
 from _lumascope.modules.sequential_io_executor import IOTask
 from _lumascope.modules.stitch_mode import StitchAlgorithm, StitchMode
 from _lumascope.modules.zproject_method import ZProjectMethod
@@ -982,6 +982,9 @@ class PostProcessingAPI:
                 for no progress.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_build``.
+                Nothing was started.
             PathRefusedError: ``'path_not_found'``, nothing is at
                 ``folder``; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'invalid_setting'``, no build is
@@ -1006,6 +1009,7 @@ class PostProcessingAPI:
                 above the significant bits it states, so it cannot be
                 scaled; a fault in what wrote it.
         """
+        refuse_waiting_on_ui_thread('build')
         return self._build(
             folder,
             zproject=zproject,
@@ -1368,6 +1372,9 @@ class PostProcessingAPI:
             words.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_enhance``.
+                Nothing was started.
             PathRefusedError: ``'path_not_found'``, nothing is at
                 ``target``.
             PostProcessingRefusedError: ``'image_unreadable'``, ``target`` is
@@ -1384,6 +1391,7 @@ class PostProcessingAPI:
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
         """
+        refuse_waiting_on_ui_thread('enhance')
         return self._enhance_on_lane(
             target, on_progress=on_progress, on_derived_image=on_derived_image, waiter=None
         )
@@ -1709,6 +1717,9 @@ class PostProcessingAPI:
             counted, each image left out and why, and the outcome in words.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_count_cells``.
+                Nothing was started.
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not
                 one of this release's channels, before the count is queued.
             PathRefusedError: ``'path_not_found'``, nothing is at
@@ -1733,6 +1744,7 @@ class PostProcessingAPI:
                 above the significant bits it states, so it cannot be
                 scaled; a fault in what wrote it.
         """
+        refuse_waiting_on_ui_thread('count_cells')
         return self._count_cells_on_lane(
             folder, method=method, channel=channel, on_progress=on_progress, waiter=None
         )

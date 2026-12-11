@@ -6974,12 +6974,16 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_make_support_report``.
+                Nothing was started.
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries: a failure that is not the
                 hardware's answer, such as the data folder's copy.
         """
+        refuse_waiting_on_ui_thread('make_support_report')
         from _lumascope.modules.tech_support_report import (
             SupportReportKind,
             SupportReportSaved,
@@ -7016,11 +7020,15 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_make_logs_zip``.
+                Nothing was started.
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries.
         """
+        refuse_waiting_on_ui_thread('make_logs_zip')
         from _lumascope.modules.tech_support_report import (
             SupportReportKind,
             SupportReportSaved,
@@ -7620,8 +7628,11 @@ class ScopeSession:
             if slot is not None:
                 self._refuse_without_a_turret('confirm_objective')
             # Without a turret, selecting is saying what is mounted, and
-            # records the confirmation itself.
-            changed = self.select_objective(objective_id)
+            # records the confirmation itself: the selection's own steps, not
+            # its waiting form, which a window's UI thread may not call.
+            changed = self._objective_changes(objective_id, 'confirm_objective')
+            if changed:
+                self._store_selected_objective(objective_id)
         logger.info(
             f'[Session  ] objective confirmed: {objective_id!r}'
             + (f' at turret slot {slot}' if slot is not None else '')
@@ -7672,6 +7683,9 @@ class ScopeSession:
             objective_id: The objective's catalog key.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_select_objective``.
+                Nothing was started.
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
                 ``objective_id`` is not exactly a catalog key. The refusal
                 lands before any write or move.
@@ -7701,6 +7715,7 @@ class ScopeSession:
                 took the axis of the Z park, the turret move or the Z
                 restore first; the slot is unknown afterwards.
         """
+        refuse_waiting_on_ui_thread('select_objective')
         if not self._objective_changes(objective_id, 'select_objective'):
             return False
         if self.scope.capabilities.has_turret:
