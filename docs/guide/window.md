@@ -66,7 +66,8 @@ refuses; never guess a name, and never hard-code a range the API answers.
 5. Subscribe with session.add_objective_question_listener before the startup
    motion. When it tells a question, ask the person and send the answer,
    session.confirm_objective(objective_id, slot=question.turret_slot), as a
-   request (rule 6); when it tells None, do nothing. It tells the startup
+   request (rule 6); when it tells None, close any box you have open, since
+   an answer sent then would be refused or stale. It tells the startup
    motion's answer once at the motion's end, and each change after, so the
    window never works out when to read session.objective_question. Never
    disable a control on your own reading of the scope: a control is live

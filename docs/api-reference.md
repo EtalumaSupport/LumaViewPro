@@ -578,7 +578,8 @@ Nothing is told before the session's first startup motion ends
 answer then, None too, so a window hears the startup's answer
 exactly once. A listener added after that is told the answer now,
 once, and each change from then on. A window shows the question when
-told one and does nothing on None; it is told when one can be asked.
+told one, and closes any it shows when told None: an answer sent
+then would be refused or stale. It is told when one can be asked.
 Over REST, the event stream sends each change as
 `objective_question` from when a reader connects, so a client
 reads `objective_question` once when it connects.
