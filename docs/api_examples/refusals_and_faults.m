@@ -10,7 +10,7 @@
 % stage's travel (the request) and a still after the simulator has pulled the
 % camera's cable (nothing until a restart), and prints each:
 %
-%   422 position_out_of_range (request): Z position 1000000 is outside the travel range 0 to 14000.
+%   422 position_out_of_range (request): Z position 1000000 um is outside the travel range 0 to 14000 um.
 %   Not connected: camera
 %   503 not_connected (restart): The camera is not connected. Check its cable, then restart LumaViewPro.
 %
