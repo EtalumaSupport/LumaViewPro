@@ -15,7 +15,9 @@ and ``asyncio.wrap_future`` behave as a Future's do. What it adds:
   motion monitor, a lane, a run's thread), so a callback may itself wait on
   any operation without holding the producer that would settle it.
 - ``stop()`` stops the operation's work while it is under way, and does
-  nothing once it is done or when the operation has no stop.
+  nothing once it is done or when the operation has no stop. A request's
+  operation (``ScopeSession.start_request``) is done when its call
+  returns, and its ``stop()`` goes on reaching the work that call started.
 - ``progress()`` answers where it has got, for an operation that keeps a
   progress record (a run's ``RunProgress``); None for one that does not.
 - ``files`` is a run's second operation, done once its files are written;
@@ -161,10 +163,14 @@ class Operation[T](concurrent.futures.Future[T]):
         stop: Callable[[], object] | None = None,
         progress: 'Callable[[], RunProgress] | None' = None,
         files: 'Operation[RunFiles] | None' = None,
+        stops_after_done: bool = False,
     ) -> None:
         super().__init__()
         self.set_running_or_notify_cancel()
         self._stop = stop
+        # A request's: done when its call returns, while the work the call
+        # started, which its stop reaches, goes on.
+        self._stops_after_done = stops_after_done
         self._progress = progress
         self.files = files
         # Set only while a producer delivers this operation's end on one
@@ -182,6 +188,10 @@ class Operation[T](concurrent.futures.Future[T]):
         Does nothing once the operation is done, or once its work has ended
         and it is still telling its listeners, or when it has no stop (a
         still): a stop that arrives late never touches another operation.
+        A request's operation (``ScopeSession.start_request``) is the one
+        exception: it is done when its call returns, and its stop is the stop
+        of the operation that call started, before and after that, which
+        keeps the rule for itself.
 
         Raises:
             HardwareCommandRefusedError: a move's or a home's stop, which is
@@ -192,7 +202,7 @@ class Operation[T](concurrent.futures.Future[T]):
             MotorStopFailedError: a move's or a home's STOP was not taken by
                 the board, so the stage may still be moving.
         """
-        if self._stop is None or super().done():
+        if self._stop is None or (super().done() and not self._stops_after_done):
             return
         self._stop()
 

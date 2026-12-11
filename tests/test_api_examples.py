@@ -688,6 +688,25 @@ def scan():
     window.buttons['scan'].invoke()
     when(lambda: window.status.cget('text').startswith('Scan '), close)
 
+def stop_while_the_request_runs():
+    # Scan's request is held at its start until Stop is pressed, as a
+    # scope's moves to the wells hold it: the press lands before the run
+    # exists, whatever the tier.
+    pressed = threading.Event()
+
+    def held(call, label, redraw=None):
+        if label == 'SCAN':
+            inner = call
+            call = lambda: (pressed.wait(30), inner())[1]
+        return request(call, label, redraw)
+
+    window.request = held
+    window.buttons['scan'].invoke()
+    window.buttons['stop'].invoke()
+    left['request_done_at_stop'] = requests['SCAN'].done()
+    pressed.set()
+    when(lambda: window.status.cget('text').startswith('Scan '), close)
+
 def close():
     outcome = window.scan.result()
     left['scan'] = [outcome.status, outcome.captures.captured, outcome.captures.asked]
@@ -697,6 +716,8 @@ def close():
 root.after(0, window.start)
 if mode == 'walk':
     when(lambda: window.started and asked(), lambda: answer_the_objective(save_a_still))
+elif mode == 'stop_while_moving':
+    when(lambda: window.started and asked(), lambda: answer_the_objective(stop_while_the_request_runs))
 elif mode == 'turret_moved':
     when(lambda: window.started and asked(), lambda: answer_the_objective(move_the_turret))
 elif mode == 'answered_elsewhere':
@@ -777,6 +798,22 @@ def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tm
     assert left['scan'] == ['completed', 2, 2], left
     assert left['closed'] == ['CLOSED', []]
     assert left['threads_left'] == []
+
+
+def test_the_windows_stop_pressed_while_scans_request_runs_ends_the_scan_before_it_captures(
+    tmp_path,
+):
+    """Stop pressed before Scan's request has started the run still stops that run.
+
+    The request moves the stage to the wells before it starts the scan, so
+    the run's own Operation is not the window's yet: the Stop goes through
+    the request's, which holds it and stops the run the moment it starts.
+    """
+    left = _drive_the_window('stop_while_moving', tmp_path)
+
+    assert left['request_done_at_stop'] is False, left
+    assert left['scan'] == ['aborted', 0, 2], left
+    assert left['closed'] == ['CLOSED', []]
 
 
 def test_the_window_closed_as_bring_up_ends_closes_the_session(tmp_path):

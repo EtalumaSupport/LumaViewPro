@@ -108,6 +108,85 @@ def test_a_request_settles_with_its_return_and_a_run_it_started_stops_through_th
     assert run.result(timeout=120).status == 'aborted'
 
 
+def _started_work(stop=None):
+    """An Operation standing for the work a request's call starts, and the record of its stops.
+
+    A stand-in by design: the door is the subject, and the work it follows
+    is its interchangeable collaborator; it is never settled, so its stop
+    is always under way.
+    """
+    stops = []
+
+    def recorded():
+        stops.append(threading.current_thread().name)
+        if stop is not None:
+            stop()
+
+    return Operation(stop=recorded), stops
+
+
+def test_a_stop_asked_while_the_call_runs_stops_the_operation_it_returns(sim_session):
+    """A window's Stop pressed while the request still runs (Scan's moves) ends what it starts."""
+    work, stops = _started_work()
+    running = threading.Event()
+    returns = threading.Event()
+
+    def call():
+        running.set()
+        returns.wait(_WAIT_S)
+        return work
+
+    request = sim_session.start_request(call, label='SCAN')
+    assert running.wait(_WAIT_S)
+    request.stop()
+    assert stops == [], 'held: nothing started yet'
+    returns.set()
+
+    assert request.result(timeout=_WAIT_S) is work
+    assert len(stops) == 1
+
+
+def test_a_stop_after_the_request_settled_reaches_the_operation_it_started(sim_session):
+    work, stops = _started_work()
+
+    request = sim_session.start_request(lambda: work, label='SCAN')
+    assert request.result(timeout=_WAIT_S) is work
+    request.stop()
+
+    assert stops == [threading.current_thread().name]
+
+
+def test_a_request_that_started_nothing_has_nothing_to_stop(sim_session):
+    request = sim_session.start_request(lambda: None, label='LED_ON')
+    assert request.result(timeout=_WAIT_S) is None
+
+    request.stop()
+
+
+def test_a_held_stop_that_raises_is_reported_under_the_label_and_the_request_keeps_its_work(
+    sim_session, centre_posts
+):
+    """Sent as the call returns, its raise is the person's answer; the window still gets the run."""
+    refused = RuntimeError('the stop was not taken')
+
+    def raising():
+        raise refused
+
+    work, stops = _started_work(raising)
+    release = _hold_the_worker(sim_session)
+    try:
+        # Asked while the request is still queued: held until its call returns.
+        request = sim_session.start_request(lambda: work, label='SCAN')
+        request.stop()
+    finally:
+        release.set()
+
+    assert request.result(timeout=_WAIT_S) is work
+    assert len(stops) == 1
+    told = [n for n in centre_posts if n.category == 'UI:SCAN']
+    assert [(n.solicited, n.severity) for n in told] == [(True, Severity.ERROR)]
+
+
 def test_a_request_sent_after_the_close_settles_closing_and_redraws_once(sim_session):
     sim_session.shutdown()
     ran = []

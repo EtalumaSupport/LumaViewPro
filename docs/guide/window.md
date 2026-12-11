@@ -105,8 +105,9 @@ refuses; never guess a name, and never hard-code a range the API answers.
    report_callback_exception, Qt's sys.excepthook) to
    ScopeSession.report_uncaught(raised). Before the startup motion has ended,
    such a raise is a start that failed: end the window.
-10. Stop a run through its Operation's stop(), which only asks and may be
-    called on the UI thread.
+10. Stop what a request started through the request's Operation's stop(),
+    which only asks and may be called on the UI thread: it reaches the
+    Operation the call returns, even while the call is still running.
 11. Close: remove the frame listener and the objective question listener, then
     session.start_request(session.shutdown, label=..., redraw=<destroy the
     window>), and show session.live_work while it runs. Closed before the

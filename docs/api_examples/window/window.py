@@ -117,6 +117,8 @@ class Window:
         # Whether bring-up's answer has reached this thread: until it has,
         # only _bring_up_ended knows whether there is a session to close.
         self.bring_up_answered = False
+        # Scan's request, which its Stop stops, and the run it started.
+        self.scan_request = None
         self.scan = None
         self.objective_dialog = None
         self._photo = None
@@ -399,6 +401,7 @@ class Window:
             return session.protocol_runner.start_single_scan(protocol)
 
         started = self.request(build_and_start, 'SCAN', redraw=lambda: self._scan_started(started))
+        self.scan_request = started
 
     def _scan_started(self, started) -> None:
         if started.exception() is not None:
@@ -419,9 +422,11 @@ class Window:
         )
 
     def stop_scan(self) -> None:
-        # A stop only asks, and may be called on the window's thread.
-        if self.scan is not None:
-            self.scan.stop()
+        # A stop only asks, and may be called on the window's thread. The
+        # request's stop reaches the run it starts, even while the request
+        # is still moving to the wells.
+        if self.scan_request is not None:
+            self.scan_request.stop()
 
     # ---- the close ----
 
