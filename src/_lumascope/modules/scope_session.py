@@ -2287,11 +2287,11 @@ class ScopeSession:
                 installation's ``user_settings_file(installation_path)`` on
                 a scope, and none when simulating. None (the default)
                 saves nothing: a script's or a test's handed dict stays in
-                memory. Writes are kept unsaved, and the session says so
-                once (``'settings_provisional'`` or ``'settings_unmeasured'``), while the settings are
-                provisional or when the scope found no hardware at
-                bring-up. Saving starts once the scope is up, so a factory
-                that raises writes no file.
+                memory. Writes are kept unsaved while the settings are
+                provisional, and the session says so once
+                (``'settings_provisional'``), and when the scope found no
+                hardware at bring-up, which it logs. Saving starts once
+                the scope is up, so a factory that raises writes no file.
             on_progress: Told before each of bring-up's steps (each part
                 connected, then the scope configured), with the share of
                 the steps already done, 0 to 75, and the step's words, on
@@ -6514,8 +6514,9 @@ class ScopeSession:
         a write would wait on itself.
 
         A save withheld -- the settings provisional, or no hardware this
-        session -- leaves every write in effect and in memory, and is told
-        once per reason. A write the drive refuses is reported where it
+        session -- leaves every write in effect and in memory: the first is
+        told once, the second logged once, since the person was told no
+        microscope is connected. A write the drive refuses is reported where it
         fails, and the file there is unchanged.
         """
         file = self._settings_file
@@ -6530,9 +6531,17 @@ class ScopeSession:
         if withheld is not None:
             if withheld not in self._unsaved_told:
                 self._unsaved_told.add(withheld)
-                notifications.report_outcome(
-                    SettingsNotSavedNotice(withheld, file), solicited=False, category='Settings'
-                )
+                if withheld == 'settings_provisional':
+                    notifications.report_outcome(
+                        SettingsNotSavedNotice(file), solicited=False, category='Settings'
+                    )
+                else:
+                    # Logged, not told: the person was told no microscope is
+                    # connected, and that the settings go unsaved adds nothing.
+                    logger.info(
+                        f'settings not saved to {file}: no microscope came up this session, '
+                        'so the per-channel values are defaults, not values measured on a scope'
+                    )
             return
         snapshot = self._copy_of_the_store()
         t0 = time.monotonic()

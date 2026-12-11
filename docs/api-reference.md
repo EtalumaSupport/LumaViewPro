@@ -1343,7 +1343,7 @@ bring-up would hold, this is refused.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
 - `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back once it has heard the raise; otherwise the session's `shutdown()` does.
-- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)` on a scope, and none when simulating. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
+- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)` on a scope, and none when simulating. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved while the settings are provisional, and the session says so once (`'settings_provisional'`), and when the scope found no hardware at bring-up, which it logs. Saving starts once the scope is up, so a factory that raises writes no file.
 - `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `concurrent.futures.CancelledError` is logged and never shown (`start_window_bring_up`'s `stop()` raises one). None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
@@ -17802,8 +17802,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_frame"></a>`no_frame` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-no_frame_yet"></a>`no_frame_yet` | refusal | state | REST 503, the server | No Frame Yet | -- | -- |
 | <a id="reason-no_fresh_frame"></a>`no_fresh_frame` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
-| <a id="reason-no_hardware"></a>`no_hardware` | notice | -- | reported, never an answer | No Hardware Detected | warning | -- |
-| <a id="reason-no_hardware_driver_unavailable"></a>`no_hardware_driver_unavailable` | notice | -- | reported, never an answer | No Hardware Detected | warning | -- |
+| <a id="reason-no_hardware"></a>`no_hardware` | notice | -- | reported, never an answer | No Microscope Connected | warning | -- |
+| <a id="reason-no_hardware_driver_unavailable"></a>`no_hardware_driver_unavailable` | notice | -- | reported, never an answer | No Microscope Connected | warning | -- |
 | <a id="reason-no_images"></a>`no_images` | refusal | request | REST 422 | No Images Found | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_room_above_the_floor"></a>`no_room_above_the_floor` | refusal | state | REST 409 | No Room to Find Focus | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-no_run_dir"></a>`no_run_dir` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
@@ -17905,7 +17905,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-settings_file_unreadable"></a>`settings_file_unreadable` | fault | -- | REST 500 | Settings File Unreadable | -- | [`SettingsFileError`](#SettingsFileError) |
 | <a id="reason-settings_not_prepared"></a>`settings_not_prepared` | fault | -- | REST 500 | Configuration Fault | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-settings_provisional"></a>`settings_provisional` | notice | -- | reported, never an answer | Settings Not Saved | warning | -- |
-| <a id="reason-settings_unmeasured"></a>`settings_unmeasured` | notice | -- | reported, never an answer | Settings Not Saved | warning | -- |
 | <a id="reason-settled_by_its_producer"></a>`settled_by_its_producer` | refusal | request | reported, never an answer | Operation Settle Refused | -- | -- |
 | <a id="reason-settling_raised"></a>`settling_raised` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-sim_launch_flag_refused"></a>`sim_launch_flag_refused` | refusal | request | reported, never an answer | Simulator Launch Flag Refused | -- | -- |

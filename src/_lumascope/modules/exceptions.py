@@ -586,16 +586,13 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
             installation.
     """
 
-    title = 'No Hardware Detected'
+    title = 'No Microscope Connected'
     notice_level = NoticeLevel.WARNING
 
     _CONNECT: ClassVar[dict[str, str]] = {
-        'no_hardware': (
-            'To connect hardware, power on the scope and reconnect the USB cable, then '
-            'restart LumaViewPro.'
-        ),
+        'no_hardware': '',
         'no_hardware_driver_unavailable': (
-            'The Lumascope Classic driver did not load. {declined} If this is not a '
+            ' The Lumascope Classic driver did not load. {declined} If this is not a '
             'Lumascope Classic, power on the scope and reconnect the USB cable, then '
             'restart LumaViewPro.'
         ),
@@ -607,10 +604,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         load (``DeclinedDriver.person_words``), or None when none was declined."""
         reason = 'no_hardware' if declined_words is None else 'no_hardware_driver_unavailable'
         super().__init__(
-            'LumaViewPro found no microscope hardware it can use. You can continue in '
-            'software-only mode: protocol design and post-processing work; live view '
-            'and capture need the scope. '
-            f'{self._CONNECT[reason].format(declined=declined_words)}'
+            f'No microscope connected.{self._CONNECT[reason].format(declined=declined_words)}'
         )
         self.reason = reason
 
@@ -1074,42 +1068,30 @@ class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an e
 
 
 class SettingsNotSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """The session's accepted settings writes are kept in memory, not saved.
+    """The session's accepted settings writes are kept in memory, not saved: the user's file could not be used.
 
-    Told once per session and reason, at the first save the session
-    withholds: the write itself was accepted and is in effect, so nothing
-    was refused, but a person who expects it at the next start must hear
-    that it will not be there.
+    Told once a session, at the first save the session withholds: the app
+    is running on the shipped template because the user's file could not be
+    used, and that file is left as it is until they decide. The write itself
+    was accepted and is in effect, so nothing was refused, but a person who
+    expects it at the next start must hear that it will not be there. A save
+    withheld because no microscope came up is logged, not told: the person
+    has already been told no microscope is connected.
 
     Attributes:
-        reason: ``'settings_provisional'`` -- the app is running on the
-            shipped template because the user's file could not be used, and
-            that file is left as it is until they decide. ``'settings_unmeasured'``
-            -- no hardware came up this session, so the per-channel values
-            are defaults, not values measured on this scope.
         file: The file the writes would have been saved to.
     """
 
     title = 'Settings Not Saved'
     notice_level = NoticeLevel.WARNING
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'settings_provisional': None}
 
-    _SENTENCES: ClassVar[dict[str, str]] = {
-        'settings_provisional': (
-            'Settings changes are kept for this session only, not saved to {file}: '
+    def __init__(self, file: str):
+        super().__init__(
+            f'Settings changes are kept for this session only, not saved to {file}: '
             'LumaViewPro is running on its default settings because that file could '
             'not be used, and it is left as it is until you decide what to do with it.'
-        ),
-        'settings_unmeasured': (
-            'Settings changes are kept for this session only, not saved to {file}: no '
-            'microscope was connected this session, so the per-channel values are '
-            'defaults, not values measured on this scope.'
-        ),
-    }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES)
-
-    def __init__(self, reason: str, file: str):
-        super().__init__(self._SENTENCES[reason].format(file=file))
-        self.reason = reason
+        )
         self.file = file
 
 

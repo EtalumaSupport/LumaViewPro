@@ -169,13 +169,15 @@ def test_a_scope_with_no_camera_comes_up_and_says_so_once(
     assert len(reports) == 1, [(n.title, n.message) for n in reports]
 
 
-def test_the_no_hardware_notice_says_live_view_needs_the_scope():
-    """With nothing up there is no frame to show, so the notice names live
-    view beside capture as what needs the scope, never as what works."""
-    words = str(NoHardwareDetectedNotice(declined_words=None))
-
-    assert 'protocol design and post-processing work' in words
-    assert 'live view and capture need the scope' in words
+def test_the_no_hardware_notice_says_no_microscope_and_why_a_driver_did_not_load():
+    """Nothing up is told in the person's words alone; when a Classic's
+    driver was declined, the words that follow say why and what to do."""
+    assert str(NoHardwareDetectedNotice(declined_words=None)) == 'No microscope connected.'
+    declined = str(NoHardwareDetectedNotice(declined_words='Windows bound another driver.'))
+    assert declined.startswith(
+        'No microscope connected. The Lumascope Classic driver did not load. '
+        'Windows bound another driver.'
+    )
 
 
 def _not_named_as_the_camera(commands: dict, target) -> dict:

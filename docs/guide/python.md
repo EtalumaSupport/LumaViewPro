@@ -102,8 +102,9 @@ Given `settings_file`, the session saves every accepted write
 itself, within a second and at shutdown, once the scope is up. While the
 settings are provisional (`session.bring_up_record.settings_set_aside` is
 not None), or when the scope found no hardware at bring-up, writes are kept
-unsaved and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`). Without `settings_file` nothing is
-saved, which is what a test or a one-off script usually wants. Pass it,
+unsaved; while provisional the session says so once
+(`SettingsNotSavedNotice`, `'settings_provisional'`), and with no hardware it
+logs it. Without `settings_file` nothing is saved, which is what a test or a one-off script usually wants. Pass it,
 `settings_file=ScopeSession.user_settings_file(root)`, only when your
 program's writes should become LumaViewPro's stored settings: a simulated
 session given it saves what it confirmed, a simulated objective among them,
