@@ -2085,7 +2085,7 @@ class ObjectiveUnknownError(Refusal, ConfigError):
             scope. A turret home or move is not one of them, since the
             motion gate refuses both while any axis has no known position.
             ``'slot_unassigned'`` -- the slot in the light path has no
-            objective assigned. ``'not_in_catalog'`` -- the slot in the
+            objective assigned. ``'slot_objective_not_in_catalog'`` -- the slot in the
             light path is assigned an objective that is not in the objective
             catalog. ``'objective_not_confirmed'`` -- no objective has been
             confirmed, as on a scope with no turret before a person says
@@ -2104,7 +2104,7 @@ class ObjectiveUnknownError(Refusal, ConfigError):
         'slot_unassigned': (
             'turret slot {slot} has no objective assigned -- assign the objective installed there'
         ),
-        'not_in_catalog': (
+        'slot_objective_not_in_catalog': (
             'turret slot {slot} is assigned an objective that is not in the catalog'
             ' -- assign the objective installed there'
         ),

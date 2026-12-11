@@ -3279,7 +3279,7 @@ class ScopeSession:
         Raises:
             ObjectiveUnknownError: the objective in the light path is unknown:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
+                ``'slot_objective_not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
             ProtocolScheduleRefusedError: the stored period or duration is one
                 no protocol can run.
@@ -3977,7 +3977,7 @@ class ScopeSession:
             ObjectiveUnknownError: the objective in the light path is
                 unknown, so the config cannot be assembled:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
+                ``'slot_objective_not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
             ProtocolScheduleRefusedError: ``period_s`` or ``duration_s`` is
                 one no protocol can run.
@@ -7356,7 +7356,7 @@ class ScopeSession:
         Raises:
             ObjectiveUnknownError: The active objective is unknown:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
+                ``'slot_objective_not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
         """
         objective_id, _ = self.scope.runtime_state.resolve_current_objective()
@@ -7671,7 +7671,7 @@ class ScopeSession:
         Raises:
             ObjectiveUnknownError: ``'slot_unknown'``, the turret is in no
                 known slot; ``'slot_unassigned'``, the slot in the light path
-                has no objective assigned; ``'not_in_catalog'``, its
+                has no objective assigned; ``'slot_objective_not_in_catalog'``, its
                 assignment is not in the catalog; ``'objective_not_confirmed'``, with
                 no turret, no person has confirmed the selected objective.
         """

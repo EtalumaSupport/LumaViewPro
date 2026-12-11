@@ -241,7 +241,7 @@ class ManualCaptureController:
             ObjectiveUnknownError: no one can say which objective is in the
                 light path, so the still would carry no scale: on a turret
                 scope ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'``, the slot in the light path is not known,
+                ``'slot_objective_not_in_catalog'``, the slot in the light path is not known,
                 has no objective, or has one the catalog lacks; without a
                 turret ``'objective_not_confirmed'``, no objective has been confirmed.
                 Nothing is captured; the operation raises it, never the call.
@@ -348,7 +348,7 @@ class ManualCaptureController:
                 ``'camera_not_streaming'``, ``'other_led_lit'``,
                 ``'scope_held'`` or ``'scope_disconnected'``.
             ObjectiveUnknownError: as ``start_save_still``: ``'slot_unknown'``,
-                ``'slot_unassigned'``, ``'not_in_catalog'`` or
+                ``'slot_unassigned'``, ``'slot_objective_not_in_catalog'`` or
                 ``'objective_not_confirmed'``.
             PathRefusedError: ``'capture_location_unusable'``, as
                 ``start_save_still``.
