@@ -243,8 +243,10 @@ class _LayerStand:
         self.channel = layer
         self.show_stim_controls = None
         self._initializing = False
+        self._last_write = {}
         self.visibility_calls = 0
         self.effective_auto_gain = ChannelControl.effective_auto_gain.__get__(self)
+        self._last_write_answered = ChannelControl._last_write_answered.__get__(self)
         self._show_value_on_widgets = ChannelControl._show_value_on_widgets.__get__(self)
         self.render_channel_values_from_settings = (
             ChannelControl.render_channel_values_from_settings.__get__(self)

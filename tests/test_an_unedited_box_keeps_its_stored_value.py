@@ -60,6 +60,7 @@ def _blue_layer(monkeypatch, *, exposure_ms, illumination_ma):
     layer = ChannelControl.__new__(ChannelControl)
     layer.channel = LED0
     layer._initializing = False
+    layer._last_write = {}
     layer.ids = {
         'exp_slider': _Slider(0.01, 1000.0, 1000.0),
         'exp_text': SimpleNamespace(focus=False, text=str(exposure_ms)),
