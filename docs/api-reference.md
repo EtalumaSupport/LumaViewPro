@@ -331,6 +331,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError)
 - [`LoggingConfigurationRefusedError`](#LoggingConfigurationRefusedError)
 - [`MotorStopFailedError`](#MotorStopFailedError)
+- [`MoveBehindAFailureError`](#MoveBehindAFailureError)
 - [`MoveFaultError`](#MoveFaultError)
 - [`MoveNotCompletedError`](#MoveNotCompletedError)
 - [`MoveStoppedError`](#MoveStoppedError)
@@ -3750,6 +3751,7 @@ One `Operation` for the moves started, done once every one is.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `MotionAPI.start_move_to_plate` or `MotionAPI.start_move_z`. Any move already started is stopped.
 - `PositionOutOfRangeError`: The bookmark is outside what this stage can reach. Any move already started is stopped.
 - `AxisStateUnknownError`: An axis given does not know its position. Any move already started is stopped.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. Any move already started is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
 - `MotorStopFailedError`: a move already started could not be stopped: the board did not take the STOP, or the move did not settle after it.
 
@@ -3757,7 +3759,7 @@ One `Operation` for the moves started, done once every one is.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
@@ -3794,13 +3796,14 @@ The started move, as `MotionAPI.start_move_z` returns it.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'position_unread'` or `'monitor_ended'`, as `MotionAPI.start_move_z`. Nothing was driven.
 - `PositionOutOfRangeError`: The focus is outside Z's travel. Nothing was driven.
 - `AxisStateUnknownError`: Z does not know its position. Nothing was driven.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`NoSavedFocusError`](#NoSavedFocusError): [`no_saved_focus`](#reason-no_saved_focus); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`NoSavedFocusError`](#NoSavedFocusError): [`no_saved_focus`](#reason-no_saved_focus); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
@@ -8401,6 +8404,7 @@ Move X and Y to `at` on the selected plate, and return once they have arrived.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `start_move_to_plate`.
 - `PositionOutOfRangeError`: As `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
@@ -8411,6 +8415,7 @@ Move X and Y to `at` on the selected plate, and return once they have arrived.
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure)
 - [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
 - [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
@@ -8456,6 +8461,7 @@ One `Operation` for the moves started, done once every one is; its `result()` ra
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no such axis; `'lid_open_before_motion'`, the stage's lid is open; `'monitor_ended'`, the motion monitor has ended. Nothing was driven.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, an axis given is outside the plate positions this stage can reach, in plate mm. Nothing was driven.
 - `AxisStateUnknownError`: An axis given does not know its position. Nothing was driven.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
 - `MotorStopFailedError`: Y's command failed after X was driven, and the board did not take that STOP or X did not settle after it.
 
@@ -8463,7 +8469,7 @@ One `Operation` for the moves started, done once every one is; its `result()` ra
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
@@ -8494,6 +8500,7 @@ The point on the plate the stage went to, in mm; an axis not given is None.
 - `ArgumentRefusedError`: `'plate_frame_axis'` or `'not_a_number'`, as `start_move_to_plate`.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
@@ -8504,6 +8511,7 @@ The point on the plate the stage went to, in mm; an axis not given is None.
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure)
 - [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
 - [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
@@ -8547,6 +8555,7 @@ One `Operation` for the moves started, done once every one is; its `result()` is
 - `ArgumentRefusedError`: `'plate_frame_axis'` or `'not_a_number'`, as `start_move_to_plate`.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'` or `'board_lost'`, as `start_move_to_plate`.
 - `MotorStopFailedError`: as `start_move_to_plate`.
 
@@ -8554,7 +8563,7 @@ One `Operation` for the moves started, done once every one is; its `result()` is
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
@@ -8665,6 +8674,7 @@ its own.
 
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no turret, refused before Z is parked, with nothing driven or recorded; or `'scope_held'`, a run, a diagnostic, a home or a recording holds the scope (a recording's frames carry the pixel size of the objective it started with).
 - `AxisStateUnknownError`: The turret position is unknown.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `PositionOutOfRangeError`: The slot is not a whole number 1 to 4.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or the Z park, the turret move or the Z restore did not arrive and its axis is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`. The slot is unknown afterwards, whichever of the three it was.
 - `MoveStoppedError`: `'stopped'`, a stop ended one of the three; `'lid_open_mid_move'`, the lid was opened while it moved. The slot is unknown afterwards, and Z stays where the stop left it, parked or part way back: the focus height is lost, and the next change puts Z back where this one left it.
@@ -8675,6 +8685,7 @@ its own.
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure)
 - [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
 - [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
@@ -8943,6 +8954,7 @@ Move Z to a place, in um, and return once it has arrived.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'position_unread'` or `'monitor_ended'`, as `start_move_z`.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, as `start_move_z`.
 - `AxisStateUnknownError`: As `start_move_z`.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
@@ -8952,6 +8964,7 @@ Move Z to a place, in um, and return once it has arrived.
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure)
 - [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
 - [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
@@ -9000,13 +9013,14 @@ The move's `Operation`. It is done once Z has been set at rest, or given up, and
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no Z; `'position_unread'`, an approach from below whose start no arrival of Z's last move tells and the board did not report; `'monitor_ended'`, the motion monitor has ended, so nothing would judge the move. Nothing was driven.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, the target is outside Z's configured travel and `ignore_limits` is False. Nothing was driven.
 - `AxisStateUnknownError`: Z does not know its position. Nothing was driven.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the move's first target; `'board_lost'`, the board is no longer connected.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
@@ -9353,6 +9367,7 @@ One `Operation` for the moves started, as `start_move_xy`'s.
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, a fraction that is not a number from 0 to 1. Nothing was driven.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no X or Y; `'not_connected'` naming the camera, no camera is connected; `'monitor_ended'` or `'lid_open_before_motion'`, as `start_move_xy`; `'position_unread'`, the board did not report X's or Y's position. Nothing was driven.
 - `AxisStateUnknownError`: An axis of the scope does not know its position. Nothing was driven.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `ObjectiveUnknownError`: The active objective is unknown, so no distance can be measured: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`. Nothing was driven.
 - `PixelSizeUnknownError`: `'optics_undeclared'`, `'binning_unread'` or `'frame_size_unread'`, the objective is known but no distance can be measured. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
@@ -9362,7 +9377,7 @@ One `Operation` for the moves started, as `start_move_xy`'s.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
@@ -9414,6 +9429,7 @@ The move's `Operation`, as `start_move_z_by`'s.
 - `ArgumentRefusedError`: `'not_offered'`, `axis` is not 'X', 'Y' or 'Z'; `'not_a_number'`, `steps` is not a finite number. Nothing was driven.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no such axis; `'position_unread'`, the board did not report a target to add to; `'monitor_ended'`, as `start_move_z_by`; `'lid_open_before_motion'`, as `start_move_xy_by`. Nothing was driven.
 - `AxisStateUnknownError`: An axis of the scope does not know its position, whichever axis is jogged. Nothing was driven.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `ObjectiveUnknownError`: The scope may move but its active objective is unknown, so no step can be sized: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'`, or `'objective_not_confirmed'` (no turret, no objective confirmed). Nothing was driven.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, the jog is beyond the safety limit. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
@@ -9422,7 +9438,7 @@ The move's `Operation`, as `start_move_z_by`'s.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
@@ -16594,6 +16610,29 @@ moved, so no waited move reads itself as arrived.
 
 Reason `motor_stop_failed`: no cause, REST 500.
 
+<a id="MoveBehindAFailureError"></a>
+### `lumascope.MoveBehindAFailureError`
+
+A quiet outcome; bases `Quiet`, `MoveNotCompletedError`.
+
+A person's request, asked while an earlier move of theirs was under way, met that move's failure: it is not run.
+
+Quiet: the failure lost the axis's position and was shown to that
+person when it happened, so a request of theirs queued behind it, asked
+while the position was still known, is answered by that failure rather
+than by a second message. Raised only to a request from a window
+(`Caller.GUI`) running on the motion lane, behind a move of a window's
+that ended `'faulted'`. A request asked after the loss, or behind a
+failure a window was not shown, is refused `AxisStateUnknownError`.
+`except MoveNotCompletedError` catches it.
+
+**Attributes**
+
+- `axis`: The axis whose failed move answers the request, which need not be the axis the request drives.
+- `reason`: `'behind_a_failure'`.
+
+Reason `behind_a_failure`: cause state, REST 409.
+
 <a id="MoveFaultError"></a>
 ### `lumascope.MoveFaultError`
 
@@ -16619,11 +16658,13 @@ say that, so it raises instead of reporting a position nobody reached.
 `except MoveNotCompletedError` catches every way a move ends short;
 the child raised says which, and its kind with it: `MoveFaultError`
 when the move failed, `MoveStoppedError` when a stop ended it,
-`MoveSupersededError` when a later command did.
+`MoveSupersededError` when a later command did, and
+`MoveBehindAFailureError` for a person's request queued behind
+their own move that failed.
 
 **Attributes**
 
-- `axis`: The axis whose move did not complete, an `Axis`.
+- `axis`: The axis whose move did not complete, an `Axis`; for `MoveBehindAFailureError`, the axis of the failed move that answers the request.
 - `reason`: The child's code for how the move ended.
 
 <a id="MoveStoppedError"></a>
@@ -17563,6 +17604,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-axis_absent"></a>`axis_absent` | refusal | request | REST 422 | Not on This Microscope | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
 | <a id="reason-axis_moving"></a>`axis_moving` | refusal | state | REST 409 | Axis Moving | -- | [`AxisMovingError`](#AxisMovingError) |
 | <a id="reason-axis_not_plottable"></a>`axis_not_plottable` | refusal | request | REST 422 | Column Not Plottable | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-behind_a_failure"></a>`behind_a_failure` | quiet outcome | state | REST 409 | Scope Not Homed | -- | [`MoveBehindAFailureError`](#MoveBehindAFailureError) |
 | <a id="reason-best_at_safe_max"></a>`best_at_safe_max` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
 | <a id="reason-binning_size_invalid"></a>`binning_size_invalid` | refusal | request | REST 422 | Not a Binning Size | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-binning_substituted"></a>`binning_substituted` | notice | -- | reported, never an answer | Saved Binning Not Supported | caution | -- |

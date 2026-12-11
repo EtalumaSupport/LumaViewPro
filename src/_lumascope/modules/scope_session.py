@@ -4322,6 +4322,10 @@ class ScopeSession:
                 stage can reach. Any move already started is stopped.
             AxisStateUnknownError: An axis given does not know its
                 position. Any move already started is stopped.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command;
                 ``'board_lost'``, the board is no longer connected. Any move
@@ -4415,6 +4419,10 @@ class ScopeSession:
                 Nothing was driven.
             AxisStateUnknownError: Z does not know its position. Nothing
                 was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; ``'board_lost'``, the board is no longer connected.
         """

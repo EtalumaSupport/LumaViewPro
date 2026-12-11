@@ -58,6 +58,7 @@ from _lumascope.modules.exceptions import (
     HomingStoppedError,
     MissingPart,
     MotorStopFailedError,
+    MoveBehindAFailureError,
     MoveFaultError,
     MoveNotCompletedError,
     MoveStoppedError,
@@ -76,7 +77,7 @@ from _lumascope.modules.activity_claim import (
     current_taking,
     guarded_write,
 )
-from _lumascope.modules.caller import current_caller
+from _lumascope.modules.caller import Caller, current_caller
 from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
 from _lumascope.modules.sequential_io_executor import (
     IOTask,
@@ -255,12 +256,21 @@ class _Move:
         operation: The move as its caller holds it: done by ``publish``,
             once the hold that settled the move has been released and the
             axis's listeners told.
+        caller: Who asked for the move, read where it began, on the lane.
+        lost_at: For a move settled ``'faulted'``, a mark in the one ask
+            order taken in the hold that settled it: a request asked before
+            it was queued while the axis's position was still known. None
+            for every other move. A faulted move stays its axis's current
+            move while the axis is UNKNOWN, so the pre-drive gate reads the
+            loss from it.
     """
 
     __slots__ = (
         'armed',
         'axis',
+        'caller',
         'fault',
+        'lost_at',
         'operation',
         'outcome',
         'pending',
@@ -279,17 +289,23 @@ class _Move:
         self.target: float | None = None
         self.standing: float | None = None
         self.operation = Operation(stop=stop)
+        self.caller = current_caller()
+        self.lost_at: int | None = None
 
     def settle(self, outcome: str, fault: MoveFaultError | None = None) -> bool:
         """Fix the outcome, unless the move is already settled; whether this call fixed it.
 
         A settled move's leg is over, so its final target is no longer pending.
+        Called only in ``_set_axis_state``'s hold, so ``lost_at`` is marked
+        in the same hold as the UNKNOWN write that loses the axis.
         """
         if self.outcome is not None:
             return False
         self.outcome = outcome
         self.fault = fault
         self.pending = None
+        if outcome == 'faulted':
+            self.lost_at = ask_now()
         return True
 
     def publish(self) -> None:
@@ -991,7 +1007,9 @@ class MotionAPI:
         its own error), and the caller that provoked THIS refusal owns
         the response -- a REST client needs a status code, the GUI
         surfaces the executor's task failure. Notifying here would
-        double the popup on the startup path.
+        double the popup on the startup path. A window's request queued
+        behind its own window's failed move is answered by that failure,
+        quiet (``_motion_refusal``).
 
         Args:
             member: The API member asked, named in a ``'monitor_ended'``
@@ -1002,11 +1020,46 @@ class MotionAPI:
                 ``_refuse_if_monitor_ended``.
             AxisStateUnknownError: Naming every axis of the scope whose
                 position is unknown.
+            MoveBehindAFailureError: ``'behind_a_failure'``, to a window's
+                request asked before a window's move failed and lost the
+                axis; see ``_motion_refusal``.
         """
         self._refuse_if_monitor_ended(member)
-        refused = self._axes_refusing_motion()
-        if refused:
-            raise AxisStateUnknownError(refused)
+        if refusal := self._motion_refusal(TRY_AGAIN):
+            raise refusal
+
+    def _motion_refusal(self, then: str) -> AxisStateUnknownError | MoveBehindAFailureError | None:
+        """What refuses motion while an axis of the scope is lost: the one answer the gate and the consult raise.
+
+        None while every axis's position is known. A request from a window
+        (``Caller.GUI``) asked before every lost axis was lost, each by a
+        move a window asked for that ended ``'faulted'``, was queued behind
+        a failure that person was shown: ``MoveBehindAFailureError``, quiet.
+        Every other request is refused ``AxisStateUnknownError``, shown. A
+        request asked now (the consult before a gesture is submitted, run
+        on no lane) is never asked before a loss, so it is refused shown.
+
+        Args:
+            then: What the user does once the scope knows its position,
+                ending the refusal's sentence.
+        """
+        # A move's lost_at is marked in the hold that writes its axis UNKNOWN,
+        # so every UNKNOWN in this copy already has its move's mark.
+        with self._axis_state_lock:
+            states = dict(self._axis_state)
+            moves = dict(self._current_move)
+        refused = self._refusing_motion(states)
+        if not refused:
+            return None
+        if current_caller() == Caller.GUI and all(
+            (move := moves.get(axis)) is not None
+            and move.lost_at is not None
+            and move.caller == Caller.GUI
+            and asked_before(move.lost_at)
+            for axis in refused
+        ):
+            return MoveBehindAFailureError(next(iter(refused)), 'behind_a_failure')
+        return AxisStateUnknownError(refused, then=then)
 
     def _refuse_if_monitor_ended(self, member: str) -> None:
         """Refuse ``member`` once the motion monitor has ended: nothing would judge a move.
@@ -1025,7 +1078,12 @@ class MotionAPI:
         """Every axis of the scope whose state refuses motion, to its state, in the scope's axis order."""
         with self._axis_state_lock:
             states = dict(self._axis_state)
-        return {axis: s for axis, s in states.items() if self._drive_refused(s)}
+        return self._refusing_motion(states)
+
+    @classmethod
+    def _refusing_motion(cls, states: dict[str, str]) -> dict[str, str]:
+        """The axes of ``states`` whose state refuses motion, to their states, in its order."""
+        return {axis: s for axis, s in states.items() if cls._drive_refused(s)}
 
     @staticmethod
     def _drive_refused(state: str | None) -> bool:
@@ -1081,21 +1139,24 @@ class MotionAPI:
                 as the pre-drive gate refuses one; raised, not reported.
             AxisStateUnknownError: Naming every refused axis. Raised, not
                 reported: the gesture's boundary reports it.
+            MoveBehindAFailureError: ``'behind_a_failure'``, for a move asked
+                on the lane by a window's gesture queued behind a window's
+                failed move; see ``_motion_refusal``.
         """
         wanted = {refuse_unless_offered(Axis, axis, 'axes') for axis in axes}
-        if recording:
-            with self._axis_state_lock:
-                refused = {
-                    axis: s
-                    for axis, s in self._axis_state.items()
-                    if axis in wanted and not self._position_known(s)
-                }
-        else:
+        if not recording:
             self._refuse_if_monitor_ended('refuse_unknown_positions')
-            refused = self._axes_refusing_motion()
-        if not refused:
+            if refusal := self._motion_refusal(then):
+                raise refusal
             return
-        raise AxisStateUnknownError(refused, then=then)
+        with self._axis_state_lock:
+            refused = {
+                axis: s
+                for axis, s in self._axis_state.items()
+                if axis in wanted and not self._position_known(s)
+            }
+        if refused:
+            raise AxisStateUnknownError(refused, then=then)
 
     # ------------------------------------------------------------------
     # Stateless method bodies.
@@ -3322,6 +3383,10 @@ class MotionAPI:
                 in plate mm. Nothing was driven.
             AxisStateUnknownError: An axis given does not know its position.
                 Nothing was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command;
                 ``'board_lost'``, the board is no longer connected. When it
@@ -3352,6 +3417,10 @@ class MotionAPI:
                 ``start_move_to_plate``.
             PositionOutOfRangeError: As ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -3399,6 +3468,10 @@ class MotionAPI:
                 ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'`` or ``'board_lost'``, as
                 ``start_move_to_plate``.
             MotorStopFailedError: as ``start_move_to_plate``.
@@ -3432,6 +3505,10 @@ class MotionAPI:
                 ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -3859,6 +3936,10 @@ class MotionAPI:
                 False. Nothing was driven.
             AxisStateUnknownError: Z does not know its position. Nothing
                 was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 move's first target;
                 ``'board_lost'``, the board is no longer connected.
@@ -3897,6 +3978,10 @@ class MotionAPI:
                 ``'monitor_ended'``, as ``start_move_z``.
             PositionOutOfRangeError: ``'position_out_of_range'``, as ``start_move_z``.
             AxisStateUnknownError: As ``start_move_z``.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -4051,6 +4136,10 @@ class MotionAPI:
                 Nothing was driven.
             AxisStateUnknownError: An axis of the scope does not know its
                 position, whichever axis is jogged. Nothing was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             ObjectiveUnknownError: The scope may move but its active
                 objective is unknown, so no step can be sized:
                 ``'slot_unknown'``, ``'slot_unassigned'``,
@@ -4145,6 +4234,10 @@ class MotionAPI:
                 position. Nothing was driven.
             AxisStateUnknownError: An axis of the scope does not know its
                 position. Nothing was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             ObjectiveUnknownError: The active objective is unknown, so no
                 distance can be measured: ``'slot_unknown'``,
                 ``'slot_unassigned'``, ``'not_in_catalog'`` or
@@ -4482,6 +4575,10 @@ class MotionAPI:
                 or a recording holds the scope (a recording's frames carry the
                 pixel size of the objective it started with).
             AxisStateUnknownError: The turret position is unknown.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             PositionOutOfRangeError: The slot is not a whole number 1 to 4.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or the Z park, the turret move or the Z restore did
