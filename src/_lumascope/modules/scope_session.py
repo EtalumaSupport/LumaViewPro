@@ -1547,25 +1547,33 @@ class ScopeSession:
         return self._firmware_update_at_start
 
     @api(reads=True)
-    def firmware_offer(self, board: UpdatableBoard) -> FirmwareOffer:
+    def firmware_offer(self, board: UpdatableBoard) -> FirmwareOffer | None:
         """What an update of ``board``'s firmware would install, and whether it may be asked for now.
 
         A board already on the build offered is offered it again: installing
-        it again is how a damaged install is repaired.
+        it again is how a damaged install is repaired. A scope with no LED
+        board an update could reach is offered nothing: its LED is on no
+        serial board, as a Classic's is, or its LED board is gone. A request
+        for it is refused, ``no_package`` or ``board_absent``
+        (``request_firmware_update``).
 
         Args:
             board: The board, ``led``: the LED board's update installs files
                 alone, its MicroPython being unchangeable in the field.
 
+        Returns:
+            FirmwareOffer | None: The offer; None when the scope has no LED
+            board an update could reach.
+
         Raises:
-            FirmwareUpdateRefusedError: ``'board_absent'``, no LED board came
-                up; ``'no_package'``, the scope's LED is on no serial board.
             InstallationFileError: the firmware this LumaViewPro carries
                 cannot be read, or is not what its manifest states.
             FirmwareUpdateRecordError: the waiting request's record could
                 not be read, or is not a request.
         """
-        identity = self._updatable_led_board()
+        identity = self.scope.illumination.board_identity()
+        if identity is None:
+            return None
         package = read_led_package()
         info = self.scope.diagnostics.led_info
         # The original firmware states no version; a person tells it apart
@@ -1612,7 +1620,9 @@ class ScopeSession:
                 recording, a home or a diagnostic holds the scope.
             FirmwareUpdateRefusedError: ``'needs_lvp_not_confirmed'``;
                 ``'not_released'``, the session is not in engineering mode;
-                ``'board_absent'``; ``'no_package'``. Nothing is recorded.
+                ``'board_absent'``, no LED board came up or it is gone;
+                ``'no_package'``, the scope's LED is on no serial board.
+                Nothing is recorded.
             InstallationFileError: the firmware this LumaViewPro carries
                 cannot be read, or is not what its manifest states.
             FirmwareUpdateRecordError: the request could not be recorded.

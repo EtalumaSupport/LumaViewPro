@@ -4,12 +4,13 @@
 The contract is the session's four members: ``firmware_offer`` answers what
 an update of the LED board would install, the request waiting, the install
 at this session's start and whether a request would be refused for the
-update itself (``not_released`` outside engineering mode), and refuses a
-scope whose LED is on no serial board (``no_package``) and one whose LED
-board is gone (``board_absent``);
+update itself (``not_released`` outside engineering mode), and offers
+nothing (None) on a scope whose LED is on no serial board or whose LED
+board is gone;
 ``request_firmware_update`` refuses, before it records anything, while
 another holds the control session or anything holds the scope, without the
-version the board will need confirmed, and outside engineering mode, and
+version the board will need confirmed, outside engineering mode, and on
+those two scopes (``no_package``, ``board_absent``), and
 otherwise records the request for the next start; ``withdraw_firmware_update``
 removes it, a record that is no request among them, which fails the offer
 (``FirmwareUpdateRecordError``) until then; ``firmware_update_at_start`` is
@@ -92,25 +93,32 @@ def test_the_offer_states_not_released_outside_engineering_mode_and_nothing_in_i
     assert on_5_0.firmware_offer(Board.LED).refusal is None
 
 
-def test_a_scope_whose_led_is_on_no_serial_board_is_refused_no_package(root):
+def test_a_scope_whose_led_is_on_no_serial_board_is_offered_nothing_and_refused_no_package(root):
     """The fast tier's LED board is its driver alone, on no port, as a Classic's is on the camera's USB."""
     session = _session(root)
     try:
+        session.set_engineering_mode(True)
+        assert session.firmware_offer(Board.LED) is None
         with pytest.raises(FirmwareUpdateRefusedError) as refused:
-            session.firmware_offer(Board.LED)
+            session.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
         assert refused.value.reason == 'no_package'
     finally:
         session.shutdown()
 
 
-def test_an_offer_for_a_led_board_pulled_once_the_scope_is_up_is_refused_board_absent(on_5_0):
+def test_a_led_board_pulled_once_the_scope_is_up_is_offered_nothing_and_refused_board_absent(
+    on_5_0,
+):
+    on_5_0.set_engineering_mode(True)
     on_5_0.scope.simulation.unplug(Board.LED)
     # The board finds its cable pulled at its next command.
     on_5_0.scope.illumination.leds_off()
 
+    offer = on_5_0.firmware_offer(Board.LED)
     with pytest.raises(FirmwareUpdateRefusedError) as refused:
-        on_5_0.firmware_offer(Board.LED)
+        on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
 
+    assert offer is None
     assert refused.value.reason == 'board_absent'
 
 

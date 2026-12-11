@@ -73,7 +73,7 @@ class AdvancedSettings(Popup, SettingControls):
     rest_reach = StringProperty('')
 
     # The LED board firmware row, filled from the session's offer on open:
-    # shown when the scope came up with a serial LED board; Update offered
+    # shown when the session makes one; Update offered
     # unless the offer states a refusal, whose words are then shown;
     # Withdraw offered while an update waits for the next start.
     firmware_offered = BooleanProperty(False)
@@ -133,24 +133,24 @@ class AdvancedSettings(Popup, SettingControls):
 
         self.stim_supported = _app_ctx.ctx.scope.capabilities.has_firmware_stim
 
-        # The offer refuses a scope with no serial LED board; such a scope
-        # has no board identity, and the row is not shown.
-        self.firmware_offered = ctx.session.scope.illumination.board_identity() is not None
-        if self.firmware_offered:
-            run_reported(self._show_firmware_offer, None, 'FIRMWARE_OFFER')
+        run_reported(self._show_firmware_offer, None, 'FIRMWARE_OFFER')
 
     def _show_firmware_offer(self) -> None:
         """Show what an update of the LED board would install, as the session offers it.
 
-        Nothing is offered until the offer is read, so an offer that raised
-        leaves Update and Withdraw unavailable.
+        The row is shown only once an offer is read: a scope the session
+        offers nothing has no row, and an offer that raised leaves none.
         """
+        self.firmware_offered = False
         self._firmware_offer = None
         self.firmware_update_offered = False
         self.firmware_waiting = False
         self.firmware_text = 'LED Board Firmware'
         self.firmware_status = ''
         offer = _app_ctx.ctx.session.firmware_offer('led')
+        if offer is None:
+            return
+        self.firmware_offered = True
         self._firmware_offer = offer
         self.firmware_text = (
             f'LED Board Firmware: {offer.installed or "no firmware running"}; '
@@ -628,8 +628,8 @@ kv = Builder.load_string(
                 padding: dp(10), 0
 
             # Full width as well: the offer and a refusal's words need the
-            # room. Collapsed with no serial LED board, its buttons with it,
-            # so an invisible button cannot take a neighbor's click.
+            # room. Collapsed while the session makes no offer, its buttons
+            # with it, so an invisible button cannot take a neighbor's click.
             BoxLayout:
                 id: firmware_box
                 orientation: 'vertical'
