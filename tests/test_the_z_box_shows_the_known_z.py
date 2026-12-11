@@ -34,6 +34,9 @@ def control(gui_ctx):
     gui_ctx.scope.motion.move_z(3774.0)
     ctrl = VerticalControl.__new__(VerticalControl)
     ctrl.ids = {'z_position_id': _Box(), 'obj_position': _Slider()}
+    # No person's Z move on its way: the slider follows the target.
+    ctrl._next_pos = None
+    ctrl._z_request = None
     return ctrl
 
 

@@ -87,7 +87,11 @@ class VerticalControl(BoxLayout):
         # boolean describing whether the scope is currently in the process of autofocus
         self.is_autofocus = False
         self.record_autofocus_to_file = False
+        # The Z a person released or typed, gathering in the trigger until
+        # its move is submitted; then that move's request, until it answers.
+        # The slider is held at the person's value through both.
         self._next_pos = None
+        self._z_request: Operation | None = None
         # The handle each focus button's last start returned: what its Stop
         # names. The engine answers whether it is live.
         self._autofocus_run: Operation | None = None
@@ -162,13 +166,29 @@ class VerticalControl(BoxLayout):
         an autofocus gives up; ``redraw_z`` calls it for every other redraw.
         The slider is where Z is going and the text where it is. The slider
         is left alone while the user holds it, as the text is while the box
-        has focus, so a drag is not overwritten.
+        has focus, so a drag is not overwritten, and from a release or a
+        typed Z until the move it asked for has answered
+        (``_z_move_asked``), so an earlier move's position events do not
+        pull the handle back to that move's target.
         """
         slider = self.ids['obj_position']
         target = _app_ctx.ctx.lumaview.scope.motion.target_positions.get('Z')
-        if target is not None and not slider.user_interacting:
+        if target is not None and not slider.user_interacting and not self._z_move_asked():
             slider.value = target
         self._write_z_text(polled)
+
+    def _z_move_asked(self) -> bool:
+        """Whether a person's Z move is on its way: gathering in the trigger, or submitted and not answered.
+
+        Until the move is written, the API's target is the earlier move's.
+        ``submit_reported`` settles the request's ``Operation`` before it
+        posts the request's redraw to this thread, so on this thread an
+        unanswered request is one whose redraw is still to come, and that
+        redraw draws the target it answered: the person's, or the one that
+        stood when the move was refused.
+        """
+        request = self._z_request
+        return self._next_pos is not None or (request is not None and not request.done())
 
     def _z_jog(self, direction: int, coarse: bool):
         """Shared Z-axis jog handler.
@@ -231,8 +251,14 @@ class VerticalControl(BoxLayout):
         self._queue_z_move(pos)
 
     def queue_slider_position(self):
-        move_z(self._next_pos)
-        self._next_pos = None
+        # Cleared before the move is asked: a raise from it, or the locked
+        # redraw below, must not find the slider still held by the trigger.
+        pos, self._next_pos = self._next_pos, None
+        self._z_request = move_z(pos)
+        if self._z_request is None:
+            # Locked, nothing submitted, so no request's redraw will come:
+            # the slider leaves the value nobody moved to now.
+            self.update_gui()
 
     def set_bookmark(self):
         gui_logger.button('SET_Z_BOOKMARK')

@@ -467,19 +467,24 @@ def xy_gestures_offered() -> bool:
     )
 
 
-def move_z(position: float):
+def move_z(position: float) -> 'Operation | None':
     """Start Z moving to a place for a person's gesture, keeping the gesture lock in one place.
 
     Started, not waited: a gesture returns at once, and a move that fails
     on the way is the motion monitor's to report. The approach is the
     API's (``MotionAPI.start_move_z``).
+
+    Returns:
+        The request ``submit_reported`` returned, settled when the start
+        has answered, so the Z slider can hold the person's value until
+        then; None when the controls are locked and nothing was submitted.
     """
     ctx = _app_ctx.ctx
 
     if _user_motion_locked('Z'):
-        return
+        return None
 
-    gui_request.submit_reported(
+    return gui_request.submit_reported(
         lambda: ctx.scope.motion.start_move_z(position),
         lambda: _handle_ui_update_for_axis(axis='Z'),
         'MOVE_Z',

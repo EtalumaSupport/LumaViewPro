@@ -47,6 +47,9 @@ def control(gui_ctx):
         home_sim_scope(gui_ctx.scope)
     ctrl = VerticalControl.__new__(VerticalControl)
     ctrl.ids = {'z_position_id': _Box(), 'obj_position': _Slider()}
+    # No person's Z move on its way: the slider follows the target.
+    ctrl._next_pos = None
+    ctrl._z_request = None
     ctrl.motion = gui_ctx.scope.motion
     return ctrl
 
@@ -122,6 +125,9 @@ def test_a_redraw_shows_no_z_while_the_api_does_not_know_it(gui_ctx, monkeypatch
     assert motion.target_positions['Z'] is None
     ctrl = VerticalControl.__new__(VerticalControl)
     ctrl.ids = {'z_position_id': _Box(), 'obj_position': _Slider()}
+    # No person's Z move on its way: the slider follows the target.
+    ctrl._next_pos = None
+    ctrl._z_request = None
     ctrl.ids['obj_position'].value = 1234.0
     _draw_now(monkeypatch)
 
