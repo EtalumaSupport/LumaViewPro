@@ -15659,7 +15659,12 @@ A fault; bases `Fault`, `HardwareError`.
 A controller board answered, and the answer could not be read.
 
 A reply that is not the number or record asked for, or that answers
-another command: the board is talking, and what it said cannot be used.
+another command, or a line whose check does not hold: the board is
+talking, and what it said cannot be used.
+
+**Attributes**
+
+- `in_the_language`: Whether what was read shows the board writes the 5.0 language, though this line could not be read: a board found by it is that language's board failing, never another firmware's. True for every 5.0 line read whose check held and whose words could not be read; False wherever no such line was read.
 
 Reason `board_reply_unreadable`: no cause, REST 500.
 
@@ -15675,7 +15680,7 @@ complete: the board heard the command and said no.
 
 **Attributes**
 
-- `code`: The board's own error code where its firmware states one (`UNKNOWN_CMD`, `BAD_PARAM`, `RANGE`, `SAFETY`, `BUSY`, `TIMEOUT`, `HW_ERROR` or `NOT_PRESENT`); None from a firmware that states none.
+- `code`: The board's own error code where its firmware states one (`UNKNOWN_CMD`, `BAD_PARAM`, `RANGE`, `SAFETY`, `BUSY`, `TIMEOUT`, `HW_ERROR`, `NOT_PRESENT` or `BAD_CHECK`); None from a firmware that states none.
 
 Reason `board_reported_error`: no cause, REST 500.
 

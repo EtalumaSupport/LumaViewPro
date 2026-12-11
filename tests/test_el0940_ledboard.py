@@ -30,8 +30,9 @@ from _lumascope.drivers.sim_wire.backend import (
     SimWireBackend,
 )
 from _lumascope.drivers.sim_wire.port import REPL_PROMPT
+from tests.language_lines import checked
 from tests.test_el0940_motorboard import _AnsweringPort
-from tests.wire_boards import led_5_0_on_the_wire, led_by_auto_on_the_wire
+from tests.wire_boards import WatchedBackend, led_5_0_on_the_wire, led_by_auto_on_the_wire
 
 # The chip id every simulated board states.
 _SIMULATED_UID = 'e661410353494d01'
@@ -91,12 +92,13 @@ def test_a_request_is_commanded_on_the_boards_step_of_a_tenth():
     ]
 
 
-def test_the_longest_light_is_a_line_of_15_bytes():
-    """A field link takes a 15-byte line at a rate; the longest ``ON`` the
-    driver can send is a channel of one digit at 999.9 mA."""
+def test_the_longest_light_is_a_line_of_24_bytes():
+    """The longest ``ON`` the driver can send, a channel of one digit at
+    999.9 mA, is 24 bytes with its check: inside the 29 that came through
+    the LED board's bridge whole on two units."""
     longest = build_request('ON', ('7', current_text(commanded_tenths(999.9))), 'zz')
-    assert longest == b'>ON 7 999.9#zz\n'
-    assert len(longest) == 15
+    assert longest == checked('>ON 7 999.9#zz').encode() + b'\n'
+    assert len(longest) == 24
 
 
 @pytest.mark.firmware_tier
@@ -256,25 +258,58 @@ class _OneLedPortBackend:
         return self._port
 
 
-def test_a_5_0_led_board_that_states_no_limits_fails_the_connect():
-    # a stand-in by design: every LED build states its limits in INFO, so
-    # no simulated board can leave them out (a simulator gap: no fault
-    # removes a key from a reply).
-    port = _AnsweringPort({'INFO': ['+ HEAP INFO OFF ON REPL', 'OK board=led fw=5.0.0 proto=1']})
+def test_a_whole_info_the_driver_cannot_read_is_that_5_0_board_failing_and_its_port_closed():
+    """A line whose check held is the 5.0 language's, so an ``INFO`` answer
+    the driver cannot read is that board failing, never no 5.0 board found,
+    and the port it opened is closed: a port left open refuses every later
+    open of it in the process."""
+    # a stand-in by design: every LED build answers INFO whole and in its
+    # shape, so no simulated board can write these (a simulator gap: the
+    # change faults change letters and digits, which breaks the check).
+    answers = {
+        'no limits': ['+ HEAP INFO OFF ON REPL', 'OK board=led fw=5.0.0 proto=1'],
+        'a word that is no key=value': [
+            '+ HEAP INFO OFF ON REPL',
+            'OK board=led fw5.0.0 proto=1 channels=8',
+        ],
+        'a line of none of the four kinds': ['WHAT board=led', 'OK board=led fw=5.0.0 proto=1'],
+        'an ERR with no code': ['ERR'],
+    }
+    told = {}
+    for name, lines in answers.items():
+        port = _AnsweringPort({'INFO': lines})
+        with pytest.raises(BoardReplyUnreadableError) as raised:
+            El0940LedBoard(backend=_OneLedPortBackend(port))
+        told[name] = (raised.value.in_the_language, port.closed)
 
-    with pytest.raises(BoardReplyUnreadableError, match='no channels, max or total'):
-        El0940LedBoard(backend=_OneLedPortBackend(port))
+    assert told == dict.fromkeys(answers, (True, True))
 
 
-def test_an_info_holding_a_word_that_is_no_key_value_closes_the_port_it_opened():
-    """A port left open refuses every later open of it in the process, so
-    the connect closes it whatever its judgement of the answer raised."""
-    # a stand-in by design: no simulator fault changes a reply's '=' (a
-    # simulator gap: the change faults change letters and digits alone).
-    port = _AnsweringPort(
-        {'INFO': ['+ HEAP INFO OFF ON REPL', 'OK board=led fw5.0.0 proto=1 channels=8']}
-    )
+@pytest.mark.firmware_tier
+def test_a_5_0_boards_damaged_answer_at_connect_is_that_board_failing_and_its_port_closed():
+    """A changed byte in ``INFO``'s data line, or in its ``OK`` after a whole
+    data line: the 5.0 driver raises it as a 5.0 board failing, never as no
+    5.0 board found, with the port closed, so the next try opens it."""
+    told = {}
+    for line in (0, 1):
+        backend = WatchedBackend(
+            None, led=LedBoardSpec('LS850T', firmware='5.0', build=FIELD_LED_BUILD)
+        )
+        backend.led_board.change_next_reply(2, line=line)
+        with pytest.raises(BoardReplyUnreadableError, match='check does not hold') as raised:
+            El0940LedBoard(backend=backend)
+        board = El0940LedBoard(backend=backend)
+        board.disconnect()
+        told[line] = (raised.value.in_the_language, backend.opened[0].is_open, board.found)
+    assert told == {0: (True, False, True), 1: (True, False, True)}
 
-    board = El0940LedBoard(backend=_OneLedPortBackend(port))
 
-    assert (board.found, port.closed) == (False, True)
+@pytest.mark.firmware_tier
+def test_a_light_whose_request_is_changed_on_its_way_is_refused_and_lights_nothing():
+    board, backend = led_5_0_on_the_wire(oracle=True)
+    backend.led_board.change_next_request(1)
+
+    with pytest.raises(BoardReportedError) as refused:
+        board.led_on(3, 100.5)
+
+    assert (refused.value.code, _codes(backend)) == ('BAD_CHECK', [0] * 8)

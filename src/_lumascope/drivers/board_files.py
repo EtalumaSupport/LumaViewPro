@@ -42,9 +42,10 @@ from _lumascope.drivers.board_link import (
     OK,
     REPLY_TIMEOUT_S,
     build_request,
-    is_a_status_line_of_this_language,
+    is_a_line_of_this_language,
     key_values,
     read_line,
+    take_check,
 )
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
@@ -184,6 +185,10 @@ class BoardFiles:
             that answered nothing, at its prompt among them.
         answered: The lines the restarted firmware answered ``INFO`` with;
             empty until `close` has returned.
+
+    Both keep a 5.0 board's lines as it wrote them, their checks included:
+    they are the record. Every line of the 5.0 language in them is whole,
+    one whose check does not hold being raised where it is read.
     """
 
     def __init__(self, backend: SerialBackend, port: str, label: str):
@@ -193,6 +198,8 @@ class BoardFiles:
             BoardPortFailedError: the port could not be opened (another
                 program holds it, the board is gone, or the backend's
                 boards have no files), or it failed.
+            BoardReplyUnreadableError: a 5.0 board's answer to ``INFO`` or
+                to ``REPL`` was damaged; nothing was written.
             BoardReportedError: a 5.0 board refused ``REPL``.
             BoardNoReplyError: the board did not enter the raw REPL.
         """
@@ -347,6 +354,8 @@ class BoardFiles:
                 is running, and what the board printed, its traceback, is in
                 the words.
             BoardNoReplyError: no firmware answered in ``FIRMWARE_ANSWER_S``.
+            BoardReplyUnreadableError: a 5.0 firmware answered, and its
+                answer was damaged.
             BoardPortFailedError: the port failed.
         """
         try:
@@ -399,11 +408,16 @@ class BoardFiles:
         A field firmware's answer, either REPL's and silence all go to the
         entry, which interrupts a running program and takes a board at
         either REPL. The answer that decided is kept as ``opened``.
+
+        Raises:
+            BoardReplyUnreadableError: a 5.0 board answered, and a line of
+                its answer was damaged.
         """
         deadline = time.monotonic() + OPENING_ASK_S
         while time.monotonic() < deadline:
             lines = self._ask_info()
-            if any(is_a_status_line_of_this_language(line) for line in lines):
+            if any(is_a_line_of_this_language(line) for line in lines):
+                self._judge_the_5_0_lines(lines, "the opening's INFO")
                 self.opened = tuple(lines)
                 return True
             if any(INFO_ANSWER_MARK in line for line in lines):
@@ -423,6 +437,7 @@ class BoardFiles:
         Raises:
             BoardReportedError: the board answered ``ERR`` and is still in
                 its loop.
+            BoardReplyUnreadableError: a line of the language came damaged.
             BoardNoReplyError: no status line came, or no prompt after it.
         """
         request = build_request('REPL', (), _REPL_REQUEST_ID)
@@ -434,7 +449,9 @@ class BoardFiles:
                 raise self._failure(
                     BoardNoReplyError, f'{request!r}: no status line in {REPLY_TIMEOUT_S} s'
                 )
-            line = read_line(raw)
+            if not is_a_line_of_this_language(raw.decode('ascii', 'replace')):
+                continue
+            line = read_line(self._checked(raw, f'{request!r}'))
             if line is None or line.request_id != _REPL_REQUEST_ID:
                 continue
             if line.kind == ERR:
@@ -469,6 +486,10 @@ class BoardFiles:
         nothing on the line feed ``INFO`` ends with, so it never answers.
         The prompt printed before the restart, on leaving the raw REPL, is
         finished by the restart's line and is not that one.
+
+        Raises:
+            BoardReplyUnreadableError: a line of the 5.0 language in the
+                answer was damaged.
         """
         deadline = time.monotonic() + FIRMWARE_ANSWER_S
         start_up_line_read = False
@@ -483,10 +504,11 @@ class BoardFiles:
                     'after the restart the board is at the MicroPython prompt: no firmware '
                     f'is running; it printed: {self._printed_since_the_restart()}',
                 )
+            self._judge_the_5_0_lines(lines, "the restarted firmware's INFO")
             if any(_info_of_a_5_0_board(line) is not None for line in lines):
                 # Its reply alone: the restart's own print is read in the
                 # same window, and is no line of the 5.0 language.
-                return tuple(line for line in lines if read_line(line.encode('ascii', 'replace')))
+                return tuple(line for line in lines if is_a_line_of_this_language(line))
             if any(INFO_ANSWER_MARK in line for line in lines):
                 if was_read:
                     return tuple(lines)
@@ -509,6 +531,30 @@ class BoardFiles:
         return ' / '.join(
             line.strip() for line in since.splitlines() if line.strip() not in ('', '>>>')
         )
+
+    def _judge_the_5_0_lines(self, lines: list[str], doing: str) -> None:
+        """Verify the check of each line of the 5.0 language in ``lines``.
+
+        Raises:
+            BoardReplyUnreadableError: one's check does not hold.
+        """
+        for line in lines:
+            if is_a_line_of_this_language(line):
+                self._checked(line.encode('ascii', 'replace'), doing)
+
+    def _checked(self, line: bytes, doing: str) -> bytes:
+        """``line`` without its check (`take_check`), a failure raised as
+        the session's, with what the board last sent logged beside it.
+
+        Raises:
+            BoardReplyUnreadableError: its check does not hold.
+        """
+        try:
+            return take_check(line, doing)
+        except BoardReplyUnreadableError as ex:
+            raise self._failure(
+                BoardReplyUnreadableError, str(ex), in_the_language=ex.in_the_language
+            ) from ex
 
     def _ask_info(self) -> list[str]:
         """Write ``INFO`` as the plain line and return the whole lines read
@@ -610,8 +656,16 @@ class BoardFiles:
 
 def _info_of_a_5_0_board(text: str) -> dict[str, str] | None:
     """What a 5.0 board's ``OK`` to ``INFO`` states, by key; None for any
-    other line. Such an answer states ``board=``."""
-    line = read_line(text.encode('ascii', 'replace'))
+    other line. Such an answer states ``board=``.
+
+    Raises:
+        BoardReplyUnreadableError: a line of the 5.0 language whose check
+            does not hold; the session raises those where it reads them,
+            so ``opened`` and ``answered`` hold none.
+    """
+    if not is_a_line_of_this_language(text):
+        return None
+    line = read_line(take_check(text.strip().encode('ascii', 'replace'), 'an INFO answer'))
     if line is None or line.kind != OK:
         return None
     stated = key_values(' '.join(word for word in line.words.split() if '=' in word))

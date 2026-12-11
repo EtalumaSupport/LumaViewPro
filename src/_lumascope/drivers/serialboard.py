@@ -21,7 +21,7 @@ import threading
 
 from _lumascope.lib import profile_trace
 from _lumascope.drivers import host_clock
-from _lumascope.drivers.board_link import is_a_status_line_of_this_language
+from _lumascope.drivers.board_link import is_a_line_of_this_language
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, HardwareError
 from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
 
@@ -786,7 +786,7 @@ class SerialBoard:
 
         # Board is responding -- mark it even if we can't parse a version
         self.firmware_responding = True
-        self.speaks_5_0 = any(is_a_status_line_of_this_language(line) for line in resp_lines)
+        self.speaks_5_0 = any(is_a_line_of_this_language(line) for line in resp_lines)
 
         # v3.0 STUB: JSON Lines protocol detection
         if resp_stripped.startswith('{'):

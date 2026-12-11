@@ -27,10 +27,15 @@ from _lumascope.drivers.serial_backend import PYSERIAL
 from _lumascope.drivers.sim_wire.backend import LED_DEVICE, SimWireBackend
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
+from tests.language_lines import checked
 
 # The field LED firmware's answer to INFO, and a 5.0 board's.
 FIELD_INFO = ['Etaluma LED Controller', 'Firmware: 2024-02-01', 'EL-0940-01']
-FIVE_INFO = ['OK fw=5.0.1 board=led proto=1']
+FIVE_INFO = [checked('OK fw=5.0.1 board=led proto=1')]
+# The file session's one request in the 5.0 language, as the board receives
+# it, and the board's OK to it.
+REPL = checked('>REPL#bf')
+REPL_OK = [checked('OK #bf')]
 
 # Every byte value, the control bytes the raw REPL acts on among them.
 EVERY_BYTE = bytes(range(256)) * 12
@@ -162,25 +167,43 @@ def test_a_board_left_at_its_prompt_fails_the_close_at_once_with_what_it_printed
 def test_a_5_0_board_is_sent_repl_and_no_entry_byte_before_its_prompt(file_ports):
     board = _scripted(
         file_ports,
-        answers={'INFO': FIVE_INFO, '>REPL#bf': ['OK #bf']},
+        answers={'INFO': FIVE_INFO, REPL: REPL_OK},
         catches_ctrl_c=True,
-        leaves_on='>REPL#bf',
+        leaves_on=REPL,
     )
 
     files = _on_the_script()
 
     sent = board.sent()
-    assert b'>REPL#bf\n' in sent
-    assert b'\x03' not in sent[: sent.index(b'>REPL#bf\n')]
-    assert b'\x01' not in sent[: sent.index(b'>REPL#bf\n')]
+    assert REPL.encode() + b'\n' in sent
+    assert b'\x03' not in sent[: sent.index(REPL.encode() + b'\n')]
+    assert b'\x01' not in sent[: sent.index(REPL.encode() + b'\n')]
     assert board.state == 'raw'
     files.leave_running('pass')
+
+
+def test_a_5_0_boards_damaged_answer_at_the_opening_is_raised_before_any_write(file_ports):
+    """A line of the language whose check does not hold is the board
+    failing: the opening raises it with the port closed, and nothing but
+    its INFO was sent."""
+    damaged = FIVE_INFO[0].replace('fw=5.0.1', 'fw=5.0.7')
+    board = _scripted(
+        file_ports,
+        answers={'INFO': [damaged], REPL: REPL_OK},
+        catches_ctrl_c=True,
+        leaves_on=REPL,
+    )
+
+    with pytest.raises(BoardReplyUnreadableError, match='check does not hold') as told:
+        _on_the_script()
+
+    assert (told.value.in_the_language, board.sent(), board.closed) == (True, b'INFO\n', True)
 
 
 def test_a_5_0_board_that_refuses_repl_raises_its_refusal_and_the_port_is_closed(file_ports):
     board = _scripted(
         file_ports,
-        answers={'INFO': FIVE_INFO, '>REPL#bf': ['ERR HW_ERROR the lights did not go dark#bf']},
+        answers={'INFO': FIVE_INFO, REPL: [checked('ERR HW_ERROR the lights did not go dark #bf')]},
         catches_ctrl_c=True,
     )
 
@@ -216,13 +239,13 @@ def test_the_opening_keeps_what_the_running_firmware_answered_and_nothing_from_a
     """A 5.0 board's answer states its board, build and chip; a field
     board's states none of them; a board at its prompt or silent answered
     nothing."""
-    five = ['OK board=led fw=5.0.0 build=cd061785 proto=1 mp=1.19.1 uid=e661410353494d01']
+    five = [checked('OK board=led fw=5.0.0 build=cd061785 proto=1 mp=1.19.1 uid=e661410353494d01')]
     cases = {
         'a 5.0 board': (
             {
-                'answers': {'INFO': five, '>REPL#bf': ['OK #bf']},
+                'answers': {'INFO': five, REPL: REPL_OK},
                 'catches_ctrl_c': True,
-                'leaves_on': '>REPL#bf',
+                'leaves_on': REPL,
             },
             tuple(five),
         ),
@@ -286,9 +309,9 @@ def test_a_field_firmware_with_no_start_up_print_is_answered_on_its_second_info(
 def test_a_5_0_boards_ok_stating_its_board_is_the_answer_at_once(file_ports):
     board = _scripted(
         file_ports,
-        answers={'INFO': FIVE_INFO, '>REPL#bf': ['OK #bf']},
+        answers={'INFO': FIVE_INFO, REPL: REPL_OK},
         catches_ctrl_c=True,
-        leaves_on='>REPL#bf',
+        leaves_on=REPL,
     )
     files = _on_the_script()
 

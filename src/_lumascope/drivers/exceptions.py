@@ -95,7 +95,16 @@ class BoardReplyUnreadableError(Fault, HardwareError):
     """A controller board answered, and the answer could not be read.
 
     A reply that is not the number or record asked for, or that answers
-    another command: the board is talking, and what it said cannot be used.
+    another command, or a line whose check does not hold: the board is
+    talking, and what it said cannot be used.
+
+    Attributes:
+        in_the_language: Whether what was read shows the board writes the
+            5.0 language, though this line could not be read: a board found
+            by it is that language's board failing, never another
+            firmware's. True for every 5.0 line read whose check held and
+            whose words could not be read; False wherever no such line was
+            read.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'board_reply_unreadable': None}
@@ -107,6 +116,10 @@ class BoardReplyUnreadableError(Fault, HardwareError):
         'the answer. Try again; if it happens again, restart LumaViewPro.'
     )
 
+    def __init__(self, words: str, *, in_the_language: bool = False):
+        super().__init__(words)
+        self.in_the_language = in_the_language
+
 
 class BoardReportedError(Fault, HardwareError):
     """A controller board answered that it could not do what it was asked.
@@ -117,8 +130,8 @@ class BoardReportedError(Fault, HardwareError):
     Attributes:
         code: The board's own error code where its firmware states one
             (``UNKNOWN_CMD``, ``BAD_PARAM``, ``RANGE``, ``SAFETY``, ``BUSY``,
-            ``TIMEOUT``, ``HW_ERROR`` or ``NOT_PRESENT``); None from a
-            firmware that states none.
+            ``TIMEOUT``, ``HW_ERROR``, ``NOT_PRESENT`` or ``BAD_CHECK``); None
+            from a firmware that states none.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'board_reported_error': None}

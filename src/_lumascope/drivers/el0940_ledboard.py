@@ -112,7 +112,8 @@ class El0940LedBoard(LinkedBoard):
         except (KeyError, ValueError) as ex:
             self.disconnect()
             raise BoardReplyUnreadableError(
-                f'INFO: the board stated no channels, max or total: {self.info}'
+                f'INFO: the board stated no channels, max or total: {self.info}',
+                in_the_language=True,
             ) from ex
         logger.info(
             f'{self.LABEL} Connected on {self.port}: firmware {self.firmware_version}, '

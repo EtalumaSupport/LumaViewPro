@@ -3,12 +3,12 @@
 and its reply read to the end.
 
 A request is one line: a start character, a verb, its arguments separated by
-single spaces, an id, a line feed.
+single spaces, an id, a check, a line feed.
 
-    >ON 5 999.5#k3
+    >ON 5 999.5#k3*1a2b3c4d
 
-A reply is zero or more data lines and then exactly one status line. A
-line's first word says which it is:
+A reply is zero or more data lines and then exactly one status line, each
+line ending in its check. A line's first word says which it is:
 
     OK    the status line of a request that was done; its values, the id last
     ERR   the status line of a request that was refused; a code, words, the id
@@ -17,6 +17,13 @@ line's first word says which it is:
 
 The status line carrying the request's id is the end of its reply: nothing
 here counts lines or waits out a pause.
+
+The check is ``*`` and eight lower-case hex digits, the CRC-32 of the line's
+bytes before it (a request's after its start character), so a line changed
+on its way is told from a whole one. Every line read is judged by its check
+before anything reads it: a line whose check does not hold is the board
+failing, raised, and never read for a value. The board refuses a request
+whose check does not hold with ``BAD_CHECK`` and does not do it.
 
 The start character tells the board a line starts here, so a piece of an
 earlier request the board still holds is dropped and never joined to this
@@ -41,6 +48,7 @@ import itertools
 import logging
 import threading
 import time
+import zlib
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -72,9 +80,14 @@ REPLY_TIMEOUT_S = 1.0
 # can run.
 READ_TICK_S = 0.05
 
-# The longest line a board takes, its start character and its line feed
-# included; a longer one is refused whole by the board.
+# The longest line a board takes, its start character, its check and its
+# line feed included; a longer one is refused whole by the board.
 LINE_LIMIT = 64
+
+# A line's check: '*' and eight lower-case hex digits, its last nine bytes.
+_CHECK_MARK = b'*'
+_CHECK_LENGTH = 9
+_HEX_DIGITS = frozenset(b'0123456789abcdef')
 
 OK = 'OK'
 ERR = 'ERR'
@@ -83,14 +96,29 @@ UNSOLICITED = '!'
 
 # Every code a refusal carries.
 ERROR_CODES = frozenset(
-    {'BAD_PARAM', 'UNKNOWN_CMD', 'HW_ERROR', 'RANGE', 'SAFETY', 'BUSY', 'TIMEOUT', 'NOT_PRESENT'}
+    {
+        'BAD_PARAM',
+        'UNKNOWN_CMD',
+        'HW_ERROR',
+        'RANGE',
+        'SAFETY',
+        'BUSY',
+        'TIMEOUT',
+        'NOT_PRESENT',
+        'BAD_CHECK',
+    }
 )
 
 _ID_CHARACTERS = '0123456789abcdefghijklmnopqrstuvwxyz'
 _VERB_CHARACTERS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')
-# The start character and the id's mark are their marks and nothing else, in
-# either direction.
-_MARKS = frozenset('>#')
+# The start character, the id's mark and the check's are their marks and
+# nothing else, in either direction.
+_MARKS = frozenset('>#*')
+
+
+def check_of(data: bytes) -> bytes:
+    """The check of ``data``: its CRC-32 as eight lower-case hex digits."""
+    return b'%08x' % zlib.crc32(data)
 
 
 def build_request(verb: str, arguments: tuple[str, ...], request_id: str) -> bytes:
@@ -100,19 +128,21 @@ def build_request(verb: str, arguments: tuple[str, ...], request_id: str) -> byt
         ValueError: the grammar does not allow the request (a verb that is
             not upper-case letters and digits, an argument that is empty or
             holds a space, a mark or a character that is not printable
-            ASCII, an id that is not one or two of 0-9a-z), or its line is
-            longer than ``LINE_LIMIT``.
+            ASCII, an id that is not one or two of 0-9a-z), or its line,
+            its check counted, is longer than ``LINE_LIMIT``.
     """
     if not verb or not _VERB_CHARACTERS.issuperset(verb):
         raise ValueError(f'a verb is upper-case letters and digits, not {verb!r}')
     for argument in arguments:
         if not argument or not all('!' <= c <= '~' and c not in _MARKS for c in argument):
             raise ValueError(
-                f'an argument of {verb} is printable ASCII with no space, > or #, not {argument!r}'
+                f'an argument of {verb} is printable ASCII with no space, >, # or *, '
+                f'not {argument!r}'
             )
     if not 1 <= len(request_id) <= 2 or not set(_ID_CHARACTERS).issuperset(request_id):
         raise ValueError(f'an id is one or two of 0-9a-z, not {request_id!r}')
-    line = f'>{" ".join((verb, *arguments))}#{request_id}\n'.encode('ascii')
+    request = f'{" ".join((verb, *arguments))}#{request_id}'.encode('ascii')
+    line = b'>' + request + _CHECK_MARK + check_of(request) + b'\n'
     if len(line) > LINE_LIMIT:
         raise ValueError(f'a request is at most {LINE_LIMIT} bytes; {line!r} is {len(line)}')
     return line
@@ -135,8 +165,8 @@ class ReplyLine:
 
 
 def read_line(line: bytes) -> ReplyLine | None:
-    """Read one whole line, without its line feed; None when it is none of
-    the four kinds."""
+    """Read one whole line, without its line feed and its check
+    (`take_check`); None when it is none of the four kinds."""
     try:
         text = line.decode('ascii')
     except UnicodeDecodeError:
@@ -151,33 +181,75 @@ def read_line(line: bytes) -> ReplyLine | None:
     return ReplyLine(kind, words.rstrip(' '), request_id if mark else None)
 
 
-def is_a_status_line_of_this_language(text: str) -> bool:
-    """Whether ``text`` is a status line only a 5.0 board writes: an ``OK``
-    stating ``board=``, as ``INFO``'s does, or an ``ERR`` carrying one of
-    the language's codes.
+def _has_a_check(line: bytes) -> bool:
+    """Whether ``line`` ends in a check's shape, whether or not it holds."""
+    return (
+        len(line) >= _CHECK_LENGTH
+        and line[-_CHECK_LENGTH:-8] == _CHECK_MARK
+        and _HEX_DIGITS.issuperset(line[-8:])
+    )
 
-    For a driver of another language that has asked ``INFO`` its own way and
-    must tell whose board answered.
-    """
-    line = read_line(text.strip().encode('ascii', 'replace'))
-    if line is None:
+
+def _is_a_line_of_this_language(line: bytes) -> bool:
+    if not _has_a_check(line):
         return False
-    if line.kind == OK:
-        return any(word.startswith('board=') for word in line.words.split())
-    return line.kind == ERR and line.words.partition(' ')[0] in ERROR_CODES
+    return line[:-_CHECK_LENGTH].partition(b' ')[0] in (b'OK', b'ERR', b'+', b'!')
+
+
+def is_a_line_of_this_language(text: str) -> bool:
+    """Whether ``text`` is a line only a 5.0 board writes: one of the
+    language's four kinds, ending in a check's shape, whether or not the
+    check holds.
+
+    No field firmware's line meets it: theirs begin ``RE:``, ``Firmware:``
+    or prose, and their echo of a request is upper-cased. For a driver of
+    another language that has asked ``INFO`` its own way and must tell
+    whose board answered, and for the file session's readers.
+    """
+    return _is_a_line_of_this_language(text.strip().encode('ascii', 'replace'))
+
+
+def take_check(line: bytes, where: str, *, after_a_whole_line: bool = False) -> bytes:
+    """``line``, a whole line a board wrote without its line feed, with its
+    check verified and taken off.
+
+    Args:
+        line: The line.
+        where: Who read it, and for what, as the words of a failure begin.
+        after_a_whole_line: Whether a whole line of this language came
+            before it in the same reply, which tells that the board writes
+            the language though this line no longer looks it.
+
+    Raises:
+        BoardReplyUnreadableError: the check does not hold, or the line has
+            none; ``in_the_language`` says whether the board wrote the
+            language: the line meets `is_a_line_of_this_language`, or
+            ``after_a_whole_line``.
+    """
+    body = line[:-_CHECK_LENGTH]
+    if _has_a_check(line) and line[-8:] == check_of(body):
+        return body
+    failed = 'its check does not hold' if _has_a_check(line) else 'it carries no check'
+    raise BoardReplyUnreadableError(
+        f'{where}: the board wrote {line!r}, and {failed}',
+        in_the_language=_is_a_line_of_this_language(line) or after_a_whole_line,
+    )
 
 
 def key_values(words: str) -> dict[str, str]:
-    """``key=value`` words by key.
+    """``key=value`` words by key, of a 5.0 line whose check held.
 
     Raises:
-        BoardReplyUnreadableError: a word holds no ``=``.
+        BoardReplyUnreadableError: a word holds no ``=``; ``in_the_language``,
+            the line having been whole.
     """
     stated = {}
     for word in words.split():
         key, mark, value = word.partition('=')
         if not mark:
-            raise BoardReplyUnreadableError(f'the word {word!r} of {words!r} is no key=value')
+            raise BoardReplyUnreadableError(
+                f'the word {word!r} of {words!r} is no key=value', in_the_language=True
+            )
         stated[key] = value
     return stated
 
@@ -237,9 +309,11 @@ class BoardLink:
                 is over ``LINE_LIMIT``; nothing was written.
             BoardNoReplyError: no status line carrying this request's id came
                 in time. The board may or may not have done the request.
-            BoardReportedError: the board answered ``ERR``; ``code`` is its code.
-            BoardReplyUnreadableError: the board wrote a whole line that is
-                none of the four kinds.
+            BoardReportedError: the board answered ``ERR``; ``code`` is its code,
+                ``BAD_CHECK`` for a request that reached it changed.
+            BoardReplyUnreadableError: the board wrote a whole line whose
+                check does not hold, or that has none, or that is none of
+                the four kinds; ``in_the_language`` as `take_check` says.
             BoardPortFailedError: the port failed.
         """
         with self._lock:
@@ -279,6 +353,7 @@ class BoardLink:
         self, request: bytes, request_id: str, deadline: float, timeout_s: float
     ) -> Reply:
         data: list[str] = []
+        whole_line_read = False
         while True:
             raw = self._next_line(deadline)
             if raw is None:
@@ -286,10 +361,12 @@ class BoardLink:
                     f'{self._label}: {request!r}: no status line in {timeout_s} s'
                     + (f'; holding the piece {bytes(self._unread)!r}' if self._unread else '')
                 )
+            raw = take_check(raw, f'{self._label}: {request!r}', after_a_whole_line=whole_line_read)
+            whole_line_read = True
             line = read_line(raw)
             if line is None:
                 raise BoardReplyUnreadableError(
-                    f'{self._label}: {request!r}: the board wrote {raw!r}'
+                    f'{self._label}: {request!r}: the board wrote {raw!r}', in_the_language=True
                 )
             if line.kind == UNSOLICITED:
                 _serial_log.info('%s: unsolicited: %r', self._label, raw)
@@ -310,7 +387,8 @@ class BoardLink:
                 code = line.words.partition(' ')[0]
                 if not code:
                     raise BoardReplyUnreadableError(
-                        f'{self._label}: {request!r}: an ERR with no code: {raw!r}'
+                        f'{self._label}: {request!r}: an ERR with no code: {raw!r}',
+                        in_the_language=True,
                     )
                 raise BoardReportedError(
                     f'{self._label}: {request!r}: the board answered {raw!r}', code=code
@@ -368,7 +446,9 @@ class LinkedBoard:
 
     Raises:
         HardwareError: a port with the board's identity failed while it was
-            asked, or its board refused ``INFO``; the port is closed first.
+            asked, its board refused ``INFO``, or a 5.0 board's answer was
+            damaged (``BoardReplyUnreadableError`` stating
+            ``in_the_language``); the port is closed first.
     """
 
     USB_ID: ClassVar[tuple[int, int]]
@@ -404,9 +484,17 @@ class LinkedBoard:
                 reply = link.ask('INFO', timeout_s=REPLY_TIMEOUT_S)
                 stated = key_values(reply.values)
             except (BoardNoReplyError, BoardReplyUnreadableError) as ex:
+                link.close()
+                if isinstance(ex, BoardReplyUnreadableError) and ex.in_the_language:
+                    # A 5.0 board whose answer was damaged: it is this
+                    # language's board failing, never another firmware's.
+                    logger.warning(
+                        f'{self.LABEL} {info.device} is a 5.0 board and its answer to INFO '
+                        f'was damaged; closed ({ex})'
+                    )
+                    raise
                 # Not this language: a field board, or a board answering
                 # nothing. The field driver is the one that judges those.
-                link.close()
                 logger.info(f'{self.LABEL} {info.device} is not a 5.0 board; closed ({ex})')
                 continue
             except BaseException:

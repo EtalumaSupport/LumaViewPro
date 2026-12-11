@@ -14,9 +14,11 @@ import time
 import pytest
 from serial.tools.list_ports_common import ListPortInfo
 
+from _lumascope.drivers.board_link import take_check
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.exceptions import (
     BoardPortFailedError,
+    BoardReplyUnreadableError,
     BoardReportedError,
     MotionNotCompletedError,
 )
@@ -30,6 +32,7 @@ from _lumascope.drivers.sim_wire.backend import (
     SimWireBackend,
 )
 from _lumascope.drivers.sim_wire.port import EmulatedBoard, RegisterWrite
+from tests.language_lines import checked
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.wire_boards import motor_5_0_on_the_wire, motor_by_auto_on_the_wire
 
@@ -273,12 +276,13 @@ class _AnsweringPort:
         return len(self._unread)
 
     def write(self, data):
-        request, _, request_id = data[1:-1].decode().partition('#')
+        checked_request = take_check(data[1:-1], 'the answering port')
+        request, _, request_id = checked_request.decode().partition('#')
         verb = request.split()[0]
         self.asked.append(verb)
         *lines, status = self._answers[verb]
         self._unread += ''.join(
-            f'{line}\n' for line in (*lines, f'{status} #{request_id}')
+            f'{checked(line)}\n' for line in (*lines, f'{status} #{request_id}')
         ).encode()
 
     def read(self, size=1):
@@ -328,6 +332,37 @@ def test_a_home_still_running_past_the_boards_bound_is_stopped_and_fails():
         board.home()
 
     assert port.asked[-1] == 'STOP'
+
+
+def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
+    """A line whose check held is the 5.0 language's, so a ``CONFIG``,
+    ``POS`` or ``HOME`` answer in a shape the driver cannot read is raised
+    stating the board writes the language."""
+    # a stand-in by design: the motor build writes every answer in its
+    # shape, so no simulated board can write another (a simulator gap: no
+    # fault removes a key from a reply).
+    unit = {
+        'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+        'CONFIG': [
+            '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
+            'amax=30000 dmax=30000 vmax=800000 vstop=10',
+            'OK',
+        ],
+        'HOME': ['OK bound_ms=100'],
+        'POS': ['OK X=5,9,20'],
+        'STOP': ['OK'],
+    }
+    unreadable = {'CONFIG': ['+ X present=1', 'OK'], 'POS': ['OK X=5'], 'HOME': ['OK']}
+    told = {}
+    for verb, answer in unreadable.items():
+        port = _AnsweringPort({**unit, verb: answer})
+        with pytest.raises(BoardReplyUnreadableError, match=verb) as raised:
+            El0940MotorBoard(
+                motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=_OnePortBackend(port)
+            ).home()
+        told[verb] = raised.value.in_the_language
+
+    assert told == dict.fromkeys(unreadable, True)
 
 
 @pytest.mark.firmware_tier

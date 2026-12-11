@@ -123,7 +123,9 @@ def read_positions(values: str) -> dict[str, AxisNow]:
             axes[axis] = AxisNow(int(count), int(target), int(flags, 16), ended_short)
         return axes
     except ValueError as ex:
-        raise BoardReplyUnreadableError(f'POS: the board answered {values!r}') from ex
+        raise BoardReplyUnreadableError(
+            f'POS: the board answered {values!r}', in_the_language=True
+        ) from ex
 
 
 def read_parts(data: tuple[str, ...]) -> dict[str, AxisPart]:
@@ -149,7 +151,9 @@ def read_parts(data: tuple[str, ...]) -> dict[str, AxisPart]:
             )
         return parts
     except (KeyError, ValueError) as ex:
-        raise BoardReplyUnreadableError(f'CONFIG: the board answered {data!r}') from ex
+        raise BoardReplyUnreadableError(
+            f'CONFIG: the board answered {data!r}', in_the_language=True
+        ) from ex
 
 
 # Tried after the field driver, which meets every EL-0940 motor board first,
@@ -441,7 +445,9 @@ class El0940MotorBoard(LinkedBoard):
         try:
             bound_s = int(key_values(self._ask('HOME', *axes).values)['bound_ms']) / 1000
         except (KeyError, ValueError) as ex:
-            raise BoardReplyUnreadableError(f'{what}: the board stated no bound') from ex
+            raise BoardReplyUnreadableError(
+                f'{what}: the board stated no bound', in_the_language=True
+            ) from ex
         deadline = time.monotonic() + bound_s
         homing = axes or tuple(self._parts)
         while True:
