@@ -167,6 +167,8 @@ class MotionPanel(Panel):
         self._z_slider_settle.setSingleShot(True)
         self._z_slider_settle.setInterval(_Z_SLIDER_SETTLE_MS)
         self._z_slider_settle.timeout.connect(self._move_to_slider_z)
+        # The person's last Z move once it is submitted, until it answers.
+        self._z_request: Operation | None = None
 
         motion = self.session.scope.motion
         motion.add_position_listener(self._position_changed)
@@ -466,12 +468,20 @@ class MotionPanel(Panel):
         gui_logger.display('Z_POSITION_KNOWN', z.position_um is not None)
         self._z_box.show_text('--' if z.position_um is None else format(z.position_um, '.2f'))
         # The slider is where Z is going; it is left alone while a person
-        # holds it or a move they asked for is gathering.
+        # holds it, while a move they asked for gathers in the settle, and
+        # until that move's request has answered: until the move is written
+        # the API's target is the earlier move's, and drawing it would pull
+        # the handle back. ``submit_reported`` settles the request before it
+        # runs the request's redraw, so that redraw draws the target the
+        # request answered: the person's, or the one that stood when the move
+        # was refused.
         target = self.session.scope.motion.target_positions.get('Z')
+        request = self._z_request
         if (
             target is not None
             and not self._z_slider.isSliderDown()
             and self._z_slider_value is None
+            and (request is None or request.done())
         ):
             blocked = self._z_slider.blockSignals(True)
             self._z_slider.setValue(round(target * _Z_SLIDER_STEPS_PER_UM))
@@ -537,7 +547,13 @@ class MotionPanel(Panel):
 
     def _move_z(self, um: float) -> None:
         motion = self.session.scope.motion
-        gestures.submit_move(self.session, 'MOVE_Z', lambda: motion.start_move_z(um), self.redraw)
+        self._z_request = gestures.submit_move(
+            self.session, 'MOVE_Z', lambda: motion.start_move_z(um), self.redraw
+        )
+        if self._z_request is None:
+            # Locked, nothing submitted, so no request's redraw will come: the
+            # slider leaves the value nobody moved to now.
+            self.redraw()
 
     def _plate_clicked(self, x_mm: float, y_mm: float) -> None:
         # Not offered without an XY stage or while the controls are locked, as Kivy's.

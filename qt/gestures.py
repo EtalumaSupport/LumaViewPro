@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from _lumascope.modules import gui_request
 
 if TYPE_CHECKING:
+    from _lumascope.modules.operation import Operation
     from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP')
@@ -42,11 +43,17 @@ def submit_move(
     label: str,
     call: Callable[[], object],
     redraw: Callable[[], None] | None = None,
-) -> None:
-    """Start a person's move ``call`` on the motion lane, reported under ``label``; nothing while locked."""
+) -> Operation | None:
+    """Start a person's move ``call`` on the motion lane, reported under ``label``; nothing while locked.
+
+    Returns:
+        The request ``submit_reported`` returned, settled before its redraw
+        runs, so a control can hold the person's value until the move has
+        answered; None when the controls are locked and nothing was submitted.
+    """
     if motion_locked(session, label):
-        return
-    gui_request.submit_reported(call, redraw, label, lane=session.motion_executor)
+        return None
+    return gui_request.submit_reported(call, redraw, label, lane=session.motion_executor)
 
 
 def jog(
