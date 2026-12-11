@@ -203,3 +203,9 @@ Its fields, each with its reference entry:
 client has none of them; the server reads the tier from its source folder's
 settings ([Serving it](rest.md#serving-it)). Over REST the faults are at
 `/api/v1/scope/simulation/<member>`.
+
+LumaViewPro and the REST server started with `--simulate` read the
+installation's settings and save nothing back. A setting changed on the
+simulator holds for that run only, and the `data/current.json` that a real
+start reads is left as it was. A program that wants a simulated session's
+writes saved hands `create` a `settings_file`.

@@ -10,7 +10,7 @@
 % stage's travel (the request) and a still after the simulator has pulled the
 % camera's cable (nothing until a restart), and prints each:
 %
-%   422 position_out_of_range (request): Z position 1000000 is outside the travel range 0 to 14000.
+%   422 position_out_of_range (request): Z position 1000000 um is outside the travel range 0 to 14000 um.
 %   Not connected: camera
 %   503 not_connected (restart): The camera is not connected. Check its cable, then restart LumaViewPro.
 %
@@ -30,7 +30,7 @@ fprintf('Not connected: %s\n', strjoin(call('GET', '/scope/unconnected_parts'), 
 % a job's read answers 200 however the job ended, its error the problem.
 call('POST', '/show_channel', struct('channel', 'BF'));
 call('POST', '/light_shown_channel', struct('lit', true));
-job = call('POST', '/manual_capture/start_save_still', struct());
+job = call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
 job = call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60');
 if ~strcmp(job.status, 'failed')
     error('the still did not fail: %s', jsonencode(job));

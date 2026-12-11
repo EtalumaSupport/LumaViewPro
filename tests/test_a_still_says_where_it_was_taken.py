@@ -50,14 +50,14 @@ class TestAnXYZScope:
 
     def test_the_file_records_the_stage_position(self, session):
         (plate_x, plate_y), z = _where_the_stage_is(session.scope)
-        (path,) = _files(session)
+        (path,) = _files(session, bullseye=False, crosshairs=False)
 
         metadata = read_file_record(path)
         assert metadata['plate_pos_mm'] == pytest.approx({'x': plate_x, 'y': plate_y}, abs=1e-3)
         assert metadata['z_um'] == pytest.approx(z, abs=1e-3)
 
     def test_the_overlay_copy_records_the_same_position(self, session):
-        raw, overlay = _files(session, crosshairs=True)
+        raw, overlay = _files(session, bullseye=False, crosshairs=True)
 
         raw_metadata = read_file_record(raw)
         overlay_metadata = read_file_record(overlay)
@@ -67,7 +67,7 @@ class TestAnXYZScope:
 
     def test_an_axis_without_its_reference_records_nothing_for_it(self, session):
         session.scope.motion._set_axis_state('Z', AxisState.UNKNOWN)
-        (path,) = _files(session)
+        (path,) = _files(session, bullseye=False, crosshairs=False)
 
         metadata = read_file_record(path)
         assert 'plate_pos_mm' in metadata
@@ -79,7 +79,7 @@ class TestAZOnlyScope:
         with _session(tmp_path, 'LS820') as session:
             session.scope.motion.move_z(STAGE_Z_UM)
             z = session.scope.motion.axis_positions['Z'].position_um
-            (path,) = _files(session)
+            (path,) = _files(session, bullseye=False, crosshairs=False)
 
         metadata = read_file_record(path)
         assert 'plate_pos_mm' not in metadata

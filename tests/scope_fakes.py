@@ -520,6 +520,34 @@ def home_sim_scope(scope):
     return scope
 
 
+def drain_camera_lane(scope) -> None:
+    """Return once every task queued on ``scope``'s camera lane before this call has run.
+
+    A turret change, a stored batch of settings and each camera task queue
+    an optics ask there; the lane runs its tasks in order, so one put behind
+    them ends after them. A test that counts what the scope logs or runs
+    from a point drains first, so an ask an earlier act queued is not
+    counted as its own.
+    """
+    from _lumascope.modules.sequential_io_executor import IOTask
+
+    scope.camera_lane().call(IOTask(action=lambda: None), 'drain', 30)
+
+
+def drain_objective_question(session) -> None:
+    """Return once every ask of the objective question queued before this call has been told.
+
+    Each change of one of the answer's inputs queues an ask on the
+    session's OBJECTIVE_QUESTION worker, which runs them in order, so one
+    put behind them ends after them.
+    """
+    from _lumascope.modules.sequential_io_executor import IOTask
+
+    session.executor_bundle.objective_question_executor.call(
+        IOTask(action=lambda: None), 'drain', 30
+    )
+
+
 def led_reading(scope, address):
     """The reading of one LED board address, named or not, from ``led_states``.
 
@@ -671,12 +699,14 @@ def bind_settings_like_a_session(scope, **overrides) -> dict:
         settings_lock=SettingsLock(lambda paths: None),
         _settings_saver=None,
         _activity_claim=ActivityClaim(),
+        # Nothing set aside: a bound test scope's settings are the template's, kept.
+        _set_aside=None,
     )
     holder._store_setting = functools.partial(ScopeSession._store_setting, holder)
     scope.bind_settings(
         functools.partial(ScopeSession._read_stored_setting, holder),
         functools.partial(ScopeSession._store_settings, holder),
-        ScopeSession._settings_set_aside,
+        functools.partial(ScopeSession._settings_set_aside, holder),
     )
     return settings
 

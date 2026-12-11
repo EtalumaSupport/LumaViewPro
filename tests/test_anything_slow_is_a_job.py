@@ -43,6 +43,7 @@ from _lumascope.modules.exceptions import (
     HoldEndedError,
     HomingStoppedError,
     MoveStoppedError,
+    MoveSupersededError,
 )
 from _lumascope.modules.notification_center import UNTYPED_FAULT_TITLE
 from _lumascope.modules.scope_session import ScopeSession
@@ -677,7 +678,9 @@ def test_a_still_job_stopped_while_it_runs_is_accepted_and_ends_as_it_would_have
     # meets it running; the simulated camera captures at once.
     monkeypatch.setattr(session.manual_capture, '_capture_and_save', held)
     try:
-        job = client.post('/api/v1/manual_capture/start_save_still', json={}).json()
+        job = client.post(
+            '/api/v1/manual_capture/start_save_still', json={'bullseye': False, 'crosshairs': False}
+        ).json()
         location = f'/api/v1/jobs/{job["id"]}'
 
         asked = client.post(f'{location}/stop')
@@ -853,16 +856,16 @@ def test_a_recording_job_stopped_reads_stopped_its_result_kept(client):
 
 
 def test_a_job_reads_stopped_only_when_a_stop_ended_it():
-    """A move, a home or a hold a stop ended answers its notice with ``stopped``
-    marked; one another command superseded, the lid stopped or a clear
-    released does not, nor does a fault."""
+    """A move, a home or a hold a stop ended answers with ``stopped`` marked;
+    one another command superseded, the lid stopped or a clear released does
+    not, nor does a fault."""
     stops = [
         MoveStoppedError(Axis.X, 'stopped'),
         HomingStoppedError(HomeTarget.Z, 'stopped', (Axis.Z,)),
         HoldEndedError(Axis.X, 'stopped'),
     ]
     others = [
-        MoveStoppedError(Axis.X, 'superseded'),
+        MoveSupersededError(Axis.X, 'superseded'),
         MoveStoppedError(Axis.X, STOPPED_MID_MOVE['lid_open']),
         HoldEndedError(Axis.X, 'released'),
         RuntimeError('a fault'),

@@ -197,6 +197,64 @@ def test_a_listener_members_event_is_its_record(client):
     assert int(led['id']) > 0
 
 
+def test_a_change_of_the_optics_is_sent_as_optics_with_what_optics_status_reads(client, session):
+    other = (
+        '4x Oly' if session.scope.runtime_state.optics_status.objective != '4x Oly' else '20x Oly'
+    )
+    with _reading(client) as stream:
+        stream.until('status')
+        confirmed = client.post('/api/v1/confirm_objective', json={'objective_id': other})
+        assert confirmed.status_code == 200, confirmed.text
+        optics = stream.until('optics')[-1]
+
+    status = session.scope.runtime_state.optics_status
+    assert status.objective == other
+    assert optics['data'] == {
+        'status': {
+            'objective': status.objective,
+            'field_of_view': {
+                'width_um': status.field_of_view.width_um,
+                'height_um': status.field_of_view.height_um,
+            },
+        }
+    }
+
+
+def test_the_objective_question_is_sent_as_objective_question_each_time_it_changes(live):
+    session = ScopeSession.create(
+        complete_settings(
+            live_folder=str(live),
+            microscope='LS850T',
+            objective_confirmed=True,
+            turret_objectives={'1': '4x Oly', '2': None, '3': None, '4': None},
+        ),
+        simulate=True,
+    )
+    try:
+        session.startup_motion()
+        assert session.objective_question is None, 'slot 1 is assigned'
+        with _serving(session) as client, _reading(client) as stream:
+            stream.until('status')
+            session.scope.motion.move_turret(2)
+            told = stream.until('objective_question')[-1]
+            question = session.objective_question
+            assert question.turret_slot == 2
+            assert told['data'] == {
+                'question': {
+                    'turret_slot': 2,
+                    'proposed': question.proposed,
+                    'choices': list(question.choices),
+                }
+            }
+            confirmed = client.post(
+                '/api/v1/confirm_objective', json={'objective_id': '10x Oly', 'slot': 2}
+            )
+            assert confirmed.status_code == 200, confirmed.text
+            assert stream.until('objective_question')[-1]['data'] == {'question': None}
+    finally:
+        session.shutdown()
+
+
 def test_every_event_of_a_run_names_the_run_its_call_handed_out(client, session, monkeypatch):
     home_sim_scope(session.scope)
     session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
@@ -595,7 +653,9 @@ def test_every_jobs_end_is_an_event_with_the_job(client, session, monkeypatch):
     with _reading(client) as stream:
         stream.until('status')
         move = client.post('/api/v1/scope/motion/start_move_z_by', json={'dz_um': 10.0}).json()
-        still = client.post('/api/v1/manual_capture/start_save_still', json={}).json()
+        still = client.post(
+            '/api/v1/manual_capture/start_save_still', json={'bullseye': False, 'crosshairs': False}
+        ).json()
         held = client.post(
             '/api/v1/scope/illumination/leds_off', headers={'Prefer': 'respond-async'}
         ).json()

@@ -7,6 +7,8 @@ from kivy.properties import BooleanProperty
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.slider import Slider
 
+from ui.wheel import shift_held, wheel_direction
+
 
 class ModSlider(Slider):
     # A slider is "armed" for mouse-wheel adjust only after you click it, and
@@ -84,8 +86,6 @@ class ModSlider(Slider):
             return True
 
     def on_touch_down(self, touch):
-        from kivy.core.window import Window
-
         # Mouse-wheel over the slider adjusts value by step (5x with shift),
         # but ONLY while this slider is armed (most-recently-clicked, cursor
         # still on it). An unarmed slider lets the wheel fall through so the
@@ -94,32 +94,26 @@ class ModSlider(Slider):
         # wheel, so a text box or range slider claiming the same touch cannot
         # block the menu scroll. on_release fires per tick so wired hardware
         # updates on each scroll click.
-        if (
-            'button' in touch.profile
-            and touch.button in ('scrollup', 'scrolldown')
-            and self.collide_point(*touch.pos)
-        ):
+        direction = wheel_direction(touch)
+        if direction is not None and self.collide_point(*touch.pos):
             if not self.armed:
                 return False
-            modifiers = set(Window.modifiers)
-            multiplier = 5 if (modifiers & {'shift', 'rshift'}) else 1
-            delta = self.step * multiplier
-            # Kivy names its wheel tokens for the DOCUMENT, not the finger.
-            # Rolling the wheel away from you -- physical "up" -- arrives as
-            # 'scrolldown', because that is the roll that drags a document's
-            # content toward its top. Kivy's own ScrollView reads them that
-            # way: it refuses 'scrolldown' once scroll_y >= 1, the point where
-            # no content is left above. So 'scrolldown' is the token that must
-            # RAISE the value. shader.py maps the same token to +Z and to
-            # zoom-in over the live image; all three wheel gestures have to
-            # agree, or one roll moves the objective up and the Z slider down.
-            if touch.button == 'scrolldown':
+            delta = self.step * (5 if shift_held() else 1)
+            # The direction is ui.wheel's, the one reading shader.py's focus
+            # and zoom share: all three wheel gestures have to agree, or one
+            # roll moves the objective up and the Z slider down.
+            if direction == 1:
                 self.value = min(self.max, self.value + delta)
             else:
                 self.value = max(self.min, self.value - delta)
             self.dispatch('on_release')
             touch.ud['modslider_scroll_consumed'] = True
             return True
+        if touch.is_mouse_scrolling:
+            # A wheel touch the reading does not count (a sideways drift
+            # without Shift) moves nothing: passed on, Kivy's own Slider
+            # would move the value on it, armed or not, without on_release.
+            return False
         # A non-scroll click that lands on this slider arms it (and disarms
         # whatever was armed before). Clicking a non-slider widget leaves the
         # prior arm in place, but that slider disarms the moment the cursor
@@ -127,8 +121,12 @@ class ModSlider(Slider):
         if self.collide_point(*touch.pos):
             self._arm()
         out = super().on_touch_down(touch)
-        # If the slider accepted the touch, it will grab it.
-        if touch.grab_current == self:
+        # The hold starts when this slider took the press: Slider grabs the
+        # touch it accepts. grab_current is not the question here -- Kivy sets
+        # it only while it delivers a grabbed touch's move and up, never during
+        # the down -- so a click without a drag was never held, and a redraw
+        # during it (a Z move's position) pulled the handle from under it.
+        if any(ref() is self for ref in touch.grab_list):
             self.user_interacting = True
         return out
 
@@ -153,11 +151,7 @@ class ModSliderAwareScrollView(ScrollView):
     # through to normal content scroll, so the menu still scrolls.
 
     def on_touch_down(self, touch):
-        if (
-            'button' in touch.profile
-            and touch.button in ('scrollup', 'scrolldown')
-            and self.collide_point(*touch.pos)
-        ):
+        if wheel_direction(touch) is not None and self.collide_point(*touch.pos):
             touch.push()
             touch.apply_transform_2d(self.to_local)
             try:

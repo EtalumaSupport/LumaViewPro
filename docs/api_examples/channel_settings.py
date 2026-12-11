@@ -70,7 +70,7 @@ def main():
             # camera; lighting it lights it at its stored current.
             session.show_channel(channel)
             session.light_shown_channel(True)
-            saving = session.manual_capture.start_save_still()
+            saving = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             stored[channel] = saving.result(timeout=30)[0]
             session.light_shown_channel(False)
             report(stored[channel])
@@ -82,7 +82,9 @@ def main():
         session.light_shown_channel(True)
         scope.camera.set_exposure_ms(RAW_EXPOSURE_MS)
         scope.camera.set_gain_db(RAW_GAIN_DB)
-        raw = session.manual_capture.start_save_still().result(timeout=30)[0]
+        raw = session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
+            timeout=30
+        )[0]
         session.light_shown_channel(False)
         report(raw)
         return stored, raw

@@ -140,7 +140,7 @@ from _lumascope.drivers import camera_profiles
 from _lumascope.drivers.fx2driver import _FX2Connection
 from _lumascope.modules.settings_init import prepare_settings
 env = init_environment()
-settings, _rejected = prepare_settings(
+settings = prepare_settings(
     _lumascope.lvp_logger.logger, str(path_utils.get_source_root()), fall_back_to_template=False
 )
 print(json.dumps({
@@ -290,7 +290,7 @@ if reads:
     from _lumascope.modules.settings_init import prepare_settings
 
     root = str(path_utils.get_source_root())
-    settings, _rejected = prepare_settings(logger, root, fall_back_to_template=False)
+    settings = prepare_settings(logger, root, fall_back_to_template=False)
     answer['motion'] = sorted(settings['motion'])
     # The headless server's read of the same folder, which holds no template
     # of its own: an installation all the same.

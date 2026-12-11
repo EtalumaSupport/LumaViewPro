@@ -9,7 +9,8 @@ them is read here instead, as a rename fails a Python example's run:
   method and path -- matches a route of the app, as the app's router matches
   it;
 - every key of a body it sends, a ``struct(...)`` built in the call or in a
-  variable before it, is a field of that route's request record;
+  variable before it, is a field of that route's request record, and every
+  field that record requires is sent: a body left out, or ``[]``, sends none;
 - every key it reads off an answer, followed through structs, arrays and
   variables taken from it (``still = job.result(1)``), is a field of that
   route's answer record, the lowest success status's: a job read back by its
@@ -19,6 +20,8 @@ them is read here instead, as a rename fails a Python example's run:
   untyped ``result``, an event's ``data``) is not judged;
 - the helpers' own reads, of a ``job`` and a ``problem``, are fields of
   ``Job`` and ``Problem``;
+- the same of every ``matlab`` fence on the guide's MATLAB page, each read
+  where it stands on the page;
 - every ``.m`` is in the README's table and on the guide's MATLAB page, and
   its opening comment carries its printout (lines indented under ``%``).
 """
@@ -175,6 +178,13 @@ class _Schemas:
     def fields(self, schema):
         return {k for b in self._branches(schema) for k in b.get('properties', {})}
 
+    def required(self, schema):
+        """The fields every branch of ``schema`` that declares fields requires."""
+        declaring = [b for b in self._branches(schema) if 'properties' in b]
+        if not declaring:
+            return set()
+        return set.intersection(*(set(b.get('required', ())) for b in declaring))
+
 
 def _route(app, method, path):
     """The route the app's router matches ``method path`` to, as the description names its path."""
@@ -265,10 +275,13 @@ def matlab_failures(source, label, app, described):
                 continue
             operation = described['paths'][route][method.lower()]
             body_arg = args[1] if len(args) > 1 else None
-            if helper != 'download' and body_arg:
-                sent = _struct_keys(body_arg)
-                if sent is None and body_arg in struct_keys:
-                    sent = struct_keys[body_arg]
+            if helper != 'download':
+                if not body_arg or body_arg == '[]':
+                    sent = []
+                else:
+                    sent = _struct_keys(body_arg)
+                    if sent is None and body_arg in struct_keys:
+                        sent = struct_keys[body_arg]
                 if sent is not None:
                     content = (
                         operation.get('requestBody', {}).get('content', {}).get('application/json')
@@ -280,6 +293,11 @@ def matlab_failures(source, label, app, described):
                             failures.append(
                                 f'{label}:{line_no}  {method} {route}  sends {key!r}, not a field of its body'
                             )
+                    needs = schemas.required(content['schema']) if content else set()
+                    for key in sorted(needs - set(sent)):
+                        failures.append(
+                            f'{label}:{line_no}  {method} {route}  leaves out {key!r}, a field its body requires'
+                        )
             if helper == 'download' or answer is not None:
                 continue
             read_off = (
@@ -347,6 +365,29 @@ def _examples():
     return [REPO_ROOT / name for name in tracked_files(('docs/api_examples',), '*.m')]
 
 
+def _guide_fences():
+    """Each ``matlab`` fence of the guide's MATLAB page, blank lines above it so its lines count as the page's."""
+    lines = GUIDE_PAGE.read_text(encoding='utf-8').splitlines()
+    fences, opened = [], None
+    for at, line in enumerate(lines):
+        if opened is None and line.strip() == '```matlab':
+            opened = at + 1
+        elif opened is not None and line.strip() == '```':
+            fences.append('\n' * opened + '\n'.join(lines[opened:at]) + '\n')
+            opened = None
+    return fences
+
+
+def test_every_matlab_fence_on_the_guide_page_calls_routes_served_with_their_records_keys(served):
+    app, described = served
+    fences = _guide_fences()
+    assert fences, f'no matlab fence found on {GUIDE_PAGE.name}'
+    failures = []
+    for fence in fences:
+        failures += matlab_failures(fence, GUIDE_PAGE.name, app, described)[0]
+    assert not failures, 'A MATLAB fence names what the app does not serve:\n' + '\n'.join(failures)
+
+
 def test_every_matlab_example_calls_routes_served_with_their_records_keys(served):
     app, described = served
     failures = []
@@ -389,7 +430,7 @@ _PLANTED = """\
 % A planted example.
 %
 %   Saved nothing
-job = call('POST', '/manual_capture/start_save_still', struct('chanel', 'BF'));
+job = call('POST', '/manual_capture/start_save_still', struct('chanel', 'BF', 'bullseye', false));
 job = completed(call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'));
 still = job.result(1);
 fprintf('%s\\n', still.file.nmae);
@@ -409,6 +450,7 @@ def test_a_planted_route_sent_key_and_read_key_are_reported(served):
     failures, _ = matlab_failures(_PLANTED, 'planted.m', app, described)
     assert failures == [
         "planted.m:4  POST /api/v1/manual_capture/start_save_still  sends 'chanel', not a field of its body",
+        "planted.m:4  POST /api/v1/manual_capture/start_save_still  leaves out 'crosshairs', a field its body requires",
         'planted.m:7  still.file.nmae  no such field in its answer',
         'planted.m:8  POST /no_such_route  no route serves it',
         'planted.m:12  job.stauts  no such field in its answer',

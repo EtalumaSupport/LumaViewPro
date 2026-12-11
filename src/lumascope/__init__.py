@@ -134,6 +134,7 @@ from _lumascope.modules.exceptions import (
     MoveFaultError,
     MoveNotCompletedError,
     MoveStoppedError,
+    MoveSupersededError,
     MoveWaitExpiredError,
     NoSavedFocusError,
     Notice,
@@ -164,6 +165,7 @@ from _lumascope.modules.exceptions import (
     SettingRefusedError,
     SettingsFileNotReplacedError,
     SupportReportNotSavedError,
+    UiDispatcherNotSetError,
     UnfitArgument,
 )
 from _lumascope.modules.frame_validity import (
@@ -278,6 +280,7 @@ from _lumascope.modules.lumascope_api.protocols import (
 )
 from _lumascope.modules.lumascope_api.runtime_state import (
     FramePointPlate,
+    OpticsChanged,
     OpticsStatus,
     RuntimeState,
 )
@@ -408,6 +411,7 @@ from _lumascope.modules.scope_session import (
     EntryKind,
     LiveFolderEntry,
     ObjectiveQuestion,
+    ObjectiveQuestionChanged,
     RemedyAnswer,
     ScopeSession,
     SettingsChanged,
@@ -626,6 +630,7 @@ __all__ = [
     'MoveFaultError',
     'MoveNotCompletedError',
     'MoveStoppedError',
+    'MoveSupersededError',
     'MoveWaitExpiredError',
     'NamespaceHealth',
     'NoSavedFocusError',
@@ -635,9 +640,11 @@ __all__ = [
     'Notification',
     'Objective',
     'ObjectiveQuestion',
+    'ObjectiveQuestionChanged',
     'ObjectiveUnknownError',
     'Operation',
     'OperationWaitExpiredError',
+    'OpticsChanged',
     'OpticsStatus',
     'Outcome',
     'OutcomeKind',
@@ -757,6 +764,7 @@ __all__ = [
     'UIMountPoint',
     'UIRegistry',
     'UiDispatcher',
+    'UiDispatcherNotSetError',
     'UnfitArgument',
     'UsbBoundDriver',
     'UsbBusCensus',

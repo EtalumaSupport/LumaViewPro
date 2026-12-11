@@ -82,7 +82,7 @@ if [ ${#FOUND[@]} -eq 0 ]; then
         fi
     else
         echo "Error: No Python installation found."
-        echo "Install Python 3.12+:"
+        echo "Install Python 3.12 or 3.13:"
         echo "  https://www.python.org/downloads/macos/"
         exit 1
     fi

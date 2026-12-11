@@ -147,16 +147,34 @@ def test_a_missing_file_is_the_boards_error_naming_the_file(runtime):
 
 
 @pytest.mark.firmware_tier
-def test_a_board_left_at_its_prompt_fails_the_close_at_once_with_what_it_printed(runtime):
+def test_a_session_that_wrote_and_left_the_board_at_its_prompt_fails_the_close_at_once(runtime):
     """No firmware starts on the bare runtime, as on a board whose main.py
-    raised: the restart ends at the prompt, and the close says so without
-    waiting out its bound, with what the board printed at its restart."""
+    raised. A session that wrote to the board owes a running firmware, even
+    to a board it found at its prompt: the restart ends at the prompt, and
+    the close says so without waiting out its bound, with what the board
+    printed at its restart."""
     files = _on_the_runtime()
+    files.write('cal.json', b'a calibration')
 
     with pytest.raises(BoardReportedError, match='no firmware is running') as told:
         files.close()
 
     assert 'MPY: soft reboot' in str(told.value)
+
+
+@pytest.mark.firmware_tier
+def test_a_session_that_only_read_a_board_found_at_its_prompt_closes_as_it_found_it(runtime):
+    """A backup of a board whose firmware does not run: the board answered
+    INFO from its prompt at the open, the session read its files and
+    changed nothing, and the board is back at its prompt. That is the board
+    as the session found it, not a failure: the close answers no firmware
+    and raises nothing."""
+    (runtime.folder / 'motorconfig.json').write_bytes(b'{"a": 1}')
+    files = _on_the_runtime()
+    assert files.read('motorconfig.json') == b'{"a": 1}'
+
+    assert files.close() == ()
+    assert files.answered == ()
 
 
 # ---------------------------------------------------------------------------
@@ -355,6 +373,48 @@ def test_a_prompt_that_runs_no_line_feed_line_fails_the_close_as_no_firmware_run
         files.close()
 
     assert 'RuntimeError: this main.py raises' in str(told.value)
+    assert board.closed
+
+
+def _a_1_19_1_board_found_at_its_prompt(file_ports) -> ScriptedBoard:
+    """A field LED board's runtime with a main.py that raises, at its prompt
+    when the session opens: it answers the opening's INFO with nothing."""
+    return _scripted(
+        file_ports,
+        state='prompt',
+        start_up=['Traceback (most recent call last):', 'RuntimeError: this main.py raises'],
+        starts=False,
+        prompt_runs_a_line_feed=False,
+    )
+
+
+def test_a_session_that_changed_nothing_on_a_1_19_1_board_found_at_its_prompt_closes_quietly(
+    file_ports, monkeypatch
+):
+    """No firmware answered at the open, the session changed nothing, and
+    the board is back at its prompt: as found, so the close answers no
+    firmware and raises nothing."""
+    monkeypatch.setattr(board_files, 'FIRMWARE_ANSWER_S', 0.5)
+    board = _a_1_19_1_board_found_at_its_prompt(file_ports)
+    files = _on_the_script()
+
+    assert files.close() == ()
+    assert board.closed
+
+
+def test_a_session_that_ran_code_on_a_board_found_at_its_prompt_fails_the_close(
+    file_ports, monkeypatch
+):
+    """Code run on the board may have changed what starts, so a session
+    that ran any owes a running firmware, as one that wrote does."""
+    monkeypatch.setattr(board_files, 'FIRMWARE_ANSWER_S', 0.5)
+    board = _a_1_19_1_board_found_at_its_prompt(file_ports)
+    files = _on_the_script()
+    files.run('import os')
+
+    with pytest.raises(BoardReportedError, match='no firmware is running'):
+        files.close()
+
     assert board.closed
 
 

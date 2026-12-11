@@ -152,6 +152,8 @@ NaN stays a NaN, and a key keeps its type.
 - [`Notification`](#Notification)
 - [`Objective`](#Objective)
 - [`ObjectiveQuestion`](#ObjectiveQuestion)
+- [`ObjectiveQuestionChanged`](#ObjectiveQuestionChanged)
+- [`OpticsChanged`](#OpticsChanged)
 - [`OpticsStatus`](#OpticsStatus)
 - [`Outcome`](#Outcome)
 - [`PartStatus`](#PartStatus)
@@ -341,6 +343,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`MoveFaultError`](#MoveFaultError)
 - [`MoveNotCompletedError`](#MoveNotCompletedError)
 - [`MoveStoppedError`](#MoveStoppedError)
+- [`MoveSupersededError`](#MoveSupersededError)
 - [`MoveWaitExpiredError`](#MoveWaitExpiredError)
 - [`NoSavedFocusError`](#NoSavedFocusError)
 - [`NoWireFormError`](#NoWireFormError)
@@ -375,6 +378,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`StepEditRefusedError`](#StepEditRefusedError)
 - [`StepNotFoundError`](#StepNotFoundError)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError)
+- [`UiDispatcherNotSetError`](#UiDispatcherNotSetError)
 
 **Tables**
 
@@ -397,6 +401,7 @@ Session things are its members; hardware is `scope`
 | Member | Summary |
 |---|---|
 | [`acting_in_control`](#ScopeSession.acting_in_control) | Act in the control session named by its id for the length of a `with` block. |
+| [`add_objective_question_listener`](#ScopeSession.add_objective_question_listener) | Tell `listener` each change of `objective_question`'s answer, whatever changed it. |
 | [`add_outcome_listener`](#ScopeSession.add_outcome_listener) | Hear every outcome the scope reports from now on. |
 | [`add_settings_listener`](#ScopeSession.add_settings_listener) | Call `listener(changed)` after each write that stores settings. |
 | [`add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener) | Tell `listener` the `ShownChannel` each time the shown channel moves, or the session lights or darkens it. |
@@ -421,6 +426,7 @@ Session things are its members; hardware is `scope`
 | [`control`](#ScopeSession.control) | The control session held now, None when none is. |
 | [`controls_lock`](#ScopeSession.controls_lock) | Which of a person's controls the Session locks now, and why: its editing policy, not a refusal. |
 | [`create`](#ScopeSession.create) | Build a session and bring its scope up. |
+| [`start_create`](#ScopeSession.start_create) | Start bringing a session up without waiting for it; returns its `Operation`. |
 | [`create_empty_protocol`](#ScopeSession.create_empty_protocol) | A protocol with no steps, on this session's labware and timing. |
 | [`current_slot_objective_question`](#ScopeSession.current_slot_objective_question) | The objective question for the turret slot in the light path, owed or not. |
 | [`delete_step`](#ScopeSession.delete_step) | Remove step `step_index` from `protocol`. |
@@ -453,15 +459,18 @@ Session things are its members; hardware is `scope`
 | [`model_at_next_start`](#ScopeSession.model_at_next_start) | The model this scope's next start runs as, when it is not the one running, else None. |
 | [`new_protocol`](#ScopeSession.new_protocol) | Build a protocol from this session's settings (the window's New). |
 | [`objective_id`](#ScopeSession.objective_id) | The active objective's catalog key. |
-| [`objective_question`](#ScopeSession.objective_question) | The question to ask a person before a capture can be stamped with an objective, or None when none is owed. |
+| [`objective_question`](#ScopeSession.objective_question) | The question to ask a person before a capture can be stamped with an objective, or None when none can be asked now. |
 | [`plate_position`](#ScopeSession.plate_position) | The stage's position in plate coordinates, on the session's labware. |
 | [`plugin_api_level`](#ScopeSession.plugin_api_level) | The plugin API level, an integer that rises with each addition a plugin may rely on. |
 | [`plugin_health`](#ScopeSession.plugin_health) | The loaded plugins, the ones that did not load, and their runtime errors. |
 | [`plugin_run_in_flight`](#ScopeSession.plugin_run_in_flight) | Count a plugin's run as live work from entry to exit, entered and left on any threads. |
 | [`plugins`](#ScopeSession.plugins) | The plugin contract: the namespaces a plugin registers into, as `ctx.plugins`. |
 | [`point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot) | Answer `objective_id`'s turret slot question: its steps now record `slot`. |
+| [`post_state_to_ui`](#ScopeSession.post_state_to_ui) | Show the newest state posted under `key` on the UI thread: only the newest runs. |
+| [`post_to_ui`](#ScopeSession.post_to_ui) | Run `func()` once on the UI thread, after everything posted before it. |
 | [`protocol_size_advisory`](#ScopeSession.protocol_size_advisory) | Warn before a protocol of more than 10,000 steps: its size for one scan and for the full run. |
 | [`put_live_folder_file`](#ScopeSession.put_live_folder_file) | Write `data` as a new file under the live folder: a wire client's upload. |
+| [`remove_objective_question_listener`](#ScopeSession.remove_objective_question_listener) | Stop telling `listener`; a listener never added is a no-op. |
 | [`remove_outcome_listener`](#ScopeSession.remove_outcome_listener) | Stop `listener` hearing outcomes; a listener never added is a no-op. |
 | [`remove_settings_listener`](#ScopeSession.remove_settings_listener) | Stop telling `listener`; a listener never added is a no-op. |
 | [`remove_shown_channel_listener`](#ScopeSession.remove_shown_channel_listener) | Stop telling `listener`; a listener never added is a no-op. |
@@ -553,6 +562,47 @@ The session.
 **Outcomes**
 
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_ended`](#reason-control_session_ended)
+
+<a id="ScopeSession.add_objective_question_listener"></a>
+### `ScopeSession.add_objective_question_listener`
+
+```python
+def add_objective_question_listener(
+    self,
+    listener: Callable[[ObjectiveQuestionChanged], None],
+) -> None
+```
+
+Marks: in-process; event: [`ObjectiveQuestionChanged`](#ObjectiveQuestionChanged).  
+Raises nothing.
+
+Tell `listener` each change of `objective_question`'s answer, whatever changed it.
+
+The listener is called with an `ObjectiveQuestionChanged` holding
+the answer after the change: a question to ask the person, or None
+when nothing can be asked now. Told once per change of the answer,
+never for a cause that left it as it was: the turret landing on a
+slot with no assignment, an answer given, a run, a home or another
+activity taking the scope or releasing it, a control session taken
+or ended, provisional settings retired.
+
+Nothing is told before the session's first startup motion ends
+(`start_startup_motion`). At its end every listener is told the
+answer then, None too, so a window hears the startup's answer
+exactly once. A listener added after that is told the answer now,
+once, and each change from then on. A window shows the question when
+told one, and closes any it shows when told None: an answer sent
+then would be refused or stale. It is told when one can be asked.
+Over REST, the event stream sends each change as
+`objective_question` from when a reader connects, so a client
+reads `objective_question` once when it connects.
+
+It fires on the session's own worker, so a listener hands any UI
+work to its own UI thread and never waits.
+
+**Args**
+
+- `listener`: `callable(changed: ObjectiveQuestionChanged)`
 
 <a id="ScopeSession.add_outcome_listener"></a>
 ### `ScopeSession.add_outcome_listener`
@@ -1288,14 +1338,9 @@ is reported before it reaches the caller (to the log, and to
 nothing of it itself; one that is not an `Exception` (a
 `KeyboardInterrupt`) is not.
 
-A window brings its session up by running this on a thread of its
-own, never its UI thread, which bring-up would hold, and never the
-session's worker, so a close asked during bring-up waits behind
-nothing; it hands the session, or the raise, to its UI thread by its
-own toolkit's means. To cancel a bring-up in flight, the window sets
-a flag from its UI thread that `on_progress` reads and raises
-`concurrent.futures.CancelledError` from: it is logged and never
-shown, and the teardown runs as for any other raise.
+A window brings its session up with `start_create`, which runs this
+on a thread of its own and returns at once; on the UI thread, which
+bring-up would hold, this is refused.
 
 **Args**
 
@@ -1306,12 +1351,13 @@ shown, and the teardown runs as for any other raise.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
 - `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back once it has heard the raise; otherwise the session's `shutdown()` does.
-- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
-- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `CancelledError` is the cancel above. None (the default) reports the steps to the log only.
+- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)` on a scope, and none when simulating. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
+- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `concurrent.futures.CancelledError` is logged and never shown (`start_create`'s `stop()` raises one). None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
 **Raises**
 
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_create`. Nothing was started.
 - `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `camera_stall`, `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_camera_stall`, `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `model_answer`, `refused_stream_starts`, `refused_camera_writes`, `refused_camera_reads`, `camera_usb_bindings` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_stream_starts`, `refused_camera_writes` or `refused_camera_reads` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a negative `refused_stream_starts` or a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
@@ -1322,11 +1368,94 @@ shown, and the teardown runs as for any other raise.
 **Outcomes**
 
 - [`ScopeInUseError`](#ScopeInUseError): [`scope_in_use`](#reason-scope_in_use)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_an_installation`](#reason-not_an_installation), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`needs_simulated_camera`](#reason-needs_simulated_camera), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_offered`](#reason-not_offered), [`wrong_kind`](#reason-wrong_kind), [`gain_range_inverted`](#reason-gain_range_inverted), [`needs_simulated_firmware`](#reason-needs_simulated_firmware), [`missing_key`](#reason-missing_key)
 - [`SettingRefusedError`](#SettingRefusedError): [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`model_unknown`](#reason-model_unknown)
 - [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable)
 - [`DriverNotLiveError`](#DriverNotLiveError): [`driver_not_live`](#reason-driver_not_live)
+
+<a id="ScopeSession.start_create"></a>
+### `ScopeSession.start_create`
+
+```python
+@classmethod
+def start_create(
+    cls,
+    settings: dict | None = None,
+    installation_path: FilePath | None = None,
+    *,
+    simulate: bool = False,
+    warn_pre_release: bool = True,
+    engineering_mode: bool | None = None,
+    simulated_scope: SimulatedScope | None = None,
+    outcome_listener: Callable[[Notification], None] | None = None,
+    settings_file: FilePath | None = None,
+    on_progress: ProgressCallback | None = None,
+    drawing_gpu: DrawingGpu | None = None,
+) -> Operation[ScopeSession]
+```
+
+Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
+
+Start bringing a session up without waiting for it; returns its `Operation`.
+
+`create`, run on a daemon thread of its own named `bring-up`,
+never the caller's: a window's UI thread stays free while the scope
+comes up, and a close asked meanwhile waits behind nothing. The
+thread acts for the caller this one acts for.
+
+A window that leaves `settings` out has the installation's own read
+there and recovered as LumaViewPro's windows recover them, since a
+window has a person to ask: a `current.json` that cannot be used,
+or one holding a model or objective the scope cannot be configured
+from (`CatalogNameRefusedError`, `ObjectiveUnknownError`, which
+is reported first), is set aside untouched, and the scope comes up
+on the shipped defaults, its session provisional
+(`bring_up_record.settings_set_aside`) until the person answers
+(`retire_set_aside_settings`). Its settings are saved to the
+installation's own file (`user_settings_file`), or to none on a
+simulated scope, whose settings are not the real scope's. A dict
+handed in is brought up as `create` brings it up, with no recovery.
+
+Nothing is raised here: the operation settles with the session, or
+with what stopped bring-up, which is reported to `outcome_listener`
+first, as `create` reports its raises, so a window shows it from
+its listener alone: the refusals below, and what `create` raises,
+the defaults' bring-up's included. A window names its UI thread
+first so that what LumaViewPro delivers to it, and what it posts
+itself (`post_to_ui`, `post_state_to_ui`), runs on that thread.
+
+`stop()` ends a bring-up in flight at its next step, the defaults'
+bring-up included: the operation settles with
+`concurrent.futures.CancelledError`, logged and never shown, and
+what bring-up had started is torn down, with no settings file
+written. A stop after bring-up's last step changes nothing: the
+operation settles with the session, which the caller then closes
+(`shutdown()`), as a stop only asks.
+
+**Args**
+
+- `settings`: As `create`'s; None (the default) is the installation's own, read and recovered as above.
+- `installation_path`: As `create`'s.
+- `simulate`: As `create`'s.
+- `warn_pre_release`: As `create`'s.
+- `engineering_mode`: As `create`'s; None (the default) is the mode the installation's settings name when `settings` is left out, kept by the defaults' bring-up, and False for a dict handed in.
+- `simulated_scope`: As `create`'s.
+- `outcome_listener`: As `create`'s; what bring-up reports reaches it on the bring-up thread.
+- `settings_file`: As `create`'s, with `settings` handed in.
+- `on_progress`: As `create`'s, told on the bring-up thread, from 0 again for the defaults' bring-up; a step after `stop()` is not told.
+- `drawing_gpu`: As `create`'s.
+
+**Raises**
+
+- `UiDispatcherNotSetError`: `'no_ui_dispatcher'`, no UI thread named (`set_ui_dispatcher`). Never raised: the operation settles with it before any thread is started.
+- `ArgumentRefusedError`: `'needs_settings'`, a `settings_file` with `settings` left out. Never raised: the operation settles with it, with nothing brought up.
+
+**Outcomes**
+
+- [`UiDispatcherNotSetError`](#UiDispatcherNotSetError): [`no_ui_dispatcher`](#reason-no_ui_dispatcher)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_settings`](#reason-needs_settings)
 
 <a id="ScopeSession.create_empty_protocol"></a>
 ### `ScopeSession.create_empty_protocol`
@@ -1626,7 +1755,8 @@ refuses. A refusal names `go_to_step`.
 - `AxisStateUnknownError`: as `start_go_to_step`. Nothing changes.
 - `PositionOutOfRangeError`: as `start_go_to_step`; any move already started is stopped, nothing else changes.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command, and any move already started is stopped; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`.
-- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first. The channel and the preview are the step's.
+- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first. The channel and the preview are the step's.
 - `MotorStopFailedError`: a move already started could not be stopped, as `start_go_to_step`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; call either form from a worker. Or `'blocking_on_worker'`, called on a lane's worker. Nothing was started.
 
@@ -1635,7 +1765,8 @@ refuses. A refusal names `go_to_step`.
 - [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`objective_not_mounted`](#reason-objective_not_mounted), [`step_position_missing`](#reason-step_position_missing), [`values_out_of_range`](#reason-values_out_of_range)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`gain_range_inverted`](#reason-gain_range_inverted)
@@ -1712,7 +1843,8 @@ it is refused on the UI thread: call it from a worker.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no channel of the step's color; `'not_connected'`, this scope's motor controller or camera is not connected, or its LED controller is not and the step's preview would light; `'scope_held'`, a run, a diagnostic or a home holds the scope, or a manual recording runs and the step's channel is not the shown one or its preview would light an LED not lit above 0 mA. Nothing changes.
 - `PositionOutOfRangeError`: the step lies outside an axis's travel; any move already started is stopped, nothing else changes.
 - `MoveFaultError`: `'driver_failed'`, the board did not take an axis's command, and any move already started is stopped; `'board_lost'`, the board is no longer connected; or the turret's move to the step's slot did not arrive and the turret is UNKNOWN, the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`.
-- `MoveStoppedError`: `'stopped'`, `'lid_open_mid_move'` or `'superseded'`, the turret's move to the step's slot was ended.
+- `MoveStoppedError`: `'stopped'` or `'lid_open_mid_move'`, the turret's move to the step's slot was ended.
+- `MoveSupersededError`: `'superseded'`, another move or a home took the turret first.
 - `CameraSettingFailedError`: `'camera_read_failed'`, the camera's gain and exposure range could not be read after its last readout change, naming the step's gain and exposure, and nothing changes; or the camera did not take a setting of the step's channel, `'camera_rejected'`, it refused one or its driver raised from the write (chained), or `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; the moves started are stopped, the channel and the preview the step's.
 - `MotorStopFailedError`: a move already started could not be stopped: the board did not take the STOP, or the move did not settle after it.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker. Nothing was started.
@@ -1728,7 +1860,7 @@ raise goes on as it is.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`objective_not_mounted`](#reason-objective_not_mounted); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`objective_not_mounted`](#reason-objective_not_mounted); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`step_position_missing`](#reason-step_position_missing), [`values_out_of_range`](#reason-values_out_of_range); [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`CameraSettingFailedError`](#CameraSettingFailedError): [`camera_read_failed`](#reason-camera_read_failed), [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -2354,25 +2486,22 @@ objective_question: ObjectiveQuestion | None  # property
 ```
 
 Marks: reads (changes nothing).  
-Route: `GET /api/v1/objective_question`.
+Route: `GET /api/v1/objective_question`.  
+Raises nothing.
 
-The question to ask a person before a capture can be stamped with an objective, or None when none is owed.
+The question to ask a person before a capture can be stamped with an objective, or None when none can be asked now.
 
 Owed when no person has confirmed the objective for this scope's
 light path, or the turret slot in the light path has no objective.
 Withheld (None) with no hardware, while settings are provisional,
-while an activity holds the scope, or while another client holds
-the control session: an answer would be refused or lost, so ask
-again when that ends. Answer through
+while an activity holds the scope, or while any control session is
+held, its holder's included: an answer would be refused or lost.
+None too while the turret is in no known slot: there is no slot to
+answer for until it lands. The answer is the same whichever client
+reads it. `add_objective_question_listener` tells each change of
+it, so a window asks when it is told a question and never works out
+when to read. Answer through
 `confirm_objective(question.proposed, slot=question.turret_slot)`.
-
-**Raises**
-
-- `ObjectiveUnknownError`: `'slot_unknown'`, the objective is not confirmed for this light path and the turret model's slot is unknown -- there is no slot to answer for until the turret is homed or moved.
-
-**Outcomes by REST status**
-
-- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown)
 
 <a id="ScopeSession.plate_position"></a>
 ### `ScopeSession.plate_position`
@@ -2506,6 +2635,60 @@ the indexes of the steps pointed, which are empty when no question names it.
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent); [`ArgumentRefusedError`](#ArgumentRefusedError): [`slot_not_holding_objective`](#reason-slot_not_holding_objective)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
+<a id="ScopeSession.post_state_to_ui"></a>
+### `ScopeSession.post_state_to_ui`
+
+```python
+@staticmethod
+def post_state_to_ui(key: Hashable, func: Callable[[], object]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Show the newest state posted under `key` on the UI thread: only the newest runs.
+
+For an update that shows a state (a position, a frame, a progress
+bar) and may be posted faster than the UI thread runs it. One entry
+waits per key, moved to the back of the queue with its newest
+`func`, so a held-up UI thread holds one entry per state however
+long it waits, the state is shown after every event posted before
+it, and an older value waiting when a newer one arrives is never
+shown. Callable from any thread; with no dispatcher set, `func`
+runs now, on this thread, as for `post_to_ui`.
+
+**Args**
+
+- `key`: Names what the update shows, carrying its owner, `(owner, name)`, so two windows' states never share an entry.
+- `func`: Called with no arguments, once each time it runs.
+
+<a id="ScopeSession.post_to_ui"></a>
+### `ScopeSession.post_to_ui`
+
+```python
+@staticmethod
+def post_to_ui(func: Callable[[], object]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Run `func()` once on the UI thread, after everything posted before it.
+
+For an event: an operation that ended, an outcome heard, a popup to
+open. Callable from any thread. The post joins the one ordered queue
+LumaViewPro's own callbacks reach the UI thread by (a lane's
+completion, `start_request`'s `redraw`), so it runs after every
+one of them posted before it, and never ahead of one. With no
+dispatcher set (`set_ui_dispatcher`) there is no UI thread, and
+`func` runs now, on this thread. A raise from `func` reaches the
+toolkit's handler for an uncaught raise, as any callback's on that
+thread does; with no dispatcher it is reported.
+
+**Args**
+
+- `func`: Called with no arguments, once.
+
 <a id="ScopeSession.protocol_size_advisory"></a>
 ### `ScopeSession.protocol_size_advisory`
 
@@ -2564,6 +2747,25 @@ The file written.
 
 - [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
 - [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError): [`live_folder_file_not_written`](#reason-live_folder_file_not_written)
+
+<a id="ScopeSession.remove_objective_question_listener"></a>
+### `ScopeSession.remove_objective_question_listener`
+
+```python
+def remove_objective_question_listener(
+    self,
+    listener: Callable[[ObjectiveQuestionChanged], None],
+) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Stop telling `listener`; a listener never added is a no-op.
+
+**Args**
+
+- `listener`: The callable `add_objective_question_listener` registered.
 
 <a id="ScopeSession.remove_outcome_listener"></a>
 ### `ScopeSession.remove_outcome_listener`
@@ -3001,14 +3203,16 @@ objective already active is a no-op.
 - `HardwareCommandRefusedError`: A run, a diagnostic or a recording holds the scope (`'scope_held'`), nothing written or moved; or the turret move's own refusal, `'not_connected'` or `'axis_absent'`, nothing moved.
 - `AxisStateUnknownError`: The turret has not been homed.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or the Z park, the turret move or the Z restore did not arrive and its axis is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`. The slot is unknown afterwards.
-- `MoveStoppedError`: `'stopped'`, `'lid_open_mid_move'` or `'superseded'`, the Z park, the turret move or the Z restore was ended; the slot is unknown afterwards, and Z stays where the stop left it, as `MotionAPI.move_turret` says.
+- `MoveStoppedError`: `'stopped'` or `'lid_open_mid_move'`, the Z park, the turret move or the Z restore was ended; the slot is unknown afterwards, and Z stays where the stop left it, as `MotionAPI.move_turret` says.
+- `MoveSupersededError`: `'superseded'`, another move or a home took the axis of the Z park, the turret move or the Z restore first; the slot is unknown afterwards.
 
 **Outcomes**
 
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
@@ -3043,7 +3247,7 @@ is done when this returns, with what `select_objective` returns.
 
 **Returns**
 
-The pick's `Operation`: its `result()` is whether the active objective changed, or raises as `move_turret` does -- `AxisStateUnknownError`, `MoveFaultError`, `MoveStoppedError` -- the slot unknown afterwards, and after a stop Z where the stop left it.
+The pick's `Operation`: its `result()` is whether the active objective changed, or raises as `move_turret` does -- `AxisStateUnknownError`, `MoveFaultError`, `MoveStoppedError`, `MoveSupersededError` -- the slot unknown afterwards, and after a stop Z where the stop left it.
 
 **Raises**
 
@@ -3462,8 +3666,10 @@ A process has one UI thread, so this is one setting for the process,
 not for a session: every lane's completion callback, every run
 delivery and every listener the GUI marshals reads it at the moment
 it dispatches, whichever session or scope it belongs to. A GUI host
-sets it once, before it builds a session; a host with no UI thread
-(a script, a REST server) never sets it. Callbacks still waiting for
+sets it before it builds a session, and may swap in a dispatcher
+that keeps what it is handed and runs none of it once its loop has
+ended (`UiDispatcher`); a host with no UI thread (a script, a
+REST server) never sets it. Callbacks still waiting for
 the UI thread go to the new dispatcher in their order, or with None
 run here, each raise reported. A raise from `dispatcher.schedule`
 when this hands them over reaches this call; they keep waiting, and
@@ -3802,17 +4008,23 @@ order they were made and the window's thread stays free while
 each waits on the scope. What `call` raises is reported once,
 under `UI:<label>`, as the person's answer: the outcome
 listeners hear it and the log has it, so the window shows it from
-its listener and writes no handler of its own. `redraw`, when
+its listener and writes no handler of its own. The rule a caller
+keeps: return the `Operation` your call starts, and its end is
+reported under your label; a call that returns anything else is
+reported at its return alone. `redraw`, when
 given, then runs once on the UI thread (`set_ui_dispatcher`),
 whatever the outcome, to show the state read back from the API.
 
 A request sent after an earlier one waits for it, a `stop`
 request included: `stop=True` goes ahead of every request still
-queued, not ahead of the one running. Work already running is
-stopped through its own `Operation.stop()`, which only asks and
-may be called on the window's thread: a scan started here is
-stopped through the `Operation` its start returned, read from
-this request's result. A window's close is
+queued, not ahead of the one running. What a request started is
+stopped through the request's own `Operation.stop()`, which only
+asks and may be called on the window's thread: it stops the
+`Operation` the call returns, held while the request is queued or
+its call runs and sent on the moment the call returns, so a scan's
+Stop pressed while the request still moves the stage ends the scan
+before it captures. It does not shorten the call's own waits. A
+window's close is
 `start_request(session.shutdown, label=...)`, after the person's
 earlier requests, in order; a request sent after it waits for the
 whole close, so the close's escape, `discard_pending_video`, is
@@ -3827,7 +4039,7 @@ called directly, never through here.
 
 **Returns**
 
-The request's `Operation`, settled before `redraw` is run: with `call`'s return (a `start_` member's own `Operation`); with what it raised, after it was reported, so reporting it again shows nothing; with `SessionClosingError` (`'session_closing'`) when the session closed before it ran. Its `stop()` does nothing.
+The request's `Operation`, settled before `redraw` is run: with `call`'s return (a `start_` member's own `Operation`); with what it raised, after it was reported, so reporting it again shows nothing; with `SessionClosingError` (`'session_closing'`) when the session closed before it ran. Its `stop()` stops the `Operation` the call returned, before and after the request settled; with any other return it stops nothing.
 
 <a id="ScopeSession.startup_motion"></a>
 ### `ScopeSession.startup_motion`
@@ -4195,7 +4407,8 @@ The file the installation at `installation_path` keeps its user configuration in
 For a host that saves accepted writes, to pass to `create`:
 `create(settings, installation_path=root,
 settings_file=ScopeSession.user_settings_file(root))`, as the GUI
-and the REST server do. `load_user_settings` reads this file
+and the REST server do on a scope; simulating, they save nothing,
+since this is the file a real start reads. `load_user_settings` reads this file
 first. Nothing is read or created here.
 
 **Args**
@@ -4263,8 +4476,8 @@ One still at a time, captured on the camera lane and saved.
 def save_still(
     self,
     *,
-    bullseye: bool = False,
-    crosshairs: bool = False,
+    bullseye: bool,
+    crosshairs: bool,
     events: RunEvents | None = None,
 ) -> tuple[SavedStill, ...]
 ```
@@ -4278,8 +4491,8 @@ and raises what its operation would.
 
 **Args**
 
-- `bullseye`: As `start_save_still`.
-- `crosshairs`: As `start_save_still`.
+- `bullseye`: As `start_save_still`; required.
+- `crosshairs`: As `start_save_still`; required.
 - `events`: As `start_save_still`.
 
 **Returns**
@@ -4315,8 +4528,8 @@ A `SavedStill` per file written, the unmarked file first.
 def start_save_still(
     self,
     *,
-    bullseye: bool = False,
-    crosshairs: bool = False,
+    bullseye: bool,
+    crosshairs: bool,
     events: RunEvents | None = None,
 ) -> Operation[tuple[SavedStill, ...]]
 ```
@@ -4338,13 +4551,13 @@ slot.
 
 **Args**
 
-- `bullseye`: Also save a copy with the bullseye color map.
-- `crosshairs`: Also save a copy with the center crosshairs. With either overlay, one extra file is written, from the same frame, beside the unmarked one.
+- `bullseye`: Whether the marked copy carries the bullseye color map.
+- `crosshairs`: Whether the marked copy carries the center crosshairs. With either, one marked file is written, from the same frame, beside the unmarked one; with neither, none. Both are required: whether a marked copy is wanted is the caller's word, which no default gives for it, and a call that leaves either out is refused before anything is taken (`TypeError`; over REST a 422 naming the field).
 - `events`: The still sends `frame_captured` alone, once its unmarked file is written: the frame as the file got it, a sum when summing, read-only, with its sum count, its depth and the channel it was named for; on the camera lane, which waits for it, so it must not block. A handler's raise is reported once and fails nothing. None for none.
 
 **Returns**
 
-An `Operation` whose result is a `SavedStill` per file written, the unmarked file first: its file and the instrument's record of it. A still has no stop: `stop()` does nothing.
+An `Operation` whose result is a `SavedStill` per file written, the unmarked file first: its file and the instrument's record of it. A still has no stop: `stop()` does nothing. What the operation raises is reported by no one but its reader: a window that sends the still through `ScopeSession.start_request` and returns this operation has it reported under its request's label.
 
 **Raises**
 
@@ -5584,7 +5797,7 @@ runs, which it must do anyway for the measurements to be comparable.
 **Args**
 
 - `channel`: Which channel to focus on ('BF', 'Ex488', ...).
-- `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`max_safe_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep. No move it chooses goes above the safe maximum; a final pass scoring highest there fails (`'best_at_safe_max'`), and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
+- `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`max_safe_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep, its first window twice the objective's autofocus half-range either side, so a second surface the sweep merged with the first is searched too. No move it chooses goes above the safe maximum; a final pass scoring highest there fails (`'best_at_safe_max'`), and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
 - `save_characterization_data`: Whether to write the per-position focus scores this sweep measured; None follows the session's `engineering_mode`, read once when the run starts, so a caller outside engineering mode that does not ask gets no folder. When the data is saved, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a headless caller can tell a delivered file from a requested one.
 - `parent_dir`: Where characterization data goes. Defaults to 'Autofocus Characterization' under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
 - `events`: The run's event handlers (`RunEvents`); None for none.
@@ -8308,7 +8521,8 @@ Move X and Y to `at` on the selected plate, and return once they have arrived.
 - `PositionOutOfRangeError`: As `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
-- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first.
+- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_to_plate`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_plate`. Nothing was driven.
 
@@ -8316,7 +8530,8 @@ Move X and Y to `at` on the selected plate, and return once they have arrived.
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis), [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8399,7 +8614,8 @@ The point on the plate the stage went to, in mm; an axis not given is None.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
-- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first.
+- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_to_plate`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_plate_nearest`. Nothing was driven.
 
@@ -8407,7 +8623,8 @@ The point on the plate the stage went to, in mm; an axis not given is None.
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis), [`not_a_number`](#reason-not_a_number)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
@@ -8430,7 +8647,8 @@ Start X and Y moving to `at` on the selected plate, or as near it as the stage r
 For a point a person picks on a picture of the plate, which is
 drawn wider than the stage reaches: each axis given whose target is
 outside its travel goes to the nearer travel limit instead of being
-refused, and the API log states the point asked and the point used.
+refused, told quietly (`'clamped_to_travel'`, logged, never shown),
+as a jog and a center on a point of the frame are.
 Every other refusal is `start_move_to_plate`'s. A typed position,
 a bookmark or a protocol step means that place and is refused when
 the stage cannot reach it (`start_move_to_plate`).
@@ -8484,7 +8702,8 @@ Move X and Y to the center of `well` on the selected plate, and return once they
 - `PositionOutOfRangeError`: As `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
-- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first.
+- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_to_plate`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_well`. Nothing was driven.
 
@@ -8492,7 +8711,8 @@ Move X and Y to the center of `well` on the selected plate, and return once they
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`well_unknown`](#reason-well_unknown)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8566,14 +8786,16 @@ its own.
 - `AxisStateUnknownError`: The turret position is unknown.
 - `PositionOutOfRangeError`: The slot is not a whole number 1 to 4.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or the Z park, the turret move or the Z restore did not arrive and its axis is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`. The slot is unknown afterwards, whichever of the three it was.
-- `MoveStoppedError`: `'stopped'`, a stop ended one of the three; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took its axis first. The slot is unknown afterwards, and Z stays where the stop left it, parked or part way back: the focus height is lost, and the next change puts Z back where this one left it.
+- `MoveStoppedError`: `'stopped'`, a stop ended one of the three; `'lid_open_mid_move'`, the lid was opened while it moved. The slot is unknown afterwards, and Z stays where the stop left it, parked or part way back: the focus height is lost, and the next change puts Z back where this one left it.
+- `MoveSupersededError`: `'superseded'`, another move or a home took the axis of one of the three first. The slot is unknown afterwards.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started.
 
 **Outcomes**
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
@@ -8649,7 +8871,8 @@ Move X and Y to a place, in um, each that is given, and return once they have ar
 - `PositionOutOfRangeError`: `'position_out_of_range'`, as `start_move_xy`.
 - `AxisStateUnknownError`: As `start_move_xy`.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
-- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first.
+- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_xy`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_xy`. Nothing was driven.
 
@@ -8657,7 +8880,8 @@ Move X and Y to a place, in um, each that is given, and return once they have ar
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8742,7 +8966,8 @@ Move X and Y by a distance, in um, each that is given, and return once they have
 - `PositionOutOfRangeError`: `'position_out_of_range'`, as `start_move_xy_by`.
 - `AxisStateUnknownError`: As `start_move_xy_by`.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
-- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first.
+- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_xy_by`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_xy_by`. Nothing was driven.
 
@@ -8750,7 +8975,8 @@ Move X and Y by a distance, in um, each that is given, and return once they have
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8778,7 +9004,7 @@ Start X and Y moving by a distance, in um, each that is given; return the starte
 As `start_move_xy`. Each distance is added to the axis's board
 target, so a move still under way on it is added to, and every
 target is read and refused before either axis drives. The move
-added to then ends `MoveStoppedError` `'superseded'` at once,
+added to then ends `MoveSupersededError` at once,
 though the stage still travels its distance: of moves added one to
 another, only the last one's operation ends with the motion.
 
@@ -8837,14 +9063,16 @@ Move Z to a place, in um, and return once it has arrived.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, as `start_move_z`.
 - `AxisStateUnknownError`: As `start_move_z`.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
-- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first.
+- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_z`. Nothing was driven.
 
 **Outcomes**
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8883,7 +9111,7 @@ the target and then up to it, and both run after the return.
 
 **Returns**
 
-The move's `Operation`. It is done once Z has been set at rest, or given up, and the position listeners told: its `result()` returns None when Z arrived, and raises `MoveNotCompletedError` otherwise -- the monitor's fault (`'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'driver_failed'`, the board did not take the target after a move down's backlash leg) or `'faulted'`, each leaving Z UNKNOWN; `MoveStoppedError` `'stopped'`, a stop the board took while it moved, or `'lid_open_mid_move'`, the lid opened while it moved; `MoveStoppedError` `'superseded'`, another move or a home took Z first. The outcome is the one the move ended with, however late it is read. Its `stop()` is `stop_motion` while this move still has Z, and nothing once it has ended; the board's STOP halts every axis. A move down that has started finishes its approach from below even if another session takes control of the scope during it.
+The move's `Operation`. It is done once Z has been set at rest, or given up, and the position listeners told: its `result()` returns None when Z arrived, and raises `MoveNotCompletedError` otherwise -- the monitor's fault (`'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'driver_failed'`, the board did not take the target after a move down's backlash leg) or `'faulted'`, each leaving Z UNKNOWN; `MoveStoppedError` `'stopped'`, a stop the board took while it moved, or `'lid_open_mid_move'`, the lid opened while it moved; `MoveSupersededError` `'superseded'`, another move or a home took Z first. The outcome is the one the move ended with, however late it is read. Its `stop()` is `stop_motion` while this move still has Z, and nothing once it has ended; the board's STOP halts every axis. A move down that has started finishes its approach from below even if another session takes control of the scope during it.
 
 **Raises**
 
@@ -8927,14 +9155,16 @@ Move Z by a distance, in um, and return once it has arrived.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, as `start_move_z_by`.
 - `AxisStateUnknownError`: As `start_move_z_by`.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
-- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first.
+- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_z_by`. Nothing was driven.
 
 **Outcomes**
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8960,8 +9190,8 @@ Route: `POST /api/v1/scope/motion/start_move_z_by`.
 Start Z moving by a distance, in um; return the started move.
 
 The distance is added to Z's board target, so a move still under
-way is added to: that move then ends `MoveStoppedError`
-`'superseded'` at once, though the stage still travels its
+way is added to: that move then ends `MoveSupersededError`
+at once, though the stage still travels its
 distance, and only the last of moves added one to another ends with
 the motion. A move by a distance takes no approach from below
 unless `approach_from_below` asks for one.
@@ -9210,13 +9440,19 @@ X's and Y's positions as the board reports them when the center-on
 is asked, plus `RuntimeState.frame_point_distance` for that
 point: a move to a place, never a distance added to a target. Asked
 while X or Y moves, it replaces the move under way, whose operation
-ends `MoveStoppedError` `'superseded'`; the stage goes to the
+ends `MoveSupersededError`; the stage goes to the
 point as the board placed the stage at the ask, so a frame taken
 while the stage covered ground is off by what it covered since.
+A point past the stage's travel is a person pointing at the picture,
+not a place asked for: each axis goes as near it as it reaches, an
+axis past an end to that end, told quietly (`'clamped_to_travel'`,
+logged, never shown) for each axis that moved toward the end, as a
+jog and a click on the plate map are; a place that must be reached
+exactly is `start_move_xy`'s, which refuses past the travel.
 Its refusals come in this order: the arguments, the lane's, an
 absent X or Y, a position X or Y does not know, the motion gate's,
-the objective's and the scale's, the board's reading of X and Y,
-then the travel. X and Y are asked once whether they know their
+the objective's and the scale's, then the board's reading of X and
+Y. X and Y are asked once whether they know their
 position, read and started on one task of the motion lane, where
 every move is started, so no move begins between the reading and
 the drive and a capture asked meanwhile never takes the new X at
@@ -9238,7 +9474,6 @@ One `Operation` for the moves started, as `start_move_xy`'s.
 - `AxisStateUnknownError`: An axis of the scope does not know its position. Nothing was driven.
 - `ObjectiveUnknownError`: The active objective is unknown, so no distance can be measured: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`. Nothing was driven.
 - `PixelSizeUnknownError`: `'optics_undeclared'`, `'binning_unread'` or `'frame_size_unread'`, the objective is known but no distance can be measured. Nothing was driven.
-- `PositionOutOfRangeError`: `'position_out_of_range'`, a target is outside the axis's travel. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
 - `MotorStopFailedError`: Y's command failed after X was driven, and the board did not take that STOP or X did not settle after it.
 
@@ -9247,7 +9482,7 @@ One `Operation` for the moves started, as `start_move_xy`'s.
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
@@ -9272,6 +9507,17 @@ the scope may move: while an axis has no known position the
 objective is not what stops the jog, and the gate's refusal names
 what helps, a home of the scope.
 
+A jog that would pass either end of the axis's travel goes to that
+end, and one asked at that end, toward it, stays there. A jog is a
+person driving the stage by hand -- the wheel's focus, the jog
+buttons -- for whom "as far as it goes" is what the gesture asks,
+and a refusal mid-gesture stops them short of the end. The clamp is
+a quiet outcome, logged and never shown; `axis_positions` says
+where the jog ended. A move by an exact distance,
+`start_move_z_by` or `start_move_xy_by`, refuses a target past
+travel instead, since a number typed or computed that stopped short
+would be a wrong result.
+
 **Args**
 
 - `axis`: The axis to jog: `'X'`, `'Y'` or `'Z'`.
@@ -9288,7 +9534,7 @@ The move's `Operation`, as `start_move_z_by`'s.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no such axis; `'position_unread'`, the board did not report a target to add to; `'monitor_ended'`, as `start_move_z_by`; `'lid_open_before_motion'`, as `start_move_xy_by`. Nothing was driven.
 - `AxisStateUnknownError`: An axis of the scope does not know its position, whichever axis is jogged. Nothing was driven.
 - `ObjectiveUnknownError`: The scope may move but its active objective is unknown, so no step can be sized: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'`, or `'objective_not_confirmed'` (no turret, no objective confirmed). Nothing was driven.
-- `PositionOutOfRangeError`: `'position_out_of_range'`, the jog is beyond the safety limit or its target is outside the axis's travel. Nothing was driven.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the jog is beyond the safety limit. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
 
 **Outcomes by REST status**
@@ -9354,10 +9600,14 @@ polled position, which sits up to a microstep off it. While a Z
 move's backlash leg runs, it is the move's final target, the one it
 approaches from below once the leg arrives. A relative
 move's target is the board's own target plus the offset, so it
-carries that target's microstep rounding. Where no target was
-reached it is the polled position: before the axis's first move,
-after a home, and after a STOP ended the move, its leg included. A
-refused move writes nothing, so the previous target stands.
+carries that target's microstep rounding. While a move is being
+sent, before the board has taken its target, it is where the move
+it replaces was going, which the board still drives to. Where no
+target was reached it is the polled position: before the axis's
+first move, after a home, and after a STOP ended the move, its leg
+included. A refused move writes nothing, so the previous target
+stands, unless the interlock stopped the stage in refusing it: then
+it is the polled position, as after any STOP.
 
 An axis whose position is not known -- UNKNOWN or HOMING, or every
 axis while the motor board is lost, as `axis_positions` answers
@@ -9426,14 +9676,16 @@ monitor sets; no serial I/O from the calling thread.
 **Raises**
 
 - `MoveFaultError`: An axis it waited for ended UNKNOWN (the monitor's own object when it gave the axis up: `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`; else `'faulted'`).
-- `MoveStoppedError`: An axis it waited for ended UNKNOWN after a STOP ended its move, as the close's does: `'stopped'`, or `'superseded'`.
+- `MoveStoppedError`: An axis it waited for ended UNKNOWN after a STOP ended its move, as the close's does: `'stopped'`.
+- `MoveSupersededError`: `'superseded'`, an axis it waited for was taken by another move or a home.
 - `MoveWaitExpiredError`: `'still_moving'`, a `TimeoutError`: an axis was still moving when `timeout_s` ran out; its state is left to its own move.
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days: a NaN deadline would end the wait at once, and one longer than the host can hold would raise out of it.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, which a wait of up to `timeout_s` would freeze.
 
 **Outcomes**
 
-- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`superseded`](#reason-superseded)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped)
+- [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`MoveWaitExpiredError`](#MoveWaitExpiredError): [`still_moving`](#reason-still_moving)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
@@ -9450,13 +9702,45 @@ The answers for the user configuration a Lumascope acts on
 
 | Member | Summary |
 |---|---|
+| [`add_optics_listener`](#RuntimeState.add_optics_listener) | Register a callback for each change of `optics_status`, whatever changed it. |
 | [`frame_point_distance`](#RuntimeState.frame_point_distance) | The stage distance from the center of the camera's frame to a point of it. |
 | [`frame_point_plate`](#RuntimeState.frame_point_plate) | The plate position of a point of the camera's frame, or why it is unknown. |
 | [`optics_status`](#RuntimeState.optics_status) | The objective in the light path and the frame's extent on the sample, each its value or why it is unknown. |
 | [`pixel_size_um`](#RuntimeState.pixel_size_um) | The effective pixel size: micrometers per pixel at the current objective and the camera's binning, the scale a saved image carries. |
 | [`plate_to_stage`](#RuntimeState.plate_to_stage) | Convert a plate position (mm) to a stage position (um), as `stage_to_plate` inverted. |
+| [`remove_optics_listener`](#RuntimeState.remove_optics_listener) | Unregister an optics listener. |
 | [`stage_offset`](#RuntimeState.stage_offset) | The stage offset for coordinate transformations, from the settings. |
 | [`stage_to_plate`](#RuntimeState.stage_to_plate) | Convert a stage position (um) to a plate position (mm). |
+
+<a id="RuntimeState.add_optics_listener"></a>
+### `RuntimeState.add_optics_listener`
+
+```python
+def add_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None
+```
+
+Marks: in-process; event: [`OpticsChanged`](#OpticsChanged).  
+Raises nothing.
+
+Register a callback for each change of `optics_status`, whatever changed it.
+
+The listener is called with an `OpticsChanged` holding the
+`OpticsStatus` that `optics_status` answers after the change:
+a turret move, an objective assigned to a slot or selected on a
+scope with no turret, a binning or frame-size change. Told once per
+change of the answer, never for a cause that left it as it was, and
+read between camera commands, never inside one. A subscriber reads
+`optics_status` once after subscribing and is told each change
+from then on. A camera or motor board lost is not told; its loss is
+reported as itself.
+
+It fires on the camera lane's worker, so a listener hands any UI
+work to its own UI thread, never waits, and never calls a camera
+member.
+
+**Args**
+
+- `listener`: `callable(changed: OpticsChanged)`
 
 <a id="RuntimeState.frame_point_distance"></a>
 ### `RuntimeState.frame_point_distance`
@@ -9643,6 +9927,22 @@ move to it is refused.
 
 - 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+
+<a id="RuntimeState.remove_optics_listener"></a>
+### `RuntimeState.remove_optics_listener`
+
+```python
+def remove_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Unregister an optics listener.
+
+**Args**
+
+- `listener`: A callable previously passed to `add_optics_listener`. Silently ignores listeners that are not currently registered.
 
 <a id="RuntimeState.stage_offset"></a>
 ### `RuntimeState.stage_offset`
@@ -10429,18 +10729,19 @@ and with it the hold, as on a real stage.
 
 **Returns**
 
-An operation done once the move has halted at the hold, for a caller acting on a move while it travels: waited on, it replaces a guess with a clock at how far the move has got; over REST it is a job. Its `result()` raises `HoldEndedError` when the hold ended before the move reached it. It has no stop: `clear` releases the move, which then travels the rest.
+An operation done once the move has halted at the hold, for a caller acting on a move while it travels: waited on, it replaces a guess with a clock at how far the move has got; over REST it is a job. Its `result()` raises `HoldEndedError` when the hold ended before the move reached it, or `MoveSupersededError` when a new target ended the held move. It has no stop: `clear` releases the move, which then travels the rest.
 
 **Raises**
 
 - `ArgumentRefusedError`: `'not_offered'` for `axis`; `'needs_simulated_scope'`; `'not_a_number'` or `'fault_bound'` for a fraction outside 0 to 1; `'fault_unknown'` for a scope with no motor board; `'not_injectable_on_board'` on every board but the fast motor board: the firmware's axis reaches its target whatever is injected, and the TMCM-6110's arrives too.
-- `HoldEndedError`: `'stopped'`, `'superseded'`, `'homed'` or `'released'`, the hold ended before the move reached it; the operation raises it, never the call.
+- `HoldEndedError`: `'stopped'`, `'homed'` or `'released'`, the hold ended before the move reached it; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, a new target on the axis ended the held move; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HoldEndedError`](#HoldEndedError): [`stopped`](#reason-stopped), [`superseded`](#reason-superseded), [`homed`](#reason-homed), [`released`](#reason-released); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HoldEndedError`](#HoldEndedError): [`stopped`](#reason-stopped), [`homed`](#reason-homed), [`released`](#reason-released); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -11315,7 +11616,7 @@ raised is two failures.
 
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`HostReading.drawing_gpu`](#HostReading.drawing_gpu).  
-Taken by: [`ScopeSession.create`](#ScopeSession.create).
+Taken by: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.start_create`](#ScopeSession.start_create).
 
 The GPU LumaViewPro's window draws on, as its OpenGL context names it.
 
@@ -12095,7 +12396,7 @@ One namespace's registered plugins and their failures, read once.
 ## `lumascope.Notification`
 
 A record ([`to_dict()`](#to_dict)).  
-Handed to a callback of: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.remove_outcome_listener`](#ScopeSession.remove_outcome_listener).  
+Handed to a callback of: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.remove_outcome_listener`](#ScopeSession.remove_outcome_listener), [`ScopeSession.start_create`](#ScopeSession.start_create).  
 Delivered by: [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener).
 
 Immutable notification payload delivered to listeners.
@@ -12178,7 +12479,8 @@ One objective of the installation's catalog, read once at bring-up.
 ## `lumascope.ObjectiveQuestion`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`ScopeSession.current_slot_objective_question`](#ScopeSession.current_slot_objective_question), [`ScopeSession.objective_question`](#ScopeSession.objective_question).
+Returned by: [`ScopeSession.current_slot_objective_question`](#ScopeSession.current_slot_objective_question), [`ScopeSession.objective_question`](#ScopeSession.objective_question).  
+Held in: [`ObjectiveQuestionChanged.question`](#ObjectiveQuestionChanged.question).
 
 Which objective is in the light path; what to ask the user.
 
@@ -12199,10 +12501,23 @@ of assuming silently, and a host renders it however it likes. The answer goes ba
 - <a id="ObjectiveQuestion.proposed"></a>`proposed`: `str` -- The catalog id to offer as the default.
 - <a id="ObjectiveQuestion.turret_slot"></a>`turret_slot`: `int | None` -- The slot the answer binds to, or None on a non-turret model.
 
+<a id="ObjectiveQuestionChanged"></a>
+## `lumascope.ObjectiveQuestionChanged`
+
+A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`ScopeSession.remove_objective_question_listener`](#ScopeSession.remove_objective_question_listener).  
+Delivered by: [`ScopeSession.add_objective_question_listener`](#ScopeSession.add_objective_question_listener).
+
+An objective question event: `objective_question`'s answer after a change of it.
+
+**Fields**
+
+- <a id="ObjectiveQuestionChanged.question"></a>`question`: `ObjectiveQuestion | None` -- The question to ask a person now, or None when nothing can be asked now.
+
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_create`](#ScopeSession.start_create), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.
@@ -12337,6 +12652,10 @@ Stop this operation's work; only asks, and the operation ends on its own.
 Does nothing once the operation is done, or once its work has ended
 and it is still telling its listeners, or when it has no stop (a
 still): a stop that arrives late never touches another operation.
+A request's operation (`ScopeSession.start_request`) is the one
+exception: it is done when its call returns, and its stop is the stop
+of the operation that call started, before and after that, which
+keeps the rule for itself.
 
 **Raises**
 
@@ -12348,11 +12667,25 @@ still): a stop that arrives late never touches another operation.
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_not_stoppable`](#reason-home_not_stoppable), [`axis_absent`](#reason-axis_absent), [`not_connected`](#reason-not_connected)
 - [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 
+<a id="OpticsChanged"></a>
+## `lumascope.OpticsChanged`
+
+A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`RuntimeState.remove_optics_listener`](#RuntimeState.remove_optics_listener).  
+Delivered by: [`RuntimeState.add_optics_listener`](#RuntimeState.add_optics_listener).
+
+An optics event: the objective and the frame's extent as `optics_status` answers them after a change.
+
+**Fields**
+
+- <a id="OpticsChanged.status"></a>`status`: `OpticsStatus` -- The `OpticsStatus` after the change.
+
 <a id="OpticsStatus"></a>
 ## `lumascope.OpticsStatus`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`RuntimeState.optics_status`](#RuntimeState.optics_status).
+Returned by: [`RuntimeState.optics_status`](#RuntimeState.optics_status).  
+Held in: [`OpticsChanged.status`](#OpticsChanged.status).
 
 The objective in the light path and the area the camera's frame covers, each its value or why it is unknown.
 
@@ -13437,7 +13770,7 @@ is an answer a caller can ask for.
 ## `lumascope.SimulatedScope`
 
 A record ([`to_dict()`](#to_dict)).  
-Taken by: [`ScopeSession.create`](#ScopeSession.create).
+Taken by: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.start_create`](#ScopeSession.start_create).
 
 The scope a simulated session is built as, and what it shows from bring-up on.
 
@@ -13966,21 +14299,31 @@ How the GUI delivers a callback, and the thread it delivers on.
 
 One value, so the thread can never be stale for the dispatcher beside
 it: a wait on that thread for something only a later delivery there can
-do would never return, and a run's waits refuse it.
+do would never return, and a run's waits refuse it. A window hands its
+own work to that thread through LVP's queue as well
+(`ScopeSession.post_to_ui`, `ScopeSession.post_state_to_ui`), so the
+dispatcher is the window's one way onto its thread.
 
-`schedule` must not raise. A raise means the dispatcher cannot
-deliver: it is reported once, under `UI:DISPATCHER:<thread>`, and
-nothing more is asked of it, so every callback waits, in its order,
-until the host sets a dispatcher again, which hands them over. A
-toolkit with no thread-safe post (Tk) gives a `schedule` that stores
-the callable and calls it from the toolkit's own timer on its UI
-thread.
+LVP calls `schedule(func, delay)` from any thread, always with
+`delay` 0, meaning: run `func` once, on `thread`, as soon as that
+thread is free. `func` takes one number, which a dispatcher passes 0
+for; LVP hands it on to callbacks that never read it. `schedule` must
+not raise. A raise means the dispatcher cannot deliver: it is reported
+once, under `UI:DISPATCHER:<thread>`, and nothing more is asked of
+it, so every callback waits, in its order, until the host sets a
+dispatcher again, which hands them over. A toolkit with no thread-safe
+post (Tk) gives a `schedule` that stores the callable and calls it
+from the toolkit's own timer on its UI thread. A host whose loop has
+ended gives one that keeps what it is handed and runs none of it, with
+`thread` None, so its wait on its own thread for the work still in
+flight is not refused. In LVP's own window, `schedule` is the Kivy
+clock's one-shot schedule.
 
 **Fields**
 
 - <a id="UiDispatcher.input_count"></a>`input_count`: `Callable[[], int] | None = None` -- The GUI's count of the input it is handling now (Kivy: the frame count of its clock), read on the UI thread, so a button handled in the same input as a refused edit knows of the refusal and does not act on the value the person just tried to change. None for a host with no inputs: no edit is ever taken as refused in the input now being handled.
-- <a id="UiDispatcher.schedule"></a>`schedule`: `Callable[[Callable[[float], object], float], object]` -- A function with signature (func, timeout) that schedules func on the GUI thread. Typically Clock.schedule_once.
-- <a id="UiDispatcher.thread"></a>`thread`: `Thread | None` -- The thread `schedule` delivers on; None for a dispatcher that calls inline on the caller's thread.
+- <a id="UiDispatcher.schedule"></a>`schedule`: `Callable[[Callable[[float], object], float], object]` -- Called as `schedule(func, 0)`; runs `func(0)` once on `thread` as soon as that thread is free, and never raises.
+- <a id="UiDispatcher.thread"></a>`thread`: `Thread | None` -- The thread whose waits on work not yet done are refused, since what they wait for is delivered there; None, no thread's.
 
 <a id="UnfitArgument"></a>
 ## `lumascope.UnfitArgument`
@@ -15453,6 +15796,7 @@ replaces were, so a caller catching a bad argument keeps working.
   - `'not_a_setting'` -- a dotted path that names no setting. The same fact a write is refused for as `SettingRefusedError('not_a_setting')`; this type says a read asked it.
   - `'has_member'` -- a dotted path to a setting that has a read of its own, named in `member` by its path from the session, so one setting has one read.
   - `'needs_simulated_scope'` -- an argument that exists only on a simulated scope, given for a real one.
+  - `'needs_settings'` -- a save file named for a bring-up that reads the installation's own settings, which saves to the installation's own file.
   - `'needs_simulated_camera'` -- an argument that exists only on the simulated camera, given for a model simulated with an FX2.
   - `'needs_simulated_firmware'` -- an argument that exists only on the simulated field motor firmware (the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `field`), given for a simulated scope whose motor board, named in `board`, does not run it.
   - `'exposure_not_recorded'` -- a frame the simulated camera holds no exposure record for: one it did not deliver, or one older than the records it keeps.
@@ -15496,6 +15840,7 @@ them beside the words; the client already holds the value it sent.
 | `led_address_unknown` | request | 422 |
 | `led_total_exceeded` | state | 409 |
 | `missing_key` | request | 422 |
+| `needs_settings` | request | 422 |
 | `needs_simulated_camera` | request | 422 |
 | `needs_simulated_firmware` | request | 422 |
 | `needs_simulated_scope` | request | 422 |
@@ -16309,9 +16654,9 @@ over, and a REST caller is answered 409.
 **Attributes**
 
 - `axis`: The axis the hold was on, an `Axis`.
-- `reason`: `'stopped'` -- a STOP ended the move, or came before it. `'superseded'` -- a new target on the axis ended the held move. `'homed'` -- a home of the axis ended it. `'released'` -- the hold was cleared (`clear`) before the move reached it.
+- `reason`: `'stopped'` -- a STOP ended the move, or came before it. `'homed'` -- a home of the axis ended it. `'released'` -- the hold was cleared (`clear`) before the move reached it. A new target on the axis that ended the held move is `MoveSupersededError`, as it is for any move.
 
-Reasons `homed`, `released`, `stopped`, `superseded`: cause state, REST 409.
+Reasons `homed`, `released`, `stopped`: cause state, REST 409.
 
 <a id="HomingFailedError"></a>
 ### `lumascope.HomingFailedError`
@@ -16536,8 +16881,8 @@ A waited move that returns means the axis arrived; this move could not
 say that, so it raises instead of reporting a position nobody reached.
 `except MoveNotCompletedError` catches every way a move ends short;
 the child raised says which, and its kind with it: `MoveFaultError`
-when the move failed, `MoveStoppedError` when a stop or a later
-command ended it.
+when the move failed, `MoveStoppedError` when a stop ended it,
+`MoveSupersededError` when a later command did.
 
 **Attributes**
 
@@ -16549,18 +16894,39 @@ command ended it.
 
 A notice; bases `Notice`, `MoveNotCompletedError`.
 
-A move was ended before it arrived by a stop or a later command: nothing failed.
+A move was ended before it arrived by a stop: nothing failed.
 
 A notice: the person whose move someone else stopped is told so, as
 information, and a REST caller is answered 409. The axis is where the
-stop or the later command left it, which its position reports; after
-the scope is closed its position is unknown.
+stop left it, which its position reports; after the scope is closed its
+position is unknown. A move a later command ended is
+`MoveSupersededError`.
 
 **Attributes**
 
-- `reason`: `'stopped'` -- a stop sent while it moved ended it: `stop_motion`, or the close's, even one the board did not take (that failure is reported once, as itself); a turret is then in no known slot. `'lid_open_mid_move'` -- the lid was opened while it moved, and the stage stopped every axis: no one's Stop, and a run that meets it ends naming the lid. `'superseded'` -- another move or a home took the axis before this one arrived; that command's own outcome says where the axis went.
+- `reason`: `'stopped'` -- a stop sent while it moved ended it: `stop_motion`, or the close's, even one the board did not take (that failure is reported once, as itself); a turret is then in no known slot. `'lid_open_mid_move'` -- the lid was opened while it moved, and the stage stopped every axis: no one's Stop, and a run that meets it ends naming the lid.
 
-Reasons `lid_open_mid_move`, `stopped`, `superseded`: cause state, REST 409.
+Reasons `lid_open_mid_move`, `stopped`: cause state, REST 409.
+
+<a id="MoveSupersededError"></a>
+### `lumascope.MoveSupersededError`
+
+A quiet outcome; bases `Quiet`, `MoveNotCompletedError`.
+
+A move was ended before it arrived by a later command on its axis: nothing failed.
+
+Quiet: whoever gave the later command asked for it, and that command's
+own outcome says where the axis went, so the move it replaced is
+logged and shown to nobody -- a jog held down, a center asked again
+mid-move. A REST caller is answered 409. Not a `MoveStoppedError`,
+which is told to the person whose move it ended; `except
+MoveNotCompletedError` catches both.
+
+**Attributes**
+
+- `reason`: `'superseded'` -- another move or a home took the axis before this one arrived; also a new target that ended a move `SimulationAPI.start_hold_axis` held.
+
+Reason `superseded`: cause state, REST 409.
 
 <a id="MoveWaitExpiredError"></a>
 ### `lumascope.MoveWaitExpiredError`
@@ -16794,10 +17160,12 @@ kind of bad argument as a non-numeric one, and callers already
 written to catch ValueError from this call keep working.
 
 The message reaches the user verbatim, so it names the axis, the
-request, and the range that refused it, each a whole number as one and
-any other to two decimals: a plate position converted from a click is
-a float of sixteen digits, and the range it is refused against is
-rounded to two. The attributes keep the exact values.
+request, and the range that refused it, each in its unit and each a
+whole number as one and any other to two decimals: a plate position
+converted from a click is a float of sixteen digits, and the range it
+is refused against is rounded to two. The attributes keep the exact
+values. A slot states no unit after its number: the sentence already
+calls it a slot.
 
 `bound` names WHICH limit refused, because two of them can: the
 axis's own travel, and the coarse safety ceiling that rejects a
@@ -17418,6 +17786,27 @@ report.
 
 Reason `support_report_not_saved`: no cause, REST 500.
 
+<a id="UiDispatcherNotSetError"></a>
+### `lumascope.UiDispatcherNotSetError`
+
+A refusal; bases `Refusal`, `RuntimeError`.
+
+A window started the scope without first naming its UI thread.
+
+`ScopeSession.start_create` is a window's form of bring-up, and a
+window hands LumaViewPro its UI thread first
+(`ScopeSession.set_ui_dispatcher`). With none named, every callback
+and post would run on a LumaViewPro thread and touch widgets from it,
+so the start is refused on the caller's thread before any thread is
+started. A `RuntimeError`, as a call made out of its order is.
+
+**Attributes**
+
+- `reason`: `'no_ui_dispatcher'`.
+- `member`: The member that was called.
+
+Reason `no_ui_dispatcher`: cause request, REST 422.
+
 ### Every reason
 
 Every reason an outcome carries, whether a caller can catch its class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP status a member or the server answers it with, or that it is only reported, to a listener and the log; *Class* the published classes that carry it.
@@ -17509,6 +17898,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-channels_unresolved"></a>`channels_unresolved` | fault | -- | REST 500 | Scope Model Not Known | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-chunk_rejected"></a>`chunk_rejected` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-claim_still_lent"></a>`claim_still_lent` | fault | -- | REST 500 | Run Still Holds the Microscope | -- | [`ClaimStillLentError`](#ClaimStillLentError) |
+| <a id="reason-clamped_to_travel"></a>`clamped_to_travel` | quiet outcome | request | reported, never an answer | Stopped at the End of Travel | -- | -- |
 | <a id="reason-cleanup_failed"></a>`cleanup_failed` | fault | -- | reported, never an answer | Run Cleanup Failed | -- | -- |
 | <a id="reason-client_not_allowed"></a>`client_not_allowed` | refusal | request | REST 403, the server | Client Not Allowed | -- | -- |
 | <a id="reason-collision"></a>`collision` | refusal | request | REST 422 | Output Names Collide | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
@@ -17628,6 +18018,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-name_taken"></a>`name_taken` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-names_exhausted"></a>`names_exhausted` | refusal | state | REST 409 | No File Name Free | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
 | <a id="reason-needs_lvp_not_confirmed"></a>`needs_lvp_not_confirmed` | refusal | request | REST 422 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
+| <a id="reason-needs_settings"></a>`needs_settings` | refusal | request | REST 422 | Needs Settings | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_camera"></a>`needs_simulated_camera` | refusal | request | REST 422 | Needs the Simulated Camera | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs the Simulated Field Motor Firmware | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_scope"></a>`needs_simulated_scope` | refusal | request | REST 422 | Needs a Simulated Scope | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
@@ -17651,6 +18042,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_saved_focus"></a>`no_saved_focus` | refusal | state | REST 409 | No Focus Saved | -- | [`NoSavedFocusError`](#NoSavedFocusError) |
 | <a id="reason-no_scale"></a>`no_scale` | refusal | request | REST 422 | Image Has No Scale | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_such_step"></a>`no_such_step` | refusal | request | REST 422 | No Such Step | -- | [`StepNotFoundError`](#StepNotFoundError) |
+| <a id="reason-no_ui_dispatcher"></a>`no_ui_dispatcher` | refusal | request | REST 422 | No UI Thread Named | -- | [`UiDispatcherNotSetError`](#UiDispatcherNotSetError) |
 | <a id="reason-no_wire_form"></a>`no_wire_form` | fault | -- | REST 500 | No Wire Form | -- | [`NoWireFormError`](#NoWireFormError) |
 | <a id="reason-not_a_file"></a>`not_a_file` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
@@ -17775,7 +18167,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-stimulation_not_performed"></a>`stimulation_not_performed` | refusal | request | REST 422 | Protocol Refused | -- | [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError) |
 | <a id="reason-stopped"></a>`stopped` | notice | state | REST 409 | Stopped | none | [`HoldEndedError`](#HoldEndedError), [`HomingStoppedError`](#HomingStoppedError), [`MoveStoppedError`](#MoveStoppedError) |
 | <a id="reason-stored_setting_replaced"></a>`stored_setting_replaced` | notice | -- | reported, never an answer | Saved Settings Replaced | caution | -- |
-| <a id="reason-superseded"></a>`superseded` | notice | state | REST 409 | Move Stopped | none | [`HoldEndedError`](#HoldEndedError), [`MoveStoppedError`](#MoveStoppedError) |
+| <a id="reason-superseded"></a>`superseded` | quiet outcome | state | REST 409 | Move Stopped | -- | [`MoveSupersededError`](#MoveSupersededError) |
 | <a id="reason-support_report_not_saved"></a>`support_report_not_saved` | fault | -- | REST 500 | Support Report Not Saved | -- | [`SupportReportNotSavedError`](#SupportReportNotSavedError) |
 | <a id="reason-swap_in_delivery"></a>`swap_in_delivery` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-sweep_run_ended"></a>`sweep_run_ended` | quiet outcome | state | reported, never an answer | Autofocus Not Started | -- | -- |
@@ -18064,6 +18456,8 @@ Each event, the member or `RunEvents` field that delivers it, its record (the on
 | `frame` | [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener) | [`Frame`](#Frame) | live view ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `frame_captured` | [`RunEvents.frame_captured`](#RunEvents.frame_captured) | [`FrameCaptured`](#FrameCaptured) | not sent; a run's images are its files ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `led` | [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener) | [`LedReading`](#LedReading) | event stream |
+| `objective_question` | [`ScopeSession.add_objective_question_listener`](#ScopeSession.add_objective_question_listener) | [`ObjectiveQuestionChanged`](#ObjectiveQuestionChanged) | event stream |
+| `optics` | [`RuntimeState.add_optics_listener`](#RuntimeState.add_optics_listener) | [`OpticsChanged`](#OpticsChanged) | event stream |
 | `outcome` | [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener) | [`Notification`](#Notification) | event stream |
 | `position` | [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener) | [`PositionChanged`](#PositionChanged) | event stream |
 | `run_ended` | [`RunEvents.run_ended`](#RunEvents.run_ended) | [`RunEnded`](#RunEnded) | event stream |

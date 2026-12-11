@@ -125,22 +125,37 @@ def test_scrollview_consumes_only_on_slider_marker():
 # --------------------------------------------------------------------------
 
 
-def test_range_slider_ignores_scroll_wheel():
-    body = _method_body(_read('range_slider.py'), 'on_touch_down')
-    guard = re.search(
-        r'scrollup.*scrolldown.*\n\s*return False|scrolldown.*scrollup.*\n\s*return False',
-        body,
-        re.DOTALL,
-    )
-    assert guard is not None, (
-        'RangeSlider.on_touch_down must return False for scrollup/scrolldown '
-        'touches (let the wheel fall through) BEFORE it grabs the touch -- it '
-        'used to grab the wheel and jump a handle to the cursor position.'
-    )
-    # The guard must precede the grab so no handle moves on a wheel tick.
-    assert body.index('return False') < body.index('touch.grab'), (
-        'The scroll-ignore guard must come before touch.grab(self).'
-    )
+class _HandleGrabbedError(Exception):
+    """The range slider grabbed the touch: the handle would jump to the cursor."""
+
+
+def test_a_wheel_tick_in_any_direction_never_grabs_a_range_slider_handle():
+    """Every wheel token falls through, the sideways pair a Mac sends under Shift included.
+
+    The handler runs unbound against a stand-in (a stand-in by design: the
+    RangeSlider's Kivy base is stubbed); a grab raises, so a token that
+    reaches the grab is named, not run on into the handle's arithmetic.
+    """
+    import types
+
+    from ui.range_slider import RangeSlider
+
+    def grab(widget):
+        raise _HandleGrabbedError
+
+    slider = types.SimpleNamespace(disabled=False, collide_point=lambda *a: True)
+    grabbed = []
+    for token in ('scrollup', 'scrolldown', 'scrollleft', 'scrollright'):
+        touch = types.SimpleNamespace(
+            profile=['button'], button=token, is_mouse_scrolling=True, pos=(0, 0), grab=grab
+        )
+        try:
+            answer = RangeSlider.on_touch_down(slider, touch)
+        except _HandleGrabbedError:
+            grabbed.append(token)
+            continue
+        assert answer is False, f'{token}: the wheel must fall through to the menu'
+    assert grabbed == [], f'a wheel tick grabbed a range slider handle: {grabbed}'
 
 
 # --------------------------------------------------------------------------
@@ -195,17 +210,22 @@ class TestWheelDirectionIsConsistent:
     def _wheel(token):
         import types
 
-        return types.SimpleNamespace(profile=['button'], button=token, pos=(0, 0), ud={})
+        return types.SimpleNamespace(
+            profile=['button'],
+            button=token,
+            is_mouse_scrolling=True,
+            pos=(0, 0),
+            ud={},
+            grab_current=None,
+        )
 
     def _roll(self, monkeypatch, token, start=50.0):
-        import sys
-
+        from ui import wheel
         from ui.mod_slider import ModSlider
 
-        # Window.modifiers is a MagicMock attribute under the stubs and the
-        # handler does set(Window.modifiers); give it a real empty sequence
-        # so no shift multiplier applies.
-        monkeypatch.setattr(sys.modules['kivy.core.window'].Window, 'modifiers', [], raising=False)
+        # Window.modifiers is a MagicMock attribute under the stubs; give the
+        # wheel reading's Window a real empty sequence, so no shift multiplier applies.
+        monkeypatch.setattr(wheel.Window, 'modifiers', [], raising=False)
         slider = self._armed_slider(start)
         ModSlider.on_touch_down(slider, self._wheel(token))
         return slider.value
@@ -243,10 +263,10 @@ class TestWheelDirectionIsConsistent:
             _scroll_z_trigger=lambda *a: None,
         )
 
-    def _scroll_live_image(self, monkeypatch, gui_ctx, token, ctrl_held, scale=1.0):
+    def _scroll_live_image(self, monkeypatch, gui_ctx, token, ctrl_held, scale=1.0, shift=False):
         import types
 
-        from ui import shader
+        from ui import shader, wheel
 
         # Neither side panel is under the pointer, so the wheel reaches the
         # image; the session's objective supplies the step size the handler
@@ -254,9 +274,10 @@ class TestWheelDirectionIsConsistent:
         panel = types.SimpleNamespace(to_widget=lambda x, y: (x, y), collide_point=lambda *a: False)
         gui_ctx.image_settings = panel
         gui_ctx.motion_settings = panel
-        monkeypatch.setattr(
-            shader.Window, 'modifiers', ['ctrl'] if ctrl_held else [], raising=False
-        )
+        modifiers = (['ctrl'] if ctrl_held else []) + (['shift'] if shift else [])
+        monkeypatch.setattr(shader.Window, 'modifiers', modifiers, raising=False)
+        # The wheel reading's own Window, which another test may have parted from shader's.
+        monkeypatch.setattr(wheel.Window, 'modifiers', modifiers, raising=False)
         viewer = self._viewer_stub(scale)
         touch = types.SimpleNamespace(
             is_mouse_scrolling=True, pos=(0, 0), button=token, profile=['button'], ud={}
@@ -312,3 +333,122 @@ class TestWheelDirectionIsConsistent:
             'Wheel up over the live image must zoom IN, matching the slider and the focus gesture.'
         )
         assert down.scale < 50.0, 'Wheel down over the live image must zoom out.'
+
+    # A Mac turns the wheel's roll sideways while Shift is held. Measured on
+    # an LS850 on macOS, 2026-12-09: Ctrl+Shift+wheel focused the way
+    # Ctrl+wheel did, so the roll that arrives as 'scrolldown' unshifted
+    # arrives as 'scrollright' under Shift.
+    TOKEN_SHIFTED_UP = 'scrollright'
+    TOKEN_SHIFTED_DOWN = 'scrollleft'
+
+    def test_ctrl_shift_wheel_on_a_mac_focuses_coarse_the_way_ctrl_wheel_does(
+        self, monkeypatch, gui_ctx
+    ):
+        up = self._scroll_live_image(
+            monkeypatch, gui_ctx, self.TOKEN_SHIFTED_UP, ctrl_held=True, shift=True
+        )
+        down = self._scroll_live_image(
+            monkeypatch, gui_ctx, self.TOKEN_SHIFTED_DOWN, ctrl_held=True, shift=True
+        )
+        assert up._scroll_z_pending == (1.0, True), 'Ctrl+Shift+wheel up: a coarse Z move up.'
+        assert down._scroll_z_pending == (-1.0, True), (
+            'Ctrl+Shift+wheel down: a coarse Z move down.'
+        )
+
+    def test_a_sideways_tick_without_shift_neither_focuses_nor_zooms(self, monkeypatch, gui_ctx):
+        """A trackpad scroll that drifts sideways arrives as left or right; read without Shift it would move by the drift."""
+        focus = self._scroll_live_image(monkeypatch, gui_ctx, self.TOKEN_SHIFTED_UP, ctrl_held=True)
+        zoom = self._scroll_live_image(monkeypatch, gui_ctx, self.TOKEN_SHIFTED_UP, ctrl_held=False)
+        assert focus._scroll_z_pending == 0.0, 'nothing queued'
+        assert zoom.scale == 1.0, 'no zoom'
+
+    @staticmethod
+    def _kivy_base_records_touches(monkeypatch):
+        """Kivy's own Slider and ScrollView base: records each touch handed to it, answers False.
+
+        A stand-in by design: the kivy.uix bases are stubbed in the test
+        process. Reaching it is the defect the Mac's sideways tick met: Kivy's
+        Slider moves the value one step on it, armed or not, without
+        on_release; Kivy's ScrollView scrolls the menu instead of reaching a
+        nested slider.
+        """
+        import sys
+
+        reached = []
+
+        def on_touch_down(self, touch):
+            reached.append(touch.button)
+            return False
+
+        for module, name in (('kivy.uix.slider', 'Slider'), ('kivy.uix.scrollview', 'ScrollView')):
+            monkeypatch.setattr(
+                getattr(sys.modules[module], name), 'on_touch_down', on_touch_down, raising=False
+            )
+        return reached
+
+    @staticmethod
+    def _slider(value, armed=True):
+        """A ModSlider without its constructor, whose canvas and event registration the stubbed base lacks."""
+        from ui.mod_slider import ModSlider
+
+        slider = ModSlider.__new__(ModSlider)
+        released = []
+        slider.armed = armed
+        slider.step = 5
+        slider.value = value
+        slider.min = 0.0
+        slider.max = 100.0
+        slider.collide_point = lambda *a: True
+        slider.dispatch = released.append
+        slider._arm = lambda: None
+        return slider, released
+
+    def test_shift_wheel_on_a_mac_moves_an_armed_slider_five_steps(self, monkeypatch):
+        reached = self._kivy_base_records_touches(monkeypatch)
+        from ui import wheel
+
+        # The reading's own Window: another test may have replaced the module's.
+        monkeypatch.setattr(wheel.Window, 'modifiers', ['shift'], raising=False)
+        up, up_released = self._slider(50.0)
+        down, _ = self._slider(50.0)
+        from ui.mod_slider import ModSlider
+
+        ModSlider.on_touch_down(up, self._wheel(self.TOKEN_SHIFTED_UP))
+        ModSlider.on_touch_down(down, self._wheel(self.TOKEN_SHIFTED_DOWN))
+        assert (up.value, down.value) == (75.0, 25.0), 'five steps each way'
+        assert up_released == ['on_release'], 'the value is sent on, as a plain tick sends it'
+        assert reached == [], "Kivy's own slider must never see a wheel tick"
+
+    def test_a_sideways_tick_without_shift_leaves_a_slider_alone(self, monkeypatch):
+        from ui.mod_slider import ModSlider
+
+        reached = self._kivy_base_records_touches(monkeypatch)
+        slider, released = self._slider(50.0)
+        answer = ModSlider.on_touch_down(slider, self._wheel(self.TOKEN_SHIFTED_UP))
+        assert (answer, slider.value, released, reached) == (False, 50.0, [], [])
+
+    def test_the_menu_hands_a_shift_wheel_tick_to_its_armed_slider(self, monkeypatch):
+        """The menu's scroll view reaches a nested slider only by handing the tick down itself."""
+        import types
+
+        from ui.mod_slider import ModSliderAwareScrollView
+
+        reached = self._kivy_base_records_touches(monkeypatch)
+        from ui import wheel
+
+        # The reading's own Window: another test may have replaced the module's.
+        monkeypatch.setattr(wheel.Window, 'modifiers', ['shift'], raising=False)
+
+        def armed_slider_takes_it(event, touch):
+            touch.ud['modslider_scroll_consumed'] = True
+            return True
+
+        menu = ModSliderAwareScrollView.__new__(ModSliderAwareScrollView)
+        menu.collide_point = lambda *a: True
+        menu.to_local = lambda x, y: (x, y)
+        menu.children = [types.SimpleNamespace(dispatch=armed_slider_takes_it)]
+        touch = self._wheel(self.TOKEN_SHIFTED_UP)
+        touch.push = touch.pop = lambda: None
+        touch.apply_transform_2d = lambda transform: None
+        assert ModSliderAwareScrollView.on_touch_down(menu, touch) is True
+        assert reached == [], 'the tick went to the slider, not to the menu scroll'

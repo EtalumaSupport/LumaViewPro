@@ -467,6 +467,16 @@ ids.filebtn.bind(on_release=lambda b: file_dialogs._run_native_dialog_async(
     b, native, lambda path: hits.append('file ' + path),
     on_cancel=lambda: hits.append('file cancelled')))
 
+# A delivery the UI thread runs late, past the walk's settle after a step, as
+# a loaded host runs it. A stand-in by design: the subject is the walk's wait
+# for the delivery, and no real widget can hold the dialog's post to the UI
+# thread back on demand.
+class _DeliveredLate:
+    @staticmethod
+    def post_to_ui(func):
+        Clock.schedule_once(lambda dt: func(), _DELIVERED_LATE_S)
+_DELIVERED_LATE_S = 1.0
+
 # The scope's simulator, standing in. A stand-in by design: the subject is
 # the driver's call of a fault and its stop at a refusal; the faults
 # themselves are tests/test_scope_simulation.py's, on the simulated scope.
@@ -527,18 +537,22 @@ def run(steps, shot_dir, bring_up):
             'longest_tick_gap': max((b - a for a, b in zip(ticks, ticks[1:])), default=0.0)}
 
 steps = json.loads(sys.argv[2])
-bring_up = json.loads(sys.argv[4]) if len(sys.argv) > 4 else None
+bring_up = json.loads(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] != 'null' else None
+if len(sys.argv) > 5 and json.loads(sys.argv[5]).get('dialog_delivered_late'):
+    file_dialogs.ScopeSession = _DeliveredLate
 print('RESULT ' + json.dumps(run(steps, sys.argv[3], bring_up)))
 lane.shutdown(wait=False)
 """
 
 
-def _run(tmp_path, steps, bring_up=None):
+def _run(tmp_path, steps, bring_up=None, *, dialog_delivered_late=False):
     script = tmp_path / 'harness.py'
     script.write_text(_HARNESS)
     argv = [sys.executable, str(script), str(REPO), json.dumps(steps), str(tmp_path)]
-    if bring_up is not None:
+    if bring_up is not None or dialog_delivered_late:
         argv.append(json.dumps(bring_up))
+    if dialog_delivered_late:
+        argv.append(json.dumps({'dialog_delivered_late': True}))
     r = subprocess.run(
         argv,
         capture_output=True,
@@ -595,6 +609,19 @@ def test_every_action_reaches_its_widget_as_a_touch_would(tmp_path):
     ]
     assert result['shots'] == [str(tmp_path / 'after.png')], result
     assert (tmp_path / 'after.png').is_file()
+
+
+def test_a_choose_ends_once_the_chosen_path_has_reached_the_window(tmp_path):
+    # The dialog takes the scripted answer at the press, and its path reaches
+    # the window only when the UI thread runs the delivery, here late: the
+    # walk's last step ends after it, so the file is in the result.
+    result = _run(
+        tmp_path,
+        [{'do': 'choose', 'path': 'Panel/filebtn', 'file': '/tmp/walk.tsv'}],
+        dialog_delivered_late=True,
+    )
+    assert result['outcome'] == 'done', result
+    assert result['hits'] == ['file /tmp/walk.tsv'], result
 
 
 def test_a_press_inside_a_view_it_is_already_in_scrolls_nothing(tmp_path):

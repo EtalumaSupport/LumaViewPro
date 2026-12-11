@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import site as sys_site
 import stat
 import subprocess
 import venv
@@ -26,21 +27,30 @@ TOOL = REPO / 'scripts' / 'install_lumascope_pth.py'
 
 @pytest.fixture(scope='module')
 def env(tmp_path_factory):
-    """A fresh virtual environment over the suite's Python: its Python and its site-packages.
+    """A fresh virtual environment beside the suite's Python: its Python and its site-packages.
 
-    It sees the suite's site-packages, as the install scripts' environment
-    holds the requirements, since importing ``lumascope`` loads the API.
+    It sees the suite's own site-packages, as the install scripts' environment
+    holds the requirements, since importing ``lumascope`` loads the API. A
+    virtual environment is always built over the base interpreter, so when the
+    suite runs from a venv, ``system_site_packages`` would show the child the
+    base's packages, not the suite's; a ``.pth`` naming the suite's
+    site-packages directories shows it the ones the suite imports from.
     """
     root = tmp_path_factory.mktemp('venv')
-    venv.create(root, with_pip=False, system_site_packages=True)
+    venv.create(root, with_pip=False)
     python = str(root / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python'))
-    site = subprocess.run(
-        [python, '-c', "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    return python, pathlib.Path(site)
+    site = pathlib.Path(
+        subprocess.run(
+            [python, '-c', "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    )
+    (site / '_the_suites_packages.pth').write_text(
+        ''.join(f'{path}\n' for path in sys_site.getsitepackages()), encoding='utf-8'
+    )
+    return python, site
 
 
 def _run(python, *args, cwd=None):

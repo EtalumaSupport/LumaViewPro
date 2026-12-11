@@ -50,6 +50,7 @@ from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     AxisMovingError,
     AxisStateUnknownError,
+    ClampedToTravel,
     ControlSessionRefusedError,
     HardwareCommandRefusedError,
     HomingFailedError,
@@ -60,6 +61,7 @@ from _lumascope.modules.exceptions import (
     MoveFaultError,
     MoveNotCompletedError,
     MoveStoppedError,
+    MoveSupersededError,
     MoveWaitExpiredError,
     PositionOutOfRangeError,
     TRY_AGAIN,
@@ -194,13 +196,6 @@ def _plate_axes_given(at: PlateLocation) -> tuple[tuple[str, float], ...]:
     return given
 
 
-def _plate_point(at: PlateLocation) -> str:
-    """The X and Y of ``at`` as the API log states a plate point: each given axis, in mm to two decimals."""
-    return ', '.join(
-        f'{axis} {mm:.2f} mm' for axis, mm in (('X', at.x_mm), ('Y', at.y_mm)) if mm is not None
-    )
-
-
 # Built from the interlocks' one list, which a driver reads too and so
 # lives below src/_lumascope/modules/: the API names the driver's words by this set.
 Interlock = enum.StrEnum(
@@ -249,6 +244,14 @@ class _Move:
         target: The final target the move wrote to the board, set by
             ``_publish_drive``, or by ``_finish_leg`` after a leg; None until
             written, and for good when a stop withheld it.
+        standing: Where the axis was going when this move took it: the
+            commanded target of the move it replaced, read in the hold that
+            set it MOVING (``_set_axis_state``). The board still drives
+            there until this move's first write lands, so it is the move's
+            target until the move is armed. None when nothing stood -- the
+            axis's first move, after a home or a fault, or a replaced move
+            begun before a STOP the board has since taken -- and cleared by
+            a STOP (``_send_stop``): the stage is where the STOP left it.
         operation: The move as its caller holds it: done by ``publish``,
             once the hold that settled the move has been released and the
             axis's listeners told.
@@ -261,6 +264,7 @@ class _Move:
         'operation',
         'outcome',
         'pending',
+        'standing',
         'stop_generation',
         'target',
     )
@@ -273,6 +277,7 @@ class _Move:
         self.outcome: str | None = None
         self.fault: MoveFaultError | None = None
         self.target: float | None = None
+        self.standing: float | None = None
         self.operation = Operation(stop=stop)
 
     def settle(self, outcome: str, fault: MoveFaultError | None = None) -> bool:
@@ -303,8 +308,13 @@ class _Move:
         """What ended the move: None on arrival or while unsettled, else its error."""
         if self.outcome in (None, 'arrived'):
             return None
-        # Only a fault carries its object; the other endings are stops.
-        return self.fault or MoveStoppedError(self.axis, self.outcome)
+        # Only a fault carries its object; a later command's ending is its
+        # own class, quiet, and every other ending is a stop.
+        if self.fault is not None:
+            return self.fault
+        if self.outcome == 'superseded':
+            return MoveSupersededError(self.axis, self.outcome)
+        return MoveStoppedError(self.axis, self.outcome)
 
 
 @api_fields('axis', 'axis_position')
@@ -1231,11 +1241,14 @@ class MotionAPI:
             # A leg the STOP ended has no final target left to drive to:
             # the stage is where the STOP left it. Cleared after the bump,
             # so a drive publishing its leg after this hold sees the bump
-            # and records none (``_publish_drive``).
+            # and records none (``_publish_drive``). Nor is a move whose
+            # first write is still in flight going where the move it
+            # replaced was: the STOP halted that too.
             with self._axis_state_lock:
                 for move in self._current_move.values():
                     if move is not None:
                         move.pending = None
+                        move.standing = None
         logger.info('[SCOPE API ] stop_motion: motors stopped')
 
     @contextlib.contextmanager
@@ -2682,6 +2695,10 @@ class MotionAPI:
         arrives (``_Move.pending``): a move in its leg is going there, and
         every reader -- the published targets, the turret's Z restore, a
         home's restore, a relative move's base -- answers that one place.
+        A move whose first write is not yet known (not armed) answers where
+        the move it replaced was going (``_Move.standing``): the board
+        drives there until the write lands, so a chain of moves never reads
+        back to the polled position between two targets.
 
         Called with ``_axis_state_lock`` held, so the move cannot be settled
         between the tests. An UNKNOWN after an arrival leaves the move
@@ -2693,6 +2710,8 @@ class MotionAPI:
             or move.outcome not in (None, 'arrived')
         ):
             return None
+        if not move.armed:
+            return move.standing
         if move.target is not None:
             return float(move.target)
         if move.pending is not None:
@@ -2725,10 +2744,14 @@ class MotionAPI:
         move's backlash leg runs, it is the move's final target, the one it
         approaches from below once the leg arrives. A relative
         move's target is the board's own target plus the offset, so it
-        carries that target's microstep rounding. Where no target was
-        reached it is the polled position: before the axis's first move,
-        after a home, and after a STOP ended the move, its leg included. A
-        refused move writes nothing, so the previous target stands.
+        carries that target's microstep rounding. While a move is being
+        sent, before the board has taken its target, it is where the move
+        it replaces was going, which the board still drives to. Where no
+        target was reached it is the polled position: before the axis's
+        first move, after a home, and after a STOP ended the move, its leg
+        included. A refused move writes nothing, so the previous target
+        stands, unless the interlock stopped the stage in refusing it: then
+        it is the polled position, as after any STOP.
 
         An axis whose position is not known -- UNKNOWN or HOMING, or every
         axis while the motor board is lost, as ``axis_positions`` answers
@@ -2856,19 +2879,20 @@ class MotionAPI:
         )
         return converted.x_um if axis == 'X' else converted.y_um
 
-    def _nearest_stage_um(self, axis: str, plate_mm: float) -> float:
-        """``plate_mm`` on X or Y as a stage target in um, moved to the nearer travel limit when outside it.
+    def _held_to_travel(self, axis: str, um: float) -> float:
+        """A stage target ``um`` on ``axis``, moved to the nearer travel limit when outside it.
 
-        Judged in the stage frame, against the travel the drive checks,
-        never against the rounded plate band, whose edge converts back
-        outside travel at some offsets; so the target returned is one the
-        drive takes.
+        The one hold for a person's gesture past the end: a jog, a center on
+        a point of the frame, a click on the plate map. Judged in the stage
+        frame, against the travel the drive checks, never against the
+        rounded plate band, whose edge converts back outside travel at some
+        offsets; so the target returned is one the drive takes. An axis
+        with no configured travel is returned as asked.
         """
-        stage_um = self._plate_to_stage_um(axis, plate_mm)
         limits = self.axis_limits(axis)
         if limits is None:
-            return stage_um
-        return min(max(stage_um, limits.min_um), limits.max_um)
+            return um
+        return min(max(um, limits.min_um), limits.max_um)
 
     def _move_absolute_impl(
         self,
@@ -3083,6 +3107,27 @@ class MotionAPI:
         """
         self.refuse_absent(member, axis)
         refuse_unless_finite_number(distance, argument)
+        self._refuse_past_safety(axis, distance)
+
+        # This path does NOT route through the absolute one, so it needs
+        # the gate of its own.
+        self._pre_drive(member)
+
+        target_pos = self._relative_base(member, axis) + float(distance)
+
+        # The same travel refusal as the absolute path, against the target
+        # this move is about to publish. Without it the driver turned the
+        # offset into an absolute move beyond travel and nothing refused it,
+        # so a relative move past a limit reported success from wherever the
+        # stage stopped.
+        limits = self.axis_limits(axis)
+        if limits is not None and not (limits.min_um <= target_pos <= limits.max_um):
+            raise PositionOutOfRangeError(axis, target_pos, limits.min_um, limits.max_um)
+        return target_pos
+
+    @staticmethod
+    def _refuse_past_safety(axis: str, distance: float) -> None:
+        """Refuse a move of ``axis`` by ``distance`` beyond the safety limit."""
         if abs(distance) > MOTOR_POSITION_LIMIT:
             # Same refusal as the absolute path, reachable the same way.
             raise PositionOutOfRangeError(
@@ -3094,10 +3139,13 @@ class MotionAPI:
                 quantity='distance',
             )
 
-        # This path does NOT route through the absolute one, so it needs
-        # the gate of its own.
-        self._pre_drive(member)
+    def _relative_base(self, member: str, axis: str) -> float:
+        """Where a move of ``axis`` by a distance starts from: the target the board is driving to.
 
+        Raises:
+            HardwareCommandRefusedError: ``'position_unread'``, no move is in
+                flight and the board did not report its target.
+        """
         # The offset is added to the board's own target: a move still in
         # flight on this axis is added to, so chained jogs accumulate, and
         # after a stop the target is where the stage stopped. This one
@@ -3115,17 +3163,7 @@ class MotionAPI:
                 start_pos = self._driver.target_pos(axis)
             except HardwareError as e:
                 raise self._position_unread(member) from e
-        target_pos = start_pos + float(distance)
-
-        # The same travel refusal as the absolute path, against the target
-        # this move is about to publish. Without it the driver turned the
-        # offset into an absolute move beyond travel and nothing refused it,
-        # so a jog past a limit reported success from wherever the stage
-        # stopped.
-        limits = self.axis_limits(axis)
-        if limits is not None and not (limits.min_um <= target_pos <= limits.max_um):
-            raise PositionOutOfRangeError(axis, target_pos, limits.min_um, limits.max_um)
-        return target_pos
+        return start_pos
 
     def _move_xy_impl(
         self, member: str, x_um: float | None, y_um: float | None, ignore_limits: bool
@@ -3320,8 +3358,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_to_plate``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_to_plate``.
@@ -3337,7 +3376,8 @@ class MotionAPI:
         For a point a person picks on a picture of the plate, which is
         drawn wider than the stage reaches: each axis given whose target is
         outside its travel goes to the nearer travel limit instead of being
-        refused, and the API log states the point asked and the point used.
+        refused, told quietly (``'clamped_to_travel'``, logged, never shown),
+        as a jog and a center on a point of the frame are.
         Every other refusal is ``start_move_to_plate``'s. A typed position,
         a bookmark or a protocol step means that place and is refused when
         the stage cannot reach it (``start_move_to_plate``).
@@ -3398,8 +3438,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_to_plate``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_to_plate_nearest``.
@@ -3415,21 +3456,30 @@ class MotionAPI:
         member = 'start_move_to_plate_nearest'
         for axis, _ in given:
             self.refuse_absent(member, axis)
+        asked: dict[str, float] = {}
         stage: dict[str, float] = {}
         went_mm: dict[str, float] = {}
         for axis, mm in given:
-            stage[axis] = self._nearest_stage_um(axis, mm)
+            asked[axis] = self._plate_to_stage_um(axis, mm)
+            stage[axis] = self._held_to_travel(axis, asked[axis])
             # An axis that goes where it was asked states the number asked,
             # not its round trip through the stage frame.
-            held = stage[axis] != self._plate_to_stage_um(axis, mm)
+            held = stage[axis] != asked[axis]
             went_mm[axis] = self._stage_to_plate_mm(axis, stage[axis]) if held else mm
         went = PlateLocation(x_mm=went_mm.get('X'), y_mm=went_mm.get('Y'), z_um=None)
-        if went != at:
-            _api_log.info(
-                f'{member}: plate {_plate_point(at)} is outside the travel; '
-                f'going to the nearest point it reaches, {_plate_point(went)}'
-            )
-        return Operation.all_of((self._drive_on_plate(member, stage),), result=went)
+        started = Operation.all_of((self._drive_on_plate(member, stage),), result=went)
+        # Told after the drive, so a drive that raises leaves no line for a
+        # move that never happened. No position is read here, so a click
+        # past an end the axis is already at is told each click: one line
+        # per click is the record of what it did, not worth a board read.
+        for axis in stage:
+            if stage[axis] != asked[axis]:
+                notifications.report_outcome(
+                    ClampedToTravel(member, axis, asked[axis], stage[axis]),
+                    solicited=True,
+                    category='Motion',
+                )
+        return started
 
     def _stage_to_plate_mm(
         self,
@@ -3505,8 +3555,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_to_plate``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_to_well``.
@@ -3642,8 +3693,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_xy``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_xy``. Nothing was
@@ -3666,7 +3718,7 @@ class MotionAPI:
         As ``start_move_xy``. Each distance is added to the axis's board
         target, so a move still under way on it is added to, and every
         target is read and refused before either axis drives. The move
-        added to then ends ``MoveStoppedError`` ``'superseded'`` at once,
+        added to then ends ``MoveSupersededError`` at once,
         though the stage still travels its distance: of moves added one to
         another, only the last one's operation ends with the motion.
 
@@ -3728,8 +3780,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_move_xy_by``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_xy_by``. Nothing
@@ -3783,7 +3836,7 @@ class MotionAPI:
             ``'faulted'``, each leaving Z UNKNOWN;
             ``MoveStoppedError`` ``'stopped'``, a stop the board took while
             it moved, or ``'lid_open_mid_move'``, the lid opened while it moved;
-            ``MoveStoppedError`` ``'superseded'``, another move or
+            ``MoveSupersededError`` ``'superseded'``, another move or
             a home took Z first. The outcome is the one the move ended
             with, however late it is read. Its ``stop()`` is
             ``stop_motion`` while this move still has Z, and nothing once
@@ -3850,8 +3903,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_z``. Nothing was
                 driven.
@@ -3871,8 +3925,8 @@ class MotionAPI:
         """Start Z moving by a distance, in um; return the started move.
 
         The distance is added to Z's board target, so a move still under
-        way is added to: that move then ends ``MoveStoppedError``
-        ``'superseded'`` at once, though the stage still travels its
+        way is added to: that move then ends ``MoveSupersededError``
+        at once, though the stage still travels its
         distance, and only the last of moves added one to another ends with
         the motion. A move by a distance takes no approach from below
         unless ``approach_from_below`` asks for one.
@@ -3936,8 +3990,9 @@ class MotionAPI:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_z_by``. Nothing
                 was driven.
@@ -3962,6 +4017,17 @@ class MotionAPI:
         the scope may move: while an axis has no known position the
         objective is not what stops the jog, and the gate's refusal names
         what helps, a home of the scope.
+
+        A jog that would pass either end of the axis's travel goes to that
+        end, and one asked at that end, toward it, stays there. A jog is a
+        person driving the stage by hand -- the wheel's focus, the jog
+        buttons -- for whom "as far as it goes" is what the gesture asks,
+        and a refusal mid-gesture stops them short of the end. The clamp is
+        a quiet outcome, logged and never shown; ``axis_positions`` says
+        where the jog ended. A move by an exact distance,
+        ``start_move_z_by`` or ``start_move_xy_by``, refuses a target past
+        travel instead, since a number typed or computed that stopped short
+        would be a wrong result.
 
         Args:
             axis: The axis to jog: ``'X'``, ``'Y'`` or ``'Z'``.
@@ -3991,8 +4057,7 @@ class MotionAPI:
                 ``'not_in_catalog'``, or ``'objective_not_confirmed'`` (no turret, no
                 objective confirmed). Nothing was driven.
             PositionOutOfRangeError: ``'position_out_of_range'``, the jog
-                is beyond the safety limit or its target is outside the
-                axis's travel. Nothing was driven.
+                is beyond the safety limit. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; ``'board_lost'``, the board is no longer connected.
         """
@@ -4004,17 +4069,30 @@ class MotionAPI:
         )
 
     def _jog_impl(self, axis: StageAxis, steps: float, coarse: bool) -> Operation:
-        """Start a jog on the lane: the axis and argument checks, the gate, the step, the move."""
+        """Start a jog on the lane: the axis and argument checks, the gate, the step, the move to its target within travel."""
         axis = refuse_unless_offered(StageAxis, axis, 'axis')
         self.refuse_absent('start_jog', axis)
         refuse_unless_finite_number(steps, 'steps')
         self._pre_drive('start_jog')
         distance = steps * self.jog_step_um(axis, coarse=coarse)
+        self._refuse_past_safety(axis, distance)
+        base = self._relative_base('start_jog', axis)
+        asked = base + distance
+        target = self._held_to_travel(axis, asked)
+        said = f'jog {axis}={distance:+.1f}um'
         if axis == StageAxis.Z:
-            return self._move_z_by_impl(distance, False)
-        if axis == StageAxis.X:
-            return self._move_xy_by_impl(distance, None)
-        return self._move_xy_by_impl(None, distance)
+            started = self._drive('start_jog', axis, target, False, said)
+        else:
+            started = self._drive_xy('start_jog', ((axis, target, said),))
+        # Told only for a jog that moved toward the end: a tick asked with
+        # the axis already there is the same gesture held, not news.
+        if target != asked and target != base:
+            notifications.report_outcome(
+                ClampedToTravel('start_jog', axis, asked, target),
+                solicited=True,
+                category='Motion',
+            )
+        return started
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_center_on(self, x_fraction: float, y_fraction: float) -> Operation[None]:
@@ -4028,13 +4106,19 @@ class MotionAPI:
         is asked, plus ``RuntimeState.frame_point_distance`` for that
         point: a move to a place, never a distance added to a target. Asked
         while X or Y moves, it replaces the move under way, whose operation
-        ends ``MoveStoppedError`` ``'superseded'``; the stage goes to the
+        ends ``MoveSupersededError``; the stage goes to the
         point as the board placed the stage at the ask, so a frame taken
         while the stage covered ground is off by what it covered since.
+        A point past the stage's travel is a person pointing at the picture,
+        not a place asked for: each axis goes as near it as it reaches, an
+        axis past an end to that end, told quietly (``'clamped_to_travel'``,
+        logged, never shown) for each axis that moved toward the end, as a
+        jog and a click on the plate map are; a place that must be reached
+        exactly is ``start_move_xy``'s, which refuses past the travel.
         Its refusals come in this order: the arguments, the lane's, an
         absent X or Y, a position X or Y does not know, the motion gate's,
-        the objective's and the scale's, the board's reading of X and Y,
-        then the travel. X and Y are asked once whether they know their
+        the objective's and the scale's, then the board's reading of X and
+        Y. X and Y are asked once whether they know their
         position, read and started on one task of the motion lane, where
         every move is started, so no move begins between the reading and
         the drive and a capture asked meanwhile never takes the new X at
@@ -4069,8 +4153,6 @@ class MotionAPI:
                 ``'binning_unread'`` or ``'frame_size_unread'``, the
                 objective is known but no distance can be measured.
                 Nothing was driven.
-            PositionOutOfRangeError: ``'position_out_of_range'``, a target
-                is outside the axis's travel. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; ``'board_lost'``, the board is no longer connected.
                 When it is Y's, the X already driving is stopped first, by
@@ -4107,12 +4189,22 @@ class MotionAPI:
                     )
                 except HardwareError as e:
                     raise self._position_unread('start_center_on') from e
-            return self._move_xy_impl(
-                'start_center_on',
-                here['X'] + distance.dx_um,
-                here['Y'] + distance.dy_um,
-                ignore_limits=False,
+            asked = {'X': here['X'] + distance.dx_um, 'Y': here['Y'] + distance.dy_um}
+            held = {axis: self._held_to_travel(axis, um) for axis, um in asked.items()}
+            started = self._move_xy_impl(
+                'start_center_on', held['X'], held['Y'], ignore_limits=False
             )
+            # Told after the drive, so a drive that raises leaves no line,
+            # and only for an axis that moved toward the end: a click past
+            # an end the axis already rests at is the gesture repeated.
+            for axis in ('X', 'Y'):
+                if held[axis] != asked[axis] and held[axis] != here[axis]:
+                    notifications.report_outcome(
+                        ClampedToTravel('start_center_on', axis, asked[axis], held[axis]),
+                        solicited=True,
+                        category='Motion',
+                    )
+            return started
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
     def home(self, target: HomeTarget = HomeTarget.ALL, restore: bool | None = None) -> None:
@@ -4399,11 +4491,13 @@ class MotionAPI:
                 ``'monitor_ended_mid_move'``, or ``'faulted'``. The slot is
                 unknown afterwards, whichever of the three it was.
             MoveStoppedError: ``'stopped'``, a stop ended one of the three;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took its axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
                 The slot is unknown afterwards, and Z stays where the stop
                 left it, parked or part way back: the focus height is lost,
                 and the next change puts Z back where this one left it.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took the axis of one of the three first. The slot is unknown
+                afterwards.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread; nothing was started.
         """
@@ -4494,8 +4588,9 @@ class MotionAPI:
                 ``'status_unread'`` or ``'monitor_ended_mid_move'``;
                 else ``'faulted'``).
             MoveStoppedError: An axis it waited for ended UNKNOWN after a
-                STOP ended its move, as the close's does: ``'stopped'``, or
-                ``'superseded'``.
+                STOP ended its move, as the close's does: ``'stopped'``.
+            MoveSupersededError: ``'superseded'``, an axis it waited for
+                was taken by another move or a home.
             MoveWaitExpiredError: ``'still_moving'``, a ``TimeoutError``: an
                 axis was still moving when ``timeout_s`` ran out; its state
                 is left to its own move.
@@ -4597,6 +4692,15 @@ class MotionAPI:
             ):
                 return False
             current = self._current_move.get(axis)
+            # Read before the replaced move is settled, which ends its answer.
+            # A move begun before a STOP the board has since taken is not
+            # going where it was: the STOP left the stage short of it.
+            if (
+                move is not None
+                and current is not None
+                and current.stop_generation == self._stop_generation
+            ):
+                move.standing = self._commanded_target(old_state, current)
             ended = None
             if old_state == AxisState.MOVING and current is not None:
                 if state == AxisState.IDLE:

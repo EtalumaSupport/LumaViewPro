@@ -47,6 +47,9 @@ def control(gui_ctx):
         home_sim_scope(gui_ctx.scope)
     ctrl = VerticalControl.__new__(VerticalControl)
     ctrl.ids = {'z_position_id': _Box(), 'obj_position': _Slider()}
+    # No person's Z move on its way: the slider follows the target.
+    ctrl._next_pos = None
+    ctrl._z_request = None
     ctrl.motion = gui_ctx.scope.motion
     return ctrl
 
@@ -122,6 +125,9 @@ def test_a_redraw_shows_no_z_while_the_api_does_not_know_it(gui_ctx, monkeypatch
     assert motion.target_positions['Z'] is None
     ctrl = VerticalControl.__new__(VerticalControl)
     ctrl.ids = {'z_position_id': _Box(), 'obj_position': _Slider()}
+    # No person's Z move on its way: the slider follows the target.
+    ctrl._next_pos = None
+    ctrl._z_request = None
     ctrl.ids['obj_position'].value = 1234.0
     _draw_now(monkeypatch)
 
@@ -174,12 +180,12 @@ def test_a_homing_z_draws_the_z_display_with_no_position(bridge):
     z_ctrl.show_z.assert_called_once_with(None)
 
 
-def test_a_turret_change_draws_the_turret_without_asking_the_objective(bridge):
+def test_a_turret_change_draws_the_turret(bridge):
     b, z_ctrl, _ = bridge
 
     b._on_turret_change(TurretChanged(TurretStatus(AxisState.IDLE, 2)))
 
-    z_ctrl.show_turret_state.assert_called_once_with(prompt=False)
+    z_ctrl.show_turret_state.assert_called_once_with()
 
 
 def test_an_xy_change_draws_the_stage_and_not_the_z_display(bridge):

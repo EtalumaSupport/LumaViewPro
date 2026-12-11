@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Until the fit step, the window reads no session: it has none.
 
-The GUI brings the scope up on a thread of its own (``ScopeSession.create``
-off the Kivy thread), so the window draws and stays live while the scope
+The GUI brings the scope up off the Kivy thread (``ScopeSession.start_create``),
+so the window draws and stays live while the scope
 comes up. Until the session is handed over, the window's context (``ctx``) is
 None, and the window shows the bring-up view: the splash, a progress bar and
 the step, written from bring-up's own progress report. A read of ``ctx`` on
@@ -28,8 +28,7 @@ _BEFORE_THE_FIT = MemberNames(
     (
         'build',
         'on_start',
-        '_bring_up_on_its_thread',
-        '_bring_up_the_session',
+        '_start_bring_up',
         '_show_bring_up_step',
         '_closing_once_up',
         '_hand_over',
@@ -78,25 +77,20 @@ def test_the_close_and_the_remedy_read_the_context_only_once_the_fit_has_run():
     )
 
 
-def test_the_scope_comes_up_on_a_daemon_thread_stamped_as_the_gui():
-    on_start = _app_method('on_start')
-    (thread,) = [
+def test_the_scope_comes_up_through_the_start_form_stamped_as_the_gui():
+    # The start form's thread carries the stamp of the thread that starts it
+    # (tests/test_bring_up_has_a_start_form.py), so the start is stamped.
+    bring_up = _app_method('_start_bring_up')
+    (stamped,) = [
         n
-        for n in ast.walk(on_start)
-        if isinstance(n, ast.Call) and ast.unparse(n.func) == 'threading.Thread'
+        for n in ast.walk(bring_up)
+        if isinstance(n, ast.With) and ast.unparse(n.items[0]) == 'calling(Caller.GUI)'
     ]
-    keywords = {kw.arg: ast.unparse(kw.value) for kw in thread.keywords}
-    assert keywords == {
-        'target': 'self._bring_up_on_its_thread',
-        'name': "'bring-up'",
-        'daemon': 'True',
-    }, keywords
-    # The hand-over is posted to the Kivy thread, never run on the bring-up thread.
-    assert 'schedule_ui(lambda dt: self._hand_over(done))' in ast.unparse(on_start)
-
-    bring_up = ast.unparse(_app_method('_bring_up_on_its_thread'))
-    assert 'with calling(Caller.GUI):' in bring_up
-    assert 'self._bring_up_the_session()' in bring_up
+    started = {ast.unparse(n.func) for n in ast.walk(stamped) if isinstance(n, ast.Call)}
+    assert 'ScopeSession.start_create' in started, started
+    # The hand-over is posted to the Kivy thread, never run on the callback thread.
+    assert 'ScopeSession.post_to_ui(lambda: self._hand_over(' in ast.unparse(bring_up)
+    assert 'self._start_bring_up(' in ast.unparse(_app_method('on_start'))
 
 
 def test_build_makes_the_bring_up_view_and_brings_nothing_up():
@@ -114,8 +108,8 @@ def test_a_close_during_bring_up_runs_the_windows_own_close():
     assert 'self._fit(session)' in hand_over
     close = ast.unparse(_app_method('_close_the_session'))
     assert 'self._run_the_close(session,' in close
-    # A platform quit during bring-up closes what bring-up brings up.
-    assert 'session = self._bring_up.result()' in ast.unparse(_app_method('on_stop'))
+    # A platform quit during bring-up closing what bring-up brings up is run,
+    # not read: tests/test_bring_up_has_a_start_form.py.
 
 
 def test_the_bring_up_view_holds_no_session():

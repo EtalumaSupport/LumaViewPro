@@ -71,18 +71,15 @@ def test_preparation_renames_old_blocks_to_their_stock_keys(tmp_path, monkeypatc
     next save writes none."""
     root = write_installation(tmp_path)
     _write_old_current_json(root, microscope='LS850')
-    settings_init.take_stored_replacements()
-
-    prepared, rejected = settings_init.prepare_settings(
-        logger, str(root), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(logger, str(root), fall_back_to_template=False)
+    rejected = settings_init.take_set_aside(prepared)
 
     assert rejected is None
     assert _gains(prepared, _STOCK) == [3.0, 4.0, 5.0]
     assert prepared['Ex405']['focus_z_um'] is None
     assert not set(_OLD) & set(prepared)
     assert 'step_channel_order' not in prepared
-    assert settings_init.take_stored_replacements() == []
+    assert settings_init.take_stored_replacements(prepared) == []
 
 
 def test_an_old_block_beside_its_stock_keys_block_is_dropped_and_told(tmp_path, monkeypatch):
@@ -94,24 +91,18 @@ def test_an_old_block_beside_its_stock_keys_block_is_dropped_and_told(tmp_path, 
     current = json.loads((root / 'data' / 'current.json').read_text())
     current['Ex405'] = {**current['Blue'], 'gain_db': 9.0}
     (root / 'data' / 'current.json').write_text(json.dumps(current))
-    settings_init.take_stored_replacements()
-
-    prepared, _rejected = settings_init.prepare_settings(
-        logger, str(root), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(logger, str(root), fall_back_to_template=False)
 
     assert prepared['Ex405']['gain_db'] == 9.0
     assert 'Blue' not in prepared
-    (notice,) = settings_init.take_stored_replacements()
-    assert [(path, used) for path, _saved, used in notice.replacements] == [('Blue', None)]
+    told = settings_init.take_stored_replacements(prepared)
+    assert [(path, used) for path, _saved, used in told] == [('Blue', None)]
 
 
 def _session(root: pathlib.Path, *, microscope: str):
     """The GUI's shape: the file prepared, then handed to ``create``."""
     _write_old_current_json(root, microscope=microscope)
-    prepared, _rejected = settings_init.prepare_settings(
-        logger, str(root), fall_back_to_template=False
-    )
+    prepared = settings_init.prepare_settings(logger, str(root), fall_back_to_template=False)
     return ScopeSession.create(prepared, installation_path=str(root), simulate=True)
 
 

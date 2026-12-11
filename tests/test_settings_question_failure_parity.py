@@ -52,7 +52,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.notification_center as notification_center
 import _lumascope.modules.settings_init as settings_init
 import ui.notification_popup as notification_popup
@@ -61,10 +60,8 @@ from _lumascope.modules.exceptions import SettingsFileNotReplacedError
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.scope_session import ScopeSession
 from tests.ast_seams import REPO_ROOT, direct_call_names, parse_module
-from tests.settings_fixtures import complete_settings
 from tests.installation_fixtures import copy_installation_files
 from _lumascope.modules.gui_request import run_reported
-from ui.vertical_control import VerticalControl
 
 SHIPPED_TEMPLATE = REPO_ROOT / 'data' / 'settings.json'
 
@@ -185,49 +182,15 @@ class _FakeClock:
             callback(0)
 
 
-class _VerticalControlStand:
-    """The real renderer methods; only the widget tree is stood in for."""
-
-    prompt_if_objective_unknown = VerticalControl.prompt_if_objective_unknown
-    _render_objective_question = VerticalControl._render_objective_question
-    _apply_objective_answer = VerticalControl._apply_objective_answer
-    # Borrowed, not stubbed: it decides whether a startup step waiting
-    # on the objective runs at all.
-    _resolve_objective = VerticalControl._resolve_objective
-
-    def __init__(self):
-        self.ids = {}
-        for position in range(1, 5):
-            self.ids[f'turret_pos_{position}_btn'] = SimpleNamespace(text=str(position))
-
-    def show_turret_state(self, prompt=True):
-        pass
-
-
 class _AppStand:
     """The two collaborators the settings question calls back into."""
 
     def __init__(self):
         self.re_asked = 0
-        self.objective_prompts = 0
         self.stopped = 0
-        self.protocol_loads = 0
-        self._persisted_protocol_loaded = False
-
-    def _load_persisted_protocol_once(self):
-        # The real one is latched for the same reason: the objective
-        # question is asked from several places and only the first may
-        # load the saved protocol.
-        if self._persisted_protocol_loaded:
-            return
-        self._persisted_protocol_loaded = True
-        self.protocol_loads += 1
 
     def _ask_about_rejected_settings(self):
         self.re_asked += 1
-
-    def _prompt_objective_if_needed(self):
-        self.objective_prompts += 1
 
     def stop(self):
         self.stopped += 1
@@ -277,7 +240,6 @@ def session(tmp_path, monkeypatch):
     # The factory builds the session's helpers from this root and refuses
     # to configure the scope without them.
     copy_installation_files(data)
-    monkeypatch.setattr(settings_init, 'rejected_current_json', None)
     return ScopeSession.create(
         ScopeSession.load_user_settings(str(tmp_path)),
         installation_path=str(tmp_path),
@@ -285,12 +247,24 @@ def session(tmp_path, monkeypatch):
     )
 
 
-def _make_provisional(monkeypatch, tmp_path):
-    monkeypatch.setattr(
-        settings_init,
-        'rejected_current_json',
-        (str(tmp_path / 'data' / 'current.json'), 'not valid JSON'),
-    )
+def _set_aside(tmp_path) -> tuple[str, str]:
+    """The current.json the GUI set aside, as its load records it."""
+    return (str(tmp_path / 'data' / 'current.json'), 'not valid JSON')
+
+
+@pytest.fixture
+def provisional_session(tmp_path):
+    """A headless session brought up on its data directory's template, its current.json set aside."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    shutil.copy(SHIPPED_TEMPLATE, data / 'settings.json')
+    shutil.copy(SHIPPED_TEMPLATE, data / 'current.json')
+    copy_installation_files(data)
+    settings = ScopeSession.load_user_settings(str(tmp_path))
+    settings[settings_init.SET_ASIDE] = _set_aside(tmp_path)
+    built = ScopeSession.create(settings, installation_path=str(tmp_path), simulate=True)
+    yield built
+    built.shutdown()
 
 
 # ---------------------------------------------------------------------------
@@ -394,14 +368,13 @@ class TestTheQuestionIsAskable:
     def test_the_answer_path_survives_a_locked_file(self, monkeypatch, tmp_path, centre_posts):
         """The retire is a file rename. Under a Windows AV/indexer lock
         it raises -- from a button callback, where an escape kills the
-        process with no teardown. It must say so, re-present the
-        question, and NOT go on to the objective prompt: settings are
-        still provisional, so that answer still could not be kept.
+        process with no teardown. It must say so and re-present the
+        question: settings are still provisional.
 
         What it says is the retire's own typed fault, shown once by the
         one reporter: the handler writes no popup and no log line of its
         own, and names the OS's reason rather than guessing one."""
-        _make_provisional(monkeypatch, tmp_path)
+        set_aside = _set_aside(tmp_path)
 
         def _locked(src, dst):
             raise PermissionError(13, 'The process cannot access the file', src)
@@ -411,11 +384,15 @@ class TestTheQuestionIsAskable:
 
         ctx = SimpleNamespace(
             session=SimpleNamespace(
-                retire_set_aside_settings=settings_init.retire_rejected_current_json,
+                retire_set_aside_settings=lambda: settings_init.retire_rejected_current_json(
+                    set_aside[0]
+                ),
                 bring_up_record=(
                     BringUpRecord(
                         parts=(),
-                        settings_set_aside=SettingsSetAside(*settings_init.rejected_current_json),
+                        settings_set_aside=SettingsSetAside(
+                            pathlib.Path(set_aside[0]), set_aside[1]
+                        ),
                     )
                 ),
             )
@@ -456,17 +433,13 @@ class TestTheQuestionIsAskable:
         assert 'The process cannot access the file' in centre_posts[0].detail
         assert 'in use by another program' not in centre_posts[0].detail
         assert stand.re_asked == 1, 'the unresolved question must be put back to the user'
-        assert stand.objective_prompts == 0, (
-            'settings are still provisional, so the objective answer still could not be kept'
-        )
 
     def test_a_failed_retire_raises_its_own_fault_and_keeps_the_settings_provisional(
-        self, monkeypatch, tmp_path
+        self, monkeypatch, provisional_session
     ):
         """The retire is the API an L2 caller reaches too, so the failure
         is raised there, typed and chained from the OS's error, and the
         state it would have changed is left as it was."""
-        _make_provisional(monkeypatch, tmp_path)
         locked = PermissionError(13, 'Permission denied', 'current.json')
 
         def _locked(src, dst):
@@ -475,11 +448,11 @@ class TestTheQuestionIsAskable:
         monkeypatch.setattr(settings_init.os, 'replace', _locked)
 
         with pytest.raises(SettingsFileNotReplacedError) as raised:
-            settings_init.retire_rejected_current_json()
+            provisional_session.retire_set_aside_settings()
 
         assert raised.value.__cause__ is locked
         assert 'Permission denied' in str(raised.value)
-        assert settings_init.settings_are_provisional()
+        assert provisional_session.bring_up_record.settings_set_aside is not None
 
 
 # ---------------------------------------------------------------------------
@@ -489,18 +462,19 @@ class TestTheQuestionIsAskable:
 
 class TestTheProvisionalStateIsTheSessions:
     @pytest.mark.slow
-    def test_session_exposes_the_provisional_query_and_remedy(self, session, monkeypatch, tmp_path):
+    def test_session_exposes_the_provisional_query_and_remedy(
+        self, provisional_session, monkeypatch, tmp_path
+    ):
         """The GUI must not reach around the Session into settings_init:
         an L2 caller needs the same query and the same remedy."""
-        assert session.bring_up_record.settings_set_aside is None
-
-        _make_provisional(monkeypatch, tmp_path)
+        session = provisional_session
         assert session.bring_up_record.settings_set_aside is not None
 
         calls = []
 
-        def _retire():
-            calls.append(True)
+        # a stand-in by design: the subject is the session's remedy, not the rename.
+        def _retire(path):
+            calls.append(path)
             return pathlib.Path('/data/current.json.rejected-20260831-120000')
 
         monkeypatch.setattr(settings_init, 'retire_rejected_current_json', _retire)
@@ -508,7 +482,8 @@ class TestTheProvisionalStateIsTheSessions:
         assert session.retire_set_aside_settings() == pathlib.Path(
             '/data/current.json.rejected-20260831-120000'
         )
-        assert calls == [True]
+        assert calls == [_set_aside(tmp_path)[0]]
+        assert session.bring_up_record.settings_set_aside is None
 
     def test_the_apps_close_leaves_saving_and_teardown_to_the_session(self):
         """Structural, because the app's close cannot be driven headlessly: it
@@ -565,14 +540,15 @@ class TestTheProvisionalStateIsTheSessions:
             assert min(prepared) < min(torn), f"{name} must prepare BEFORE the session's close"
 
         # The teardown is the session's, whole: no part of the app's close
-        # stops a thread, lane or hardware itself.
+        # stops a thread, lane or hardware itself. A stop asked of bring-up's
+        # operation is the API's: bring-up tears down what it had started.
         for name in ('on_stop', '_prepare_the_close', '_shut_the_session_down'):
             stray = [
                 (node.lineno, ast.unparse(node.func))
                 for node in _calls(methods[name])
                 if node.func.attr in ('disconnect', 'shutdown_threads', 'stop_motion')
                 or (node.func.attr == 'shutdown' and _chain(node.func.value) != ['session'])
-                or node.func.attr == 'stop'
+                or (node.func.attr == 'stop' and _chain(node.func.value) != ['bring_up'])
             ]
             assert stray == [], f'{name} performs teardown steps itself: {stray}'
 
@@ -738,87 +714,3 @@ class TestTheDebugBannerTellsTheTruth:
 
         assert settings_init.load_debug_setting(str(tmp_path)) is True
         assert settings_init.debug_setting_source == 'current.json'
-
-
-# ---------------------------------------------------------------------------
-# The startup frame: two deferred questions, one order-independent answer
-# ---------------------------------------------------------------------------
-
-
-class TestTheDoubleDeferralFrame:
-    @pytest.mark.parametrize('no_hardware', [False, True])
-    @pytest.mark.parametrize('order', [(0, 1), (1, 0)])
-    def test_the_double_deferral_frame(self, monkeypatch, tmp_path, no_hardware, order):
-        """on_start queues both questions into the same frame. Clock FIFO
-        puts the settings one first, but the objective prompt must not
-        DEPEND on that: whichever callback runs first, an answer to the
-        objective question cannot be kept while settings are provisional,
-        and the cancel-less objective modal must not cover the dialog
-        whose resolution is what makes answers saveable."""
-        _make_provisional(monkeypatch, tmp_path)
-
-        vertical_control = _VerticalControlStand()
-        # The decision to withhold the question is the Session's, so the
-        # case runs a real one: a fresh install on a turret model, whose
-        # question is owed and must still not be asked while provisional.
-        session = ScopeSession.create(
-            complete_settings(
-                microscope='LS850T',
-                objective_confirmed=None,
-                turret_position=1,
-                turret_objectives={'1': None, '2': None, '3': None, '4': None},
-                objective_id='20x Oly',
-            ),
-            simulate=True,
-        )
-        request_shutdown = session.shutdown
-        try:
-            self._run_the_double_deferral_frame(
-                monkeypatch, session, vertical_control, no_hardware, order
-            )
-        finally:
-            request_shutdown()
-
-    def _run_the_double_deferral_frame(
-        self, monkeypatch, session, vertical_control, no_hardware, order
-    ):
-        session.scope._no_hardware = no_hardware
-        settings = session.settings
-        ctx = SimpleNamespace(
-            settings=settings,
-            session=session,
-            motion_settings=SimpleNamespace(ids={'verticalcontrol_id': vertical_control}),
-        )
-        monkeypatch.setattr(_app_ctx, 'ctx', ctx)
-
-        confirms = []
-        objectives = []
-        monkeypatch.setattr(
-            notification_popup, 'show_confirmation_popup', lambda **kw: confirms.append(kw)
-        )
-        monkeypatch.setattr(
-            notification_popup,
-            'show_objective_selection_popup',
-            lambda **kw: objectives.append(kw),
-        )
-
-        clock = _FakeClock()
-        log = MagicMock()
-        stand = _AppStand()
-        ask = _app_method('_ask_about_rejected_settings', ctx=ctx, logger=log, Clock=clock)
-        prompt = _app_method('_prompt_objective_if_needed', ctx=ctx, logger=log, Clock=clock)
-
-        # on_start's order: the settings question is queued first.
-        ask(stand)
-        prompt(stand)
-        assert len(clock.queue) == 2, 'both questions must be deferred, not opened inline'
-
-        clock.run_all(order=order)
-
-        assert len(confirms) == 1, 'the settings question must be asked exactly once'
-        assert objectives == [], (
-            'the objective prompt must stay suppressed while settings are provisional'
-        )
-        assert settings['objective_confirmed'] is None, (
-            'unanswered, not answered-by-default -- the next usable session must ask'
-        )

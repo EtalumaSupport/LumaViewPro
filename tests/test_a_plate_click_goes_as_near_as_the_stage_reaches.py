@@ -10,6 +10,7 @@ the stage goes there. The API's own pin, at every stage offset, is
 side: the click hands the API the point clicked, through that member.
 """
 
+import logging
 from types import SimpleNamespace
 
 import _lumascope.modules.app_context as _app_ctx
@@ -19,11 +20,11 @@ from ui.stage import Stage
 
 
 def test_a_click_past_the_travel_moves_the_stage_to_its_nearest_point(
-    sim_turreted_session, monkeypatch
+    sim_turreted_session, monkeypatch, caplog
 ):
     """A click at the picture's bottom-left corner, plate (0, 0), is past
     both X's and Y's travel; the move it submits takes the stage to the
-    travel's corner, with no refusal."""
+    travel's corner, with no refusal, and each axis held is told quietly."""
     scope = sim_turreted_session.scope
     submitted = []
 
@@ -48,9 +49,18 @@ def test_a_click_past_the_travel_moves_the_stage_to_its_nearest_point(
 
     [(label, axes, call)] = submitted
     assert (label, axes) == ('STAGE_CLICK', ('X', 'Y'))
+    caplog.set_level(logging.INFO, logger='LVP.outcomes')
     went = call().result()
     limits = {axis: scope.motion.axis_limits(axis).max_um for axis in ('X', 'Y')}
     targets = scope.motion.target_positions
     assert (targets['X'], targets['Y']) == (limits['X'], limits['Y'])
     on_plate = scope.runtime_state.stage_to_plate(limits['X'], limits['Y'])
     assert went == PlateLocation(x_mm=on_plate.x_mm, y_mm=on_plate.y_mm, z_um=None)
+    told = sorted(
+        r.getMessage()
+        for r in caplog.records
+        if r.name == 'LVP.outcomes' and 'ClampedToTravel' in r.getMessage()
+    )
+    assert len(told) == 2
+    assert 'start_move_to_plate_nearest: X' in told[0]
+    assert 'start_move_to_plate_nearest: Y' in told[1]

@@ -67,6 +67,14 @@ AF_DATA_WRITE_WAIT_S = 5.0
 # real images, not a property of the step table.
 FINAL_PASS_STEPS_EACH_SIDE = 3
 
+# A Find focus run's first window after its long sweep is this many of the
+# objective's half-ranges either side of the sweep's best. Two surfaces
+# closer than about two of the sweep's steps (a coverslip's top and the
+# sample under it, about 110 um apart) merge into one plateau whose best
+# target can sit beside the lower-scoring one, the other a step and a half
+# away: one half-range either side would never reach it.
+FIND_FOCUS_WINDOW_HALF_RANGES = 2
+
 
 def _is_usable(score: float) -> bool:
     """Whether a focus score says anything about where the focus is.
@@ -183,14 +191,16 @@ def find_focus_passes(
     The first sweeps the whole of ``bounds``, floor to ceiling, at the
     objective's half-range, centered halfway between them; the rest are the
     usual autofocus's passes (``sweep_passes``), the first of them centered
-    on the best of that sweep, so a focus no more than half a step from a
-    target lies inside it.
+    on the best of that sweep and widened to
+    ``FIND_FOCUS_WINDOW_HALF_RANGES`` half-ranges either side, so a second
+    surface the sweep merged with the first lies inside it.
 
     Raises:
         ValueError: as ``sweep_passes``.
     """
-    usual = sweep_passes(half_range_um, step_max_um, step_min_um)
-    return (SweepPass((bounds.ceiling_um - bounds.floor_um) / 2, half_range_um), *usual)
+    first_usual, *later = sweep_passes(half_range_um, step_max_um, step_min_um)
+    widened = first_usual._replace(half_window_um=FIND_FOCUS_WINDOW_HALF_RANGES * half_range_um)
+    return (SweepPass((bounds.ceiling_um - bounds.floor_um) / 2, half_range_um), widened, *later)
 
 
 def _floor_gaussian(z, floor, height, mu, sigma):
@@ -414,7 +424,8 @@ class AutofocusRunner:
             from_the_floor: True for a Find focus run: its first pass sweeps
                 from the floor focus to the objective's safe maximum Z at
                 the objective's autofocus half-range, the usual passes
-                follow centered on its best, and every move the sweep
+                follow centered on its best, the first of them twice as
+                wide (``find_focus_passes``), and every move the sweep
                 chooses stays between those two heights.
             save_results_to_file: if True, save the AF results to
                 results_dir at AF end, as one of the run's writes.
@@ -1295,11 +1306,7 @@ class AutofocusRunner:
         if move is None:
             return
         failure = move.exception()
-        if (
-            isinstance(failure, MoveStoppedError)
-            and failure.reason != 'superseded'
-            and self._run_ending.get() is None
-        ):
+        if isinstance(failure, MoveStoppedError) and self._run_ending.get() is None:
             self._ended_by_a_stop = True
             raise failure
 

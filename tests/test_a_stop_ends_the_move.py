@@ -44,10 +44,13 @@ _HOLD_WAIT_S = 10.0
 
 def _ended(e: MoveNotCompletedError) -> str:
     """The reason a move ended with, checked against its kind: a stop is a
-    notice, told to the person as information, and every other ending a fault."""
-    stop = e.reason in ('stopped', 'superseded')
+    notice, told to the person as information; a move a later command ended
+    is quiet, told to nobody, since whoever gave that command asked for it;
+    every other ending is a fault."""
+    stop = e.reason == 'stopped'
     assert isinstance(e, MoveStoppedError) is stop, (type(e).__name__, e.reason)
-    assert outcome_of(e).kind == (OutcomeKind.NOTICE if stop else OutcomeKind.FAULT)
+    kind = {'stopped': OutcomeKind.NOTICE, 'superseded': OutcomeKind.QUIET}
+    assert outcome_of(e).kind == kind.get(e.reason, OutcomeKind.FAULT), e.reason
     return e.reason
 
 

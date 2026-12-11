@@ -42,6 +42,7 @@ def test_an_idle_sessions_line_states_depths_and_the_threads_in_words(sim_sessio
         'POSTPROC',
         'WORKER_POOL',
         'DIAGNOSTICS',
+        'OBJECTIVE_QUESTION',
     }
     assert all(depth.isdigit() for depth in pairs.values()), pairs
 

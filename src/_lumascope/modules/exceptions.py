@@ -5274,6 +5274,9 @@ class ArgumentRefusedError(Refusal, ValueError):
               so one setting has one read.
             - ``'needs_simulated_scope'`` -- an argument that exists only
               on a simulated scope, given for a real one.
+            - ``'needs_settings'`` -- a save file named for a bring-up
+              that reads the installation's own settings, which saves to
+              the installation's own file.
             - ``'needs_simulated_camera'`` -- an argument that exists only
               on the simulated camera, given for a model simulated with
               an FX2.
@@ -5420,6 +5423,11 @@ class ArgumentRefusedError(Refusal, ValueError):
         'needs_simulated_scope': (
             'Needs a Simulated Scope',
             '{argument} needs a simulated scope (simulate=True).',
+        ),
+        'needs_settings': (
+            'Needs Settings',
+            "{argument} needs settings: a bring-up that reads the installation's own "
+            'settings saves them to its own file.',
         ),
         'needs_simulated_camera': (
             'Needs the Simulated Camera',
@@ -5633,10 +5641,12 @@ class PositionOutOfRangeError(Refusal, ValueError):
     written to catch ValueError from this call keep working.
 
     The message reaches the user verbatim, so it names the axis, the
-    request, and the range that refused it, each a whole number as one and
-    any other to two decimals: a plate position converted from a click is
-    a float of sixteen digits, and the range it is refused against is
-    rounded to two. The attributes keep the exact values.
+    request, and the range that refused it, each in its unit and each a
+    whole number as one and any other to two decimals: a plate position
+    converted from a click is a float of sixteen digits, and the range it
+    is refused against is rounded to two. The attributes keep the exact
+    values. A slot states no unit after its number: the sentence already
+    calls it a slot.
 
     ``bound`` names WHICH limit refused, because two of them can: the
     axis's own travel, and the coarse safety ceiling that rejects a
@@ -5686,13 +5696,17 @@ class PositionOutOfRangeError(Refusal, ValueError):
         bound: str = 'travel range',
         quantity: str = 'position',
     ):
+        unit = _UNIT_OF_QUANTITY[quantity]
+        # A measure is read in its unit; a slot is a count the quantity
+        # already names ("T slot 7"), so a unit after it would repeat it.
+        stated_unit = '' if unit == PositionUnit.SLOT else f' {unit}'
         super().__init__(
-            f'{axis} {quantity} {_as_stated(requested)} is outside the {bound} '
-            f'{_as_stated(low)} to {_as_stated(high)}.'
+            f'{axis} {quantity} {_as_stated(requested)}{stated_unit} is outside the {bound} '
+            f'{_as_stated(low)} to {_as_stated(high)}{stated_unit}.'
         )
         self.axis = Axis(axis)
         self.requested = requested
-        self.unit = _UNIT_OF_QUANTITY[quantity]
+        self.unit = unit
         self.limits = Limits(low, high)
         self.bound = bound
         self.quantity = quantity
@@ -5880,8 +5894,8 @@ class MoveNotCompletedError(_Umbrella, Exception):
     say that, so it raises instead of reporting a position nobody reached.
     ``except MoveNotCompletedError`` catches every way a move ends short;
     the child raised says which, and its kind with it: ``MoveFaultError``
-    when the move failed, ``MoveStoppedError`` when a stop or a later
-    command ended it.
+    when the move failed, ``MoveStoppedError`` when a stop ended it,
+    ``MoveSupersededError`` when a later command did.
 
     Attributes:
         axis: The axis whose move did not complete, an ``Axis``.
@@ -5969,12 +5983,13 @@ class MoveFaultError(Fault, MoveNotCompletedError):
 
 
 class MoveStoppedError(Notice, MoveNotCompletedError):
-    """A move was ended before it arrived by a stop or a later command: nothing failed.
+    """A move was ended before it arrived by a stop: nothing failed.
 
     A notice: the person whose move someone else stopped is told so, as
     information, and a REST caller is answered 409. The axis is where the
-    stop or the later command left it, which its position reports; after
-    the scope is closed its position is unknown.
+    stop left it, which its position reports; after the scope is closed its
+    position is unknown. A move a later command ended is
+    ``MoveSupersededError``.
 
     Attributes:
         reason: ``'stopped'`` -- a stop sent while it moved ended it:
@@ -5982,9 +5997,7 @@ class MoveStoppedError(Notice, MoveNotCompletedError):
             (that failure is reported once, as itself); a turret is then in
             no known slot. ``'lid_open_mid_move'`` -- the lid was opened while
             it moved, and the stage stopped every axis: no one's Stop, and a
-            run that meets it ends naming the lid. ``'superseded'`` --
-            another move or a home took the axis before this one arrived;
-            that command's own outcome says where the axis went.
+            run that meets it ends naming the lid.
     """
 
     _SENTENCES: ClassVar[dict[str, str]] = {
@@ -5993,19 +6006,73 @@ class MoveStoppedError(Notice, MoveNotCompletedError):
             "the microscope's lid was opened, so the stage stopped where it was. "
             'Close the lid to move it again.'
         ),
-        'superseded': 'another command on the {axis} axis was given before it arrived.',
     }
     titles: ClassVar[dict[str, str]] = {
         'stopped': ENDING_TITLES['stopped'],
         STOPPED_MID_MOVE['lid_open']: INTERLOCK_TITLES['lid_open'],
-        'superseded': 'Move Stopped',
     }
-    # The lid ends a move nobody stopped and needs the person; a stop or a
-    # later command only reports what someone asked for.
+    # The lid ends a move nobody stopped and needs the person; a stop only
+    # reports what someone asked for.
     notice_levels: ClassVar[dict[str, NoticeLevel]] = {
         'stopped': NoticeLevel.NONE,
         STOPPED_MID_MOVE['lid_open']: NoticeLevel.WARNING,
-        'superseded': NoticeLevel.NONE,
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
+
+
+class ClampedToTravel(Quiet, Exception):  # noqa: N818 -- a quiet outcome, not an error
+    """A person's gesture whose target was past the end of an axis's travel went to that end instead.
+
+    Reported, never raised, by the members a person drives the stage with by
+    hand: ``start_jog`` once per jog that moved toward the end,
+    ``start_center_on`` once per axis that moved toward the end, and
+    ``start_move_to_plate_nearest`` once per axis whose target was held.
+    Quiet: the person is watching the stage, for whom "as far as it goes"
+    is what the gesture asks, and one shown outcome per wheel tick or click
+    would stop the gesture it answers. A caller reads where the stage ended
+    from ``axis_positions``.
+
+    Attributes:
+        reason: ``'clamped_to_travel'``.
+        member: The member whose target was held.
+        axis: The axis held.
+        asked_um: The target the gesture asked for.
+        end_um: The end of travel it went to.
+    """
+
+    title = 'Stopped at the End of Travel'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'clamped_to_travel': RefusalCause.REQUEST}
+
+    def __init__(self, member: str, axis: str, asked_um: float, end_um: float):
+        super().__init__(
+            f'{member}: {axis} asked for {asked_um:.1f} um, past the end of travel, '
+            f'and went to {end_um:.1f} um'
+        )
+        self.member = member
+        self.axis = axis
+        self.asked_um = asked_um
+        self.end_um = end_um
+
+
+class MoveSupersededError(Quiet, MoveNotCompletedError):
+    """A move was ended before it arrived by a later command on its axis: nothing failed.
+
+    Quiet: whoever gave the later command asked for it, and that command's
+    own outcome says where the axis went, so the move it replaced is
+    logged and shown to nobody -- a jog held down, a center asked again
+    mid-move. A REST caller is answered 409. Not a ``MoveStoppedError``,
+    which is told to the person whose move it ended; ``except
+    MoveNotCompletedError`` catches both.
+
+    Attributes:
+        reason: ``'superseded'`` -- another move or a home took the axis
+            before this one arrived; also a new target that ended a move
+            ``SimulationAPI.start_hold_axis`` held.
+    """
+
+    title = 'Move Stopped'
+    _SENTENCES: ClassVar[dict[str, str]] = {
+        'superseded': 'another command on the {axis} axis was given before it arrived.',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
@@ -6040,21 +6107,19 @@ class HoldEndedError(Notice, Exception):
     Attributes:
         axis: The axis the hold was on, an ``Axis``.
         reason: ``'stopped'`` -- a STOP ended the move, or came before it.
-            ``'superseded'`` -- a new target on the axis ended the held
-            move. ``'homed'`` -- a home of the axis ended it.
+            ``'homed'`` -- a home of the axis ended it.
             ``'released'`` -- the hold was cleared (``clear``) before the
-            move reached it.
+            move reached it. A new target on the axis that ended the held
+            move is ``MoveSupersededError``, as it is for any move.
     """
 
     _SENTENCES: ClassVar[dict[str, str]] = {
         'stopped': 'the motors were stopped first.',
-        'superseded': 'another target on the {axis} axis ended the held move.',
         'homed': 'the {axis} axis was homed.',
         'released': 'the hold was cleared.',
     }
     titles: ClassVar[dict[str, str]] = {
         'stopped': MoveStoppedError.titles['stopped'],
-        'superseded': MoveStoppedError.titles['superseded'],
         'homed': 'Hold Ended',
         'released': 'Hold Ended',
     }
@@ -6747,6 +6812,33 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
             words = 'a blocking dispatch from the inline run_reported; use submit_reported'
         super().__init__(f'{member}: {words}')
         self.reason = reason
+        self.member = member
+
+
+class UiDispatcherNotSetError(Refusal, RuntimeError):
+    """A window started the scope without first naming its UI thread.
+
+    ``ScopeSession.start_create`` is a window's form of bring-up, and a
+    window hands LumaViewPro its UI thread first
+    (``ScopeSession.set_ui_dispatcher``). With none named, every callback
+    and post would run on a LumaViewPro thread and touch widgets from it,
+    so the start is refused on the caller's thread before any thread is
+    started. A ``RuntimeError``, as a call made out of its order is.
+
+    Attributes:
+        reason: ``'no_ui_dispatcher'``.
+        member: The member that was called.
+    """
+
+    title = 'No UI Thread Named'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'no_ui_dispatcher': RefusalCause.REQUEST}
+
+    def __init__(self, member: str):
+        super().__init__(
+            f'{member}: a window names its UI thread before it starts the scope; call '
+            'ScopeSession.set_ui_dispatcher first, once for the process'
+        )
+        self.reason = 'no_ui_dispatcher'
         self.member = member
 
 

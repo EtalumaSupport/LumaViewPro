@@ -6,10 +6,11 @@ Every turret action -- a press, a home, a run's step, an objective answer
 slot the API reports, each slot's assignment and the active objective. A
 failed move therefore shows the turret in no known slot, never in the one
 that was asked for. Each slot button is labelled with the objective
-assigned to it. Pressing a slot nothing is assigned to asks which objective
-it holds; on a scope without a turret, one Assign Objective button asks
-(#861). The widget methods below are the real ones, run against a real
-simulated LS850T session; only the widget tree is stood in for.
+assigned to it. Turning to a slot nothing is assigned to is asked about by
+the Session's objective question event; the Assign Objective button asks on
+purpose, on every model (#861). The widget methods below are the real ones,
+run against a real simulated LS850T session; only the widget tree is stood
+in for.
 """
 
 from types import SimpleNamespace
@@ -22,7 +23,7 @@ import ui.vertical_control as vc
 from _lumascope.modules.exceptions import ObjectiveUnknownError
 from _lumascope.modules.sequential_io_executor import ENQUEUED
 from _lumascope.modules.scope_session import ScopeSession
-from tests.scope_fakes import home_sim_scope
+from tests.scope_fakes import drain_objective_question, home_sim_scope
 from tests.settings_fixtures import complete_settings
 from ui.vertical_control import VerticalControl
 
@@ -37,6 +38,9 @@ class _Stand:
     _render_objective_question = VerticalControl._render_objective_question
     _apply_objective_answer = VerticalControl._apply_objective_answer
     _resolve_objective = VerticalControl._resolve_objective
+    start_asking = VerticalControl.start_asking
+    show_objective_question = VerticalControl.show_objective_question
+    _show_the_told_question = VerticalControl._show_the_told_question
 
     def __init__(self):
         self.ids = {'assign_objective_btn': SimpleNamespace(text='Assign Objective')}
@@ -44,17 +48,8 @@ class _Stand:
             self.ids[f'turret_pos_{position}_btn'] = SimpleNamespace(
                 text=f'< {position} >', state='normal'
             )
-        self.prompts = 0
-
-    def prompt_if_objective_unknown(self, on_resolved=None):
-        self.prompts += 1
-
-
-class _AskingStand(_Stand):
-    """The stand with the production prompt: an unknown objective asks the
-    Session's question, rendered by the one popup."""
-
-    prompt_if_objective_unknown = VerticalControl.prompt_if_objective_unknown
+        self._objective_question_told = None
+        self._on_objective_settled = None
 
 
 class _RunNowExecutor:
@@ -106,7 +101,6 @@ class _HeldClock:
 
 
 def _built(monkeypatch, session, cls):
-    fov = []
     popups = []
     clock = _HeldClock()
     monkeypatch.setattr(vc, 'Clock', clock)
@@ -118,20 +112,12 @@ def _built(monkeypatch, session, cls):
             session=session,
             motion_executor=_RunNowExecutor(),
             lumaview=SimpleNamespace(scope=session.scope),
-            motion_settings=SimpleNamespace(
-                ids={
-                    'microscope_settings_id': SimpleNamespace(
-                        refresh_fov_labels=lambda: fov.append(True)
-                    )
-                }
-            ),
         ),
     )
     monkeypatch.setattr(
         notification_popup, 'show_notification_popup', lambda **kw: popups.append(kw)
     )
     built = cls()
-    built.fov = fov
     built.popups = popups
     built.clock = clock
     return built
@@ -142,9 +128,21 @@ def stand(monkeypatch, session):
     return _built(monkeypatch, session, _Stand)
 
 
+def _asking(monkeypatch, session):
+    """The stand told the Session's objective question from the startup's end on."""
+    built = _built(monkeypatch, session, _Stand)
+    session.add_objective_question_listener(built.show_objective_question)
+    session.startup_motion()
+    # Started once the worker is idle: the stand has no UI thread to put the
+    # tell and the start in one order.
+    drain_objective_question(session)
+    built.start_asking(lambda: None)
+    return built
+
+
 @pytest.fixture
 def asking_stand(monkeypatch, session):
-    return _built(monkeypatch, session, _AskingStand)
+    return _asking(monkeypatch, session)
 
 
 @pytest.fixture
@@ -159,9 +157,10 @@ def asked(monkeypatch):
 
 
 def _press(stand, position):
-    """A slot button's press, and the event loop's turn after it."""
+    """A slot button's press, the event loop's turn after it, and what the Session tells of it."""
     stand.turret_select(position)
     stand.clock.run()
+    drain_objective_question(_app_ctx.ctx.session)
 
 
 def _down(stand):
@@ -173,13 +172,6 @@ class TestTheDisplayIsTheApisAnswer:
         stand.ids['turret_pos_1_btn'].state = 'down'
         stand.show_turret_state()
         assert _down(stand) == []
-        assert stand.fov == [True]
-        # Outside a run, an unknown objective asks -- once the event loop
-        # runs, never from inside the display: the startup home's display
-        # runs before the loop, where a popup opens invisible.
-        assert stand.prompts == 0
-        stand.clock.run()
-        assert stand.prompts == 1
 
     def test_an_unknown_objective_is_recorded_with_the_api_s_reason(self, stand, monkeypatch):
         # The log is the product here: the OBJECTIVE line a support read finds.
@@ -187,7 +179,7 @@ class TestTheDisplayIsTheApisAnswer:
         monkeypatch.setattr(
             vc.gui_logger, 'display', lambda name, value: shown.append((name, value))
         )
-        stand.show_turret_state(prompt=False)
+        stand.show_turret_state()
         assert stand.ids['assign_objective_btn'].text == 'Assign Objective'
         ((_, line),) = [entry for entry in shown if entry[0] == 'OBJECTIVE']
         assert line.startswith('Unknown (slot_unknown) slot=None')
@@ -195,13 +187,12 @@ class TestTheDisplayIsTheApisAnswer:
     def test_a_known_slot_shows_its_button_and_its_objective(self, stand, session):
         home_sim_scope(session.scope)
         session.scope.motion.move_turret(2)
-        stand.show_turret_state(prompt=False)
+        stand.show_turret_state()
         assert _down(stand) == [2]
         assert stand.ids['turret_pos_2_btn'].text == '4x Oly'
-        assert stand.prompts == 0
 
     def test_each_slot_shows_its_assignment(self, stand):
-        stand.show_turret_state(prompt=False)
+        stand.show_turret_state()
         labels = [stand.ids[f'turret_pos_{p}_btn'].text for p in range(1, 5)]
         # Each by its catalogue name, which the button wraps to two lines. An
         # assignment outside the catalogue is shown as assigned, because it
@@ -235,10 +226,10 @@ class TestResetClearsTheApisSlot:
 
 
 class TestAnEmptySlotAsksWhatItHolds:
-    """Pressing a slot nothing is assigned to turns the turret there and asks
-    the Session's question in the one popup: Confirm assigns it, Cancel
-    leaves it empty, and the next press asks again. Reset, then a press,
-    replaces a slot's glass."""
+    """Pressing a slot nothing is assigned to turns the turret there, and the
+    Session tells its question, shown in the one popup: Confirm assigns it,
+    Cancel leaves it empty, and Assign Objective asks again. Reset empties
+    the slot, so its question follows at once."""
 
     def test_confirm_assigns_the_slot_and_names_its_button(self, asking_stand, session, asked):
         home_sim_scope(session.scope)
@@ -265,21 +256,35 @@ class TestAnEmptySlotAsksWhatItHolds:
             session.scope.runtime_state.resolve_current_objective()
         assert refused.value.reason == 'slot_unassigned'
 
-        _press(asking_stand, 3)
+        asking_stand.assign_objective()
         assert len(asked) == 2
+        assert asked[1]['message'].startswith(
+            'Please confirm the objective installed at turret position 3.'
+        )
 
-    def test_reset_then_a_press_replaces_the_slot_s_glass(self, asking_stand, session, asked):
-        home_sim_scope(session.scope)
+    def test_reset_asks_what_the_slot_holds_now_and_its_answer_replaces_the_glass(
+        self, asking_stand, session, asked
+    ):
         _press(asking_stand, 1)
+        assert asked == []
         asking_stand.reset_turret_objective()
-        asking_stand.clock.run()
-        assert asked == [], 'Reset asked straight back what the slot holds'
-
-        _press(asking_stand, 1)
+        drain_objective_question(session)
         (popup,) = asked
+        assert popup['message'].startswith(
+            'Please confirm the objective installed at turret position 1.'
+        )
         popup['on_confirm']('40x w/collar')
         assert session.settings['turret_objectives'][1] == '40x w/collar'
         assert asking_stand.ids['turret_pos_1_btn'].text == '40x w/collar'
+
+    def test_reset_then_cancel_keeps_the_slot_empty(self, asking_stand, session, asked):
+        _press(asking_stand, 1)
+        asking_stand.reset_turret_objective()
+        drain_objective_question(session)
+        (popup,) = asked
+        popup['on_cancel']()
+        assert session.settings['turret_objectives'][1] is None
+        assert asking_stand.ids['turret_pos_1_btn'].text == '< 1 >'
 
     def test_pressing_an_assigned_slot_asks_nothing(self, asking_stand, session, asked):
         home_sim_scope(session.scope)
@@ -301,8 +306,8 @@ class TestATurretlessScopeAssignsWithOneButton:
     def test_the_button_names_the_objective_and_its_answer_selects_one(
         self, monkeypatch, turretless, asked
     ):
-        stand = _built(monkeypatch, turretless, _AskingStand)
-        stand.show_turret_state(prompt=False)
+        stand = _built(monkeypatch, turretless, _Stand)
+        stand.show_turret_state()
         assert stand.ids['assign_objective_btn'].text == '4x Oly'
 
         stand.assign_objective()
@@ -312,7 +317,9 @@ class TestATurretlessScopeAssignsWithOneButton:
         assert turretless.scope.runtime_state.get_current_objective_id() == '20x Phase'
         assert stand.ids['assign_objective_btn'].text == '20x Phase'
 
-    def test_the_assign_row_shows_exactly_when_the_turret_rows_do_not(self):
+    def test_the_turret_rows_show_exactly_on_a_scope_with_a_turret_and_assign_on_every_model(
+        self,
+    ):
         from ui.motion_settings import MotionSettings
 
         rows = ('turret_selection_label', 'turret_btn_box', 'turret_objective_btn_box')
@@ -322,7 +329,32 @@ class TestATurretlessScopeAssignsWithOneButton:
         for has_turret in (True, False):
             MotionSettings.set_turret_control_visibility(panel, has_turret)
             shown[has_turret] = [ids[row].visible for row in (*rows, 'assign_objective_box')]
-        assert shown == {True: [True, True, True, False], False: [False, False, False, True]}
+        # The Assign row is never hidden: the layout shows it on every model.
+        assert shown == {True: [True, True, True, None], False: [False, False, False, None]}
+
+
+class TestATurretScopeAssignsTheSlotInTheLightPath:
+    """Assign Objective on a turret scope asks about the slot in the light
+    path, assigned or not: a person's way to ask on purpose."""
+
+    def test_the_button_says_what_it_does_and_asks_about_the_slot(
+        self, monkeypatch, session, asked
+    ):
+        stand = _built(monkeypatch, session, _Stand)
+        home_sim_scope(session.scope)
+        session.scope.motion.move_turret(2)
+        stand.show_turret_state()
+        # The slot buttons name the glass; this one names only the action.
+        assert stand.ids['assign_objective_btn'].text == 'Assign Objective'
+
+        stand.assign_objective()
+        (popup,) = asked
+        assert popup['message'].startswith(
+            'Please confirm the objective installed at turret position 2.'
+        )
+        assert popup['current_objective_id'] == '4x Oly'
+        popup['on_confirm']('10x Phase')
+        assert session.settings['turret_objectives'][2] == '10x Phase'
 
 
 class TestTheAskedQuestion:
@@ -375,7 +407,7 @@ def test_a_full_home_shows_the_turret(monkeypatch):
     shown = []
     vertical = SimpleNamespace(
         update_gui=lambda: None,
-        show_turret_state=lambda prompt=True: shown.append(prompt),
+        show_turret_state=lambda: shown.append('turret'),
     )
     monkeypatch.setattr(
         _app_ctx,
@@ -389,4 +421,4 @@ def test_a_full_home_shows_the_turret(monkeypatch):
         ),
     )
     ui_helpers._handle_ui_update_for_axis('ALL')
-    assert shown == [True]
+    assert shown == ['turret']

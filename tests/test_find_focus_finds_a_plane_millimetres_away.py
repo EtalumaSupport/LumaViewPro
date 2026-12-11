@@ -6,10 +6,12 @@ The contract (``ProtocolRunner.start_autofocus`` / ``run_autofocus``,
 autofocus half-range from the floor focus (``MotionAPI.floor_focus_z_um``)
 up to the objective's safe maximum Z (``MotionAPI.max_safe_z_um``), the
 safe maximum its last target, whatever Z the stage stands at; the usual
-autofocus passes follow, centred on its best, each window cut at the floor
-and the ceiling. No move the sweep chooses goes above the safe maximum. A
-final pass scoring highest at the safe maximum fails ``best_at_safe_max``
-and the stage goes back where the run found it. An objective whose safe
+autofocus passes follow, centred on its best, the first of them twice the
+half-range either side so a second surface the sweep merged with the first
+is searched too, each window cut at the floor and the ceiling. No move
+the sweep chooses goes above the safe maximum. A final pass scoring
+highest at the safe maximum fails ``best_at_safe_max`` and the stage goes
+back where the run found it. An objective whose safe
 maximum is not above the floor (60x, 100x) is refused
 ``no_room_above_the_floor`` before anything moves.
 
@@ -133,6 +135,43 @@ def test_find_focus_ends_at_a_plane_millimetres_away_and_saves_it(objective, pla
         assert max(asked) == pytest.approx(ceiling_um, abs=0.01), (ceiling_um, max(asked))
 
 
+# --- Two surfaces the long sweep merged ---------------------------------------
+
+# The 10x Oly's long sweep targets 4000 + 75 k um. A broad lower-scoring
+# surface on a target (7300) and a sharp higher-scoring one 110 um below
+# it, between two targets (7150, 7225), as a coverslip's top and the sample
+# under it: the sweep's best is the upper one's target.
+_UPPER_SURFACE_UM = 7300.0
+_LOWER_SURFACE_UM = 7190.0
+
+
+@pytest.mark.slow
+def test_a_higher_scoring_surface_the_long_sweep_merged_with_another_is_where_find_focus_ends(
+    monkeypatch,
+):
+    """The first window after the long sweep reaches the surface 110 um
+    from the sweep's best, a step and a half, so the passes after it end
+    on the one that scores highest. With that window one half-range either
+    side, the run ends on the upper surface. It rests on one of that
+    window's 36 um targets landing near the sharp surface; a change to that
+    pass's step can move it."""
+    with _homed_session('LS850', '10x Oly', _START_Z_UM) as session:
+        _score_by_z(
+            session,
+            monkeypatch,
+            (_UPPER_SURFACE_UM, 1e6, 40.0),
+            (_LOWER_SURFACE_UM, 2e6, 10.0),
+        )
+        final_step_um = session.scope.objective('10x Oly').min_autofocus_step_um
+
+        outcome = _find_focus(session)
+
+        assert outcome.status == 'completed', outcome
+        assert settled_z(session.scope) == pytest.approx(_LOWER_SURFACE_UM, abs=final_step_um), (
+            outcome
+        )
+
+
 # --- A best at the safe maximum fails ------------------------------------------
 
 
@@ -198,17 +237,20 @@ def test_an_objective_whose_safe_maximum_is_below_the_floor_is_refused_before_an
 # --- On the LS720, the floor at 2 mm ----------------------------------------------
 
 
-def _score_by_z(session, monkeypatch, peak_um: float, width_um: float):
+def _score_by_z(session, monkeypatch, *peaks: tuple[float, float, float]):
     # a stand-in by design: the LS720's simulated FX2 camera has no focus
-    # model, so the frame's score is the Z it was made at, a peak at
-    # ``peak_um`` on a floor.
+    # model, and the simulated specimen draws one surface, never two; so
+    # the frame's score is the Z it was made at, each ``(z, height, width)``
+    # peak on a floor.
     motion = session.scope.motion
-    monkeypatch.setattr(
-        '_lumascope.modules.autofocus_functions.autofocus_score',
-        lambda image: (
-            1e5 + 1e6 * math.exp(-(((motion.get_current_position('Z') - peak_um) / width_um) ** 2))
-        ),
-    )
+
+    def score(image):
+        z = motion.get_current_position('Z')
+        return 1e5 + sum(
+            height * math.exp(-(((z - at) / width) ** 2)) for at, height, width in peaks
+        )
+
+    monkeypatch.setattr('_lumascope.modules.autofocus_functions.autofocus_score', score)
 
 
 @pytest.mark.slow
@@ -222,7 +264,7 @@ def test_on_the_ls720_a_sweep_stays_between_the_floor_and_the_safe_maximum(monke
         floor_um = session.scope.motion.floor_focus_z_um
         ceiling_um = session.scope.motion.max_safe_z_um('2x Oly')
         assert (floor_um, ceiling_um) == pytest.approx((2000.0, 7200.0))
-        _score_by_z(session, monkeypatch, 3000.0, 300.0)
+        _score_by_z(session, monkeypatch, (3000.0, 1e6, 300.0))
         asked = z_asked(session.scope, monkeypatch)
 
         outcome = _find_focus(session)
@@ -238,7 +280,7 @@ def test_on_the_ls720_a_best_at_the_floor_is_a_focus_its_windows_cut_at_the_floo
     below it is cut there, so the run ends on the floor's focus, never
     ``travel_exhausted`` for a window under the floor."""
     with _homed_session('LS720', '1.25x Oly', 2500.0) as session:
-        _score_by_z(session, monkeypatch, 2000.0, 300.0)
+        _score_by_z(session, monkeypatch, (2000.0, 1e6, 300.0))
 
         outcome = _find_focus(session)
 

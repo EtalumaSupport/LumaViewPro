@@ -23,6 +23,7 @@ from _lumascope.modules.exceptions import (
     FramesLostIn,
     MoveFaultError,
     MoveStoppedError,
+    MoveSupersededError,
     RecordingDetailsNotSavedError,
     RecordingSavedLateNotice,
     RunCleanupFailedError,
@@ -365,7 +366,7 @@ def run_cleanup(
     if original_led_states is not None:
         try:
             scope.motion.wait_until_finished_moving(timeout_s=_STAGE_SETTLE_WAIT_S)
-        except (MoveFaultError, MoveStoppedError) as ex:
+        except (MoveFaultError, MoveStoppedError, MoveSupersededError) as ex:
             # Stopped with no known position: told where the motion monitor
             # found it, and the next run's position check refuses on it.
             logger.info(f'[{logger_name}] Cleanup: the stage stopped, position unknown ({ex})')

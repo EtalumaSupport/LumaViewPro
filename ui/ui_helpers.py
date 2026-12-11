@@ -20,7 +20,7 @@ from kivy.uix.textinput import TextInput
 from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.run_events import FrameCaptured
-from _lumascope.modules.ui_queue import schedule_ui as _schedule_ui
+from _lumascope.modules.scope_session import ScopeSession
 from ui.scope_display import HeldFrame
 from ui.setting_controls import SettingControl, Toggle
 
@@ -30,6 +30,7 @@ import _lumascope.modules.config_helpers as config_helpers
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.coord_transformations import PlateLocation
+    from _lumascope.modules.operation import Operation
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
 logger = logging.getLogger('LVP.modules.ui_helpers')
@@ -466,19 +467,24 @@ def xy_gestures_offered() -> bool:
     )
 
 
-def move_z(position: float):
+def move_z(position: float) -> 'Operation | None':
     """Start Z moving to a place for a person's gesture, keeping the gesture lock in one place.
 
     Started, not waited: a gesture returns at once, and a move that fails
     on the way is the motion monitor's to report. The approach is the
     API's (``MotionAPI.start_move_z``).
+
+    Returns:
+        The request ``submit_reported`` returned, settled when the start
+        has answered, so the Z slider can hold the person's value until
+        then; None when the controls are locked and nothing was submitted.
     """
     ctx = _app_ctx.ctx
 
     if _user_motion_locked('Z'):
-        return
+        return None
 
-    gui_request.submit_reported(
+    return gui_request.submit_reported(
         lambda: ctx.scope.motion.start_move_z(position),
         lambda: _handle_ui_update_for_axis(axis='Z'),
         'MOVE_Z',
@@ -567,7 +573,7 @@ def submit_move(
     label: str,
     *,
     axes: typing.Iterable[str],
-    call: typing.Callable[[], None],
+    call: typing.Callable[[], 'Operation | None'],
     lane: 'SequentialIOExecutor',
     on_moved: typing.Callable[[], None] | None = None,
 ) -> None:
@@ -580,7 +586,8 @@ def submit_move(
     the call also waits on another lane), the axes are redrawn once the
     task has ended whatever its outcome, and *on_moved* runs on the GUI
     thread only when *call* returned. A gesture's moves are started, never
-    waited on, so the task holds the lane only for the commands.
+    waited on, so the task holds the lane only for the commands; *call*
+    returns the move's ``Operation``, whose end the request reports.
     """
     axes = tuple(axes)
     if _user_motion_locked(label):
@@ -590,10 +597,11 @@ def submit_move(
     # about the outcome the reporter has already shown.
     moved = False
 
-    def moving() -> None:
+    def moving() -> 'Operation | None':
         nonlocal moved
-        call()
+        started = call()
         moved = True
+        return started
 
     def redraw() -> None:
         _redraw_gesture_axes(axes)
@@ -611,8 +619,6 @@ def _redraw_gesture_axes(axes: tuple[str, ...]) -> None:
     if 'Z' in axes:
         vertical_control.update_gui()
     if 'T' in axes:
-        # A person's turret move: after a failed one the objective question
-        # is asked again.
         vertical_control.show_turret_state()
 
 
@@ -621,23 +627,20 @@ def move_home(axis: str):
 
     The API starts the home and answers at once: a home asked while one is
     in flight is refused then, and shown, rather than queued behind it. The
-    home's outcome is reported, and the axis redrawn, when it settles.
+    home's outcome is reported by the request, which follows the home's
+    ``Operation`` to its end; the axis is redrawn on the Kivy thread when it
+    settles.
     """
     if _user_motion_locked(axis):
         return
     ctx = _app_ctx.ctx
 
-    def start() -> None:
-        ctx.scope.motion.start_home(axis).add_done_callback(
-            lambda done: _schedule_ui(lambda _dt: _home_settled(done, axis))
-        )
+    def start() -> 'Operation':
+        homing = ctx.scope.motion.start_home(axis)
+        homing.add_done_callback(lambda _done: ScopeSession.post_to_ui(lambda: move_home_cb(axis)))
+        return homing
 
     gui_request.run_reported(start, None, f'HOME_{axis}')
-
-
-def _home_settled(done, axis: str) -> None:
-    """Read the settled home on the Kivy thread: its failure to the reporter, then the redraw."""
-    gui_request.run_reported(done.result, lambda: move_home_cb(axis), f'HOME_{axis}')
 
 
 def move_home_cb(axis):

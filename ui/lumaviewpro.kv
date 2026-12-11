@@ -848,16 +848,14 @@
 					font_size: '12sp'
 					on_release: root.reset_turret_objective()
 
-			# A scope without a turret: the objective is assigned here, shown
-			# exactly when the turret rows are not (set_turret_control_visibility).
+			# Every model: a person asks which objective is in the light path,
+			# on a turret scope about the slot there, assigned or not.
 			BoxLayout:
 				orientation: 'horizontal'
 				id: assign_objective_box
 				size_hint_y: None
-				height: '30dp' if self.visible else 0
-				opacity: 1 if self.visible else 0
-				disabled: (not self.visible) or app.lock.controls_locked
-				visible: False
+				height: '30dp'
+				disabled: app.lock.controls_locked
 				padding: [self.width * (1 - NARROW_WIDTH) / 2, 0]
 				RoundedButton:
 					id: assign_objective_btn

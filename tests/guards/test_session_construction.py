@@ -329,8 +329,8 @@ class TestTheGuiTakesTheFactory:
         # The ratchet cannot see this: a call through the factory is an
         # attribute call, so the scanner's constructor count reads zero
         # either way. This is the exit criterion for the direct call. The
-        # GUI's session is composed on its bring-up thread, in
-        # _bring_up_the_session; no part of the app constructs one itself.
+        # GUI's session is composed through the start form, in
+        # _start_bring_up; no part of the app constructs one itself.
         direct = [
             c.lineno
             for c in _calls(ast_seams.parse_module('lumaviewpro.py'))
@@ -338,22 +338,23 @@ class TestTheGuiTakesTheFactory:
         ]
         assert direct == [], f'lumaviewpro.py constructs ScopeSession( directly at {direct}'
         bring_up = ast_seams.find_def(
-            'lumaviewpro.py', '_bring_up_the_session', class_name='LumaViewProApp'
+            'lumaviewpro.py', '_start_bring_up', class_name='LumaViewProApp'
         )
         assert bring_up is not None
         factory = [
             c
             for c in _calls(bring_up)
             if isinstance(c.func, ast.Attribute)
-            and c.func.attr == 'create'
+            and c.func.attr == 'start_create'
             and isinstance(c.func.value, ast.Name)
             and c.func.value.id == 'ScopeSession'
         ]
         assert len(factory) == 1, 'the bring-up composes the session through the one factory'
         passed = {kw.arg for kw in factory[0].keywords}
-        assert set(HOST_INJECTIONS) <= passed, (
-            f'the host passes every injection by name; missing {set(HOST_INJECTIONS) - passed}'
-        )
+        # The engineering mode is left to the start, which takes it from the
+        # installation's settings it reads.
+        named = set(HOST_INJECTIONS) - {'engineering_mode'}
+        assert named <= passed, f'the host passes every injection by name; missing {named - passed}'
 
     def test_the_executor_registry_reaches_no_app_context(self):
         tree = ast_seams.parse_module('src/_lumascope/modules/executor_registry.py')

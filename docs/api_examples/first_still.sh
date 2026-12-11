@@ -42,7 +42,7 @@ call --json '{"channel": "BF"}' $API/show_channel                         # 200
 call --json '{"lit": true}' $API/light_shown_channel                      # 200
 
 # A still is answered its job (202 while it runs, 200 once it has ended); the job's result is the saved files.
-JOB=$(call --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202
+JOB=$(call --json '{"bullseye": false, "crosshairs": false}' $API/manual_capture/start_save_still | jq -r .id)   # 202
 FILE=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r "$COMPLETED | .result[0].file.name")   # 200
 curl --fail -sS -o still.tiff "$API/files/$FILE"                    # 200: the TIFF, its record inside
 echo "Saved $FILE, downloaded as still.tiff"

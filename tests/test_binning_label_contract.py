@@ -124,24 +124,23 @@ class TestTheWhitelistIsGone:
         )
 
 
-class TestTheHostBoundsTheFailure:
-    """A stored value only bring-up can refuse reaches the GUI host, and the host comes up anyway.
+class TestTheStartBoundsTheFailure:
+    """A stored value only bring-up can refuse is recovered by the start, and nothing else is.
 
     A malformed stored binning label never gets that far: preparing the
     settings judges it (``settings_paths``) and replaces it with the shipped
     one. What only bring-up can refuse -- a stored model the installation's
-    catalogue does not list, an objective it does not hold -- reaches
-    the GUI's bring-up (``LumaViewProApp._bring_up_the_session``) from
-    ``ScopeSession.create`` with nothing above it that catches. Without a boundary here such a value does not degrade the
-    app, it stops the app from launching at all. The boundary names those
-    refusals and nothing else: a program or installation defect is not
-    repaired by the template.
+    catalogue does not list, an objective it does not hold -- is recovered by
+    ``ScopeSession.start_create`` on the shipped defaults, for a window that
+    left it the settings (``tests/test_bring_up_has_a_start_form.py`` pins
+    the recovery). The boundary names those refusals and nothing else: a
+    program or installation defect is not repaired by the template.
     """
 
     @staticmethod
     def _build_def():
         return ast_seams.find_def(
-            'lumaviewpro.py', '_bring_up_the_session', class_name='LumaViewProApp'
+            'src/_lumascope/modules/scope_session.py', 'start_create', 'ScopeSession'
         )
 
     @staticmethod
@@ -166,39 +165,6 @@ class TestTheHostBoundsTheFailure:
             'the bring-up bounds the session compose on the stored values bring-up refuses, '
             'and on nothing the template cannot repair'
         )
-
-    def test_the_recovery_delegates_to_the_one_settings_policy(self):
-        # The host must not restate the recovery. settings_init owns it, and
-        # owns the half that is easy to miss: marking the session provisional
-        # so nothing is saved over the only copy of the user's configuration.
-        # A hand-rolled template read here would come up on the right values
-        # with saving still enabled.
-        handler = self._config_error_handler()
-        called = [
-            call.func.id
-            for call in ast.walk(handler)
-            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
-        ]
-        assert 'fall_back_to_template' in called, (
-            'the recovery delegates to the settings policy; the host renders, '
-            f'it does not decide. Calls found: {called}'
-        )
-
-    def test_the_recovery_does_not_rebind_the_settings_store(self):
-        # Every module that imported the settings dict holds its own name
-        # bound to the same object. Rebinding the name here would leave all
-        # of them on the rejected values while only this scope saw the
-        # template -- and it is a reference-before-assignment besides, since
-        # the name is a module global read earlier in this same function.
-        handler = self._config_error_handler()
-        rebound = [
-            target.id
-            for node in ast.walk(handler)
-            if isinstance(node, ast.Assign)
-            for target in node.targets
-            if isinstance(target, ast.Name) and target.id == 'settings'
-        ]
-        assert rebound == [], 'the recovery rebinds `settings` instead of republishing the store'
 
     def test_the_recovery_writes_nothing(self):
         handler = self._config_error_handler()

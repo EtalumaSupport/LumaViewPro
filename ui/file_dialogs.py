@@ -15,7 +15,7 @@ from _lumascope.modules.gui_request import run_reported
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger, image_utils
 from _lumascope.modules.exceptions import PostProcessingOperation
-from _lumascope.modules.ui_queue import schedule_ui
+from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP.ui.file_dialogs')
 
@@ -313,6 +313,11 @@ def scripted_answer_waiting() -> bool:
     return bool(_scripted_answer)
 
 
+def dialog_in_flight() -> bool:
+    """Whether a dialog's answer has yet to reach the window: from its open until its delivery runs on the UI thread."""
+    return _dialog_in_flight['active']
+
+
 def withdraw_scripted_answer() -> None:
     """Drop a scripted answer no dialog took, so a person's next dialog is native."""
     _scripted_answer.clear()
@@ -333,7 +338,7 @@ def _run_native_dialog_async(button, dialog_fn, on_path, *, on_cancel):
 
     dialog_fn runs on a daemon worker thread (the tkinter primitives keep
     their Tk root confined to that thread) and the chosen path is marshalled
-    back to the main thread (schedule_ui) before on_path runs. on_path is
+    back to the main thread (ScopeSession.post_to_ui) before on_path runs. on_path is
     invoked only for a non-empty selection; a cancel calls on_cancel, which
     records it under the button's own record name. The guard clears ONLY in the
     delivery step, so a second dialog can never open before the first
@@ -385,7 +390,7 @@ def _run_native_dialog_async(button, dialog_fn, on_path, *, on_cancel):
         except Exception as e:
             error = e
 
-        def deliver(_dt):
+        def deliver():
             if _dialog_in_flight['token'] != token:
                 # The guard expired and re-armed while this panel sat
                 # unresolved; a newer dialog flow may be live. Dropping the
@@ -411,7 +416,7 @@ def _run_native_dialog_async(button, dialog_fn, on_path, *, on_cancel):
             else:
                 on_cancel()
 
-        schedule_ui(deliver)
+        ScopeSession.post_to_ui(deliver)
 
     threading.Thread(target=worker, daemon=True).start()
 

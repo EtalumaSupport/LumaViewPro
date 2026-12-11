@@ -42,7 +42,7 @@ MOVE=$(call -H "Control-Session: $CONTROL" --json '{"well": "B2"}' $API/scope/mo
 call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c "$COMPLETED"   # 200
 call -H "Control-Session: $CONTROL" --json '{"channel": "BF"}' $API/show_channel      # 200
 call -H "Control-Session: $CONTROL" --json '{"lit": true}' $API/light_shown_channel   # 200
-JOB=$(call -H "Control-Session: $CONTROL" --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202
+JOB=$(call -H "Control-Session: $CONTROL" --json '{"bullseye": false, "crosshairs": false}' $API/manual_capture/start_save_still | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -c "$COMPLETED"   # 200: the still
 call -H "Control-Session: $CONTROL" --json '{"lit": false}' $API/light_shown_channel   # 200
 

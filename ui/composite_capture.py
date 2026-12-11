@@ -12,7 +12,6 @@ from kivy.uix.floatlayout import FloatLayout
 
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger, image_utils
-from _lumascope.modules.ui_queue import schedule_ui
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -68,7 +67,7 @@ class CompositeCapture(FloatLayout):
                 bullseye=bullseye,
                 crosshairs=crosshairs,
                 events=RunEvents(frame_captured=show_captured_still),
-            ).add_done_callback(lambda done: schedule_ui(lambda _dt: _still_settled(done))),
+            ),
             None,
             'LIVE_CAPTURE',
         )
@@ -145,11 +144,6 @@ class CompositeCapture(FloatLayout):
         gui_logger.display(
             'COMPOSITE_BUTTON', f'{"Stop" if live else "Composite"} held={self.composite_held}'
         )
-
-
-def _still_settled(done) -> None:
-    """Read the settled still on the Kivy thread: its failure goes to the reporter."""
-    run_reported(done.result, None, 'LIVE_CAPTURE')
 
 
 def show_merged_composite(run: 'Operation[RunOutcome]') -> None:

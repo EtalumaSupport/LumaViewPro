@@ -125,7 +125,7 @@ class TestWhereTheFileLands:
         session, tmp_path = still_session
         well = over_the_first_well(session)
 
-        stills = _capture(session)
+        stills = _capture(session, bullseye=False, crosshairs=False)
 
         assert len(stills) == 1
         path = stills[0].file
@@ -152,7 +152,7 @@ class TestWhereTheFileLands:
         with session.scope.motion._axis_state_lock:
             session.scope.motion._axis_state['X'] = AxisState.UNKNOWN
 
-        stills = _capture(session)
+        stills = _capture(session, bullseye=False, crosshairs=False)
 
         assert [s.file.name for s in stills] == ['live_BF_000001.tiff']
         assert stills[0].file.is_file()
@@ -163,7 +163,7 @@ class TestWhereTheFileLands:
         session, _ = still_session
         session.show_channel(LED0)
 
-        (path,) = _files(session)
+        (path,) = _files(session, bullseye=False, crosshairs=False)
 
         assert f'_{LED0}_' in path.name
         assert read_file_record(path)['channel'] == LED0
@@ -171,8 +171,8 @@ class TestWhereTheFileLands:
     def test_a_second_still_takes_the_next_number(self, still_session):
         session, _ = still_session
 
-        (first,) = _files(session)
-        (second,) = _files(session)
+        (first,) = _files(session, bullseye=False, crosshairs=False)
+        (second,) = _files(session, bullseye=False, crosshairs=False)
 
         assert first.name.endswith('_000001.tiff')
         assert second.name.endswith('_000002.tiff')
@@ -182,13 +182,13 @@ class TestWhereTheFileLands:
         settings['separate_folder_per_channel'] = True
         with _open_session(settings) as session:
             session.show_channel(LED2)
-            (path,) = _files(session)
+            (path,) = _files(session, bullseye=False, crosshairs=False)
 
         assert path.parent == tmp_path / 'Manual' / LED2
 
     def test_the_live_format_is_the_settings(self, tmp_path):
         with _open_session(_settings(tmp_path, live_format='JPG')) as session:
-            (path,) = _files(session)
+            (path,) = _files(session, bullseye=False, crosshairs=False)
 
         assert path.suffix == '.jpg'
         assert path.read_bytes()[:2] == b'\xff\xd8'
@@ -202,9 +202,9 @@ class TestTheRenderingIsTheChannels:
         session, _ = still_session
         session.show_channel(LED0)
         session.set_channel_settings(LED0, false_color=False)
-        (grey,) = _files(session)
+        (grey,) = _files(session, bullseye=False, crosshairs=False)
         session.set_channel_settings(LED0, false_color=True)
-        (colour,) = _files(session)
+        (colour,) = _files(session, bullseye=False, crosshairs=False)
 
         with tifffile.TiffFile(grey) as tif:
             assert tif.pages[0].colormap is None
@@ -219,7 +219,8 @@ class TestTheRenderingIsTheChannels:
         session, tmp_path = still_session
         with TestClient(build_app(session)) as client:
             answer = client.post(
-                '/api/v1/manual_capture/start_save_still', json={'false_color_on': True}
+                '/api/v1/manual_capture/start_save_still',
+                json={'bullseye': False, 'crosshairs': False, 'false_color_on': True},
             )
 
         assert answer.status_code == 422, answer.text
@@ -229,10 +230,39 @@ class TestTheRenderingIsTheChannels:
 
 
 class TestOverlays:
+    def test_a_still_that_does_not_say_which_overlays_it_wants_is_refused(self, still_session):
+        """Whether the marked copy is wanted is the caller's word, which no
+        default may give for it: a GUI that forgot its Crosshairs toggle would
+        save no marked copy and nobody would be told. A call that leaves the
+        two out is refused before anything is taken, in-process and on the
+        wire, and the next still that says them is taken."""
+        from fastapi.testclient import TestClient
+
+        from _lumascope.rest.app import build_app
+
+        session, tmp_path = still_session
+
+        with pytest.raises(TypeError, match='bullseye') as missing:
+            session.manual_capture.start_save_still()
+        assert 'crosshairs' in str(missing.value)
+        with TestClient(build_app(session)) as client:
+            answer = client.post('/api/v1/manual_capture/start_save_still', json={})
+            jobs = client.get('/api/v1/jobs').json()
+
+        assert answer.status_code == 422, answer.text
+        assert answer.json()['reason'] == 'invalid_request'
+        assert sorted(unfit['loc'][-1] for unfit in answer.json()['errors']) == [
+            'bullseye',
+            'crosshairs',
+        ]
+        assert jobs == [], 'no job was started'
+        assert not (tmp_path / 'Manual').exists(), 'nothing was captured'
+        assert len(_files(session, bullseye=False, crosshairs=False)) == 1
+
     def test_an_overlay_is_a_second_file_from_the_same_capture(self, still_session):
         session, _ = still_session
 
-        raw, overlay = _files(session, crosshairs=True)
+        raw, overlay = _files(session, bullseye=False, crosshairs=True)
 
         assert overlay.name == raw.name.replace('.tiff', '_overlay.tiff')
         raw_pixels = read_tiff_with_legacy_collapse(raw)
@@ -249,7 +279,7 @@ class TestOverlays:
         with a tuple, or a type checker, reads what it was promised."""
         session, _ = still_session
 
-        stills = session.manual_capture.start_save_still(crosshairs=True).result(
+        stills = session.manual_capture.start_save_still(bullseye=False, crosshairs=True).result(
             timeout=RESULT_TIMEOUT_S
         )
 
@@ -298,7 +328,12 @@ class TestTheStillSendsItsSavedFrame:
             )
 
         with _open_session(settings) as session:
-            (still,) = _capture(session, events=RunEvents(frame_captured=_captured))
+            (still,) = _capture(
+                session,
+                bullseye=False,
+                crosshairs=False,
+                events=RunEvents(frame_captured=_captured),
+            )
 
         assert len(sent) == 1, sent
         image, frames_summed, bits, channel, written = sent[0]
@@ -324,7 +359,9 @@ class TestTheStillSendsItsSavedFrame:
         def _captured(_captured):
             raise failure
 
-        stills = _capture(session, events=RunEvents(frame_captured=_captured))
+        stills = _capture(
+            session, bullseye=False, crosshairs=False, events=RunEvents(frame_captured=_captured)
+        )
 
         assert stills[0].file.is_file()
         assert reported == [(failure, {'solicited': False, 'category': 'frame_captured'})]
@@ -348,9 +385,13 @@ class TestASumIsTakenBackToBack:
             camera = session.scope._camera_driver
             # The first still after bring-up also waits out the session's
             # own settle; the claim is about a sum, so it is made on the next.
-            session.manual_capture.start_save_still().result(timeout=RESULT_TIMEOUT_S)
+            session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
+                timeout=RESULT_TIMEOUT_S
+            )
             before = camera.grab().seq
-            still = session.manual_capture.start_save_still().result(timeout=RESULT_TIMEOUT_S)[0]
+            still = session.manual_capture.start_save_still(
+                bullseye=False, crosshairs=False
+            ).result(timeout=RESULT_TIMEOUT_S)[0]
             spanned = camera.grab().seq - before
 
         assert still.record.frames_summed == sum_count
@@ -368,7 +409,7 @@ class TestRefusalsAndFailures:
         session, _ = still_session
         blocker = _LaneBlocker(session)
         try:
-            still = session.manual_capture.start_save_still()
+            still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             assert still.stop() is None
             assert not still.done()
         finally:
@@ -379,9 +420,9 @@ class TestRefusalsAndFailures:
         session, _ = still_session
         blocker = _LaneBlocker(session)
         try:
-            first = session.manual_capture.start_save_still()
+            first = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.manual_capture.start_save_still()
+                session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             assert refused.value.reason == 'capture_in_flight'
         finally:
             blocker.release()
@@ -404,14 +445,14 @@ class TestRefusalsAndFailures:
                 return original(request)
 
             session.manual_capture._capture_and_save = observed
-            first = session.manual_capture.start_save_still()
+            first = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             assert body_running.wait(5.0), 'the still never started on the lane'
             with pytest.raises(concurrent.futures.TimeoutError):
                 first.result(timeout=0.1)
 
             assert session.manual_capture.in_flight
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.manual_capture.start_save_still()
+                session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             assert refused.value.reason == 'capture_in_flight'
             first.result(timeout=RESULT_TIMEOUT_S)
             assert not session.manual_capture.in_flight
@@ -422,7 +463,7 @@ class TestRefusalsAndFailures:
         assert held is not None
         try:
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.manual_capture.start_save_still()
+                session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
         finally:
             held.release()
         assert refused.value.reason == 'scope_held'
@@ -437,7 +478,7 @@ class TestRefusalsAndFailures:
         session, _ = still_session
         blocker = _LaneBlocker(session)
         try:
-            future = session.manual_capture.start_save_still()
+            future = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             _wait_until_queued(session, 1)
             session.camera_executor.shutdown(wait=False)
         finally:
@@ -451,7 +492,7 @@ class TestRefusalsAndFailures:
         session, tmp_path = still_session
         session.scope.simulation.stall_stream(0.0, 600.0)
 
-        future = session.manual_capture.start_save_still()
+        future = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
 
         with pytest.raises(CaptureFailedError) as failed:
             future.result(timeout=RESULT_TIMEOUT_S)
@@ -465,7 +506,7 @@ class TestRefusalsAndFailures:
         session, tmp_path = still_session
         session.scope._camera_driver.stop_grabbing()
 
-        future = session.manual_capture.start_save_still()
+        future = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
 
         with pytest.raises(HardwareCommandRefusedError) as refused:
             future.result(timeout=RESULT_TIMEOUT_S)
@@ -478,7 +519,7 @@ class TestTheWaitingForm:
     def test_save_still_returns_once_every_file_is_on_disk(self, still_session):
         session, _ = still_session
 
-        stills = session.manual_capture.save_still(crosshairs=True)
+        stills = session.manual_capture.save_still(bullseye=False, crosshairs=True)
 
         assert type(stills) is tuple
         assert [still.file.name.endswith('_overlay.tiff') for still in stills] == [False, True]
@@ -494,7 +535,9 @@ class TestTheWaitingForm:
 
         def on_the_lane():
             try:
-                answered.set_result(session.manual_capture.save_still())
+                answered.set_result(
+                    session.manual_capture.save_still(bullseye=False, crosshairs=False)
+                )
             except Exception as raised:
                 answered.set_exception(raised)
 
@@ -504,7 +547,7 @@ class TestTheWaitingForm:
             answered.result(timeout=RESULT_TIMEOUT_S)
         assert (refused.value.reason, refused.value.member) == ('blocking_on_worker', 'save_still')
         assert not (tmp_path / 'Manual').exists()
-        assert _files(session)[0].is_file()
+        assert _files(session, bullseye=False, crosshairs=False)[0].is_file()
 
 
 def _after_the_lanes_queue(session):
@@ -539,12 +582,12 @@ class TestAStillIsWaitedForWithinItsBound:
         session, tmp_path = still_session
         blocker = _LaneBlocker(session)
         try:
-            operation = session.manual_capture.start_save_still()
+            operation = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             with pytest.raises(LaneCallStillRunningError) as overran:
                 operation.result(timeout=RESULT_TIMEOUT_S)
             assert overran.value.reason == 'call_overran'
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.manual_capture.start_save_still()
+                session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             assert refused.value.reason == 'capture_in_flight'
         finally:
             blocker.release()
@@ -559,7 +602,7 @@ class TestAStillIsWaitedForWithinItsBound:
         session, _ = still_session
         blocker = _LaneBlocker(session)
         try:
-            operation = session.manual_capture.start_save_still()
+            operation = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             with pytest.raises(LaneCallStillRunningError):
                 operation.result(timeout=RESULT_TIMEOUT_S)
             # The lane answers what it will not run as it closes, and the
@@ -577,7 +620,7 @@ class TestTheRecordIsTheCapturesMoment:
         session.scope.camera.set_gain_db(1.0)
         blocker = _LaneBlocker(session)
         try:
-            future = session.manual_capture.start_save_still()
+            future = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             # The still is queued behind the blocker before the write is sent.
             _wait_until_queued(session, 1)
             writer = threading.Thread(target=session.scope.camera.set_gain_db, args=(20.0,))
@@ -603,10 +646,10 @@ class TestTheStillIsMadeAfterThePendingWrites:
         imaging = session.scope.imaging
         # A first still drains whatever bring-up left pending, so the
         # second has the LED change alone to wait out.
-        _capture(session)
+        _capture(session, bullseye=False, crosshairs=False)
         imaging._frame_validity.invalidate('led', began_ns=None)
 
-        _capture(session)
+        _capture(session, bullseye=False, crosshairs=False)
 
         info = imaging.last_capture_info
         assert info is not None, 'the still was not captured through the drain'
@@ -629,7 +672,7 @@ class TestAStillReturnsItsRecord:
             x_mm, y_mm = session.scope.runtime_state.get_labware().well_position(0, 0)
             objective_id, _ = session.scope.runtime_state.resolve_current_objective()
 
-            (still,) = _capture(session)
+            (still,) = _capture(session, bullseye=False, crosshairs=False)
 
         assert still.file.is_file()
         assert still.output_format == live_format
@@ -649,7 +692,7 @@ class TestAStillReturnsItsRecord:
 
         session, _ = still_session
 
-        (still,) = _capture(session)
+        (still,) = _capture(session, bullseye=False, crosshairs=False)
 
         pixels, bits, _ = load_pixels(still.file)
         assert bits == still.significant_bits
@@ -658,7 +701,7 @@ class TestAStillReturnsItsRecord:
     def test_an_overlay_copy_states_its_own_pixels_and_its_frames_record(self, still_session):
         session, _ = still_session
 
-        raw, overlay = _capture(session, crosshairs=True)
+        raw, overlay = _capture(session, bullseye=False, crosshairs=True)
 
         assert overlay.record == raw.record
         assert overlay.significant_bits == 8
@@ -673,7 +716,10 @@ class TestAStillReturnsItsRecord:
 
         session, _ = still_session
         with TestClient(build_app(session)) as client:
-            job = client.post('/api/v1/manual_capture/start_save_still', json={}).json()
+            job = client.post(
+                '/api/v1/manual_capture/start_save_still',
+                json={'bullseye': False, 'crosshairs': False},
+            ).json()
             ended = client.get(f'/api/v1/jobs/{job["id"]}', headers={'Prefer': 'wait=30'}).json()
 
         assert ended['status'] == 'completed', ended
@@ -726,11 +772,11 @@ class TestTheObjectiveAStillStates:
             references = {}
             for objective_id in ('10x Oly', '20x Oly'):
                 session.select_objective(objective_id)
-                (reference,) = _capture(session)
+                (reference,) = _capture(session, bullseye=False, crosshairs=False)
                 references[objective_id] = reference
             session.select_objective('10x Oly')
 
-            operation = capture.start_save_still()
+            operation = capture.start_save_still(bullseye=False, crosshairs=False)
             # The sum's progress is published from before its first frame,
             # after the still has asked which objective is in the light path.
             deadline = time.monotonic() + RESULT_TIMEOUT_S

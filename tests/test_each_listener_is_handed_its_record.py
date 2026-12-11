@@ -18,6 +18,7 @@ import threading
 
 from _lumascope.modules import api_surface
 from _lumascope.modules.axes import AxisState
+from tests.scope_fakes import drain_objective_question
 from tests.stock_channels import LED0, LED1
 
 WAIT_S = 10.0
@@ -50,7 +51,11 @@ def test_each_listener_is_handed_its_events_record(sim_turreted_session):
         'add_turret_listener',
         'add_led_listener',
         'add_frame_listener',
+        'add_objective_question_listener',
     }
+    # The objective question is told from the startup motion's end on, and a
+    # listener added after it is told the answer then.
+    session.startup_motion()
     heard: dict[str, list[tuple]] = {name: [] for _, name in listeners}
     framed = threading.Event()
     lock = threading.Lock()
@@ -77,6 +82,7 @@ def test_each_listener_is_handed_its_events_record(sim_turreted_session):
         scope.motion.move_turret(1 if slot != 1 else 2)
         assert scope.motion.turret_status.state is AxisState.IDLE
         assert framed.wait(WAIT_S), 'no frame was delivered'
+        drain_objective_question(session)
     finally:
         for (owner, name), listener in added.items():
             getattr(owner, name.replace('add_', 'remove_', 1))(listener)

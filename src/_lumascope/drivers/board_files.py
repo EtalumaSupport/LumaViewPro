@@ -13,7 +13,9 @@ them:
   by one command, the file it replaces kept as ``.bak``: the old file stays
   until the new one is whole on the board.
 - A read is compared with the board's own hash of the file.
-- Closing restarts the firmware and waits for its answer to ``INFO``.
+- Closing restarts the firmware and waits for its answer to ``INFO``; a
+  board that had no firmware answering when the session opened, and that
+  the session did not change, may come back with none.
 - Every failure is one of the drivers' errors, carrying what the board last
   sent.
 
@@ -184,7 +186,8 @@ class BoardFiles:
             ``INFO`` with, as `_asked_for_5_0` read them; empty for a board
             that answered nothing, at its prompt among them.
         answered: The lines the restarted firmware answered ``INFO`` with;
-            empty until `close` has returned.
+            empty until `close` has returned, and after it for a board that
+            came back with no firmware as the session found it.
 
     Both keep a 5.0 board's lines as it wrote them, their checks included:
     they are the record. Every line of the 5.0 language in them is whole,
@@ -208,6 +211,9 @@ class BoardFiles:
         self._unread = bytearray()
         self.opened: tuple[str, ...] = ()
         self.answered: tuple[str, ...] = ()
+        # Whether the session wrote to the board or ran code on it, either of
+        # which can change what starts at the restart.
+        self._changed = False
         self._transport = backend.open_file_transport(port)
         self._port: _HeardPort | None = _HeardPort(self._transport.serial, port)
         self._transport.serial = self._port
@@ -297,6 +303,7 @@ class BoardFiles:
             HardwareError: as `_told` raises.
         """
         tmp = f'{name}.tmp'
+        self._changed = True
         with self._told(f'writing {name}'):
             self._transport.fs_writefile(tmp, data)
             on_board = self._hash_on_board(tmp)
@@ -331,6 +338,7 @@ class BoardFiles:
             BoardReportedError: the code raised; its traceback is in the words.
             HardwareError: as `_told` raises.
         """
+        self._changed = True
         with self._told('running code'):
             return self._transport.exec(code)
 
@@ -347,12 +355,16 @@ class BoardFiles:
         ``INFO`` and close the port, whatever the wait found.
 
         Returns:
-            The lines the firmware answered with, also kept as ``answered``.
+            The lines the firmware answered with, also kept as ``answered``;
+            none when the restart ended at the prompt on a board that had no
+            firmware answering at the open and that the session did not
+            change: the board as the session found it.
 
         Raises:
-            BoardReportedError: the restart ended at the prompt: no firmware
-                is running, and what the board printed, its traceback, is in
-                the words.
+            BoardReportedError: the restart ended at the prompt on a board
+                whose firmware answered at the open, or that the session
+                wrote to or ran code on: no firmware is running, and what the
+                board printed, its traceback, is in the words.
             BoardNoReplyError: no firmware answered in ``FIRMWARE_ANSWER_S``.
             BoardReplyUnreadableError: a 5.0 firmware answered, and its
                 answer was damaged.
@@ -485,7 +497,10 @@ class BoardFiles:
         prompt, an unfinished line. The prompt of MicroPython 1.19.1 runs
         nothing on the line feed ``INFO`` ends with, so it never answers.
         The prompt printed before the restart, on leaving the raw REPL, is
-        finished by the restart's line and is not that one.
+        finished by the restart's line and is not that one. The prompt is
+        the answer, none, on a board whose firmware did not answer at the
+        open and that the session did not change: a backup of a board whose
+        ``main.py`` raises reads its files and leaves it as it was.
 
         Raises:
             BoardReplyUnreadableError: a line of the 5.0 language in the
@@ -499,6 +514,12 @@ class BoardFiles:
             lines = self._ask_info()
             restarted = restarted or any(_RESTART_MARK in line for line in lines)
             if restarted and self._unread.startswith(_PROMPT):
+                if not self.opened and not self._changed:
+                    logger.info(
+                        f'{self._label} {self._name}: back at the MicroPython prompt, as the '
+                        'session found it: no firmware answered before the session or after it'
+                    )
+                    return ()
                 raise self._failure(
                     BoardReportedError,
                     'after the restart the board is at the MicroPython prompt: no firmware '

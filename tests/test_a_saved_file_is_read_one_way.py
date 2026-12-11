@@ -532,7 +532,9 @@ def test_a_saved_still_reads_back_its_record_through_the_published_reader(tmp_pa
         home_sim_scope(session.scope)
         session.show_channel('BF')
         session.light_shown_channel(True)
-        (still,) = session.manual_capture.start_save_still().result(timeout=30)
+        (still,) = session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
+            timeout=30
+        )
         session.light_shown_channel(False)
         scale = session.scope.runtime_state.pixel_size_um
 

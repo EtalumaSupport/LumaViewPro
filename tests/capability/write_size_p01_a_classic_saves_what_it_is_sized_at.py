@@ -105,7 +105,9 @@ def body(session):
                             f'sized {sized}, the writer saves {saved.nbytes}'
                         )
 
-            stills = session.manual_capture.start_save_still().result(timeout=60)
+            stills = session.manual_capture.start_save_still(
+                bullseye=False, crosshairs=False
+            ).result(timeout=60)
             saved_file = stills[0].file
             if saved_file.suffix.lower() not in ('.tif', '.tiff'):
                 harness.void(

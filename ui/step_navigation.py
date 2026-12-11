@@ -11,7 +11,7 @@ module directly.
 
 import logging
 
-from _lumascope.modules.ui_queue import schedule_ui as _schedule_ui
+from _lumascope.modules.scope_session import ScopeSession
 
 import _lumascope.modules.app_context as _app_ctx
 
@@ -46,13 +46,13 @@ def go_to_step(
         # No step to show: a Delete emptied the list, or a file loaded none.
         # Any other index, a typed 0 included, is the Session's to refuse.
         protocol_settings.curr_step = -1
-        _schedule_ui(lambda dt: protocol_settings.update_step_ui())
+        ScopeSession.post_to_ui(lambda: protocol_settings.update_step_ui())
         return
 
     if not include_move:
         protocol_settings.curr_step = step_index
-        _schedule_ui(lambda dt: protocol_settings.generate_step_name_input())
-        _schedule_ui(lambda dt: protocol_settings.update_step_ui())
+        ScopeSession.post_to_ui(lambda: protocol_settings.generate_step_name_input())
+        ScopeSession.post_to_ui(lambda: protocol_settings.update_step_ui())
         return
 
     step_list_revision = protocol.step_list_revision
@@ -73,8 +73,8 @@ def go_to_step(
 
     def call():
         if superseded():
-            return
-        session.start_go_to_step(protocol, step_index)
+            return None
+        return session.start_go_to_step(protocol, step_index)
 
     def on_moved():
         if superseded():

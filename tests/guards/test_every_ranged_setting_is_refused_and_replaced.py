@@ -173,15 +173,13 @@ def test_a_stored_value_outside_the_range_is_replaced_at_load_and_told_once(tmp_
     holder[leaf] = value
     (data_dir / 'current.json').write_text(json.dumps(current))
 
-    settings, _rejected = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
     )
-    told = settings_init.take_stored_replacements()
+    told = settings_init.take_stored_replacements(settings)
 
     loaded = settings
     for block in blocks:
         loaded = loaded[block]
     assert loaded[leaf] == shipped_holder[leaf]
-    (notice,) = told
-    assert notice.replacements == [(path, value, shipped_holder[leaf])]
-    assert notice.reason == 'stored_setting_replaced'
+    assert told == [(path, value, shipped_holder[leaf])]

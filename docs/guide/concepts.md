@@ -216,10 +216,28 @@ field: `images_given_up` for `recover_file_writer`, `usb_bindings` for
 
 ## Bringing a session up
 
-Every host brings a scope up the same way: LumaViewPro at launch, the REST
-server as it starts, and a script as
+Every host brings a scope up, and closes it, in one order: LumaViewPro at
+launch, the REST server as it starts, and a script as
 [Bringing a session up in Python](python.md#bringing-a-session-up-in-python)
-shows.
+shows. A script waits for each step on its own thread. A program with a
+window keeps its UI thread free, so it takes each step in its starting form
+and is told on the UI thread when the step ends. On that thread every member
+that waits for the scope is refused (`'wait_on_ui_thread'`); `shutdown` is
+not, and would hold the window ([The UI thread stays
+free](window.md#the-ui-thread-stays-free)).
+
+| Step | A script | A window |
+|---|---|---|
+| How a callback reaches the UI thread | Nothing to set: a callback runs on the thread that made it. | `ScopeSession.set_ui_dispatcher`, once for the process, before any session; then the window's own callbacks hand their work on with `ScopeSession.post_to_ui` or, for a state, `post_state_to_ui`. |
+| Bring the scope up | `ScopeSession.create`, which returns the session. | `ScopeSession.start_create`, which returns at once with an `Operation` that settles with the session, or with what stopped bring-up (a start with no dispatcher set among it), which the listener has heard. `create` is refused on the UI thread once the dispatcher is set. |
+| The user's settings | `ScopeSession.load_user_settings(root)`, handed to `create`; a file it cannot use is refused, since a script has nobody to ask. | Left out of `start_create`, which reads them on the bring-up thread: a file it cannot use is set aside untouched and the scope comes up on the shipped defaults, saving nothing (`bring_up_record.settings_set_aside`) until the person answers. |
+| Hear what it reports | `create(outcome_listener=...)`, heard from before the scope is built, so bring-up's own outcomes reach it. A raise from `create` is reported to it before it reaches the caller. | The same keyword to `start_create`. The listener is called on the thread that reported, and hands each outcome to the UI thread before it touches a widget. |
+| The startup motion | `session.startup_motion()`. | `session.start_startup_motion()`, its `Operation`'s done callback the sign it has ended. |
+| The objective question | `session.objective_question`, answered with `session.confirm_objective`. | `session.add_objective_question_listener`, added before the startup motion: each question told is put to the person, the answer sent as a request, and a None told closes any box open. |
+| Work | Each member called, or started and its `Operation` waited for. | Each of the person's requests through `session.start_request`, which runs it on the session's one ordered worker and reports what it raises, so the window shows the outcome from its listener. |
+| The close | `session.shutdown()`, in a `finally`. | `session.start_request(session.shutdown, label=...)`, after the person's earlier requests. The window shows `session.live_work` while the close runs, and is destroyed once the request ends. |
+
+What each step does:
 
 1. `ScopeSession.create` connects the scope and configures it -- the stored
    objective, plate, frame, binning and image mode applied -- with the camera
@@ -242,6 +260,11 @@ shows.
    ([Hearing outcomes](python.md#hearing-outcomes); over REST an `outcome`
    event), and the motion ends there, without the turret move. Read
    `scope.motion.axes_without_position` before you trust a position.
+5. `session.shutdown()` finishes what the session is doing, then turns the
+   LEDs off, stops motion and disconnects
+   ([Shutting down](python.md#shutting-down)). On a UI thread it would hold
+   the window for as long as `live_work` lists anything, which is why a window
+   sends it as a request.
 
 LumaViewPro and the REST server (`python -m lumascope.rest`) run the startup
 motion before a client's first call, and still serve after a failed home, so a
@@ -266,7 +289,12 @@ client can home again.
   the slot holds none).
 - **The objective question.** Where nobody has said which objective is in the
   light path, the session asks rather than guesses. `objective_question`
-  answers the question owed, or None, and `confirm_objective` answers it.
+  answers the question owed, or None while none can be asked (a run or a
+  control session holds the scope, the turret is between slots), and
+  `confirm_objective` answers it. A window follows it with
+  `add_objective_question_listener` (`objective_question` on the event
+  stream), told the startup motion's answer at its end and each change of the
+  answer after, whatever caused it.
   `current_slot_objective_question` always answers, proposing the objective the
   scope already knows once one is confirmed, so a script that confirms
   whatever is asked needs no branch. On a
@@ -276,7 +304,11 @@ client can home again.
   camera, and refuse with the same cause while either is unknown. A display
   reads both as a state: `runtime_state.optics_status` answers the objective
   and the field of view, each its value or the refusal that says why it is
-  unknown, raised to no one.
+  unknown, raised to no one. It follows them with
+  `runtime_state.add_optics_listener` (`optics` on the event stream), told
+  each change whatever caused it -- a turret move, an assignment, a
+  selection, a binning or a frame edit -- so it needs to know none of the
+  causes.
 
 Some scopes report their model and some do not. For one that does not,
 `select_model` stores the model it is brought up as next time. The running

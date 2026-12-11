@@ -58,6 +58,15 @@ EXAMPLES_DIR = REPO_ROOT / 'docs' / 'api_examples'
 EXAMPLES = sorted(
     pathlib.PurePath(rel).stem for rel in tracked_files(('docs/api_examples',), '*.py')
 )
+# Every Python file a reader copies, at any depth, as its path under the
+# folder: what the static checks read. EXAMPLES are the scripts directly in
+# the folder, which the run tests run and wait on; a program in a subfolder
+# (the tutorial's plugin package, a window) never ends as a script does,
+# and is read, never run, here.
+PROGRAMS = [
+    pathlib.PurePosixPath(rel).relative_to('docs/api_examples').as_posix()
+    for rel in tracked_files(('docs/api_examples',), '**/*.py')
+]
 
 _SENTINEL = object()
 
@@ -68,8 +77,14 @@ def microscope():
     return 'LS850'
 
 
+@pytest.fixture
+def simulator_tier():
+    """The simulator's tier: the fast one, unless a test needs a board's firmware (a home that fails)."""
+    return 'fast'
+
+
 @pytest.fixture(autouse=True)
-def prepared_settings(tmp_path, monkeypatch, microscope):
+def prepared_settings(tmp_path, monkeypatch, microscope, simulator_tier):
     """The settings an example reads, for the test's length.
 
     An example reads ``load_user_settings('.')``, the installation it is run
@@ -84,7 +99,10 @@ def prepared_settings(tmp_path, monkeypatch, microscope):
     through ``served``, answers that itself or is refused.
     """
     settings = complete_settings(
-        live_folder=str(tmp_path / 'live'), objective_confirmed=None, microscope=microscope
+        live_folder=str(tmp_path / 'live'),
+        objective_confirmed=None,
+        microscope=microscope,
+        simulator_tier=simulator_tier,
     )
     monkeypatch.chdir(an_installation_holding(tmp_path / 'run_from', settings))
     return settings
@@ -563,6 +581,302 @@ def test_control_session_over_rest_acts_in_it_and_refuses_outside_it_and_after_i
     assert client.get('/api/v1/control').json() is None
 
 
+# The window example, run in a child process as a reader runs it and driven by
+# its own buttons. A child, because the UI dispatcher is the process's one, the
+# suite's stand-ins would make it not the real program, and a raise inside a Tk
+# callback goes to stderr while the loop runs on. The child records the thread
+# each of bring-up and the close ran on, and prints what each step left as
+# one JSON line.
+_WINDOW_DRIVER = r"""
+import json, runpy, sys, threading, time, tkinter as tk
+
+program, mode = sys.argv[1:]
+example = runpy.run_path(program, run_name='window_example')
+from lumascope import ScopeSession
+
+ran_on = {}
+
+def recorded(name, member):
+    def call(*args, **kwargs):
+        ran_on[name] = threading.current_thread().name
+        return member(*args, **kwargs)
+    return call
+
+# Bring-up's body, which create and start_create both run.
+ScopeSession._compose = classmethod(recorded('create', ScopeSession._compose.__func__))
+ScopeSession.shutdown = recorded('close', ScopeSession.shutdown)
+
+settings_file = ScopeSession.user_settings_file('.')
+
+def settings_on_disk():
+    return settings_file.read_bytes() if settings_file.exists() else None
+
+settings_before = settings_on_disk()
+
+root = tk.Tk()
+root.withdraw()
+window = example['Window'](root)
+destroyed = []
+destroy = root.destroy
+root.destroy = lambda: (destroyed.append(True), destroy())
+requests = {}
+send = window.request
+
+def request(call, label, redraw=None):
+    requests[label] = send(call, label, redraw)
+    return requests[label]
+
+window.request = request
+left = {'window_thread': threading.current_thread().name}
+
+def when(ready, then):
+    root.after(20, lambda: then() if ready() else when(ready, then))
+
+def ended(label):
+    sent = requests.get(label)
+    return sent is not None and sent.done() and sent.result().done()
+
+def asked():
+    box = getattr(window, 'objective_dialog', None)
+    return box is not None and box.winfo_exists()
+
+def answer_the_objective(then):
+    for child in window.objective_dialog.winfo_children():
+        if isinstance(child, tk.ttk.Button):
+            child.invoke()
+    when(lambda: 'CONFIRM_OBJECTIVE' in requests and requests['CONFIRM_OBJECTIVE'].done(), then)
+
+def until(ready, then, record, seconds=20):
+    # A bounded wait for what may never come, recorded either way, so the
+    # parent hears False and the window still closes.
+    give_up = time.monotonic() + seconds
+    def check():
+        if ready() or time.monotonic() > give_up:
+            left[record] = bool(ready())
+            then()
+        else:
+            root.after(20, check)
+    root.after(20, check)
+
+def move_the_turret():
+    first = window.objective_dialog
+    motion = window.session.scope.motion
+    window.request(lambda: motion.move_turret(2), 'TURRET')
+    until(lambda: asked() and window.objective_dialog is not first, window.close, 'asked_after_move')
+
+def answer_elsewhere():
+    # Answered as another client would answer it, not from the window's box.
+    session = window.session
+    question = session.objective_question
+    window.request(
+        lambda: session.confirm_objective(question.proposed, slot=question.turret_slot), 'ELSEWHERE'
+    )
+    until(lambda: not asked(), window.close, 'box_closed')
+
+def record_the_start():
+    left['status'] = window.status.cget('text')
+    left['without_position'] = sorted(window.session.scope.motion.axes_without_position)
+    window.close()
+
+def save_a_still():
+    window.buttons['still'].invoke()
+    when(lambda: ended('SAVE_STILL') and window.status.cget('text').startswith('Saved '), scan)
+
+def scan():
+    left['still'] = [str(saved.file) for saved in requests['SAVE_STILL'].result().result()]
+    left['still_status'] = window.status.cget('text')
+    window.buttons['scan'].invoke()
+    when(lambda: window.status.cget('text').startswith('Scan '), close)
+
+def stop_while_the_request_runs():
+    # Scan's request is held at its start until Stop is pressed, as a
+    # scope's moves to the wells hold it: the press lands before the run
+    # exists, whatever the tier.
+    pressed = threading.Event()
+
+    def held(call, label, redraw=None):
+        if label == 'SCAN':
+            inner = call
+            call = lambda: (pressed.wait(30), inner())[1]
+        return request(call, label, redraw)
+
+    window.request = held
+    window.buttons['scan'].invoke()
+    window.buttons['stop'].invoke()
+    left['request_done_at_stop'] = requests['SCAN'].done()
+    pressed.set()
+    when(lambda: window.status.cget('text').startswith('Scan '), close)
+
+def close():
+    outcome = window.scan.result()
+    left['scan'] = [outcome.status, outcome.captures.captured, outcome.captures.asked]
+    left['notices'] = list(window.notices.get(0, 'end'))
+    window.close()
+
+root.after(0, window.start)
+if mode == 'walk':
+    when(lambda: window.started and asked(), lambda: answer_the_objective(save_a_still))
+elif mode == 'stop_while_moving':
+    when(lambda: window.started and asked(), lambda: answer_the_objective(stop_while_the_request_runs))
+elif mode == 'turret_moved':
+    when(lambda: window.started and asked(), lambda: answer_the_objective(move_the_turret))
+elif mode == 'answered_elsewhere':
+    when(lambda: window.started and asked(), answer_elsewhere)
+elif mode == 'home_failed':
+    # The firmware's home of X stalls, injected before the startup motion
+    # homes, as a scope whose X motor stalls does.
+    start_startup_motion = ScopeSession.start_startup_motion
+
+    def failing(session, *args, **kwargs):
+        session.scope.simulation.fail_home('X', 'stall')
+        return start_startup_motion(session, *args, **kwargs)
+
+    ScopeSession.start_startup_motion = failing
+    when(lambda: window.started, record_the_start)
+elif mode == 'close_as_bring_up_ends':
+    # The close pressed after bring-up has settled and before its answer
+    # reaches the window's thread: run first, in the same turn of the loop
+    # that carries the answer, which arrives only if the window still exists.
+    def close_first(answer=window._bring_up_ended):
+        window.close()
+        if not destroyed:
+            answer()
+
+    window._bring_up_ended = close_first
+else:
+    root.after(0, window.close)
+root.mainloop()
+left['settings_unchanged'] = settings_on_disk() == settings_before
+
+stopped = window.bring_up.exception()
+left['bring_up'] = None if stopped is None else type(stopped).__name__
+if window.session is not None:
+    work = window.session.live_work
+    left['closed'] = [work.lifecycle.name, [item.name for item in work.work]]
+left['ran_on'] = ran_on
+left['threads_left'] = [t.name for t in threading.enumerate() if t is not threading.current_thread() and not t.daemon]
+print('LEFT ' + json.dumps(left))
+"""
+
+
+def _drive_the_window(mode, tmp_path):
+    """What the window example left, driven in a child from the test's installation."""
+    proc = subprocess.run(
+        [sys.executable, '-c', _WINDOW_DRIVER, str(EXAMPLES_DIR / 'window' / 'window.py'), mode],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=os.getcwd(),
+        env=launched_from(linked_checkout(tmp_path)),
+    )
+    assert proc.returncode == 0, f'stderr tail: {proc.stderr[-3000:]}'
+    [line] = [line for line in proc.stdout.splitlines() if line.startswith('LEFT ')]
+    return json.loads(line.removeprefix('LEFT '))
+
+
+def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tmp_path):
+    """Bring-up ends, a still is saved and named, a two-well scan ends and the close ends with nothing left.
+
+    Bring-up and the close never run on the window's thread, which they
+    would hold for seconds. The installation's ``current.json`` is as it
+    was: a simulated session's confirmations are not the scope's, and
+    saved there a scope with no turret brought up from the same folder is
+    never asked which objective is mounted. Not marked ``needs_display``: where there is
+    no display Tk's ``TclError`` fails it, so CI runs it under its virtual
+    display rather than passing over the one published window.
+    """
+    from _lumascope.modules.image_utils import read_file_record
+
+    left = _drive_the_window('walk', tmp_path)
+
+    assert left['ran_on']['create'] != left['window_thread'], left['ran_on']
+    assert left['ran_on']['close'] != left['window_thread'], left['ran_on']
+    [still] = left['still']
+    assert read_file_record(still)['channel'] == 'BF'
+    assert left['still_status'] == f'Saved {pathlib.Path(still).name}', left
+    assert left['settings_unchanged'] is True, left
+    assert left['scan'] == ['completed', 2, 2], left
+    assert left['closed'] == ['CLOSED', []]
+    assert left['threads_left'] == []
+
+
+def test_the_windows_stop_pressed_while_scans_request_runs_ends_the_scan_before_it_captures(
+    tmp_path,
+):
+    """Stop pressed before Scan's request has started the run still stops that run.
+
+    The request moves the stage to the wells before it starts the scan, so
+    the run's own Operation is not the window's yet: the Stop goes through
+    the request's, which holds it and stops the run the moment it starts.
+    """
+    left = _drive_the_window('stop_while_moving', tmp_path)
+
+    assert left['request_done_at_stop'] is False, left
+    assert left['scan'] == ['aborted', 0, 2], left
+    assert left['closed'] == ['CLOSED', []]
+
+
+def test_the_window_closed_as_bring_up_ends_closes_the_session(tmp_path):
+    """A close between bring-up settling and the window taking the session still shuts the session down."""
+    left = _drive_the_window('close_as_bring_up_ends', tmp_path)
+
+    assert left['bring_up'] is None, left
+    assert left['closed'] == ['CLOSED', []], left
+    assert left['ran_on']['close'] != left['window_thread'], left['ran_on']
+    assert left['threads_left'] == []
+
+
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_the_window_asks_the_objective_again_when_the_turret_moves_to_an_unassigned_slot(
+    microscope, tmp_path
+):
+    """The window hears the objective question's event, not one read at the startup's end.
+
+    Answered for slot 1, a move to slot 2, which has no objective assigned,
+    owes the question again: the window opens a new box for it, so a still
+    and a scan are not refused ``objective_not_confirmed`` until a restart.
+    """
+    left = _drive_the_window('turret_moved', tmp_path)
+
+    assert left['asked_after_move'] is True, left
+    assert left['closed'] == ['CLOSED', []], left
+
+
+def test_the_window_closes_its_objective_box_when_the_question_is_answered_elsewhere(tmp_path):
+    """A None told closes the box open: an answer sent from it then would be refused or stale."""
+    left = _drive_the_window('answered_elsewhere', tmp_path)
+
+    assert left['box_closed'] is True, left
+    assert left['closed'] == ['CLOSED', []], left
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('simulator_tier', ['firmware'])
+def test_the_window_says_which_axes_have_no_position_after_a_failed_home(simulator_tier, tmp_path):
+    """A startup home that failed is never "Ready.": the status names each axis with no position.
+
+    The firmware tier, since the fast motor board runs no firmware to fail
+    a home (``fail_home``'s ``'not_injectable_on_board'``).
+    """
+    left = _drive_the_window('home_failed', tmp_path)
+
+    assert left['without_position'], left
+    assert left['status'] != 'Ready.', left
+    for axis in left['without_position']:
+        assert axis in left['status'], left
+    assert left['closed'] == ['CLOSED', []], left
+
+
+def test_the_window_closed_during_bring_up_stops_it_and_ends(tmp_path):
+    """A close asked while the scope comes up stops bring-up at its next step and ends the window."""
+    left = _drive_the_window('close_during_bring_up', tmp_path)
+
+    assert left['bring_up'] == 'CancelledError', left
+    assert 'closed' not in left, left
+    assert left['ran_on'] == {'create': 'bring-up'}
+    assert left['threads_left'] == []
+
+
 def _scope_session_calls(path):
     """Every ``ScopeSession.<member>(...)`` call an example makes, as
     (member, positional count, keyword names, line)."""
@@ -584,8 +898,13 @@ def _scope_session_calls(path):
 def test_the_derived_corpus_is_not_empty():
     """A roster derived from a glob that matches nothing reports every
     property green over zero files, which is the failure mode a derived
-    roster is supposed to remove rather than hide."""
+    roster is supposed to remove rather than hide. The static checks'
+    roster reaches below the folder itself, where every program that is not
+    a script lives; a one-folder glob would pass over them unread."""
     assert EXAMPLES, f'no examples found under {EXAMPLES_DIR}'
+    assert 'hello_postproc/hello_postproc/__init__.py' in PROGRAMS, (
+        f'the static checks read no file below the folder itself: {PROGRAMS}'
+    )
 
 
 def test_every_example_obtains_a_scope_session():
@@ -611,28 +930,28 @@ def test_every_session_call_resolves_and_binds():
     arguments the example passes it -- resolution, not spelling, so a
     renamed factory is caught here instead of in a customer's terminal."""
 
-    def check(name):
+    def check(program):
         from _lumascope.modules.scope_session import ScopeSession
 
         failures = []
-        for member, nargs, kwnames, lineno in _scope_session_calls(EXAMPLES_DIR / f'{name}.py'):
+        for member, nargs, kwnames, lineno in _scope_session_calls(EXAMPLES_DIR / program):
             target = getattr(ScopeSession, member, None)
             if target is None or not callable(target):
-                failures.append(f'  {name}.py:{lineno}  ScopeSession.{member} does not resolve')
+                failures.append(f'  {program}:{lineno}  ScopeSession.{member} does not resolve')
                 continue
             try:
                 inspect.signature(target).bind(
                     *(_SENTINEL,) * nargs, **dict.fromkeys(kwnames, _SENTINEL)
                 )
             except TypeError as exc:
-                failures.append(f'  {name}.py:{lineno}  ScopeSession.{member}(...) -> {exc}')
+                failures.append(f'  {program}:{lineno}  ScopeSession.{member}(...) -> {exc}')
 
         assert not failures, (
             'A shipped example calls a ScopeSession member the live class will not '
             'accept. Correct the EXAMPLE to match the signature.\n' + '\n'.join(failures)
         )
 
-    failed = failing_cases(EXAMPLES, check)
+    failed = failing_cases(PROGRAMS, check)
     assert not failed, failed
 
 
@@ -678,10 +997,8 @@ def test_every_example_reads_only_api_off_the_session_and_scope(live_roots):
     at every step, so an example cannot teach an internal reader to build on."""
     failures = [
         failure
-        for name in EXAMPLES
-        for failure in _unmarked_calls(
-            f'{name}.py', (EXAMPLES_DIR / f'{name}.py').read_text(), live_roots
-        )
+        for program in PROGRAMS
+        for failure in _unmarked_calls(program, (EXAMPLES_DIR / program).read_text(), live_roots)
     ]
     assert not failures, (
         'A shipped example reaches a member that is not API. Rewrite the EXAMPLE to the '
@@ -695,10 +1012,8 @@ def test_every_project_name_an_example_imports_is_api():
 
     failures = [
         failure
-        for name in EXAMPLES
-        for failure in project_name_failures(
-            f'{name}.py', (EXAMPLES_DIR / f'{name}.py').read_text()
-        )
+        for program in PROGRAMS
+        for failure in project_name_failures(program, (EXAMPLES_DIR / program).read_text())
     ]
     assert not failures, (
         'A shipped example imports or calls a project name that is not API. Rewrite the '

@@ -17,6 +17,7 @@ import pytest
 from _lumascope.modules import ui_queue
 from _lumascope.modules.exceptions import BlockingCallRefusedError
 from _lumascope.modules.scope_session import ScopeSession
+from tests.scope_fakes import drain_objective_question
 from tests.test_a_wait_returns_after_its_own_callbacks import _DeferringDispatcher
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 from tests.test_going_to_a_step_is_the_sessions_move import _PLATE, _protocol, _step
@@ -67,7 +68,7 @@ _WAITING_FORMS = {
         2 if s.scope.motion.turret_status.slot == 1 else 1
     ),
     'startup_motion': lambda s, r, d: s.startup_motion(),
-    'save_still': lambda s, r, d: s.manual_capture.save_still(),
+    'save_still': lambda s, r, d: s.manual_capture.save_still(bullseye=False, crosshairs=False),
     'run_composite': lambda s, r, d: r.run_composite(parent_dir=str(d)),
     'run_single_scan': lambda s, r, d: r.run_single_scan(_far_step(s), parent_dir=str(d)),
     'run_protocol': lambda s, r, d: r.run_protocol(_far_step(s), parent_dir=str(d)),
@@ -87,6 +88,8 @@ def test_a_waiting_form_on_the_ui_thread_is_refused_before_it_starts(member, ui,
         # when the refusal comes back.
         session.scope._motion_driver.set_timing_mode('realistic')
         never_written = tmp_path / 'refused'
+        # Bring-up's own asks of the objective question are not the form's.
+        drain_objective_question(session)
 
         how, answer = ui.call(lambda: _WAITING_FORMS[member](session, runner, never_written))
         started = session.in_flight_named()
@@ -95,3 +98,24 @@ def test_a_waiting_form_on_the_ui_thread_is_refused_before_it_starts(member, ui,
         assert started == [], f'{member} started {started} before it was refused'
         assert (answer.reason, answer.member) == ('wait_on_ui_thread', member)
         assert not never_written.exists()
+
+
+def test_bring_up_on_the_ui_thread_is_refused_before_it_builds_anything(ui, tmp_path):
+    # create is bring-up's waiting form: start_create is the UI thread's.
+    never_written = tmp_path / 'current.json'
+    heard = []
+
+    how, answer = ui.call(
+        lambda: ScopeSession.create(
+            headless_settings(tmp_path),
+            simulate=True,
+            outcome_listener=heard.append,
+            settings_file=str(never_written),
+        )
+    )
+
+    assert how == 'raised' and isinstance(answer, BlockingCallRefusedError), (how, answer)
+    assert (answer.reason, answer.member) == ('wait_on_ui_thread', 'create')
+    # Reported, as every raise of create's is.
+    assert [n.reason for n in heard] == ['wait_on_ui_thread']
+    assert not never_written.exists()

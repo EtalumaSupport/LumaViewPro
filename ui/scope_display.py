@@ -18,7 +18,7 @@ Copy budget:
 
 Threading model (Stage B1):
   - Main thread (Kivy): create_and_set_texture() / create_and_set_bullseye_texture()
-    blit textures posted from the worker as states (ui_queue.schedule_ui_latest).
+    blit textures posted from the worker as states (ScopeSession.post_state_to_ui).
   - scope_display_thread (src/_lumascope/modules/scope_display_thread.py): owns the
     FPS-paced loop; calls _render_one_frame(...) per iteration.
   - Generation counter (owned by the thread; mirrored via _current_generation())
@@ -53,7 +53,7 @@ import _lumascope.modules.autofocus_functions as autofocus_functions
 import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.frame_validity import FrameValidity
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP.ui.scope_display')
 
@@ -393,7 +393,7 @@ class ScopeDisplay(Image):
         """Draw a small green (valid) or red (settling) dot in the top-right corner.
 
         Only visible in engineering mode. Posted by the display thread after
-        each frame grab, the newest state only (schedule_ui_latest).
+        each frame grab, the newest state only (ScopeSession.post_state_to_ui).
         """
         self._validity_group.clear()
         ctx = _app_ctx.ctx
@@ -844,9 +844,9 @@ class ScopeDisplay(Image):
             was_absent = self._camera_presence_posted is False
             self._camera_presence_posted = camera_present
             if camera_present:
-                schedule_ui_latest(
+                ScopeSession.post_state_to_ui(
                     (self, 'camera_indicator'),
-                    lambda dt, r=was_absent: self.source_clear(r),
+                    lambda r=was_absent: self.source_clear(r),
                 )
             else:
                 # Drop the render buffers so a reconnect at a different
@@ -859,9 +859,9 @@ class ScopeDisplay(Image):
                 # the last frame picked up is not its frame to count from.
                 self._last_frame_seq = None
                 self._last_pickup = None
-                schedule_ui_latest(
+                ScopeSession.post_state_to_ui(
                     (self, 'camera_indicator'),
-                    lambda dt: self.set_camera_disconnected_display(),
+                    lambda: self.set_camera_disconnected_display(),
                 )
         if not camera_present:
             return STATUS_NOT_READY
@@ -918,8 +918,8 @@ class ScopeDisplay(Image):
         if ctx.session.engineering_mode:
             # Frame validity indicator: update every frame (lightweight canvas op)
             fv_valid = ctx.scope.imaging.changes_in_force()
-            schedule_ui_latest(
-                (self, 'validity_dot'), lambda dt, v=fv_valid: self._update_validity_dot(v)
+            ScopeSession.post_state_to_ui(
+                (self, 'validity_dot'), lambda v=fv_valid: self._update_validity_dot(v)
             )
 
             # Engineering stats: 2x per second (time-based, not frame-based)
@@ -942,9 +942,9 @@ class ScopeDisplay(Image):
                     af_score = 'off'
                 t_eng_stats = time.monotonic() - t_eng_start
 
-                schedule_ui_latest(
+                ScopeSession.post_state_to_ui(
                     (self, 'engineering_stats'),
-                    lambda dt: self.set_engineering_ui(mean, stddev, af_score, open_channel),
+                    lambda: self.set_engineering_ui(mean, stddev, af_score, open_channel),
                 )
 
         if self.use_bullseye:
@@ -970,7 +970,7 @@ class ScopeDisplay(Image):
                 bullseye_shape = display_bullseye.shape
                 g = generation
 
-                def live_post(dt, b=bullseye_bytes, s=bullseye_shape, gen=g):
+                def live_post(b=bullseye_bytes, s=bullseye_shape, gen=g):
                     self.create_and_set_bullseye_texture(b, s, gen)
 
         if not self.use_bullseye:
@@ -993,7 +993,7 @@ class ScopeDisplay(Image):
             image_shape = display_image.shape
             g = generation
 
-            def live_post(dt, b=image_bytes, s=image_shape, gen=g):
+            def live_post(b=image_bytes, s=image_shape, gen=g):
                 self.create_and_set_texture(b, s, gen, held=None)
 
         # Add this frame to the record the next live draw is judged by before
@@ -1016,7 +1016,7 @@ class ScopeDisplay(Image):
             # One waits, the newest; intermediate frames are dropped from the
             # display only, never from capture or save. The mono frame and the
             # bullseye are the same one waiting live frame.
-            schedule_ui_latest((self, 'live_frame'), live_post)
+            ScopeSession.post_state_to_ui((self, 'live_frame'), live_post)
 
         # Performance instrumentation gated on settings.debug_mode, which
         # also puts the main log at DEBUG, so the [PERF] logger.debug
@@ -1285,7 +1285,7 @@ class ScopeDisplay(Image):
         Args:
             show: Called with no arguments on the UI thread.
         """
-        schedule_ui_latest((self, 'held_frame'), lambda dt: show())
+        ScopeSession.post_state_to_ui((self, 'held_frame'), show)
 
     def hold_derived_image(self, image, significant_bits, *, held_s, label):
         """Show a derived post-processing image for ``held_s`` seconds in the central viewer.

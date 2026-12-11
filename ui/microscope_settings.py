@@ -10,7 +10,7 @@ import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.binning as binning
 import _lumascope.modules.common_utils as common_utils
 from _lumascope.modules import gui_logger, path_utils
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.notification_center import notifications
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.image_mode import ImageMode
@@ -201,10 +201,9 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         # widget existed: the labware selected, scope.initialize()
         # applied. The turret, its assignments and the objective shown
         # are the API's answers -- on a turreted scope the objective is
-        # unknown until the turret is in a known slot. The startup
-        # sequence owns the objective question, so this display asks
-        # nothing.
-        ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state(prompt=False)
+        # unknown until the turret is in a known slot. The objective
+        # question is the Session's event, so this display asks nothing.
+        ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state()
 
         protocol_settings = ctx.motion_settings.ids['protocol_settings_id']
         protocol_settings.ids['labware_spinner'].text = settings['protocol']['labware']
@@ -249,9 +248,7 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         self.show_controls()
         # JPG quality slider reflects the saved preference; its row shows
         # and enables with the live format declaratively in the kv.
-        jpg_quality = int(settings['jpg_quality'])
-        show_on_slider(self.ids['jpg_quality_slider'], jpg_quality)
-        self.ids['jpg_quality_value_label'].text = str(jpg_quality)
+        self._show_jpg_quality()
         # A toggle's state is not a press: it runs its handler on release only.
         self.ids['enable_scale_bar_btn'].state = (
             'down' if settings['scale_bar']['enabled'] else 'normal'
@@ -367,15 +364,24 @@ class MicroscopeSettings(BoxLayout, SettingControls):
                 'JPG_QUALITY',
             )
 
+    def _show_jpg_quality(self) -> None:
+        """Show the stored JPG quality on its slider and label."""
+        jpg_quality = int(_app_ctx.ctx.settings['jpg_quality'])
+        show_on_slider(self.ids['jpg_quality_slider'], jpg_quality)
+        self.ids['jpg_quality_value_label'].text = str(jpg_quality)
+
     def record_jpg_quality(self, value):
-        """Record the quality a person set, on the slider's release.
+        """Record the quality a person set, on the slider's release, and show the stored one.
 
         The value change also fires when the settings load sets the slider,
         so the record is written from the release, which only a person makes.
         The quality drives no hardware, so recording it once the value has
-        landed loses nothing.
+        landed loses nothing. Its write answers inside the value change, but
+        a redraw then is skipped while the slider is held, so a refused
+        value would stay under the handle: the release draws the store.
         """
         gui_logger.slider('JPG_QUALITY', int(value))
+        self._show_jpg_quality()
 
     def update_scale_bar_state(self):
         enabled = self.ids['enable_scale_bar_btn'].state == 'down'
@@ -498,14 +504,16 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         self._redraw_framing()
 
     def _redraw_framing(self) -> None:
-        """Show the stored binning and frame: the selector, the boxes, the hint, the field of view."""
+        """Show the stored binning and frame: the selector, the boxes, the hint.
+
+        The field of view follows the optics event (``ui/listener_bridge.py``).
+        """
         settings = _app_ctx.ctx.settings
         label = settings['binning']['size']
         if self.ids['binning_spinner'].text != label:
             self.ids['binning_spinner'].text = label
         self._write_frame_text(settings['frame']['width'], settings['frame']['height'])
         self._refresh_binning_depth_hint()
-        self.refresh_fov_labels()
 
     def reconfigure_for_scope(self) -> None:
         """Apply the current scope to the UI in the canonical order.
@@ -745,11 +753,11 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         produced = {}
 
         def _progress(pct, msg):
-            def _show_progress(dt):
+            def _show_progress():
                 popup.progress = pct
                 popup.text = msg
 
-            schedule_ui_latest((popup, 'progress'), _show_progress)
+            ScopeSession.post_state_to_ui((popup, 'progress'), _show_progress)
 
         def _make():
             produced['saved'] = make(_progress)

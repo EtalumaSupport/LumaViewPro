@@ -6,7 +6,9 @@ bring everything it needs with it, so a red there is an ordinary failure
 with its file written, never an internal error that ends the run and hides
 which test failed. A bench host can run a copy of the tree with no git
 installed; a red there is the same ordinary failure, its file saying the
-commit was unread.
+commit was unread. A red's file names every listener on the notification
+centre when it failed and who registered it, so a listener a test never
+asked for is traced to the test, thread and call that left it there.
 """
 
 import os
@@ -19,15 +21,18 @@ import pytest
 _LVP_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-def _run_one_red_test(tmp_path, **env_overrides):
-    """One failing test run in its own folder on the report hook alone; its file's text."""
+_ONE_RED_TEST = 'def test_red():\n    assert 1 == 2\n'
+
+
+def _run_one_red_test(tmp_path, tests=_ONE_RED_TEST, **env_overrides):
+    """``tests``, whose ``test_red`` fails, run on the report hook alone; that red's file's text."""
     (tmp_path / 'pytest.ini').write_text('[pytest]\n', encoding='utf-8')
     (tmp_path / 'conftest.py').write_text(
         'import tests.conftest  # noqa: F401\n'
         'from tests.conftest import pytest_runtest_makereport  # noqa: F401\n',
         encoding='utf-8',
     )
-    (tmp_path / 'test_red.py').write_text('def test_red():\n    assert 1 == 2\n', encoding='utf-8')
+    (tmp_path / 'test_red.py').write_text(tests, encoding='utf-8')
     env = {
         **os.environ,
         'PYTHONPATH': os.pathsep.join([str(_LVP_ROOT / 'src'), str(_LVP_ROOT)]),
@@ -63,3 +68,42 @@ def test_a_red_on_a_host_with_no_git_is_an_ordinary_failure_with_its_file(tmp_pa
     text = _run_one_red_test(tmp_path, PATH=str(no_programs))
 
     assert 'unread (no git on this host)' in text
+
+
+_A_LISTENER = (
+    'from _lumascope.modules.notification_center import Severity, notifications\n'
+    '\n'
+    'def heard_by_a_test(notification):\n'
+    '    pass\n'
+    '\n'
+)
+
+
+def test_a_reds_file_names_the_listener_it_registered_and_where(tmp_path):
+    text = _run_one_red_test(
+        tmp_path,
+        _A_LISTENER + 'def test_red():\n'
+        '    notifications.add_listener(heard_by_a_test, min_severity=Severity.DEBUG)\n'
+        '    assert 1 == 2\n',
+    )
+
+    section = text.split('----- notification listeners -----', 1)[1]
+    assert 'heard_by_a_test' in section
+    assert 'registered in test_red.py::test_red (call)' in section
+    assert 'thread MainThread' in section
+    assert 'notifications.add_listener(heard_by_a_test' in section
+
+
+def test_a_listener_left_by_an_earlier_test_is_named_with_that_test(tmp_path):
+    text = _run_one_red_test(
+        tmp_path,
+        _A_LISTENER + 'def test_leaves_a_listener():\n'
+        '    notifications.add_listener(heard_by_a_test, min_severity=Severity.DEBUG)\n'
+        '\n'
+        'def test_red():\n'
+        '    assert 1 == 2\n',
+    )
+
+    section = text.split('----- notification listeners -----', 1)[1]
+    assert 'heard_by_a_test' in section
+    assert 'registered in test_red.py::test_leaves_a_listener (call)' in section

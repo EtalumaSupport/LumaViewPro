@@ -45,7 +45,9 @@ def main():
         # 25 mA at the shipped exposure.
         session.show_channel('BF')
         session.light_shown_channel(True)
-        saved = session.manual_capture.start_save_still().result(timeout=30)
+        saved = session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
+            timeout=30
+        )
         session.light_shown_channel(False)
 
         still = saved[0]

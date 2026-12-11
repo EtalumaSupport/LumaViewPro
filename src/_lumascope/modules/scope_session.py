@@ -26,6 +26,7 @@ import copy
 import dataclasses
 import datetime
 import enum
+import functools
 import os
 import pathlib
 import stat
@@ -33,7 +34,7 @@ import threading
 import time
 import types
 import typing
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 import _lumascope.modules.settings_init as settings_init
@@ -101,6 +102,7 @@ from _lumascope.modules.exceptions import (
     SettingsFileNotWrittenError,
     SettingsNotSavedNotice,
     TRY_AGAIN,
+    UiDispatcherNotSetError,
     ValueClampedNotice,
 )
 from _lumascope.modules.host_resources import DrawingGpu, HostReading
@@ -462,6 +464,19 @@ class ObjectiveQuestion:
     choices: tuple[str, ...]
 
 
+@api_fields('question')
+@dataclasses.dataclass(frozen=True)
+class ObjectiveQuestionChanged:
+    """An objective question event: ``objective_question``'s answer after a change of it.
+
+    Attributes:
+        question: The question to ask a person now, or None when nothing
+            can be asked now.
+    """
+
+    question: ObjectiveQuestion | None
+
+
 @api_fields('run_named', 'control_named', 'recording')
 @dataclasses.dataclass(frozen=True)
 class ControlsLock:
@@ -795,6 +810,14 @@ def _read_only(value):
     return value
 
 
+class _BroughtUpFrom(typing.NamedTuple):
+    """What a bring-up configures its session from: the prepared settings, the file it saves them to, and its engineering mode."""
+
+    settings: dict
+    settings_file: FilePath | None
+    engineering_mode: bool
+
+
 @api_fields('manual_capture', 'manual_recording', 'post_processing', 'protocol_runner', 'scope')
 @host_wiring(
     'io_executor',
@@ -847,10 +870,18 @@ class ScopeSession:
         scheduler: Scheduler | None = None,
         engineering_mode: bool = False,
         *,
+        settings_set_aside: tuple[str, str] | None = None,
         _composition: object = None,
     ):
         refuse_unless_composed(_composition, 'A ScopeSession')
         self._settings = settings
+        # The user's settings file this session's load set aside, as
+        # ``(path, reason)``, or None: while it is held the session runs on
+        # the shipped template, saves nothing and defers the objective
+        # question. This session's alone; the start-over clears it
+        # (``retire_set_aside_settings``). Set before the scope is bound
+        # below, whose bring-up record reads it.
+        self._set_aside = settings_set_aside
         # The lock lives with the store it guards. Readers on other threads
         # take a snapshot; every write is set_setting's or a member's.
         self._settings_listeners: list = []
@@ -963,6 +994,16 @@ class ScopeSession:
         # BF, and so does the store.
         self._shown_channel = common_utils.DEFAULT_CHANNEL
         self._shown_channel_listeners: list = []
+        # The objective question as last told, the event's one store: None
+        # until the first startup motion ends, and written only by the
+        # bundle's OBJECTIVE_QUESTION worker, which asks one at a time, so the
+        # answer told last is the answer now. A listener added after the first
+        # tell is ungreeted until its own tell of the answer, and a change
+        # passes it by meanwhile, so it hears each answer once.
+        self._objective_question_lock = threading.Lock()
+        self._objective_question_told: ObjectiveQuestionChanged | None = None
+        self._objective_question_listeners: list = []
+        self._objective_question_ungreeted: list = []
         # The channel shown as a run's first lit step found it, shown again
         # once the run's cleanup has restored the camera; None outside a run
         # whose steps have lit. Written and read on the protocol thread.
@@ -2060,6 +2101,9 @@ class ScopeSession:
 
         self._last_step_gone_to = None
         notifications.tell_listeners(list(self._run_state_listeners), category='Run State')
+        # A grant or release, of an activity or a control session, can
+        # withhold the question or free it.
+        self._ask_objective_question_again()
 
     @api(in_process=True, event=Notification)
     def add_outcome_listener(self, listener: Callable[['Notification'], None]) -> None:
@@ -2122,17 +2166,23 @@ class ScopeSession:
         each waits on the scope. What ``call`` raises is reported once,
         under ``UI:<label>``, as the person's answer: the outcome
         listeners hear it and the log has it, so the window shows it from
-        its listener and writes no handler of its own. ``redraw``, when
+        its listener and writes no handler of its own. The rule a caller
+        keeps: return the ``Operation`` your call starts, and its end is
+        reported under your label; a call that returns anything else is
+        reported at its return alone. ``redraw``, when
         given, then runs once on the UI thread (``set_ui_dispatcher``),
         whatever the outcome, to show the state read back from the API.
 
         A request sent after an earlier one waits for it, a ``stop``
         request included: ``stop=True`` goes ahead of every request still
-        queued, not ahead of the one running. Work already running is
-        stopped through its own ``Operation.stop()``, which only asks and
-        may be called on the window's thread: a scan started here is
-        stopped through the ``Operation`` its start returned, read from
-        this request's result. A window's close is
+        queued, not ahead of the one running. What a request started is
+        stopped through the request's own ``Operation.stop()``, which only
+        asks and may be called on the window's thread: it stops the
+        ``Operation`` the call returns, held while the request is queued or
+        its call runs and sent on the moment the call returns, so a scan's
+        Stop pressed while the request still moves the stage ends the scan
+        before it captures. It does not shorten the call's own waits. A
+        window's close is
         ``start_request(session.shutdown, label=...)``, after the person's
         earlier requests, in order; a request sent after it waits for the
         whole close, so the close's escape, ``discard_pending_video``, is
@@ -2153,7 +2203,9 @@ class ScopeSession:
             with what it raised, after it was reported, so reporting it
             again shows nothing; with ``SessionClosingError``
             (``'session_closing'``) when the session closed before it ran.
-            Its ``stop()`` does nothing.
+            Its ``stop()`` stops the ``Operation`` the call returned, before
+            and after the request settled; with any other return it stops
+            nothing.
 
         Raises:
             Nothing.
@@ -2206,8 +2258,10 @@ class ScopeSession:
         not for a session: every lane's completion callback, every run
         delivery and every listener the GUI marshals reads it at the moment
         it dispatches, whichever session or scope it belongs to. A GUI host
-        sets it once, before it builds a session; a host with no UI thread
-        (a script, a REST server) never sets it. Callbacks still waiting for
+        sets it before it builds a session, and may swap in a dispatcher
+        that keeps what it is handed and runs none of it once its loop has
+        ended (``UiDispatcher``); a host with no UI thread (a script, a
+        REST server) never sets it. Callbacks still waiting for
         the UI thread go to the new dispatcher in their order, or with None
         run here, each raise reported. A raise from ``dispatcher.schedule``
         when this hands them over reaches this call; they keep waiting, and
@@ -2231,6 +2285,54 @@ class ScopeSession:
                 for that delivery to finish.
         """
         ui_queue._set_ui_dispatcher(dispatcher)
+
+    @api(in_process=True)
+    @staticmethod
+    def post_to_ui(func: Callable[[], object]) -> None:
+        """Run ``func()`` once on the UI thread, after everything posted before it.
+
+        For an event: an operation that ended, an outcome heard, a popup to
+        open. Callable from any thread. The post joins the one ordered queue
+        LumaViewPro's own callbacks reach the UI thread by (a lane's
+        completion, ``start_request``'s ``redraw``), so it runs after every
+        one of them posted before it, and never ahead of one. With no
+        dispatcher set (``set_ui_dispatcher``) there is no UI thread, and
+        ``func`` runs now, on this thread. A raise from ``func`` reaches the
+        toolkit's handler for an uncaught raise, as any callback's on that
+        thread does; with no dispatcher it is reported.
+
+        Args:
+            func: Called with no arguments, once.
+
+        Raises:
+            Nothing.
+        """
+        ui_queue.schedule_ui(lambda dt: func())
+
+    @api(in_process=True)
+    @staticmethod
+    def post_state_to_ui(key: Hashable, func: Callable[[], object]) -> None:
+        """Show the newest state posted under ``key`` on the UI thread: only the newest runs.
+
+        For an update that shows a state (a position, a frame, a progress
+        bar) and may be posted faster than the UI thread runs it. One entry
+        waits per key, moved to the back of the queue with its newest
+        ``func``, so a held-up UI thread holds one entry per state however
+        long it waits, the state is shown after every event posted before
+        it, and an older value waiting when a newer one arrives is never
+        shown. Callable from any thread; with no dispatcher set, ``func``
+        runs now, on this thread, as for ``post_to_ui``.
+
+        Args:
+            key: Names what the update shows, carrying its owner,
+                ``(owner, name)``, so two windows' states never share an
+                entry.
+            func: Called with no arguments, once each time it runs.
+
+        Raises:
+            Nothing.
+        """
+        ui_queue.schedule_ui_latest(key, lambda dt: func())
 
     @api(in_process=True)
     @classmethod
@@ -2271,14 +2373,9 @@ class ScopeSession:
         nothing of it itself; one that is not an ``Exception`` (a
         ``KeyboardInterrupt``) is not.
 
-        A window brings its session up by running this on a thread of its
-        own, never its UI thread, which bring-up would hold, and never the
-        session's worker, so a close asked during bring-up waits behind
-        nothing; it hands the session, or the raise, to its UI thread by its
-        own toolkit's means. To cancel a bring-up in flight, the window sets
-        a flag from its UI thread that ``on_progress`` reads and raises
-        ``concurrent.futures.CancelledError`` from: it is logged and never
-        shown, and the teardown runs as for any other raise.
+        A window brings its session up with ``start_create``, which runs this
+        on a thread of its own and returns at once; on the UI thread, which
+        bring-up would hold, this is refused.
 
         Args:
             settings: The user configuration the session configures the
@@ -2316,7 +2413,8 @@ class ScopeSession:
             settings_file: The file the session saves its settings to,
                 one second after the first unsaved write and once at
                 ``shutdown()``, whole or not at all; the hosts name the
-                installation's ``user_settings_file(installation_path)``. None (the default)
+                installation's ``user_settings_file(installation_path)`` on
+                a scope, and none when simulating. None (the default)
                 saves nothing: a script's or a test's handed dict stays in
                 memory. Writes are kept unsaved, and the session says so
                 once (``'settings_provisional'`` or ``'settings_unmeasured'``), while the settings are
@@ -2329,7 +2427,8 @@ class ScopeSession:
                 this call's thread, so a caller running this off its UI
                 thread can say what bring-up is doing. A raise from it is a
                 raise from here, reported and torn down as any other; a
-                ``CancelledError`` is the cancel above.
+                ``concurrent.futures.CancelledError`` is logged and never
+                shown (``start_create``'s ``stop()`` raises one).
                 None (the default) reports the steps to the log only.
             drawing_gpu: The GPU the host's window draws on, as its OpenGL
                 context names it, read on the thread that owns the context;
@@ -2338,6 +2437,8 @@ class ScopeSession:
                 window: nothing drawn is judged.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
+                UI thread, whose form is ``start_create``. Nothing was started.
             ArgumentRefusedError: ``'not_an_installation'``, an ``installation_path``
                 that holds no ``data/settings.json`` template.
                 ``'needs_simulated_scope'``, ``simulated_scope``
@@ -2398,6 +2499,62 @@ class ScopeSession:
                 never answered as the scope came up. Nothing it started is
                 left running.
         """
+        return cls._compose(
+            cls._handed(settings, installation_path, settings_file, engineering_mode),
+            installation_path,
+            simulate=simulate,
+            warn_pre_release=warn_pre_release,
+            simulated_scope=simulated_scope,
+            outcome_listener=outcome_listener,
+            on_progress=on_progress,
+            drawing_gpu=drawing_gpu,
+        )
+
+    @staticmethod
+    def _handed(
+        settings: dict,
+        installation_path: FilePath | None,
+        settings_file: FilePath | None,
+        engineering_mode: bool,
+    ) -> 'Callable[[pathlib.Path], _BroughtUpFrom]':
+        """The source ``_compose`` brings a dict handed in up from, saved to ``settings_file``."""
+
+        def source(root: pathlib.Path) -> _BroughtUpFrom:
+            # The one preparation every settings dict gets: a dict a caller
+            # hands in is completed from the shipped template as the file is,
+            # so nothing below hedges for a key it lacks, and is held to the
+            # writer's ranges as a write is. On a copy: the store is the
+            # session's alone, so a write into the caller's dict reaches no
+            # setting past set_setting's checks.
+            template = settings_init.load_template(
+                logger, settings_init.handed_installation_template(installation_path)
+            )
+            prepared = settings_init.prepare_loaded(
+                logger, copy.deepcopy(settings), template, str(root), source='settings', handed=True
+            )
+            return _BroughtUpFrom(prepared, settings_file, engineering_mode)
+
+        return source
+
+    @classmethod
+    def _compose(
+        cls,
+        source: 'Callable[[pathlib.Path], _BroughtUpFrom]',
+        installation_path: FilePath | None,
+        *,
+        simulate: bool,
+        warn_pre_release: bool,
+        simulated_scope: 'SimulatedScope | None',
+        outcome_listener: Callable[['Notification'], None] | None,
+        on_progress: ProgressCallback | None,
+        drawing_gpu: DrawingGpu | None,
+    ) -> 'ScopeSession':
+        """``create``'s bring-up, from what ``source`` gives for the installation's root.
+
+        ``source`` runs inside the region the listener hears, after the log
+        is started, so a settings read that fails is reported as every raise
+        of bring-up's is.
+        """
         from _lumascope.lvp_logger import log_environment_banner, start_session_logging, version
         from _lumascope.modules.app_environment import camera_sdk_probe
         from _lumascope.modules.lumascope_api._lumascope import (
@@ -2421,6 +2578,9 @@ class ScopeSession:
         # once the session holds them, so no step can sit outside the undo.
         scope = executor_bundle = autofocus_thread = session = None
         try:
+            # Inside, so the refusal is reported as every raise of this
+            # call's is; nothing is started before it.
+            refuse_waiting_on_ui_thread('create')
             # The startup reading's window opens first, so it holds the whole
             # bring-up: from create's return to a non-homing host's settle is
             # too short to read another program's share in.
@@ -2446,23 +2606,17 @@ class ScopeSession:
                 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 
                 simulated_scope = SimulatedScope()
-            # The one preparation every settings dict gets: a dict a caller
-            # hands in is completed from the shipped template as the file is,
-            # so nothing below hedges for a key it lacks, and is held to the
-            # writer's ranges as a write is. On a copy: the store is the
-            # session's alone, so a write into the caller's dict reaches no
-            # setting past set_setting's checks.
             root = get_source_root(installation_path)
-            template = settings_init.load_template(
-                logger, settings_init.handed_installation_template(installation_path)
-            )
-            settings = settings_init.prepare_loaded(
-                logger, copy.deepcopy(settings), template, str(root), source='settings', handed=True
-            )
-            # Taken before the dict is any session's store: the preparation's
-            # record of the old channel blocks it renamed, for the bring-up to
-            # place by the unit.
+            settings, settings_file, engineering_mode = source(root)
+            # Taken before the dict is any session's store: what its load
+            # found, carried in the dict so no other load's can reach this
+            # session -- the old channel blocks it renamed, for the bring-up
+            # to place by the unit; the stored values it replaced, told once
+            # however this ends; the user's file it set aside, the session's
+            # own verdict that it is provisional.
             old_channel_blocks = settings_init.take_old_channel_blocks(settings)
+            replaced = settings_init.take_stored_replacements(settings)
+            set_aside = settings_init.take_set_aside(settings)
             from _lumascope.lib import log_helpers
 
             # This session's bring-up starts here, whatever an earlier session in
@@ -2476,13 +2630,6 @@ class ScopeSession:
             if warn_pre_release:
                 _fire_pre_release_warning()
 
-            # Taken now so a second create (the GUI's fallback on the
-            # template) never tells this load's.
-            replaced = [
-                replacement
-                for notice in settings_init.take_stored_replacements()
-                for replacement in notice.replacements
-            ]
             import _lumascope.modules.lumascope_api as lumascope_api
 
             tier_run = cls._simulator_tier(settings) if simulate else None
@@ -2548,6 +2695,7 @@ class ScopeSession:
                 autofocus_runner=autofocus_runner,
                 autofocus_thread=autofocus_thread,
                 engineering_mode=engineering_mode,
+                settings_set_aside=set_aside,
                 _composition=COMPOSED_BY_CREATE,
             )
             session._host_opened = host_opened
@@ -2595,6 +2743,196 @@ class ScopeSession:
                 notifications.remove_listener(outcome_listener)
             raise
         return session
+
+    @api(in_process=True, stop='Operation.stop')
+    @classmethod
+    def start_create(
+        cls,
+        settings: dict | None = None,
+        installation_path: FilePath | None = None,
+        *,
+        simulate: bool = False,
+        warn_pre_release: bool = True,
+        engineering_mode: bool | None = None,
+        simulated_scope: 'SimulatedScope | None' = None,
+        outcome_listener: Callable[['Notification'], None] | None = None,
+        settings_file: FilePath | None = None,
+        on_progress: ProgressCallback | None = None,
+        drawing_gpu: DrawingGpu | None = None,
+    ) -> 'Operation[ScopeSession]':
+        """Start bringing a session up without waiting for it; returns its ``Operation``.
+
+        ``create``, run on a daemon thread of its own named ``bring-up``,
+        never the caller's: a window's UI thread stays free while the scope
+        comes up, and a close asked meanwhile waits behind nothing. The
+        thread acts for the caller this one acts for.
+
+        A window that leaves ``settings`` out has the installation's own read
+        there and recovered as LumaViewPro's windows recover them, since a
+        window has a person to ask: a ``current.json`` that cannot be used,
+        or one holding a model or objective the scope cannot be configured
+        from (``CatalogNameRefusedError``, ``ObjectiveUnknownError``, which
+        is reported first), is set aside untouched, and the scope comes up
+        on the shipped defaults, its session provisional
+        (``bring_up_record.settings_set_aside``) until the person answers
+        (``retire_set_aside_settings``). Its settings are saved to the
+        installation's own file (``user_settings_file``), or to none on a
+        simulated scope, whose settings are not the real scope's. A dict
+        handed in is brought up as ``create`` brings it up, with no recovery.
+
+        Nothing is raised here: the operation settles with the session, or
+        with what stopped bring-up, which is reported to ``outcome_listener``
+        first, as ``create`` reports its raises, so a window shows it from
+        its listener alone: the refusals below, and what ``create`` raises,
+        the defaults' bring-up's included. A window names its UI thread
+        first so that what LumaViewPro delivers to it, and what it posts
+        itself (``post_to_ui``, ``post_state_to_ui``), runs on that thread.
+
+        ``stop()`` ends a bring-up in flight at its next step, the defaults'
+        bring-up included: the operation settles with
+        ``concurrent.futures.CancelledError``, logged and never shown, and
+        what bring-up had started is torn down, with no settings file
+        written. A stop after bring-up's last step changes nothing: the
+        operation settles with the session, which the caller then closes
+        (``shutdown()``), as a stop only asks.
+
+        Args:
+            settings: As ``create``'s; None (the default) is the
+                installation's own, read and recovered as above.
+            installation_path: As ``create``'s.
+            simulate: As ``create``'s.
+            warn_pre_release: As ``create``'s.
+            engineering_mode: As ``create``'s; None (the default) is the
+                mode the installation's settings name when ``settings`` is
+                left out, kept by the defaults' bring-up, and False for a
+                dict handed in.
+            simulated_scope: As ``create``'s.
+            outcome_listener: As ``create``'s; what bring-up reports
+                reaches it on the bring-up thread.
+            settings_file: As ``create``'s, with ``settings`` handed in.
+            on_progress: As ``create``'s, told on the bring-up thread, from
+                0 again for the defaults' bring-up; a step after ``stop()``
+                is not told.
+            drawing_gpu: As ``create``'s.
+
+        Raises:
+            UiDispatcherNotSetError: ``'no_ui_dispatcher'``, no UI thread
+                named (``set_ui_dispatcher``). Never raised: the operation
+                settles with it before any thread is started.
+            ArgumentRefusedError: ``'needs_settings'``, a ``settings_file``
+                with ``settings`` left out. Never raised: the operation
+                settles with it, with nothing brought up.
+        """
+        from _lumascope.modules.app_config import load_mode
+        from _lumascope.modules.caller import calling, current_caller
+
+        stopped = threading.Event()
+
+        def told(percent: float, step: str | None) -> None:
+            # A step's boundary is where bring-up can end with nothing half
+            # made: create's own teardown undoes every step before it.
+            if stopped.is_set():
+                raise concurrent.futures.CancelledError('bring-up stopped')
+            if on_progress is not None:
+                on_progress(percent, step)
+
+        bringing_up: Operation[ScopeSession] = Operation(stop=stopped.set)
+        caller = current_caller()
+
+        def compose(
+            source: 'Callable[[pathlib.Path], _BroughtUpFrom]', progress: ProgressCallback | None
+        ) -> 'ScopeSession':
+            return cls._compose(
+                source,
+                installation_path,
+                simulate=simulate,
+                warn_pre_release=warn_pre_release,
+                simulated_scope=simulated_scope,
+                outcome_listener=outcome_listener,
+                on_progress=progress,
+                drawing_gpu=drawing_gpu,
+            )
+
+        if not ui_queue.dispatcher_set():
+
+            def unnamed(_root: pathlib.Path) -> _BroughtUpFrom:
+                raise UiDispatcherNotSetError('start_create')
+
+            # On the caller's thread, through bring-up's own reporting, so
+            # the listener hears it once; no thread is started.
+            try:
+                compose(unnamed, None)
+            except Exception as refused:
+                concurrent.futures.Future.set_exception(bringing_up, refused)
+            return bringing_up
+
+        # What the installation's own read brought up from, for the defaults'
+        # bring-up, which keeps its mode and is not run when it already was
+        # the defaults (taken before bring-up takes the verdict out).
+        read: dict = {}
+
+        def saves_to(root: pathlib.Path) -> FilePath | None:
+            # A simulated scope's settings are not the real scope's: saved
+            # into the installation's file they would be what it starts with.
+            return None if simulate else cls.user_settings_file(root)
+
+        def the_installations(root: pathlib.Path) -> _BroughtUpFrom:
+            if settings_file is not None:
+                raise ArgumentRefusedError(
+                    'needs_settings', argument='settings_file', value=settings_file
+                )
+            # Asked for its refusal alone: a folder that is no installation is
+            # refused as the caller's mistake ('not_an_installation'), before
+            # the read fails on a file the folder lacks.
+            settings_init.handed_installation_template(installation_path)
+            prepared = settings_init.load_lvp_settings(logger, str(root))
+            read['defaults'] = settings_init.SET_ASIDE in prepared
+            read['mode'] = load_mode(prepared) if engineering_mode is None else engineering_mode
+            return _BroughtUpFrom(prepared, saves_to(root), read['mode'])
+
+        def the_defaults(unusable: Exception) -> 'Callable[[pathlib.Path], _BroughtUpFrom]':
+            def source(root: pathlib.Path) -> _BroughtUpFrom:
+                # A stop that came while the first bring-up was refused
+                # starts none of this one.
+                if stopped.is_set():
+                    raise concurrent.futures.CancelledError('bring-up stopped')
+                return _BroughtUpFrom(
+                    settings_init.fall_back_to_template(logger, str(root), str(unusable)),
+                    saves_to(root),
+                    read['mode'],
+                )
+
+            return source
+
+        # A dict handed in is copied here, on the caller's thread, so a write
+        # into it after this returns changes no setting, as with create.
+        first = (
+            the_installations
+            if settings is None
+            else cls._handed(
+                copy.deepcopy(settings), installation_path, settings_file, bool(engineering_mode)
+            )
+        )
+
+        def bring_up() -> None:
+            try:
+                with calling(caller):
+                    try:
+                        session = compose(first, told)
+                    except (CatalogNameRefusedError, ObjectiveUnknownError) as unusable:
+                        # Only the installation's own settings are recovered,
+                        # and only once: settings already the defaults' have
+                        # nothing to fall back to.
+                        if settings is not None or read['defaults']:
+                            raise
+                        session = compose(the_defaults(unusable), told)
+            except BaseException as raised:
+                concurrent.futures.Future.set_exception(bringing_up, raised)
+            else:
+                concurrent.futures.Future.set_result(bringing_up, session)
+
+        threading.Thread(target=bring_up, name='bring-up', daemon=True).start()
+        return bringing_up
 
     def _hold_the_file_lane(self, stall: 'SimulatedStall') -> None:
         """At ``stall.after_s``, hold the file lane's worker for ``stall.for_s``.
@@ -2699,10 +3037,9 @@ class ScopeSession:
         # unusable current.json surfaces the same way: the GUI answers
         # that by asking the user, and there is nobody to ask here.
         settings_init.handed_installation_template(installation_path)
-        settings, _rejected = settings_init.prepare_settings(
+        return settings_init.prepare_settings(
             logger, installation_path, fall_back_to_template=False
         )
-        return settings
 
     @api(in_process=True)
     @staticmethod
@@ -2712,7 +3049,8 @@ class ScopeSession:
         For a host that saves accepted writes, to pass to ``create``:
         ``create(settings, installation_path=root,
         settings_file=ScopeSession.user_settings_file(root))``, as the GUI
-        and the REST server do. ``load_user_settings`` reads this file
+        and the REST server do on a scope; simulating, they save nothing,
+        since this is the file a real start reads. ``load_user_settings`` reads this file
         first. Nothing is read or created here.
 
         Args:
@@ -4170,8 +4508,9 @@ class ScopeSession:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
             MotorStopFailedError: as ``start_go_to_bookmark``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_go_to_bookmark``.
@@ -4248,8 +4587,9 @@ class ScopeSession:
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see
                 ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended the move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took Z first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took Z first.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_go_to_channel_focus``.
                 Nothing was driven.
@@ -4650,8 +4990,9 @@ class ScopeSession:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
-                ``'lid_open_mid_move'``, the lid was opened while it moved;
-                ``'superseded'``, another move or a home took an axis first.
+                ``'lid_open_mid_move'``, the lid was opened while it moved.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took an axis first.
                 The channel and the preview are the step's.
             MotorStopFailedError: a move already started could not be
                 stopped, as ``start_go_to_step``.
@@ -4749,8 +5090,10 @@ class ScopeSession:
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see
                 ``MotionAPI.start_move_z``.
-            MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
-                ``'superseded'``, the turret's move to the step's slot was ended.
+            MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, the
+                turret's move to the step's slot was ended.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took the turret first.
             CameraSettingFailedError: ``'camera_read_failed'``, the camera's gain
                 and exposure range could not be read after its last readout
                 change, naming the step's gain and exposure, and nothing
@@ -6295,7 +6638,7 @@ class ScopeSession:
         fails, and the file there is unchanged.
         """
         file = self._settings_file
-        if settings_init.settings_are_provisional():
+        if self._set_aside is not None:
             withheld = 'settings_provisional'
         elif self.scope.no_hardware:
             withheld = 'settings_unmeasured'
@@ -6600,6 +6943,13 @@ class ScopeSession:
         self._tell_clamped_channels()
         self._apply_bring_up_channel()
         self.scope.end_bring_up()
+        # The turret's assignments and the selected objective are settings,
+        # so a stored batch may change the optics the scope now tells.
+        self.add_settings_listener(lambda _changed: self.scope.runtime_state.ask_optics_again())
+        # The confirmation and the turret's assignments are settings, and the
+        # turret's slot is the motion's; either may change the question owed.
+        self.add_settings_listener(lambda _changed: self._ask_objective_question_again())
+        self.scope.motion.add_turret_listener(lambda _changed: self._ask_objective_question_again())
 
     @api(in_process=True)
     @property
@@ -6719,18 +7069,19 @@ class ScopeSession:
         """
         return self.scope.bring_up_record
 
-    @staticmethod
-    def _settings_set_aside() -> 'SettingsSetAside | None':
+    def _settings_set_aside(self) -> 'SettingsSetAside | None':
         """The user's settings file set aside and why, or None while it is in use.
 
-        Read from settings_init, its one store, each time: the person's
-        choice to start over (``retire_set_aside_settings``) clears it.
+        Read from the session's own record each time: the person's choice to
+        start over (``retire_set_aside_settings``) clears it.
         """
         from _lumascope.modules.lumascope_api.bring_up import SettingsSetAside
 
-        rejected = settings_init.rejected_current_json
+        set_aside = self._set_aside
         return (
-            None if rejected is None else SettingsSetAside(pathlib.Path(rejected[0]), rejected[1])
+            None
+            if set_aside is None
+            else SettingsSetAside(pathlib.Path(set_aside[0]), set_aside[1])
         )
 
     @api(in_process=True)
@@ -7093,7 +7444,17 @@ class ScopeSession:
                 aside. The settings stay provisional, so the question can be
                 answered again.
         """
-        return settings_init.retire_rejected_current_json()
+        # Under the settings lock: the GUI's start-over and a REST caller's
+        # can arrive together, and the second must find nothing set aside,
+        # never a file already moved.
+        with self.settings_lock:
+            if self._set_aside is None:
+                return None
+            retired = settings_init.retire_rejected_current_json(self._set_aside[0])
+            self._set_aside = None
+        # Provisional settings withheld the question: it may be owed now.
+        self._ask_objective_question_again()
+        return retired
 
     def capture_settings_snapshot(self) -> dict:
         """A settings snapshot for composing a capture or a run.
@@ -7123,22 +7484,28 @@ class ScopeSession:
     @api
     @property
     def objective_question(self) -> 'ObjectiveQuestion | None':
-        """The question to ask a person before a capture can be stamped with an objective, or None when none is owed.
+        """The question to ask a person before a capture can be stamped with an objective, or None when none can be asked now.
 
         Owed when no person has confirmed the objective for this scope's
         light path, or the turret slot in the light path has no objective.
         Withheld (None) with no hardware, while settings are provisional,
-        while an activity holds the scope, or while another client holds
-        the control session: an answer would be refused or lost, so ask
-        again when that ends. Answer through
+        while an activity holds the scope, or while any control session is
+        held, its holder's included: an answer would be refused or lost.
+        None too while the turret is in no known slot: there is no slot to
+        answer for until it lands. The answer is the same whichever client
+        reads it. ``add_objective_question_listener`` tells each change of
+        it, so a window asks when it is told a question and never works out
+        when to read. Answer through
         ``confirm_objective(question.proposed, slot=question.turret_slot)``.
 
         Raises:
-            ObjectiveUnknownError: ``'slot_unknown'``, the objective is not
-                confirmed for this light path and the turret model's slot is
-                unknown -- there is no slot to answer for until the turret is
-                homed or moved.
+            Nothing.
         """
+        return self._objective_question_now()[0]
+
+    def _objective_question_now(self) -> 'tuple[ObjectiveQuestion | None, str | None]':
+        # The one derivation of the question: the answer, and why it is
+        # withheld when one is owed and none can be asked.
         has_turret = self.scope.capabilities.has_turret
         unconfirmed = not self.scope.runtime_state.objective_confirmed()
         slots = self._settings['turret_objectives']
@@ -7149,33 +7516,149 @@ class ScopeSession:
         # The objective is unknown meanwhile, and captures refuse with why.
         slot_unassigned = has_turret and slot is not None and slots.get(slot) is None
         if not (unconfirmed or slot_unassigned):
-            return None
+            return None, None
         if self.scope.no_hardware:
-            logger.info('[Session  ] objective question withheld -- no hardware this session')
-            return None
-        if settings_init.settings_are_provisional():
-            logger.info(
-                '[Session  ] objective question deferred -- settings are provisional and '
-                'the answer could not be kept'
-            )
-            return None
+            return None, 'no hardware this session'
+        if self._set_aside is not None:
+            return None, 'settings are provisional and the answer could not be kept'
         holder = self._activity_claim.owner
         if holder is not None:
-            logger.info(
-                f'[Session  ] objective question deferred -- a {holder} holds the scope and '
-                'would refuse the answer'
-            )
-            return None
-        control = self._activity_claim.refusing_control(current_taking())
+            return None, f'a {holder} holds the scope and would refuse the answer'
+        # Any session, its holder's too: the answer is one for every client,
+        # and the holder took control for its own work. It can still ask on
+        # purpose, through current_slot_objective_question.
+        control = self._activity_claim.control
         if control is not None:
-            logger.info(
-                f'[Session  ] objective question deferred -- "{control.name}" has control '
-                'and would refuse the answer'
-            )
-            return None
+            return None, f'"{control.name}" has control'
         if has_turret and slot is None:
-            raise ObjectiveUnknownError('slot_unknown')
-        return self._objective_question_at(slot)
+            return None, 'the turret is in no known slot'
+        return self._objective_question_at(slot), None
+
+    @api(in_process=True, event=ObjectiveQuestionChanged)
+    def add_objective_question_listener(
+        self, listener: Callable[[ObjectiveQuestionChanged], None]
+    ) -> None:
+        """Tell ``listener`` each change of ``objective_question``'s answer, whatever changed it.
+
+        The listener is called with an ``ObjectiveQuestionChanged`` holding
+        the answer after the change: a question to ask the person, or None
+        when nothing can be asked now. Told once per change of the answer,
+        never for a cause that left it as it was: the turret landing on a
+        slot with no assignment, an answer given, a run, a home or another
+        activity taking the scope or releasing it, a control session taken
+        or ended, provisional settings retired.
+
+        Nothing is told before the session's first startup motion ends
+        (``start_startup_motion``). At its end every listener is told the
+        answer then, None too, so a window hears the startup's answer
+        exactly once. A listener added after that is told the answer now,
+        once, and each change from then on. A window shows the question when
+        told one, and closes any it shows when told None: an answer sent
+        then would be refused or stale. It is told when one can be asked.
+        Over REST, the event stream sends each change as
+        ``objective_question`` from when a reader connects, so a client
+        reads ``objective_question`` once when it connects.
+
+        It fires on the session's own worker, so a listener hands any UI
+        work to its own UI thread and never waits.
+
+        Args:
+            listener: ``callable(changed: ObjectiveQuestionChanged)``
+
+        Raises:
+            Nothing.
+        """
+        with self._objective_question_lock:
+            self._objective_question_listeners.append(listener)
+            if self._objective_question_told is None:
+                return
+            self._objective_question_ungreeted.append(listener)
+        self._on_the_objective_question_worker(
+            functools.partial(self._greet_with_the_objective_question, listener)
+        )
+
+    @api(in_process=True)
+    def remove_objective_question_listener(
+        self, listener: Callable[[ObjectiveQuestionChanged], None]
+    ) -> None:
+        """Stop telling ``listener``; a listener never added is a no-op.
+
+        Args:
+            listener: The callable ``add_objective_question_listener``
+                registered.
+
+        Raises:
+            Nothing.
+        """
+        with self._objective_question_lock:
+            for held in (self._objective_question_listeners, self._objective_question_ungreeted):
+                with contextlib.suppress(ValueError):
+                    held.remove(listener)
+
+    def _ask_objective_question_again(self) -> None:
+        """Queue an ask of ``objective_question`` on its worker, told when the answer changed.
+
+        Called at each change of one of the answer's inputs, from the thread
+        that changed it. Queued even before the first tell, which the worker
+        then passes over: an ask dropped on the caller's side could miss a
+        change made while the first tell reads.
+        """
+        self._on_the_objective_question_worker(self._tell_the_objective_question)
+
+    def _tell_the_first_objective_question(self) -> None:
+        """At a startup motion's end, after its claim is released, queue the first tell.
+
+        A later startup motion's end tells nothing of its own: the asks
+        tell each change from the first tell on.
+        """
+        self._on_the_objective_question_worker(
+            functools.partial(self._tell_the_objective_question, first=True)
+        )
+
+    def _on_the_objective_question_worker(self, action: Callable[[], None]) -> None:
+        try:
+            self.executor_bundle.objective_question_executor.submit(
+                IOTask(
+                    action=functools.partial(notifications.reported, action, category='Objective')
+                ),
+                'objective_question',
+            )
+        except SessionClosingError:
+            # The session is closing: nothing is left to tell.
+            return
+
+    def _tell_the_objective_question(self, *, first: bool = False) -> None:
+        # On the OBJECTIVE_QUESTION worker alone.
+        question, withheld = self._objective_question_now()
+        with self._objective_question_lock:
+            told = self._objective_question_told
+            if first:
+                if told is not None:
+                    return
+            elif told is None or told.question == question:
+                return
+            changed = ObjectiveQuestionChanged(question)
+            self._objective_question_told = changed
+            listeners = [
+                listener
+                for listener in self._objective_question_listeners
+                if listener not in self._objective_question_ungreeted
+            ]
+        if withheld is not None:
+            logger.info(f'[Session  ] objective question withheld -- {withheld}')
+        notifications.tell_listeners(listeners, changed, category='Objective')
+
+    def _greet_with_the_objective_question(
+        self, listener: Callable[[ObjectiveQuestionChanged], None]
+    ) -> None:
+        # On the OBJECTIVE_QUESTION worker alone: the answer told last, to a
+        # listener added after the first tell and not removed since.
+        with self._objective_question_lock:
+            if listener not in self._objective_question_ungreeted:
+                return
+            self._objective_question_ungreeted.remove(listener)
+            told = self._objective_question_told
+        notifications.tell_listeners([listener], told, category='Objective')
 
     @api
     @property
@@ -7347,11 +7830,13 @@ class ScopeSession:
                 ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
                 ``'faulted'``; see ``MotionAPI.start_move_z``. The slot is
                 unknown afterwards.
-            MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
-                ``'superseded'``, the Z park, the turret move or the Z
-                restore was ended; the slot is unknown afterwards, and Z
-                stays where the stop left it, as ``MotionAPI.move_turret``
-                says.
+            MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, the
+                Z park, the turret move or the Z restore was ended; the slot
+                is unknown afterwards, and Z stays where the stop left it, as
+                ``MotionAPI.move_turret`` says.
+            MoveSupersededError: ``'superseded'``, another move or a home
+                took the axis of the Z park, the turret move or the Z
+                restore first; the slot is unknown afterwards.
         """
         if not self._objective_changes(objective_id, 'select_objective'):
             return False
@@ -7382,8 +7867,8 @@ class ScopeSession:
             The pick's ``Operation``: its ``result()`` is whether the active
             objective changed, or raises as ``move_turret`` does --
             ``AxisStateUnknownError``, ``MoveFaultError``,
-            ``MoveStoppedError`` -- the slot unknown afterwards, and after
-            a stop Z where the stop left it.
+            ``MoveStoppedError``, ``MoveSupersededError`` -- the slot
+            unknown afterwards, and after a stop Z where the stop left it.
 
         Raises:
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
@@ -8168,9 +8653,13 @@ class ScopeSession:
         from _lumascope.lib import log_helpers
 
         def skip(why: str) -> None:
-            logger.info(f'startup motion skipped: {why}')
-            log_helpers.end_bring_up()
-            self._take_the_host_reading()
+            try:
+                logger.info(f'startup motion skipped: {why}')
+                log_helpers.end_bring_up()
+                self._take_the_host_reading()
+            finally:
+                # Before the operation settles, as the motion's is queued.
+                self._tell_the_first_objective_question()
 
         # On the diagnostics lane, because the host reading walks every
         # process and a GUI asks for the motion on its UI thread. Counted
@@ -8217,6 +8706,9 @@ class ScopeSession:
         # Marked running before the lane holds it, so only the lane settles
         # it and nothing cancels it beside the claim.
         waiter.set_running_or_notify_cancel()
+        # The lane settles the waiter after the body has released the claim,
+        # so the first tell finds the scope free of the motion's home.
+        waiter.add_done_callback(lambda _settled: self._tell_the_first_objective_question())
         try:
             with acting(taking):
                 self.executor_bundle.diagnostics_executor.submit(

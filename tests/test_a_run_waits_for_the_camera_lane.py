@@ -112,7 +112,7 @@ class TestAStillInFlightFinishesFirst:
     @pytest.mark.slow
     def test_the_still_saves_and_the_run_starts_after_it(self, lane_session):
         session, runner, tmp_path = lane_session
-        still = session.manual_capture.start_save_still()
+        still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
         assert session.manual_capture.in_flight, 'the still never reached the lane'
         seen, events = _first_step_observer(session)
 
@@ -136,7 +136,7 @@ class TestAStillInFlightFinishesFirst:
         session, runner, tmp_path = lane_session
         late = _LateWorker(session)
         try:
-            still = session.manual_capture.start_save_still()
+            still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             outcome = runner.start_composite(parent_dir=str(tmp_path))
         finally:
             late.release()
@@ -156,9 +156,9 @@ class TestAStillQueuedBehindCameraWork:
         session, runner, tmp_path = lane_session
         hold = _LaneHold(session)
         try:
-            still = session.manual_capture.start_save_still()
+            still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             assert session.camera_executor.queue_size() == 1, (
-                'the still was not on the lane when start_save_still() returned'
+                'the still was not on the lane when start_save_still returned'
             )
             outcome = runner.start_composite(parent_dir=str(tmp_path))
         finally:

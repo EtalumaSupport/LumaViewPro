@@ -76,12 +76,6 @@ def sessions():
             )
 
 
-@pytest.fixture(autouse=True)
-def not_provisional(monkeypatch):
-    """Default every case to keepable settings (the single-flight file's shape)."""
-    monkeypatch.setattr(settings_init, 'rejected_current_json', None)
-
-
 def _turret_settings(**overrides):
     base = {
         'microscope': TURRET_MODEL,
@@ -164,15 +158,12 @@ class TestT8ObjectiveQuestion:
         assert question is not None
         assert question.turret_slot == 2
 
-    def test_an_owed_question_with_the_slot_unknown_says_home_the_scope(self, sessions):
-        # Bring-up alone leaves the slot unknown: there is no slot to ask about.
-        from _lumascope.modules.exceptions import ObjectiveUnknownError
-
+    def test_an_owed_question_with_the_slot_unknown_is_none_and_raises_nothing(self, sessions):
+        # Bring-up alone leaves the slot unknown: there is no slot to ask
+        # about yet, and the event tells the question once the turret lands.
         session = sessions(**_turret_settings())
-        with pytest.raises(ObjectiveUnknownError) as excinfo:
-            _ = session.objective_question
-        assert excinfo.value.reason == 'slot_unknown'
-        assert 'home the scope' in str(excinfo.value)
+        assert session.scope.motion.turret_status.slot is None
+        assert session.objective_question is None
 
     def test_a_turret_move_in_flight_owes_no_question(self, sessions, monkeypatch):
         # The slot is unknown for the whole of every turret move. On a
@@ -233,12 +224,12 @@ class TestT8ObjectiveQuestion:
         assert session.scope.runtime_state.get_current_objective_id() == '10x Oly'
         assert session.objective_question is None
 
-    def test_no_hardware_withholds_the_owed_question_and_says_so(self, caplog, sessions):
-        session = sessions(**_turret_settings())
+    def test_no_hardware_withholds_the_owed_question(self, sessions):
+        session = _at_slot(sessions(**_turret_settings()), 1)
+        assert session.objective_question is not None  # owed
         session.scope._no_hardware = True
         assert session.scope.no_hardware is True  # the lever works
         assert session.objective_question is None
-        assert any('no hardware' in line for line in _lines(caplog)), _lines(caplog)
 
     def test_no_hardware_with_nothing_owed_says_nothing(self, caplog, sessions):
         session = _at_slot(sessions(**_turret_settings(objective_confirmed=True)), 1)
@@ -247,15 +238,18 @@ class TestT8ObjectiveQuestion:
         assert session.objective_question is None
         assert not any('no hardware' in line for line in _lines(caplog)), _lines(caplog)
 
-    def test_provisional_settings_defer_the_question_and_say_so(
-        self, caplog, sessions, monkeypatch
-    ):
-        session = sessions(**_turret_settings())
-        monkeypatch.setattr(
-            settings_init, 'rejected_current_json', ('/data/current.json', 'invalid JSON')
+    def test_provisional_settings_withhold_the_question(self, sessions):
+        # Withheld on a known slot, so the slot is not why. Why it is
+        # withheld is logged when the event tells it, never at a read:
+        # tests/test_the_objective_question_event_tells_every_change.py.
+        session = _at_slot(
+            sessions(
+                **_turret_settings(),
+                **{settings_init.SET_ASIDE: ('/data/current.json', 'invalid JSON')},
+            ),
+            1,
         )
         assert session.objective_question is None
-        assert any('provisional' in line for line in _lines(caplog)), _lines(caplog)
 
     def test_a_proposal_outside_the_catalogue_falls_back_to_the_default(self, sessions):
         # Slot values are stored as written, so a slot can name something
@@ -293,14 +287,6 @@ class TestT8ObjectiveQuestion:
         assert session.scope.runtime_state.get_current_objective_id() is None
         _at_slot(session, 1)
         assert session.scope.runtime_state.get_current_objective_id() == '4x Oly'
-
-    def test_an_empty_catalogue_raises_at_the_api(self, sessions, monkeypatch):
-        session = sessions(**_turret_settings())
-        monkeypatch.setattr(
-            session.scope.objective_helper, 'get_objectives_list', lambda: [], raising=False
-        )
-        with pytest.raises(ConfigError):
-            _ = session.objective_question
 
     def test_the_stored_position_is_not_consulted(self, sessions):
         # A hand-edited, unparseable stored position no longer matters: the
@@ -629,9 +615,10 @@ class TestPopulatedSlotsSurviveTheLoad:
         user['turret_objectives'] = {'1': '4x Oly', '2': '10x Oly', '3': None, '4': '20x Oly'}
         (data / 'current.json').write_text(json.dumps(user))
 
-        settings, rejected = settings_init.prepare_settings(
+        settings = settings_init.prepare_settings(
             logging.getLogger('test'), str(tmp_path), fall_back_to_template=False
         )
+        rejected = settings_init.take_set_aside(settings)
 
         assert rejected is None
         assert settings['turret_objectives'] == {1: '4x Oly', 2: '10x Oly', 3: None, 4: '20x Oly'}

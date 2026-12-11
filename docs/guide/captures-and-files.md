@@ -91,7 +91,11 @@ LumaViewPro's Capture button takes, and saves it: the summing and the format
 come from the settings. It returns an `Operation` of a `SavedStill` per file
 written, each its `file` and the record of it, `record` (a `FrameRecord`, as
 `capture_still` answers it); `save_still(...)` is the same still waited for, and
-returns the files. The file is
+returns the files. Both take `bullseye` and `crosshairs`, required: with
+either `True`, one marked copy is written beside the plain file, from the same
+frame, carrying the bullseye color map, the center crosshairs or both, and
+named with `_overlay`; a call that leaves either out is refused before
+anything is taken. The file is
 `<live folder>/Manual/live_<well>_<channel>_<number>.<ext>`, the well left out
 where the position has none and the number counting up from `000001`. In
 engineering mode (`session.engineering_mode`) on a scope with a turret,
@@ -112,14 +116,15 @@ file is shown, never what it records.
 scope.motion.move_to_well('B2')
 session.show_channel('BF')
 session.light_shown_channel(True)
-saving = session.manual_capture.start_save_still()
+saving = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
 saved = saving.result(timeout=30)
 print(saved[0].file, saved[0].channel, saved[0].statistics.maximum)
 assert saved[0].well_label == 'B2' and saved[0].statistics.maximum > 0   # at B2, and lit
 session.light_shown_channel(False)
 ```
 
-Over REST: `POST /api/v1/manual_capture/start_save_still`, answered its job,
+Over REST: `POST /api/v1/manual_capture/start_save_still` with the body
+`{"bullseye": false, "crosshairs": false}`, answered its job,
 whose `result` is the files written ([Jobs](rest.md#jobs)). The answer says
 only that the still started: a still refused once started, such as
 `other_led_lit` with another LED lit, ends the job `failed`, the refusal its
@@ -279,7 +284,7 @@ import lumascope
 
 session.show_channel('BF')
 session.light_shown_channel(True)
-path = session.manual_capture.start_save_still().result(timeout=30)[0].file
+path = session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(timeout=30)[0].file
 session.light_shown_channel(False)
 
 record = lumascope.read_file_record(path)

@@ -46,7 +46,7 @@ class TestAZOnlyScope:
 
     def test_a_still_is_saved_without_a_well_and_says_nothing(self, tmp_path, centre_posts):
         with _session(tmp_path, 'LS820') as session:
-            (path,) = _files(session)
+            (path,) = _files(session, bullseye=False, crosshairs=False)
 
         assert path.name == 'live_BF_000001.tiff'
         # No well is stated, not an empty one: a stand-in label in a file
@@ -60,7 +60,7 @@ class TestAnXYScope:
         with _session(tmp_path, 'LS850') as session:
             assert session.scope.capabilities.has_xy_stage
             label = over_the_first_well(session)
-            (path,) = _files(session)
+            (path,) = _files(session, bullseye=False, crosshairs=False)
 
         assert path.name == f'live_{label}_BF_000001.tiff'
         assert _description(path)['Plate']['WellLabel'] == label

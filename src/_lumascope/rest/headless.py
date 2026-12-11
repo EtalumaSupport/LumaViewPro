@@ -96,13 +96,17 @@ def main(argv: list[str] | None = None) -> int:
     # So is a stored name the installation's catalogues do not hold -- a
     # model, on a scope whose board names none: the GUI would come up on the
     # template and ask. The factory has logged it; the terminal is told.
+    # A simulated server saves nothing: its settings file is the one a real
+    # start from this installation reads.
     try:
         session = ScopeSession.create(
             settings=settings,
             installation_path=str(installation_path),
             simulate=args.simulate,
             warn_pre_release=False,
-            settings_file=ScopeSession.user_settings_file(installation_path),
+            settings_file=(
+                None if args.simulate else ScopeSession.user_settings_file(installation_path)
+            ),
         )
     except CatalogNameRefusedError as e:
         print(e, file=sys.stderr)

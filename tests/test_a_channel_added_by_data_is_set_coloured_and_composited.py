@@ -56,9 +56,10 @@ def installation(tmp_path, monkeypatch):
 
 
 def _prepared(installation: pathlib.Path, model: str) -> dict:
-    settings, rejected = settings_init.prepare_settings(
+    settings = settings_init.prepare_settings(
         logger, str(installation), fall_back_to_template=False
     )
+    rejected = settings_init.take_set_aside(settings)
     assert rejected is None
     settings['microscope'] = model
     settings['simulator_tier'] = 'fast'

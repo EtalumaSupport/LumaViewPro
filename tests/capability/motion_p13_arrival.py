@@ -28,7 +28,7 @@ import traceback
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
 
-from _lumascope.modules.exceptions import MoveStoppedError
+from _lumascope.modules.exceptions import MoveSupersededError
 from tests.motion_moves import axis_move, start_axis_move
 
 # How far below the top, and above the lowest leg target, the full-travel
@@ -60,7 +60,7 @@ def _retarget(m, axis, first, second, **kwargs):
     try:
         one.result()
         check(f'{axis}: the first move is superseded', False, 'it arrived')
-    except MoveStoppedError as e:
+    except MoveSupersededError as e:
         check(f'{axis}: the first move is superseded', e.reason == 'superseded', e.reason)
     check(f'{axis}: the second move arrives', two.result() is None)
     landed = m.read_actual_position(axis)

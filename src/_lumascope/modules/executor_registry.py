@@ -27,6 +27,8 @@ its commands too; the bundle holds them beside the ones it builds:
                   FIFO tie-break within priority. protocol_queue stays
                   FIFO regardless.
     DIAGNOSTICS -- the support report's own worker (not a device lane)
+    OBJECTIVE_QUESTION -- the session's objective question event's asks
+                  (not a device lane)
 
 Each executor is declared once, as its ``ExecutorBundle`` field: its
 logical name, and for one the bundle builds, the options it is built
@@ -103,6 +105,13 @@ class ExecutorBundle:
     # the one worker, and a Stop would wait behind it; its own worker keeps
     # the pool free, and a second request queues behind the first.
     diagnostics_executor: SequentialIOExecutor = field(metadata=_built('DIAGNOSTICS', lane=False))
+    # Not a lane: the session's objective question event asks its answer
+    # here, one ask at a time, so the answer told last is the answer now. On
+    # the camera lane a scan's captures would queue each ask behind them,
+    # and on the diagnostics lane a support report would for minutes.
+    objective_question_executor: SequentialIOExecutor = field(
+        metadata=_built('OBJECTIVE_QUESTION', lane=False)
+    )
 
     def queued_executors(self) -> list[tuple[str, SequentialIOExecutor]]:
         """Every executor with a queue, by its logical name."""

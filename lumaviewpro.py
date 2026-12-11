@@ -112,14 +112,6 @@ if __name__ == '__main__':
     if DEBUG_MODE:
         logger.info('[LVP Main  ] Debug mode is enabled.')
 
-    # A settings or installation file that cannot be used stops the launch by
-    # escaping: the crash hook logs it, and the packaged build's bootloader
-    # shows its message. Never a SystemExit here, which the bootloader treats
-    # as a deliberate stop and shows nothing for.
-    from _lumascope.modules.settings_init import load_lvp_settings
-
-    settings = load_lvp_settings(logger, installation_path)
-
     import _lumascope.modules.app_context as app_context
     import _lumascope.modules.common_utils as common_utils
     import _lumascope.modules.lvp_lock as lvp_lock
@@ -349,17 +341,9 @@ else:
 
 from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger, live_work
-from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
-from _lumascope.modules.app_config import (
-    load_mode as _load_mode,
-)
-from _lumascope.modules.exceptions import (
-    CatalogNameRefusedError,
-    ObjectiveUnknownError,
-    SessionClosingError,
-)
+from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
-from _lumascope.modules.settings_init import fall_back_to_template
 
 # Kivy Factory imports: the classes below are referenced from ui/lumaviewpro.kv
 # (and other .kv files Kivy loads at startup). Kivy's Builder.apply() resolves
@@ -507,11 +491,11 @@ class LumaViewProApp(TooltipMixin, App):
     # recorded for the next start.
     restart_after_close = False
 
-    # Bring-up's one outcome: the session the bring-up thread brought up, or
-    # what it raised. Set once, on that thread; the hand-over, the close and
-    # a bring-up popup's remedy all take the session from it, so nothing else
-    # holds it before the window's context does.
-    _bring_up: concurrent.futures.Future | None = None
+    # Bring-up's operation (``ScopeSession.start_create``), set once, on the
+    # Kivy thread; the hand-over, the close and a bring-up popup's remedy all
+    # take the session from it, so nothing else holds it before the window's
+    # context does.
+    _bring_up: 'Operation[ScopeSession] | None' = None
     _phase = _Phase.BRINGING_UP
     # What the window shows until the fit, written from bring-up's steps.
     _bring_up_view: BringUpView | None = None
@@ -533,8 +517,8 @@ class LumaViewProApp(TooltipMixin, App):
         holds the scope), when a raise reaching the loop ends the
         application. A member, not a lambda, so the close can remove it.
         """
-        schedule_ui_latest(
-            (self, 'run_state'), lambda dt: run_unasked(self.publish_run_state, 'RUN_STATE')
+        ScopeSession.post_state_to_ui(
+            (self, 'run_state'), lambda: run_unasked(self.publish_run_state, 'RUN_STATE')
         )
 
     def publish_run_state(self, dt: float = 0) -> None:
@@ -555,10 +539,6 @@ class LumaViewProApp(TooltipMixin, App):
         gui_logger.display('HOMING_BANNER', self.live_work.has(live_work.WorkKind.HOME))
         self._draw_run_controls()
         ctx.lumaview.draw_stop_button()
-        # The objective question is withheld while an activity holds the
-        # scope; this edge is the one that fires when the hold ends, so the
-        # question is asked again here rather than at the next turret move.
-        ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state()
 
     def _draw_run_controls(self) -> None:
         """Redraw each run control from its own run, on the same edge.
@@ -579,48 +559,21 @@ class LumaViewProApp(TooltipMixin, App):
     def on_start(self) -> None:
         """Kivy lifecycle hook: fires after build() and before the main loop runs; starts bring-up.
 
-        The scope is brought up on a daemon thread, so the window draws and
-        stays live meanwhile: daemon, so a crash on this thread is not held
-        open until bring-up returns, with the instance lock still bound;
-        every exit that must wait for it waits on ``_bring_up``.
+        The scope is brought up through ``ScopeSession.start_create``, off
+        this thread, so the window draws and stays live meanwhile; every
+        exit that must wait for it waits on ``_bring_up``.
         """
         schedule_ui_interval(report_ui_thread_hold, UI_HOLD_TICK_S, 'UI_HOLD')
         # The window's GL context is this thread's, so the GPU it draws on is
         # read here, before bring-up's thread hands it to the session.
         self._drawing_gpu = _the_drawing_gpu()
         _log_the_gl_context()
-        self._bring_up = concurrent.futures.Future()
-        threading.Thread(target=self._bring_up_on_its_thread, name='bring-up', daemon=True).start()
-        self._bring_up.add_done_callback(lambda done: schedule_ui(lambda dt: self._hand_over(done)))
+        self._start_bring_up()
 
         logger.info('[LVP Main  ] LumaViewProApp.on_start()')
 
         if app_runtime().frozen:
             pyi_splash.close()
-
-    def _prompt_objective_if_needed(self) -> None:
-        """Ask the objective question when the objective is unknowable.
-
-        Clock-deferred: a popup opened before the frame has rendered
-        appears under no window and is never seen. Called at startup and
-        again when the provisional-settings dialog resolves -- while
-        settings were provisional the question was suppressed because
-        its answer could not be kept.
-
-        The persisted protocol load is hung on the answer. Whether the
-        scope can perform that protocol depends on what the turret
-        carries, and on a turreted scope the slot at the current position
-        is only assigned once this question is answered -- so loading
-        first meant judging the protocol against a configuration that was
-        about to change.
-        """
-        vertical_control = ctx.motion_settings.ids['verticalcontrol_id']
-        Clock.schedule_once(
-            lambda dt: vertical_control.prompt_if_objective_unknown(
-                on_resolved=self._load_persisted_protocol_once
-            ),
-            0,
-        )
 
     def _bring_up_owes(self) -> list[str]:
         """What bring-up has not finished after the startup motion, for a walk waiting to start.
@@ -650,12 +603,17 @@ class LumaViewProApp(TooltipMixin, App):
     def _load_persisted_protocol_once(self) -> None:
         """Load the saved protocol, the first time the objective settles.
 
-        Latched because the objective question is asked from more than one
-        place: this startup path, the provisional-settings dialog
-        resolving, and the turret arriving at an unassigned slot. Each is
-        a legitimate reason to ask again; none is a reason to re-load the
-        saved protocol over whatever the user has done since, which a
-        naive continuation would do on every one of them.
+        The persisted protocol load is hung on the objective. Whether the
+        scope can perform that protocol depends on what the turret
+        carries, and on a turreted scope the slot at the current position
+        is only assigned once the objective question is answered -- so
+        loading first meant judging the protocol against a configuration
+        that was about to change.
+
+        Latched because the objective settles more than once: each answer,
+        each cancel, each time the question goes away. None is a reason to
+        re-load the saved protocol over whatever the user has done since,
+        which a naive continuation would do on every one of them.
 
         The latch is set BEFORE the load rather than after, so a load that
         raises does not leave the door open for the next question to try
@@ -696,13 +654,10 @@ class LumaViewProApp(TooltipMixin, App):
             # The retire is a file rename that can fail under a Windows
             # AV/indexer lock. The session still says provisional then, so
             # the question is put back -- nothing is saved until it is
-            # resolved. Otherwise settings can be kept again, so the
-            # objective question suppressed while they were provisional is
-            # asked now.
+            # resolved. Otherwise the Session tells the objective question
+            # it withheld while they were provisional.
             if ctx.session.bring_up_record.settings_set_aside is not None:
                 self._ask_about_rejected_settings()
-            else:
-                self._prompt_objective_if_needed()
 
         def _revert():
             run_reported(ctx.session.retire_set_aside_settings, _after_revert, 'USE_DEFAULTS')
@@ -834,31 +789,16 @@ class LumaViewProApp(TooltipMixin, App):
         root.add_widget(self._bring_up_view)
         return root
 
-    def _bring_up_on_its_thread(self) -> None:
-        """The bring-up thread's one job: bring the session up as the GUI and set the outcome on ``_bring_up``.
+    def _start_bring_up(self) -> None:
+        """Start composing the session, as the GUI, and post its end to the hand-over.
 
-        The thread decides nothing: what it raised is the future's, raised
-        again by the hand-over on the Kivy thread.
+        On the Kivy thread. The installation's settings are left to the
+        start, which reads them, recovers a file it cannot use on the
+        shipped defaults, and saves them to the installation's file, or to
+        none when simulating. Each step bring-up reports is shown on the
+        bring-up view, the newest one only when the Kivy thread is late.
         """
         from _lumascope.modules.caller import Caller, calling
-
-        try:
-            with calling(Caller.GUI):
-                session = self._bring_up_the_session()
-        except BaseException as raised:
-            self._bring_up.set_exception(raised)
-        else:
-            self._bring_up.set_result(session)
-
-    def _bring_up_the_session(self) -> 'ScopeSession':
-        """Compose the session, on the shipped template if the stored settings cannot configure the scope.
-
-        Runs on the bring-up thread. Each step bring-up reports is shown on
-        the bring-up view, the newest one only when the Kivy thread is late.
-        """
-        # Read before the factory, which a plugin may then turn on; the
-        # fallback's second compose starts from the same mode.
-        engineering_mode = _load_mode(settings)
 
         # The popups are one subscriber to the session's outcomes, given to
         # the factory below so it hears bring-up: the factory registers it
@@ -868,8 +808,8 @@ class LumaViewProApp(TooltipMixin, App):
         from ui.notification_popup import notification_popup_bridge
 
         def on_progress(percent: float, step: str | None) -> None:
-            schedule_ui_latest(
-                (self, 'bring_up_step'), lambda dt: self._show_bring_up_step(percent, step)
+            ScopeSession.post_state_to_ui(
+                (self, 'bring_up_step'), lambda: self._show_bring_up_step(percent, step)
             )
 
         # The Session composes the instrument -- the scope (the camera
@@ -881,43 +821,20 @@ class LumaViewProApp(TooltipMixin, App):
         # warning is gated off: the GUI ships in the same commit as
         # the API, so it has nothing to tell it and would only reach
         # the user's console. A raise inside the factory tears down
-        # what it had started before it reaches here.
-        def _compose(from_settings: dict) -> ScopeSession:
-            return ScopeSession.create(
-                settings=from_settings,
+        # what it had started before the operation settles with it.
+        with calling(Caller.GUI):
+            self._bring_up = ScopeSession.start_create(
                 installation_path=installation_path,
                 simulate=simulate_mode,
                 warn_pre_release=False,
-                engineering_mode=engineering_mode,
                 simulated_scope=simulated_scope,
                 outcome_listener=notification_popup_bridge,
-                settings_file=ScopeSession.user_settings_file(installation_path),
                 on_progress=on_progress,
                 drawing_gpu=self._drawing_gpu,
             )
-
-        # A stored value the scope refuses to be configured from -- a model
-        # the installation's catalogue does not list, an objective it does
-        # not hold -- reaches here as that refusal, and there is nothing
-        # above the bring-up to catch it, so without this the app does not
-        # launch at all. Come up on the shipped template instead, the same
-        # recovery settings_init already runs for an unreadable
-        # current.json. Only these: a program or installation defect is
-        # not repaired by the template, which would hide it behind a
-        # provisional session. The user's file is NOT repaired: a value we
-        # cannot interpret is not a value we may overwrite. The factory has
-        # reported the refusal, shown once, before the fallback's settings
-        # question; a raise out of here is the process's crash, which the
-        # crash hook names by the outcome the factory logged.
-        try:
-            return _compose(settings)
-        except (
-            CatalogNameRefusedError,
-            ObjectiveUnknownError,
-        ) as unusable:
-            # The template, with the session marked provisional, so every
-            # save raises until the user resolves it.
-            return _compose(fall_back_to_template(logger, installation_path, str(unusable)))
+        self._bring_up.add_done_callback(
+            lambda done: ScopeSession.post_to_ui(lambda: self._hand_over(done))
+        )
 
     def _show_bring_up_step(self, percent: float, step: str | None) -> None:
         """Show bring-up's step on the bring-up view, and in the close's popup while a close waits on it."""
@@ -930,14 +847,16 @@ class LumaViewProApp(TooltipMixin, App):
         """The close's message while it waits for bring-up: what bring-up is doing."""
         return f'Closing LumaViewPro once the scope is up.\n{self._bring_up_view.step}'
 
-    def _hand_over(self, done: concurrent.futures.Future) -> None:
+    def _hand_over(self, done: 'Operation[ScopeSession]') -> None:
         """Hand the session bring-up made to the close, if one began while it ran, else to the fit; once, on the Kivy thread.
 
         A raise from bring-up is raised here, so it ends the process through
-        the crash hook, as a raise from ``build()`` did. ``_closing_begun`` is
-        written and read only on this thread, so a close lands either before
-        this (it takes the session here) or after it (the fit has run, and
-        the window's own close runs).
+        the crash hook, as a raise from ``build()`` did: the start has
+        recovered every stored value the shipped defaults can stand in for,
+        and reported what it raises. ``_closing_begun`` is written and read
+        only on this thread, so a close lands either before this (it takes
+        the session here) or after it (the fit has run, and the window's own
+        close runs).
         """
         session = done.result()
         if self._closing_begun:
@@ -956,11 +875,13 @@ class LumaViewProApp(TooltipMixin, App):
         process (``_hand_over``).
         """
 
-        def _brought_up(done: concurrent.futures.Future) -> None:
+        def _on_the_kivy_thread(done: 'Operation[ScopeSession]') -> None:
             if done.exception() is None:
-                schedule_ui(lambda dt: use(done.result()))
+                use(done.result())
 
-        self._bring_up.add_done_callback(_brought_up)
+        self._bring_up.add_done_callback(
+            lambda done: ScopeSession.post_to_ui(lambda: _on_the_kivy_thread(done))
+        )
 
     def _fit(self, session: 'ScopeSession') -> None:
         """Build the control surface over the session and put it in the window's root; then start it.
@@ -1225,14 +1146,14 @@ class LumaViewProApp(TooltipMixin, App):
             # finishes, so a raise here is a start that failed.
             if walk is not None:
                 start_the_walk()
-            ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state(prompt=False)
+            vertical_control = ctx.motion_settings.ids['verticalcontrol_id']
+            vertical_control.show_turret_state()
 
-            # Both startup questions may only fire once the session is up and
-            # the frame has rendered; each helper owns its own deferral. The
+            # Both startup questions wait for the startup motion's end. The
             # settings question comes first -- while it is unresolved, every
-            # save is refused and the objective prompt suppresses itself.
+            # save is refused and the Session withholds the objective one.
             self._ask_about_rejected_settings()
-            self._prompt_objective_if_needed()
+            vertical_control.start_asking(self._load_persisted_protocol_once)
 
             # Objective and LEDs are set by scope.initialize() during load_settings();
             # the shown channel's settings are applied by the Session's bring-up.
@@ -1270,7 +1191,9 @@ class LumaViewProApp(TooltipMixin, App):
         from ui.ui_helpers import move_home_cb
 
         started = ctx.session.start_startup_motion()
-        started.add_done_callback(lambda done: schedule_ui(lambda dt: startup_motion_settled(done)))
+        started.add_done_callback(
+            lambda done: ScopeSession.post_to_ui(lambda: startup_motion_settled(done))
+        )
 
     def _on_resize(self, window, w: int, h: int) -> None:
         """Kivy on_resize hook: re-evaluate motion / image settings layout."""
@@ -1603,10 +1526,30 @@ class LumaViewProApp(TooltipMixin, App):
         """Kivy lifecycle hook: close the session if no close did."""
         logger.info('[LVP Main  ] LumaViewProApp.on_stop()')
 
-        # A bring-up still running is waited for: a platform quit during
-        # bring-up closes the session it brings up, once it exists.
-        session = self._bring_up.result()
-        if session.live_work.lifecycle != live_work.SessionLifecycle.CLOSED:
+        # A bring-up still running is stopped, and waited for: a platform
+        # quit has a deadline, and bring-up ends at its next step, the
+        # shipped defaults' bring-up included, tearing down what it had made;
+        # past its last step it settles with the session, closed below. The
+        # loop has ended, so what is posted to this thread from here on runs
+        # nowhere, as with Kivy's stopped Clock: the hand-over never fits.
+        # With no UI thread named, the wait on this thread is not refused.
+        bring_up = self._bring_up
+        if not bring_up.done():
+            from _lumascope.modules.ui_queue import UiDispatcher
+
+            self._closing_begun = True
+            ScopeSession.set_ui_dispatcher(
+                UiDispatcher(schedule=lambda func, delay: None, thread=None)
+            )
+            bring_up.stop()
+        if bring_up.exception() is not None:
+            # Reported by the factory, which tore down what it had made:
+            # there is no session to close.
+            logger.info(
+                f'[LVP Main  ] bring-up ended with {bring_up.exception()!r}; nothing to close'
+            )
+        elif bring_up.result().live_work.lifecycle != live_work.SessionLifecycle.CLOSED:
+            session = bring_up.result()
             # Reached without the window's close -- a platform quit -- or
             # after a close that raised part-way: the close runs here, on
             # this thread, and nothing draws while it waits. A close still

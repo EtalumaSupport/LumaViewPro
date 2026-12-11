@@ -680,14 +680,18 @@ class TestTheSessionsMembers:
 
     # Never confirmed for this light path, so the question is owed.
     @pytest.mark.parametrize('sim_session', [{'objective_confirmed': None}], indirect=True)
-    def test_the_objective_question_is_put_to_the_holder_and_not_to_anyone_else(self, sim_session):
+    def test_the_objective_question_is_withheld_from_every_client_while_a_session_is_held(
+        self, sim_session
+    ):
         assert sim_session.objective_question is not None
         with calling(Caller.REST):
             session_id = sim_session.take_control('plate reader').control_session_id
 
         assert sim_session.objective_question is None, 'its answer would be refused'
         with sim_session.acting_in_control(session_id):
-            assert sim_session.objective_question is not None
+            assert sim_session.objective_question is None, "one answer, the holder's too"
+        sim_session.end_control(session_id)
+        assert sim_session.objective_question is not None
 
     def test_the_controls_lock_names_the_session_and_nothing_runs(self, sim_session):
         _take_on(sim_session)

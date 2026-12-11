@@ -42,7 +42,9 @@ TRAVEL_DELAYS_S = (0.0, 0.05, 0.15)
 
 
 def _still(session):
-    stills = session.manual_capture.start_save_still().result(timeout=60)
+    stills = session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
+        timeout=60
+    )
     return stills[0].file
 
 
