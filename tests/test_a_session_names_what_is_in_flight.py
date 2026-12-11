@@ -29,6 +29,10 @@ def session():
         complete_settings(microscope='LS850'), simulate=True, warn_pre_release=False
     )
     assert s.io_executor.wait_for_idle(HELD_S), 'bring-up left the IO lane busy'
+    # Bring-up's own settings writes and claim edges each queue an ask there.
+    assert s.executor_bundle.objective_question_executor.wait_for_idle(HELD_S), (
+        "bring-up left the objective question's worker busy"
+    )
     yield s
     s.shutdown()
 

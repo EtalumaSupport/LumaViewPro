@@ -63,10 +63,14 @@ refuses; never guess a name, and never hard-code a range the API answers.
 4. Then session.start_startup_motion(). A move before it is refused, since
    the position is unknown, and until its Operation is done it holds the
    scope: a move or a capture is refused.
-5. When session.objective_question is not None, ask the person and send the
-   answer, session.confirm_objective(objective_id, slot=question.turret_slot),
-   as a request (rule 6). Never disable a control on your own reading of the
-   scope: a control is live once the session exists, and a still asked
+5. Subscribe with session.add_objective_question_listener before the startup
+   motion. When it tells a question, ask the person and send the answer,
+   session.confirm_objective(objective_id, slot=question.turret_slot), as a
+   request (rule 6); when it tells None, do nothing. It tells the startup
+   motion's answer once at the motion's end, and each change after, so the
+   window never works out when to read session.objective_question. Never
+   disable a control on your own reading of the scope: a control is live
+   once the session exists, and a still asked
    before the answer, or a move while the startup motion runs, is refused,
    and the refusal is shown (rule 7). To gray controls while the scope is
    busy, show session.controls_lock, re-read when

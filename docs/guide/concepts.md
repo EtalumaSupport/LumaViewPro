@@ -289,7 +289,12 @@ client can home again.
   the slot holds none).
 - **The objective question.** Where nobody has said which objective is in the
   light path, the session asks rather than guesses. `objective_question`
-  answers the question owed, or None, and `confirm_objective` answers it.
+  answers the question owed, or None while none can be asked (a run or a
+  control session holds the scope, the turret is between slots), and
+  `confirm_objective` answers it. A window follows it with
+  `add_objective_question_listener` (`objective_question` on the event
+  stream), told the startup motion's answer at its end and each change of the
+  answer after, whatever caused it.
   `current_slot_objective_question` always answers, proposing the objective the
   scope already knows once one is confirmed, so a script that confirms
   whatever is asked needs no branch. On a

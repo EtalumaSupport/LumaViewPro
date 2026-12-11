@@ -26,6 +26,7 @@ import copy
 import dataclasses
 import datetime
 import enum
+import functools
 import os
 import pathlib
 import stat
@@ -450,6 +451,19 @@ class ObjectiveQuestion:
     turret_slot: int | None
     proposed: str
     choices: tuple[str, ...]
+
+
+@api_fields('question')
+@dataclasses.dataclass(frozen=True)
+class ObjectiveQuestionChanged:
+    """An objective question event: ``objective_question``'s answer after a change of it.
+
+    Attributes:
+        question: The question to ask a person now, or None when nothing
+            can be asked now.
+    """
+
+    question: ObjectiveQuestion | None
 
 
 @api_fields('run_named', 'control_named', 'recording')
@@ -969,6 +983,16 @@ class ScopeSession:
         # BF, and so does the store.
         self._shown_channel = common_utils.DEFAULT_CHANNEL
         self._shown_channel_listeners: list = []
+        # The objective question as last told, the event's one store: None
+        # until the first startup motion ends, and written only by the
+        # bundle's OBJECTIVE_QUESTION worker, which asks one at a time, so the
+        # answer told last is the answer now. A listener added after the first
+        # tell is ungreeted until its own tell of the answer, and a change
+        # passes it by meanwhile, so it hears each answer once.
+        self._objective_question_lock = threading.Lock()
+        self._objective_question_told: ObjectiveQuestionChanged | None = None
+        self._objective_question_listeners: list = []
+        self._objective_question_ungreeted: list = []
         # The channel shown as a run's first lit step found it, shown again
         # once the run's cleanup has restored the camera; None outside a run
         # whose steps have lit. Written and read on the protocol thread.
@@ -1938,6 +1962,9 @@ class ScopeSession:
 
         self._last_step_gone_to = None
         notifications.tell_listeners(list(self._run_state_listeners), category='Run State')
+        # A grant or release, of an activity or a control session, can
+        # withhold the question or free it.
+        self._ask_objective_question_again()
 
     @api(in_process=True, event=Notification)
     def add_outcome_listener(self, listener: Callable[['Notification'], None]) -> None:
@@ -6772,6 +6799,10 @@ class ScopeSession:
         # The turret's assignments and the selected objective are settings,
         # so a stored batch may change the optics the scope now tells.
         self.add_settings_listener(lambda _changed: self.scope.runtime_state.ask_optics_again())
+        # The confirmation and the turret's assignments are settings, and the
+        # turret's slot is the motion's; either may change the question owed.
+        self.add_settings_listener(lambda _changed: self._ask_objective_question_again())
+        self.scope.motion.add_turret_listener(lambda _changed: self._ask_objective_question_again())
 
     @api(in_process=True)
     @property
@@ -7274,6 +7305,8 @@ class ScopeSession:
                 return None
             retired = settings_init.retire_rejected_current_json(self._set_aside[0])
             self._set_aside = None
+        # Provisional settings withheld the question: it may be owed now.
+        self._ask_objective_question_again()
         return retired
 
     def capture_settings_snapshot(self) -> dict:
@@ -7304,22 +7337,28 @@ class ScopeSession:
     @api
     @property
     def objective_question(self) -> 'ObjectiveQuestion | None':
-        """The question to ask a person before a capture can be stamped with an objective, or None when none is owed.
+        """The question to ask a person before a capture can be stamped with an objective, or None when none can be asked now.
 
         Owed when no person has confirmed the objective for this scope's
         light path, or the turret slot in the light path has no objective.
         Withheld (None) with no hardware, while settings are provisional,
-        while an activity holds the scope, or while another client holds
-        the control session: an answer would be refused or lost, so ask
-        again when that ends. Answer through
+        while an activity holds the scope, or while any control session is
+        held, its holder's included: an answer would be refused or lost.
+        None too while the turret is in no known slot: there is no slot to
+        answer for until it lands. The answer is the same whichever client
+        reads it. ``add_objective_question_listener`` tells each change of
+        it, so a window asks when it is told a question and never works out
+        when to read. Answer through
         ``confirm_objective(question.proposed, slot=question.turret_slot)``.
 
         Raises:
-            ObjectiveUnknownError: ``'slot_unknown'``, the objective is not
-                confirmed for this light path and the turret model's slot is
-                unknown -- there is no slot to answer for until the turret is
-                homed or moved.
+            Nothing.
         """
+        return self._objective_question_now()[0]
+
+    def _objective_question_now(self) -> 'tuple[ObjectiveQuestion | None, str | None]':
+        # The one derivation of the question: the answer, and why it is
+        # withheld when one is owed and none can be asked.
         has_turret = self.scope.capabilities.has_turret
         unconfirmed = not self.scope.runtime_state.objective_confirmed()
         slots = self._settings['turret_objectives']
@@ -7330,33 +7369,148 @@ class ScopeSession:
         # The objective is unknown meanwhile, and captures refuse with why.
         slot_unassigned = has_turret and slot is not None and slots.get(slot) is None
         if not (unconfirmed or slot_unassigned):
-            return None
+            return None, None
         if self.scope.no_hardware:
-            logger.info('[Session  ] objective question withheld -- no hardware this session')
-            return None
+            return None, 'no hardware this session'
         if self._set_aside is not None:
-            logger.info(
-                '[Session  ] objective question deferred -- settings are provisional and '
-                'the answer could not be kept'
-            )
-            return None
+            return None, 'settings are provisional and the answer could not be kept'
         holder = self._activity_claim.owner
         if holder is not None:
-            logger.info(
-                f'[Session  ] objective question deferred -- a {holder} holds the scope and '
-                'would refuse the answer'
-            )
-            return None
-        control = self._activity_claim.refusing_control(current_taking())
+            return None, f'a {holder} holds the scope and would refuse the answer'
+        # Any session, its holder's too: the answer is one for every client,
+        # and the holder took control for its own work. It can still ask on
+        # purpose, through current_slot_objective_question.
+        control = self._activity_claim.control
         if control is not None:
-            logger.info(
-                f'[Session  ] objective question deferred -- "{control.name}" has control '
-                'and would refuse the answer'
-            )
-            return None
+            return None, f'"{control.name}" has control'
         if has_turret and slot is None:
-            raise ObjectiveUnknownError('slot_unknown')
-        return self._objective_question_at(slot)
+            return None, 'the turret is in no known slot'
+        return self._objective_question_at(slot), None
+
+    @api(in_process=True, event=ObjectiveQuestionChanged)
+    def add_objective_question_listener(
+        self, listener: Callable[[ObjectiveQuestionChanged], None]
+    ) -> None:
+        """Tell ``listener`` each change of ``objective_question``'s answer, whatever changed it.
+
+        The listener is called with an ``ObjectiveQuestionChanged`` holding
+        the answer after the change: a question to ask the person, or None
+        when nothing can be asked now. Told once per change of the answer,
+        never for a cause that left it as it was: the turret landing on a
+        slot with no assignment, an answer given, a run, a home or another
+        activity taking the scope or releasing it, a control session taken
+        or ended, provisional settings retired.
+
+        Nothing is told before the session's first startup motion ends
+        (``start_startup_motion``). At its end every listener is told the
+        answer then, None too, so a window hears the startup's answer
+        exactly once. A listener added after that is told the answer now,
+        once, and each change from then on. A window shows the question when
+        told one and does nothing on None; it is told when one can be asked.
+        Over REST, the event stream sends each change as
+        ``objective_question`` from when a reader connects, so a client
+        reads ``objective_question`` once when it connects.
+
+        It fires on the session's own worker, so a listener hands any UI
+        work to its own UI thread and never waits.
+
+        Args:
+            listener: ``callable(changed: ObjectiveQuestionChanged)``
+
+        Raises:
+            Nothing.
+        """
+        with self._objective_question_lock:
+            self._objective_question_listeners.append(listener)
+            if self._objective_question_told is None:
+                return
+            self._objective_question_ungreeted.append(listener)
+        self._on_the_objective_question_worker(
+            functools.partial(self._greet_with_the_objective_question, listener)
+        )
+
+    @api(in_process=True)
+    def remove_objective_question_listener(
+        self, listener: Callable[[ObjectiveQuestionChanged], None]
+    ) -> None:
+        """Stop telling ``listener``; a listener never added is a no-op.
+
+        Args:
+            listener: The callable ``add_objective_question_listener``
+                registered.
+
+        Raises:
+            Nothing.
+        """
+        with self._objective_question_lock:
+            for held in (self._objective_question_listeners, self._objective_question_ungreeted):
+                with contextlib.suppress(ValueError):
+                    held.remove(listener)
+
+    def _ask_objective_question_again(self) -> None:
+        """Queue an ask of ``objective_question`` on its worker, told when the answer changed.
+
+        Called at each change of one of the answer's inputs, from the thread
+        that changed it. Queued even before the first tell, which the worker
+        then passes over: an ask dropped on the caller's side could miss a
+        change made while the first tell reads.
+        """
+        self._on_the_objective_question_worker(self._tell_the_objective_question)
+
+    def _tell_the_first_objective_question(self) -> None:
+        """At a startup motion's end, after its claim is released, queue the first tell.
+
+        A later startup motion's end tells nothing of its own: the asks
+        tell each change from the first tell on.
+        """
+        self._on_the_objective_question_worker(
+            functools.partial(self._tell_the_objective_question, first=True)
+        )
+
+    def _on_the_objective_question_worker(self, action: Callable[[], None]) -> None:
+        try:
+            self.executor_bundle.objective_question_executor.submit(
+                IOTask(
+                    action=functools.partial(notifications.reported, action, category='Objective')
+                ),
+                'objective_question',
+            )
+        except SessionClosingError:
+            # The session is closing: nothing is left to tell.
+            return
+
+    def _tell_the_objective_question(self, *, first: bool = False) -> None:
+        # On the OBJECTIVE_QUESTION worker alone.
+        question, withheld = self._objective_question_now()
+        with self._objective_question_lock:
+            told = self._objective_question_told
+            if first:
+                if told is not None:
+                    return
+            elif told is None or told.question == question:
+                return
+            changed = ObjectiveQuestionChanged(question)
+            self._objective_question_told = changed
+            listeners = [
+                listener
+                for listener in self._objective_question_listeners
+                if listener not in self._objective_question_ungreeted
+            ]
+        if withheld is not None:
+            logger.info(f'[Session  ] objective question withheld -- {withheld}')
+        notifications.tell_listeners(listeners, changed, category='Objective')
+
+    def _greet_with_the_objective_question(
+        self, listener: Callable[[ObjectiveQuestionChanged], None]
+    ) -> None:
+        # On the OBJECTIVE_QUESTION worker alone: the answer told last, to a
+        # listener added after the first tell and not removed since.
+        with self._objective_question_lock:
+            if listener not in self._objective_question_ungreeted:
+                return
+            self._objective_question_ungreeted.remove(listener)
+            told = self._objective_question_told
+        notifications.tell_listeners([listener], told, category='Objective')
 
     @api
     @property
@@ -8351,9 +8505,13 @@ class ScopeSession:
         from _lumascope.lib import log_helpers
 
         def skip(why: str) -> None:
-            logger.info(f'startup motion skipped: {why}')
-            log_helpers.end_bring_up()
-            self._take_the_host_reading()
+            try:
+                logger.info(f'startup motion skipped: {why}')
+                log_helpers.end_bring_up()
+                self._take_the_host_reading()
+            finally:
+                # Before the operation settles, as the motion's is queued.
+                self._tell_the_first_objective_question()
 
         # On the diagnostics lane, because the host reading walks every
         # process and a GUI asks for the motion on its UI thread. Counted
@@ -8400,6 +8558,9 @@ class ScopeSession:
         # Marked running before the lane holds it, so only the lane settles
         # it and nothing cancels it beside the claim.
         waiter.set_running_or_notify_cancel()
+        # The lane settles the waiter after the body has released the claim,
+        # so the first tell finds the scope free of the motion's home.
+        waiter.add_done_callback(lambda _settled: self._tell_the_first_objective_question())
         try:
             with acting(taking):
                 self.executor_bundle.diagnostics_executor.submit(

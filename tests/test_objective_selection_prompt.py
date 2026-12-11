@@ -450,13 +450,13 @@ def test_an_empty_slot_renders_its_position_bracketed_from_the_start():
         assert f"text: '< {slot} >'" in kv, f'turret button {slot} lost its bracketed position'
 
 
-class TestAnUnknownSlotSaysWhatHappensNext:
-    """With the turret in no known slot there is no slot to ask about. The
-    Session's refusal is shown in its own words, naming why and the remedy;
-    a capture asked for meanwhile is refused at the capture -- an unknown
-    objective is never stamped as a guessed scale."""
+class TestAnUnknownSlotAsksNothingYet:
+    """With the turret in no known slot there is no slot to ask about: the
+    Session answers no question, so nothing is put up, and a capture asked
+    for meanwhile is refused at the capture with why -- an unknown objective
+    is never stamped as a guessed scale."""
 
-    def test_the_popup_names_the_reason_and_the_refusal_is_real(
+    def test_nothing_is_put_up_and_the_capture_is_refused_slot_unknown(
         self, monkeypatch, tmp_path, centre_posts
     ):
         from _lumascope.modules.exceptions import ObjectiveUnknownError
@@ -476,14 +476,12 @@ class TestAnUnknownSlotSaysWhatHappensNext:
             h.prompt()
 
             assert h.popups == [] and h.error_popups == []
-            assert [n.title for n in centre_posts] == ['Objective Unknown']
-            message = centre_posts[0].detail
-            assert 'home the scope' in message
-            assert 'may be wrong' not in message
+            assert centre_posts == []
 
-            with pytest.raises(ObjectiveUnknownError):
+            with pytest.raises(ObjectiveUnknownError) as excinfo:
                 session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
                     timeout=30
                 )
+            assert excinfo.value.reason == 'slot_unknown'
         finally:
             session.shutdown()
