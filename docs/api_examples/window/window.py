@@ -118,6 +118,7 @@ class Window:
         # only _bring_up_ended knows whether there is a session to close.
         self.bring_up_answered = False
         self.scan = None
+        self.objective_dialog = None
         self._photo = None
 
         self._build(root)
@@ -204,6 +205,11 @@ class Window:
         # press the scope cannot take yet is refused, and the refusal shown.
         for button in self.buttons.values():
             button.configure(state='normal')
+        # Heard before the startup motion, which tells its answer once at
+        # its end: from then on each change of the answer is told, whatever
+        # caused it (the turret moved to a slot with no objective, an answer
+        # given elsewhere), so the window never works out when to ask.
+        self.session.add_objective_question_listener(self._objective_told)
         # The startup motion first: a move before it is refused, since the
         # position is unknown, and while it runs it holds the scope, so a
         # move or a capture is refused. Its starting form, since the waiting
@@ -216,7 +222,15 @@ class Window:
             return
         session = self.session
         self.started = True
-        self.status.configure(text='Ready.')
+        # The motion ends whether or not its home did: an axis it could not
+        # home has no position, and a move of it is refused until it is homed.
+        unknown = session.scope.motion.axes_without_position
+        if unknown:
+            self.status.configure(
+                text='No position, the home failed: ' + ', '.join(unknown) + '; see the notices.'
+            )
+        else:
+            self.status.configure(text='Ready.')
         # A position is a state: however fast the stage reports, one draw
         # waits, and it reads the newest position.
         session.scope.motion.add_position_listener(
@@ -239,6 +253,12 @@ class Window:
         if notice.shown:
             line = f'{notice.heading}: {notice.detail}'
             ScopeSession.post_to_ui(lambda: self.notices.insert('end', line))
+
+    def _objective_told(self, changed) -> None:
+        """On the session's worker: the objective question's answer now, a state, so only the newest is shown."""
+        ScopeSession.post_state_to_ui(
+            (self, 'objective'), lambda: self._ask_objective(changed.question)
+        )
 
     def _frame(self, frame) -> None:
         """On the camera's thread: the frame, shrunk and 8-bit, posted as the newest to draw."""
@@ -280,13 +300,12 @@ class Window:
         """The settings question, when the user's file could not be used and the defaults stand in.
 
         The session is provisional until the person answers: nothing is
-        saved, and the objective question waits (``objective_question`` is
-        None meanwhile), so it is asked once this one is answered.
+        saved, and the objective question waits, so its listener is told the
+        question once the defaults are kept.
         """
         session = self.session
         set_aside = session.bring_up_record.settings_set_aside
         if set_aside is None:
-            self._ask_objective()
             return
         ask = tk.Toplevel(self.root)
         ask.title('Your settings could not be used')
@@ -300,9 +319,7 @@ class Window:
 
         def keep() -> None:
             ask.destroy()
-            self.request(
-                session.retire_set_aside_settings, 'USE_DEFAULTS', redraw=self._ask_objective
-            )
+            self.request(session.retire_set_aside_settings, 'USE_DEFAULTS')
 
         def quit_() -> None:
             ask.destroy()
@@ -311,12 +328,20 @@ class Window:
         ttk.Button(ask, text='Keep the defaults', command=keep).pack(side='left', padx=8, pady=4)
         ttk.Button(ask, text='Quit', command=quit_).pack(side='left', padx=8, pady=4)
 
-    def _ask_objective(self) -> None:
-        """The objective question, when the API owes it: a still and a scan are refused until it is answered."""
-        session = self.session
-        question = session.objective_question
-        if question is None:
+    def _ask_objective(self, question) -> None:
+        """The objective question told: a still and a scan are refused until it is answered.
+
+        One box, for the newest answer: a box open is closed first, and when
+        the answer is None no new one opens, since an answer sent from the
+        old box would be refused or stale (a control session held elsewhere,
+        an answer given elsewhere).
+        """
+        if self.objective_dialog is not None and self.objective_dialog.winfo_exists():
+            self.objective_dialog.destroy()
+        self.objective_dialog = None
+        if question is None or self.closing:
             return
+        session = self.session
         ask = tk.Toplevel(self.root)
         ask.title('Which objective is mounted?')
         picked = tk.StringVar(value=question.proposed)
@@ -424,6 +449,7 @@ class Window:
 
     def _close_session(self) -> None:
         session = self.session
+        session.remove_objective_question_listener(self._objective_told)
         session.scope.imaging.remove_frame_listener(self._frame)
         # After the person's earlier requests, in order; the window goes on
         # taking deliveries meanwhile, and says what is still finishing.
