@@ -108,12 +108,13 @@ build saved). The mode is off unless
 turns it on; read it before you rely on a name. With
 `separate_folder_per_channel` set, it is in a folder per channel under
 `Manual/`. The live folder is `live_folder` in the settings, set by
-`session.set_live_folder(folder)`, which creates it. The channel's stored
-`false_color` setting (`<channel>.false_color`, the false-color toggle of
-LumaViewPro's channel controls) decides how the file is rendered: on, it
-carries the channel's color for display ([Saved files](#saved-files)); off,
-it is gray. A manual recording follows the same setting. It changes how the
-file is shown, never what it records.
+`session.set_live_folder(folder)`, which creates it. A fluorescence or
+luminescence channel's stored `false_color` setting (`<channel>.false_color`,
+the false-color toggle of LumaViewPro's channel controls) decides how the file
+is rendered: on, it carries the channel's color for display
+([Saved files](#saved-files)); off, it is gray. A manual recording follows
+the same setting. It changes how the file is shown, never what it records. A
+transmitted channel (BF, PC, DF) has no `false_color`, and its file is gray.
 
 ```python
 scope.motion.move_to_well('B2')

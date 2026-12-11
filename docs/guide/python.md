@@ -272,7 +272,11 @@ them all. Each carries the outcome's `reason` and `cause`, so a listener
 branches on them as a caller does on a raised refusal. A report made with no
 outcome behind it has kind `unclassified` and no `cause`. A quiet outcome is
 never delivered. `fatal` marks one that reaches a person even while an
-unattended run mutes the rest.
+unattended run mutes the rest. A notice also carries its `notice_level`
+(`warning`, `caution` or `none`; None for any other kind), and a display heads
+it with `heading`: `Warning: <title>` or `Caution: <title>` at those levels,
+else the title. Over REST the event carries `notice_level` and `title`, from
+which a client composes the same heading.
 
 ```python
 heard = []
@@ -280,7 +284,7 @@ heard = []
 def on_outcome(note):
     heard.append(note)
     if note.shown:
-        print(note.kind, note.title, '--', note.detail)
+        print(note.kind, note.heading, '--', note.detail)
 
 session.add_outcome_listener(on_outcome)
 ```
@@ -382,7 +386,9 @@ its per-step events, which stay with its starter.
 
 ## Operations
 
-**An Operation** is what every `start_` member returns. It is typed by what its
+**An Operation** is what every `start_` member returns. It is a
+`concurrent.futures.Future`, so `concurrent.futures.wait` and `as_completed`
+take it as they take any other. It is typed by what its
 `result()` answers: `Operation[RunOutcome]` for a run, `Operation[None]` for a
 move or a home, `Operation[tuple[SavedStill, ...]]` for a still and
 `Operation[RecordingFinished]` for a recording (its `end_reason`, how long

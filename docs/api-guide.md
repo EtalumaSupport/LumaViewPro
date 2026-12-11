@@ -41,8 +41,8 @@ sample, the stage, focus and objective turret that move it, and the camera that
 images it. It runs as a desktop application, and the API it is built on is open
 to your own programs:
 
-- **Python**, in the same process: a script, a notebook, MATLAB calling Python,
-  or a plugin loaded into LumaViewPro.
+- **Python**, in the same process: a script, a notebook, or a
+  plugin loaded into LumaViewPro.
 - **REST**, over HTTP from any language: a server LumaViewPro starts beside its
   window, or one you start without a window at all.
 

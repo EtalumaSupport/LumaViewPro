@@ -298,3 +298,14 @@ refused (`'post_processing_running'`), and so is a recording's.
 `start_enhance` and `start_count_cells` start the same work and return its
 `Operation` at once, the form a REST client calls and reads as a job. None
 has a stop.
+
+A form that tunes a cell-count method before it counts a folder previews it
+on one image, in process: `read_cell_count_image(file_path)` reads the image
+once, with its depth, channel and scale, and
+`preview_cell_count(image, method)` counts it as `count_cells` would count
+that file, answering the outlines and the counts. The default method is
+`default_cell_count_method`; `cell_count_size_scale(method, ...)` answers
+the scale a method counts at and what its size sliders stand for; and
+`graph_options(results, x=..., y=...)` the columns of a results file a graph
+can take, and the trendlines the axes chosen so far take. Each runs on the
+caller's thread, not behind a build.

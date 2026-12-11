@@ -214,6 +214,18 @@ runs only its fast tier, said once as "Simulator on the Fast Tier"
 end before its Stop is pressed. Until 4.0 ships, bring-up also prints a
 `FutureWarning` that the API is pre-release; it is not a fault.
 
+The window's controls read their state from the session, never from a copy
+of their own. `session.something_to_stop` says whether
+`scope.motion.stop_motion` has anything to stop now, the read a STOP button
+lights on. `session.add_shown_channel_listener` tells the `ShownChannel` each
+time the shown channel moves, or the session lights or darkens it (over REST
+the stream's `shown_channel` event). `session.channel_sliders(channel)`
+answers where a channel's gain, exposure, illumination and video-duration
+sliders start and stop, and their steps; `session.channel_colors` the color each channel is shown and
+written in. `session.clamped_channels` names the channels whose stored gain,
+exposure or current the attached hardware cannot reach, so the window can
+show the stored value beside the one applied.
+
 ## On a real scope
 
 The same program drives a real scope with `simulate=False`, the default.
