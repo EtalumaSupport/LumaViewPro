@@ -41,6 +41,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.firmware_packages import FirmwarePackage
 from _lumascope.drivers.serial_backend import SerialBackend
+from _lumascope.lib.lumascope_error import system_words
 
 # Under LVP, never ``__name__``: a session's logging hangs the bundle on
 # LumaViewPro's own logger, LVP, so a logger named for this
@@ -164,7 +165,7 @@ def _judge_and_back_up(
             )
         )
     except (HardwareError, OSError) as ex:
-        raise FirmwareUpdateFailedError('backup_failed', str(ex)) from ex
+        raise FirmwareUpdateFailedError('backup_failed', system_words(ex)) from ex
     logger.info(f'{_LABEL} backed up {len(held)} files to {backup_to}')
     return held
 

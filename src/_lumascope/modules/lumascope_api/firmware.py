@@ -38,8 +38,8 @@ from _lumascope.modules.exceptions import (
     FirmwareUpdateRecordError,
     FirmwareUpdateRefusedError,
     InstallationFileError,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.scope_parts import Board
 
@@ -159,7 +159,9 @@ def read_led_package() -> FirmwarePackage:
     """
     try:
         return firmware_packages.read_package(LED_PACKAGE)
-    except (OSError, ValueError) as ex:
+    except OSError as ex:
+        raise InstallationFileError(ex.filename, f'cannot be read ({system_words(ex)})') from ex
+    except ValueError as ex:
         raise InstallationFileError(firmware_packages.BUILDS / LED_PACKAGE, str(ex)) from ex
 
 

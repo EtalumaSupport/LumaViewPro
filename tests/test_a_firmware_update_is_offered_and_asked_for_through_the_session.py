@@ -6,7 +6,8 @@ an update of the LED board would install, the request waiting, the install
 at this session's start and whether a request would be refused for the
 update itself (``not_released`` outside engineering mode), and offers
 nothing (None) on a scope whose LED is on no serial board or whose LED
-board is gone;
+board is gone, and fails (``InstallationFileError``, naming the file in the
+system's words) when the firmware this LumaViewPro carries cannot be read;
 ``request_firmware_update`` refuses, before it records anything, while
 another holds the control session or anything holds the scope, without the
 version the board will need confirmed, outside engineering mode, and on
@@ -25,11 +26,13 @@ board, so a board gone is one pulled once the scope is up.
 
 import pytest
 
+from _lumascope.drivers import firmware_packages
 from _lumascope.modules.exceptions import (
     ControlSessionRefusedError,
     FirmwareUpdateRecordError,
     FirmwareUpdateRefusedError,
     HardwareCommandRefusedError,
+    InstallationFileError,
 )
 from _lumascope.modules.lumascope_api import firmware
 from _lumascope.modules.lumascope_api.firmware import NEEDS_LVP, FirmwareUpdateRequest
@@ -91,6 +94,21 @@ def test_the_offer_states_not_released_outside_engineering_mode_and_nothing_in_i
 
     assert outside.reason == 'not_released'
     assert on_5_0.firmware_offer(Board.LED).refusal is None
+
+
+def test_an_unreadable_carried_firmware_fails_the_offer_naming_the_file_in_the_systems_words(
+    on_5_0, tmp_path, monkeypatch
+):
+    """The firmware this LumaViewPro carries is missing: the refusal names the
+    file and says what the system said, never Python's rendering of it."""
+    monkeypatch.setattr(firmware_packages, 'BUILDS', tmp_path)
+
+    with pytest.raises(InstallationFileError) as failed:
+        on_5_0.firmware_offer(Board.LED)
+
+    assert failed.value.file_path == tmp_path / firmware.LED_PACKAGE / 'MANIFEST.json'
+    assert 'cannot be read (No such file or directory)' in str(failed.value)
+    assert '[Errno' not in str(failed.value)
 
 
 def test_a_scope_whose_led_is_on_no_serial_board_is_offered_nothing_and_refused_no_package(root):

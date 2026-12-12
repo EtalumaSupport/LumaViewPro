@@ -234,6 +234,24 @@ def test_a_file_that_reads_back_other_than_the_board_hashed_fails_the_backup_wit
     assert _files(board.folder) == held
 
 
+@pytest.mark.firmware_tier
+def test_a_backup_folder_the_system_will_not_make_fails_the_backup_in_the_systems_words(
+    board, tmp_path
+):
+    """The refusal says what the system said, never Python's rendering of
+    the errno and the full path."""
+    held = _field_board(board.folder)
+    (tmp_path / 'a file').write_bytes(b'')
+
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        _install(backup_to=tmp_path / 'a file' / 'b')
+
+    assert told.value.reason == 'backup_failed'
+    assert '(Not a directory)' in str(told.value)
+    assert '[Errno' not in str(told.value)
+    assert _files(board.folder) == held
+
+
 def test_a_port_that_cannot_be_opened_fails_the_backup(file_ports, tmp_path):
     file_ports['held'] = ScriptedBoard(open_fault=serial.SerialException('port busy'))
 
