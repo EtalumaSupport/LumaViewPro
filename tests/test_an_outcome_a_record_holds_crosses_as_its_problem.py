@@ -74,7 +74,7 @@ def test_a_held_refusal_carries_the_fields_its_type_publishes():
 
 def test_a_held_notice_and_a_held_fault_cross_as_a_refusal_does():
     notice = FirmwareUpdatedNotice(build='abc1234', backup=pathlib.Path('backups', 'led'))
-    fault = FirmwareUpdateFailedError('install_failed', 'the write failed')
+    fault = FirmwareUpdateFailedError('install_failed', 'the write failed', board='led')
 
     sent = {'notice': _encoded(notice), 'fault': _encoded(fault)}
 

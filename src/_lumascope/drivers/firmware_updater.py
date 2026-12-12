@@ -1,30 +1,31 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The install of a 5.0 build on an LED board, in one file session.
+"""The install of a 5.0 build on a board, through `BoardFiles`.
 
-The LED board's MicroPython cannot be changed in the field, so its update is
-files alone: the build's modules, a ``trial`` marker and its ``main.py``,
-written through `BoardFiles` on the port the scope's LED board was on, with
-no driver holding it. Three steps, each raising `FirmwareUpdateFailedError`
-with its reason when it fails:
+Two installs share their steps: the LED board's update in the field
+(`install_led_build`) and a motor board's bring-up (`install_motor_build`).
+Each step raises `FirmwareUpdateFailedError` with its reason when it fails:
 
-1. The board is judged and backed up, and nothing on it changes: a 5.0
-   board must state the board and the ``uid`` the request recorded, the
-   board's MicroPython must load the build's ``.mpy`` format, its root must
-   hold no folder, and every file in it is read into the backup folder with
-   a manifest of each file's size and hash.
+1. The board is judged and, for the LED board, backed up in the same session,
+   and nothing on it changes: a 5.0 LED board must state the board and the
+   ``uid`` the request recorded, the board's MicroPython must load the
+   build's ``.mpy`` format, and its root must hold no folder. The backup
+   (`back_up`) reads every file into the backup folder with a manifest of
+   each file's size and hash. A bring-up's backup is taken in the session
+   before its erase, so its install judges the board alone.
 2. The install: the markers and the temporary files of an earlier session
    removed, then ``main.py``, so a start before the install ends runs
    nothing, then every other code file that is not the build's, so no
    source module shadows a compiled one and no old ``boot.py`` runs first;
-   each module written, ``trial``, and the build's ``main.py`` last; then
-   the ``.bak`` of each name written removed. Every other file, a unit's
-   calibration among them, stays as it was.
+   the unit's files written, each module, ``trial``, and the build's
+   ``main.py`` last; then the ``.bak`` of each name written removed. Every
+   other file, an LED unit's calibration among them, stays as it was.
 3. The read-back: the close restarts the board, and the firmware's own
-   ``INFO`` answer must state the build installed, and the calibration
-   taken when the board held one.
+   ``INFO`` answer must state the build installed, and that it took what
+   the unit holds: the LED board's calibration when it held one, the motor
+   board's unit file always.
 
-Nothing is restored: the install changes code alone, and the backup is for
-a person, or support, to read.
+Nothing is restored: the install changes code and the unit's file alone,
+and the backup is for a person, or support, to read.
 """
 
 import ast
@@ -32,6 +33,8 @@ import hashlib
 import json
 import logging
 import pathlib
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 from _lumascope.drivers.board_files import BoardFiles, stated_by_a_5_0_board
 from _lumascope.drivers.exceptions import (
@@ -58,6 +61,11 @@ TRIED = 'tried'
 # The board's calibration, which the 5.0 LED build states it took as ``cal=1``.
 _CALIBRATION = 'cal.json'
 
+# The unit's file, the one the 5.0 motor build reads (its ``UNIT_FILE``).
+# Its ``INFO`` states ``motors=unread`` when it could not take it.
+MOTOR_UNIT_FILE = 'motorconfig2.json'
+_UNIT_FILE_UNREAD = 'unread'
+
 # Prints the board's MicroPython version and the .mpy format it loads. The
 # runtimes before 1.19 name the format ``mpy``; its low byte is the version.
 _RUNTIME_ON_BOARD = (
@@ -67,6 +75,25 @@ _RUNTIME_ON_BOARD = (
 )
 
 _CODE_SUFFIXES = ('.py', '.mpy')
+
+
+@dataclass(frozen=True)
+class _OnBoard:
+    """What a session read of a board before anything on it changed.
+
+    Attributes:
+        micropython: Its MicroPython's version.
+        mpy: The .mpy format it loads.
+        listing: Each name in its root, with whether it is a folder.
+    """
+
+    micropython: str
+    mpy: int
+    listing: tuple[tuple[str, bool], ...]
+
+    @property
+    def names(self) -> list[str]:
+        return [name for name, _ in self.listing]
 
 
 def install_led_build(
@@ -93,30 +120,113 @@ def install_led_build(
         FirmwareUpdateFailedError: the step that failed, by its reason.
     """
     logger.info(f'{_LABEL} {port}: installing build {package.build}, backup to {backup_to}')
-    try:
-        files = BoardFiles(backend, port, _LABEL)
-    except HardwareError as ex:
-        raise FirmwareUpdateFailedError('backup_failed', str(ex)) from ex
-    with files:
-        held = _judge_and_back_up(files, port, package, uid, backup_to)
-        _install(files, package, held, backup_to)
-        _read_back(files, package, held, backup_to)
+    with _session(backend, port, package.board) as files:
+        _judge_the_board_asked(files, port, package, uid)
+        on_board = _judged(files, package)
+        _write_backup(files, port, package.board, on_board, backup_to)
+        _install(files, package, {}, on_board.names, backup_to)
+        _read_back(files, package, backup_to, calibration_held=_CALIBRATION in on_board.names)
     logger.info(f'{_LABEL} {port}: build {package.build} installed and answering')
 
 
-def _judge_and_back_up(
-    files: BoardFiles,
+def install_motor_build(
+    backend: SerialBackend,
     port: str,
     package: FirmwarePackage,
-    uid: str | None,
-    backup_to: pathlib.Path,
-) -> list[str]:
-    """Step 1: the names the board held, every one now in ``backup_to``.
+    *,
+    unit_file: bytes,
+    backed_up_to: pathlib.Path | None,
+) -> str:
+    """Install ``package`` and the unit's file on the motor board on ``port``.
+
+    The board is one a bring-up has just put its runtime on, so it is
+    judged for its runtime and its root alone, and not backed up again.
+
+    Args:
+        backend: The serial backend the port is on.
+        port: The motor board's port, by name.
+        package: The motor build.
+        unit_file: The unit's ``motorconfig2.json``, as `read_unit_file`
+            read it.
+        backed_up_to: The folder the board's files were backed up to before
+            it was erased, which the failures name; None when there was no
+            backup, a board that answered nothing.
+
+    Returns:
+        What the running build states of its motors, ``motors=`` in its
+        ``INFO``: the axes the unit's file marks present whose driver reads
+        a motor, or ``none``.
 
     Raises:
-        FirmwareUpdateFailedError: ``not_the_board_asked``,
-            ``runtime_not_supported``, ``board_holds_a_folder`` or
-            ``backup_failed``; nothing on the board has changed.
+        FirmwareUpdateFailedError: the step that failed, by its reason.
+    """
+    logger.info(f'{_LABEL} {port}: installing build {package.build} with the unit file')
+    with _session(backend, port, package.board) as files:
+        on_board = _judged(files, package)
+        _install(files, package, {MOTOR_UNIT_FILE: unit_file}, on_board.names, backed_up_to)
+        stated = _read_back(files, package, backed_up_to, calibration_held=False)
+    logger.info(f'{_LABEL} {port}: build {package.build} installed, motors={stated["motors"]}')
+    return stated['motors']
+
+
+def read_unit_file(folder: pathlib.Path) -> bytes:
+    """The unit's ``motorconfig2.json`` in ``folder``, which may be a
+    backup's ``files`` folder: no other file of it is read.
+
+    Raises:
+        FirmwareUpdateFailedError: ``no_unit_file``, before any board is
+            touched.
+    """
+    try:
+        return (folder / MOTOR_UNIT_FILE).read_bytes()
+    except OSError as ex:
+        raise FirmwareUpdateFailedError(
+            'no_unit_file',
+            f'{folder / MOTOR_UNIT_FILE} cannot be read ({system_words(ex)})',
+            board='motor',
+        ) from ex
+
+
+def back_up(files: BoardFiles, port: str, board: str, backup_to: pathlib.Path) -> list[str]:
+    """Every file the board holds read into ``backup_to``, the files in a
+    folder among them, with a manifest of each; nothing on the board
+    changes. For a board about to be erased, whose folders go with it.
+
+    Args:
+        files: The open session.
+        port: The board's port, for the manifest.
+        board: The board, as a build names it, for the failure's words.
+        backup_to: The folder, which must not exist yet.
+
+    Returns:
+        Each file's path from the board's root.
+
+    Raises:
+        FirmwareUpdateFailedError: ``backup_failed``.
+    """
+    return _write_backup(files, port, board, _read(files, board), backup_to)
+
+
+def _session(backend: SerialBackend, port: str, board: str) -> BoardFiles:
+    """A file session on ``port``.
+
+    Raises:
+        FirmwareUpdateFailedError: ``backup_failed``: it could not be opened.
+    """
+    try:
+        return BoardFiles(backend, port, _LABEL)
+    except HardwareError as ex:
+        raise FirmwareUpdateFailedError('backup_failed', str(ex), board=board) from ex
+
+
+def _judge_the_board_asked(
+    files: BoardFiles, port: str, package: FirmwarePackage, uid: str | None
+) -> None:
+    """The board answered as the board the update was asked for.
+
+    Raises:
+        FirmwareUpdateFailedError: ``not_the_board_asked``; nothing on the
+            board has changed.
     """
     stated = stated_by_a_5_0_board(files.opened)
     if uid is None:
@@ -125,39 +235,81 @@ def _judge_and_back_up(
                 'not_the_board_asked',
                 f'{port} answers as a 5.0 board, and the update was asked for a board on '
                 'another firmware',
+                board=package.board,
             )
     elif stated is None or stated.get('board') != package.board or stated.get('uid') != uid:
         raise FirmwareUpdateFailedError(
-            'not_the_board_asked', f'{port} answered {files.opened!r}, not board {uid}'
+            'not_the_board_asked',
+            f'{port} answered {files.opened!r}, not board {uid}',
+            board=package.board,
         )
+
+
+def _read(files: BoardFiles, board: str) -> _OnBoard:
+    """The board's runtime and its root, read.
+
+    Raises:
+        FirmwareUpdateFailedError: ``backup_failed``; nothing on the board
+            has changed.
+    """
     try:
         version, mpy = ast.literal_eval(files.run(_RUNTIME_ON_BOARD).decode().strip())
         listing = files.listing()
     except HardwareError as ex:
-        raise FirmwareUpdateFailedError('backup_failed', str(ex)) from ex
-    if mpy != package.mpy_version:
+        raise FirmwareUpdateFailedError('backup_failed', str(ex), board=board) from ex
+    return _OnBoard(micropython=version, mpy=mpy, listing=tuple(listing))
+
+
+def _judged(files: BoardFiles, package: FirmwarePackage) -> _OnBoard:
+    """The board read, its runtime loading the build and its root holding
+    no folder.
+
+    Raises:
+        FirmwareUpdateFailedError: ``backup_failed``,
+            ``runtime_not_supported`` or ``board_holds_a_folder``; nothing
+            on the board has changed.
+    """
+    on_board = _read(files, package.board)
+    if on_board.mpy != package.mpy_version:
         raise FirmwareUpdateFailedError(
             'runtime_not_supported',
-            f'MicroPython {version} loads .mpy format {mpy}; the firmware is format '
-            f'{package.mpy_version}',
+            f'MicroPython {on_board.micropython} loads .mpy format {on_board.mpy}; the '
+            f'firmware is format {package.mpy_version}',
+            board=package.board,
         )
-    folders = [name for name, is_folder in listing if is_folder]
+    folders = [name for name, is_folder in on_board.listing if is_folder]
     if folders:
-        raise FirmwareUpdateFailedError('board_holds_a_folder', ', '.join(folders))
-    held = [name for name, _ in listing]
+        raise FirmwareUpdateFailedError(
+            'board_holds_a_folder', ', '.join(folders), board=package.board
+        )
+    return on_board
+
+
+def _write_backup(
+    files: BoardFiles, port: str, board: str, on_board: _OnBoard, backup_to: pathlib.Path
+) -> list[str]:
+    """Every file the board holds read into ``backup_to`` with its manifest;
+    each file's path from the root.
+
+    Raises:
+        FirmwareUpdateFailedError: ``backup_failed``; nothing on the board
+            has changed.
+    """
     try:
         (backup_to / 'files').mkdir(parents=True)
         backed_up = {}
-        for name in held:
-            data = files.read(name)
-            (backup_to / 'files' / name).write_bytes(data)
-            backed_up[name] = {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+        for path in _every_file(files, on_board.listing):
+            data = files.read(path)
+            target = backup_to / 'files' / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            backed_up[path] = {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
         (backup_to / 'MANIFEST.json').write_text(
             json.dumps(
                 {
                     'port': port,
-                    'micropython': version,
-                    'mpy': mpy,
+                    'micropython': on_board.micropython,
+                    'mpy': on_board.mpy,
                     'answered': list(files.opened),
                     'files': backed_up,
                 },
@@ -165,15 +317,37 @@ def _judge_and_back_up(
             )
         )
     except (HardwareError, OSError) as ex:
-        raise FirmwareUpdateFailedError('backup_failed', system_words(ex)) from ex
-    logger.info(f'{_LABEL} backed up {len(held)} files to {backup_to}')
-    return held
+        raise FirmwareUpdateFailedError('backup_failed', system_words(ex), board=board) from ex
+    logger.info(f'{_LABEL} backed up {len(backed_up)} files to {backup_to}')
+    return list(backed_up)
+
+
+def _every_file(files: BoardFiles, listing, folder: str = '') -> list[str]:
+    """The path from the root of every file under ``folder``, whose
+    ``listing`` is given.
+
+    Raises:
+        HardwareError: as `BoardFiles.listing` raises.
+    """
+    paths = []
+    for name, is_folder in listing:
+        path = f'{folder}/{name}' if folder else name
+        if is_folder:
+            paths += _every_file(files, files.listing(path), path)
+        else:
+            paths.append(path)
+    return paths
 
 
 def _install(
-    files: BoardFiles, package: FirmwarePackage, held: list[str], backup_to: pathlib.Path
+    files: BoardFiles,
+    package: FirmwarePackage,
+    unit_files: Mapping[str, bytes],
+    held: list[str],
+    backup_to: pathlib.Path | None,
 ) -> None:
-    """Step 2: the build, ``trial`` and its ``main.py`` written.
+    """Step 2: the unit's files, the build, ``trial`` and its ``main.py``
+    written.
 
     Raises:
         FirmwareUpdateFailedError: ``install_failed``.
@@ -189,46 +363,64 @@ def _install(
         files.remove(leftovers)
         files.remove(['main.py'])
         files.remove(stray_code)
+        for name, data in unit_files.items():
+            files.write(name, data)
         for name in modules:
             files.write(name, package.files[name])
         files.write(TRIAL, b'')
         files.write('main.py', package.files['main.py'])
-        files.remove([f'{name}.bak' for name in (*modules, TRIAL, 'main.py')])
+        files.remove([f'{name}.bak' for name in (*unit_files, *modules, TRIAL, 'main.py')])
     except HardwareError as ex:
-        raise FirmwareUpdateFailedError('install_failed', str(ex), backup=backup_to) from ex
+        raise FirmwareUpdateFailedError(
+            'install_failed', str(ex), board=package.board, backup=backup_to
+        ) from ex
 
 
 def _read_back(
-    files: BoardFiles, package: FirmwarePackage, held: list[str], backup_to: pathlib.Path
-) -> None:
-    """Step 3: the restarted firmware states the build installed.
+    files: BoardFiles,
+    package: FirmwarePackage,
+    backup_to: pathlib.Path | None,
+    *,
+    calibration_held: bool,
+) -> dict[str, str]:
+    """Step 3: the restarted firmware states the build installed, and that
+    it took the unit's file or calibration; what its ``INFO`` states.
+
+    Args:
+        calibration_held: Whether the LED board held its calibration.
 
     Raises:
         FirmwareUpdateFailedError: ``firmware_did_not_start``,
-            ``firmware_did_not_answer``, ``not_the_build_installed`` or
-            ``calibration_not_taken``.
+            ``firmware_did_not_answer``, ``not_the_build_installed``,
+            ``calibration_not_taken`` or ``unit_file_not_taken``.
     """
+
+    def failed(reason: str, detail: str) -> FirmwareUpdateFailedError:
+        return FirmwareUpdateFailedError(reason, detail, board=package.board, backup=backup_to)
+
     try:
         answered = files.close()
     except BoardReportedError as ex:
-        raise FirmwareUpdateFailedError('firmware_did_not_start', str(ex), backup=backup_to) from ex
+        raise failed('firmware_did_not_start', str(ex)) from ex
     except HardwareError as ex:
-        raise FirmwareUpdateFailedError(
-            'firmware_did_not_answer', str(ex), backup=backup_to
-        ) from ex
+        raise failed('firmware_did_not_answer', str(ex)) from ex
     stated = stated_by_a_5_0_board(answered)
     if stated is None or (stated.get('board'), stated.get('build')) != (
         package.board,
         package.build,
     ):
-        raise FirmwareUpdateFailedError(
+        raise failed(
             'not_the_build_installed',
             f'it answered {answered!r}; the build installed is {package.build}',
-            backup=backup_to,
         )
-    if _CALIBRATION in held and stated.get('cal') != '1':
-        raise FirmwareUpdateFailedError(
+    if calibration_held and stated.get('cal') != '1':
+        raise failed(
             'calibration_not_taken',
             f'the board holds {_CALIBRATION} and its firmware states cal={stated.get("cal")}',
-            backup=backup_to,
         )
+    if package.board == 'motor' and stated.get('motors', _UNIT_FILE_UNREAD) == _UNIT_FILE_UNREAD:
+        raise failed(
+            'unit_file_not_taken',
+            f'{MOTOR_UNIT_FILE} was written and its firmware states motors={stated.get("motors")}',
+        )
+    return stated

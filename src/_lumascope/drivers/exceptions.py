@@ -372,49 +372,61 @@ class CameraFirmwareMissingError(Fault, Exception):
 
 
 # What each way a board's firmware update can fail says, by its reason: the
-# first four leave the board as it was, the rest come after the install has
-# begun. ``{detail}`` is what failed, in the drivers' words.
+# first five leave the board as it was, the rest come after the install has
+# begun. ``{board}`` is the board, ``{detail}`` what failed, in the drivers'
+# words.
 _UPDATE_FAILED_WORDS: Mapping[str, str] = {
+    'no_unit_file': (
+        "The {board} board's firmware was not updated: {detail}, the one file of the unit's "
+        'that the firmware reads. Nothing on the board was changed.'
+    ),
     'backup_failed': (
-        "The LED board's firmware was not updated: its files could not be backed up "
-        '({detail}). Nothing on the board was changed.'
+        "The {board} board's firmware was not updated: the board could not be read, or its "
+        'files backed up ({detail}). Nothing on the board was changed.'
     ),
     'not_the_board_asked': (
-        "The LED board's firmware was not updated: the board that answered is not the one "
+        "The {board} board's firmware was not updated: the board that answered is not the one "
         'the update was asked for ({detail}). Nothing on the board was changed.'
     ),
     'board_holds_a_folder': (
-        "The LED board's firmware was not updated: the board holds a folder, {detail}, which "
+        "The {board} board's firmware was not updated: the board holds a folder, {detail}, which "
         'an update does not back up. Nothing on the board was changed. Send a support report '
         'to Etaluma support.'
     ),
     'runtime_not_supported': (
-        "The LED board's firmware was not updated: the MicroPython on the board cannot run "
+        "The {board} board's firmware was not updated: the MicroPython on the board cannot run "
         'this firmware ({detail}). Nothing on the board was changed. Send a support report '
         'to Etaluma support.'
     ),
     'install_failed': (
-        "The LED board's firmware was not updated: writing it failed ({detail}). The board "
+        "The {board} board's firmware was not updated: writing it failed ({detail}). The board "
         'runs no firmware until it is updated again; update it again. If that fails too, send '
         'a support report to Etaluma support.'
     ),
     'firmware_did_not_start': (
-        "The LED board's new firmware was written but did not start ({detail}). Send a "
+        "The {board} board's new firmware was written but did not start ({detail}). Send a "
         'support report to Etaluma support.'
     ),
     'firmware_did_not_answer': (
-        "The LED board's new firmware was written but did not answer ({detail}). Switch the "
+        "The {board} board's new firmware was written but did not answer ({detail}). Switch the "
         'microscope off and on, then update the board again.'
     ),
     'not_the_build_installed': (
-        "The LED board's firmware was written, but the board answers as another firmware "
+        "The {board} board's firmware was written, but the board answers as another firmware "
         '({detail}). Send a support report to Etaluma support.'
     ),
     'calibration_not_taken': (
-        "The LED board's new firmware is running but did not take the board's calibration "
+        "The {board} board's new firmware is running but did not take the board's calibration "
+        '({detail}). Send a support report to Etaluma support.'
+    ),
+    'unit_file_not_taken': (
+        "The {board} board's new firmware is running but did not take the unit's file "
         '({detail}). Send a support report to Etaluma support.'
     ),
 }
+
+# The board an update's words name, by the board its build is for.
+_BOARD_NAMED: Mapping[str, str] = {'led': 'LED', 'motor': 'motor'}
 
 
 class FirmwareUpdateFailedError(Fault, Exception):
@@ -424,9 +436,12 @@ class FirmwareUpdateFailedError(Fault, Exception):
     computer fails it too. The words say whether the board was changed and,
     once its files are backed up, where the backup is.
 
-    Outcomes, the first four with nothing on the board changed:
-        ``'backup_failed'`` -- the board's files could not be read into the
-            backup folder, or the port could not be opened.
+    Outcomes, the first five with nothing on the board changed:
+        ``'no_unit_file'`` -- the unit's file the build reads could not be
+            read from the folder named for it.
+        ``'backup_failed'`` -- the port could not be opened, the board could
+            not be read, or its files could not be read into the backup
+            folder.
         ``'not_the_board_asked'`` -- the board on the port does not state
             what the update recorded of it.
         ``'board_holds_a_folder'`` -- the board's root holds a folder, which
@@ -443,8 +458,11 @@ class FirmwareUpdateFailedError(Fault, Exception):
             board or build than the one installed.
         ``'calibration_not_taken'`` -- the board holds a calibration and the
             new firmware states it did not take it.
+        ``'unit_file_not_taken'`` -- the new firmware states it did not read
+            the unit's file written with it.
 
     Attributes:
+        board: The board updated, as its build names it (``led``, ``motor``).
         backup: The folder holding the board's files as they were, or None
             when the update failed before it held them.
     """
@@ -454,12 +472,13 @@ class FirmwareUpdateFailedError(Fault, Exception):
 
     words_for_person = True
 
-    def __init__(self, reason: str, detail: str, *, backup=None):
-        words = _UPDATE_FAILED_WORDS[reason].format(detail=detail)
+    def __init__(self, reason: str, detail: str, *, board: str, backup=None):
+        words = _UPDATE_FAILED_WORDS[reason].format(board=_BOARD_NAMED[board], detail=detail)
         if backup is not None:
             words += f" The board's files as they were are in {backup}."
         super().__init__(words)
         self.reason = reason
+        self.board = board
         self.backup = backup
 
 

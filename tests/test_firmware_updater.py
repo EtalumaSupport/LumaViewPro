@@ -1,12 +1,14 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""A build installed on an LED board is the build the board then runs, or the
-caller is told the stage that failed (`firmware_updater.install_led_build`).
+"""A build installed on a board is the build the board then runs, or the
+caller is told the stage that failed (`firmware_updater.install_led_build`,
+`firmware_updater.install_motor_build`).
 
 The install runs through mpremote's own code on a real MicroPython
 (``mpy://``), which runs the folder's ``main.py`` at its start and after a
 restart as a board does. The package installed is a stub: the field LED
 build's own command loop and trial marker, with a board module of the
-test's in place of the LED board's, whose hardware no desktop runtime has.
+test's in place of the LED board's or the motor board's, whose hardware no
+desktop runtime has.
 A port that fails at its open is scripted (``scripted://``).
 """
 
@@ -20,7 +22,14 @@ from _lumascope.drivers import board_files, firmware_packages
 from _lumascope.drivers.board_files import BoardFiles, stated_by_a_5_0_board
 from _lumascope.drivers.exceptions import FirmwareUpdateFailedError
 from _lumascope.drivers.firmware_packages import FirmwarePackage
-from _lumascope.drivers.firmware_updater import TRIED, install_led_build
+from _lumascope.drivers.firmware_updater import (
+    MOTOR_UNIT_FILE,
+    TRIED,
+    back_up,
+    install_led_build,
+    install_motor_build,
+    read_unit_file,
+)
 from _lumascope.drivers.serial_backend import PYSERIAL
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
@@ -42,6 +51,22 @@ except (OSError, ValueError):
 commands.board_info = lambda: 'cal=%d' % _cal
 """
 
+# The board module of the motor stub: it states, as the motor board's does,
+# ``motors=unread`` when it could not take its unit file, and else the axes
+# the file marks present, every one reading a motor here.
+STUB_MOTOR = b"""import json
+import commands
+try:
+    with open('motorconfig2.json') as f:
+        _axes = json.load(f)['axes']
+except (OSError, ValueError, KeyError):
+    _axes = None
+commands.board_info = lambda: 'motors=unread' if _axes is None else 'motors=' + ''.join(_axes)
+"""
+
+# A unit's file the motor stub takes: Z marked present.
+UNIT_FILE = b'{"axes": ["Z"]}'
+
 # A field LED firmware: it answers INFO as the field one does and leaves for
 # the prompt only on Ctrl-C.
 FIELD_MAIN = b"""import sys
@@ -52,18 +77,21 @@ while True:
 """
 
 
-def stub_package(**changed) -> FirmwarePackage:
-    """The stub build, its fields as ``changed`` names them; ``states`` is
-    the build its ``build_id`` states, the package's own by default."""
+def stub_package(board='led', **changed) -> FirmwarePackage:
+    """The stub build for ``board``, ``led`` or ``motor``, its fields as
+    ``changed`` names them; ``states`` is the build its ``build_id`` states,
+    the package's own by default."""
     field = firmware_packages.read_package(firmware_packages.FIELD_LED_BUILD)
     states = changed.pop('states', changed.get('build', STUB_BUILD))
     files = {
-        name: data for name, data in field.files.items() if name not in ('build_id.mpy', 'led.mpy')
+        name: data
+        for name, data in field.files.items()
+        if name not in ('build_id.mpy', 'led.mpy', 'motor.mpy')
     }
-    files['build_id.py'] = f"BOARD = 'led'\nBUILD = '{states}'\n".encode()
-    files['led.py'] = STUB_LED
+    files['build_id.py'] = f"BOARD = '{board}'\nBUILD = '{states}'\n".encode()
+    files[f'{board}.py'] = {'led': STUB_LED, 'motor': STUB_MOTOR}[board]
     package = FirmwarePackage(
-        board='led',
+        board=board,
         build=STUB_BUILD,
         micropython=field.micropython,
         mpy_version=field.mpy_version,
@@ -259,6 +287,7 @@ def test_a_port_that_cannot_be_opened_fails_the_backup(file_ports, tmp_path):
         _install(backup_to=tmp_path / 'b', port='scripted://held')
 
     assert told.value.reason == 'backup_failed'
+    assert str(told.value).startswith("The LED board's firmware was not updated")
     assert not (tmp_path / 'b').exists()
 
 
@@ -331,3 +360,76 @@ def test_a_calibration_the_new_firmware_does_not_take_fails_the_install(board, t
         _install(backup_to=tmp_path / 'b')
 
     assert told.value.reason == 'calibration_not_taken'
+
+
+# ---------------------------------------------------------------------------
+# A motor board's bring-up: its backup before the erase, then its install
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.firmware_tier
+def test_a_backup_before_an_erase_reads_every_file_in_a_folder_too(board, tmp_path):
+    """An erase takes a board's folders with it, so the backup taken before
+    it holds their files, each under its path from the root."""
+    held = _field_board(board.folder)
+    (board.folder / 'lib').mkdir()
+    (board.folder / 'lib' / 'extra.py').write_bytes(b'# a library\n')
+
+    with BoardFiles(PYSERIAL, 'mpy://led', '[Test]') as files:
+        paths = back_up(files, 'mpy://led', 'motor', tmp_path / 'b')
+
+    assert sorted(paths) == sorted([*held, 'lib/extra.py'])
+    assert _files(tmp_path / 'b' / 'files') == held
+    assert (tmp_path / 'b' / 'files' / 'lib' / 'extra.py').read_bytes() == b'# a library\n'
+    manifest = json.loads((tmp_path / 'b' / 'MANIFEST.json').read_text())
+    assert set(manifest['files']) == set(paths)
+
+
+def test_a_unit_folder_without_its_unit_file_is_refused(tmp_path):
+    (tmp_path / 'motorconfig.json').write_text('{}')
+
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        read_unit_file(tmp_path)
+
+    assert told.value.reason == 'no_unit_file'
+    assert str(told.value).startswith("The motor board's firmware was not updated")
+
+
+@pytest.mark.firmware_tier
+def test_a_bare_motor_board_ends_holding_the_build_and_the_unit_file_alone(board, tmp_path):
+    """The unit's folder is a backup's: of its code, markers, other unit
+    files and .bak files, only the unit file reaches the board; the running
+    build states the axes it took from it."""
+    unit = tmp_path / 'unit'
+    unit.mkdir()
+    (unit / MOTOR_UNIT_FILE).write_bytes(UNIT_FILE)
+    for name in ('main.py', 'motor.py', 'trial', 'motorconfig.json', 'motorconfig2.json.bak'):
+        (unit / name).write_bytes(b'not for the board')
+    package = stub_package('motor')
+
+    motors = install_motor_build(
+        PYSERIAL,
+        'mpy://led',
+        package,
+        unit_file=read_unit_file(unit),
+        backed_up_to=tmp_path / 'b',
+    )
+
+    assert motors == 'Z'
+    assert _files(board.folder) == {**package.files, MOTOR_UNIT_FILE: UNIT_FILE}
+
+
+@pytest.mark.firmware_tier
+def test_a_motor_build_stating_its_unit_file_unread_fails_the_install(board, tmp_path):
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        install_motor_build(
+            PYSERIAL,
+            'mpy://led',
+            stub_package('motor'),
+            unit_file=b'not a unit file',
+            backed_up_to=tmp_path / 'b',
+        )
+
+    assert told.value.reason == 'unit_file_not_taken'
+    assert told.value.backup == tmp_path / 'b'
+    assert str(told.value).startswith("The motor board's new firmware is running")

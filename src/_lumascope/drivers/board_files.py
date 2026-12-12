@@ -239,16 +239,17 @@ class BoardFiles:
         """
         return [name for name, _ in self.listing()]
 
-    def listing(self) -> list[tuple[str, bool]]:
-        """Each name in the board's root directory, with whether it is a
-        folder.
+    def listing(self, folder: str = '') -> list[tuple[str, bool]]:
+        """Each name in ``folder``, the board's root by default, with whether
+        it is a folder.
 
         Raises:
             HardwareError: as `_told` raises.
         """
-        with self._told('listing the files'):
+        with self._told(f'listing the files{f" in {folder}" if folder else ""}'):
             return [
-                (entry.name, stat.S_ISDIR(entry.st_mode)) for entry in self._transport.fs_listdir()
+                (entry.name, stat.S_ISDIR(entry.st_mode))
+                for entry in self._transport.fs_listdir(folder)
             ]
 
     def read(self, name: str) -> bytes:

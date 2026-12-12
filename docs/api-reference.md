@@ -15991,9 +15991,12 @@ Not a `HardwareError`: a backup that cannot be written to this
 computer fails it too. The words say whether the board was changed and,
 once its files are backed up, where the backup is.
 
-Outcomes, the first four with nothing on the board changed:
-    `'backup_failed'` -- the board's files could not be read into the
-        backup folder, or the port could not be opened.
+Outcomes, the first five with nothing on the board changed:
+    `'no_unit_file'` -- the unit's file the build reads could not be
+        read from the folder named for it.
+    `'backup_failed'` -- the port could not be opened, the board could
+        not be read, or its files could not be read into the backup
+        folder.
     `'not_the_board_asked'` -- the board on the port does not state
         what the update recorded of it.
     `'board_holds_a_folder'` -- the board's root holds a folder, which
@@ -16010,12 +16013,15 @@ Outcomes, the first four with nothing on the board changed:
         board or build than the one installed.
     `'calibration_not_taken'` -- the board holds a calibration and the
         new firmware states it did not take it.
+    `'unit_file_not_taken'` -- the new firmware states it did not read
+        the unit's file written with it.
 
 **Attributes**
 
+- `board`: The board updated, as its build names it (`led`, `motor`).
 - `backup`: The folder holding the board's files as they were, or None when the update failed before it held them.
 
-Reasons `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `firmware_did_not_answer`, `firmware_did_not_start`, `install_failed`, `not_the_board_asked`, `not_the_build_installed`, `runtime_not_supported`: no cause, REST 500.
+Reasons `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `firmware_did_not_answer`, `firmware_did_not_start`, `install_failed`, `no_unit_file`, `not_the_board_asked`, `not_the_build_installed`, `runtime_not_supported`, `unit_file_not_taken`: no cause, REST 500.
 
 <a id="FirmwareUpdateRecordError"></a>
 ### `lumascope.FirmwareUpdateRecordError`
@@ -17627,6 +17633,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_scale"></a>`no_scale` | refusal | request | REST 422 | Image Has No Scale | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_such_step"></a>`no_such_step` | refusal | request | REST 422 | No Such Step | -- | [`StepNotFoundError`](#StepNotFoundError) |
 | <a id="reason-no_ui_dispatcher"></a>`no_ui_dispatcher` | refusal | request | REST 422 | No UI Thread Named | -- | [`UiDispatcherNotSetError`](#UiDispatcherNotSetError) |
+| <a id="reason-no_unit_file"></a>`no_unit_file` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-no_wire_form"></a>`no_wire_form` | fault | -- | REST 500 | No Wire Form | -- | [`NoWireFormError`](#NoWireFormError) |
 | <a id="reason-not_a_file"></a>`not_a_file` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
@@ -17763,6 +17770,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-turret_objectives_unassigned"></a>`turret_objectives_unassigned` | refusal | state | REST 409 | Turret Configuration Required | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-turret_slot_reassigned"></a>`turret_slot_reassigned` | refusal | state | REST 409 | Turret Slot Reassigned | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-unexpected_error"></a>`unexpected_error` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
+| <a id="reason-unit_file_not_taken"></a>`unit_file_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-unknown_save_encoding"></a>`unknown_save_encoding` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-unreadable_input_frame"></a>`unreadable_input_frame` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- |
 | <a id="reason-unsupported_media_type"></a>`unsupported_media_type` | refusal | request | REST 415, the server | Unsupported Media Type | -- | -- |
