@@ -193,8 +193,20 @@ scope.camera.set_auto_gain(CameraAutoMode.OFF)
 `read_black_level()` reads it fresh, and `read_black_level_range()` answers its
 range. Every saved file records it.
 
-**Geometry and image mode.** `set_binning(binning)` and
-`set_frame_size(width, height)` answer the `FrameSize` the camera delivers.
+**The camera's modes.** `set_high_conversion_gain(enabled)` lowers the
+sensor's read-noise floor at the cost of dynamic range, and
+`set_line_noise_reduction(enabled)` turns the camera's line-noise filter on;
+each is saved once the camera took it, and turning it on for a camera without
+the mode is refused `CameraSettingUnsupportedError`
+(`'high_conversion_gain_unsupported'`, `'line_noise_reduction_unsupported'`).
+The camera's last known state is a read with no call to the camera:
+`high_conversion_gain`, `line_noise_reduction`, `black_level`,
+`auto_exposure` and `pixel_format` (the format `set_image_mode` chose, such as
+`'Mono12'`), each None when unknown. `read_pixel_format()` asks the camera.
+
+**Geometry and image mode.** `set_binning(binning)` answers the binning the
+camera holds, and `set_frame_size(width, height)` the `FrameSize` it delivers;
+after a binning, `frame_size` reads the frame.
 A side below `camera_limits.min_frame` (the smallest frame the camera
 delivers, 2 x 2 on every camera) is set at that limit and reported
 (`'value_clamped'`). So is a side above the largest frame at the binning in
@@ -205,11 +217,15 @@ refused `'out_of_range'`.
 for, without applying it. `set_image_mode(mode)` chooses the
 `ImageMode`: 8-bit, or 12-bit scientific, scaled or false-color. A camera that
 lacks a binning factor or a feature refuses it `CameraSettingUnsupportedError`.
+`session.set_scale_bar_enabled(True)` draws the scale bar on captured images,
+and `session.scale_bar_enabled` reads it; while a run, a recording, a home or
+a diagnostic holds the scope, a change is refused (`'scope_held'`), each
+capturing under the setting it started with.
 
 ```python
 from lumascope import ImageMode
 
-print(scope.camera.set_binning(2))
+print(scope.camera.set_binning(2))       # 2, the binning held; scope.camera.frame_size the frame
 print(scope.camera.set_frame_size(960, 600))
 scope.camera.set_binning(1)
 scope.camera.set_image_mode(ImageMode.EIGHT_BIT)

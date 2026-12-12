@@ -10,7 +10,7 @@ instead of a ``Model:`` / ``Serial:`` line. fullinfo() then failed to find
   '{"err": "UNKNOWN_CMD", ...}' ('Model:' is not in list)
 
 On a legacy unit that fired per connect and buried genuine failures -- the
-same noise class the VOLTAGE / DRVSTAT / FANSPEED diagnostic probes already
+same noise class the VOLTAGE / DRVSTAT diagnostic probes already
 suppress. fullinfo() now recognises the UNKNOWN_CMD reply as an expected
 capability gap, logs it at INFO, and falls back to model/serial None, unknown.
 A genuinely unparseable response (not an unsupported-command reply) still

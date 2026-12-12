@@ -102,8 +102,9 @@ Given `settings_file`, the session saves every accepted write
 itself, within a second and at shutdown, once the scope is up. While the
 settings are provisional (`session.bring_up_record.settings_set_aside` is
 not None), or when the scope found no hardware at bring-up, writes are kept
-unsaved and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`). Without `settings_file` nothing is
-saved, which is what a test or a one-off script usually wants. Pass it,
+unsaved; while provisional the session says so once
+(`SettingsNotSavedNotice`, `'settings_provisional'`), and with no hardware it
+logs it. Without `settings_file` nothing is saved, which is what a test or a one-off script usually wants. Pass it,
 `settings_file=ScopeSession.user_settings_file(root)`, only when your
 program's writes should become LumaViewPro's stored settings: a simulated
 session given it saves what it confirmed, a simulated objective among them,
@@ -209,7 +210,7 @@ Every record the API answers -- the bring-up record,
 `session.status`, a still's record -- has [`to_dict()`](../api-reference.md#to_dict): its fields as a dict, a
 nested record a dict, an enum value its string, a sequence a list. A path, a
 handle and a running call stay the objects they are, and a key keeps its type:
-`session.status.to_dict()['axes']` is keyed by `StageAxis`. So the dict is not
+`session.status.to_dict()['axis_positions']` is keyed by `StageAxis`. So the dict is not
 JSON, and `json.dumps` of one holding a path raises; a caller that wants JSON
 reads the record over REST. `to_dict()` is for a caller that takes a dict and
 not a record, such as MATLAB's `struct()`:
@@ -228,7 +229,7 @@ it is doing while it runs, such as a progress bar or a status line, pass
 before each step, on the thread that called `create`. It is given the
 percentage of the steps already done (0, 25, 50, 75) and the step's words (`Connecting the Motor Controller`,
 `Connecting the LED Controller`, `Connecting the Camera`, `Configuring the scope`).
-A window brings its session up with `ScopeSession.start_create` instead, and
+A window brings its session up with `ScopeSession.start_window_bring_up` instead, and
 `on_progress` is then called on the bring-up thread
 ([A window on the scope](window.md)).
 
@@ -272,7 +273,11 @@ them all. Each carries the outcome's `reason` and `cause`, so a listener
 branches on them as a caller does on a raised refusal. A report made with no
 outcome behind it has kind `unclassified` and no `cause`. A quiet outcome is
 never delivered. `fatal` marks one that reaches a person even while an
-unattended run mutes the rest.
+unattended run mutes the rest. A notice also carries its `notice_level`
+(`warning`, `caution` or `none`; None for any other kind), and a display heads
+it with `heading`: `Warning: <title>` or `Caution: <title>` at those levels,
+else the title. Over REST the event carries `notice_level` and `title`, from
+which a client composes the same heading.
 
 ```python
 heard = []
@@ -280,7 +285,7 @@ heard = []
 def on_outcome(note):
     heard.append(note)
     if note.shown:
-        print(note.kind, note.title, '--', note.detail)
+        print(note.kind, note.heading, '--', note.detail)
 
 session.add_outcome_listener(on_outcome)
 ```
@@ -368,15 +373,23 @@ names each. A still (`manual_capture.start_save_still`) takes
 **Levels and edges.** `session.add_status_listener` is a level: its listener
 is called with no arguments once at registration, then at every run-state
 change, and reads `session.status`, so a display that registers late is not
-wrong. Every other listener hears changes from its registration on; read the
-current value first. A run you did not start -- the window's, another
+wrong. An event told from a worker of its own is a level too, its first call
+made on that worker before any later change: `runtime_state.add_optics_listener`
+is told the optics now when it is added, and
+`session.add_objective_question_listener` the question now once the first
+startup motion has ended. An event fired on the thread that made the change --
+position, turret, LED, the shown channel -- is an edge: it hears changes from
+its registration on, so read the current value after registering. The settings
+event tells a write, the paths it changed, never a value to start from. A run you did not start -- the window's, another
 script's -- is `session.last_run()` (`POST /api/v1/last_run`), the last run's
 operation, live or ended, None before any run: its progress and its end, not
 its per-step events, which stay with its starter.
 
 ## Operations
 
-**An Operation** is what every `start_` member returns. It is typed by what its
+**An Operation** is what every `start_` member returns. It is a
+`concurrent.futures.Future`, so `concurrent.futures.wait` and `as_completed`
+take it as they take any other. It is typed by what its
 `result()` answers: `Operation[RunOutcome]` for a run, `Operation[None]` for a
 move or a home, `Operation[tuple[SavedStill, ...]]` for a still and
 `Operation[RecordingFinished]` for a recording (its `end_reason`, how long

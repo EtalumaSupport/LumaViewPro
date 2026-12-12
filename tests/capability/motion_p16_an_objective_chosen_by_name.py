@@ -8,9 +8,9 @@ here and through its route. Four picks, each read through the public surface
 1. an objective two slots hold is refused `objective_in_several_slots`
    when the call is made, and the turret stays where it was;
 2. the objective already in the light path is a pick that changes nothing:
-   the operation is done at once with False, and the turret stays;
+   the operation is done at once with that objective, and the turret stays;
 3. an objective one other slot holds turns the turret there: the operation
-   ends with True, the slot is that one and the active objective is it;
+   ends with that objective, the slot is that one and the active objective is it;
 4. that pick back, stopped while the turret turns, ends `stopped`, with no
    slot claimed and no objective active; a pick after it lands on the slot.
 
@@ -165,13 +165,13 @@ def main():
         op = session.start_select_objective(here)
         figure(f'pick {here} (done at once, result)', (op.done(), _ending(op)))
         check('picking the active objective is done at once', op.done())
-        check('and changes nothing', _ending(op) == (False, None))
+        check('and changes nothing', _ending(op) == (here, None))
         check('the turret stayed', _turret(session)[1] == start_slot)
 
         # 3. One slot holds it: the turret turns there.
         result, ended = _ending(session.start_select_objective(alone))
         figure(f'pick {alone} (result, ending)', (result, ended))
-        check('the pick ended True', result is True and ended is None, str(ended))
+        check('the pick ended on it', result == alone and ended is None, str(ended))
         check(f'the turret is in slot {alone_slot}', _turret(session)[1] == alone_slot)
         check(f'the active objective is {alone}', _active(session) == alone, _active(session))
 
@@ -187,7 +187,7 @@ def main():
 
         result, ended = _ending(session.start_select_objective(here))
         figure(f'pick {here} again (result, ending)', (result, ended))
-        check('the pick after the stop ended True', result is True and ended is None, str(ended))
+        check('the pick after the stop ended on it', result == here and ended is None, str(ended))
         check(f'the turret is back in slot {start_slot}', _turret(session)[1] == start_slot)
         check(f'the active objective is {here} again', _active(session) == here)
 

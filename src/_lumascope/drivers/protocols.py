@@ -5,7 +5,7 @@
 ``MotorBoardProtocol`` is what the layers above the drivers call and read on
 a motor driver, whichever board it drives: every member is one a caller
 uses, and a member that goes with a capability is on that capability's own
-protocol (``TakesTextCommands``, ``DrivesAFan``, ``ReportsDriverStatus``,
+protocol (``TakesTextCommands``, ``ReportsDriverStatus``,
 ``ReadsMotorRegisters``, ``ReportsPositionsNow``, ``StatesBoardFacts``).
 ``tests/guards/test_every_motor_driver_meets_the_protocol.py`` holds every
 motor driver to it and every read above the drivers to its members, so a
@@ -106,14 +106,6 @@ class MotorBoardProtocol(Protocol):
     # ``TakesTextCommands``.
     takes_text_commands: bool
 
-    # Probe-and-cache whether the connected firmware implements a
-    # command family, so callers gate on the probe answer instead of
-    # firmware version strings or per-call ERROR handling.
-    #
-    # Whether the board's firmware takes a fan write, asked on the board; a
-    # driver that drives a fan at all is a ``DrivesAFan``.
-    def supports_fan(self) -> bool: ...
-
 
 @runtime_checkable
 class TakesTextCommands(Protocol):
@@ -129,18 +121,6 @@ class TakesTextCommands(Protocol):
         end_markers: list[str] | None = None,
         line_end: bytes = b'\n',
     ) -> str: ...
-
-
-@runtime_checkable
-class DrivesAFan(Protocol):
-    """A motor driver whose board drives a fan; the API asks by the members' presence."""
-
-    # How long the fan takes to reach a new duty, from a stop and to one.
-    fan_spin_up_s: float
-    fan_spin_down_s: float
-
-    def set_fan_duty(self, duty_pct: int) -> None: ...
-    def read_fanspeed(self) -> int | None: ...
 
 
 @runtime_checkable

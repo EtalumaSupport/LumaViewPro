@@ -44,7 +44,7 @@ def test_steps_added_with_no_place_follow_the_last_step_in_channel_order(session
 
     second = session.add_step(protocol)
 
-    assert list(protocol.steps()['Name']) == first + second
+    assert (first, second) == ([0], [1, 2])
     assert [protocol.step_row(step_index=i)['channel'] for i in range(3)] == [LED0, 'BF', LED0]
 
 

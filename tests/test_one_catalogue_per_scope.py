@@ -71,7 +71,7 @@ def test_every_part_of_the_session_reads_the_scopes_catalogues(tmp_path):
         # One object each, the scope's, wherever the session reaches one.
         assert session.autofocus_runner._scope is scope
         assert session._sequenced_capture_runner._scope is scope
-        assert session.select_labware(EXTRA_PLATE) is not None
+        assert session.select_labware(EXTRA_PLATE) == EXTRA_PLATE
         assert session.installation_path == root
     finally:
         _shut(session)

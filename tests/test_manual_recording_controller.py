@@ -86,6 +86,8 @@ class _FakeCamera:
         self._frame_size = FrameSize(width, height)
         # Read at recording start to resolve the frames' image scale.
         self.binning = 1
+        # Read as each recorded frame arrives: a camera without the mode.
+        self.high_conversion_gain = False
 
     @property
     def longest_exposure_ms(self):

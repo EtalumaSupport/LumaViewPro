@@ -44,6 +44,44 @@ def test_a_session_built_with_the_mode_turns_it_on_and_off_through_the_api(tmp_p
         session.shutdown()
 
 
+def test_a_still_states_the_mode_it_was_taken_in(tmp_path):
+    """The mode changes the counts per electron, so a frame's record states
+    it beside the gain, as the camera took it."""
+    session = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path), microscope='LS850T'),
+        simulate=True,
+        simulated_scope=SimulatedScope(camera_supports_high_conversion_gain=True),
+        warn_pre_release=False,
+    )
+    try:
+        scope = session.scope
+        stated = {}
+        for enabled in (True, False):
+            scope.camera.set_high_conversion_gain(enabled)
+            still = scope.imaging.capture_still(accept_dark=True, timeout_s=2.0)
+            stated[enabled] = still.record.high_conversion_gain
+        assert stated == {True: True, False: False}
+    finally:
+        session.shutdown()
+
+
+def test_a_still_from_a_camera_without_the_mode_states_it_off(tmp_path):
+    # The default simulated camera has no mode: bring-up holds it at its
+    # standard conversion gain, which the record states rather than leaving out.
+    session = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path), microscope='LS850T'),
+        simulate=True,
+        warn_pre_release=False,
+    )
+    try:
+        scope = session.scope
+        assert scope.capabilities.camera_supports_high_conversion_gain is False
+        still = scope.imaging.capture_still(accept_dark=True, timeout_s=2.0)
+        assert still.record.high_conversion_gain is False
+    finally:
+        session.shutdown()
+
+
 def test_a_real_scope_refuses_the_mode():
     with pytest.raises(ArgumentRefusedError) as refused:
         build_scope(simulate=False, sim_camera_supports_high_conversion_gain=True)

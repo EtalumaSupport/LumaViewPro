@@ -417,7 +417,7 @@ class TestASimulatedManualScope:
 
 class TestAClassicRefusedItsDriver:
     """A Classic's FX2 is the camera and the LED board: one failure, one
-    notice, the camera's with Repair's cause, never "No Hardware Detected"."""
+    notice, the camera's with Repair's cause, never "No Microscope Connected"."""
 
     def test_the_simulated_classic_is_told_by_the_camera_alone(self, tmp_path, centre_posts):
         s = ScopeSession.create(
@@ -919,7 +919,9 @@ class TestAFailedStartIsRecordedOnce:
         # bring-up raised settles the operation, and the hand-over raises it
         # again on the Kivy thread.
         bring_up_defs = [
-            find_def('src/_lumascope/modules/scope_session.py', 'start_create', 'ScopeSession'),
+            find_def(
+                'src/_lumascope/modules/scope_session.py', 'start_window_bring_up', 'ScopeSession'
+            ),
             find_def('lumaviewpro.py', '_start_bring_up', class_name='LumaViewProApp'),
             find_def('lumaviewpro.py', '_hand_over', class_name='LumaViewProApp'),
         ]
@@ -951,4 +953,4 @@ class TestAFailedStartIsRecordedOnce:
         fn = find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
         source = ast.unparse(fn)
         assert 'no_hardware' not in source
-        assert 'No Hardware Detected' not in source
+        assert 'No Microscope Connected' not in source

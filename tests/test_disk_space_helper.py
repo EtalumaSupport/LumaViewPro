@@ -32,6 +32,8 @@ Test approach
 
 from __future__ import annotations
 
+import os
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -199,3 +201,23 @@ def test_a_recordings_check_reads_once_an_interval(monkeypatch):
 
     assert first is not None and second is None
     assert readings == ['/']
+
+
+@pytest.mark.skipif(
+    sys.platform == 'win32' or os.geteuid() == 0,
+    reason='a folder mode binds neither on Windows nor for root',
+)
+def test_a_start_under_a_folder_it_may_not_search_is_refused_in_the_systems_words(tmp_path):
+    # The free space is read at the nearest level that is there. A level the
+    # system will not let it look at is not passed over as missing, so the
+    # drive above it is never the one measured.
+    shut = tmp_path / 'shut'
+    (shut / 'live').mkdir(parents=True)
+    shut.chmod(0)
+    try:
+        no_room = common_utils.room_to_start(shut / 'live' / 'Build', 'a build')
+    finally:
+        shut.chmod(0o700)
+
+    assert no_room is not None and no_room.reason == 'capture_location_unusable', no_room
+    assert 'Permission denied' in no_room.message, no_room.message

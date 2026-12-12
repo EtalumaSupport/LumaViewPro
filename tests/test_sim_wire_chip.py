@@ -13,6 +13,7 @@ import json
 import pathlib
 import struct
 import sys
+import threading
 
 import pytest
 
@@ -265,6 +266,47 @@ class TestTheRealisticRamp:
         stopped = read(b, XY, M1 + chip.XACTUAL, signed=True)
         assert abs(stopped - actual) < 200_000  # decelerated past the rewrite, then came back
         assert stopped < 60 * 20157
+
+    def test_a_board_left_idle_answers_its_next_read_at_once(self):
+        # The firmware's reply wait is 5 s; a board idle ten years answers in
+        # constant work, where stepping the idle out 1 ms at a time would take
+        # days. The deadline is far above constant work, so it cannot flake.
+        b, clock = board(timing='realistic')
+        configure_x(b)
+        read(b, XY, M1 + chip.RAMP_STAT)
+        settle(clock, 10 * 365 * 24 * 3600 * 1000)
+        answered = threading.Event()
+
+        def next_read():
+            read(b, XY, M1 + chip.RAMP_STAT)
+            answered.set()
+
+        threading.Thread(target=next_read, daemon=True).start()
+        assert answered.wait(5), 'the idle board did not answer its next read'
+
+    def test_a_move_left_an_hour_ends_where_millisecond_polling_ends_it(self):
+        def started():
+            b, clock = board(timing='realistic')
+            configure_x(b)
+            settle(clock)
+            write(b, XY, M1 + chip.XTARGET, 60 * 20157)
+            settle(clock, 500)  # mid-move, at full speed
+            return b, clock
+
+        polled, clock = started()
+        for _ in range(10_000):
+            settle(clock)
+            if read(polled, XY, M1 + chip.RAMP_STAT) & chip.POSITION_REACHED:
+                break
+        left, clock = started()
+        settle(clock, 3600 * 1000)
+        status = read(left, XY, M1 + chip.RAMP_STAT)
+        assert status & chip.POSITION_REACHED and status & chip.VZERO
+        assert (
+            read(left, XY, M1 + chip.XACTUAL, signed=True)
+            == read(polled, XY, M1 + chip.XACTUAL, signed=True)
+            == 60 * 20157
+        )
 
     def test_velocity_is_reported_in_register_units(self):
         b, clock = board(timing='realistic')

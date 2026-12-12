@@ -345,7 +345,7 @@ class TestTheGuiTakesTheFactory:
             c
             for c in _calls(bring_up)
             if isinstance(c.func, ast.Attribute)
-            and c.func.attr == 'start_create'
+            and c.func.attr == 'start_window_bring_up'
             and isinstance(c.func.value, ast.Name)
             and c.func.value.id == 'ScopeSession'
         ]

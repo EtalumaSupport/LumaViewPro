@@ -88,14 +88,6 @@ def test_a_register_write_with_no_reply_raises(motor):
 
 
 @pytest.mark.slow
-def test_a_fan_write_with_no_reply_raises(motor):
-    board, sim = motor
-    sim.drop_next_reply()
-    with pytest.raises(BoardNoReplyError, match=r'^FAN:50: no reply from the board'):
-        board.set_fan_duty(50)
-
-
-@pytest.mark.slow
 def test_a_stop_with_no_reply_raises_and_caches_nothing(motor):
     """The board may have taken a STOP it did not answer: that is neither
     a stop nor firmware without STOP, so it raises."""

@@ -1,9 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Bring-up has a start form, as every other wait does: ``ScopeSession.start_create``.
+"""A window's bring-up returns at once: ``ScopeSession.start_window_bring_up``.
 
 It returns at once with an ``Operation`` that settles with the session, or
-with what stopped it, which the outcome listener has already heard; it
-raises nothing. Its ``stop()`` ends a bring-up in flight at its next step,
+with what stopped it, which the outcome listener has already heard; what is
+known at the call (no UI thread named, a save file named beside settings
+left out) is raised there, heard first, with no thread started. Its ``stop()`` ends a bring-up in flight at its next step,
 tearing down what it had made; a stop after the last step settles with the
 session. So a window writes no bring-up thread of its own, and ``create`` on
 the UI thread is refused
@@ -72,7 +73,7 @@ def _bring_up_thread_ended(gate: _Gate) -> bool:
 
 @pytest.fixture
 def a_window_that_named_its_ui_thread():
-    """A window that has named its UI thread, as ``start_create`` asks; its callbacks run inline.
+    """A window that has named its UI thread, as ``start_window_bring_up`` asks; its callbacks run inline.
 
     No thread is named as the UI thread, so the test's own waits on the
     operation are not refused.
@@ -85,22 +86,23 @@ def a_window_that_named_its_ui_thread():
 
 
 class TestAWindowThatNamedNoUiThread:
-    def test_its_start_settles_with_the_refusal_heard_naming_set_ui_dispatcher_and_starts_nothing(
+    def test_its_start_raises_the_refusal_heard_naming_set_ui_dispatcher_and_starts_nothing(
         self, tmp_path
     ):
         heard = []
         steps = []
         alive_before = {t for t in threading.enumerate() if t.name == 'bring-up'}
 
-        brought_up = ScopeSession.start_create(
-            complete_settings(live_folder=str(tmp_path)),
-            simulate=True,
-            outcome_listener=heard.append,
-            on_progress=lambda percent, step: steps.append(step),
-        )
+        with pytest.raises(UiDispatcherNotSetError) as raised:
+            ScopeSession.start_window_bring_up(
+                complete_settings(live_folder=str(tmp_path)),
+                simulate=True,
+                outcome_listener=heard.append,
+                on_progress=lambda percent, step: steps.append(step),
+            )
 
-        refused = brought_up.exception(0)
-        assert isinstance(refused, UiDispatcherNotSetError) and refused.reason == 'no_ui_dispatcher'
+        refused = raised.value
+        assert refused.reason == 'no_ui_dispatcher'
         assert 'ScopeSession.set_ui_dispatcher' in str(refused)
         assert [(n.reason, n.shown) for n in heard] == [('no_ui_dispatcher', True)]
         started = {t for t in threading.enumerate() if t.name == 'bring-up'} - alive_before
@@ -112,7 +114,7 @@ class TestTheStartForm:
     def test_it_takes_what_create_takes(self):
         # Every argument of create's reaches a window through the start form;
         # the settings and the mode it may leave to the installation.
-        start = dict(inspect.signature(ScopeSession.start_create).parameters)
+        start = dict(inspect.signature(ScopeSession.start_window_bring_up).parameters)
         create = dict(inspect.signature(ScopeSession.create).parameters)
         left_out = {'settings': (dict | None, None), 'engineering_mode': (bool | None, None)}
         for name, (annotation, default) in left_out.items():
@@ -124,7 +126,7 @@ class TestTheStartForm:
         chosen = str(tmp_path / 'the caller chose this')
         settings = complete_settings(live_folder=chosen)
 
-        brought_up = ScopeSession.start_create(settings, simulate=True)
+        brought_up = ScopeSession.start_window_bring_up(settings, simulate=True)
         settings['live_folder'] = str(tmp_path / 'written after the start')
         session = brought_up.result(BOUND_S)
         try:
@@ -135,7 +137,7 @@ class TestTheStartForm:
     def test_it_returns_before_bring_up_ends_and_settles_with_a_working_session(self, tmp_path):
         gate = _Gate()
 
-        brought_up = ScopeSession.start_create(
+        brought_up = ScopeSession.start_window_bring_up(
             complete_settings(live_folder=str(tmp_path)), simulate=True, on_progress=gate
         )
         assert gate.reached.wait(BOUND_S)
@@ -156,7 +158,7 @@ class TestTheStartForm:
         settings_file = tmp_path / 'current.json'
 
         with caplog.at_level(logging.INFO, logger='LVP.outcomes'):
-            brought_up = ScopeSession.start_create(
+            brought_up = ScopeSession.start_window_bring_up(
                 complete_settings(live_folder=str(tmp_path)),
                 simulate=True,
                 outcome_listener=heard.append,
@@ -183,7 +185,7 @@ class TestTheStartForm:
                 stopped_at.append(step)
                 brought_up.stop()
 
-        brought_up = ScopeSession.start_create(
+        brought_up = ScopeSession.start_window_bring_up(
             complete_settings(live_folder=str(tmp_path)),
             simulate=True,
             on_progress=_stop_at_the_last_step,
@@ -197,7 +199,7 @@ class TestTheStartForm:
         stamped = []
 
         with calling(Caller.GUI):
-            brought_up = ScopeSession.start_create(
+            brought_up = ScopeSession.start_window_bring_up(
                 complete_settings(live_folder=str(tmp_path)),
                 simulate=True,
                 on_progress=lambda _percent, _step: stamped.append(current_caller()),
@@ -226,7 +228,7 @@ class TestAWindowThatLeftItsSettingsOut:
     ):
         heard = []
 
-        brought_up = ScopeSession.start_create(
+        brought_up = ScopeSession.start_window_bring_up(
             installation_path=str(tmp_path), simulate=True, outcome_listener=heard.append
         )
 
@@ -236,20 +238,23 @@ class TestAWindowThatLeftItsSettingsOut:
         assert [(n.reason, n.shown) for n in heard] == [('not_an_installation', True)]
         assert list(tmp_path.iterdir()) == []
 
-    def test_a_save_file_named_beside_them_is_refused_heard(self, tmp_path):
+    def test_a_save_file_named_beside_them_is_raised_heard_at_the_call(self, tmp_path):
         heard = []
         installation = an_installation_holding(tmp_path, complete_settings())
+        alive_before = {t for t in threading.enumerate() if t.name == 'bring-up'}
 
-        brought_up = ScopeSession.start_create(
-            installation_path=str(installation),
-            simulate=True,
-            settings_file=str(tmp_path / 'elsewhere.json'),
-            outcome_listener=heard.append,
-        )
+        with pytest.raises(ArgumentRefusedError) as raised:
+            ScopeSession.start_window_bring_up(
+                installation_path=str(installation),
+                simulate=True,
+                settings_file=str(tmp_path / 'elsewhere.json'),
+                outcome_listener=heard.append,
+            )
 
-        refused = brought_up.exception(BOUND_S)
-        assert isinstance(refused, ArgumentRefusedError) and refused.reason == 'needs_settings'
+        assert raised.value.reason == 'needs_settings'
         assert [n.reason for n in heard] == ['needs_settings']
+        started = {t for t in threading.enumerate() if t.name == 'bring-up'} - alive_before
+        assert started == set()
 
     def test_they_are_brought_up_with_their_mode_and_a_simulated_scope_saves_none_of_them(
         self, tmp_path
@@ -260,7 +265,7 @@ class TestAWindowThatLeftItsSettingsOut:
         )
         stored = (installation / 'data' / 'current.json').read_bytes()
 
-        session = ScopeSession.start_create(
+        session = ScopeSession.start_window_bring_up(
             installation_path=str(installation), simulate=True
         ).result(BOUND_S)
         try:
@@ -278,7 +283,7 @@ class TestAWindowThatLeftItsSettingsOut:
         installation = an_installation_holding(tmp_path, {})
         current = _unreadable(installation)
 
-        session = ScopeSession.start_create(
+        session = ScopeSession.start_window_bring_up(
             installation_path=str(installation), simulate=True
         ).result(BOUND_S)
         try:
@@ -295,7 +300,7 @@ class TestAWindowThatLeftItsSettingsOut:
         installation = an_installation_holding(tmp_path, _refused_model(tmp_path))
         stored = (installation / 'data' / 'current.json').read_bytes()
 
-        session = ScopeSession.start_create(
+        session = ScopeSession.start_window_bring_up(
             installation_path=str(installation), simulate=True, outcome_listener=heard.append
         ).result(BOUND_S)
         try:
@@ -314,7 +319,7 @@ class TestAWindowThatLeftItsSettingsOut:
         shipped = json.loads(template.read_text(encoding='utf-8'))
         template.write_text(json.dumps(shipped | {'microscope': 'LS999'}), encoding='utf-8')
 
-        brought_up = ScopeSession.start_create(
+        brought_up = ScopeSession.start_window_bring_up(
             installation_path=str(installation), simulate=True, outcome_listener=heard.append
         )
 
@@ -335,7 +340,7 @@ class TestAWindowThatLeftItsSettingsOut:
                 assert returned.wait(BOUND_S)
                 holder['brought_up'].stop()
 
-        holder['brought_up'] = ScopeSession.start_create(
+        holder['brought_up'] = ScopeSession.start_window_bring_up(
             installation_path=str(installation),
             simulate=True,
             outcome_listener=_stop_on_the_refusal,

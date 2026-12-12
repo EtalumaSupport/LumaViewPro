@@ -214,7 +214,7 @@ def test_the_toggle_submits_the_member_on_the_camera_lane_and_redraws(
     monkeypatch.setattr(
         channel_control,
         'submit_reported',
-        lambda call, redraw, label, *, lane=None, stop=False: submits.append(
+        lambda call, redraw, label, *, lane=None, ahead_of_queue=False: submits.append(
             SimpleNamespace(call=call, redraw=redraw, label=label, lane=lane)
         ),
     )

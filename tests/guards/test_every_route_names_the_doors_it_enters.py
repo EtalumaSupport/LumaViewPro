@@ -10,7 +10,8 @@ route's description adds them from the member's mark,
 ``@api(admitted_by=(...))``, each door's own ``Raises:`` read through
 ``_lumascope.rest.problems.DOORS``. Unmarked, a route that refuses a held session
 would describe no such refusal. This guard holds the mark to the code over
-every member a REST route serves:
+every published member, routed or in-process, since an in-process
+caller meets the same refusals and reads the same reference:
 
 1. **Named.** A member whose walk reaches a door names it: a call landing on
    ``SequentialIOExecutor.call``, ``.call_overriding`` or ``.submit`` of a
@@ -28,6 +29,9 @@ lane's receiver (``self._scope._lane_for(Board.CAMERA)``, written out or
 through a local assigned it once) is evaluated on the live owner, so the
 scope's lanes, which ask the claim, are told from the post-processing and
 file lanes, which do not.
+
+A door the walk reaches that no caller meets (a close's own cleanup, a
+read on another thread) is named in ``_NOT_A_CALLERS_DOOR`` with why.
 
 Its limit: a member that enters a door only through a call the walk
 cannot resolve is not caught by (1), and is not judged by (2).
@@ -59,6 +63,7 @@ from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from _lumascope.rest import problems
 from _lumascope.rest import routes as rest_routes
 from tests.ast_seams import Packages
+from tests.marked_set import marked_set
 from tests.settings_fixtures import complete_settings
 
 # The project's code, read as folders (where a function's code is) and as
@@ -568,12 +573,49 @@ def test_the_walk_tells_a_lane_that_asks_the_claim_from_one_that_does_not(walk):
     assert Admission.GUARDED_WRITE in walk.reach(vars(ScopeSession)['set_setting']).doors
 
 
+# A door the walk reaches that no caller of the member meets, each with why:
+# the walk reads code, not which thread runs it or who holds the claim.
+_NOT_A_CALLERS_DOOR: dict[str, dict[Admission, str]] = {
+    '_lumascope.rest.app.build_app': {
+        Admission.LANE_CALL: 'it builds the routes; the route a client calls enters it',
+        Admission.GUARDED_WRITE: 'it builds the routes; the route a client calls enters it',
+    },
+    '_lumascope.rest.server.build_server': {
+        Admission.LANE_CALL: 'it builds the routes; the route a client calls enters it',
+        Admission.GUARDED_WRITE: 'it builds the routes; the route a client calls enters it',
+    },
+    'ScopeSession.shutdown': {
+        Admission.LANE_CALL: "a run's cleanup under the close, which every stop passes",
+        Admission.GUARDED_WRITE: "a run's cleanup under the close, which every stop passes",
+    },
+    'ScopeSession.diagnostic_claim': {
+        Admission.LANE_CALL: 'the shown channel put back inside the claim it grants',
+    },
+    'ScopeSession.startup_motion': {
+        Admission.LANE_OVERRIDE: "the first camera temperature, read on the metrics scheduler's thread",
+    },
+    'ScopeSession.start_startup_motion': {
+        Admission.LANE_OVERRIDE: "the first camera temperature, read on the metrics scheduler's thread",
+    },
+}
+
+
+def _published_members() -> dict[str, object]:
+    """Every published member, routed or in-process, by ``Class.member`` (``tests.marked_set``)."""
+    return {
+        name: entry.value
+        for name, entry in marked_set(wire_encoding.project_classes()).items()
+        if not entry.field and entry.value is not None
+    }
+
+
 def test_every_route_names_the_doors_it_enters(walk):
     unnamed, stale = [], []
-    for name, member in sorted(_route_members().items()):
+    for name, member in sorted(_published_members().items()):
         reached = walk.reach(member)
         marked = set(admitted_by_of(member))
-        for door in sorted(reached.doors.keys() - marked):
+        named = _NOT_A_CALLERS_DOOR.get(name, {}).keys()
+        for door in sorted(reached.doors.keys() - marked - named):
             unnamed.append(f'{name}: enters {door.value} ({reached.doors[door]})')
         if not reached.holes:
             for door in sorted(marked - reached.doors.keys()):

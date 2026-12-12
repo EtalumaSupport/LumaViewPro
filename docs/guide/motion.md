@@ -143,7 +143,11 @@ stopped it (`'stopped'`) or the lid was opened while it moved
 (`'lid_open_mid_move'`). It is a `MoveSupersededError`, quiet, logged and
 shown to nobody, when a newer move or a home took its axis (`'superseded'`):
 whoever gave that command asked for it. It is a `MoveFaultError`, a fault, when the board failed, stalled or lost the axis,
-which leaves the axis unknown until homed again.
+which leaves the axis unknown until homed again. A window's request queued
+behind that window's failed move, asked while the axis's position was still
+known, is a `MoveBehindAFailureError` (`'behind_a_failure'`), quiet: the
+failure the person was shown answers it. A script's or a REST client's
+request after a failure is refused `AxisStateUnknownError`.
 
 ### Stopping
 
@@ -164,8 +168,8 @@ axis moving now has stopped, and raises if one did not stop well.
 `target_positions` answers where each axis was last commanded to go, and
 None for an axis whose position is not known. A move you started is judged by
 its own operation's `result()`. Whether anything moves now is one read,
-`session.status` (`GET /api/v1/status`): an axis in `axes`, or the turret in
-`turret`, whose `state` is `moving` or `homing` is moving. The wait is
+`session.status` (`GET /api/v1/status`): an axis in `axis_positions`, or the turret in
+`turret_status`, whose `state` is `moving` or `homing` is moving. The wait is
 in-process. A REST client polls `status`, or hears each axis's state change on
 the event stream's `position` events.
 

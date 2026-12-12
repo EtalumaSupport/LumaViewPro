@@ -190,6 +190,9 @@ def aborted_composite(tmp_path):
         started.append(outcome)
         have_handle.set()
         settled = outcome.result(timeout=120)
+        # A stopped run's result comes before its captured frames are
+        # written; counted before then, a frame still in flight is missing.
+        outcome.files.result(timeout=120)
 
         yield {
             'session': session,

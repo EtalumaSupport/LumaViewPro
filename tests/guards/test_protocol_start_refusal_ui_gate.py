@@ -166,7 +166,7 @@ def test_every_stop_goes_ahead_of_queued_work():
     The pool runs one worker, so a Stop queued behind ordinary work would
     not arrive until that work finished -- which is the thing the person
     is trying to interrupt. Derived: every submitted call that tears a run
-    down must say stop=True.
+    down must say ahead_of_queue=True.
     """
     stops = []
     for source_file in [REPO_ROOT / rel for rel in tracked_files(('ui',), '*.py')]:
@@ -181,7 +181,7 @@ def test_every_stop_goes_ahead_of_queued_work():
                 continue
             if not any(ast.unparse(arg) == 'run.stop' for arg in node.args):
                 continue
-            stop = next((kw.value for kw in node.keywords if kw.arg == 'stop'), None)
+            stop = next((kw.value for kw in node.keywords if kw.arg == 'ahead_of_queue'), None)
             stops.append((source_file.name, ast.unparse(node), stop))
 
     assert len(stops) >= 3, 'derivation found too few Stops -- the AST shapes drifted'
@@ -190,7 +190,9 @@ def test_every_stop_goes_ahead_of_queued_work():
         for where, src, stop in stops
         if not (isinstance(stop, ast.Constant) and stop.value is True)
     ]
-    assert not slow, f'a Stop submitted without stop=True waits behind queued work: {slow}'
+    assert not slow, (
+        f'a Stop submitted without ahead_of_queue=True waits behind queued work: {slow}'
+    )
 
 
 def test_no_starter_writes_running_state():

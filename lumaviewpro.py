@@ -491,7 +491,7 @@ class LumaViewProApp(TooltipMixin, App):
     # recorded for the next start.
     restart_after_close = False
 
-    # Bring-up's operation (``ScopeSession.start_create``), set once, on the
+    # Bring-up's operation (``ScopeSession.start_window_bring_up``), set once, on the
     # Kivy thread; the hand-over, the close and a bring-up popup's remedy all
     # take the session from it, so nothing else holds it before the window's
     # context does.
@@ -559,7 +559,7 @@ class LumaViewProApp(TooltipMixin, App):
     def on_start(self) -> None:
         """Kivy lifecycle hook: fires after build() and before the main loop runs; starts bring-up.
 
-        The scope is brought up through ``ScopeSession.start_create``, off
+        The scope is brought up through ``ScopeSession.start_window_bring_up``, off
         this thread, so the window draws and stays live meanwhile; every
         exit that must wait for it waits on ``_bring_up``.
         """
@@ -823,7 +823,7 @@ class LumaViewProApp(TooltipMixin, App):
         # the user's console. A raise inside the factory tears down
         # what it had started before the operation settles with it.
         with calling(Caller.GUI):
-            self._bring_up = ScopeSession.start_create(
+            self._bring_up = ScopeSession.start_window_bring_up(
                 installation_path=installation_path,
                 simulate=simulate_mode,
                 warn_pre_release=False,

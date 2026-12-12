@@ -119,6 +119,7 @@ NAMED_FORMS = {
     'Path': PATH,
     'PurePath': PATH,
     'FilePath': PATH,
+    'ExistingPath': PATH,
     'PathLike': PATH,
     'tuple': ARRAY,
     'list': ARRAY,

@@ -215,7 +215,7 @@ def test_with_no_led_board_the_api_refuses_a_current_read_and_names_no_command_s
     monkeypatch.setattr(type(session.scope), 'led_connected', property(lambda self: False))
     monkeypatch.setattr(session.scope._led_driver, 'is_connected', lambda: False)
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        session.scope.diagnostics.read_led_currents_ma()
+        session.scope.diagnostics.measure_led_currents_ma()
     assert (refused.value.reason, refused.value.missing) == ('not_connected', MissingPart(Part.LED))
     assert session.scope.diagnostics.led_info.command_set is None
 
@@ -264,31 +264,18 @@ def test_a_refusal_that_is_not_the_boards_is_the_reports_defect(session, monkeyp
         diag.check_led_leakage()
 
 
-def test_a_controller_without_fan_control_reads_unsupported_in_its_words(session, monkeypatch):
-    monkeypatch.setattr(session.scope._motion_driver, 'supports_fan', lambda: False)
-    diag = FirmwareDiagnostics(scope=session.scope)
-
-    fan = diag.verify_fan_tachometer()
-
-    assert fan['supported'] is False
-    assert fan['error'] == "This microscope's motor controller does not support fan control."
-    assert fan['tests'] == []
-
-
-def test_with_every_led_and_fan_call_raising_the_steps_still_write(session, monkeypatch, tmp_path):
+def test_with_every_led_call_raising_the_steps_still_write(session, monkeypatch, tmp_path):
     fault = BoardNoReplyError('the board did not answer')
-    for member in ('enter_led_engineering_mode', 'exit_led_engineering_mode', 'set_motor_fan_duty'):
+    for member in ('enter_led_engineering_mode', 'exit_led_engineering_mode'):
         monkeypatch.setattr(session.scope.diagnostics, member, _raising(fault))
     report = TechSupportReport(session)
 
     report._step_firmware_tests(tmp_path)
     report._step_led_checks(tmp_path)
-    report._step_fan_test(tmp_path)
 
     for rel in (
         'firmware_tests/led_selftest.txt',
         'hardware_checks/led_leakage.txt',
-        'hardware_checks/fan_test.txt',
     ):
         assert 'the board did not answer' in (tmp_path / rel).read_text(), rel
 

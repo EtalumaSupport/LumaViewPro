@@ -10,7 +10,10 @@ what the instrument was when the frame was taken. `channel` is the shown
 channel (another is refused `'channel_not_shown'`), and another LED lit is
 refused `'other_led_lit'`. `capture_still()` with no channel takes the frame
 with the camera and the LEDs as they are; its record's `held_channel` is still
-the shown channel, whose settings the camera holds. The image keeps the depth the image
+the shown channel, whose settings the camera holds. A still is taken on the
+camera's lane, so it is refused while other work holds the scope
+(`'scope_held'`), and while another client holds [the control
+session](concepts.md#the-control-session) (`'control_session_held'`). The image keeps the depth the image
 mode captures; `force_to_8bit=True` converts it to 8 bits. `frames_summed`
 sums 1 to 100 frames (one above 100 sums 100 and reports `'value_clamped'`).
 `still.significant_bits` is the image's depth. The record's
@@ -105,12 +108,13 @@ build saved). The mode is off unless
 turns it on; read it before you rely on a name. With
 `separate_folder_per_channel` set, it is in a folder per channel under
 `Manual/`. The live folder is `live_folder` in the settings, set by
-`session.set_live_folder(folder)`, which creates it. The channel's stored
-`false_color` setting (`<channel>.false_color`, the false-color toggle of
-LumaViewPro's channel controls) decides how the file is rendered: on, it
-carries the channel's color for display ([Saved files](#saved-files)); off,
-it is gray. A manual recording follows the same setting. It changes how the
-file is shown, never what it records.
+`session.set_live_folder(folder)`, which creates it. A fluorescence or
+luminescence channel's stored `false_color` setting (`<channel>.false_color`,
+the false-color toggle of LumaViewPro's channel controls) decides how the file
+is rendered: on, it carries the channel's color for display
+([Saved files](#saved-files)); off, it is gray. A manual recording follows
+the same setting. It changes how the file is shown, never what it records. A
+transmitted channel (BF, PC, DF) has no `false_color`, and its file is gray.
 
 ```python
 scope.motion.move_to_well('B2')
@@ -225,13 +229,14 @@ TIFF's first `ImageDescription`, an ImageJ TIFF's `Info`), which an image
 viewer lists with the file's metadata (in Fiji, the Bio-Formats importer's
 *Display metadata*).
 
-**The record a program reads.** `lumascope.read_file_record(path)` reads a
+**The record a program reads.** `lumascope.read_file_record(file_path)` reads a
 saved file's record into one dict, whatever container holds it and whichever
 build wrote it: its keys are the API's words, the same in every container,
 and each value is typed (`pixel_size_um` a number, `dark` a bool, `datetime` a
 time, a structured fact such as `objective` a dict of its fields). It answers
-None for a file that carries no record (a PNG, another program's TIFF), and
-refuses a file it cannot open or whose record does not parse
+None for a file that carries no record (a PNG, another program's TIFF),
+refuses a path that names nothing (`PathRefusedError`, `'path_not_found'`),
+and refuses a file it cannot open or whose record does not parse
 (`'image_unreadable'`). The reference's saved-file facts table gives each
 key's unit. The Plane block is LumaViewPro's own, its names OME's and
 LumaViewPro's, kept for the readers that parse it, so a key and its Plane name

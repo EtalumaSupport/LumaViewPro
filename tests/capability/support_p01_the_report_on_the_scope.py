@@ -1,18 +1,18 @@
-"""Support P01: the support report made on a scope, and what its fan and LED steps say.
+"""Support P01: the support report made on a scope, and what its LED step says.
 
 The report the Settings panel's support-report button makes
 (`TechSupportReport.generate`), made here through the scope the session
 brought up, as the button makes it. On the simulator it shows the probe runs;
 on the connected scope it is the error-parity plan's bench check (2): on a
-healthy board each of the fan and LED steps reads the board, and a board
-without the feature says so in its own words, never a bare error.
+healthy board the LED step reads the board, and a board without the
+feature says so in its own words, never a bare error.
 
     python tests/capability/support_p01_the_report_on_the_scope.py             # a simulated LS850
     python tests/capability/support_p01_the_report_on_the_scope.py --hardware  # the connected scope
 
 The report homes the stage (its homing test) and lights each LED for its
 self-test, as the button does. The ZIP is kept in the probe's scratch folder
-and named in the verdict; the fan and LED files are printed whole.
+and named in the verdict; the LED file is printed whole.
 """
 
 import sys
@@ -21,8 +21,8 @@ import zipfile
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, probe_dir, report
 
-# The files the fan and LED steps write, inside the report's hardware_checks/.
-_STEP_FILES = ('fan_test.txt', 'led_leakage.txt')
+# The file the LED step writes, inside the report's hardware_checks/.
+_STEP_FILES = ('led_leakage.txt',)
 
 
 def _make(session):

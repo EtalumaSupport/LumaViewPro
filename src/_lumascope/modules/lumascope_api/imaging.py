@@ -1251,6 +1251,7 @@ class ImagingAPI:
             read_exposure_ms=lambda: self._camera._read_fresh('exposure_ms'),
             read_gain_db=lambda: self._camera._read_fresh('gain_db'),
             black_level=self._black_level_for_record(),
+            high_conversion_gain=self._camera.high_conversion_gain,
             lit=dict(lit),
             frames_summed=frames_summed,
             frame_significant_bits=frame_significant_bits,
@@ -1395,7 +1396,7 @@ class ImagingAPI:
         """
         return self._camera._read_black_level_impl()
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def capture_still(
         self,
         channel: str | None = None,
@@ -2090,7 +2091,7 @@ class ImagingAPI:
         """
         return self._frame_validity.changes()
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @contextlib.contextmanager
     def held_frame_rules(self, record: dict) -> Iterator[None]:
         """Judge the changes recorded inside the ``with`` block by counts not yet on disk.
@@ -2136,7 +2137,7 @@ class ImagingAPI:
         finally:
             self._frame_validity.use_rules(self._scope.capabilities.frame_rules)
 
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def capture_image(
         self,
         force_to_8bit: bool = True,

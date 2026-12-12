@@ -355,8 +355,15 @@ class Motor:
             return
         while elapsed > 0:
             step = elapsed if elapsed < _MAX_STEP_US else _MAX_STEP_US
+            pos, velocity = self.pos, self.velocity
             self._step(step / 1e6)
             elapsed -= step
+            if velocity == 0.0 and self.velocity == 0.0 and self.pos == pos:
+                # A step that changed nothing leaves every later one the same,
+                # since registers cannot change inside one advance. Stepping
+                # out an idle hour 1 ms at a time costs this MicroPython
+                # seconds a motor, past the firmware's reply wait.
+                return
 
     def _jump(self) -> None:
         """Instant mode: the move completes now, unless a switch catches it."""

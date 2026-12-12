@@ -151,8 +151,6 @@ def test_an_ls720s_report_states_each_read_its_controller_lacks(tmp_path, monkey
     )
     registers = (out / 'hardware_checks' / 'motor_driver_registers.txt').read_text()
     assert f'{_lacks(Part.MOTOR_REGISTERS)}\n' in registers
-    peripherals = (out / 'firmware_info' / 'peripherals.txt').read_text()
-    assert peripherals.startswith(f'Fan: {_lacks(Part.FAN_CONTROL)}\n')
     homing = json.loads((out / 'motion_tests' / 'homing_test.json').read_text())
     assert homing['axes'], homing
     for axis, row in homing['axes'].items():

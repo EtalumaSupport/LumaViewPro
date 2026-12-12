@@ -245,6 +245,6 @@ def _empty_protocol(session):
 )
 def test_the_first_step_of_an_empty_protocol_is_added(session, place):
     protocol = _empty_protocol(session)
-    names = session.add_step(protocol, **place)
+    added = session.add_step(protocol, **place)
     assert protocol.num_steps == 1
-    assert list(protocol.steps()['Name']) == names
+    assert added == [0]

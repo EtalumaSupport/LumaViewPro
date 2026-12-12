@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Until the fit step, the window reads no session: it has none.
 
-The GUI brings the scope up off the Kivy thread (``ScopeSession.start_create``),
+The GUI brings the scope up off the Kivy thread (``ScopeSession.start_window_bring_up``),
 so the window draws and stays live while the scope
 comes up. Until the session is handed over, the window's context (``ctx``) is
 None, and the window shows the bring-up view: the splash, a progress bar and
@@ -87,7 +87,7 @@ def test_the_scope_comes_up_through_the_start_form_stamped_as_the_gui():
         if isinstance(n, ast.With) and ast.unparse(n.items[0]) == 'calling(Caller.GUI)'
     ]
     started = {ast.unparse(n.func) for n in ast.walk(stamped) if isinstance(n, ast.Call)}
-    assert 'ScopeSession.start_create' in started, started
+    assert 'ScopeSession.start_window_bring_up' in started, started
     # The hand-over is posted to the Kivy thread, never run on the callback thread.
     assert 'ScopeSession.post_to_ui(lambda: self._hand_over(' in ast.unparse(bring_up)
     assert 'self._start_bring_up(' in ast.unparse(_app_method('on_start'))

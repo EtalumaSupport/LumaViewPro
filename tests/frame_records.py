@@ -33,6 +33,7 @@ def frame_record(**overrides) -> FrameRecord:
         'gain_db': 1.0,
         'gain_source': SettingSource.FRAME,
         'black_level': None,
+        'high_conversion_gain': False,
         'illumination_by_address_ma': {},
         'illumination_timing': LightTiming.BEFORE_GRAB,
         'frames_summed': 1,

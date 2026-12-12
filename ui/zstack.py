@@ -136,7 +136,7 @@ class ZStack(FloatLayout, SettingControls):
                 run.stop,
                 self._zstack_request_done,
                 'ZSTACK',
-                stop=True,
+                ahead_of_queue=True,
                 lane=_app_ctx.ctx.worker_pool,
             )
             return

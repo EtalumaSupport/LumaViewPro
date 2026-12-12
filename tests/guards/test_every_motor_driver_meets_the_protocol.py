@@ -41,7 +41,6 @@ _SIMULATION = 'src/_lumascope/modules/lumascope_api/simulation.py'
 def _capability_protocols():
     return (
         protocols.TakesTextCommands,
-        protocols.DrivesAFan,
         protocols.ReportsDriverStatus,
         protocols.ReadsMotorRegisters,
         protocols.ReportsPositionsNow,

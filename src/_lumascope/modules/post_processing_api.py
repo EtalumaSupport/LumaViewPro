@@ -60,11 +60,18 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.live_work import WorkItem
 from _lumascope.modules.notification_center import cause_in_words
-from _lumascope.modules.operation import Operation
+from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
 from _lumascope.modules.sequential_io_executor import IOTask
 from _lumascope.modules.stitch_mode import StitchAlgorithm, StitchMode
 from _lumascope.modules.zproject_method import ZProjectMethod
-from _lumascope.modules.api_surface import Admission, FilePath, api, api_fields, host_wiring
+from _lumascope.modules.api_surface import (
+    Admission,
+    ExistingPath,
+    FilePath,
+    api,
+    api_fields,
+    host_wiring,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -557,7 +564,11 @@ def _refuse_unusable_image_scale(pixel_size_um: float | None) -> None:
 
 def _existing_file_or_folder(path: pathlib.Path) -> pathlib.Path:
     """*path*, if a file or a folder is there: what an enhance reads."""
-    return path if path.is_dir() else path_utils.existing_file(path)
+    return (
+        path
+        if path_utils.what_is_at(path) is path_utils.At.FOLDER
+        else path_utils.existing_file(path)
+    )
 
 
 def _results_table(results: FilePath):
@@ -931,7 +942,7 @@ class PostProcessingAPI:
     @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
     def build(
         self,
-        folder: FilePath,
+        folder: ExistingPath,
         *,
         zproject: ZProject | None = None,
         stitch: Stitch | None = None,
@@ -982,6 +993,9 @@ class PostProcessingAPI:
                 for no progress.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_build``.
+                Nothing was started.
             PathRefusedError: ``'path_not_found'``, nothing is at
                 ``folder``; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'invalid_setting'``, no build is
@@ -1006,6 +1020,7 @@ class PostProcessingAPI:
                 above the significant bits it states, so it cannot be
                 scaled; a fault in what wrote it.
         """
+        refuse_waiting_on_ui_thread('build')
         return self._build(
             folder,
             zproject=zproject,
@@ -1019,7 +1034,7 @@ class PostProcessingAPI:
     @api(admitted_by=(Admission.POST_PROCESSING,))
     def start_build(
         self,
-        folder: FilePath,
+        folder: ExistingPath,
         *,
         zproject: ZProject | None = None,
         stitch: Stitch | None = None,
@@ -1342,7 +1357,7 @@ class PostProcessingAPI:
     @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
     def enhance(
         self,
-        target: FilePath,
+        target: ExistingPath,
         *,
         on_progress: ProgressCallback | None = None,
         on_derived_image: Callable[[np.ndarray, int], None] | None = None,
@@ -1368,6 +1383,9 @@ class PostProcessingAPI:
             words.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_enhance``.
+                Nothing was started.
             PathRefusedError: ``'path_not_found'``, nothing is at
                 ``target``.
             PostProcessingRefusedError: ``'image_unreadable'``, ``target`` is
@@ -1384,6 +1402,7 @@ class PostProcessingAPI:
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
         """
+        refuse_waiting_on_ui_thread('enhance')
         return self._enhance_on_lane(
             target, on_progress=on_progress, on_derived_image=on_derived_image, waiter=None
         )
@@ -1391,7 +1410,7 @@ class PostProcessingAPI:
     @api(admitted_by=(Admission.POST_PROCESSING,))
     def start_enhance(
         self,
-        target: FilePath,
+        target: ExistingPath,
         *,
         on_progress: ProgressCallback | None = None,
         on_derived_image: Callable[[np.ndarray, int], None] | None = None,
@@ -1473,7 +1492,7 @@ class PostProcessingAPI:
         return CELL_COUNT_LIMITS
 
     @api(reads=True)
-    def load_cell_count_method(self, file_path: FilePath) -> CellCountMethod:
+    def load_cell_count_method(self, file_path: ExistingPath) -> CellCountMethod:
         """The cell-count method saved in the file at ``file_path``.
 
         Read on the caller's thread, not the post-processing lane, so a
@@ -1487,6 +1506,8 @@ class PostProcessingAPI:
                 writes it.
 
         Raises:
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``file_path``; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'method_unreadable'``, the
                 file cannot be read or is not a method file;
                 ``'method_invalid'``, it holds a method the count cannot use.
@@ -1582,7 +1603,7 @@ class PostProcessingAPI:
         )
 
     @api(in_process=True, reads=True)
-    def read_cell_count_image(self, file_path: FilePath) -> CellCountImage:
+    def read_cell_count_image(self, file_path: ExistingPath) -> CellCountImage:
         """The image saved at ``file_path``, as ``preview_cell_count`` counts it.
 
         One read answers the pixels with their payload depth, the channel
@@ -1674,7 +1695,7 @@ class PostProcessingAPI:
     @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
     def count_cells(
         self,
-        folder: FilePath,
+        folder: ExistingPath,
         *,
         method: CellCountMethod,
         channel: str | None = None,
@@ -1709,6 +1730,9 @@ class PostProcessingAPI:
             counted, each image left out and why, and the outcome in words.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_count_cells``.
+                Nothing was started.
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not
                 one of this release's channels, before the count is queued.
             PathRefusedError: ``'path_not_found'``, nothing is at
@@ -1733,6 +1757,7 @@ class PostProcessingAPI:
                 above the significant bits it states, so it cannot be
                 scaled; a fault in what wrote it.
         """
+        refuse_waiting_on_ui_thread('count_cells')
         return self._count_cells_on_lane(
             folder, method=method, channel=channel, on_progress=on_progress, waiter=None
         )
@@ -1740,7 +1765,7 @@ class PostProcessingAPI:
     @api(admitted_by=(Admission.POST_PROCESSING,))
     def start_count_cells(
         self,
-        folder: FilePath,
+        folder: ExistingPath,
         *,
         method: CellCountMethod,
         channel: str | None = None,
@@ -1809,7 +1834,7 @@ class PostProcessingAPI:
 
     @api(reads=True)
     def graph_options(
-        self, results: FilePath, *, x: str | None = None, y: str | None = None
+        self, results: ExistingPath, *, x: str | None = None, y: str | None = None
     ) -> GraphOptions:
         """The columns of the cell-count ``results`` file a graph can take, and
         the trendlines the axes given so far take.
@@ -1879,7 +1904,7 @@ class PostProcessingAPI:
     @api(admitted_by=(Admission.POST_PROCESSING,))
     def graph(
         self,
-        results: FilePath | None,
+        results: ExistingPath | None,
         file_path: FilePath,
         *,
         x: str | None,
@@ -2001,7 +2026,7 @@ class PostProcessingAPI:
         if beside is None:
             return
         folder = pathlib.Path(beside)
-        if not folder.is_dir():
+        if path_utils.what_is_at(folder) is not path_utils.At.FOLDER:
             folder = folder.parent
         no_room = common_utils.room_to_start(folder, 'a build')
         if no_room is not None:
@@ -2189,7 +2214,7 @@ class PostProcessingAPI:
         from _lumascope.modules.quick_enhance import QUICK_ENHANCE_OPERATION, QuickEnhancer
 
         enhancer = QuickEnhancer()
-        if target.is_dir():
+        if path_utils.what_is_at(target) is path_utils.At.FOLDER:
 
             def _progress(done: int, total: int, path: pathlib.Path) -> None:
                 if on_progress is not None:

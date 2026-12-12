@@ -54,6 +54,11 @@ def test_a_different_model_waits_for_the_next_start_until_the_running_one_is_cho
     assert ls620_session.model_at_next_start is None
 
 
+def test_the_model_saved_is_answered_as_the_read_gives_it(ls620_session):
+    # A selection answers its read, as the plate's and the objective's do.
+    assert ls620_session.select_model('LS560') == ls620_session.selected_model == 'LS560'
+
+
 @pytest.fixture
 def heard(ls620_session):
     """What a client subscribed to the session's outcomes hears."""

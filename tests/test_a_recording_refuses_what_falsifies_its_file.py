@@ -558,7 +558,7 @@ class TestReselectingThePlateInPlace:
             kind, run=run_identity() if kind == 'protocol' else None
         )
         try:
-            assert sim_session.select_labware(current) is False
+            assert sim_session.select_labware(current) == current
         finally:
             held.release()
         assert sim_session.settings['protocol']['labware'] == current

@@ -175,6 +175,7 @@ from _lumascope.modules.sequential_io_executor import (
 from _lumascope.modules.api_surface import (
     API,
     Admission,
+    ExistingPath,
     FilePath,
     ProgressCallback,
     api,
@@ -190,8 +191,8 @@ from _lumascope.modules.api_surface import (
 DIAGNOSTIC_EXIT_RUN_IDLE_WAIT_S = 120.0
 
 # How long the full support report may run before "Slow task" means
-# anything: it homes, sweeps the fan, times the serial link and copies the
-# files, which the report itself tells the person takes 5-10 minutes.
+# anything: it homes, times the serial link and copies the files, which
+# the report itself tells the person takes 5-10 minutes.
 # Module-level because the decorator runs at class-body time. Budget row:
 # support_report_slow_task_s in PERFORMANCE_BUDGETS.md.
 SUPPORT_REPORT_SLOW_TASK_S = 600.0
@@ -552,8 +553,8 @@ class ControlsLock:
     'control',
     'something_to_stop',
     'run_refused',
-    'axes',
-    'turret',
+    'axis_positions',
+    'turret_status',
     'camera_streaming',
     'host_reading',
     'slow_camera_stop',
@@ -567,7 +568,12 @@ class Status:
     event carries it as read at a run-state edge. Each field is read from
     its owner, one after another rather than under one lock, so two fields
     can describe slightly different moments: an axis can read HOMING in
-    ``axes`` a moment before the home appears in ``live_work``.
+    ``axis_positions`` a moment before the home appears in ``live_work``.
+    Each field carries the name of the member it copies but
+    ``camera_streaming``: a fresh read of the camera
+    (``ImagingAPI.read_streaming``), named for the camera in a session-wide
+    record, where ``streaming`` alone would name a held read that does not
+    exist.
 
     Attributes:
         live_work: Everything the session is still doing
@@ -579,17 +585,17 @@ class Status:
             (``ScopeSession.control``).
         something_to_stop: Whether a press of STOP has anything to stop
             (``ScopeSession.something_to_stop``). A ``status`` event's is as
-            of its run-state edge, as its ``axes`` are; to follow moves,
+            of its run-state edge, as its ``axis_positions`` are; to follow moves,
             watch the position and turret events.
         run_refused: The refusal a run's start would give now for the
             scope's state alone, None when the state refuses none. None does not
             promise a run starts: the protocol, an axis's position, the
             camera feed and the interlocks are judged when the run is asked.
-        axes: Each stage axis's state and position, None where the
+        axis_positions: Each stage axis's state and position, None where the
             position is not known (``MotionAPI.axis_positions``): X, Y and
             Z, in um. Moving now: an axis whose state is ``moving`` or
-            ``homing``, or ``turret`` in either.
-        turret: The turret's state and slot (``MotionAPI.turret_status``),
+            ``homing``, or ``turret_status`` in either.
+        turret_status: The turret's state and slot (``MotionAPI.turret_status``),
             None on a scope with no turret; ``moving`` or ``homing`` while
             it turns.
         camera_streaming: Whether the camera is grabbing frames, asked of
@@ -613,8 +619,8 @@ class Status:
     control: ControlSession | None
     something_to_stop: bool
     run_refused: ProtocolRunRefusedError | None
-    axes: dict[StageAxis, AxisPosition]
-    turret: TurretStatus | None
+    axis_positions: dict[StageAxis, AxisPosition]
+    turret_status: TurretStatus | None
     camera_streaming: bool | None
     host_reading: HostReading | None
     slow_camera_stop: SlowCameraStop | None
@@ -1890,8 +1896,8 @@ class ScopeSession:
             'control': self._activity_claim.control,
             'something_to_stop': self.something_to_stop,
             'run_refused': self._sequenced_capture_runner.state_refusal(self._activity_claim),
-            'axes': self.scope.motion.axis_positions,
-            'turret': self.scope.motion.turret_status,
+            'axis_positions': self.scope.motion.axis_positions,
+            'turret_status': self.scope.motion.turret_status,
             'host_reading': self._host_reading,
             'slow_camera_stop': self.scope.imaging.slow_camera_stop,
             'simulator_tier': self._simulator_tier_run,
@@ -2166,7 +2172,7 @@ class ScopeSession:
         *,
         label: str,
         redraw: Callable[[], None] | None = None,
-        stop: bool = False,
+        ahead_of_queue: bool = False,
     ) -> 'Operation[R]':
         """Start a person's request from a window, off its UI thread; report what it raises, then redraw.
 
@@ -2183,8 +2189,8 @@ class ScopeSession:
         given, then runs once on the UI thread (``set_ui_dispatcher``),
         whatever the outcome, to show the state read back from the API.
 
-        A request sent after an earlier one waits for it, a ``stop``
-        request included: ``stop=True`` goes ahead of every request still
+        A request sent after an earlier one waits for it, a Stop
+        included: ``ahead_of_queue=True`` goes ahead of every request still
         queued, not ahead of the one running. What a request started is
         stopped through the request's own ``Operation.stop()``, which only
         asks and may be called on the window's thread: it stops the
@@ -2205,7 +2211,7 @@ class ScopeSession:
                 is ``UI:<label>``.
             redraw: Shows the API's state on the UI thread once the request
                 has ended; None for none.
-            stop: A Stop: ahead of every request still queued.
+            ahead_of_queue: A Stop: ahead of every request still queued.
 
         Returns:
             The request's ``Operation``, settled before ``redraw`` is run:
@@ -2223,7 +2229,11 @@ class ScopeSession:
         from _lumascope.modules.gui_request import submit_reported
 
         return submit_reported(
-            call, redraw, label, stop=stop, lane=self.executor_bundle.worker_pool
+            call,
+            redraw,
+            label,
+            ahead_of_queue=ahead_of_queue,
+            lane=self.executor_bundle.worker_pool,
         )
 
     @api(in_process=True)
@@ -2383,7 +2393,7 @@ class ScopeSession:
         nothing of it itself; one that is not an ``Exception`` (a
         ``KeyboardInterrupt``) is not.
 
-        A window brings its session up with ``start_create``, which runs this
+        A window brings its session up with ``start_window_bring_up``, which runs this
         on a thread of its own and returns at once; on the UI thread, which
         bring-up would hold, this is refused.
 
@@ -2426,11 +2436,11 @@ class ScopeSession:
                 installation's ``user_settings_file(installation_path)`` on
                 a scope, and none when simulating. None (the default)
                 saves nothing: a script's or a test's handed dict stays in
-                memory. Writes are kept unsaved, and the session says so
-                once (``'settings_provisional'`` or ``'settings_unmeasured'``), while the settings are
-                provisional or when the scope found no hardware at
-                bring-up. Saving starts once the scope is up, so a factory
-                that raises writes no file.
+                memory. Writes are kept unsaved while the settings are
+                provisional, and the session says so once
+                (``'settings_provisional'``), and when the scope found no
+                hardware at bring-up, which it logs. Saving starts once
+                the scope is up, so a factory that raises writes no file.
             on_progress: Told before each of bring-up's steps (each part
                 connected, then the scope configured), with the share of
                 the steps already done, 0 to 75, and the step's words, on
@@ -2438,7 +2448,7 @@ class ScopeSession:
                 thread can say what bring-up is doing. A raise from it is a
                 raise from here, reported and torn down as any other; a
                 ``concurrent.futures.CancelledError`` is logged and never
-                shown (``start_create``'s ``stop()`` raises one).
+                shown (``start_window_bring_up``'s ``stop()`` raises one).
                 None (the default) reports the steps to the log only.
             drawing_gpu: The GPU the host's window draws on, as its OpenGL
                 context names it, read on the thread that owns the context;
@@ -2448,7 +2458,7 @@ class ScopeSession:
 
         Raises:
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread, whose form is ``start_create``. Nothing was started.
+                UI thread, whose form is ``start_window_bring_up``. Nothing was started.
             ArgumentRefusedError: ``'not_an_installation'``, an ``installation_path``
                 that holds no ``data/settings.json`` template.
                 ``'needs_simulated_scope'``, ``simulated_scope``
@@ -2756,7 +2766,7 @@ class ScopeSession:
 
     @api(in_process=True, stop='Operation.stop')
     @classmethod
-    def start_create(
+    def start_window_bring_up(
         cls,
         settings: dict | None = None,
         installation_path: FilePath | None = None,
@@ -2770,12 +2780,16 @@ class ScopeSession:
         on_progress: ProgressCallback | None = None,
         drawing_gpu: DrawingGpu | None = None,
     ) -> 'Operation[ScopeSession]':
-        """Start bringing a session up without waiting for it; returns its ``Operation``.
+        """Start a window's bring-up without waiting for it; returns its ``Operation``.
 
-        ``create``, run on a daemon thread of its own named ``bring-up``,
-        never the caller's: a window's UI thread stays free while the scope
-        comes up, and a close asked meanwhile waits behind nothing. The
-        thread acts for the caller this one acts for.
+        A window's bring-up, not ``create`` started: ``create`` is the one
+        bring-up a host hands its settings to, and refuses a host that
+        hands none, since a script has nobody to ask; a window has a person
+        to ask, so this reads and recovers the installation's own settings
+        when they are left out. Bring-up runs on a daemon thread of its own
+        named ``bring-up``, never the caller's: a window's UI thread stays
+        free while the scope comes up, and a close asked meanwhile waits
+        behind nothing. The thread acts for the caller this one acts for.
 
         A window that leaves ``settings`` out has the installation's own read
         there and recovered as LumaViewPro's windows recover them, since a
@@ -2790,13 +2804,14 @@ class ScopeSession:
         simulated scope, whose settings are not the real scope's. A dict
         handed in is brought up as ``create`` brings it up, with no recovery.
 
-        Nothing is raised here: the operation settles with the session, or
-        with what stopped bring-up, which is reported to ``outcome_listener``
-        first, as ``create`` reports its raises, so a window shows it from
-        its listener alone: the refusals below, and what ``create`` raises,
-        the defaults' bring-up's included. A window names its UI thread
-        first so that what LumaViewPro delivers to it, and what it posts
-        itself (``post_to_ui``, ``post_state_to_ui``), runs on that thread.
+        What is known at the call, the refusals below, is raised here before
+        any thread starts; anything later settles the operation instead,
+        with what ``create`` raises, the defaults' bring-up's included.
+        Either is reported to ``outcome_listener`` first, as ``create``
+        reports its raises, so a window shows it from its listener alone. A
+        window names its UI thread first so that what LumaViewPro delivers
+        to it, and what it posts itself (``post_to_ui``,
+        ``post_state_to_ui``), runs on that thread.
 
         ``stop()`` ends a bring-up in flight at its next step, the defaults'
         bring-up included: the operation settles with
@@ -2827,11 +2842,10 @@ class ScopeSession:
 
         Raises:
             UiDispatcherNotSetError: ``'no_ui_dispatcher'``, no UI thread
-                named (``set_ui_dispatcher``). Never raised: the operation
-                settles with it before any thread is started.
+                named (``set_ui_dispatcher``). No thread was started.
             ArgumentRefusedError: ``'needs_settings'``, a ``settings_file``
-                with ``settings`` left out. Never raised: the operation
-                settles with it, with nothing brought up.
+                with ``settings`` left out: the installation's own settings
+                are saved to its own file. No thread was started.
         """
         from _lumascope.modules.app_config import load_mode
         from _lumascope.modules.caller import calling, current_caller
@@ -2863,18 +2877,22 @@ class ScopeSession:
                 drawing_gpu=drawing_gpu,
             )
 
-        if not ui_queue.dispatcher_set():
-
-            def unnamed(_root: pathlib.Path) -> _BroughtUpFrom:
-                raise UiDispatcherNotSetError('start_create')
+        def refused_now(refusal: Exception) -> None:
+            def source(_root: pathlib.Path) -> _BroughtUpFrom:
+                raise refusal
 
             # On the caller's thread, through bring-up's own reporting, so
-            # the listener hears it once; no thread is started.
-            try:
-                compose(unnamed, None)
-            except Exception as refused:
-                concurrent.futures.Future.set_exception(bringing_up, refused)
-            return bringing_up
+            # the listener hears it once; it raises, and no thread is started.
+            compose(source, None)
+
+        if not ui_queue.dispatcher_set():
+            refused_now(UiDispatcherNotSetError('start_window_bring_up'))
+        if settings is None and settings_file is not None:
+            refused_now(
+                ArgumentRefusedError(
+                    'needs_settings', argument='settings_file', value=settings_file
+                )
+            )
 
         # What the installation's own read brought up from, for the defaults'
         # bring-up, which keeps its mode and is not run when it already was
@@ -2887,10 +2905,6 @@ class ScopeSession:
             return None if simulate else cls.user_settings_file(root)
 
         def the_installations(root: pathlib.Path) -> _BroughtUpFrom:
-            if settings_file is not None:
-                raise ArgumentRefusedError(
-                    'needs_settings', argument='settings_file', value=settings_file
-                )
             # Asked for its refusal alone: a folder that is no installation is
             # refused as the caller's mistake ('not_an_installation'), before
             # the read fails on a file the folder lacks.
@@ -3243,7 +3257,7 @@ class ScopeSession:
         whether it applies now, and refuses if not.
 
         Args:
-            remedy: The name of the remedy taken, the ``member`` of the
+            remedy: The name of the remedy taken, the ``name`` of the
                 ``Remedy`` the outcome carried: ``recover_file_writer`` gives up on a finished
                 run's unwritten images and unlocks its stuck file writer;
                 ``repair_camera_driver`` installs LumaViewPro's driver for a
@@ -3417,7 +3431,7 @@ class ScopeSession:
         Raises:
             ObjectiveUnknownError: the objective in the light path is unknown:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
+                ``'slot_objective_not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
             ProtocolScheduleRefusedError: the stored period or duration is one
                 no protocol can run.
@@ -3448,7 +3462,7 @@ class ScopeSession:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def load_protocol(self, file_path: FilePath) -> 'Protocol':
+    def load_protocol(self, file_path: ExistingPath) -> 'Protocol':
         """Load the protocol at ``file_path`` and put the scope on its plate.
 
         A protocol's positions are stated against the plate it names, so it
@@ -3956,7 +3970,7 @@ class ScopeSession:
             return None
         return self.scope.camera.hold_channel(channel)
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
     def capture_still(
         self,
         channel: str | None = None,
@@ -4115,7 +4129,7 @@ class ScopeSession:
             ObjectiveUnknownError: the objective in the light path is
                 unknown, so the config cannot be assembled:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
+                ``'slot_objective_not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
             ProtocolScheduleRefusedError: ``period_s`` or ``duration_s`` is
                 one no protocol can run.
@@ -4175,7 +4189,7 @@ class ScopeSession:
         before_step_index: int | None = None,
         after_step_index: int | None = None,
         use_zstacking: bool = False,
-    ) -> list[str]:
+    ) -> list[int]:
         """Add a step to ``protocol`` from this session's settings and live position.
 
         One step per channel whose ``acquire`` is set, at the live stage
@@ -4183,8 +4197,9 @@ class ScopeSession:
         the settings' channel order (the window's Add Step). It is refused
         when nothing would be added.
 
-        Returns the inserted step names, in protocol order: each stack's
-        slices when stacked.
+        Returns the inserted steps' indexes, in protocol order: each
+        stack's slices when stacked. They sit together, so
+        ``protocol.step_records[i]`` reads each one.
 
         Args:
             protocol: The protocol the steps are added to.
@@ -4464,6 +4479,10 @@ class ScopeSession:
                 stage can reach. Any move already started is stopped.
             AxisStateUnknownError: An axis given does not know its
                 position. Any move already started is stopped.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command;
                 ``'board_lost'``, the board is no longer connected. Any move
@@ -4557,6 +4576,10 @@ class ScopeSession:
                 Nothing was driven.
             AxisStateUnknownError: Z does not know its position. Nothing
                 was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; ``'board_lost'``, the board is no longer connected.
         """
@@ -6303,7 +6326,7 @@ class ScopeSession:
         finally:
             self._channel_store_open = False
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def set_live_folder(self, folder: FilePath) -> None:
         """Make ``folder`` the live folder, where captures and runs are saved.
@@ -6390,7 +6413,7 @@ class ScopeSession:
             )
         return (root / name).resolve()
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def put_live_folder_file(self, name: str, data: bytes) -> pathlib.Path:
         """Write ``data`` as a new file under the live folder: a wire client's upload.
@@ -6643,8 +6666,9 @@ class ScopeSession:
         a write would wait on itself.
 
         A save withheld -- the settings provisional, or no hardware this
-        session -- leaves every write in effect and in memory, and is told
-        once per reason. A write the drive refuses is reported where it
+        session -- leaves every write in effect and in memory: the first is
+        told once, the second logged once, since the person was told no
+        microscope is connected. A write the drive refuses is reported where it
         fails, and the file there is unchanged.
         """
         file = self._settings_file
@@ -6659,9 +6683,17 @@ class ScopeSession:
         if withheld is not None:
             if withheld not in self._unsaved_told:
                 self._unsaved_told.add(withheld)
-                notifications.report_outcome(
-                    SettingsNotSavedNotice(withheld, file), solicited=False, category='Settings'
-                )
+                if withheld == 'settings_provisional':
+                    notifications.report_outcome(
+                        SettingsNotSavedNotice(file), solicited=False, category='Settings'
+                    )
+                else:
+                    # Logged, not told: the person was told no microscope is
+                    # connected, and that the settings go unsaved adds nothing.
+                    logger.info(
+                        f'settings not saved to {file}: no microscope came up this session, '
+                        'so the per-channel values are defaults, not values measured on a scope'
+                    )
             return
         snapshot = self._copy_of_the_store()
         t0 = time.monotonic()
@@ -6678,8 +6710,8 @@ class ScopeSession:
 
     @api(sets='selected_model', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def select_model(self, model: str) -> None:
-        """Save the operator's scope model, for a scope that does not report its own.
+    def select_model(self, model: str) -> str:
+        """Save the operator's scope model, for a scope that does not report its own; returns it, as ``selected_model`` reads it.
 
         The running scope is not changed. A scope whose motor board does
         not name its model (a Classic FX2) is brought up as the selection at
@@ -6725,6 +6757,7 @@ class ScopeSession:
                 solicited=True,
                 category='Microscope',
             )
+        return model
 
     @api
     @property
@@ -6778,7 +6811,7 @@ class ScopeSession:
         if self.scope.capabilities.has_xy_stage:
             return
         stored = self._settings['protocol']['labware']
-        if not self.select_labware(CENTER_PLATE):
+        if self.select_labware(CENTER_PLATE) == stored:
             return
         logger.info(
             f'[Session  ] stored plate {stored!r} replaced by {CENTER_PLATE!r}: '
@@ -7105,9 +7138,9 @@ class ScopeSession:
         """Make the full Tech Support Report: the boards, the motors, the camera and the files.
 
         Blocks for minutes. The hardware steps hold the scope for a
-        diagnostic, so a run cannot start under a homing or a fan sweep; a
-        report started while a run holds the scope skips those steps and
-        says so in the ZIP. What the hardware answers when a step fails is
+        diagnostic, so a run cannot start under a homing; a report started
+        while a run holds the scope skips those steps and says so in the
+        ZIP. What the hardware answers when a step fails is
         written into the ZIP; the report does not stop for it.
 
         Args:
@@ -7121,12 +7154,16 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_make_support_report``.
+                Nothing was started.
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries: a failure that is not the
                 hardware's answer, such as the data folder's copy.
         """
+        refuse_waiting_on_ui_thread('make_support_report')
         from _lumascope.modules.tech_support_report import (
             SupportReportKind,
             SupportReportSaved,
@@ -7163,11 +7200,15 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_make_logs_zip``.
+                Nothing was started.
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries.
         """
+        refuse_waiting_on_ui_thread('make_logs_zip')
         from _lumascope.modules.tech_support_report import (
             SupportReportKind,
             SupportReportSaved,
@@ -7476,7 +7517,7 @@ class ScopeSession:
         Raises:
             ObjectiveUnknownError: The active objective is unknown:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
+                ``'slot_objective_not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
         """
         objective_id, _ = self.scope.runtime_state.resolve_current_objective()
@@ -7767,8 +7808,11 @@ class ScopeSession:
             if slot is not None:
                 self._refuse_without_a_turret('confirm_objective')
             # Without a turret, selecting is saying what is mounted, and
-            # records the confirmation itself.
-            changed = self.select_objective(objective_id)
+            # records the confirmation itself: the selection's own steps, not
+            # its waiting form, which a window's UI thread may not call.
+            changed = self._objective_changes(objective_id, 'confirm_objective')
+            if changed:
+                self._store_selected_objective(objective_id)
         logger.info(
             f'[Session  ] objective confirmed: {objective_id!r}'
             + (f' at turret slot {slot}' if slot is not None else '')
@@ -7788,7 +7832,7 @@ class ScopeSession:
         Raises:
             ObjectiveUnknownError: ``'slot_unknown'``, the turret is in no
                 known slot; ``'slot_unassigned'``, the slot in the light path
-                has no objective assigned; ``'not_in_catalog'``, its
+                has no objective assigned; ``'slot_objective_not_in_catalog'``, its
                 assignment is not in the catalog; ``'objective_not_confirmed'``, with
                 no turret, no person has confirmed the selected objective.
         """
@@ -7801,8 +7845,8 @@ class ScopeSession:
         admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE),
     )
     @_guarded_write
-    def select_objective(self, objective_id: str) -> bool:
-        """Make ``objective_id`` the active objective. Returns whether it changed.
+    def select_objective(self, objective_id: str) -> str:
+        """Make ``objective_id`` the active objective. Returns it, as ``objective_id`` reads it.
 
         The one writer of the active objective for every host. With no
         turret, the selected objective is the ``objective_id`` setting, which
@@ -7819,6 +7863,9 @@ class ScopeSession:
             objective_id: The objective's catalog key.
 
         Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
+                the UI thread, whose form is ``start_select_objective``.
+                Nothing was started.
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
                 ``objective_id`` is not exactly a catalog key. The refusal
                 lands before any write or move.
@@ -7848,25 +7895,26 @@ class ScopeSession:
                 took the axis of the Z park, the turret move or the Z
                 restore first; the slot is unknown afterwards.
         """
+        refuse_waiting_on_ui_thread('select_objective')
         if not self._objective_changes(objective_id, 'select_objective'):
-            return False
+            return objective_id
         if self.scope.capabilities.has_turret:
             self.scope.motion.move_turret(self._the_slot_holding(objective_id), restore_z=True)
         else:
             self._store_selected_objective(objective_id)
-        return True
+        return objective_id
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_SUBMIT, Admission.GUARDED_WRITE))
     @_guarded_write
-    def start_select_objective(self, objective_id: str) -> Operation[bool]:
+    def start_select_objective(self, objective_id: str) -> Operation[str]:
         """Start the pick ``select_objective`` makes, without waiting for the turret; returns its ``Operation``.
 
         For a caller that must not block for a turret change, such as a
         UI thread.
         Every refusal ``select_objective`` makes is made before this
         returns. On a turret scope the operation is the turret change
-        (``MotionAPI.start_move_turret``), done with True once it has
-        ended, or with its raise; its ``stop()`` is the change's. Picking
+        (``MotionAPI.start_move_turret``), done with ``objective_id`` once it
+        has ended, or with its raise; its ``stop()`` is the change's. Picking
         the objective already active, or picking on a scope with no turret,
         is done when this returns, with what ``select_objective`` returns.
 
@@ -7874,8 +7922,9 @@ class ScopeSession:
             objective_id: The objective's catalog key.
 
         Returns:
-            The pick's ``Operation``: its ``result()`` is whether the active
-            objective changed, or raises as ``move_turret`` does --
+            The pick's ``Operation``: its ``result()`` is the objective
+            selected, as ``objective_id`` reads it, or raises as
+            ``move_turret`` does --
             ``AxisStateUnknownError``, ``MoveFaultError``,
             ``MoveStoppedError``, ``MoveSupersededError`` -- the slot
             unknown afterwards, and after a stop Z where the stop left it.
@@ -7892,14 +7941,14 @@ class ScopeSession:
                 ``'axis_absent'``, as ``MotionAPI.start_move_turret``.
         """
         if not self._objective_changes(objective_id, 'start_select_objective'):
-            return Operation.all_of((), result=False)
+            return Operation.all_of((), result=objective_id)
         if self.scope.capabilities.has_turret:
             turn = self.scope.motion.start_move_turret(
                 self._the_slot_holding(objective_id), restore_z=True
             )
-            return Operation.all_of((turn,), result=True)
+            return Operation.all_of((turn,), result=objective_id)
         self._store_selected_objective(objective_id)
-        return Operation.all_of((), result=True)
+        return Operation.all_of((), result=objective_id)
 
     def _objective_changes(self, objective_id: str, member: str) -> bool:
         """Whether picking ``objective_id`` changes the active objective, refusing a pick that cannot."""
@@ -7981,8 +8030,8 @@ class ScopeSession:
 
     @api(sets='labware_id', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def select_labware(self, labware_id: str) -> bool:
-        """Make ``labware_id`` the current plate. Returns whether it changed.
+    def select_labware(self, labware_id: str) -> str:
+        """Make ``labware_id`` the current plate. Returns the plate selected, as ``labware_id`` reads it.
 
         The plate the settings name, which the scope reads.
 
@@ -8021,12 +8070,12 @@ class ScopeSession:
         if labware_id == self._settings['protocol']['labware']:
             # A holder is refused only a different plate: the GUI re-selects
             # the current one whenever its panels redraw, under any hold.
-            return False
+            return labware_id
         self._refuse_configuration_change_while_held('select_labware')
         with self.settings_lock:
             self._store_setting('protocol.labware', labware_id)
         logger.info(f'[Session  ] Labware set to {labware_id!r}')
-        return True
+        return labware_id
 
     @api(sets='turret_objective', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
@@ -8583,7 +8632,7 @@ class ScopeSession:
             for listener in list(self._outcome_listeners):
                 self.remove_outcome_listener(listener)
 
-    @api(in_process=True, stop='Operation.stop')
+    @api(in_process=True, stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_startup_motion(
         self,
         *,
@@ -8838,7 +8887,7 @@ class ScopeSession:
         if self._activity_claim.lifecycle != SessionLifecycle.OPEN:
             raise SessionClosingError(None, work='start_startup_motion')
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
     def startup_motion(
         self,
         *,

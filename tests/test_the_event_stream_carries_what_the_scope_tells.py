@@ -151,8 +151,8 @@ def test_the_first_event_is_the_status_with_the_current_id(client):
         'control',
         'something_to_stop',
         'run_refused',
-        'axes',
-        'turret',
+        'axis_positions',
+        'turret_status',
         'camera_streaming',
         'host_reading',
         'slow_camera_stop',
@@ -339,8 +339,8 @@ def test_each_run_state_edge_sends_the_status_in_the_order_heard(client, session
         'control',
         'something_to_stop',
         'run_refused',
-        'axes',
-        'turret',
+        'axis_positions',
+        'turret_status',
         'camera_streaming',
         'host_reading',
         'slow_camera_stop',
@@ -505,9 +505,7 @@ def test_an_outcomes_event_carries_its_cause_and_a_plain_post_none(client):
 
 
 def test_an_outcomes_event_carries_a_notices_level_and_a_refusal_none(client):
-    notice = WindowsUpdateNotice(
-        restart_waiting=True, update_source_reachable=False, drivers_excluded=False
-    )
+    notice = WindowsUpdateNotice()
     refused = PathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
     with _reading(client) as stream:
         stream.until('status')

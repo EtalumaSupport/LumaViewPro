@@ -586,16 +586,13 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
             installation.
     """
 
-    title = 'No Hardware Detected'
+    title = 'No Microscope Connected'
     notice_level = NoticeLevel.WARNING
 
     _CONNECT: ClassVar[dict[str, str]] = {
-        'no_hardware': (
-            'To connect hardware, power on the scope and reconnect the USB cable, then '
-            'restart LumaViewPro.'
-        ),
+        'no_hardware': '',
         'no_hardware_driver_unavailable': (
-            'The Lumascope Classic driver did not load. {declined} If this is not a '
+            ' The Lumascope Classic driver did not load. {declined} If this is not a '
             'Lumascope Classic, power on the scope and reconnect the USB cable, then '
             'restart LumaViewPro.'
         ),
@@ -607,10 +604,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         load (``DeclinedDriver.person_words``), or None when none was declined."""
         reason = 'no_hardware' if declined_words is None else 'no_hardware_driver_unavailable'
         super().__init__(
-            'LumaViewPro found no microscope hardware it can use. You can continue in '
-            'software-only mode: protocol design and post-processing work; live view '
-            'and capture need the scope. '
-            f'{self._CONNECT[reason].format(declined=declined_words)}'
+            f'No microscope connected.{self._CONNECT[reason].format(declined=declined_words)}'
         )
         self.reason = reason
 
@@ -690,49 +684,26 @@ class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, no
 
 
 class WindowsUpdateNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """Windows can stop a run on this PC: a restart is waiting, or Windows Update can install updates.
+    """Windows can stop a run on this PC: a restart is waiting to finish updates.
 
     Told on Windows when a session's startup motion ends, once a session,
     and when a full protocol run starts, as an answer to its start. A
-    graphics driver installed while LumaViewPro runs closes it, and a restart
-    for an update stops the run; Windows offers a program no way to hold
-    either off, so the words say what the person can do. Whether updates are
-    paused cannot be read, so a paused PC that can reach an update source is
-    told too.
-
-    Attributes:
-        restart_waiting: Windows has installed updates that need a restart.
-        update_source_reachable: Windows Update can reach the internet, or
-            on any network the update server the PC's policy names.
-        drivers_excluded: The PC's policy leaves drivers out of Windows
-            Update, so the words name no graphics driver.
+    restart for an update stops the run, and Windows offers a program no
+    way to hold it off, so the words say what the person can do. That the
+    PC can reach an update source is logged with every read, never told: a
+    notice at every start of every online PC is a dialog nobody reads.
     """
 
     title = 'Windows Can Stop a Run'
     notice_level = NoticeLevel.WARNING
     causes: ClassVar[dict[str, RefusalCause | None]] = {'windows_update_can_stop_a_run': None}
 
-    def __init__(
-        self, *, restart_waiting: bool, update_source_reachable: bool, drivers_excluded: bool
-    ):
-        sentences = []
-        if restart_waiting:
-            sentences.append(
-                'Windows is waiting to restart this PC to finish updates, and may restart it '
-                'during a run. Restart the PC before a long run.'
-            )
-        if update_source_reachable:
-            driver = '' if drivers_excluded else ', including a graphics driver,'
-            sentences.append(
-                f'Windows Update may install updates{driver} or restart this PC during a run, '
-                'which closes LumaViewPro. Before a long run, pause updates (Settings > '
-                'Windows Update) or disconnect from the network.'
-            )
-        sentences.append('See "Setting up Windows for a time-lapse" in the user manual.')
-        super().__init__(' '.join(sentences))
-        self.restart_waiting = restart_waiting
-        self.update_source_reachable = update_source_reachable
-        self.drivers_excluded = drivers_excluded
+    def __init__(self):
+        super().__init__(
+            'Windows is waiting to restart this PC to finish updates, and may restart it '
+            'during a run. Restart the PC before a long run. See "Setting up Windows for a '
+            'time-lapse" in the user manual.'
+        )
 
 
 class CameraStopStalledNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
@@ -1097,42 +1068,30 @@ class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an e
 
 
 class SettingsNotSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """The session's accepted settings writes are kept in memory, not saved.
+    """The session's accepted settings writes are kept in memory, not saved: the user's file could not be used.
 
-    Told once per session and reason, at the first save the session
-    withholds: the write itself was accepted and is in effect, so nothing
-    was refused, but a person who expects it at the next start must hear
-    that it will not be there.
+    Told once a session, at the first save the session withholds: the app
+    is running on the shipped template because the user's file could not be
+    used, and that file is left as it is until they decide. The write itself
+    was accepted and is in effect, so nothing was refused, but a person who
+    expects it at the next start must hear that it will not be there. A save
+    withheld because no microscope came up is logged, not told: the person
+    has already been told no microscope is connected.
 
     Attributes:
-        reason: ``'settings_provisional'`` -- the app is running on the
-            shipped template because the user's file could not be used, and
-            that file is left as it is until they decide. ``'settings_unmeasured'``
-            -- no hardware came up this session, so the per-channel values
-            are defaults, not values measured on this scope.
         file: The file the writes would have been saved to.
     """
 
     title = 'Settings Not Saved'
     notice_level = NoticeLevel.WARNING
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'settings_provisional': None}
 
-    _SENTENCES: ClassVar[dict[str, str]] = {
-        'settings_provisional': (
-            'Settings changes are kept for this session only, not saved to {file}: '
+    def __init__(self, file: str):
+        super().__init__(
+            f'Settings changes are kept for this session only, not saved to {file}: '
             'LumaViewPro is running on its default settings because that file could '
             'not be used, and it is left as it is until you decide what to do with it.'
-        ),
-        'settings_unmeasured': (
-            'Settings changes are kept for this session only, not saved to {file}: no '
-            'microscope was connected this session, so the per-channel values are '
-            'defaults, not values measured on this scope.'
-        ),
-    }
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES)
-
-    def __init__(self, reason: str, file: str):
-        super().__init__(self._SENTENCES[reason].format(file=file))
-        self.reason = reason
+        )
         self.file = file
 
 
@@ -2186,7 +2145,7 @@ class ObjectiveUnknownError(Refusal, ConfigError):
             scope. A turret home or move is not one of them, since the
             motion gate refuses both while any axis has no known position.
             ``'slot_unassigned'`` -- the slot in the light path has no
-            objective assigned. ``'not_in_catalog'`` -- the slot in the
+            objective assigned. ``'slot_objective_not_in_catalog'`` -- the slot in the
             light path is assigned an objective that is not in the objective
             catalog. ``'objective_not_confirmed'`` -- no objective has been
             confirmed, as on a scope with no turret before a person says
@@ -2205,7 +2164,7 @@ class ObjectiveUnknownError(Refusal, ConfigError):
         'slot_unassigned': (
             'turret slot {slot} has no objective assigned -- assign the objective installed there'
         ),
-        'not_in_catalog': (
+        'slot_objective_not_in_catalog': (
             'turret slot {slot} is assigned an objective that is not in the catalog'
             ' -- assign the objective installed there'
         ),
@@ -2343,15 +2302,17 @@ class CatalogNameRefusedError(Refusal, ConfigError):
 @api_fields('min', 'max')
 @dataclass(frozen=True)
 class Limits:
-    """The lowest and highest value a refused value could have taken, ends included.
+    """The lowest and highest value a setting, argument or move takes, ends included.
 
-    One shape for every refusal that names its range, a setting's, an
-    argument's or a move's, so a client reads the two ends by name
-    wherever it meets them, as ``FilterBounds`` and ``SliderSpan`` are read.
+    One shape for every range the API states: one a refusal names, a
+    setting's, an argument's or a move's, and one a member reads
+    (``CameraAPI.read_black_level_range``), so a client reads the two ends
+    by name wherever it meets them, as ``FilterBounds`` and ``SliderSpan``
+    are read.
 
     Attributes:
-        min: The lowest value taken, in the refused value's unit.
-        max: The highest value taken, in the refused value's unit.
+        min: The lowest value taken, in the value's unit.
+        max: The highest value taken, in the value's unit.
     """
 
     min: float
@@ -5895,10 +5856,14 @@ class MoveNotCompletedError(_Umbrella, Exception):
     ``except MoveNotCompletedError`` catches every way a move ends short;
     the child raised says which, and its kind with it: ``MoveFaultError``
     when the move failed, ``MoveStoppedError`` when a stop ended it,
-    ``MoveSupersededError`` when a later command did.
+    ``MoveSupersededError`` when a later command did, and
+    ``MoveBehindAFailureError`` for a person's request queued behind
+    their own move that failed.
 
     Attributes:
-        axis: The axis whose move did not complete, an ``Axis``.
+        axis: The axis whose move did not complete, an ``Axis``; for
+            ``MoveBehindAFailureError``, the axis of the failed move that
+            answers the request.
         reason: The child's code for how the move ended.
     """
 
@@ -6043,7 +6008,7 @@ class ClampedToTravel(Quiet, Exception):  # noqa: N818 -- a quiet outcome, not a
     title = 'Stopped at the End of Travel'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'clamped_to_travel': RefusalCause.REQUEST}
 
-    def __init__(self, member: str, axis: str, asked_um: float, end_um: float):
+    def __init__(self, member: str, axis: StageAxis, asked_um: float, end_um: float):
         super().__init__(
             f'{member}: {axis} asked for {asked_um:.1f} um, past the end of travel, '
             f'and went to {end_um:.1f} um'
@@ -6070,9 +6035,37 @@ class MoveSupersededError(Quiet, MoveNotCompletedError):
             ``SimulationAPI.start_hold_axis`` held.
     """
 
-    title = 'Move Stopped'
+    title = 'Move Superseded'
     _SENTENCES: ClassVar[dict[str, str]] = {
         'superseded': 'another command on the {axis} axis was given before it arrived.',
+    }
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
+
+
+class MoveBehindAFailureError(Quiet, MoveNotCompletedError):
+    """A person's request, asked while an earlier move of theirs was under way, met that move's failure: it is not run.
+
+    Quiet: the failure lost the axis's position and was shown to that
+    person when it happened, so a request of theirs queued behind it, asked
+    while the position was still known, is answered by that failure rather
+    than by a second message. Raised only to a request from a window
+    (``Caller.GUI``) running on the motion lane, behind a move of a window's
+    that ended ``'faulted'``. A request asked after the loss, or behind a
+    failure a window was not shown, is refused ``AxisStateUnknownError``.
+    ``except MoveNotCompletedError`` catches it.
+
+    Attributes:
+        axis: The axis whose failed move answers the request, which need not
+            be the axis the request drives.
+        reason: ``'behind_a_failure'``.
+    """
+
+    title = ProtocolRunRefusedError.titles['position_unknown']
+    _SENTENCES: ClassVar[dict[str, str]] = {
+        'behind_a_failure': (
+            'a request asked while it was under way is not run, and the failure '
+            'already told is its answer.'
+        ),
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
@@ -6818,7 +6811,7 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
 class UiDispatcherNotSetError(Refusal, RuntimeError):
     """A window started the scope without first naming its UI thread.
 
-    ``ScopeSession.start_create`` is a window's form of bring-up, and a
+    ``ScopeSession.start_window_bring_up`` is a window's form of bring-up, and a
     window hands LumaViewPro its UI thread first
     (``ScopeSession.set_ui_dispatcher``). With none named, every callback
     and post would run on a LumaViewPro thread and touch widgets from it,

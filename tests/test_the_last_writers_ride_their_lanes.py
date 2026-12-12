@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The public members that transmitted beside the lanes now go through them.
 
-Acceleration, the LED restore, the raw diagnostic channel, the fan duty, LED
-engineering mode, streaming start and stop, the grab benchmark and the Pylon
+Acceleration, the LED restore, the raw diagnostic channel, LED engineering
+mode, streaming start and stop, the grab benchmark and the Pylon
 probe each wrote to a board or the camera on the caller's thread, so a REST
 or script call landed in the middle of a run or a diagnostic with nothing to
 refuse it. Each is now one task on its device's lane: refused to anyone not
@@ -72,13 +72,6 @@ _GATED = [
         '_led_driver',
         'exchange_multiline',
         'io',
-    ),
-    (
-        'set_motor_fan_duty',
-        lambda sc: sc.diagnostics.set_motor_fan_duty(0),
-        '_motion_driver',
-        'set_fan_duty',
-        'motion',
     ),
     (
         'enter_led_engineering_mode',

@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 import tifffile as tf
 
-from _lumascope.modules.api_surface import FilePath, api, api_fields, fields_of
+from _lumascope.modules.api_surface import ExistingPath, api, api_fields, fields_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     FrameDepthError,
@@ -655,6 +655,9 @@ FILE_FACTS: dict[str, FileFact] = {
     # The camera's own black level parameter, in the camera's own units: no
     # unit is written because none is common to every camera.
     'black_level': FileFact(FactKind.CHANNEL, 'BlackLevel'),
+    # The camera-wide mode, not a channel's: it changes the counts per
+    # electron, so a reader cannot compare two frames' brightness without it.
+    'high_conversion_gain': FileFact(FactKind.SHARED, 'HighConversionGain'),
     # ExposureTime is per frame; a summed image integrates this many of them,
     # and without the count the file's exposure understates its integration.
     # A sum of such frames integrates more than its count says, so it states none.
@@ -861,9 +864,10 @@ def _refused_by_the_system(path: pathlib.Path, ex: OSError) -> InputFramesUnusab
 def _refuse_unless_present(path: pathlib.Path) -> None:
     """Refuse a non-TIFF file the system cannot reach, as a TIFF's open does.
 
-    Its decoder answers a missing or locked file with no reason, and a file
-    in a folder the system will not search makes ``Path.exists`` itself
-    raise, so the file is asked after once, here.
+    Its decoder answers a missing or locked file with no reason, and
+    ``Path.exists`` answers a file in a folder the system will not search
+    differently by Python version (it raises up to 3.13, says False from
+    3.14), so the file is asked after once, here, in the system's words.
     """
     try:
         path.stat()
@@ -1448,7 +1452,7 @@ def _structured_metadata(tif: 'tf.TiffFile') -> dict | None:
 
 
 @api(in_process=True)
-def read_file_record(path: FilePath) -> dict | None:
+def read_file_record(file_path: ExistingPath) -> dict | None:
     """A saved frame's record, read from its file whatever container holds it.
 
     The one reader of a saved file's record, for every consumer: a shaped
@@ -1459,7 +1463,7 @@ def read_file_record(path: FilePath) -> dict | None:
     container it landed in. A PNG or JPEG carries no record.
 
     Args:
-        path: The saved file: a TIFF any build of LumaViewPro wrote, or any
+        file_path: The saved file: a TIFF any build of LumaViewPro wrote, or any
             other image, which carries no record.
 
     Returns:
@@ -1470,12 +1474,14 @@ def read_file_record(path: FilePath) -> dict | None:
         reads back as ``pixel_size_um`` None.
 
     Raises:
-        InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,
-            the file cannot be opened or decoded (a ValueError), or its
-            record states a fact that does not parse (a time that is no
-            time, a scale that is no number).
+        PathRefusedError: ``'path_not_found'``, nothing is at ``file_path``;
+            ``'not_a_file'``, a folder is.
+        InputFramesUnusableError: ``'image_unreadable'``, the file cannot
+            be opened or decoded (a ValueError), or its record states a fact
+            that does not parse (a time that is no time, a scale that is no
+            number).
     """
-    path = pathlib.Path(path)
+    path = path_utils.existing_file(file_path)
     if not is_tiff(path):
         _refuse_unless_present(path)
         return None
@@ -1730,6 +1736,8 @@ def read_pixel_size_um(path: pathlib.Path) -> float | None:
     derived encoding of it for external readers.
 
     Raises:
+        PathRefusedError: ``'path_not_found'`` or ``'not_a_file'``, as
+            read_file_record.
         InputFramesUnusableError: ``'image_unreadable'``, as read_file_record.
     """
     return stated_pixel_size_um(read_file_record(path))

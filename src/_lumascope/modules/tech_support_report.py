@@ -1070,7 +1070,7 @@ class FirmwareDiagnostics:
         connected board with no text command channel (the TMCM-6110, which
         speaks binary datagrams) cannot carry the command: ``not_applicable``.
         Asked by each section that sends the board text, never by the homing
-        and fan tests, which go through the API on every board.
+        test, which goes through the API on every board.
         """
         unread = self._unread_motor_board()
         if unread is not None:
@@ -1289,20 +1289,6 @@ class FirmwareDiagnostics:
             return {'error': str(positions)}
         return {axis.value: position.to_dict() for axis, position in positions.items()}
 
-    def get_fan_status(self) -> int | str | _NotRead:
-        """Read fan tachometer RPM via the diagnostics sub-API.
-
-        Returns int RPM, ``_NotRead`` when the read did not go through, or
-        the words for why there is none: a board with no fan read says
-        so, and other firmware may not offer FANSPEED.
-        """
-        rpm = _capability_reading(self._scope.diagnostics.read_motor_fan_rpm)
-        if isinstance(rpm, _NotOnThisBoard):
-            return rpm.sentence
-        if rpm is not None:
-            return rpm
-        return NOT_OFFERED
-
     def get_i2c_scan(self) -> str:
         unread = self._unread_led(needs_v2=True)
         if unread is not None:
@@ -1404,7 +1390,7 @@ class FirmwareDiagnostics:
                 }
             currents = {}
             failed = self._what_the_hardware_said(
-                lambda: currents.update(self._scope.diagnostics.read_led_currents_ma())
+                lambda: currents.update(self._scope.diagnostics.measure_led_currents_ma())
             )
             if failed is not None:
                 return {
@@ -1428,71 +1414,6 @@ class FirmwareDiagnostics:
             by_address[f'CH{address}'] = {'i_sens_mA': reading, 'status': status}
         passed = all(c['status'] == 'PASS' for c in by_address.values())
         return {'channels': by_address, 'passed': passed}
-
-    def verify_fan_tachometer(self) -> dict:
-        """Set fan to known duty, wait, read tachometer.
-
-        Informational test only -- many units lack a tachometer wire,
-        so RPM=0 is not a fault. Returns ``supported=False`` with the
-        hardware's words in ``error`` when a fan write did not go through:
-        a controller without fan control, or a board that faulted.
-        """
-        unread = self._unread_motor_board()
-        if unread is not None:
-            return {'supported': False, 'tests': [], **unread}
-
-        # FAN:0 first, always a safe baseline: a controller without fan
-        # control is refused before anything is sent, and the rest of this
-        # test would only repeat the refusal.
-        fan = self._scope.diagnostics
-        failed = self._what_the_hardware_said(lambda: fan.set_motor_fan_duty(0))
-        if failed is not None:
-            return {'supported': False, 'error': failed, 'tests': []}
-
-        results = {
-            'supported': True,
-            'tests': [],
-            'note': 'Informational only -- many units lack tachometer hardware',
-        }
-        spin = fan.motor_fan_spin_times
-
-        # Test 1: Set fan to ~50% duty, read RPM
-        failed = self._what_the_hardware_said(lambda: fan.set_motor_fan_duty(50))
-        if failed is not None:
-            return {**results, 'supported': False, 'error': failed}
-        time.sleep(spin['spin_up_s'])
-        rpm_50 = _hardware_reading(fan.read_motor_fan_rpm)
-        if isinstance(rpm_50, _NotRead):
-            return {**results, 'supported': False, 'error': rpm_50.words}
-
-        has_tach = rpm_50 is not None and rpm_50 > 100
-        results['tests'].append(
-            {
-                'duty_pct': 50,
-                'rpm': rpm_50,
-                'tachometer_detected': has_tach,
-            }
-        )
-
-        # Test 2: Fan off, read RPM
-        failed = self._what_the_hardware_said(lambda: fan.set_motor_fan_duty(0))
-        if failed is not None:
-            return {**results, 'supported': False, 'error': failed}
-        time.sleep(spin['spin_down_s'])
-        rpm_off = _hardware_reading(fan.read_motor_fan_rpm)
-        if isinstance(rpm_off, _NotRead):
-            return {**results, 'supported': False, 'error': rpm_off.words}
-
-        results['tests'].append(
-            {
-                'duty_pct': 0,
-                'rpm': rpm_off,
-            }
-        )
-
-        results['tachometer_present'] = has_tach
-
-        return results
 
     def run_homing_test(self) -> dict:
         """Home the axes this scope has and verify positions match expected.
@@ -1655,8 +1576,8 @@ class TechSupportReport:
         #
         # A session is what lets the hardware steps hold the scope: the
         # report takes the session's diagnostic claim around them, so a
-        # run or a recording cannot start underneath a homing or a fan
-        # sweep, and a report started during one skips those steps instead
+        # run or a recording cannot start underneath a homing, and a report
+        # started during one skips those steps instead
         # of driving the hardware out from under it. The report is built on
         # its session alone, so none is made without the claim.
         self._session = session
@@ -1725,25 +1646,25 @@ class TechSupportReport:
         with tempfile.TemporaryDirectory(prefix='lvp_report_') as tmp:
             tmp = pathlib.Path(tmp)
 
-            # 1-10. Firmware, board, motion and camera steps  (0-48%)
+            # 1-9. Firmware, board, motion and camera steps  (0-48%)
             sn = self._run_scope_steps(tmp, cb, include_bw=include_bw)
 
-            # 11. System info  (48-52%)
+            # 10. System info  (48-52%)
             cb(49, 'Collecting system information...')
             self._step_system_info(tmp)
 
-            # 12. USB devices  (52-55%)
+            # 11. USB devices  (52-55%)
             cb(53, 'Scanning USB devices...')
             self._step_usb_devices(tmp)
 
-            # 13. Disk speed test  (55-60%)
+            # 12. Disk speed test  (55-60%)
             cb(56, 'Testing disk write speed...')
             self._step_disk_speed(tmp)
 
-            # 14-17. What every bundle carries  (60-72%)
+            # 13-16. What every bundle carries  (60-72%)
             self._run_every_bundles_steps(tmp, cb, 60, 72)
 
-            # 20. Metadata + ZIP  (94-100%)
+            # 19. Metadata + ZIP  (94-100%)
             cb(95, 'Writing metadata...')
             self._step_metadata(tmp, sn, 'tsr')
 
@@ -1767,7 +1688,7 @@ class TechSupportReport:
             f.write(_firmware_version_line(self.scope.diagnostics.led_info.firmware_version))
 
         if self._no_motor_board_on_this_model():
-            motor_info = fan = MotorBoardPresence.NOT_ON_THIS_MODEL.value
+            motor_info = MotorBoardPresence.NOT_ON_THIS_MODEL.value
             sn = None
             self._write_no_motor_board(d)
         else:
@@ -1792,12 +1713,11 @@ class TechSupportReport:
                     f, 'Motor Positions', positions, lambda v: json.dumps(v, default=str)
                 )
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
-            fan = self.diag.get_fan_status()
 
         i2c = self.diag.get_i2c_scan()
         led_readings = self.diag.get_led_readings()
         with open(d / 'peripherals.txt', 'w', encoding='utf-8') as f:
-            f.write(f'Fan: {fan}\n\nI2C Scan: {i2c}\n\n')
+            f.write(f'I2C Scan: {i2c}\n\n')
             f.write(f'LED Readings (baseline, all off):\n{led_readings}\n')
 
         self._meta['serial_number'] = sn
@@ -1811,8 +1731,8 @@ class TechSupportReport:
         The board queries go through the raw command channel, which the
         lane refuses to anyone but the holder. What the drivers cached at
         connect -- model, serial number, firmware versions -- still goes in,
-        and so do the typed driver-status and fan reads, which take the
-        board's own lock and are not refused.
+        and so does the typed driver-status read, which takes the
+        board's own lock and is not refused.
         """
         d = tmp / 'firmware_info'
         d.mkdir()
@@ -1824,7 +1744,7 @@ class TechSupportReport:
         with open(d / 'led_info.txt', 'w', encoding='utf-8') as f:
             f.write(f'{Board.LED.label} (cached at connect):\n{led_info}\n\n{skipped}')
         if self._no_motor_board_on_this_model():
-            motor_info = fan = MotorBoardPresence.NOT_ON_THIS_MODEL.value
+            motor_info = MotorBoardPresence.NOT_ON_THIS_MODEL.value
             sn = None
             self._write_no_motor_board(d)
         else:
@@ -1838,9 +1758,7 @@ class TechSupportReport:
                 f.write('Motor Positions: not read.\n')
                 f.write(skipped)
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
-            fan = self.diag.get_fan_status()
         with open(d / 'peripherals.txt', 'w', encoding='utf-8') as f:
-            f.write(f'Fan: {fan}\n\n')
             f.write('I2C Scan and LED Readings: not read.\n')
             f.write(skipped)
         self._meta['serial_number'] = sn
@@ -1914,7 +1832,7 @@ class TechSupportReport:
                             f.write('All checks passed.\n')
 
     def _run_scope_steps(self, tmp, cb, *, include_bw):
-        """Steps 1-10: every step that talks to the scope. Returns the serial number.
+        """Steps 1-9: every step that talks to the scope. Returns the serial number.
 
         Every step that sends a board command or grabs a frame runs under
         the session's diagnostic claim. When another activity holds the
@@ -1923,8 +1841,8 @@ class TechSupportReport:
         in the file its result would have gone to, so the report says what
         it did not do rather than leaving a gap. What does not need the
         lanes still goes in -- the identity the drivers cached at connect,
-        the typed driver-status and fan reads, and the camera temperatures.
-        ``include_bw`` adds the camera bandwidth test, step 10.
+        the typed driver-status read, and the camera temperatures.
+        ``include_bw`` adds the camera bandwidth test, step 9.
         """
         with contextlib.ExitStack() as held:
             in_use = None
@@ -1988,17 +1906,7 @@ class TechSupportReport:
                 'Motor Driver Registers',
             )
 
-            # 6. Fan tachometer verification  (20-23%)
-            cb(21, 'Testing fan...')
-            self._run_or_record_skipped(
-                skip,
-                lambda: self._step_fan_test(tmp),
-                tmp / 'hardware_checks',
-                'fan_test.txt',
-                'Fan Test',
-            )
-
-            # 7. Serial latency measurement  (23-27%)
+            # 6. Serial latency measurement  (23-27%)
             cb(24, 'Measuring serial latency...')
             self._run_or_record_skipped(
                 skip,
@@ -2008,7 +1916,7 @@ class TechSupportReport:
                 'Serial Latency',
             )
 
-            # 8. Homing test  (27-35%)
+            # 7. Homing test  (27-35%)
             cb(28, 'Homing all axes...')
             self._run_or_record_skipped(
                 skip,
@@ -2018,11 +1926,11 @@ class TechSupportReport:
                 'Homing Test',
             )
 
-            # 9. Camera diagnostics (temp)  (38-41%)
+            # 8. Camera diagnostics (temp)  (38-41%)
             cb(39, 'Checking camera...')
             self._step_camera_diagnostics(tmp)
 
-            # 10. Bandwidth test (optional)  (41-48%)
+            # 9. Bandwidth test (optional)  (41-48%)
             # With no camera, camera_info/no_camera.txt says why there is no test.
             if include_bw:
                 cb(41, 'Running camera bandwidth test (this takes a while)...')
@@ -2120,30 +2028,6 @@ class TechSupportReport:
                     f.write('\n')
         with open(d / 'motor_driver_registers.json', 'w', encoding='utf-8') as f:
             json.dump(regs, f, indent=2, default=str)
-
-    def _step_fan_test(self, tmp):
-        """Test fan operation via tachometer (informational -- many units lack tach)."""
-        d = tmp / 'hardware_checks'
-        d.mkdir(exist_ok=True)
-
-        fan = self.diag.verify_fan_tachometer()
-        with open(d / 'fan_test.txt', 'w', encoding='utf-8') as f:
-            f.write('Fan Test (informational)\n' + '=' * 40 + '\n')
-            f.write('Note: Many units in the field do not have a tachometer\n')
-            f.write('wire installed. Zero RPM does not necessarily mean the\n')
-            f.write('fan is broken.\n\n')
-            if 'not_applicable' in fan:
-                f.write(f'{fan["not_applicable"]}.\n')
-            elif not fan.get('supported', True):
-                msg = fan.get('message') or fan.get('error') or 'Fan diagnostic not available.'
-                f.write(f'INCONCLUSIVE: {msg}\n')
-            else:
-                tach = fan.get('tachometer_present', False)
-                f.write(f'Tachometer detected: {"Yes" if tach else "No"}\n\n')
-                for t in fan.get('tests', []):
-                    rpm = t.get('rpm')
-                    rpm_str = 'unknown' if rpm is None else str(rpm)
-                    f.write(f'  Duty {t.get("duty_pct", "?")}%:  RPM={rpm_str}\n')
 
     def _step_serial_latency(self, tmp):
         """Measure serial round-trip latency on both boards."""
@@ -2876,7 +2760,7 @@ class TechSupportReport:
 
         The line that matters is hardware contact, not report size. A
         logs-only capture exists so support can ask for files without
-        driving the stage, the fan or the camera; these steps drive none
+        driving the stage or the camera; these steps drive neither
         of them, so withholding them buys nothing and costs the reader
         the record. This member is the single home for that class: add a
         hardware-free step HERE and both bundle shapes get it, rather

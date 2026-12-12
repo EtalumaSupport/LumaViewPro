@@ -13,6 +13,7 @@ nothing, and one whose writes cannot be kept says so once.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import threading
@@ -189,17 +190,21 @@ def test_a_provisional_session_keeps_its_writes_unsaved_and_says_so_once(
     assert 'that file could not be used' in told[0].detail
 
 
-def test_a_scope_with_no_hardware_keeps_its_writes_unsaved_and_says_so_once(
-    saving_session, tmp_path, heard, monkeypatch
+def test_a_scope_with_no_hardware_keeps_its_writes_unsaved_and_only_logs_it_once(
+    saving_session, tmp_path, heard, monkeypatch, caplog
 ):
+    """The person was told no microscope is connected; that the settings go
+    unsaved is logged once, never shown."""
     # a stand-in by design: a real scope that found no hardware at bring-up
     # is a state the simulator cannot yet produce (a simulated scope always
     # finds its simulated parts).
     monkeypatch.setattr(type(saving_session.scope), 'no_hardware', property(lambda self: True))
+    caplog.set_level(logging.INFO)
     _change_the_frame_rate(saving_session)
     _change_the_frame_rate(saving_session)
     saving_session.shutdown()
 
     assert not (tmp_path / 'current.json').exists()
-    told = [n for n in heard if n.title == 'Settings Not Saved']
-    assert [n.reason for n in told] == ['settings_unmeasured']
+    assert [n for n in heard if n.title == 'Settings Not Saved'] == []
+    logged = [r for r in caplog.records if 'no microscope came up this session' in r.getMessage()]
+    assert len(logged) == 1, [r.getMessage() for r in logged]

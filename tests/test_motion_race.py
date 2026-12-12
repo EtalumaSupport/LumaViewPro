@@ -203,3 +203,44 @@ class TestBackToBackMoves_618:
             scope.motion.move_z(target)
             actual = scope._motion_driver.current_pos('Z')
             assert abs(actual - target) < 5.0, f'move to {target} ended at {actual}'
+
+
+# ---------------------------------------------------------------------------
+# The monitor going idle -- a move started as it finds every axis at rest.
+# ---------------------------------------------------------------------------
+
+
+class TestAMoveStartedAsTheMonitorIdles:
+    """A move that goes MOVING after the monitor's poll found every axis at
+    rest, and before the monitor sleeps, is still judged: the monitor's
+    going idle does not clear the wake the move set, so the move settles."""
+
+    def test_a_move_started_as_the_monitor_idles_settles(self):
+        scope = home_sim_scope(build_scope(simulate=True))
+        scope._motion_driver.set_timing_mode('fast')
+        motion = scope.motion
+        armed = threading.Event()
+        in_window = threading.Event()
+        started = {}
+
+        class _StartsAMoveWhenWalkedAtRest(dict):
+            # A stand-in by design: the monitor walks its stall clocks between
+            # its read of the axis states and its sleep, the window the move
+            # must start in, and no scheduling the simulator offers puts a
+            # move there.
+            def __iter__(self):
+                if armed.is_set() and not motion.is_any_axis_moving():
+                    armed.clear()
+                    started['move'] = motion.start_move_xy(x_um=41000.0)
+                    in_window.set()
+                return super().__iter__()
+
+        try:
+            motion._moving_since = _StartsAMoveWhenWalkedAtRest(motion._moving_since)
+            armed.set()
+            # Wakes the monitor; its poll after the arrival finds every axis at rest.
+            motion.move_xy(y_um=30000.0)
+            assert in_window.wait(10), 'the monitor never found every axis at rest'
+            started['move'].result(timeout=10)
+        finally:
+            scope.disconnect()

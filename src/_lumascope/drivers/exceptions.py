@@ -264,8 +264,10 @@ class CameraUsbNotFoundError(Fault, HardwareError):
 class CameraUsbLookupFailedError(Fault, HardwareError):
     """The system's lookup of the camera's USB device itself failed.
 
-    Not an absence: the lookup did not complete, so whether the device is
-    there is not known. The words name the call and its error code.
+    Not an absence: the lookup did not complete, or a property the device's
+    driver binding is decided by could not be read, so whether the device
+    is there and usable is not known. The words name the call and its error
+    code, or the device and each property with why it was unread.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_usb_lookup_failed': None}

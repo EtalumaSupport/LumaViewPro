@@ -56,13 +56,13 @@ def test_the_answers_name_their_axes_by_the_members(session):
     answered = {
         'axis_positions': list(motion.axis_positions),
         'target_positions': list(motion.target_positions),
-        'Status.axes': list(session.status.axes),
+        'Status.axis_positions': list(session.status.axis_positions),
         'position event': seen[:1],
     }
     assert {name: [(type(a), a) for a in axes] for name, axes in answered.items()} == {
         'axis_positions': [(StageAxis, a) for a in 'XYZ'],
         'target_positions': [(StageAxis, a) for a in 'XYZ'],
-        'Status.axes': [(StageAxis, a) for a in 'XYZ'],
+        'Status.axis_positions': [(StageAxis, a) for a in 'XYZ'],
         'position event': [(StageAxis, 'Z')],
     }
     assert [(type(a), a) for a in session.scope.capabilities.axes] == [(Axis, a) for a in 'XYZT']
@@ -100,7 +100,7 @@ def test_an_axis_state_is_answered_as_the_member(session):
         motion.get_axis_state('Z'),
         motion.axis_positions['Z'].state,
         motion.turret_status.state,
-        session.status.turret.state,
+        session.status.turret_status.state,
     ]
 
     assert [(type(state), state) for state in answered] == [(AxisState, 'idle')] * 4

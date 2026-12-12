@@ -20,6 +20,7 @@ from _lumascope.modules.common_utils import PostFunction, causes_in_words, first
 from _lumascope.modules.exceptions import (
     ExcludedInput,
     InputFramesUnusableError,
+    PathRefusedError,
     PostProcessingFailedError,
     PostProcessingOperation,
     PostProcessingRefusedError,
@@ -942,10 +943,11 @@ class ProtocolPostProcessor(abc.ABC):
                     current_group=current_group,
                     **kwargs,
                 )
-            except InputFramesUnusableError as unusable:
+            except (InputFramesUnusableError, PathRefusedError) as unusable:
                 # Frames this group cannot use -- one that will not decode,
-                # sizes or pixel types that cannot share one output -- cost
-                # this group, not the groups after it: answered as its failure.
+                # one gone since the folder was listed, sizes or pixel types
+                # that cannot share one output -- cost this group, not the
+                # groups after it: answered as its failure.
                 alg_results = PostProcResult.failed(str(unusable))
             except (OSError, VideoNotFinishedError) as failed:
                 # Every read of a source raises the refusal above, so an

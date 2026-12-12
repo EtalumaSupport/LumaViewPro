@@ -52,7 +52,7 @@ def test_every_production_fault_has_words_for_a_person():
     # another fault, a module's, and the settings loader's.
     for name in (
         'BoardNoReplyError',
-        '_PropertyTypeUnreadError',
+        '_NotHandedOutError',
         'RunFailedError',
         'SettingsFileError',
     ):

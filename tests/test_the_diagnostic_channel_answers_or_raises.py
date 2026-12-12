@@ -63,10 +63,9 @@ def test_a_board_that_does_not_answer_raises(scope_of):
         lambda d: d.send_diagnostic_command('motor', 'INFO'),
         lambda d: d.send_diagnostic_command_multiline('motor', 'INFO'),
         lambda d: d.read_motor_drv_status('X'),
-        lambda d: d.read_motor_fan_rpm(),
         lambda d: d.read_motor_positions(),
     ],
-    ids=['single', 'multiline', 'drv_status', 'fan_rpm', 'positions'],
+    ids=['single', 'multiline', 'drv_status', 'positions'],
 )
 def test_a_manual_scope_is_refused_a_motor_read_for_its_missing_motors(scope_of, send):
     with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -86,17 +85,16 @@ def test_a_board_without_text_commands_is_refused_text(scope_of):
     )
 
 
-def test_a_controller_without_driver_status_registers_positions_or_a_fan_tachometer_is_refused(
+def test_a_controller_without_driver_status_registers_or_positions_is_refused(
     scope_of,
 ):
     # The TMCM-6110 reports none of them; a None here read as firmware that
-    # does not offer DRVSTAT or FANSPEED, which is a different fact.
+    # does not offer DRVSTAT, which is a different fact.
     diagnostics = scope_of('LS720').diagnostics
     refusals = {}
     for read, part in (
         (lambda: diagnostics.read_motor_drv_status('X'), Part.MOTOR_DRIVER_STATUS),
         (lambda: diagnostics.read_motor_register('XY', 0), Part.MOTOR_REGISTERS),
-        (diagnostics.read_motor_fan_rpm, Part.FAN_CONTROL),
         (diagnostics.read_motor_positions, Part.MOTOR_POSITIONS),
     ):
         with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -107,7 +105,6 @@ def test_a_controller_without_driver_status_registers_positions_or_a_fan_tachome
         for part in (
             Part.MOTOR_DRIVER_STATUS,
             Part.MOTOR_REGISTERS,
-            Part.FAN_CONTROL,
             Part.MOTOR_POSITIONS,
         )
     }

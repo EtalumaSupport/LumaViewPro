@@ -49,6 +49,7 @@ from _lumascope.modules.exceptions import (
     ExposureAtMaximumNotice,
     ExposureAtMinimumNotice,
     HardwareCommandRefusedError,
+    Limits,
     MissingPart,
     SettingRefusedError,
     ValueClampedNotice,
@@ -573,23 +574,6 @@ class CameraSettingLimits:
     max_analog_gain_db: float | None
     min_exposure_ms: float | None
     max_exposure_ms: float | None
-
-
-@api_fields('min', 'max')
-@dataclasses.dataclass(frozen=True)
-class BlackLevelLimits:
-    """The black level the attached camera takes now (``CameraAPI.read_black_level_range``).
-
-    The camera's own range for its current pixel format, in the units of
-    ``read_black_level``; it changes with the format.
-
-    Attributes:
-        min: The lowest black level the camera takes.
-        max: The highest black level the camera takes.
-    """
-
-    min: float
-    max: float
 
 
 def _a_number(value: object) -> float | None:
@@ -2864,7 +2848,7 @@ class CameraAPI:
 
     @api(sets='binning', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_binning(self, binning: int) -> FrameSize:
+    def set_binning(self, binning: int) -> int:
         """Bin the camera by ``binning``, keep the framed region, and save both.
 
         The one writer of the binning for every host. The framed region is
@@ -2881,7 +2865,8 @@ class CameraAPI:
                 (``ScopeCapabilities.camera_binning_sizes``).
 
         Returns:
-            The frame the camera delivers.
+            The binning the camera holds, as ``binning`` reads it; the frame
+            it delivers at it is ``frame_size``.
 
         Raises:
             HardwareCommandRefusedError: ``'scope_held'``, a
@@ -2911,8 +2896,8 @@ class CameraAPI:
             falsifies_recording=True,
         )
 
-    def _bin_and_save_impl(self, size: int) -> FrameSize:
-        """On the camera lane: bin by ``size`` and save it, then frame the saved region at it."""
+    def _bin_and_save_impl(self, size: int) -> int:
+        """On the camera lane: bin by ``size`` and save it, then frame the saved region at it; the binning taken."""
         native = self._native_frame()
         self._set_binning_impl(size)
         # The frame the camera holds at the new binning, saved beside it; one
@@ -2923,7 +2908,8 @@ class CameraAPI:
         if held is not None:
             saved.update({'frame.width': int(held['width']), 'frame.height': int(held['height'])})
         self._scope._store_settings(saved)
-        return self._apply_frame_impl(native, self._target_frame(native, size))
+        self._apply_frame_impl(native, self._target_frame(native, size))
+        return size
 
     @api(sets='frame_size', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
@@ -3523,7 +3509,7 @@ class CameraAPI:
         return self._read_fresh('black_level')
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
-    def read_black_level_range(self) -> BlackLevelLimits | None:
+    def read_black_level_range(self) -> Limits | None:
         """Read the range ``set_black_level`` accepts, live, in the units of
         ``read_black_level``.
 
@@ -3550,13 +3536,13 @@ class CameraAPI:
         """
         return self._read_on_lane(self._read_black_level_range_impl, 'read_black_level_range')
 
-    def _read_black_level_range_impl(self) -> BlackLevelLimits | None:
+    def _read_black_level_range_impl(self) -> Limits | None:
         limits = self._read_unheld(
             'read_black_level_range',
             'black level range',
             lambda driver: driver.read_black_level_range(),
         )
-        return None if limits is None else BlackLevelLimits(*limits)
+        return None if limits is None else Limits(*limits)
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_frame_rate_fps(self) -> float | None:
@@ -4390,7 +4376,7 @@ class CameraAPI:
         return self._camera_has_auto_exposure()
 
     # --- Save / restore ---
-    @api(in_process=True, engineering=True)
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def save_camera_state(self, tag: str) -> dict:
         """Snapshot the camera's settings, for restoration.
 
@@ -4524,7 +4510,11 @@ class CameraAPI:
             now[key] = self._held(key)
         return now
 
-    @api(in_process=True, engineering=True)
+    @api(
+        in_process=True,
+        engineering=True,
+        admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE),
+    )
     @_guarded_write
     def restore_camera_state(self, snapshot: dict) -> None:
         """Restore every camera setting a saved state holds, and wait.

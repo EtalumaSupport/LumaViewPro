@@ -267,7 +267,9 @@ class TestAClickAfterARefusedEdit:
     def test_run_does_not_start(self, ctx, reported, same_input):
         panel = _Panel(_protocol())
         starts = []
-        panel._submit_panel_request = lambda trigger, call, stop=False: starts.append(trigger)
+        panel._submit_panel_request = lambda trigger, call, ahead_of_queue=False: starts.append(
+            trigger
+        )
 
         self._refuse_an_edit(panel)
         panel.run_protocol_from_ui()
@@ -277,7 +279,9 @@ class TestAClickAfterARefusedEdit:
     def test_scan_does_not_start(self, ctx, reported, same_input):
         panel = _Panel(_protocol())
         starts = []
-        panel._submit_panel_request = lambda trigger, call, stop=False: starts.append(trigger)
+        panel._submit_panel_request = lambda trigger, call, ahead_of_queue=False: starts.append(
+            trigger
+        )
 
         self._refuse_an_edit(panel)
         panel.run_scan_from_ui()
@@ -299,7 +303,9 @@ class TestAClickAfterARefusedEdit:
     def test_a_click_in_a_later_input_acts(self, ctx, reported, monkeypatch):
         panel = _Panel(_protocol())
         starts = []
-        panel._submit_panel_request = lambda trigger, call, stop=False: starts.append(trigger)
+        panel._submit_panel_request = lambda trigger, call, ahead_of_queue=False: starts.append(
+            trigger
+        )
         panel._protocol_start = lambda: lambda: None
         frame = iter([41, 42])
         monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: next(frame))

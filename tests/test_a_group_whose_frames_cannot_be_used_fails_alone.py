@@ -215,10 +215,10 @@ class TestTheReader:
     }
 
     @classmethod
-    def _misread(cls, path: pathlib.Path, words: str) -> list[str]:
+    def _misread(cls, path: pathlib.Path, words: str, readers: dict | None = None) -> list[str]:
         """Each reader that does not refuse *path* as unreadable, naming it, in *words*."""
         misread = []
-        for name, read in cls._EVERY_READER.items():
+        for name, read in (cls._EVERY_READER if readers is None else readers).items():
             try:
                 read(path)
             except InputFramesUnusableError as refused:
@@ -262,7 +262,12 @@ class TestTheReader:
         assert misread == []
 
     def test_a_missing_file_is_refused_by_every_reader_as_no_such_file(self, tmp_path):
-        assert self._misread(tmp_path / 'gone.tiff', 'no such file') == []
+        """The published reader refuses a missing file ``path_not_found``, as
+        every published member does (the guard
+        ``test_a_read_path_that_names_nothing_is_path_not_found``); the
+        builders' own readers refuse it as an unusable frame."""
+        readers = {k: v for k, v in self._EVERY_READER.items() if k != 'read_file_record'}
+        assert self._misread(tmp_path / 'gone.tiff', 'no such file', readers) == []
 
     def test_a_disk_that_fails_part_way_through_a_read_is_refused_naming_the_file(
         self, tmp_path, monkeypatch
@@ -345,6 +350,41 @@ def test_a_stitch_tile_cut_short_fails_its_group_once_in_the_readers_words(tmp_p
     ((_, cause),) = incomplete.value.errors
     assert 'A1_BF_T1_0000.tiff' in cause and 'stitching failed' not in cause, cause
     assert cause.rstrip('.') in str(incomplete.value) and 'log' not in str(incomplete.value)
+
+
+def test_a_tile_deleted_after_the_folder_is_listed_fails_its_group_and_the_others_are_built(
+    tmp_path, monkeypatch
+):
+    """A frame gone between the listing and its group's read is that group's
+    failure, named, as a frame cut short is: the stitch reads each tile's
+    record before its pixels, and the record's reader refuses a path that
+    names nothing ``path_not_found``, which the group loop answers as the
+    group's, never as the build's end."""
+    from _lumascope.modules.protocol_post_processing_helper import ProtocolPostProcessingHelper
+
+    folder = _tiles(tmp_path)
+    gone = folder / 'A1_BF_T1_0000.tiff'
+    listed = ProtocolPostProcessingHelper.load_folder
+
+    # a stand-in by design: the deletion lands after the listing, a fault no
+    # simulator produces; the listing itself is the real one.
+    def listed_then_deleted(self, *args, **kwargs):
+        results = listed(self, *args, **kwargs)
+        gone.unlink()
+        return results
+
+    monkeypatch.setattr(ProtocolPostProcessingHelper, 'load_folder', listed_then_deleted)
+
+    with pytest.raises(PostProcessingFailedError) as incomplete:
+        Stitcher(has_turret=False).load_folder(
+            path=folder, tiling_grids=shipped_grids(), channel_colors=release_colors()
+        )
+
+    ((_, cause),) = incomplete.value.errors
+    assert gone.name in cause, cause
+    made = _outputs(folder)
+    assert any(name.startswith('A2') for name in made), made
+    assert not any(name.startswith('A1') for name in made), made
 
 
 def test_a_failed_group_is_one_error_the_reporters(tmp_path, caplog):

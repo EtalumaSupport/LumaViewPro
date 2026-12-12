@@ -223,7 +223,9 @@ def test_a_stop_queued_behind_a_running_request_runs_before_the_requests_queued_
     order = []
     try:
         asked = sim_session.start_request(lambda: order.append('asked'), label='MOVE_Z')
-        stop = sim_session.start_request(lambda: order.append('stop'), label='STOP', stop=True)
+        stop = sim_session.start_request(
+            lambda: order.append('stop'), label='STOP', ahead_of_queue=True
+        )
     finally:
         release.set()
 

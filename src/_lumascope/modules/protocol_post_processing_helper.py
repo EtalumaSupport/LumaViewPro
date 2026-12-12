@@ -20,6 +20,11 @@ from _lumascope.modules.tiling_config import TilingGrids
 from _lumascope.lvp_logger import logger
 
 
+# What a look answers when no file is there to read. A file, or a path the
+# system will not let us look at, is read, and the read says why it cannot be.
+_NOT_A_FILE = (path_utils.At.NOTHING, path_utils.At.FOLDER, path_utils.At.OTHER)
+
+
 def _raw_row(
     image_name: pathlib.Path, recorded: dict, protocol: Protocol, *, missing: str, frames: int
 ) -> dict:
@@ -203,30 +208,23 @@ class ProtocolPostProcessingHelper:
         """
 
         # If provided a file, change to the parent folder
-        try:
-            if not path.is_dir():
-                path = path.parent
-        except Exception:
-            return None
+        if path_utils.what_is_at(path) is not path_utils.At.FOLDER:
+            path = path.parent
 
         loc_data = {}
 
-        # Search for the protocol execution record TSV in the current directory and the parent directory
+        # Search for the protocol execution record TSV in the current
+        # directory and the parent directory. A record the system will not
+        # let us look at is read, so its refusal says why.
         protocol_execution_record_filename = ProtocolExecutionRecord.DEFAULT_FILENAME
-        protocol_execution_record_file_loc = path / protocol_execution_record_filename
-        if protocol_execution_record_file_loc.is_file():
-            protocol_root_dir = path
+        for protocol_root_dir in (path, path.parent):
+            protocol_execution_record_file_loc = (
+                protocol_root_dir / protocol_execution_record_filename
+            )
+            if path_utils.what_is_at(protocol_execution_record_file_loc) not in _NOT_A_FILE:
+                break
         else:
-            try:
-                protocol_execution_record_file_loc = (
-                    path.parent / protocol_execution_record_filename
-                )
-                if protocol_execution_record_file_loc.is_file():
-                    protocol_root_dir = path.parent
-                else:
-                    return None
-            except Exception:
-                return None
+            return None
 
         loc_data['protocol_root_dir'] = protocol_root_dir
         loc_data['protocol_execution_record'] = protocol_execution_record_file_loc
@@ -243,10 +241,10 @@ class ProtocolPostProcessingHelper:
         # Search for the post-processing record TSV
         post_record_filename = ProtocolPostRecord.DEFAULT_FILENAME
         post_record_file_loc = protocol_root_dir / post_record_filename
-        if post_record_file_loc.is_file():
-            loc_data['protocol_post_record'] = post_record_file_loc
-        else:
+        if path_utils.what_is_at(post_record_file_loc) in _NOT_A_FILE:
             loc_data['protocol_post_record'] = None
+        else:
+            loc_data['protocol_post_record'] = post_record_file_loc
 
         # Search for the protocol TSV
         protocol_file_relative_loc = protocol_execution_record.protocol_file_loc()
@@ -259,7 +257,7 @@ class ProtocolPostProcessingHelper:
                 f'The run record names its protocol as {str(protocol_file_relative_loc)!r}, '
                 f'which is outside the run folder {protocol_root_dir}.'
             )
-        if not protocol_file_loc.is_file():
+        if path_utils.what_is_at(protocol_file_loc) in _NOT_A_FILE:
             raise ValueError(
                 f'The run record names its protocol as {str(protocol_file_relative_loc)!r}, '
                 f'which is not in the run folder {protocol_root_dir}.'

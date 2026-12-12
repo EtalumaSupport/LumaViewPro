@@ -102,9 +102,9 @@ try:
     print('plates offered:', len(plates), plates[:4])
     before_plate = settings['protocol']['labware']
     target = next(x for x in plates if x != before_plate)
-    ok = session.select_labware(target)
+    answered = session.select_labware(target)
     after_plate = settings['protocol']['labware']
-    print(f'{before_plate!r} -> select_labware({target!r}) = {ok} -> {after_plate!r}')
+    print(f'{before_plate!r} -> select_labware({target!r}) = {answered!r} -> {after_plate!r}')
     print('ASSERT plate changed:', 'PASS' if after_plate == target else 'FAIL')
     try:
         session.select_labware('No Such Plate')
