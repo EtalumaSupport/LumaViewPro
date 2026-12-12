@@ -864,9 +864,10 @@ def _refused_by_the_system(path: pathlib.Path, ex: OSError) -> InputFramesUnusab
 def _refuse_unless_present(path: pathlib.Path) -> None:
     """Refuse a non-TIFF file the system cannot reach, as a TIFF's open does.
 
-    Its decoder answers a missing or locked file with no reason, and a file
-    in a folder the system will not search makes ``Path.exists`` itself
-    raise, so the file is asked after once, here.
+    Its decoder answers a missing or locked file with no reason, and
+    ``Path.exists`` answers a file in a folder the system will not search
+    differently by Python version (it raises up to 3.13, says False from
+    3.14), so the file is asked after once, here, in the system's words.
     """
     try:
         path.stat()

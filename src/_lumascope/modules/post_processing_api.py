@@ -564,7 +564,11 @@ def _refuse_unusable_image_scale(pixel_size_um: float | None) -> None:
 
 def _existing_file_or_folder(path: pathlib.Path) -> pathlib.Path:
     """*path*, if a file or a folder is there: what an enhance reads."""
-    return path if path.is_dir() else path_utils.existing_file(path)
+    return (
+        path
+        if path_utils.what_is_at(path) is path_utils.At.FOLDER
+        else path_utils.existing_file(path)
+    )
 
 
 def _results_table(results: FilePath):
@@ -2022,7 +2026,7 @@ class PostProcessingAPI:
         if beside is None:
             return
         folder = pathlib.Path(beside)
-        if not folder.is_dir():
+        if path_utils.what_is_at(folder) is not path_utils.At.FOLDER:
             folder = folder.parent
         no_room = common_utils.room_to_start(folder, 'a build')
         if no_room is not None:
@@ -2210,7 +2214,7 @@ class PostProcessingAPI:
         from _lumascope.modules.quick_enhance import QUICK_ENHANCE_OPERATION, QuickEnhancer
 
         enhancer = QuickEnhancer()
-        if target.is_dir():
+        if path_utils.what_is_at(target) is path_utils.At.FOLDER:
 
             def _progress(done: int, total: int, path: pathlib.Path) -> None:
                 if on_progress is not None:

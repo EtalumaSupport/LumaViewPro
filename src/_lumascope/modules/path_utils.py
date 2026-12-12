@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import logging
 import math
 import os
 import pathlib
 import shutil
+import stat
 import sys
 import uuid
 from collections.abc import Iterator
-from enum import StrEnum
+from enum import Enum, StrEnum
 from typing import ClassVar
 
 from _lumascope.lib.build_files import build_root, frozen
@@ -63,6 +65,52 @@ class CaptureLocationError(Refusal, Exception):
         self.reason = reason
 
 
+class At(Enum):
+    """What the system says is at a path it let us look at."""
+
+    FILE = 'file'
+    FOLDER = 'folder'
+    # A device, pipe or socket: there, and neither of the two above.
+    OTHER = 'other'
+    NOTHING = 'nothing'
+
+
+# The failed looks that mean nothing is there: the set pathlib ignored up to
+# 3.13 (``pathlib._abc._IGNORED_ERRNOS`` and ``_IGNORED_WINERRORS``), kept so
+# the shipped interpreter's answer holds on every version; 3.14's pathlib
+# answers False for every OSError, so it cannot be asked. The winerrors are
+# an empty drive (21), an invalid name (123) and a link to itself (1921).
+# EBADF is macOS's ``stat`` failing on some paths.
+_NOTHING_THERE = {
+    'errno': frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP}),
+    'winerror': frozenset({21, 123, 1921}),
+}
+
+
+def what_is_at(path: str | os.PathLike) -> At | OSError:
+    """What is at ``path``, links followed, or the system's error when it will not let us look.
+
+    The one place that asks. A look the system refuses for any other reason
+    than nothing being there (a folder above it this process may not
+    search, a name too long) is answered with that error, never as
+    nothing: the read or write that follows refuses it in the system's
+    words. A NUL in the path is nothing there, as pathlib has always said.
+    """
+    try:
+        mode = os.stat(path).st_mode
+    except OSError as error:
+        if any(getattr(error, kind, None) in codes for kind, codes in _NOTHING_THERE.items()):
+            return At.NOTHING
+        return error
+    except ValueError:
+        return At.NOTHING
+    if stat.S_ISREG(mode):
+        return At.FILE
+    if stat.S_ISDIR(mode):
+        return At.FOLDER
+    return At.OTHER
+
+
 def _inaccessible(location: pathlib.Path) -> CaptureLocationError:
     """The one sentence for a capture location that is not there."""
     return CaptureLocationError(
@@ -83,10 +131,11 @@ def require_capture_location(live_folder: str | pathlib.Path) -> pathlib.Path:
     is mounted there, where the user will not look for it.
 
     A folder this process cannot list or write into is not there to capture
-    into either. The look itself can fail: a folder under one this process
-    may not read raises ``PermissionError`` from ``is_dir``, and that is the
-    same fact. ``os.access`` reads the permission bits, so a Windows ACL
-    that refuses writing is met at the write instead.
+    into either, nor is one under a folder this process may not search,
+    which cannot be looked at: ``is_dir`` raises for it up to Python 3.13
+    and answers False from 3.14, and either is refused. ``os.access`` reads
+    the permission bits, so a Windows ACL that refuses writing is met at the
+    write instead.
 
     Raises:
         CaptureLocationError: the folder does not exist, is not a folder, or
@@ -120,13 +169,10 @@ def existing_file(path: str | os.PathLike, *, given: str | None = None) -> pathl
     """
     path = pathlib.Path(path)
     name = str(path) if given is None else given
-    try:
-        is_file, is_dir = path.is_file(), path.is_dir()
-    except OSError:
+    at = what_is_at(path)
+    if at is At.FILE or isinstance(at, OSError):
         return path
-    if is_file:
-        return path
-    if is_dir:
+    if at is At.FOLDER:
         raise PathRefusedError(
             'not_a_file', name, f'{name} is a folder, not a file. Give the path of a file.'
         )
@@ -151,13 +197,10 @@ def existing_folder(path: str | os.PathLike, *, given: str | None = None) -> pat
     """
     path = pathlib.Path(path)
     name = str(path) if given is None else given
-    try:
-        is_dir, exists = path.is_dir(), path.exists()
-    except OSError:
+    at = what_is_at(path)
+    if at is At.FOLDER or isinstance(at, OSError):
         return path
-    if is_dir:
-        return path
-    if exists:
+    if at is not At.NOTHING:
         raise PathRefusedError(
             'not_a_folder', name, f'{name} is a file, not a folder. Give the path of a folder.'
         )
@@ -172,7 +215,8 @@ def folder_to_make(path: str | os.PathLike) -> pathlib.Path:
     """``path`` as a path, if it is a folder or can be made one.
 
     Nothing is made here: the writer makes the folder where it writes, so a
-    disk that refuses it is that writer's failure to save.
+    disk that refuses it, or a level the system will not let us look at, is
+    that writer's failure to save, in the system's words.
 
     Raises:
         PathRefusedError: ``'not_a_folder'``, a file is at
@@ -180,15 +224,17 @@ def folder_to_make(path: str | os.PathLike) -> pathlib.Path:
     """
     path = pathlib.Path(path)
     for level in (path, *path.parents):
-        if level.exists():
-            if not level.is_dir():
-                raise PathRefusedError(
-                    'not_a_folder',
-                    str(path),
-                    f'{level} is a file, so the folder {path} cannot be made. '
-                    'Give the path of a folder.',
-                )
-            break
+        at = what_is_at(level)
+        if at is At.NOTHING:
+            continue
+        if at in (At.FILE, At.OTHER):
+            raise PathRefusedError(
+                'not_a_folder',
+                str(path),
+                f'{level} is a file, so the folder {path} cannot be made. '
+                'Give the path of a folder.',
+            )
+        break
     return path
 
 
@@ -200,7 +246,8 @@ def file_to_write(path: str | os.PathLike, *, extension: str) -> pathlib.Path:
     name it returns for a file to replace, so a name changed after it would
     replace a file nobody was asked about.
 
-    Its folder is not made here, as ``folder_to_make`` says.
+    Its folder is not made here, as ``folder_to_make`` says, and a path the
+    system will not let us look at is the writer's to refuse.
 
     Raises:
         PathRefusedError: ``'not_a_file'``, a folder is at
@@ -209,7 +256,7 @@ def file_to_write(path: str | os.PathLike, *, extension: str) -> pathlib.Path:
             would be.
     """
     path = pathlib.Path(path)
-    if path.is_dir():
+    if what_is_at(path) is At.FOLDER:
         raise PathRefusedError(
             'not_a_file', str(path), f'{path} is a folder, not a file. Give the path of a file.'
         )
@@ -451,6 +498,10 @@ def capture_location_problem(parent_dir: pathlib.Path) -> str | None:
     ``allocate_directory`` at commit time and are reported from there,
     as the failed run they are.
 
+    A level the system will not let it look at (one under a folder this
+    process may not search) cannot be reached, as ``require_capture_location``
+    refuses it, in the system's words.
+
     Args:
         parent_dir: The directory the run would create its output in.
 
@@ -459,14 +510,16 @@ def capture_location_problem(parent_dir: pathlib.Path) -> str | None:
         or None when nothing about the location says it cannot be used.
     """
     existing = pathlib.Path(parent_dir)
-    while not existing.exists():
+    while (at := what_is_at(existing)) is At.NOTHING:
         parent = existing.parent
         if parent == existing:
             # Walked the whole path without finding anything that exists:
             # an unmounted drive, or a path saved on another machine.
             return f'{existing} does not exist'
         existing = parent
-    if not existing.is_dir():
+    if isinstance(at, OSError):
+        return f'{existing} cannot be reached ({system_words(at)})'
+    if at is not At.FOLDER:
         return f'{existing} is a file, not a folder'
     # Entering a directory and creating in it are separate permissions,
     # and a location missing either one cannot take the output.
