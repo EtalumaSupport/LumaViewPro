@@ -193,8 +193,9 @@ Bring-up has happened by the time `create` returns. What
 it found -- a camera not found, a stored value replaced, a part missing -- is
 reported as outcomes. To hear them, pass your listener to `create`
 (`outcome_listener=`). A client that comes later reads the record instead
-(each part's `up`, and `missing`, the parts this scope should have and lacks)
-and `scope.has_motor_board` (False for a model with no motion). The record's
+(each part's `up` and `expected`, False for a part the model does not have,
+such as a manual scope's motor board; and `missing`, the parts this scope
+should have and lacks). The record's
 `substitutions` and `settings_set_aside` name what bring-up replaced:
 
 ```python

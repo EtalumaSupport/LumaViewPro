@@ -4023,8 +4023,8 @@ known slot -- positioning it without a home would be an absolute
 move against a reference the caller asked not to establish. The
 skip is logged, and no outcome is told.
 
-A scope whose model has no motor board (`scope.has_motor_board`
-False) has nothing to home, so it issues no startup motion either;
+A scope whose model has no motor board (the bring-up record's motor
+part not `expected`) has nothing to home, so it issues no startup motion either;
 nor does one whose motor board bring-up recorded as missing, which
 bring-up's own report has already named. A skip takes nothing; it
 is live work (`'startup'`) until it ends, so the close waits for it.
@@ -6017,7 +6017,6 @@ The microscope: its boards and camera, reached through its sub-APIs.
 | [`all_labware`](#Lumascope.all_labware) | Every plate of the installation, read once at bring-up, in the catalog's order. |
 | [`all_objectives`](#Lumascope.all_objectives) | Every objective of the installation, read once at bring-up, in the order they are offered. |
 | [`all_scope_models`](#Lumascope.all_scope_models) | Every scope model of the installation, read once at bring-up, in the catalog's order. |
-| [`has_motor_board`](#Lumascope.has_motor_board) | Whether this scope's model has a motor board at all. |
 | [`labware`](#Lumascope.labware) | The installation's plate `labware_id` names, by its catalog key or a retired one. |
 | [`objective`](#Lumascope.objective) | The installation's objective `objective_id` names, by its catalog key. |
 | [`simulation`](#Lumascope.simulation) | The faults a simulated scope presents, switched on by name. |
@@ -6083,23 +6082,6 @@ Every scope model of the installation, read once at bring-up, in the catalog's o
 
 Each record is read-only and carries its `id`, its name in the
 catalog, the name `ScopeSession.select_model` takes.
-
-<a id="Lumascope.has_motor_board"></a>
-### `Lumascope.has_motor_board`
-
-```python
-has_motor_board: bool  # property
-```
-
-Marks: reads (changes nothing).  
-Route: `GET /api/v1/scope/has_motor_board`.  
-Raises nothing.
-
-Whether this scope's model has a motor board at all.
-
-False for a manual scope (an LS620, LS560 or LS460): it is complete
-without one, so its absence is not a disconnection. Set from the
-model's catalog entry when the scope is brought up; True before that.
 
 <a id="Lumascope.labware"></a>
 ### `Lumascope.labware`
@@ -17402,7 +17384,6 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/diagnostics/read_camera_link` | [`DiagnosticsAPI.read_camera_link`](#DiagnosticsAPI.read_camera_link) |
 | `GET` | `/api/v1/scope/diagnostics/read_camera_temperatures_degc` | [`DiagnosticsAPI.read_camera_temperatures_degc`](#DiagnosticsAPI.read_camera_temperatures_degc) |
 | `GET` | `/api/v1/scope/diagnostics/read_usb_census` | [`DiagnosticsAPI.read_usb_census`](#DiagnosticsAPI.read_usb_census) |
-| `GET` | `/api/v1/scope/has_motor_board` | [`Lumascope.has_motor_board`](#Lumascope.has_motor_board) |
 | `POST` | `/api/v1/scope/illumination/led_off` | [`IlluminationAPI.led_off`](#IlluminationAPI.led_off) |
 | `POST` | `/api/v1/scope/illumination/led_on` | [`IlluminationAPI.led_on`](#IlluminationAPI.led_on) |
 | `GET` | `/api/v1/scope/illumination/led_states` | [`IlluminationAPI.led_states`](#IlluminationAPI.led_states) |

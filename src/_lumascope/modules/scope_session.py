@@ -8577,8 +8577,8 @@ class ScopeSession:
         move against a reference the caller asked not to establish. The
         skip is logged, and no outcome is told.
 
-        A scope whose model has no motor board (``scope.has_motor_board``
-        False) has nothing to home, so it issues no startup motion either;
+        A scope whose model has no motor board (the bring-up record's motor
+        part not ``expected``) has nothing to home, so it issues no startup motion either;
         nor does one whose motor board bring-up recorded as missing, which
         bring-up's own report has already named. A skip takes nothing; it
         is live work (``'startup'``) until it ends, so the close waits for it.
