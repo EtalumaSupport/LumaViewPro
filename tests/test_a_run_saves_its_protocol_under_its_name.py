@@ -43,12 +43,22 @@ def _run_each(tmp_path, file_name):
             ('protocol', runner.start_protocol),
         ):
             runs = tmp_path / kind
-            outcome = start(
-                protocol=protocol, parent_dir=str(runs), enable_image_saving=False
-            ).result(timeout=WAIT_S)
-            assert outcome.status == 'completed', outcome
+            _completed_and_written(
+                start(protocol=protocol, parent_dir=str(runs), enable_image_saving=False)
+            )
             saved[kind] = _saved_files(runs)
     return saved
+
+
+def _completed_and_written(run):
+    """Wait for ``run`` to complete and for its files to be written.
+
+    A run's result comes once it lets go of the scope; its files are written
+    after that, and the next run is refused until they are.
+    """
+    outcome = run.result(timeout=WAIT_S)
+    assert outcome.status == 'completed', outcome
+    run.files.result(timeout=WAIT_S)
 
 
 def test_a_loaded_protocol_runs_under_its_files_name(tmp_path):
@@ -70,11 +80,11 @@ def test_a_run_the_api_builds_is_named_for_its_kind(tmp_path):
     settings = headless_settings(tmp_path)
     settings['zstack'] = {'step_size_um': 2, 'range_um': 4, 'position': 'center'}
     with open_composite_session(settings) as (_session, runner):
-        zstack = runner.start_zstack(
-            'BF', parent_dir=str(tmp_path / 'zstack'), enable_image_saving=False
+        _completed_and_written(
+            runner.start_zstack(
+                'BF', parent_dir=str(tmp_path / 'zstack'), enable_image_saving=False
+            )
         )
-        assert zstack.result(timeout=WAIT_S).status == 'completed'
-        composite = runner.start_composite(parent_dir=str(tmp_path / 'composite'))
-        assert composite.result(timeout=WAIT_S).status == 'completed'
+        _completed_and_written(runner.start_composite(parent_dir=str(tmp_path / 'composite')))
     assert _saved_files(tmp_path / 'composite') == ['composite.tsv']
     assert _saved_files(tmp_path / 'zstack') == ['zstack.tsv']
