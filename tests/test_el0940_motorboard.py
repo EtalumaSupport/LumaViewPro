@@ -373,6 +373,31 @@ def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
     assert told == dict.fromkeys(unreadable, True)
 
 
+def test_a_fan_answer_that_does_not_state_both_fans_is_unreadable():
+    """A ``FAN`` answer with no ``pwm`` is raised, never read as no PWM fan."""
+    # a stand-in by design: the motor build states both fans in every FAN
+    # answer, so no simulated board can leave one out (a simulator gap: no
+    # fault removes a key from a reply).
+    port = _AnsweringPort(
+        {
+            'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+            'CONFIG': [
+                '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
+                'amax=30000 dmax=30000 vmax=800000 vstop=10',
+                'OK',
+            ],
+            'FAN': ['OK hilo=high rpm=0'],
+        }
+    )
+    board = El0940MotorBoard(
+        motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=_OnePortBackend(port)
+    )
+
+    with pytest.raises(BoardReplyUnreadableError, match='FAN') as raised:
+        board.supports_fan()
+    assert raised.value.in_the_language
+
+
 @pytest.mark.firmware_tier
 def test_a_move_arrives_at_the_position_asked_and_one_into_a_switch_stops_short():
     board, _backend = motor_5_0_on_the_wire()

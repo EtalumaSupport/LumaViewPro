@@ -579,10 +579,17 @@ class El0940MotorBoard(LinkedBoard):
         Raises:
             BoardReportedError: the board refused (``SAFETY``: its unit file
                 states no usable ``Fan``), carrying its words.
-            BoardReplyUnreadableError: a word is no ``key=value``.
+            BoardReplyUnreadableError: a word is no ``key=value``, or the
+                reply does not state both fans.
             HardwareError: the board did not answer.
         """
-        return key_values(self._ask('FAN').values)
+        values = self._ask('FAN').values
+        stated = key_values(values)
+        if not {'hilo', 'pwm'} <= stated.keys():
+            raise BoardReplyUnreadableError(
+                f'FAN: the board answered {values!r}', in_the_language=True
+            )
+        return stated
 
     def supports_fan(self) -> bool:
         """Whether the unit's PWM fan is fitted, the one fan a duty sets.
@@ -593,7 +600,7 @@ class El0940MotorBoard(LinkedBoard):
         Raises:
             As `_fans`.
         """
-        return self._fans().get('pwm', 'none') != 'none'
+        return self._fans()['pwm'] != 'none'
 
     def set_fan_duty(self, duty_pct: int) -> None:
         """Set the PWM fan to ``duty_pct`` percent (0 to 100, the API's check).
