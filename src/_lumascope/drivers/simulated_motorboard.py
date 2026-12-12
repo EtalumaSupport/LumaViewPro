@@ -31,6 +31,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers import host_clock, motion_units
 from _lumascope.drivers.motorconfig import MotorConfig, read_only_axes_config
+from _lumascope.drivers.protocols import AxisPositionNow
 from _lumascope.drivers.registry import motor_registry
 
 # SIM-SERIAL-LOG: emit the same serial.log line shape that the real
@@ -1101,6 +1102,23 @@ class SimulatedMotorBoard:
         left = 1 if (resp & (1 << 0)) else 0
         right = 1 if (resp & (1 << 1)) else 0
         return left, right
+
+    def positions_now(self) -> dict[str, AxisPositionNow]:
+        """Every axis's count, target and limit switches, asked on the simulated wire as the field board is.
+
+        Raises:
+            HardwareError: a read the simulated board did not answer.
+        """
+        positions = {}
+        for axis in ('X', 'Y', 'Z', 'T'):
+            left, right = self.limit_switch_status(axis)
+            positions[axis] = AxisPositionNow(
+                self.current_pos_steps(axis),
+                self.target_pos_steps(axis),
+                bool(left),
+                bool(right),
+            )
+        return positions
 
     # ------------------------------------------------------------------
     # Acceleration (stubs)

@@ -378,6 +378,27 @@ class MotorBoardInfo:
     motors_found: tuple[Axis, ...] | None
 
 
+@api_fields('count_usteps', 'target_usteps', 'left_switch', 'right_switch')
+@dataclass(frozen=True)
+class MotorAxisPosition:
+    """One axis as the motor board stated it when it was asked.
+
+    Read from the board, never the motion API's record of it: the two
+    differ when the board was moved or reset behind that record.
+
+    Attributes:
+        count_usteps: Where the axis is, in microsteps.
+        target_usteps: Where it is going, in microsteps.
+        left_switch: Whether its left limit switch is made.
+        right_switch: Whether its right limit switch is made.
+    """
+
+    count_usteps: int
+    target_usteps: int
+    left_switch: bool
+    right_switch: bool
+
+
 @api_fields('firmware_version', 'firmware_date', 'command_set')
 @dataclass(frozen=True)
 class LedBoardInfo:
@@ -1554,6 +1575,40 @@ class DiagnosticsAPI:
         if not hasattr(drv, 'read_register'):
             raise _lacking(Part.MOTOR_REGISTERS, 'read_motor_register')
         return drv.read_register(chip, address)
+
+    @api(in_process=True, reads=True, engineering=True)
+    def read_motor_positions(self) -> dict[Axis, MotorAxisPosition]:
+        """Read every axis's position and limit switches from the motor board now.
+
+        The board's own count and target, not the motion API's record of
+        them (``MotionAPI.get_current_positions``), so the two can be
+        checked against each other. The EL-0940's field firmware answers
+        for X, Y, Z and T, an axis the unit lacks among them, as the
+        firmware answers it; the 5.0 firmware for the axes its unit file
+        names.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` (the motor
+                controller), or ``'axis_absent'``, ``MissingPart(Part.MOTORS)`` on
+                a manual scope; or ``'not_on_this_scope'``,
+                ``MissingPart(Part.MOTOR_POSITIONS)``, a controller that does
+                not report them when asked (the TMCM-6110); nothing was read.
+            BoardNoReplyError: the board did not answer.
+            BoardReplyUnreadableError: the board answered without a position.
+        """
+        self._scope.motion.refuse_absent('read_motor_positions')
+        drv = self._scope._motion_driver
+        if not hasattr(drv, 'positions_now'):
+            raise _lacking(Part.MOTOR_POSITIONS, 'read_motor_positions')
+        return {
+            Axis(axis): MotorAxisPosition(
+                count_usteps=now.count,
+                target_usteps=now.target,
+                left_switch=now.left_switch,
+                right_switch=now.right_switch,
+            )
+            for axis, now in drv.positions_now().items()
+        }
 
     @api(in_process=True, reads=True, engineering=True)
     def read_motor_fan_rpm(self) -> int | None:

@@ -64,8 +64,9 @@ def test_a_board_that_does_not_answer_raises(scope_of):
         lambda d: d.send_diagnostic_command_multiline('motor', 'INFO'),
         lambda d: d.read_motor_drv_status('X'),
         lambda d: d.read_motor_fan_rpm(),
+        lambda d: d.read_motor_positions(),
     ],
-    ids=['single', 'multiline', 'drv_status', 'fan_rpm'],
+    ids=['single', 'multiline', 'drv_status', 'fan_rpm', 'positions'],
 )
 def test_a_manual_scope_is_refused_a_motor_read_for_its_missing_motors(scope_of, send):
     with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -85,7 +86,7 @@ def test_a_board_without_text_commands_is_refused_text(scope_of):
     )
 
 
-def test_a_controller_without_driver_status_registers_or_a_fan_tachometer_is_refused_the_read(
+def test_a_controller_without_driver_status_registers_positions_or_a_fan_tachometer_is_refused(
     scope_of,
 ):
     # The TMCM-6110 reports none of them; a None here read as firmware that
@@ -96,13 +97,19 @@ def test_a_controller_without_driver_status_registers_or_a_fan_tachometer_is_ref
         (lambda: diagnostics.read_motor_drv_status('X'), Part.MOTOR_DRIVER_STATUS),
         (lambda: diagnostics.read_motor_register('XY', 0), Part.MOTOR_REGISTERS),
         (diagnostics.read_motor_fan_rpm, Part.FAN_CONTROL),
+        (diagnostics.read_motor_positions, Part.MOTOR_POSITIONS),
     ):
         with pytest.raises(HardwareCommandRefusedError) as refused:
             read()
         refusals[part] = (refused.value.reason, refused.value.missing)
     assert refusals == {
         part: ('not_on_this_scope', MissingPart(part))
-        for part in (Part.MOTOR_DRIVER_STATUS, Part.MOTOR_REGISTERS, Part.FAN_CONTROL)
+        for part in (
+            Part.MOTOR_DRIVER_STATUS,
+            Part.MOTOR_REGISTERS,
+            Part.FAN_CONTROL,
+            Part.MOTOR_POSITIONS,
+        )
     }
 
 

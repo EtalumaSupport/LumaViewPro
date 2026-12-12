@@ -23,6 +23,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers import motion_units
 from _lumascope.drivers.motorconfig import MotorConfig, read_only_axes_config
+from _lumascope.drivers.protocols import AxisPositionNow
 
 
 # Axis order the firmware reports and the driver answers in.
@@ -69,6 +70,12 @@ _UNKNOWN_BOARD_RECORD = {
     'homed_axes': [],
     '_raw': '',
 }
+
+
+def _switches_in(status: int) -> tuple[int, int]:
+    """``(left, right)`` from an axis's ``STATUS_R`` word: bit 0 the left
+    switch, bit 1 the right, each 1 made and 0 clear."""
+    return status & 1, (status >> 1) & 1
 
 
 def _fullinfo_axis_flag(resp: str, axis: str, field: str) -> bool:
@@ -1246,18 +1253,26 @@ class MotorBoard(SerialBoard):
         Raises:
             HardwareError: No response from the motor board.
         """
-        resp_int = int(self.reference_status(axis=axis))
-        if resp_int & (1 << 0):
-            left = 1
-        else:
-            left = 0
+        return _switches_in(self.reference_status(axis=axis))
 
-        if resp_int & (1 << 1):
-            right = 1
-        else:
-            right = 0
+    def positions_now(self) -> dict[str, AxisPositionNow]:
+        """Every axis's count, target and limit switches, as the board states them now.
 
-        return left, right
+        Asked of X, Y, Z and T in turn, each by ``ACTUAL_R``, ``TARGET_R``
+        and ``STATUS_R``; an axis the unit lacks is answered as the
+        firmware answers it.
+
+        Raises:
+            HardwareError: a read the board did not answer, or answered
+                with no number.
+        """
+        positions = {}
+        for axis in _FIRMWARE_AXES:
+            count = self._read_register('ACTUAL_R', axis)
+            target = self._read_register('TARGET_R', axis)
+            left, right = _switches_in(self.reference_status(axis))
+            positions[axis] = AxisPositionNow(count, target, bool(left), bool(right))
+        return positions
 
     # ------------------------------------------------------------------
     # Diagnostic commands (firmware v3.0.5+)

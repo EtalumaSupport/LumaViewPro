@@ -329,6 +329,21 @@ class TestTheMotorWrites:
         board.move('X', -5)
         assert board.read_register('XY', 0x20 + XACTUAL) == 2**32 - 5
 
+    def test_the_positions_now_are_every_axis_and_the_switch_it_is_on(self, motor):
+        """X driven past its far switch stops short on it: the read states
+        all four axes, as the field firmware answers for each, X's count
+        where it stopped, its target beyond, and its right switch made."""
+        board, _sim = motor
+        board.home()
+        board.move_abs_pos('X', 125000.0)
+
+        positions = board.positions_now()
+
+        assert set(positions) == set('XYZT')
+        x = positions['X']
+        assert (x.left_switch, x.right_switch) == (False, True)
+        assert x.count < x.target == board.position_to_steps('X', 125000.0)
+
     def test_a_register_write_lands_on_the_chip_its_name_says(self, motor):
         board, sim = motor
         sim.take_writes()

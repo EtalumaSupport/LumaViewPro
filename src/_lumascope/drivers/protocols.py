@@ -6,7 +6,7 @@
 a motor driver, whichever board it drives: every member is one a caller
 uses, and a member that goes with a capability is on that capability's own
 protocol (``TakesTextCommands``, ``DrivesAFan``, ``ReportsDriverStatus``,
-``ReadsMotorRegisters``, ``StatesBoardFacts``).
+``ReadsMotorRegisters``, ``ReportsPositionsNow``, ``StatesBoardFacts``).
 ``tests/guards/test_every_motor_driver_meets_the_protocol.py`` holds every
 motor driver to it and every read above the drivers to its members, so a
 member the API calls and some driver lacks fails the suite.
@@ -158,6 +158,32 @@ class ReadsMotorRegisters(Protocol):
     # chip's register map (0 to 127). A read the chip clears on reading
     # (GSTAT, RAMP_STAT's event bits) clears it.
     def read_register(self, chip: str, address: int) -> int: ...
+
+
+@dataclass(frozen=True)
+class AxisPositionNow:
+    """One axis as its board states it at the read.
+
+    Attributes:
+        count: Where the axis is, in microsteps.
+        target: Where it is going, in microsteps.
+        left_switch: Whether its left limit switch is made.
+        right_switch: Whether its right limit switch is made.
+    """
+
+    count: int
+    target: int
+    left_switch: bool
+    right_switch: bool
+
+
+@runtime_checkable
+class ReportsPositionsNow(Protocol):
+    """A motor driver whose board states every axis's count, target and
+    limit switches when asked, never a value the driver keeps."""
+
+    # Each axis the board states, by its letter.
+    def positions_now(self) -> dict[str, AxisPositionNow]: ...
 
 
 @runtime_checkable

@@ -416,6 +416,27 @@ def test_a_register_read_is_the_word_the_chip_holds():
 
 
 @pytest.mark.firmware_tier
+def test_the_positions_now_are_each_axis_the_unit_has_from_one_pos():
+    """X driven past its far switch stops short on it: the read states the
+    unit's three axes, X's count where it stopped, its target beyond, and
+    its right switch made."""
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ')
+    board.home()
+    board.move_abs_pos('X', 125000.0)
+    ends = time.monotonic() + _PATIENCE_S
+    while board.limit_switch_status('X') != (0, 1):
+        assert time.monotonic() < ends, 'X had not reached its far switch'
+        time.sleep(0.01)
+
+    positions = board.positions_now()
+
+    assert set(positions) == {'X', 'Y', 'Z'}
+    x = positions['X']
+    assert (x.left_switch, x.right_switch) == (False, True)
+    assert x.count < x.target == board.position_to_steps('X', 125000.0)
+
+
+@pytest.mark.firmware_tier
 def test_a_register_past_the_chips_map_is_the_boards_refusal():
     board, _backend = motor_5_0_on_the_wire()
     with pytest.raises(BoardReportedError) as refused:

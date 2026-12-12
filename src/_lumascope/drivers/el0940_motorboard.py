@@ -46,6 +46,7 @@ from _lumascope.drivers.motorconfig import (
     MotorConfig,
     read_only_axes_config,
 )
+from _lumascope.drivers.protocols import AxisPositionNow
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.lib.real_numbers import whole_number_in
@@ -415,6 +416,23 @@ class El0940MotorBoard(LinkedBoard):
         """
         flags = self._now(axis).flags
         return int(bool(flags & LEFT_SWITCH)), int(bool(flags & RIGHT_SWITCH))
+
+    def positions_now(self) -> dict[str, AxisPositionNow]:
+        """Every axis the unit has, its count, target and limit switches, from one ``POS``.
+
+        Raises:
+            BoardReplyUnreadableError: the reply is not ``POS``'s shape.
+            HardwareError: the board did not answer.
+        """
+        return {
+            axis: AxisPositionNow(
+                now.count,
+                now.target,
+                bool(now.flags & LEFT_SWITCH),
+                bool(now.flags & RIGHT_SWITCH),
+            )
+            for axis, now in self._positions().items()
+        }
 
     # ------------------------------------------------------------------
     # Movement
