@@ -39,7 +39,7 @@ _SIMULATION = 'src/_lumascope/modules/lumascope_api/simulation.py'
 
 
 def _capability_protocols():
-    return (protocols.TakesTextCommands, protocols.DrivesAFan, protocols.ReportsDriverStatus)
+    return (protocols.TakesTextCommands, protocols.ReportsDriverStatus)
 
 
 def _all_protocols():

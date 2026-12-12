@@ -392,10 +392,6 @@ class NullMotionBoard:
         """No motor hardware: nothing homes, so nothing is stopped."""
         return False
 
-    def supports_fan(self) -> bool:
-        """No motor hardware: no command family is supported."""
-        return False
-
     def supports_diagnostics(self) -> bool:
         """No motor hardware: no command family is supported."""
         return False

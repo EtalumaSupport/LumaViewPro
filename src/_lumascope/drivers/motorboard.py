@@ -336,8 +336,8 @@ class MotorBoard(SerialBoard):
         # instead of model/serial. That is an expected capability gap on older
         # units, not a fault -- log at INFO and fall back, rather than an ERROR
         # on every connect, which on a legacy board floods the error log and
-        # buries genuine failures (the same noise the VOLTAGE / DRVSTAT /
-        # FANSPEED diagnostic probes already suppress on unsupported firmware).
+        # buries genuine failures (the same noise the VOLTAGE / DRVSTAT
+        # diagnostic probes already suppress on unsupported firmware).
         if 'UNKNOWN_CMD' in info or 'unknown command' in info.lower():
             logger.info(
                 '[XYZ Class ] FULLINFO not supported on this firmware; using model/serial fallback'
@@ -1097,16 +1097,6 @@ class MotorBoard(SerialBoard):
         """
         return False
 
-    def supports_fan(self) -> bool:
-        """Whether the connected firmware implements the fan commands
-        (FAN:<duty> PWM control + FANSPEED tachometer query).
-
-        Probes with the read-only FANSPEED rather than FAN:<duty> so
-        the probe never changes fan state; both commands ship in the
-        same firmware revisions, so one answer covers the family.
-        """
-        return self._command_supported('FANSPEED', '_supports_fan_cached')
-
     def supports_diagnostics(self) -> bool:
         """Whether the connected firmware implements the diagnostic
         queries (VOLTAGE, DRVSTAT_<axis>).
@@ -1441,7 +1431,7 @@ class MotorBoard(SerialBoard):
     # ------------------------------------------------------------------
     # Diagnostic queries -- firmware-version-gated
     # ------------------------------------------------------------------
-    # VOLTAGE / DRVSTAT_<axis> / FANSPEED / FAN:<duty> are diagnostic
+    # VOLTAGE / DRVSTAT_<axis> are diagnostic
     # commands added in firmware revisions after 2024-09-10. Older
     # firmware responds with `ERROR: command 'X' not found:` and the
     # driver returns None / False instead of leaking that response to
@@ -1500,41 +1490,3 @@ class MotorBoard(SerialBoard):
                 f'DRVSTAT_{axis}: the board did not report the driver status (reply {raw!r})'
             )
         return int(word.group(1), 16)
-
-    def read_fanspeed(self) -> int | None:
-        """Read fan tachometer RPM.
-
-        Returns RPM as int (0 if tachometer wire not installed),
-        or None if firmware does not support FANSPEED.
-        """
-        raw = self._diagnostic_query('FANSPEED')
-        if raw is None:
-            return None
-        try:
-            return int(raw.strip().split()[0])
-        except (ValueError, IndexError):
-            logger.warning(f'[XYZ Class ] FANSPEED unparseable: {raw!r}')
-            return None
-
-    # How long the fan takes to reach a new duty, in seconds: up to speed
-    # from a stop, and down to a stop from speed. A tachometer read sooner
-    # sees the old speed.
-    fan_spin_up_s: ClassVar[float] = 2.0
-    fan_spin_down_s: ClassVar[float] = 3.0
-
-    def set_fan_duty(self, duty_pct: int) -> None:
-        """Set fan PWM duty cycle (0..100).
-
-        Support is ``supports_fan``'s answer, asked before this is called,
-        so an ``ERROR`` reply here is a fault, not "unsupported".
-
-        ``duty_pct`` is a number from 0 to 100, which the diagnostics API
-        has checked.
-
-        Raises:
-            HardwareError: The board answered with an error, or did not
-                answer.
-        """
-        resp = self.exchange_command(f'FAN:{duty_pct}')
-        if resp.startswith('ERROR'):
-            raise BoardReportedError(f'FAN:{duty_pct}: the motor board answered {resp!r}')

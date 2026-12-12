@@ -56,9 +56,8 @@ def test_a_board_that_does_not_answer_raises(scope_of):
         lambda d: d.send_diagnostic_command('motor', 'INFO'),
         lambda d: d.send_diagnostic_command_multiline('motor', 'INFO'),
         lambda d: d.read_motor_drv_status('X'),
-        lambda d: d.read_motor_fan_rpm(),
     ],
-    ids=['single', 'multiline', 'drv_status', 'fan_rpm'],
+    ids=['single', 'multiline', 'drv_status'],
 )
 def test_a_manual_scope_is_refused_a_motor_read_for_its_missing_motors(scope_of, send):
     with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -78,22 +77,15 @@ def test_a_board_without_text_commands_is_refused_text(scope_of):
     )
 
 
-def test_a_controller_without_driver_status_or_a_fan_tachometer_is_refused_the_read(scope_of):
-    # The TMCM-6110 reports neither; a None here read as firmware that does
-    # not offer DRVSTAT or FANSPEED, which is a different fact.
-    diagnostics = scope_of('LS720').diagnostics
-    refusals = {}
-    for read, part in (
-        (lambda: diagnostics.read_motor_drv_status('X'), Part.MOTOR_DRIVER_STATUS),
-        (diagnostics.read_motor_fan_rpm, Part.FAN_CONTROL),
-    ):
-        with pytest.raises(HardwareCommandRefusedError) as refused:
-            read()
-        refusals[part] = (refused.value.reason, refused.value.missing)
-    assert refusals == {
-        part: ('not_on_this_scope', MissingPart(part))
-        for part in (Part.MOTOR_DRIVER_STATUS, Part.FAN_CONTROL)
-    }
+def test_a_controller_without_driver_status_is_refused_the_read(scope_of):
+    # The TMCM-6110 reports none; a None here read as firmware that does
+    # not offer DRVSTAT, which is a different fact.
+    with pytest.raises(HardwareCommandRefusedError) as refused:
+        scope_of('LS720').diagnostics.read_motor_drv_status('X')
+    assert (refused.value.reason, refused.value.missing) == (
+        'not_on_this_scope',
+        MissingPart(Part.MOTOR_DRIVER_STATUS),
+    )
 
 
 def test_an_unknown_target_is_refused_before_anything_is_sent(scope_of):

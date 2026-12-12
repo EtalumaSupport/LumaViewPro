@@ -2189,9 +2189,9 @@ Marks: in-process.
 Make the full Tech Support Report: the boards, the motors, the camera and the files.
 
 Blocks for minutes. The hardware steps hold the scope for a
-diagnostic, so a run cannot start under a homing or a fan sweep; a
-report started while a run holds the scope skips those steps and
-says so in the ZIP. What the hardware answers when a step fails is
+diagnostic, so a run cannot start under a homing; a report started
+while a run holds the scope skips those steps and says so in the
+ZIP. What the hardware answers when a step fails is
 written into the ZIP; the report does not stop for it.
 
 **Args**
@@ -15112,8 +15112,8 @@ A board, by its board's value; a motion part: the motors, a stage
 axis's motor (`AXIS`, its axis beside it), the turret, the XY stage;
 a channel and a channel's LED (their channel beside them); an LED board
 address (its address beside it); and the features a board may not
-have: fan control, the motor drivers' status, LED engineering mode, the
-LED selftest, text commands. A refusal names the one it lacked as a
+have: the motor drivers' status, LED engineering mode, the LED
+selftest, text commands. A refusal names the one it lacked as a
 `MissingPart`.
 
 - `motor`
@@ -15126,7 +15126,6 @@ LED selftest, text commands. A refusal names the one it lacked as a
 - `channel`
 - `channel_led`
 - `led_address`
-- `fan_control`
 - `motor_driver_status`
 - `led_engineering_mode`
 - `led_selftest`

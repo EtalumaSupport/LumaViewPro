@@ -884,7 +884,7 @@ class MotionAPI:
         only.
 
         A consult seam, not part of the L2 API surface: a member above this
-        API that acts on an axis (a fan duty, a bookmark save) asks it, so
+        API that acts on an axis (a driver-status read, a bookmark save) asks it, so
         it refuses a missing part in the words a motion command uses.
 
         Raises:

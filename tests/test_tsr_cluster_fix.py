@@ -6,7 +6,7 @@ Per Eric's bench report on SN12062 (LS850 with EL-0940-05 running legacy
 violated the principle of least astonishment:
 
 1. Driver capability gating was absent -- the TSR sent raw
-   DRVSTAT_<axis> / FANSPEED / FAN:<duty> commands and forwarded the
+   DRVSTAT_<axis> diagnostic commands and forwarded the
    firmware's raw "ERROR: command 'X' not found:" responses up to the
    user. Per Eric: "shouldn't the TSR be using the driver, and the
    DRIVER should gate on the firmware version? (isn't that the entire
@@ -31,8 +31,6 @@ that render INCONCLUSIVE instead of PASS / FAIL.
 
 from pathlib import Path
 from unittest.mock import MagicMock
-
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -70,8 +68,6 @@ def _make_motor_with_responses(response_map):
     for name in (
         '_diagnostic_query',
         'read_drv_status',
-        'read_fanspeed',
-        'set_fan_duty',
     ):
         method = getattr(MotorBoard, name)
         setattr(fake, name, method.__get__(fake, _FakeMotorBoard))
@@ -88,35 +84,6 @@ class TestMotorDriverDiagnosticGating:
             }
         )
         assert motor.read_drv_status('X') is None
-
-    def test_read_fanspeed_unsupported_returns_none(self):
-        motor = _make_motor_with_responses(
-            {
-                'FANSPEED': "ERROR: command 'FANSPEED' not found:",
-            }
-        )
-        assert motor.read_fanspeed() is None
-
-    def test_read_fanspeed_parses_int(self):
-        motor = _make_motor_with_responses({'FANSPEED': '1234'})
-        assert motor.read_fanspeed() == 1234
-
-    def test_set_fan_duty_error_raises(self):
-        # Support was supports_fan's answer, asked first: an ERROR to the
-        # write itself is a fault.
-        from _lumascope.drivers.exceptions import HardwareError
-
-        motor = _make_motor_with_responses(
-            {
-                'FAN:50': "ERROR: command 'FAN' not found:",
-            }
-        )
-        with pytest.raises(HardwareError):
-            motor.set_fan_duty(50)
-
-    def test_set_fan_duty_supported_returns_none(self):
-        motor = _make_motor_with_responses({'FAN:50': 'OK'})
-        assert motor.set_fan_duty(50) is None
 
 
 # ---------------------------------------------------------------------------
@@ -190,7 +157,7 @@ class TestMotorAndLedConnectionProbes:
 
 
 # ---------------------------------------------------------------------------
-# TSR call-site sanity: no raw VOLTAGE / DRVSTAT / FANSPEED command sends.
+# TSR call-site sanity: no raw VOLTAGE / DRVSTAT command sends.
 # ---------------------------------------------------------------------------
 
 
@@ -202,11 +169,3 @@ class TestTsrUsesDriverMethods:
     def test_no_raw_drvstat_command_send(self):
         src = (REPO_ROOT / 'src/_lumascope/modules' / 'tech_support_report.py').read_text()
         assert "self._cmd(self.motor_board, f'DRVSTAT_" not in src
-
-    def test_no_raw_fanspeed_command_send(self):
-        src = (REPO_ROOT / 'src/_lumascope/modules' / 'tech_support_report.py').read_text()
-        assert "self._cmd(self.motor_board, 'FANSPEED')" not in src
-
-    def test_no_raw_fan_duty_command_send(self):
-        src = (REPO_ROOT / 'src/_lumascope/modules' / 'tech_support_report.py').read_text()
-        assert "self._cmd(self.motor_board, 'FAN:" not in src

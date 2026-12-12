@@ -180,8 +180,8 @@ from _lumascope.modules.api_surface import (
 DIAGNOSTIC_EXIT_RUN_IDLE_WAIT_S = 120.0
 
 # How long the full support report may run before "Slow task" means
-# anything: it homes, sweeps the fan, times the serial link and copies the
-# files, which the report itself tells the person takes 5-10 minutes.
+# anything: it homes, times the serial link and copies the files, which
+# the report itself tells the person takes 5-10 minutes.
 # Module-level because the decorator runs at class-body time. Budget row:
 # support_report_slow_task_s in PERFORMANCE_BUDGETS.md.
 SUPPORT_REPORT_SLOW_TASK_S = 600.0
@@ -6986,9 +6986,9 @@ class ScopeSession:
         """Make the full Tech Support Report: the boards, the motors, the camera and the files.
 
         Blocks for minutes. The hardware steps hold the scope for a
-        diagnostic, so a run cannot start under a homing or a fan sweep; a
-        report started while a run holds the scope skips those steps and
-        says so in the ZIP. What the hardware answers when a step fails is
+        diagnostic, so a run cannot start under a homing; a report started
+        while a run holds the scope skips those steps and says so in the
+        ZIP. What the hardware answers when a step fails is
         written into the ZIP; the report does not stop for it.
 
         Args:

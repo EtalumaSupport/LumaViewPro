@@ -2,13 +2,13 @@
 """Motor firmware command-family capability probes.
 
 The driver answers "does the connected firmware implement STOP / the
-fan commands / the diagnostic queries" via probe-and-cache predicates
-(supports_motor_stop / supports_fan / supports_diagnostics), mirroring
+diagnostic queries" via probe-and-cache predicates
+(supports_motor_stop / supports_diagnostics), mirroring
 the LED board's firmware-stim probe, so callers gate on the probe
 answer instead of firmware version strings or per-call ERROR handling.
 
 Driven against the real firmware on the firmware-backed simulator: the
-field firmware (2024-09-10) has neither FANSPEED nor VOLTAGE, the 3.0
+field firmware (2024-09-10) does not have VOLTAGE, the 3.0
 firmware has VOLTAGE, and each answer is the firmware's own reply. The
 probe's exchanges are read off the serial log, the log a support case
 is read from. STOP's probe is `test_motor_stop_capability_probe.py`'s.
@@ -55,21 +55,15 @@ def test_an_acceleration_limit_the_firmware_lacks_is_its_default_and_no_fault(ca
 
 
 class TestSupportsPredicates:
-    def test_firmware_without_the_families_is_answered_unsupported_once_and_quietly(self, caplog):
-        """The field firmware answers both probes with its not-found error:
+    def test_firmware_without_the_family_is_answered_unsupported_once_and_quietly(self, caplog):
+        """The field firmware answers the probe with its not-found error:
         unsupported, asked once, and no FIRMWARE ERROR warning, since an
-        unsupported command is the answer the probe asked for. The fan probe
-        is the read-only FANSPEED, never a FAN:<duty> that would change the
-        fan."""
+        unsupported command is the answer the probe asked for."""
         board, _sim = motor_on_the_wire(dialect='field')
         with caplog.at_level(VERBOSE, logger='LVP.serial'):
-            assert board.supports_fan() is False
-            assert board.supports_fan() is False
             assert board.supports_diagnostics() is False
             assert board.supports_diagnostics() is False
-        assert len(_exchanges(caplog, 'FANSPEED')) == 1
         assert len(_exchanges(caplog, 'VOLTAGE')) == 1
-        assert not [r for r in caplog.records if ' FAN:' in r.getMessage()]
         assert _firmware_errors(caplog) == []
 
     def test_firmware_with_the_family_is_answered_supported_once(self, caplog):
