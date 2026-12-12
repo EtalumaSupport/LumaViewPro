@@ -1966,25 +1966,6 @@ class MotionAPI:
         self.refuse_absent('read_limit_switches', axis)
         return self._driver.limit_switch_status(axis=axis)
 
-    def get_limit_switch_status_all_axes(self) -> dict:
-        """Get limit switch status for all axes.
-
-        Returns:
-            dict: Axis name -> the ``(left, right)`` pair described on
-            ``read_limit_switches``. Covers only the axes the board
-            reports, so a scope without a turret has no "T" key.
-
-        Raises:
-            HardwareCommandRefusedError: ``'not_connected'``, no motor
-                controller (see ``refuse_absent``).
-            HardwareError: the board did not answer an axis's read.
-        """
-        self.refuse_absent('get_limit_switch_status_all_axes')
-        resp = {}
-        for axis in self._scope.capabilities.axes:
-            resp[axis] = self.read_limit_switches(axis=axis)
-        return resp
-
     @_guarded_write
     def set_acceleration_limit_pct(self, limit_pct: int) -> None:
         """Set the motor controller acceleration limit (percent of max), and store it.
