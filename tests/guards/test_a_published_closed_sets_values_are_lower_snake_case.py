@@ -29,8 +29,6 @@ _EXEMPT = {
     'StageAxis': 'axis letters',
     'PlateAxis': 'axis letters',
     'HomeTarget': "axis letters and 'ALL'",
-    # Dotted mount names, provisional until the freeze.
-    'UIMountPoint': 'dotted mount names',
 }
 
 

@@ -62,7 +62,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`PostProcessingRegistry`](#PostProcessingRegistry)
 - [`Protocol`](#Protocol)
 - [`Server`](#Server)
-- [`UIRegistry`](#UIRegistry)
 
 **Functions**
 
@@ -271,7 +270,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`SupportReportKind`](#SupportReportKind)
 - [`TimestampSource`](#TimestampSource)
 - [`Trendline`](#Trendline)
-- [`UIMountPoint`](#UIMountPoint)
 - [`UsbIdentityState`](#UsbIdentityState)
 - [`VideoPhase`](#VideoPhase)
 - [`WorkKind`](#WorkKind)
@@ -11651,7 +11649,7 @@ One namespace's registered plugins and their failures, read once.
 **Fields**
 
 - <a id="NamespaceHealth.loaded"></a>`loaded`: `tuple[PluginStatus, ...]` -- The plugins registered in this namespace when the snapshot was taken.
-- <a id="NamespaceHealth.namespace"></a>`namespace`: `str` -- The namespace this snapshot is of: `ui`, `post_processing`, `live_processing` or `rest`.
+- <a id="NamespaceHealth.namespace"></a>`namespace`: `str` -- The namespace this snapshot is of: `'ui'` (the window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
 - <a id="NamespaceHealth.runtime_failures"></a>`runtime_failures`: `tuple[PluginRuntimeFailure, ...]` -- Every failure of a plugin handler in this namespace since it was created, raised or returned, oldest first; never trimmed.
 
 <a id="Notification"></a>
@@ -12042,7 +12040,7 @@ Every namespace's health and the plugins that did not load.
 
 **Fields**
 
-- <a id="PluginHealth.namespaces"></a>`namespaces`: `tuple[NamespaceHealth, ...]` -- One snapshot per namespace, in the order `ui`, `post_processing`, `live_processing`, `rest`.
+- <a id="PluginHealth.namespaces"></a>`namespaces`: `tuple[NamespaceHealth, ...]` -- One snapshot per namespace, in the order `'ui'` (the window's widget mounts, not published), `post_processing`, `live_processing`, `rest`.
 - <a id="PluginHealth.not_loaded"></a>`not_loaded`: `tuple[PluginNotLoaded, ...]` -- Every plugin that did not load, in the order discovery met them.
 
 <a id="PluginNotLoaded"></a>
@@ -12070,7 +12068,10 @@ Returned by: [`ScopeSession.plugins`](#ScopeSession.plugins).
 The namespaces a plugin registers in: the session's `plugins`.
 
 `rest` is reserved and not published: a plugin cannot add REST routes
-in this release, and a registration there is refused.
+in this release, and a registration there is refused. Nor is a widget
+at the window's mount points: the one mount is the Kivy window's, which
+the Qt window replaces, and the Kivy host attaches there what Etaluma's
+own plugin registers.
 
 Built as `PluginRegistry(scope)`, with the scope whose camera the
 live-processing listeners listen to. A plugin's own test builds one to
@@ -12087,7 +12088,6 @@ it; the plugins are unloaded in reverse order when the host asks
 
 - <a id="PluginRegistry.live_processing"></a>`live_processing`: `LiveProcessingRegistry` -- Listeners on every frame the camera delivers.
 - <a id="PluginRegistry.post_processing"></a>`post_processing`: `PostProcessingRegistry` -- Processors of saved files.
-- <a id="PluginRegistry.ui"></a>`ui`: `UIRegistry` -- Widgets at the window's mount points.
 
 <a id="PluginRuntimeFailure"></a>
 ## `lumascope.PluginRuntimeFailure`
@@ -12113,7 +12113,7 @@ made to it, such as its auto-run processor. Reported once and kept in
 ## `lumascope.PluginSpec`
 
 A record ([`to_dict()`](#to_dict)).  
-Taken by: [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register), [`PostProcessingRegistry.register`](#PostProcessingRegistry.register), [`UIRegistry.register`](#UIRegistry.register).
+Taken by: [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register), [`PostProcessingRegistry.register`](#PostProcessingRegistry.register).
 
 What a plugin says about itself when it registers.
 
@@ -12139,7 +12139,7 @@ A loaded plugin, for health reports.
 **Fields**
 
 - <a id="PluginStatus.name"></a>`name`: `str` -- The plugin's name, from its spec.
-- <a id="PluginStatus.namespace"></a>`namespace`: `str` -- The namespace it registered in: `ui`, `post_processing`, `live_processing` or `rest`.
+- <a id="PluginStatus.namespace"></a>`namespace`: `str` -- The namespace it registered in: `'ui'` (the window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
 - <a id="PluginStatus.version"></a>`version`: `str` -- The plugin's version, from its spec.
 
 <a id="PositionChanged"></a>
@@ -13434,47 +13434,6 @@ The turret's state and the slot in the light path, read together.
 - <a id="TurretStatus.slot"></a>`slot`: `int | None` -- The slot the last turret command left the turret in. None before the first, while one is in flight, after one failed, and whenever the turret's position is lost (`MotionAPI.turret_status`).
 - <a id="TurretStatus.state"></a>`state`: `AxisState` -- The turret's `AxisState`, which the slot alone cannot say: homing, moving or unknown.
 
-<a id="UIRegistry"></a>
-## `lumascope.UIRegistry`
-
-Held in: [`PluginRegistry.ui`](#PluginRegistry.ui).
-
-Plugins that add widgets at the window's mount points.
-
-| Member | Summary |
-|---|---|
-| [`register`](#UIRegistry.register) | Add a widget at a mount point. |
-
-<a id="UIRegistry.register"></a>
-### `UIRegistry.register`
-
-```python
-def register(
-    self,
-    spec: PluginSpec,
-    mount_point: UIMountPoint,
-    builder: Callable[[], object],
-) -> None
-```
-
-Marks: in-process.
-
-Add a widget at a mount point.
-
-**Args**
-
-- `spec`: The plugin.
-- `mount_point`: Where the widget is attached.
-- `builder`: Takes no arguments and answers the widget. The host calls it at attach time, once the window's widget tree exists, not at registration.
-
-**Raises**
-
-- `PluginRegistrationError`: `'name_taken'`, the namespace already holds a plugin of that name.
-
-**Outcomes**
-
-- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken)
-
 <a id="UiDispatcher"></a>
 ## `lumascope.UiDispatcher`
 
@@ -14766,22 +14725,6 @@ Each kind carries `label`, the word a window shows for it.
 - `exponential`
 - `power`
 - `logarithmic`
-
-<a id="UIMountPoint"></a>
-### `lumascope.UIMountPoint`
-
-Taken by: [`UIRegistry.register`](#UIRegistry.register).
-
-Where the host attaches a plugin's widget: the mounts it knows how to attach.
-
-A mount is added when a real consumer needs one, with a widget-shape
-contract for that mount.
-
-**Attributes**
-
-- `LEFT_SIDEBAR_ACCORDION`: An item of the left sidebar's accordion; the builder answers a `kivy.uix.accordion.AccordionItem`.
-
-- `left_sidebar.accordion` (`LEFT_SIDEBAR_ACCORDION`)
 
 <a id="UsbIdentityState"></a>
 ### `lumascope.UsbIdentityState`

@@ -23,7 +23,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import lumascope
-from _lumascope.modules.api_surface import IN_PROCESS, mark_of
+from _lumascope.modules.api_surface import IN_PROCESS, fields_of, mark_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     ArgumentTypeRefusedError,
@@ -114,11 +114,12 @@ def test_the_retired_record_fields_are_refused_where_the_record_is_built():
 def test_the_plugin_contract_is_declared():
     """What the tutorial teaches is API, in process: the session's ``plugins``
     and each namespace's registration members; ``rest.register``, which takes
-    a framework router, is outside the contract, and removing a frame listener
-    is the host's, at unload."""
+    a framework router, is outside the contract, and so are the window's widget
+    mounts, the Kivy window's alone, which the Qt window replaces: neither the
+    ``ui`` namespace nor its ``register`` is published. Removing a frame
+    listener is the host's, at unload."""
     taught = {
         'ScopeSession.plugins': ScopeSession.__dict__['plugins'].fget,
-        'UIRegistry.register': UIRegistry.register,
         'PostProcessingRegistry.register': PostProcessingRegistry.register,
         'PostProcessingRegistry.names': PostProcessingRegistry.names,
         'PostProcessingRegistry.get': PostProcessingRegistry.get,
@@ -127,6 +128,8 @@ def test_the_plugin_contract_is_declared():
     unmarked = sorted(name for name, member in taught.items() if mark_of(member) != IN_PROCESS)
     assert unmarked == [], unmarked
     assert mark_of(RESTRegistry.register) is None
+    assert mark_of(UIRegistry.register) is None
+    assert 'ui' not in fields_of(PluginRegistry)
     # The host removes a plugin's listener at unload; a plugin never does.
     assert mark_of(LiveProcessingRegistry.unregister) is None
 

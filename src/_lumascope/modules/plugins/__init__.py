@@ -38,6 +38,7 @@ from collections.abc import Callable
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
+from _lumascope.modules.closed_sets import refuse_unless_offered
 from _lumascope.modules.exceptions import (
     AlreadyStartedError,
     PluginError,
@@ -79,14 +80,16 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 313
+PLUGIN_API_LEVEL = 314
 
 
 class UIMountPoint(enum.StrEnum):
     """Where the host attaches a plugin's widget: the mounts it knows how to attach.
 
-    A mount is added when a real consumer needs one, with a widget-shape
-    contract for that mount.
+    Not published: the one mount is the Kivy window's, which the Qt window
+    replaces, so no plugin outside Etaluma is promised it; a mount a plugin
+    may rely on comes with members of its own. A mount is added when a real
+    consumer needs one, with a widget-shape contract for that mount.
 
     Attributes:
         LEFT_SIDEBAR_ACCORDION: An item of the left sidebar's accordion; the
@@ -180,8 +183,9 @@ class PluginStatus:
     Attributes:
         name: The plugin's name, from its spec.
         version: The plugin's version, from its spec.
-        namespace: The namespace it registered in: ``ui``,
-            ``post_processing``, ``live_processing`` or ``rest``.
+        namespace: The namespace it registered in: ``'ui'`` (the window's
+            widget mounts, not published), ``post_processing``,
+            ``live_processing`` or ``rest``.
     """
 
     name: str
@@ -242,8 +246,9 @@ class NamespaceHealth:
     """One namespace's registered plugins and their failures, read once.
 
     Attributes:
-        namespace: The namespace this snapshot is of: ``ui``,
-            ``post_processing``, ``live_processing`` or ``rest``.
+        namespace: The namespace this snapshot is of: ``'ui'`` (the
+            window's widget mounts, not published), ``post_processing``,
+            ``live_processing`` or ``rest``.
         loaded: The plugins registered in this namespace when the
             snapshot was taken.
         runtime_failures: Every failure of a plugin handler in this
@@ -262,8 +267,9 @@ class PluginHealth:
     """Every namespace's health and the plugins that did not load.
 
     Attributes:
-        namespaces: One snapshot per namespace, in the order ``ui``,
-            ``post_processing``, ``live_processing``, ``rest``.
+        namespaces: One snapshot per namespace, in the order ``'ui'`` (the
+            window's widget mounts, not published), ``post_processing``,
+            ``live_processing``, ``rest``.
         not_loaded: Every plugin that did not load, in the order discovery
             met them.
     """
@@ -352,30 +358,42 @@ class _BaseNamespace:
 
 @host_wiring('mounts')
 class UIRegistry(_BaseNamespace):
-    """Plugins that add widgets at the window's mount points."""
+    """Plugins that add widgets at the window's mount points; not published, as its mounts are not."""
 
     NAMESPACE = 'ui'
 
-    @api(in_process=True)
     def register(
         self, spec: PluginSpec, mount_point: UIMountPoint, builder: Callable[[], object]
     ) -> None:
         """Add a widget at a mount point.
 
+        The builder and the widget's handlers run on the UI thread, where a
+        member that waits is refused. A builder that raises is reported as
+        the plugin's failure and the rest of the window comes up. The host
+        does not lock a mounted widget while a run holds the scope: the
+        plugin grays its own controls from the session's run-state
+        listeners, so a control that must stay live, such as its own Stop,
+        does.
+
         Args:
             spec: The plugin.
-            mount_point: Where the widget is attached.
-            builder: Takes no arguments and answers the widget. The host
+            mount_point: Where the widget is attached, a ``UIMountPoint`` or
+                its plain string.
+            builder: Takes no arguments and answers the widget, for
+                ``LEFT_SIDEBAR_ACCORDION`` a Kivy ``AccordionItem``. The host
                 calls it at attach time, once the window's widget tree
                 exists, not at registration.
 
         Raises:
+            ArgumentRefusedError: ``'not_offered'``, a mount the host does
+                not attach.
             PluginRegistrationError: ``'name_taken'``, the namespace already
                 holds a plugin of that name.
         """
+        mount = refuse_unless_offered(UIMountPoint, mount_point, 'mount_point')
         with self._lock:
             self._assert_unique(spec)
-            self._entries[spec.name] = (spec, (mount_point, builder))
+            self._entries[spec.name] = (spec, (mount, builder))
 
     def mounts(self) -> tuple[tuple[str, UIMountPoint, Callable[[], object]], ...]:
         """Return (plugin_name, mount_point, builder) tuples for the host
@@ -559,16 +577,18 @@ class RESTRegistry(_BaseNamespace):
 # ---------------------------------------------------------------------------
 
 
-@api_fields('ui', 'post_processing', 'live_processing')
-@host_wiring('attribute_exception', 'record_runtime_error')
+@api_fields('post_processing', 'live_processing')
+@host_wiring('ui', 'attribute_exception', 'record_runtime_error')
 class PluginRegistry:
     """The namespaces a plugin registers in: the session's ``plugins``.
 
     ``rest`` is reserved and not published: a plugin cannot add REST routes
-    in this release, and a registration there is refused.
+    in this release, and a registration there is refused. Nor is a widget
+    at the window's mount points: the one mount is the Kivy window's, which
+    the Qt window replaces, and the Kivy host attaches there what Etaluma's
+    own plugin registers.
 
     Attributes:
-        ui: Widgets at the window's mount points.
         post_processing: Processors of saved files.
         live_processing: Listeners on every frame the camera delivers.
 

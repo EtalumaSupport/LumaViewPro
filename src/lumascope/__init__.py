@@ -313,8 +313,6 @@ from _lumascope.modules.plugins import (
     PluginStatus,
     PostProcessingRegistry,
     ProcessorResult,
-    UIMountPoint,
-    UIRegistry,
 )
 from _lumascope.modules.post_processing import (
     CellCountImage,
@@ -729,8 +727,6 @@ __all__ = [
     'TurretChanged',
     'TurretSlotQuestion',
     'TurretStatus',
-    'UIMountPoint',
-    'UIRegistry',
     'UiDispatcher',
     'UiDispatcherNotSetError',
     'UnfitArgument',

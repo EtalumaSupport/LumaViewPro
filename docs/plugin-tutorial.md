@@ -31,14 +31,15 @@ Four namespaces are defined for 4.x:
 
 | Namespace | Purpose | State in this release |
 |---|---|---|
-| `ui` | Adds widgets at named mount points | live; one mount point (`left_sidebar.accordion`) |
+| `ui` | Adds widgets at the window's mount points | not published: its one mount is the Kivy window's, which the Qt window replaces |
 | `post_processing` | Operates on saved capture folders | live; this tutorial's subject |
 | `live_processing` | Per-frame listeners on the live camera stream | live; see **Live frame listeners** below |
 | `rest` | HTTP sub-routers mounted under `/plugins/<name>/` | reserved: a plugin cannot add REST routes in this release |
 
 This tutorial covers `post_processing` end-to-end. The other three
-are under **Lifecycle and namespaces**: **UI mounts**, **Live frame
-listeners** and **The reserved namespace**.
+are under **Lifecycle and namespaces**: **Live frame listeners**, **The
+reserved namespace**, and **UI mounts**, which says why `ui` is not yours
+to register in this release.
 
 ---
 
@@ -228,8 +229,7 @@ pip install -e /path/to/hello_postproc
 ```
 
 A plugin you install needs LumaViewPro run from source: the installed
-app loads its built-in plugins alone. A `ui` widget is mounted only in
-the window; the headless REST server loads the plugin and mounts nothing.
+app loads its built-in plugins alone.
 A plugin runs on the package versions LumaViewPro's `requirements.txt`
 pins: a dependency of yours that moves one makes every start refuse
 (`'packages_not_as_pinned'`, naming the package).
@@ -401,32 +401,12 @@ instead, such as `ctx.scope.camera.exposure_ms`.
 
 ### UI mounts
 
-`ctx.plugins.ui.register(spec, mount_point, builder)` adds a widget at
-a named mount point. `mount_point` is a `UIMountPoint`, or its plain
-string; the one mount point is `left_sidebar.accordion`
-(`UIMountPoint.LEFT_SIDEBAR_ACCORDION`), and another name is refused
-`ArgumentRefusedError` (`not_offered`) before anything registers.
-`builder` takes no arguments and returns a Kivy `AccordionItem`. The
-host calls it once the window's widget tree exists, not at
-registration, and adds what it returns to the accordion; a builder
-that raises is reported as your plugin's failure, and the rest of the
-window still comes up. The builder and your widget's handlers run on the
-UI thread, where a member that waits is refused (`BlockingCallRefusedError`,
-`'wait_on_ui_thread'`): start the work with its `start_` form and hear its
-end. A handler's exception is reported as your plugin's failure and the
-window goes on; an exception in a thread your plugin starts is yours to
-catch, since the host only logs it.
-
-```python
-def register(ctx):
-    ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: MyPanel(ctx))
-```
-
-The host does not lock a mounted widget while a run or a diagnostic
-holds the scope. A plugin grays its own controls from
-`ctx.add_status_listener` and `ctx.controls_lock.controls_locked`,
-as the built-in regions do, so a control that must stay live during a
-run, such as its own Stop, stays live.
+The `ui` namespace is not published in this release: its one mount, an
+item of the left sidebar's accordion, is the Kivy window's, which the Qt
+window replaces, so a widget built for it would not survive the change.
+Etaluma's own plugin mounts there; a plugin of yours does not. A mount a
+plugin may rely on comes with members of its own, as a level in
+[Plugin API levels](plugin-api-levels.md).
 
 ### Live frame listeners
 
@@ -464,8 +444,8 @@ The REST namespace is reserved, and a plugin cannot add REST routes in
 this release, so a shipped plugin registers none. Registering a route
 raises `PluginRegistrationError` (`rest_namespace_reserved`). The
 namespace is outside the 4.0 freeze. Don't catch and ignore the raise; let
-your plugin fail to load, and serve what it needs through `post_processing`,
-`live_processing` or `ui`.
+your plugin fail to load, and serve what it needs through `post_processing`
+or `live_processing`.
 
 ---
 
@@ -488,9 +468,9 @@ starts from the session, `ctx`, as every caller does.
   `imaging` (whether a frame would count, `changes_in_force`,
   `judge_frame`), and the catalogs (`ctx.scope.labware`, `objective`,
   `all_labware`, `all_objectives`).
-- **Registering**: `ctx.plugins.post_processing.register`,
-  `ctx.plugins.live_processing.register` and `ctx.plugins.ui.register`;
-  a plugin adds no REST routes.
+- **Registering**: `ctx.plugins.post_processing.register` and
+  `ctx.plugins.live_processing.register`; a plugin adds no REST routes and
+  mounts no widget.
 - **Listening**: a frame listener for the plugin's life through
   `ctx.plugins.live_processing.register`, and one for a single action
   through `scope.imaging.add_frame_listener`; a position, turret or LED
@@ -531,17 +511,8 @@ What each level added is a row of
 Two plugins (or one plugin's `register` called twice) tried to claim
 the same name in the same namespace. Pick a different `spec.name`,
 or ensure your `register(ctx)` runs exactly once. Names are unique
-**within a namespace**; the same name across `ui` and
-`post_processing` is allowed but not recommended for clarity.
-
-### `ArgumentRefusedError` (`not_offered`) from `ctx.plugins.ui.register`
-
-The mount-point name you passed to `ctx.plugins.ui.register(spec, mount_point, builder)`
-is not a `UIMountPoint`. The refusal's `offered` lists the known names;
-in this release there is only `left_sidebar.accordion`. Mount points are
-added deliberately as the host learns how to attach them; pick from
-the listed set or ask for a new mount point with a widget-shape
-contract.
+**within a namespace**; the same name across `post_processing` and
+`live_processing` is allowed but not recommended for clarity.
 
 ### Startup notification: `The "foo" plugin did not load: version 0.1.0 needs LumaViewPro >=4.1.0, and this is 4.0.0`
 
