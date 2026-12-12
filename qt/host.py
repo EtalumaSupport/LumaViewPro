@@ -199,7 +199,6 @@ class QtHost:
         self.bring_up = ScopeSession.start_window_bring_up(
             installation_path=options.installation_path,
             simulate=options.simulate,
-            warn_pre_release=False,
             simulated_scope=options.simulated,
             outcome_listener=self.presenter.listener,
             on_progress=on_progress,

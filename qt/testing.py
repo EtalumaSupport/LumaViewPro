@@ -237,7 +237,6 @@ def isolated_session(installation: Installation, *, run_startup: bool = True) ->
         ScopeSession.load_user_settings(root),
         installation_path=root,
         simulate=True,
-        warn_pre_release=False,
         settings_file=ScopeSession.user_settings_file(root),
     )
     try:

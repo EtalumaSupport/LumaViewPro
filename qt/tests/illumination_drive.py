@@ -86,7 +86,6 @@ def bring_up() -> ScopeSession:
                 ScopeSession.load_user_settings(str(ROOT)),
                 installation_path=str(ROOT),
                 simulate=True,
-                warn_pre_release=False,
                 outcome_listener=outcome_listener,
                 settings_file=ScopeSession.user_settings_file(str(ROOT)),
             )

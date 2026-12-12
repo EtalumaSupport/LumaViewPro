@@ -63,7 +63,6 @@ def _headless(probe, seconds: float, simulate: bool) -> None:
             ScopeSession.load_user_settings(root),
             installation_path=root,
             simulate=simulate,
-            warn_pre_release=False,
             settings_file=ScopeSession.user_settings_file(root),
         )
         # The startup motion's end starts the session's metrics and the
