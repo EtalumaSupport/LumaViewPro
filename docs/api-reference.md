@@ -11720,6 +11720,7 @@ recorded frame's are built the same way.
 - <a id="FrameRecord.gain_db"></a>`gain_db`: `float | None` -- Gain the frame was taken at; None as `exposure_ms` is.
 - <a id="FrameRecord.gain_source"></a>`gain_source`: `SettingSource | None` -- Whether `gain_db` is the frame's own or the setting read beside the grab; None exactly when `gain_db` is.
 - <a id="FrameRecord.held_channel"></a>`held_channel`: `str | None` -- The channel whose stored settings the camera held for the grab; None when it held no channel's, after a raw camera write or with the settings a run's step wrote. The frame's own exposure and gain are the fields above either way.
+- <a id="FrameRecord.high_conversion_gain"></a>`high_conversion_gain`: `bool | None` -- Whether the camera's high conversion gain was on, as the camera last took it (`CameraAPI.high_conversion_gain`); False on a camera without the mode; None when not known.
 - <a id="FrameRecord.illumination_by_address_ma"></a>`illumination_by_address_ma`: `Mapping[int, float]` -- Drive current of each LED address lit for the frame, by address. An address that was off is absent.
 - <a id="FrameRecord.illumination_timing"></a>`illumination_timing`: `LightTiming` -- When those currents were read (`LightTiming`).
 - <a id="FrameRecord.judgments"></a>`judgments`: `tuple[Judgment, ...] | None` -- The frame judged against each source's last change, as `ImagingAPI.judge_frame` judges one: for a summed capture, the first frame summed. Empty when no change has been recorded; None for a recorded frame, which is never judged.
@@ -18260,6 +18261,7 @@ Then its key in the file's Plane block, the unit written beside it, whether a su
 | `exposure_ms` | [`FrameRecord.exposure_ms`](#FrameRecord.exposure_ms) | channel | `ExposureTime` | ms | no | -- | `exposure_time_ms` through 4.0.0-beta48, in the view only |
 | `gain_db` | [`FrameRecord.gain_db`](#FrameRecord.gain_db) | channel | `Gain` | dB | no | -- | -- |
 | `black_level` | [`FrameRecord.black_level`](#FrameRecord.black_level) | channel | `BlackLevel` | -- | no | -- | -- |
+| `high_conversion_gain` | [`FrameRecord.high_conversion_gain`](#FrameRecord.high_conversion_gain) | shared | `HighConversionGain` | -- | no | -- | -- |
 | `frames_summed` | [`FrameRecord.frames_summed`](#FrameRecord.frames_summed) | channel | `FramesSummed` | -- | yes | -- | -- |
 | `binning` | [`FrameRecord.binning`](#FrameRecord.binning) | shared | `Binning` | -- | no | -- | `binning_size` through 4.0.0-beta49, in the view only |
 | `timestamp_iso` | When the frame was taken, an ISO 8601 time to the microsecond, on the clock `timestamp_source` names. | capture | `Timestamp` | -- | no | -- | -- |

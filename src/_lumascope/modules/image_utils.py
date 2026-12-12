@@ -655,6 +655,9 @@ FILE_FACTS: dict[str, FileFact] = {
     # The camera's own black level parameter, in the camera's own units: no
     # unit is written because none is common to every camera.
     'black_level': FileFact(FactKind.CHANNEL, 'BlackLevel'),
+    # The camera-wide mode, not a channel's: it changes the counts per
+    # electron, so a reader cannot compare two frames' brightness without it.
+    'high_conversion_gain': FileFact(FactKind.SHARED, 'HighConversionGain'),
     # ExposureTime is per frame; a summed image integrates this many of them,
     # and without the count the file's exposure understates its integration.
     # A sum of such frames integrates more than its count says, so it states none.

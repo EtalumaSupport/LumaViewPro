@@ -49,6 +49,7 @@ def _every_plane_field() -> dict:
         'exposure_ms': 50.0,
         'gain_db': 3.0,
         'black_level': 4,
+        'high_conversion_gain': True,
         'frames_summed': 4,
         'binning': 2,
         'timestamp_iso': '2026-10-19T12:00:00.123',
