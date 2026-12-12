@@ -17424,6 +17424,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-blocking_inline"></a>`blocking_inline` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-blocking_on_worker"></a>`blocking_on_worker` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-board_absent"></a>`board_absent` | refusal | state | REST 409 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
+| <a id="reason-board_did_not_return"></a>`board_did_not_return` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-board_holds_a_folder"></a>`board_holds_a_folder` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-board_lost"></a>`board_lost` | fault | -- | REST 500 | Motor Board Disconnected | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-board_no_reply"></a>`board_no_reply` | fault | -- | REST 500 | Board Did Not Answer | -- | [`BoardNoReplyError`](#BoardNoReplyError) |
@@ -17505,6 +17506,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-disk_space_critical"></a>`disk_space_critical` | fault | -- | reported, never an answer | Disk Space Critical | -- | -- |
 | <a id="reason-disk_space_insufficient"></a>`disk_space_insufficient` | refusal | state | REST 409 | Not Enough Disk Space | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
 | <a id="reason-dispatch_refused"></a>`dispatch_refused` | fault | -- | reported, never an answer | Run Failed to Start | -- | -- |
+| <a id="reason-drive_did_not_return"></a>`drive_did_not_return` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-driver_already_ours"></a>`driver_already_ours` | refusal | request | REST 422 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
 | <a id="reason-driver_declined"></a>`driver_declined` | fault | -- | reported, never an answer | Driver Not Loaded | -- | -- |
 | <a id="reason-driver_failed"></a>`driver_failed` | fault | -- | REST 500 | Motor Command Failed | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
@@ -17613,6 +17615,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs the Simulated Field Motor Firmware | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_scope"></a>`needs_simulated_scope` | refusal | request | REST 422 | Needs a Simulated Scope | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-no_acquiring_channel"></a>`no_acquiring_channel` | refusal | state | REST 409 | No Channel Set to Acquire | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-no_bootloader_drive"></a>`no_bootloader_drive` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-no_channel_selected"></a>`no_channel_selected` | refusal | request | REST 422 | No Channel Selected | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-no_classic_bindings"></a>`no_classic_bindings` | refusal | request | REST 422 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
 | <a id="reason-no_classic_plugged_in"></a>`no_classic_plugged_in` | refusal | state | REST 409 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
@@ -17677,6 +17680,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-plugin_not_loaded"></a>`plugin_not_loaded` | fault | -- | reported, never an answer | Plugin Not Loaded | -- | -- |
 | <a id="reason-plugins_loaded"></a>`plugins_loaded` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) |
 | <a id="reason-port"></a>`port` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- | -- |
+| <a id="reason-port_held"></a>`port_held` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-port_in_use"></a>`port_in_use` | fault | -- | reported, never an answer | Port in Use | -- | -- |
 | <a id="reason-position_lost"></a>`position_lost` | fault | -- | reported, never an answer | Run Failed -- Position Lost | -- | -- |
 | <a id="reason-position_not_recorded"></a>`position_not_recorded` | notice | -- | reported, never an answer | Position Not Recorded | caution | -- |
@@ -17769,6 +17773,9 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-travel_exhausted"></a>`travel_exhausted` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
 | <a id="reason-turret_objectives_unassigned"></a>`turret_objectives_unassigned` | refusal | state | REST 409 | Turret Configuration Required | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-turret_slot_reassigned"></a>`turret_slot_reassigned` | refusal | state | REST 409 | Turret Slot Reassigned | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-two_boards"></a>`two_boards` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
+| <a id="reason-two_bootloader_drives"></a>`two_bootloader_drives` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
+| <a id="reason-uf2_not_taken"></a>`uf2_not_taken` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-unexpected_error"></a>`unexpected_error` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
 | <a id="reason-unit_file_not_taken"></a>`unit_file_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-unknown_save_encoding"></a>`unknown_save_encoding` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |

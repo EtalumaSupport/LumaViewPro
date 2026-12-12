@@ -482,6 +482,71 @@ class FirmwareUpdateFailedError(Fault, Exception):
         self.backup = backup
 
 
+# What each way a board's trip through its bootloader can fail says, by its
+# reason. ``{detail}`` is what was found, in the drivers' words.
+_BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
+    'two_bootloader_drives': (
+        'Two boards are waiting in their bootloader ({detail}), and a copy cannot tell them '
+        'apart. Disconnect every board but the one to bring up. If one is the LED Pico, '
+        'remove its routing jumper.'
+    ),
+    'two_boards': (
+        'Two motor boards are connected ({detail}). Disconnect every board but the one to '
+        'bring up. Nothing on either board was changed.'
+    ),
+    'port_held': (
+        'The motor board on {detail} could not be opened: another program holds its port. '
+        'Close LumaViewPro, Thonny and any other serial program, then try again. Nothing on '
+        'the board was changed.'
+    ),
+    'no_bootloader_drive': (
+        'No board came up in its bootloader ({detail}). Nothing was copied to a board.'
+    ),
+    'uf2_not_taken': (
+        'The board did not take the firmware image copied to it ({detail}). Power the board '
+        'off and on, then try again.'
+    ),
+    'drive_did_not_return': (
+        'The board did not come back in its bootloader after its erase ({detail}). Power the '
+        'board off and on, then try again.'
+    ),
+    'board_did_not_return': (
+        'The board did not come back on its USB port after its MicroPython was copied to it '
+        '({detail}). Power the board off and on, then try again.'
+    ),
+}
+
+
+class BoardBootloaderError(Fault, Exception):
+    """A board's trip through its bootloader failed, at the step its reason
+    names: reaching the bootloader, or a firmware image copied to it.
+
+    Not a ``HardwareError``: a copy to a drive on this computer fails it too.
+
+    Outcomes:
+        ``'two_bootloader_drives'`` -- more than one board is in its
+            bootloader.
+        ``'two_boards'`` -- more than one motor board is listed.
+        ``'port_held'`` -- the board's port could not be opened.
+        ``'no_bootloader_drive'`` -- no board came up in its bootloader in
+            the wait's bound.
+        ``'uf2_not_taken'`` -- the copy failed, or the drive stayed after it.
+        ``'drive_did_not_return'`` -- an erase image ended and the board
+            did not come back in its bootloader.
+        ``'board_did_not_return'`` -- a MicroPython image ended and the
+            board's port did not come back.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_BOOTLOADER_FAILED_WORDS)
+    title = 'Board Not Brought Up'
+
+    words_for_person = True
+
+    def __init__(self, reason: str, detail: str):
+        super().__init__(_BOOTLOADER_FAILED_WORDS[reason].format(detail=detail))
+        self.reason = reason
+
+
 class CameraRunningLumaViewFirmwareError(Fault, HardwareError):
     """The Lumascope Classic is still running the firmware LumaView loaded into it.
 
