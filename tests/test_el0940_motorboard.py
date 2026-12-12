@@ -467,6 +467,40 @@ def test_a_driver_status_of_an_axis_the_unit_lacks_is_the_boards_refusal():
 
 
 @pytest.mark.firmware_tier
+def test_a_fan_duty_is_the_pwm_fans_percent_as_the_board_states_it():
+    """On a unit whose file states a PWM fan, a duty is that fan's percent;
+    the on/off fan keeps the high speed it started at."""
+    board, _backend = motor_5_0_on_the_wire(fan=(('HiLo', 'fitted'), ('PWM', 40)))
+
+    assert board.supports_fan()
+    board.set_fan_duty(75)
+
+    # The board's own statement of its pins: the driver reads no duty back.
+    assert board._ask('FAN').values == 'hilo=high pwm=75 rpm=0'
+
+
+@pytest.mark.firmware_tier
+def test_a_unit_with_no_pwm_fan_takes_no_fan_duty():
+    """The shipped units' fan, the on/off one alone: no duty is offered,
+    and one sent is the board's refusal."""
+    board, _backend = motor_5_0_on_the_wire()
+
+    assert not board.supports_fan()
+    with pytest.raises(BoardReportedError) as refused:
+        board.set_fan_duty(75)
+    assert refused.value.code == 'NOT_PRESENT'
+
+
+@pytest.mark.firmware_tier
+def test_the_fan_speed_is_the_boards_rpm_and_none_with_no_fan_fitted():
+    """The simulated tachometer never counts, so a fitted fan reads 0."""
+    fitted, _backend = motor_5_0_on_the_wire()
+    bare, _backend = motor_5_0_on_the_wire(fan=(('HiLo', 'none'), ('PWM', 'none')))
+
+    assert (fitted.read_fanspeed(), bare.read_fanspeed()) == (0, None)
+
+
+@pytest.mark.firmware_tier
 def test_the_board_states_its_build_its_chip_why_it_started_and_its_motors():
     board, _backend = motor_5_0_on_the_wire(axes='XYZ')
 

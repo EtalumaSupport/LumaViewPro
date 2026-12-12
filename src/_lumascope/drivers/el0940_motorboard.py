@@ -39,6 +39,7 @@ from _lumascope.drivers.exceptions import (
     MotionNotCompletedError,
     _PartAbsentError,
 )
+from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.motorconfig import (
     AFTER_HOME,
     MICROSTEPS,
@@ -564,8 +565,61 @@ class El0940MotorBoard(LinkedBoard):
         logger.info(f'{self.LABEL} {what}: homed {"".join(now)}')
 
     # ------------------------------------------------------------------
-    # What goes with a capability the board does not have here
+    # The fan
     # ------------------------------------------------------------------
 
+    # The fan is the field board's, so it takes as long to reach a duty.
+    fan_spin_up_s: ClassVar[float] = MotorBoard.fan_spin_up_s
+    fan_spin_down_s: ClassVar[float] = MotorBoard.fan_spin_down_s
+
+    def _fans(self) -> dict[str, str]:
+        """``FAN``'s words: ``hilo`` and ``pwm`` as the pins drive them, each
+        ``none`` when not fitted, and ``rpm`` when a fan is fitted.
+
+        Raises:
+            BoardReportedError: the board refused (``SAFETY``: its unit file
+                states no usable ``Fan``), carrying its words.
+            BoardReplyUnreadableError: a word is no ``key=value``.
+            HardwareError: the board did not answer.
+        """
+        return key_values(self._ask('FAN').values)
+
     def supports_fan(self) -> bool:
-        return False
+        """Whether the unit's PWM fan is fitted, the one fan a duty sets.
+
+        Asked of the board, which reads it from its unit file; the read
+        changes nothing.
+
+        Raises:
+            As `_fans`.
+        """
+        return self._fans().get('pwm', 'none') != 'none'
+
+    def set_fan_duty(self, duty_pct: int) -> None:
+        """Set the PWM fan to ``duty_pct`` percent (0 to 100, the API's check).
+
+        Raises:
+            BoardReportedError: the board refused (``NOT_PRESENT`` with no
+                PWM fan fitted, ``SAFETY`` with no usable unit file),
+                carrying its words.
+            HardwareError: the board did not answer.
+        """
+        self._ask('FAN', str(duty_pct))
+
+    def read_fanspeed(self) -> int | None:
+        """The fans' speed over the board's last second, in rpm, from the
+        tachometer line both fans share; None when no fan is fitted.
+
+        Raises:
+            BoardReplyUnreadableError: ``rpm`` is no whole number.
+            As `_fans`.
+        """
+        stated = self._fans()
+        if 'rpm' not in stated:
+            return None
+        rpm = whole_number_in(stated['rpm'])
+        if rpm is None:
+            raise BoardReplyUnreadableError(
+                f'FAN: the board answered rpm={stated["rpm"]!r}', in_the_language=True
+            )
+        return rpm

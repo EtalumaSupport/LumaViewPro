@@ -861,6 +861,10 @@ NO_MOTOR_TEXT = 'Not supported on this motor board (no text command channel)'
 # What a typed motor read writes when the board's firmware does not offer it.
 NOT_OFFERED = 'not offered by this motor firmware'
 
+# What the fan's read writes when the board reads no fan: a firmware without
+# the read, or a 5.0 unit whose file states no fan fitted.
+NO_FAN_READ = 'no fan read by this motor board'
+
 
 def _firmware_version_line(version: str | None) -> str:
     """A board file's firmware version line: the version the board stated at connect.
@@ -1293,15 +1297,16 @@ class FirmwareDiagnostics:
         """Read fan tachometer RPM via the diagnostics sub-API.
 
         Returns int RPM, ``_NotRead`` when the read did not go through, or
-        the words for why there is none: a board with no fan read says
-        so, and other firmware may not offer FANSPEED.
+        the words for why there is none: a controller with no fan read says
+        so, and a board may read no fan (a firmware without FANSPEED, a 5.0
+        unit with no fan fitted).
         """
         rpm = _capability_reading(self._scope.diagnostics.read_motor_fan_rpm)
         if isinstance(rpm, _NotOnThisBoard):
             return rpm.sentence
         if rpm is not None:
             return rpm
-        return NOT_OFFERED
+        return NO_FAN_READ
 
     def get_i2c_scan(self) -> str:
         unread = self._unread_led(needs_v2=True)

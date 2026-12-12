@@ -1614,8 +1614,9 @@ class DiagnosticsAPI:
     def read_motor_fan_rpm(self) -> int | None:
         """Read motor-board fan tachometer RPM.
 
-        Returns RPM as int (0 if no tach wire) or None when the board's
-        firmware does not offer FANSPEED.
+        Returns RPM as int (0 if no tach wire) or None when the board
+        reads no fan: a field firmware that does not offer FANSPEED, or a
+        5.0 unit whose file states no fan fitted.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` (the motor
