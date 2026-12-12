@@ -21,7 +21,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QCloseEvent, QGuiApplication, QIcon, QResizeEvent
+from PySide6.QtGui import QCloseEvent, QIcon, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -59,14 +59,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger('LVP.qt.main_window')
 
 STATUS_TICK_S = 0.1
-# The window opens at this share of the screen it opens on, centered: on a
-# 14-inch laptop that is nearly the whole screen, on a 27-inch display a
-# window large enough for the live image without filling the desk.
-OPENING_SHARE = 0.9
-# The size below which the window does not shrink on opening, and the size
-# it never grows past on a very large display.
-OPENING_MIN = (1024, 640)
-OPENING_MAX = (2400, 1500)
 # Each side panel's width, its fold tab included: Kivy's ``settings_width``
 # (dp(300)). The tab is four fifths of Kivy's ``tab_width`` (dp(30) by
 # dp(120)), its arrow drawn at the same share; the 6 px it gives back are the
@@ -92,26 +84,50 @@ def work_item_text(item: WorkItem) -> str:
     return item.name
 
 
+# Bring-up's panel in the middle of the window, Kivy's: the splash, the bar and the step.
+BRING_UP_PANEL_WIDTH = 540
+BRING_UP_LOGO_HEIGHT = 135
+BRING_UP_BAR_HEIGHT = 8
+BRING_UP_STEP_HEIGHT = 32
+BRING_UP_SPACING = 12
+
+
 class BringUpView(QWidget):
-    """What the window shows while the scope comes up: the step bring-up is on, and its share done."""
+    """What the window shows while the scope comes up: the splash over a progress bar and the step, as Kivy's."""
 
     def __init__(self) -> None:
         super().__init__()
-        layout = QVBoxLayout(self)
-        layout.addStretch(1)
-        heading = QLabel('LumaViewPro')
-        heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        font = heading.font()
-        font.setPointSize(font.pointSize() * 2)
-        heading.setFont(font)
-        self._step = QLabel('Starting')
-        self._step.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        panel = QWidget()
+        panel.setFixedWidth(BRING_UP_PANEL_WIDTH)
+        column = QVBoxLayout(panel)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(BRING_UP_SPACING)
+        splash = QLabel()
+        splash.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        splash.setFixedHeight(BRING_UP_LOGO_HEIGHT)
+        # Scaled at the screen's pixel ratio, so the logo is sharp on a high-density display.
+        ratio = self.devicePixelRatioF()
+        logo = QPixmap(build_file('data/icons/etaluma_splash.png')).scaled(
+            round(BRING_UP_PANEL_WIDTH * ratio),
+            round(BRING_UP_LOGO_HEIGHT * ratio),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        logo.setDevicePixelRatio(ratio)
+        splash.setPixmap(logo)
         self._bar = QProgressBar()
         self._bar.setRange(0, 100)
-        self._bar.setMaximumWidth(480)
-        layout.addWidget(heading)
-        layout.addWidget(self._step)
-        layout.addWidget(self._bar, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._bar.setTextVisible(False)
+        self._bar.setFixedHeight(BRING_UP_BAR_HEIGHT)
+        self._step = QLabel('Starting LumaViewPro')
+        self._step.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._step.setFixedHeight(BRING_UP_STEP_HEIGHT)
+        column.addWidget(splash)
+        column.addWidget(self._bar)
+        column.addWidget(self._step)
+        layout = QVBoxLayout(self)
+        layout.addStretch(1)
+        layout.addWidget(panel, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch(1)
 
     @property
@@ -280,7 +296,6 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(title)
         self.setMinimumSize(1024, 600)
-        self._place_on_screen()
         self._request_close = request_close
         self._closing_allowed = False
         self.bring_up_view = BringUpView()
@@ -300,23 +315,6 @@ class MainWindow(QMainWindow):
         self._pixel: tuple[int, int] | None = None
         self._status = QLabel()
         self.statusBar().addWidget(self._status, 1)
-
-    def _place_on_screen(self) -> None:
-        """Open at ``OPENING_SHARE`` of the screen's free area, within the bounds, centered on it."""
-        available = QGuiApplication.primaryScreen().availableGeometry()
-        width = min(
-            available.width(),
-            max(OPENING_MIN[0], min(OPENING_MAX[0], int(available.width() * OPENING_SHARE))),
-        )
-        height = min(
-            available.height(),
-            max(OPENING_MIN[1], min(OPENING_MAX[1], int(available.height() * OPENING_SHARE))),
-        )
-        self.resize(width, height)
-        self.move(
-            available.x() + (available.width() - width) // 2,
-            available.y() + (available.height() - height) // 2,
-        )
 
     # ---- fitting over the session ----
 

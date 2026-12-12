@@ -255,8 +255,8 @@ def test_a_turreted_start_with_the_slot_unknown_asks_nothing_and_opens_the_proto
     assert report['at_start'] == {'questions': 0, 'box': False, 'opened': 1}, report
 
 
-def test_the_window_has_kivys_icon_no_menu_bar_and_the_control_banner_over_the_image():
-    """As Kivy's window: the Etaluma icon, no menus, and while a client holds the scope a banner over the image's top center."""
+def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_no_menu_bar_and_the_banner():
+    """As Kivy's window: opened maximized over the splash, the Etaluma icon, no menus, and while a client holds the scope a banner over the image's top center."""
     import os
     import subprocess
     import sys
@@ -281,6 +281,8 @@ def test_the_window_has_kivys_icon_no_menu_bar_and_the_control_banner_over_the_i
         installation.remove()
     assert report == {
         'exit': 0,
+        'maximized': True,
+        'splash_is_kivys': True,
         'menus': [],
         'icon_is_kivys': True,
         'hidden_at_start': True,

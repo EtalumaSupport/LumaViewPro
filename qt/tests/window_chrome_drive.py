@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Qt window's chrome is Kivy's: its icon, no menu bar, and the control banner over the image's top center.
+"""The Qt window's chrome is Kivy's: opened maximized over its splash, its icon, no menu bar, and the control banner over the image's top center.
 
 Run from an installation's root (``qt.testing.make_installation``), with no
 PYTHONPATH:
@@ -7,7 +7,8 @@ PYTHONPATH:
     python -m qt.tests.window_chrome_drive
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
-the start has finished, reads the window's icon and the menu bar, takes a
+the start has finished, reads whether the window is maximized, the
+bring-up view's splash, the window's icon and the menu bar, takes a
 control session as a client would, reads the banner, takes control back and
 closes. It prints, on one line after the mark, what it read.
 """
@@ -36,6 +37,26 @@ def _shown_icon_is_kivys(window) -> bool:
     return not shown.isNull() and shown == kivys
 
 
+def _splash_is_kivys(window) -> bool:
+    """Whether the bring-up view draws Kivy's ``data/icons/etaluma_splash.png``, scaled to fit its label."""
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QLabel
+
+    from _lumascope.lib.build_files import build_file
+
+    drawn = [
+        label for label in window.bring_up_view.findChildren(QLabel) if not label.pixmap().isNull()
+    ]
+    if len(drawn) != 1:
+        return False
+    splash = QPixmap(build_file('data/icons/etaluma_splash.png'))
+    shown = drawn[0].pixmap().deviceIndependentSize()
+    return (
+        shown.height() <= drawn[0].height()
+        and abs(shown.width() / shown.height() - splash.width() / splash.height()) < 0.02
+    )
+
+
 def _drive(host, arguments) -> None:
     from qt.tests.host_drive import Steps
 
@@ -44,6 +65,8 @@ def _drive(host, arguments) -> None:
     @steps.closing_on_raise
     def when_started(session) -> None:
         window = host.window
+        _report['maximized'] = window.isMaximized()
+        _report['splash_is_kivys'] = _splash_is_kivys(window)
         _report['menus'] = [action.text() for action in window.menuBar().actions()]
         _report['icon_is_kivys'] = _shown_icon_is_kivys(window)
         banner = window.control_banner
