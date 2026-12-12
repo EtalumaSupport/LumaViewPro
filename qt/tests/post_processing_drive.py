@@ -262,7 +262,7 @@ def main() -> None:
         _press(panel, 'Z-Project Folder...')
         refused_cleared = _wait_for(app, refused_popup.sample, 30)
 
-        # Cancel takes the popup off the screen at once; the build runs on to
+        # Close takes the popup off the screen at once; the build runs on to
         # its end, and the panel still has its end (Quick Enhance comes back).
         panel.enhance(slices[1])
         cancelled_title = open_popup().windowTitle()

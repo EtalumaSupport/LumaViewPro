@@ -53,7 +53,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     - Z-Project on the stack's folder makes the one maximum projection.
     - Quick Enhance of one slice writes the enhanced file and its recipe
       beside it, and holds the enhanced image in the live view.
-    - Cancel takes the popup off the screen at once; the build runs on, and
+    - Close takes the popup off the screen at once; the build runs on, and
       the panel still has its end, with nothing reported when it answers.
     - A switch click writes its setting, and the switch shows the store.
     - A folder that is not there is the API's refusal: the popup goes with
@@ -273,8 +273,9 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         interactions = (installation.log_dir / 'gui_interactions.log').read_text()
         assert 'FOLDER_CHOOSE context=apply_video_gen_to_folder canceled' in interactions
         assert 'RUN_VIDEO_GEN' not in interactions
-        # Cancel is the person's answer to the popup; Kivy logs no press of its
-        # own for a Quick Enhance or a count, only their file questions.
+        # Close is the person's answer to the popup, recorded CANCEL as
+        # Kivy's; Kivy logs no press of its own for a Quick Enhance or a
+        # count, only their file questions.
         assert 'POPUP_RESPONSE CANCEL | Enhance' in interactions
         assert 'DIALOG_CLOSED | Z-Projection' in interactions
         assert 'BUTTON QUICK_ENHANCE' not in interactions

@@ -2,10 +2,12 @@
 """The window's progress popup, as Kivy's ``CustomPopup`` (``ui/progress_popup.py``).
 
 Modal over the whole application while the work runs, so no second piece
-of work can be pressed behind it: a title, the words, a bar and a Cancel.
-Cancel only takes the popup off the screen; the work runs on to its end,
-and what it says after is never shown. As Kivy's, the Cancel button is
-its one way out: it has no title-bar close, and Escape does nothing. It
+of work can be pressed behind it: a title, the words, a bar and a Close.
+Close only takes the popup off the screen; the work runs on to its end,
+and what it says after is never shown, so the button is not called Cancel
+or Stop. Close and Escape are its ways out: it has no title-bar close, as
+Kivy's has none. A Close is recorded as the popup's response, ``CANCEL``,
+the word Kivy's record keeps. It
 is logged as a dialog opening and closing, as the window's questions
 are. The record follows the popup's time
 on the screen in Kivy's words: ``PROGRESS_POPUP`` names it as it opens,
@@ -40,13 +42,17 @@ _STRETCHES = (3, 1, 1)
 
 
 class _OnlyItsWorkClosesIt(QObject):
-    """Refuses the ways a person or the window system closes the box it watches.
+    """Refuses the ways the window system, and when told the cancel key, close the box it watches.
 
-    A close event (the title bar, Alt+F4, a platform quit) and the cancel
-    key (Escape, and Command+period on macOS), which a dialog answers with
-    ``reject()``. The key reaches the box's filter as it passes up from the
-    focused button.
+    A close event (the title bar, Alt+F4, a platform quit), and when
+    ``escape_closes`` is False the cancel key (Escape, and Command+period on
+    macOS), which a dialog answers with ``reject()``. The key reaches the
+    box's filter as it passes up from the focused button.
     """
+
+    def __init__(self, parent: QObject, *, escape_closes: bool) -> None:
+        super().__init__(parent)
+        self._escape_closes = escape_closes
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if event.type() == QEvent.Type.Close:
@@ -54,18 +60,22 @@ class _OnlyItsWorkClosesIt(QObject):
             # acceptance to decide whether the box left the screen.
             event.ignore()
             return True
-        return event.type() == QEvent.Type.KeyPress and event.matches(
-            QKeySequence.StandardKey.Cancel
+        return (
+            not self._escape_closes
+            and event.type() == QEvent.Type.KeyPress
+            and event.matches(QKeySequence.StandardKey.Cancel)
         )
 
 
-def hold_the_window(dialog: QDialog) -> None:
+def hold_the_window(dialog: QDialog, *, escape_closes: bool) -> None:
     """Make ``dialog`` hold the whole application until its own work takes it away, as Kivy's blocking popups do.
 
     Holding the window (``modality.hold``), STOP alone live behind it, with no title-bar close, and deaf to a
-    close the window system sends and to Escape, so only the dialog's own
-    buttons and its work's end (``done``, ``accept``, ``hide``) take it off
-    the screen.
+    close the window system sends, so only the dialog's own buttons, its
+    work's end (``done``, ``accept``, ``hide``) and, when ``escape_closes``,
+    Escape (the dialog's ``reject()``) take it off the screen. Each caller
+    says what Escape does: a box with a button that takes it away answers
+    Escape as that button, one that only its work ends refuses it.
     Called before the dialog is shown.
     """
     modality.hold(dialog)
@@ -75,7 +85,7 @@ def hold_the_window(dialog: QDialog) -> None:
         (dialog.windowFlags() | Qt.WindowType.CustomizeWindowHint | Qt.WindowType.WindowTitleHint)
         & ~Qt.WindowType.WindowCloseButtonHint
     )
-    dialog.installEventFilter(_OnlyItsWorkClosesIt(dialog))
+    dialog.installEventFilter(_OnlyItsWorkClosesIt(dialog, escape_closes=escape_closes))
 
 
 def _main_window(widget: QWidget) -> QWidget:
@@ -95,7 +105,7 @@ class ProgressDialog(QDialog):
         self._title = title
         self._showing_outcome = False
         self.setWindowTitle(title)
-        hold_the_window(self)
+        hold_the_window(self, escape_closes=True)
         # Whether it is on the screen. A plain attribute, read safely after
         # Qt has deleted the popup, since the work may write to it later.
         self._open = True
@@ -107,10 +117,10 @@ class ProgressDialog(QDialog):
         self._bar = QProgressBar()
         self._bar.setRange(0, 100)
         self._bar.setValue(0)
-        cancel = QPushButton('Cancel')
-        cancel.clicked.connect(lambda checked=False: self._cancel())
+        close = QPushButton('Close')
+        close.clicked.connect(lambda checked=False: self.reject())
         layout = QVBoxLayout(self)
-        for widget, stretch in zip((self._words, self._bar, cancel), _STRETCHES, strict=True):
+        for widget, stretch in zip((self._words, self._bar, close), _STRETCHES, strict=True):
             widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
             layout.addWidget(widget, stretch)
         window = _main_window(parent)
@@ -156,9 +166,9 @@ class ProgressDialog(QDialog):
         if self._open:
             QTimer.singleShot(round(seconds * 1000), self, self.dismiss)
 
-    def _cancel(self) -> None:
-        # The popup goes; the work runs on.
-        logger.info('[Popup    ] progress popup canceled by user')
+    def reject(self) -> None:
+        """Close: the popup goes, the work runs on; the button and Escape both come here."""
+        logger.info('[Popup    ] progress popup closed by user')
         gui_logger.popup_response(self._title, 'CANCEL')
         self.done(QDialog.DialogCode.Rejected)
 

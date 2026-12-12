@@ -410,7 +410,7 @@ class QtHost:
         dialog.canceled.disconnect()
         # Kivy's Closing popup holds the window: nothing behind it is pressed
         # while the close drains, and only the close's end takes it away.
-        hold_the_window(dialog)
+        hold_the_window(dialog, escape_closes=False)
         dialog.setMinimumDuration(0)
         dialog.show()
         self._close_dialog = dialog

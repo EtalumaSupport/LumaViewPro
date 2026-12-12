@@ -343,7 +343,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
 
     The popup, holding the window, titled for the zip, shows the zip's
     own progress words, and goes when it ends; a box then says where the
-    zip went. Cancel takes the popup off the screen at once and the zip
+    zip went. Close takes the popup off the screen at once and the zip
     runs on: it is still written, and its box still shows.
     """
     app, session = session
