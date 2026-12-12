@@ -23,8 +23,26 @@ closes it with its clients connected (``_lumascope.rest.server``); it exits 0, o
 when the session did not close cleanly.
 """
 
+from __future__ import annotations
+
 import argparse
 import sys
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from _lumascope.modules.scope_session import ScopeSession
+
+
+def _close(session: ScopeSession) -> None:
+    """Close the session, reporting what the close raises, once.
+
+    Every close the launcher runs off the server's own ends its flight here,
+    so its raise goes to the one reporter, never out of ``main`` to the
+    crash hook; the exit code says the run did not end cleanly.
+    """
+    from _lumascope.modules.notification_center import notifications
+
+    notifications.reported(session.shutdown, category='Hardware')
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -118,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         except RestServerNotStartedError as e:
             logger.error(f'[REST     ] {e}')
             print(e, file=sys.stderr)
-            session.shutdown()
+            _close(session)
             return 1
         # Before the motion, whose end starts the metrics at the cadence the
         # session reads then: a plugin that turns engineering mode on has
@@ -133,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         server.run()
         if not server.close_begun:
             # It stopped without its close: it did not start serving, or was stopped before it did.
-            session.shutdown()
+            _close(session)
             return 1
         if server.close_error is not None:
             # Its flight stops here, so this is its one report.
@@ -141,7 +159,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     except BaseException:
-        session.shutdown()
+        # The start's own raise goes on; the close's is reported beside it.
+        _close(session)
         raise
     finally:
         instance_lock.close()
