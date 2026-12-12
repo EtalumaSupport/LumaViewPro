@@ -16,8 +16,6 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import numpy as np
-
 from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.drivers.camera import CameraNodeHasNoValue, CameraNodeValue
 from _lumascope.drivers.usb_driver_binding import UsbIdentityState
@@ -76,13 +74,10 @@ _LED_VERBS_ANYWHERE = ('LED', 'RAW', 'FIGHT', '{TON', '{TOF')
 # that does not take it as a read refuses it without lighting anything.
 _LED_READ = re.compile(r'LEDREAD(\d*|S)')
 
-# What the camera benchmarks take: generous for any characterization, and
+# What the camera diagnostics take: generous for any characterization, and
 # short of a lane wait the host cannot hold (a huge one overflowed it).
-_BENCHMARK_CYCLES = (1, 10_000)
 # A test of no frames received none and would answer passed.
 _BANDWIDTH_FRAMES = (1, 100_000)
-_BENCHMARK_DELAY_S = (0, 60)
-_BENCHMARK_SLOW_S = (0, 600)
 _PROBE_DURATION_S = (0, 3_600)
 
 
@@ -436,7 +431,8 @@ class DiagnosticsAPI:
     # the board's lane's other work, which is a liveness margin, not a budget.
     _BOARD_QUEUE_MARGIN_S = 30.0
     # A grab stop or start has been measured near 11 s on a Pylon body; a
-    # cycle is one of each, so this bounds one cycle with room to spare.
+    # wait past the work's own length that may queue behind one of each on
+    # the camera lane is bounded by this, with room to spare.
     _GRAB_CYCLE_BOUND_S = 30.0
 
     def __init__(self, scope: Lumascope) -> None:
@@ -819,281 +815,6 @@ class DiagnosticsAPI:
             f'frames in {results["elapsed_seconds"]}s '
             f'({results["mb_per_second"]} MB/s, {results["fps_actual"]} fps), '
             f'passed={results["passed"]}'
-        )
-        return results
-
-    @api(
-        in_process=True,
-        engineering=True,
-        admitted_by=(Admission.LANE_CALL, Admission.LANE_OVERRIDE, Admission.GUARDED_WRITE),
-    )
-    def run_grab_lifecycle_benchmark(
-        self,
-        num_cycles: int = 100,
-        inter_cycle_delay_s: float = 0.0,
-        vary_settings: bool = False,
-        *,
-        slow_threshold_s: float = 3.0,
-        progress_cb: ProgressCallback | None = None,
-    ) -> dict:
-        """Characterize stop_grabbing/start_grabbing latency, on the camera lane, and wait.
-
-        Each cycle stops the camera's grab and starts it again, timing both:
-        a measured floor for the interval a camera needs between a stop and
-        the next start. The typical cycle is 130-150 ms; one near 11 s has
-        been seen when a stop lands within about 275 ms of a start, before
-        the camera produced a frame. Sweeping ``inter_cycle_delay_s`` across
-        runs shows the smallest delay with no slow cycle. The benchmark is
-        one command on the camera's lane, waited for, bounded per cycle.
-
-        Args:
-            num_cycles: Stop-and-start cycles to run, 1 to 10,000.
-            inter_cycle_delay_s: Seconds between a stop and the next start
-                (and any settings change), 0 to 60.
-            vary_settings: True to alternate the gain (1 and 4 dB) and the
-                exposure (10 and 50 ms) between cycles, as a protocol's steps
-                do.
-            slow_threshold_s: A cycle's seconds at which it counts as slow,
-                0 to 600; slow cycles are counted apart.
-            progress_cb: Called as ``callback(percent, message)`` every 10
-                cycles, on the camera lane's worker.
-
-        Returns:
-            dict: ``num_cycles``, ``inter_cycle_delay_s``,
-                ``vary_settings``, ``slow_threshold_s``,
-                ``slow_cycle_count``, ``slow_cycles`` (each ``idx``,
-                ``cycle_s``, ``stop_s``, ``start_s``), the 50th, 95th and
-                99th percentiles of the cycle, stop and start times
-                (``cycle_p50`` ...), ``total_elapsed_s``, ``camera_model``,
-                ``pylon_version``, ``errors`` and ``written_to``.
-
-        Raises:
-            HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera, with none connected or once a cycle finds it removed.
-            ArgumentRefusedError: ``'not_a_number'``, a time is not a finite
-                number; ``'out_of_range'``, ``num_cycles`` is outside 1 to
-                10,000, ``inter_cycle_delay_s`` outside 0 to 60 or
-                ``slow_threshold_s`` outside 0 to 600. Nothing reached the
-                camera.
-        """
-        for name, value, limits in (
-            ('num_cycles', num_cycles, _BENCHMARK_CYCLES),
-            ('inter_cycle_delay_s', inter_cycle_delay_s, _BENCHMARK_DELAY_S),
-            ('slow_threshold_s', slow_threshold_s, _BENCHMARK_SLOW_S),
-        ):
-            refuse_outside(value, name, limits)
-        bound_s = num_cycles * (self._GRAB_CYCLE_BOUND_S + inter_cycle_delay_s)
-        return self._scope.camera._dispatch_camera(
-            self._run_grab_lifecycle_benchmark_impl,
-            'run_grab_lifecycle_benchmark',
-            args=(num_cycles, inter_cycle_delay_s, vary_settings),
-            kwargs={'slow_threshold_s': slow_threshold_s, 'progress_cb': progress_cb},
-            timeout_s=max(bound_s, self._GRAB_CYCLE_BOUND_S),
-        )
-
-    def _run_grab_lifecycle_benchmark_impl(
-        self,
-        num_cycles: int = 100,
-        inter_cycle_delay_s: float = 0.0,
-        vary_settings: bool = False,
-        *,
-        slow_threshold_s: float = 3.0,
-        progress_cb=None,
-    ) -> dict:
-        """Characterize stop_grabbing/start_grabbing latency under back-to-back cycling.
-
-        CAM-1 step (0a) -- empirical floor for the SDK's "minimum safe
-        interval between StopGrabbing and the next StartGrabbing" instead
-        of relying on Basler-published numbers. Typical case is 130-150 ms;
-        the pathological ~11 s case has been observed when StopGrabbing
-        fires within ~275 ms of a prior StartGrabbing before the camera
-        produces a frame. Sweeping ``inter_cycle_delay_s`` through
-        0/0.05/0.1/0.2/0.5/1 s across runs reveals the smallest delay
-        that yields ZERO slow cycles.
-
-        Stays inside the API: drops to ``self._scope._camera_driver.stop_grabbing`` /
-        ``start_grabbing`` directly, which is a Rule-1 downward call from
-        the API into its driver -- same pattern as ``set_frame_size`` etc.
-
-        Args:
-            num_cycles: Stop/start cycles to perform.
-            inter_cycle_delay_s: Sleep between StopGrabbing and the next
-                StartGrabbing (and any settings churn), in seconds.
-            vary_settings: When True, alternate gain (1.0 <-> 4.0) and
-                exposure (10 ms <-> 50 ms) between cycles to reproduce the
-                per-step protocol pattern that caused STALL-1.
-            slow_threshold_s: Cycle wall-time considered "slow" -- counted
-                separately so the operator sees how often the pathological
-                case fires under the chosen delay.
-            progress_cb: Optional ``callback(percent_int, message_str)``
-                called every 10 cycles.
-
-        Returns:
-            dict with: num_cycles, inter_cycle_delay_s, vary_settings,
-                slow_threshold_s, slow_cycle_count, slow_cycles (list of
-                {idx, cycle_s, stop_s, start_s}), cycle_p50/p95/p99,
-                stop_p50/p95/p99, start_p50/p95/p99, total_elapsed_s,
-                camera_model, pylon_version, errors, written_to.
-        """
-        results = {
-            'num_cycles': int(num_cycles),
-            'inter_cycle_delay_s': float(inter_cycle_delay_s),
-            'vary_settings': bool(vary_settings),
-            'slow_threshold_s': float(slow_threshold_s),
-            'slow_cycle_count': 0,
-            'slow_cycles': [],
-            'cycle_p50_s': 0.0,
-            'cycle_p95_s': 0.0,
-            'cycle_p99_s': 0.0,
-            'stop_p50_s': 0.0,
-            'stop_p95_s': 0.0,
-            'stop_p99_s': 0.0,
-            'start_p50_s': 0.0,
-            'start_p95_s': 0.0,
-            'start_p99_s': 0.0,
-            'total_elapsed_s': 0.0,
-            'camera_model': None,
-            'pylon_version': None,
-            'errors': [],
-            'written_to': None,
-        }
-
-        # The lane asked before the body ran; a camera gone since is the
-        # refusal its siblings raise, never a result with an error line.
-        self._scope.camera.refuse_camera_not_connected('run_grab_lifecycle_benchmark')
-
-        results['camera_model'] = self._scope.capabilities.camera_model
-        results['pylon_version'] = self._scope.capabilities.camera_sdk_version
-
-        cycle_times, stop_times, start_times = [], [], []
-        delay_s = max(0.0, float(inter_cycle_delay_s))
-
-        # Snapshot current settings so we can restore even when vary_settings
-        # is on -- the benchmark must not leave the camera in an arbitrary state.
-        saved_camera_state = (
-            self._scope.camera.save_camera_state('grab_lifecycle_benchmark')
-            if vary_settings
-            else None
-        )
-
-        t_overall_start = time.monotonic()
-        for i in range(int(num_cycles)):
-            if progress_cb and i % 10 == 0:
-                try:
-                    progress_cb(int(100 * i / max(num_cycles, 1)), f'Cycle {i}/{num_cycles}')
-                except Exception:
-                    pass
-
-            cycle_start = time.monotonic()
-            try:
-                t0 = time.monotonic()
-                self._scope._camera_driver.stop_grabbing()
-                stop_s = time.monotonic() - t0
-
-                if delay_s > 0:
-                    time.sleep(delay_s)
-
-                if vary_settings:
-                    # Alternate between two presets -- small enough churn
-                    # not to dominate the cycle, large enough that GenICam
-                    # node-map writes are real.
-                    if i % 2 == 0:
-                        self._scope.camera.set_gain_db(1.0)
-                        self._scope.camera.set_exposure_ms(10.0)
-                    else:
-                        self._scope.camera.set_gain_db(4.0)
-                        self._scope.camera.set_exposure_ms(50.0)
-
-                t1 = time.monotonic()
-                self._scope._camera_driver.start_grabbing()
-                start_s = time.monotonic() - t1
-            except Exception as e:
-                # A camera gone ends the benchmark; the lane answers for it.
-                if self._scope.camera.camera_removed:
-                    raise
-                results['errors'].append(f'Cycle {i}: {type(e).__name__}: {e}')
-                # Try to leave the camera grabbing for the next iteration;
-                # if it fails, the next stop_grabbing will surface it too.
-                continue
-
-            cycle_s = time.monotonic() - cycle_start
-            cycle_times.append(cycle_s)
-            stop_times.append(stop_s)
-            start_times.append(start_s)
-
-            if cycle_s >= slow_threshold_s:
-                results['slow_cycle_count'] += 1
-                # Cap the per-cycle log to keep the JSON small even on
-                # pathological runs (every cycle slow).
-                if len(results['slow_cycles']) < 50:
-                    results['slow_cycles'].append(
-                        {
-                            'idx': i,
-                            'cycle_s': round(cycle_s, 4),
-                            'stop_s': round(stop_s, 4),
-                            'start_s': round(start_s, 4),
-                        }
-                    )
-
-        results['total_elapsed_s'] = round(time.monotonic() - t_overall_start, 3)
-
-        # Restore the caller's camera settings so vary_settings doesn't leak state.
-        try:
-            if saved_camera_state is not None:
-                self._scope.camera.restore_camera_state(saved_camera_state)
-        except Exception as e:
-            results['errors'].append(f'Restore settings failed: {type(e).__name__}: {e}')
-
-        def _pct(samples, q):
-            if not samples:
-                return 0.0
-            return round(float(np.percentile(samples, q)), 4)
-
-        results['cycle_p50_s'] = _pct(cycle_times, 50)
-        results['cycle_p95_s'] = _pct(cycle_times, 95)
-        results['cycle_p99_s'] = _pct(cycle_times, 99)
-        results['stop_p50_s'] = _pct(stop_times, 50)
-        results['stop_p95_s'] = _pct(stop_times, 95)
-        results['stop_p99_s'] = _pct(stop_times, 99)
-        results['start_p50_s'] = _pct(start_times, 50)
-        results['start_p95_s'] = _pct(start_times, 95)
-        results['start_p99_s'] = _pct(start_times, 99)
-
-        # Persist under the log folder (camera_timing/) keyed by model + sdk
-        # version + delay so a sweep across delays produces one file per data
-        # point. The log folder is the support-bundle root, so a benchmark run
-        # travels with the logs; writing under the source tree instead both
-        # polluted the checkout and left the data point out of the bundle.
-        # Two runs with the same model, SDK and delay inside one second used
-        # to share a name and the later one overwrote the earlier: the stamp
-        # carries microseconds, and the file is created exclusively so a name
-        # that is somehow taken is an error here, never an overwrite.
-        try:
-            import json
-
-            model = results['camera_model'] or 'unknown_camera'
-            sdk = results['pylon_version'] or 'unknown_sdk'
-            safe_model = str(model).replace(' ', '_').replace('/', '_')
-            safe_sdk = str(sdk).replace(' ', '_').replace('/', '_')
-            ts = wall_time.now().strftime('%Y%m%d_%H%M%S_%f')
-            timing_dir = pathlib.Path(log_dir) / 'camera_timing'
-            timing_dir.mkdir(parents=True, exist_ok=True)
-            out_path = timing_dir / (
-                f'grab_lifecycle_benchmark_{safe_model}_sdk{safe_sdk}_'
-                f'delay{inter_cycle_delay_s:g}s_{ts}.json'
-            )
-            with open(out_path, 'x', encoding='utf-8') as f:
-                json.dump(results, f, indent=2)
-            results['written_to'] = str(out_path)
-        except Exception as e:
-            results['errors'].append(f'Persist failed: {type(e).__name__}: {e}')
-
-        logger.info(
-            f'[SCOPE API ] run_grab_lifecycle_benchmark: {num_cycles} cycles, '
-            f'delay={inter_cycle_delay_s}s, vary={vary_settings} -> '
-            f'cycle p50={results["cycle_p50_s"]}s p95={results["cycle_p95_s"]}s '
-            f'p99={results["cycle_p99_s"]}s, slow={results["slow_cycle_count"]} '
-            f'(>={slow_threshold_s}s), total={results["total_elapsed_s"]}s'
         )
         return results
 

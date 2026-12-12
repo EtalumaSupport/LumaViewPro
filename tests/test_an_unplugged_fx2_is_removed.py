@@ -179,21 +179,6 @@ def test_a_stream_start_on_a_camera_removed_while_it_is_not_streaming_is_refused
         session.shutdown()
 
 
-def test_the_grab_benchmark_on_a_camera_removed_under_it_is_refused_not_connected():
-    # The benchmark keeps cycling past a failed cycle, so a pull it finds
-    # must still end it, not be returned as one cycle's error.
-    session = _ls620_not_streaming_then_unplugged()
-    scope = session.scope
-    try:
-        with pytest.raises(HardwareCommandRefusedError) as refused:
-            scope.diagnostics.run_grab_lifecycle_benchmark(num_cycles=2)
-
-        assert refused.value.reason == 'not_connected'
-        assert refused.value.missing == MissingPart(Part.CAMERA)
-    finally:
-        session.shutdown()
-
-
 def test_a_stream_stop_that_finds_its_camera_removed_is_satisfied(session, monkeypatch):
     # An off holds without a camera, so finding the camera gone satisfies it.
     scope = session.scope
