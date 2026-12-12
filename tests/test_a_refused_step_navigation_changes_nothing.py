@@ -157,7 +157,11 @@ def nav_env(gui_ctx, monkeypatch):
 def _navigate(env, objective: str, *, step_index: int = 1, include_move: bool = True) -> Protocol:
     protocol = _protocol(objective)
     # The panel shows this protocol: a completed move lands only on the
-    # protocol and step list it was sent for.
+    # protocol and step list it was sent for. A stand-in by design: the
+    # real panel reads the Session's shown protocol, and a protocol naming
+    # glass the turret does not carry is refused by the Session's Load
+    # (``open_protocol``), so it can be shown only through the panel's
+    # stand-in.
     env.protocol_settings._protocol = protocol
     step_navigation.go_to_step(protocol, step_index=step_index, include_move=include_move)
     return protocol

@@ -13,12 +13,22 @@ import pytest
 
 from _lumascope.modules.protocol import ProtocolFormatError
 from tests.test_labware_name_resolution import _protocol_file
-from tests.test_loading_a_protocol_puts_the_scope_on_its_plate import (  # noqa: F401 -- pytest fixture
+from tests.test_loading_a_protocol_puts_the_scope_on_its_plate import (
     FILE_PLATE,
-    session,
+    _create,
+    _shutdown,
 )
 
 PREVIOUS = '/data/previous.tsv'
+
+
+@pytest.fixture
+def session():
+    """A session the last start left remembering ``PREVIOUS``, its stored ``protocol.filepath``."""
+    built = _create(protocol={'filepath': PREVIOUS})
+    assert built.settings['protocol']['filepath'] == PREVIOUS
+    yield built
+    _shutdown(built)
 
 
 def _remembered(session) -> str:
@@ -26,7 +36,6 @@ def _remembered(session) -> str:
 
 
 def test_an_opened_protocol_is_on_its_plate_and_remembered(session, tmp_path):
-    session.set_protocol_filepath(PREVIOUS)
     path = _protocol_file(tmp_path, FILE_PLATE)
 
     protocol = session.open_protocol(path)
@@ -49,7 +58,6 @@ def test_a_protocol_opened_by_a_relative_path_is_remembered_as_the_file_opened(
 
 
 def test_a_refused_file_leaves_the_remembered_path(session, tmp_path):
-    session.set_protocol_filepath(PREVIOUS)
 
     with pytest.raises(ProtocolFormatError):
         session.open_protocol(_protocol_file(tmp_path, 'A plate no catalog has'))
@@ -58,7 +66,6 @@ def test_a_refused_file_leaves_the_remembered_path(session, tmp_path):
 
 
 def test_refused_layer_settings_leave_the_remembered_path(session, tmp_path, monkeypatch):
-    session.set_protocol_filepath(PREVIOUS)
     path = _protocol_file(tmp_path, FILE_PLATE)
 
     def _refuse(protocol):

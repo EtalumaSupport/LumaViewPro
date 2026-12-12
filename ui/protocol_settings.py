@@ -166,11 +166,6 @@ class ProtocolSettings(FloatLayout):
 
         self.curr_step = -1
 
-        # Protocol is owned by AppContext, not this widget.
-        # Property delegation below ensures all existing self._protocol
-        # references keep working while the canonical owner is ctx.
-        self._protocol = None  # bootstraps before ctx exists
-
         self.exposures = 1  # 1 indexed
         self._init_ui_retries = 0
         Clock.schedule_once(self._init_ui, 0)
@@ -251,6 +246,15 @@ class ProtocolSettings(FloatLayout):
         """
         return _app_ctx.ctx.session.tiling_config
 
+    @property
+    def _protocol(self) -> Protocol:
+        """The protocol the person has open, asked of the session at each use.
+
+        The Session's (``ScopeSession.shown_protocol``): New, Load and the
+        start-up open replace it there, and the panel draws what it holds.
+        """
+        return _app_ctx.ctx.session.shown_protocol
+
     def _init_ui(self, dt=0):
         ctx = _app_ctx.ctx
         if ctx is None:
@@ -279,11 +283,8 @@ class ProtocolSettings(FloatLayout):
         # question has been answered -- which happens later, in on_start.
         # Loading first meant judging a protocol against a turret
         # configuration that was about to change. The startup sequence
-        # calls load_persisted_protocol() once the question resolves.
-        #
-        # The panel still needs A protocol so nothing downstream reads
-        # None.
-        self._protocol = ctx.session.create_empty_protocol()
+        # calls load_persisted_protocol() once the question resolves. Until
+        # then the panel shows the empty protocol bring-up made.
         self._show_schedule()
 
         # The plate is not selected here: bring-up put the scope on the stored
@@ -311,8 +312,6 @@ class ProtocolSettings(FloatLayout):
         touch that took the focus reaches its button. The protocol takes the
         value or refuses it; either way the fields then show its schedule.
         """
-        if not (hasattr(self, '_protocol') and self._protocol is not None):
-            return
 
         def _edit():
             # The field's minutes or hours, in the API's seconds; the
@@ -346,9 +345,6 @@ class ProtocolSettings(FloatLayout):
         # without this line a name the sanitiser changed, or a blank entry that
         # kept the old name, leaves nothing saying what was actually entered.
         gui_logger.text_input('STEP_NAME', text)
-        if not hasattr(self, '_protocol') or self._protocol is None:
-            self.ids['step_name_input'].text = ''
-            return
         new_name = common_utils.resolve_step_rename(text)
         if new_name is None:
             # Blank field = keep the existing name. The field shows what the
@@ -373,12 +369,11 @@ class ProtocolSettings(FloatLayout):
         # The protocol keeps the root as typed; the filename prefix it makes
         # of it is the protocol's (capture_prefix), so the field shows the text.
         gui_logger.text_input('CAPTURE_ROOT', text)
-        if hasattr(self, '_protocol') and (self._protocol is not None):
-            run_reported(
-                lambda: _app_ctx.ctx.session.set_protocol_file_name_prefix(self._protocol, text),
-                self._show_capture_root,
-                'CAPTURE_ROOT',
-            )
+        run_reported(
+            lambda: _app_ctx.ctx.session.set_protocol_file_name_prefix(self._protocol, text),
+            self._show_capture_root,
+            'CAPTURE_ROOT',
+        )
 
     def _show_capture_root(self) -> None:
         """Show the capture root the protocol holds."""
@@ -425,8 +420,7 @@ class ProtocolSettings(FloatLayout):
     def select_labware_ex(self, selected: str) -> None:
         ctx = _app_ctx.ctx
         ctx.session.select_labware(selected)
-        if self._protocol is not None:
-            ctx.session.set_protocol_labware(self._protocol, selected)
+        ctx.session.set_protocol_labware(self._protocol, selected)
 
     def set_focus_control_visibility(self, visible: bool) -> None:
         for focus_id in (
@@ -571,9 +565,11 @@ class ProtocolSettings(FloatLayout):
         def _build():
             # The Session refuses a build with no channel set to acquire, and
             # raises while the active objective is unknown (a turret move in
-            # flight, an unassigned slot); the boundary shows its reason.
+            # flight, an unassigned slot); the boundary shows its reason. A
+            # build it takes is the person's protocol from here, and the next
+            # start opens no file.
             built.append(
-                ctx.session.new_protocol(
+                ctx.session.new_shown_protocol(
                     tiling=tiling,
                     use_zstacking=use_zstacking,
                     period_s=self._protocol.period_s,
@@ -605,29 +601,20 @@ class ProtocolSettings(FloatLayout):
         # field report costs an investigation.
         gui_logger.protocol_action('NEW', f'steps={protocol.num_steps}')
 
-        def _redraw():
-            # A new protocol has no file. Once the panel holds the one this
-            # press built, its file name and capture root are cleared; a
-            # refused adoption leaves both as they were.
-            if self._protocol is protocol:
-                self.ids['protocol_filename'].text = ''
-                self.ids['capture_root'].text = ''
-            self._draw_protocol_steps()
+        # A new protocol has no file: the panel is showing it from here.
+        self.ids['protocol_filename'].text = ''
+        self.ids['capture_root'].text = ''
+        run_reported(self.new_protocol_ex, self._draw_protocol_steps, 'NEW_PROTOCOL')
 
-        run_reported(lambda: self.new_protocol_ex(protocol), _redraw, 'NEW_PROTOCOL')
-
-    def new_protocol_ex(self, protocol):
-        """Adopt *protocol*, which the Session built.
+    def new_protocol_ex(self):
+        """Draw the protocol New made the person's, and go to its first step.
 
         It names only the objective in the light path, which this scope can
         address; the Session refuses the build while that objective is
         unknown, so there is nothing to ask here. The move to the first step
-        comes last, reached only once the protocol is the panel's.
+        comes last.
         """
-        ctx = _app_ctx.ctx
-        self._protocol = protocol
         self._show_schedule()
-        ctx.set_protocol_filepath('')
         self.curr_step = 0
         self.go_to_step(step_index=0)
 
@@ -737,7 +724,8 @@ class ProtocolSettings(FloatLayout):
                     '[LVP Main  ] No saved protocol loaded at startup -- using empty protocol'
                 )
 
-            self._protocol = ctx.session.create_empty_protocol()
+            # Nothing opened: the Session made the person's protocol an empty
+            # one, on the plate the scope is on.
             self._show_schedule()
             self.update_step_ui()
 
@@ -780,15 +768,14 @@ class ProtocolSettings(FloatLayout):
         )
 
     def _adopt_protocol(self, protocol: Protocol, *, navigate: bool) -> None:
-        """Make ``protocol``, loaded from its file, the panel's and draw it.
+        """Draw ``protocol``, loaded from its file and made the person's by the Session.
 
-        Display only: the Session has already put the scope on the
-        protocol's plate, its Layer Settings in the channel controls and its
-        path in the settings, so a failure drawing the panel leaves nothing
-        half-written.
+        Display only: the Session has already made it the person's
+        protocol, put the scope on its plate, its Layer Settings in the
+        channel controls and its path in the settings, so a failure drawing
+        the panel leaves nothing half-written.
         """
         ctx = _app_ctx.ctx
-        self._protocol = protocol
         self._show_schedule()
 
         self.ids['protocol_filename'].text = protocol.file_path.name
@@ -911,22 +898,27 @@ class ProtocolSettings(FloatLayout):
         """Save ``protocol`` to ``filepath``: Save, or the Save As dialog's answer.
 
         ``protocol`` is the one the dialog was opened for, which a New made
-        while it was open has since replaced on the panel; it is saved all
-        the same, and only the panel's own protocol is remembered for the
-        next start and named on the panel.
+        while it was open may since have replaced; it is saved all the same,
+        and the Session decides whether its file is the one the next start
+        opens (``ScopeSession.save_protocol``).
         """
         gui_logger.protocol_action('SAVE', filepath)
 
         def _save():
-            written = str(_app_ctx.ctx.session.save_protocol(protocol, filepath))
+            _app_ctx.ctx.session.save_protocol(protocol, filepath)
 
-            # Reached only once the file is written: a failed save leaves the
-            # panel naming the file it had, which is still the one on disk.
-            if protocol is self._protocol:
-                _app_ctx.ctx.set_protocol_filepath(written)
-                self.ids['protocol_filename'].text = os.path.basename(written)
+        run_reported(_save, self._show_protocol_file, 'SAVE_PROTOCOL')
 
-        run_reported(_save, None, 'SAVE_PROTOCOL')
+    def _show_protocol_file(self) -> None:
+        """Name the shown protocol's file on the panel, when it has one.
+
+        A shown protocol with no file leaves the box as it is: empty after a
+        New, or the remembered file's name a start-up kept after a refusal,
+        the only thing telling the person which protocol to come back to.
+        """
+        file_path = self._protocol.file_path
+        if file_path is not None:
+            self.ids['protocol_filename'].text = file_path.name
 
     #
     # Multiple Exposures
@@ -981,8 +973,6 @@ class ProtocolSettings(FloatLayout):
     def prev_step(self) -> None:
         gui_logger.button('PREV_STEP')
         logger.info('[LVP Main  ] ProtocolSettings.prev_step()')
-        if not (hasattr(self, '_protocol') and self._protocol is not None):
-            return
         num_steps = self._protocol.num_steps
         if num_steps <= 0:
             self.curr_step = -1
@@ -996,8 +986,6 @@ class ProtocolSettings(FloatLayout):
     def next_step(self) -> None:
         gui_logger.button('NEXT_STEP')
         logger.info('[LVP Main  ] ProtocolSettings.next_step()')
-        if not (hasattr(self, '_protocol') and self._protocol is not None):
-            return
         num_steps = self._protocol.num_steps
         if num_steps <= 0:
             return

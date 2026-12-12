@@ -228,12 +228,3 @@ def as_channel_writes(set_setting):
             set_setting(f'{channel}.{field}', value)
 
     return set_channel_settings
-
-
-def protocol_filepath_writer(settings: dict):
-    """A ``set_protocol_filepath(file_path)`` for a fake context holding ``settings``."""
-
-    def set_protocol_filepath(file_path: str) -> None:
-        settings['protocol']['filepath'] = file_path
-
-    return set_protocol_filepath

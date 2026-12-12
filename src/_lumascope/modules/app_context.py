@@ -190,7 +190,3 @@ class AppContext:
     def set_live_folder(self, folder: 'FilePath') -> None:
         """Make ``folder`` the live folder; ``ScopeSession.set_live_folder``."""
         self._require_session().set_live_folder(folder)
-
-    def set_protocol_filepath(self, file_path: str) -> None:
-        """Remember the protocol to open at the next start; ``ScopeSession.set_protocol_filepath``."""
-        self._require_session().set_protocol_filepath(file_path)

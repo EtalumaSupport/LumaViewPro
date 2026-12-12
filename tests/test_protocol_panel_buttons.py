@@ -83,9 +83,6 @@ class _Panel(ps.ProtocolSettings):
             'protocol_filename': SimpleNamespace(text='plate'),
             'protocol_disable_image_saving_id': SimpleNamespace(active=saving_disabled),
         }
-        self._protocol = MagicMock()
-        # The run is named for the file the panel's protocol is saved in.
-        self._protocol.file_path = pathlib.Path('/data/plate')
         self._runs_started_here = {}
         self._drain_tick_trigger = MagicMock()
         self._countdown_tick = None
@@ -128,6 +125,9 @@ class _Session(SimpleNamespace):
             # Nothing holds the scope.
             held_by_other=lambda run: False,
             protocol_runner=member,
+            # The protocol the person has open, which the panel reads here;
+            # the run is named for the file it is saved in.
+            shown_protocol=MagicMock(file_path=pathlib.Path('/data/plate')),
         )
 
     @property
@@ -664,8 +664,8 @@ def test_the_step_editor_shows_the_focus_an_autofocus_scan_wrote(
     """When Autofocus All Steps ends, the selected step's Focus line is the Z
     the scan wrote into the panel's protocol, not the Z it had before."""
     protocol = _one_step_protocol(z_um=5005.0)
+    session.shown_protocol = protocol
     panel = _Panel()
-    panel._protocol = protocol
     panel.curr_step = 0
     panel.ids.update(
         step_number_input=SimpleNamespace(text=''),

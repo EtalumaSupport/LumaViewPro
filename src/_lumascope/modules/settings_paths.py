@@ -103,7 +103,7 @@ def _camera(name: str) -> SettingMember:
 SETTINGS_WITH_A_MEMBER: typing.Final[dict[str, SettingMember]] = {
     'microscope': _session('select_model'),
     'live_folder': _session('set_live_folder'),
-    'protocol.filepath': _session('set_protocol_filepath'),
+    'protocol.filepath': _session('_set_protocol_filepath'),
     'objective_id': _session('start_select_objective', read='objective_id'),
     'objective_confirmed': _session('confirm_objective', read='objective_question'),
     'turret_objectives': _session('assign_turret_objective'),

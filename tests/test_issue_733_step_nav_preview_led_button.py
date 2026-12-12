@@ -56,8 +56,12 @@ def stepnav_env(gui_ctx, monkeypatch):
         set_step_state=MagicMock(),
         apply_settings=MagicMock(),
     )
+    panel = MagicMock()
+    # a stand-in by design: the panel's widget tree, which Kivy's stub cannot
+    # hold; its protocol is the Session's shown one, as the real panel's is.
+    type(panel)._protocol = property(lambda _self: session.shown_protocol)
     gui_ctx.motion_settings = SimpleNamespace(
-        ids={'protocol_settings_id': MagicMock(), 'verticalcontrol_id': MagicMock()},
+        ids={'protocol_settings_id': panel, 'verticalcontrol_id': MagicMock()},
         update_xy_stage_control_gui=MagicMock(),
     )
     gui_ctx.image_settings = SimpleNamespace(
@@ -73,14 +77,15 @@ def stepnav_env(gui_ctx, monkeypatch):
 
 
 def _run_manual_nav(env):
-    """Click the one step of a protocol the Session built where the scope stands, in BF; return it."""
+    """Click the one step the Session added where the scope stands, in BF, to the shown protocol; return it.
+
+    The shown protocol, because a completed move lands only on the protocol
+    the panel shows and the step list it was sent for.
+    """
     session = env.session
     session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
-    protocol = session.create_empty_protocol()
+    protocol = session.shown_protocol
     session.add_step(protocol, before_step_index=0)
-    # The panel shows this protocol: a completed move lands only on the
-    # protocol and step list it was sent for.
-    env.ctx.motion_settings.ids['protocol_settings_id']._protocol = protocol
     step_navigation.go_to_step(protocol, step_index=0, include_move=True)
     return protocol
 

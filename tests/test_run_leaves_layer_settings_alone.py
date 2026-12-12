@@ -97,7 +97,8 @@ def _make_step():
     }
 
 
-def _go_to_step(step, *, include_move=True):
+def _show_the_runs_step(step):
+    """The run's display of its step: ``go_to_step`` with no move, which asks no shown protocol."""
     import ui.step_navigation as step_navigation
 
     protocol = SimpleNamespace(
@@ -105,15 +106,10 @@ def _go_to_step(step, *, include_move=True):
         step_row=MagicMock(return_value=step),
         step_list_revision=0,
     )
-    # The panel shows this protocol: a completed move lands only on the
-    # protocol and step list it was sent for.
-    import _lumascope.modules.app_context as _app_ctx
-
-    _app_ctx.ctx.motion_settings.ids['protocol_settings_id']._protocol = protocol
     step_navigation.go_to_step(
         protocol,
         step_index=0,
-        include_move=include_move,
+        include_move=False,
     )
 
 
@@ -125,7 +121,7 @@ class TestRunNavigationLeavesLayerSettingsAlone:
         env = stepnav_env
         before = copy.deepcopy(env.ctx.settings[LED1])
 
-        _go_to_step(_make_step(), include_move=False)
+        _show_the_runs_step(_make_step())
 
         assert env.ctx.settings[LED1] == before
         assert env.channel_control.set_step_state.call_count == 0

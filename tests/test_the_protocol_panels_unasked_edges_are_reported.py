@@ -91,16 +91,15 @@ def _protocol(num_steps):
 
 
 class _Panel(ps.ProtocolSettings):
-    """The real class, with only the widget tree stubbed."""
+    """The real class, with only the widget tree stubbed; it draws the context's shown protocol."""
 
-    def __init__(self, protocol, curr_step):
+    def __init__(self, curr_step):
         self.ids = {
             'step_number_input': SimpleNamespace(text=''),
             'step_total_input': SimpleNamespace(text=''),
             'step_name_input': SimpleNamespace(text='', hint_text=''),
             'step_focus_z_label': SimpleNamespace(text='stale'),
         }
-        self._protocol = protocol
         self.curr_step = curr_step
 
 
@@ -115,9 +114,18 @@ def reported(monkeypatch):
     return reports
 
 
+def _showing(monkeypatch, protocol) -> None:
+    """The context's session shows ``protocol``."""
+    # a stand-in by design: the panel's frame reads only the shown protocol,
+    # and the subject is the frame's catcher, not the Session.
+    monkeypatch.setattr(
+        _app_ctx, 'ctx', SimpleNamespace(session=SimpleNamespace(shown_protocol=protocol))
+    )
+
+
 def test_a_step_editor_frame_on_a_stale_pointer_is_reported_not_raised(reported, monkeypatch):
-    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace())
-    panel = _Panel(_protocol(3), curr_step=7)
+    _showing(monkeypatch, _protocol(3))
+    panel = _Panel(curr_step=7)
 
     panel._do_update_step_ui(0.05)
 
@@ -125,8 +133,8 @@ def test_a_step_editor_frame_on_a_stale_pointer_is_reported_not_raised(reported,
 
 
 def test_a_step_editor_frame_on_a_real_step_shows_it(reported, monkeypatch):
-    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace())
-    panel = _Panel(_protocol(3), curr_step=1)
+    _showing(monkeypatch, _protocol(3))
+    panel = _Panel(curr_step=1)
 
     panel._do_update_step_ui(0.05)
 

@@ -25,9 +25,7 @@ import types
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pandas as pd
 import pytest
-from tests.protocol_fixtures import protocol_of
 
 
 class _StubWidget:
@@ -116,7 +114,7 @@ def _insert(
 class _Panel(ps.ProtocolSettings):
     """The real class, with only the widget tree and the redraw trigger stubbed."""
 
-    def __init__(self, protocol, curr_step):
+    def __init__(self, curr_step):
         self.ids = {
             'step_number_input': SimpleNamespace(text=''),
             'step_total_input': SimpleNamespace(text=''),
@@ -125,7 +123,6 @@ class _Panel(ps.ProtocolSettings):
             'capture_dur': SimpleNamespace(text=''),
             'acquire_zstack_id': SimpleNamespace(active=False),
         }
-        self._protocol = protocol
         self.curr_step = curr_step
 
     def update_step_ui(self):
@@ -134,8 +131,11 @@ class _Panel(ps.ProtocolSettings):
 
 
 @pytest.fixture
-def env(gui_ctx, monkeypatch):
+def env(gui_ctx, monkeypatch, tmp_path):
     """The real panel and go_to_step over a homed simulated session, BF acquiring.
+
+    The panel draws the Session's shown protocol, which each built
+    protocol becomes through the Session's own Load (``open_protocol``).
 
     Each move a click, Delete or Add sends is held until the test lands it:
     the Session goes to the step, then the panel's completion runs, then the
@@ -173,16 +173,13 @@ def env(gui_ctx, monkeypatch):
     gui_ctx.stage = MagicMock()
 
     def protocol(num_steps):
-        """A real protocol whose step i stands at X = i past the base."""
-        built = protocol_of(
-            config={
-                'steps': pd.DataFrame(),
-                'custom_step_count': 0,
-                'period': None,
-                'duration': None,
-                'labware_id': PLATE,
-            },
-        )
+        """Open a real protocol whose step i stands at X = i past the base; answer it.
+
+        Saved and opened through the Session, so it is the shown protocol
+        the panel draws from here on.
+        """
+        built = session.create_empty_protocol()
+        assert built.labware_id == PLATE
         for i in range(num_steps):
             _insert(
                 built,
@@ -190,7 +187,9 @@ def env(gui_ctx, monkeypatch):
                 objective=objective,
                 after_step_index=built.num_steps - 1,
             )
-        return built
+        opened = tmp_path / f'opened_{len(list(tmp_path.glob("opened_*")))}.tsv'
+        session.save_protocol(built, opened)
+        return session.open_protocol(opened)
 
     def stand_at_add_x():
         stage = session.scope.runtime_state.plate_to_stage(
@@ -200,7 +199,8 @@ def env(gui_ctx, monkeypatch):
         session.scope.motion.wait_until_finished_moving(timeout_s=_MOVE_WAIT_S)
 
     def panel(num_steps, curr_step):
-        p = _Panel(protocol(num_steps), curr_step)
+        protocol(num_steps)
+        p = _Panel(curr_step)
         gui_ctx.motion_settings.ids['protocol_settings_id'] = p
         return p
 
@@ -427,13 +427,15 @@ def test_an_add_while_a_move_is_in_flight_keeps_the_added_step(env):
 
 def test_a_move_for_a_replaced_protocol_does_not_land_on_the_new_one(env):
     panel = env.panel(num_steps=3, curr_step=0)
-    # Built the same way, so its step list is at the same revision: only
-    # being a different protocol tells the two apart.
-    replacement = env.protocol(3)
-    assert replacement.step_list_revision == panel._protocol.step_list_revision
+    replaced = panel._protocol
 
     panel.go_to_step(step_index=2)  # a click on the old protocol's X=2, held
-    panel.new_protocol_ex(replacement)
+    # Opened the same way, so its step list is at the same revision: only
+    # being a different protocol tells the two apart. The Session's shown
+    # protocol is replaced, as a New replaces it, and the panel draws it.
+    replacement = env.protocol(3)
+    assert replacement.step_list_revision == replaced.step_list_revision
+    panel.new_protocol_ex()
     env.land(count=1)
 
     assert panel._protocol is replacement

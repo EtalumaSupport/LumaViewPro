@@ -77,6 +77,7 @@ from _lumascope.modules.exceptions import (
     CameraDriverRepairRefusedError,
     CatalogNameRefusedError,
     ConfigError,
+    ConfigurationDefectError,
     ControlSessionRefusedError,
     DiagnosticRefusedError,
     FileWriterNotStuckError,
@@ -824,6 +825,8 @@ class _BroughtUpFrom(typing.NamedTuple):
     'in_flight_named',
     'open_protocol',
     'open_remembered_protocol',
+    'shown_protocol',
+    'new_shown_protocol',
     'as_a_guarded_write',
     'status_at_edge',
     'attach_metrics_display',
@@ -989,6 +992,16 @@ class ScopeSession:
         # BF, and so does the store.
         self._shown_channel = common_utils.DEFAULT_CHANNEL
         self._shown_channel_listeners: list = []
+        # The protocol the person has open, the one store of it: the window
+        # shows it, New, Load and Save act on it, and its file is the one the
+        # next start opens. None until bring-up builds an empty one. The lock
+        # holds a change of it together with the write of the next start's
+        # file, and Save's question of it together with that write, so a Save
+        # on one thread and a Load on another never leave the file naming one
+        # protocol while another is shown. Taken before settings_lock, never
+        # under it.
+        self._shown_protocol: Protocol | None = None
+        self._shown_protocol_lock = threading.Lock()
         # The objective question as last told, the event's one store: None
         # until the first startup motion ends, and written only by the
         # bundle's OBJECTIVE_QUESTION worker, which asks one at a time, so the
@@ -2964,6 +2977,10 @@ class ScopeSession:
         session._place_old_channel_blocks(old_channel_blocks)
         session._configure_scope(replaced)
         session._stop_acquiring_absent_channels()
+        # After the configuration, which has replaced a stored plate no
+        # protocol can name: the person has a protocol from here on, on the
+        # plate the scope is on.
+        session._shown_protocol = session.create_empty_protocol()
         sweep_recording_scratch(session.setting('live_folder'))
         # The one marker for "the session is up": a host measures its own
         # consumer's start against it. It says whether the camera is
@@ -3536,8 +3553,11 @@ class ScopeSession:
         The block holds each channel set to acquire an image or a video, with
         the values its controls hold now; loading the file puts them back
         (the window's Load).
-        What the GUI opens at its next start-up is not changed: a
-        script's scratch save is not the person's protocol.
+        A save of the protocol the person has open (the window's Save and
+        Save As) makes the file the one the next start opens; a save of any
+        other protocol leaves that file as it was: a script's scratch save
+        is not the person's protocol, and neither is a protocol a New
+        replaced while its Save As was open.
 
         The protocol then has no unsaved changes, its file is this one, and
         its Layer Settings are the block written (``Protocol.has_unsaved_changes``,
@@ -3568,9 +3588,13 @@ class ScopeSession:
                 if record.acquire is not None:
                     records[name] = protocol_row_of(record)
         fingerprint = protocol.to_file(file_path=path, channel_settings=records)
-        protocol.record_saved(
-            fingerprint, pathlib.Path(os.path.abspath(path)), channel_settings=records
-        )
+        written = pathlib.Path(os.path.abspath(path))
+        protocol.record_saved(fingerprint, written, channel_settings=records)
+        # Reached only once the file is written: a failed save leaves the
+        # next start's file the one still on disk.
+        with self._shown_protocol_lock:
+            if protocol is self._shown_protocol:
+                self._set_protocol_filepath(str(written))
         return path
 
     @api(reads=True)
@@ -4049,6 +4073,30 @@ class ScopeSession:
                 ('Z',), recording=True, then='make a new protocol'
             )
         return self.scope.protocols.create_protocol(input_config=config)
+
+    @_guarded_write
+    def new_shown_protocol(
+        self,
+        *,
+        tiling: str = '1x1',
+        use_zstacking: bool = False,
+        period_s: float | None = None,
+        duration_s: float | None = None,
+    ) -> 'Protocol':
+        """Build a protocol as ``new_protocol`` does and make it the one the person has open.
+
+        The window's New: the protocol built is ``shown_protocol``, and the
+        next start opens no file, since none holds it until it is saved.
+        A refused build changes neither.
+
+        Raises:
+            As ``new_protocol``.
+        """
+        protocol = self.new_protocol(
+            tiling=tiling, use_zstacking=use_zstacking, period_s=period_s, duration_s=duration_s
+        )
+        self._show_protocol(protocol, '')
+        return protocol
 
     @api
     def create_empty_protocol(self) -> 'Protocol':
@@ -6383,12 +6431,44 @@ class ScopeSession:
             )
         return tuple(entries)
 
+    @property
+    def shown_protocol(self) -> 'Protocol':
+        """The protocol the person has open: the one the window shows, and New, Load and Save act on.
+
+        Bring-up makes it an empty protocol on the scope's plate;
+        ``open_protocol``, ``new_shown_protocol`` and
+        ``open_remembered_protocol`` replace it, and a ``save_protocol`` of
+        it makes its file the one the next start opens. A host's, not on
+        the wire: a wire client's protocol is its own handle.
+
+        Raises:
+            ConfigurationDefectError: ``'scope_not_composed'``, a session
+                that was not brought up (``ScopeSession.create``) has none.
+        """
+        shown = self._shown_protocol
+        if shown is None:
+            raise ConfigurationDefectError(
+                'scope_not_composed',
+                'this session was not brought up, so no protocol is open: '
+                'bring it up with ScopeSession.create',
+            )
+        return shown
+
+    def _show_protocol(self, protocol: 'Protocol', file_path: str) -> None:
+        """Make ``protocol`` the person's and ``file_path`` the next start's file, in one hold."""
+        with self._shown_protocol_lock:
+            self._shown_protocol = protocol
+            self._set_protocol_filepath(file_path)
+
     @_guarded_write
-    def set_protocol_filepath(self, file_path: str) -> None:
+    def _set_protocol_filepath(self, file_path: str) -> None:
         """Remember ``file_path`` as the protocol to open at the next start; ``''`` forgets it.
 
         The one writer of ``protocol.filepath``, which the next start opens,
-        stored as it is at load.
+        stored as it is at load. Called only by the members that decide
+        which protocol is the person's (``open_protocol``,
+        ``new_shown_protocol``, ``save_protocol``,
+        ``open_remembered_protocol``).
 
         Args:
             file_path: The protocol file to open at the next start; one given
@@ -6405,15 +6485,14 @@ class ScopeSession:
 
     @_guarded_write
     def open_protocol(self, file_path: FilePath) -> 'Protocol':
-        """Load the protocol at ``file_path`` with its Layer Settings, and remember it.
+        """Load the protocol at ``file_path`` with its Layer Settings, and make it the person's.
 
-        The GUI's Load: ``load_protocol``, then ``apply_channel_settings``, then
-        ``set_protocol_filepath``, so the next start opens it. The path is
-        written last, once the scope is on the protocol's plate and the channel
-        controls hold its settings: a refused file leaves the remembered path
-        where it was.
-
-        A file that is refused or fails to load leaves no path remembered.
+        The GUI's Load: ``load_protocol``, then ``apply_channel_settings``;
+        then the protocol is ``shown_protocol`` and its file the one the next
+        start opens. Both are written last, once the scope is on the
+        protocol's plate and the channel controls hold its settings: a
+        refused file leaves the shown protocol and the remembered path where
+        they were.
 
         Raises:
             PathRefusedError: ``'path_not_found'``, nothing is at
@@ -6438,21 +6517,24 @@ class ScopeSession:
         self.apply_channel_settings(protocol)
         # The file opened, by its absolute path: a relative one was opened
         # against the working folder, which the next start may not share.
-        self.set_protocol_filepath(os.path.abspath(file_path))
+        self._show_protocol(protocol, os.path.abspath(file_path))
         return protocol
 
     @_guarded_write
     def open_remembered_protocol(self) -> 'Protocol | None':
         """Load the protocol the last start left behind, with its Layer Settings.
 
-        The start-up half of ``set_protocol_filepath``: ``open_protocol`` on the
+        The start-up half of ``open_protocol``: ``open_protocol`` on the
         remembered path. A path is forgotten only when there is no
         file left to remember, or the file cannot be read. A refusal keeps it:
         the file is real and was chosen, and what is wrong (the turret's
         glass, the plate, a channel, the file's contents) can be put right and
         the protocol loaded again.
 
-        The GUI's start-up adoption.
+        The GUI's start-up adoption. When nothing opens, whatever the
+        answer or the raise, ``shown_protocol`` is an empty protocol made
+        then, on the plate the scope is on: a refusal after the open moved
+        the scope to the file's plate leaves it there.
 
         Returns:
             The protocol, or None when no path is remembered or no file is
@@ -6468,22 +6550,29 @@ class ScopeSession:
             ConfigError: As ``load_protocol``; the path is kept.
             HardwareCommandRefusedError: As ``load_protocol``; the path is
                 kept.
+            CameraSettingFailedError: As ``open_protocol``; the path is kept.
         """
         with self.settings_lock:
             file_path = self._settings['protocol']['filepath']
-        # Asked before any path test: Path('') is the working folder, which
-        # exists, so an empty path would be loaded and fail as a fault.
-        if not file_path:
-            return None
+        opened = None
         try:
-            return self.open_protocol(file_path)
+            # Asked before any path test: Path('') is the working folder, which
+            # exists, so an empty path would be loaded and fail as a fault.
+            if not file_path:
+                return None
+            opened = self.open_protocol(file_path)
+            return opened
         except PathRefusedError as gone:
             logger.info(f'[Session   ] The remembered protocol is gone ({gone}); forgotten.')
-            self.set_protocol_filepath('')
+            self._set_protocol_filepath('')
             return None
         except ProtocolNotLoadedError:
-            self.set_protocol_filepath('')
+            self._set_protocol_filepath('')
             raise
+        finally:
+            if opened is None:
+                with self._shown_protocol_lock:
+                    self._shown_protocol = self.create_empty_protocol()
 
     def _store_settings(self, updates: dict[str, object]) -> None:
         """Put each of ``updates`` (dotted path to value) in the live settings, under one ``settings_lock`` hold.

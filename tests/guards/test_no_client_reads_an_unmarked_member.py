@@ -86,7 +86,6 @@ _PINNED: dict[str, int] = {
     'ScopeSession.save_focus': 1,
     'ScopeSession.set_acceleration_limit_pct': 1,
     'ScopeSession.set_channel_stimulation': 6,
-    'ScopeSession.set_protocol_filepath': 2,
 }
 
 
@@ -437,6 +436,18 @@ class Walk:
         elif isinstance(s, ast.ClassDef):
             for base in s.bases:
                 self.expression(base, env)
+            # A property's return annotation is what ``self.<name>`` holds, in
+            # every method of the class, before or after the property's line.
+            for member in s.body:
+                if (
+                    isinstance(member, ast.FunctionDef)
+                    and any(
+                        isinstance(d, ast.Name) and d.id == 'property'
+                        for d in member.decorator_list
+                    )
+                    and (returned := class_named(self.module, member.returns))
+                ):
+                    self.self_members.setdefault(s.name, {})[member.name] = Instance(returned)
             self.body(s.body, dict(env), s.name)
         elif isinstance(s, (ast.Import, ast.ImportFrom)):
             for name, found in _imports([s], self.module.__package__).items():
@@ -753,6 +764,22 @@ def test_the_walk_follows_a_global_and_a_self_attribute():
 
             def later(self):
                 self.session.scope.camera.active
+        """
+    ) == ['CameraAPI.active']
+
+
+def test_the_walk_follows_a_property_of_the_clients_own_class():
+    assert _reads(
+        """
+        from _lumascope.modules.lumascope_api.camera import CameraAPI
+
+        class Panel:
+            def earlier(self):
+                self.camera.active
+
+            @property
+            def camera(self) -> CameraAPI:
+                return None
         """
     ) == ['CameraAPI.active']
 

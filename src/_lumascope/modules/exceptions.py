@@ -1259,7 +1259,9 @@ class ConfigurationDefectError(Fault, ConfigError):
             labware to state. ``'channels_unresolved'`` -- this scope's channels
             could not be resolved from its model, so no channel can be acted
             on. ``'scope_not_composed'`` -- a scope that no session has
-            bound was used for work that reads or saves settings.
+            bound was used for work that reads or saves settings, or a
+            session that was not brought up was asked for the protocol the
+            person has open.
             ``'zstack_reference_unchecked'`` -- a Z-stack's position
             reference is none of top, center and bottom.
             ``'route_shadowed'`` -- a Session member has the name of one of

@@ -85,10 +85,20 @@ def _protocol() -> Protocol:
     )
 
 
-class _Panel(ps.ProtocolSettings):
-    """The real class, with only the widget tree stubbed."""
+def _open(ctx, tmp_path, protocol: Protocol | None = None) -> Protocol:
+    """Make ``protocol`` (``_protocol()`` when None) the Session's shown protocol, which the panel draws.
 
-    def __init__(self, protocol):
+    Saved and opened through the Session's own Load, so the shown protocol
+    is the loaded one, with the same schedule.
+    """
+    path = ctx.session.save_protocol(protocol or _protocol(), tmp_path / 'shown.tsv')
+    return ctx.session.open_protocol(path)
+
+
+class _Panel(ps.ProtocolSettings):
+    """The real class, with only the widget tree stubbed; its protocol is the Session's shown one."""
+
+    def __init__(self):
         self.ids = {
             'capture_period': SimpleNamespace(text=''),
             'capture_dur': SimpleNamespace(text=''),
@@ -97,7 +107,6 @@ class _Panel(ps.ProtocolSettings):
             'tiling_size_spinner': SimpleNamespace(text='1x1'),
             'acquire_zstack_id': SimpleNamespace(active=False),
         }
-        self._protocol = protocol
         self._runs_started_here = {}
         self.curr_step = 0
 
@@ -140,8 +149,11 @@ def reported(monkeypatch):
 
 
 class TestAFieldEdit:
-    def test_a_runnable_period_goes_to_the_protocol_and_not_the_store(self, ctx, reported):
-        panel = _Panel(_protocol())
+    def test_a_runnable_period_goes_to_the_protocol_and_not_the_store(
+        self, ctx, reported, tmp_path
+    ):
+        _open(ctx, tmp_path)
+        panel = _Panel()
         panel.ids['capture_period'].text = '10'
 
         panel.update_period()
@@ -152,8 +164,11 @@ class TestAFieldEdit:
         assert _stored(ctx) == STORED
         assert float(panel.ids['capture_period'].text) == 10
 
-    def test_a_runnable_duration_goes_to_the_protocol_and_not_the_store(self, ctx, reported):
-        panel = _Panel(_protocol())
+    def test_a_runnable_duration_goes_to_the_protocol_and_not_the_store(
+        self, ctx, reported, tmp_path
+    ):
+        _open(ctx, tmp_path)
+        panel = _Panel()
         panel.ids['capture_dur'].text = '5'
 
         panel.update_duration()
@@ -164,9 +179,10 @@ class TestAFieldEdit:
 
     @pytest.mark.parametrize('typed', ['0.005', '', '.'])
     def test_a_period_that_cannot_run_is_refused_and_the_field_shows_the_protocols(
-        self, ctx, reported, typed
+        self, ctx, reported, typed, tmp_path
     ):
-        panel = _Panel(_protocol())
+        _open(ctx, tmp_path)
+        panel = _Panel()
         panel.ids['capture_period'].text = typed
 
         panel.update_period()
@@ -177,9 +193,10 @@ class TestAFieldEdit:
         assert _stored(ctx) == STORED
 
     def test_a_duration_that_cannot_run_is_refused_and_the_field_shows_the_protocols(
-        self, ctx, reported
+        self, ctx, reported, tmp_path
     ):
-        panel = _Panel(_protocol())
+        _open(ctx, tmp_path)
+        panel = _Panel()
         panel.ids['capture_dur'].text = '-2'
 
         panel.update_duration()
@@ -190,8 +207,11 @@ class TestAFieldEdit:
 
 
 class TestRunSaveAndNewTakeTheProtocolsSchedule:
-    def test_the_full_run_runs_the_protocols_schedule_not_the_stores(self, ctx, monkeypatch):
-        panel = _Panel(_protocol())
+    def test_the_full_run_runs_the_protocols_schedule_not_the_stores(
+        self, ctx, monkeypatch, tmp_path
+    ):
+        _open(ctx, tmp_path)
+        panel = _Panel()
         handed = []
         monkeypatch.setattr(
             panel, '_sequenced_capture_start', lambda **kw: handed.append(kw['protocol'])
@@ -205,7 +225,8 @@ class TestRunSaveAndNewTakeTheProtocolsSchedule:
     def test_save_writes_the_protocols_schedule_and_leaves_it_as_it_was(
         self, ctx, monkeypatch, tmp_path
     ):
-        panel = _Panel(_protocol())
+        _open(ctx, tmp_path)
+        panel = _Panel()
 
         panel.save_protocol_as(panel._protocol, str(tmp_path / 'saved.tsv'))
 
@@ -229,12 +250,12 @@ class TestRunSaveAndNewTakeTheProtocolsSchedule:
             'ui.notification_popup.show_confirmation_popup', lambda **kw: kw['on_confirm']()
         )
 
-    def test_new_starts_from_the_schedule_on_screen(self, homed, reported, discarding):
-        on_screen = _protocol()
+    def test_new_starts_from_the_schedule_on_screen(self, homed, reported, discarding, tmp_path):
+        on_screen = _open(homed, tmp_path)
         on_screen.modify_time_params(
             period=datetime.timedelta(minutes=2), duration=datetime.timedelta(hours=9)
         )
-        panel = _Panel(on_screen)
+        panel = _Panel()
 
         panel.new_protocol()
 
@@ -242,8 +263,11 @@ class TestRunSaveAndNewTakeTheProtocolsSchedule:
         assert panel._protocol is not on_screen, 'the Session built a new protocol'
         assert (panel._protocol.period_s, panel._protocol.duration_s) == (2 * 60, 9 * 3600)
 
-    def test_a_new_protocol_is_shown_with_its_own_schedule(self, homed, reported, discarding):
-        panel = _Panel(_protocol())
+    def test_a_new_protocol_is_shown_with_its_own_schedule(
+        self, homed, reported, discarding, tmp_path
+    ):
+        _open(homed, tmp_path)
+        panel = _Panel()
         panel.ids['capture_period'].text = '99'
 
         panel.new_protocol()
@@ -264,8 +288,9 @@ class TestAClickAfterARefusedEdit:
         panel.ids['capture_period'].text = '0.005'
         panel.update_period()
 
-    def test_run_does_not_start(self, ctx, reported, same_input):
-        panel = _Panel(_protocol())
+    def test_run_does_not_start(self, ctx, reported, same_input, tmp_path):
+        _open(ctx, tmp_path)
+        panel = _Panel()
         starts = []
         panel._submit_panel_request = lambda trigger, call, ahead_of_queue=False: starts.append(
             trigger
@@ -276,8 +301,9 @@ class TestAClickAfterARefusedEdit:
 
         assert starts == []
 
-    def test_scan_does_not_start(self, ctx, reported, same_input):
-        panel = _Panel(_protocol())
+    def test_scan_does_not_start(self, ctx, reported, same_input, tmp_path):
+        _open(ctx, tmp_path)
+        panel = _Panel()
         starts = []
         panel._submit_panel_request = lambda trigger, call, ahead_of_queue=False: starts.append(
             trigger
@@ -290,18 +316,18 @@ class TestAClickAfterARefusedEdit:
 
     def test_save_does_not_save(self, ctx, reported, same_input, monkeypatch, tmp_path):
         # A protocol with a file of its own, which Save would write.
-        saved = ctx.session.save_protocol(_protocol(), tmp_path / 'saved.tsv')
-        protocol = ctx.session.load_protocol(saved)
+        saved = _open(ctx, tmp_path).file_path
         saved.unlink()
-        panel = _Panel(protocol)
+        panel = _Panel()
 
         self._refuse_an_edit(panel)
         panel.save_protocol()
 
         assert not saved.exists()
 
-    def test_a_click_in_a_later_input_acts(self, ctx, reported, monkeypatch):
-        panel = _Panel(_protocol())
+    def test_a_click_in_a_later_input_acts(self, ctx, reported, monkeypatch, tmp_path):
+        _open(ctx, tmp_path)
+        panel = _Panel()
         starts = []
         panel._submit_panel_request = lambda trigger, call, ahead_of_queue=False: starts.append(
             trigger
@@ -353,54 +379,67 @@ class TestTheStoredScheduleHasTwoWriters:
         assert self.READ.search("str(settings['protocol']['period_minutes'])")
 
 
-class TestEveryProtocolThePanelTakesIsShown:
-    """Each place the panel takes a protocol shows its schedule next."""
+class TestEveryProtocolThePanelDrawsShowsItsSchedule:
+    """The panel holds no protocol of its own, and each answer it draws one from shows its schedule.
+
+    The protocol is the Session's (``ScopeSession.shown_protocol``); the
+    panel draws it from New's answer (``new_protocol_ex``), Load's
+    (``_adopt_protocol``) and the start-up open's (``_show`` in
+    ``load_persisted_protocol``). Each calls ``_show_schedule()`` in its own
+    body, on the path every answer takes, not only through another handler.
+    """
+
+    # The handlers that draw a protocol the Session made the person's.
+    _DRAWS = ('new_protocol_ex', '_adopt_protocol', '_show')
 
     @staticmethod
-    def _takes(tree: 'ast.Module') -> list[tuple[int, bool]]:
-        takes = []
-        for node in ast.walk(tree):
-            body = getattr(node, 'body', None)
-            if not isinstance(body, list):
-                continue
-            for i, stmt in enumerate(body):
-                if not (
-                    isinstance(stmt, ast.Assign)
-                    and any(
-                        isinstance(t, ast.Attribute)
-                        and t.attr == '_protocol'
-                        and isinstance(t.value, ast.Name)
-                        and t.value.id == 'self'
-                        for t in stmt.targets
-                    )
-                ):
-                    continue
-                if isinstance(stmt.value, ast.Constant) and stmt.value.value is None:
-                    continue
-                after = body[i + 1] if i + 1 < len(body) else None
-                shown = (
-                    isinstance(after, ast.Expr)
-                    and isinstance(after.value, ast.Call)
-                    and isinstance(after.value.func, ast.Attribute)
-                    and after.value.func.attr == '_show_schedule'
-                )
-                takes.append((stmt.lineno, shown))
-        return takes
+    def _functions(tree: ast.Module) -> dict[str, ast.FunctionDef]:
+        return {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
 
-    def test_each_take_is_followed_by_showing_the_schedule(self):
-        takes = self._takes(parse_module('ui/protocol_settings.py'))
+    @staticmethod
+    def _shows_the_schedule(function: ast.FunctionDef) -> bool:
+        # Its own top-level statements only: a call inside a branch or a
+        # nested function is not on the path every answer takes.
+        return any(
+            isinstance(s, ast.Expr)
+            and isinstance(s.value, ast.Call)
+            and isinstance(s.value.func, ast.Attribute)
+            and s.value.func.attr == '_show_schedule'
+            for s in function.body
+        )
 
-        assert len(takes) >= 4, f'the panel takes a protocol in at least four places, found {takes}'
-        assert [line for line, shown in takes if not shown] == []
+    @staticmethod
+    def _assignments(tree: ast.Module) -> list[int]:
+        return [
+            n.lineno
+            for n in ast.walk(tree)
+            if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign))
+            for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
+            if isinstance(t, ast.Attribute) and t.attr == '_protocol'
+        ]
 
-    def test_the_instrument_sees_a_take_left_unshown(self):
+    def test_each_handler_that_draws_a_protocol_shows_its_schedule(self):
+        functions = self._functions(parse_module('ui/protocol_settings.py'))
+
+        assert [name for name in self._DRAWS if name not in functions] == []
+        assert [name for name in self._DRAWS if not self._shows_the_schedule(functions[name])] == []
+
+    def test_the_panel_never_assigns_a_protocol_of_its_own(self):
+        assert self._assignments(parse_module('ui/protocol_settings.py')) == []
+
+    def test_the_instrument_sees_a_handler_that_shows_no_schedule_and_an_assignment(self):
         source = (
             'class P:\n'
             '    def a(self):\n'
-            '        self._protocol = build()\n'
             '        self._show_schedule()\n'
             '    def b(self):\n'
-            '        self._protocol = build()\n'
-            '        self.update_step_ui()\n'
+            '        if x:\n'
+            '            self._show_schedule()\n'
+            '        self._protocol = None\n'
         )
-        assert self._takes(ast.parse(source)) == [(3, True), (6, False)]
+        tree = ast.parse(source)
+        functions = self._functions(tree)
+
+        assert self._shows_the_schedule(functions['a'])
+        assert not self._shows_the_schedule(functions['b'])
+        assert self._assignments(tree) == [7]
