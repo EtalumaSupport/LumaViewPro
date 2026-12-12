@@ -25,6 +25,7 @@ import sys
 import threading
 
 import lumaviewpro_qt
+from qt import modality
 from qt.testing import start_host_here
 
 REPORT_MARK = 'CLOSE_BOX_REPORT '
@@ -68,7 +69,7 @@ def _drive(host, arguments) -> None:
                 return
             app = QApplication.instance()
             box = closing_box()
-            _report['modality'] = box.windowModality().name
+            _report['holds'] = modality.holds(box)
             _report['close_button'] = bool(box.windowFlags() & Qt.WindowType.WindowCloseButtonHint)
             app.sendEvent(box, QCloseEvent())
             app.processEvents()

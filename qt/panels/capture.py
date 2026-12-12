@@ -44,6 +44,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton
 from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.run_events import FrameCaptured, RunEvents
 from _lumascope.modules.scope_session import ScopeSession
+from qt import modality
 from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.held_frames import hold, hold_brief
@@ -114,6 +115,8 @@ class CapturePanel(Panel):
         self._stop.setStyleSheet(STOP_STYLE)
         self._stop.setToolTip('Stop the stage and whatever is driving it')
         self._stop.clicked.connect(self._stop_pressed)
+        # Live behind every box that holds the window, whenever it is lit.
+        modality.keep_live(self._stop)
 
         row = kivy_padded(QHBoxLayout(self))
         # Packed at its own width, as Kivy's minimum_width row, whatever width it is given.

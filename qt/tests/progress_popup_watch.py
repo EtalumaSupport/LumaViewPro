@@ -12,6 +12,7 @@ import time
 
 from PySide6.QtWidgets import QApplication, QLabel
 
+from qt import modality
 from qt.progress_dialog import ProgressDialog
 
 
@@ -28,7 +29,7 @@ class PopupWatch:
 
     def __init__(self) -> None:
         self.title: str | None = None
-        self.modal: str | None = None
+        self.holds: bool | None = None
         # Each different set of words it showed, in order; the last is the
         # outcome when the build answered.
         self.words: list[str] = []
@@ -46,7 +47,7 @@ class PopupWatch:
                 self.last_held_s = round(time.monotonic() - self._changed_at, 1)
             return self.gone
         self.title = popup.windowTitle()
-        self.modal = popup.windowModality().name
+        self.holds = modality.holds(popup)
         text = popup.findChild(QLabel).text()
         if not self.words or self.words[-1] != text:
             self.words.append(text)
@@ -57,7 +58,7 @@ class PopupWatch:
         """What it showed, for a drive's report."""
         return {
             'title': self.title,
-            'modal': self.modal,
+            'holds': self.holds,
             'words': self.words,
             'gone': self.gone,
             'last_held_s': self.last_held_s,

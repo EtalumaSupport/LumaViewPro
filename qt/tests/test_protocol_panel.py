@@ -198,12 +198,12 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         # Load brings the saved two steps back; New builds one BF step per well of the 96-well plate.
         assert report['steps_after_load'] == 2
         assert report['file_after_load'] == 'qt_protocol.tsv'
-        # New over unsaved changes asks first, modal over the application, and
+        # New over unsaved changes asks first, holding the window, and
         # the answer is recorded in Kivy's words (P23).
         assert report['new_question'] == {
             'title': 'Unsaved Changes',
             'buttons': ['Discard', 'Cancel'],
-            'modal': 'ApplicationModal',
+            'holds': True,
         }
         assert report['new_responses'] == ['Unsaved Changes=CONFIRM:Discard']
         assert report['steps_after_new'] == 96

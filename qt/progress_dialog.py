@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import gui_logger
+from qt import modality
 
 # Kivy's popup is 0.6 by 0.3 of the window, its words, bar and button
 # 0.6, 0.2 and 0.2 of its height.
@@ -61,13 +62,13 @@ class _OnlyItsWorkClosesIt(QObject):
 def hold_the_window(dialog: QDialog) -> None:
     """Make ``dialog`` hold the whole application until its own work takes it away, as Kivy's blocking popups do.
 
-    Modal over the whole application, with no title-bar close, and deaf to a
+    Holding the window (``modality.hold``), STOP alone live behind it, with no title-bar close, and deaf to a
     close the window system sends and to Escape, so only the dialog's own
     buttons and its work's end (``done``, ``accept``, ``hide``) take it off
     the screen.
     Called before the dialog is shown.
     """
-    dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+    modality.hold(dialog)
     # The window system draws a dialog's default buttons unless the hints
     # are customized: macOS keeps its close button for the bare hint alone.
     dialog.setWindowFlags(

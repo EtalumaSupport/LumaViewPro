@@ -226,11 +226,51 @@ def main() -> None:
         pump_until(lambda: False, 2.0)
         report['record_checked_while_recording'] = panel._record.isChecked()
         report['stop_lit_while_recording'] = panel._stop.isEnabled()
+
         panel._record.click()
         report['recording_ended'] = pump_until(lambda: not session.manual_recording.is_busy, 60)
         pump_until(lambda: False, 0.5)
         report['record_checked_after'] = panel._record.isChecked()
         report['recording_files'] = saved('*.mp4')
+
+        # Behind a question that holds the window, a click on Freeze does
+        # nothing and a click on the lit STOP is pressed: it ends a
+        # recording of its own, as STOP ends a manual recording.
+        panel._record.click()
+        pump_until(lambda: session.manual_recording.is_recording, 20)
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        from qt import questions
+
+        presses: list[str] = []
+        real_button = gui_logger.button
+
+        def button(name, *args, **kwargs) -> None:
+            presses.append(name)
+            real_button(name, *args, **kwargs)
+
+        gui_logger.button = button
+        question = questions.ask(
+            panel, 'Held', 'Is STOP live?', 'Yes', 'No', on_confirm=lambda: None
+        )
+        pump_until(question.isVisible, 5)
+        frozen_before = live_view.frozen
+        QTest.mouseClick(panel._freeze, Qt.MouseButton.LeftButton)
+        QTest.mouseClick(panel._stop, Qt.MouseButton.LeftButton)
+        stopped = pump_until(lambda: not session.manual_recording.is_busy, 60)
+        gui_logger.button = real_button
+        report['behind_a_question'] = {
+            'freeze_unchanged': live_view.frozen == frozen_before,
+            'presses': presses,
+            'question_open': question.isVisible(),
+            'recording_ended_by_stop': stopped,
+        }
+        # The box deletes itself as it closes: its close is waited for by its signal.
+        closed: list[int] = []
+        question.finished.connect(closed.append)
+        question.close()
+        pump_until(lambda: bool(closed), 5)
 
         # Objective Control's Autofocus, on the same window's context (its held
         # frames go to this live view): Focusing..., then Autofocus again.

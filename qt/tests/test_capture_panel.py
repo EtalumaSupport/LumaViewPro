@@ -72,6 +72,14 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         assert report['stop_lit_while_recording']
         assert report['recording_ended'] and not report['record_checked_after']
         assert len(report['recording_files']) == 1
+        # STOP alone is live behind a question that holds the window: Freeze
+        # is not pressed, and STOP's press ends the recording under it.
+        assert report['behind_a_question'] == {
+            'freeze_unchanged': True,
+            'presses': ['STOP'],
+            'question_open': True,
+            'recording_ended_by_stop': True,
+        }
 
         # Objective Control's autofocus: Focusing... while its run is live, Autofocus once it has completed.
         assert report['autofocus_text_while_live'] == 'Focusing...'

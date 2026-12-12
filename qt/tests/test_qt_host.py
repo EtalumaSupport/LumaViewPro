@@ -126,7 +126,7 @@ def test_a_take_back_that_raises_at_the_close_is_shown_and_the_window_still_clos
 def test_the_closing_box_holds_the_window_until_the_close_ends():
     """While LumaViewPro closes, its Closing box stays and nothing behind it can be pressed, as Kivy's.
 
-    The box is modal over the whole application with no title-bar close; the
+    The box holds the whole window with no title-bar close; the
     window system's close, Escape and a platform quit leave it on the screen, and a
     press on a panel button behind it reaches nothing. The close then ends
     and the window exits.
@@ -153,7 +153,7 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
         report = json.loads(line[len(mark) :])
         assert 'raised' not in report, report
         assert report['box_shown'] is True
-        assert report['modality'] == 'ApplicationModal'
+        assert report['holds'] is True
         assert report['close_button'] is False
         assert report['after_window_system_close'] is True
         assert report['after_escape'] is True

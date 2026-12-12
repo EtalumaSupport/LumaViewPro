@@ -45,7 +45,7 @@ def _drive(installation) -> dict:
 def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     """Each build's folder asked at the press, Z-Project, Quick Enhance, a switch, a refused folder, a method round trip and a count.
 
-    - Each build runs under Kivy's progress popup, modal over the window,
+    - Each build runs under Kivy's progress popup, holding the window,
       titled and worded as Kivy's, which shows the build's own words for what
       it made and then goes (PP14-PP16, PP57, PP24-PP40's titles).
     - Z-Project on the stack's folder makes the one maximum projection.
@@ -129,7 +129,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         ]
         assert shown['analysis_dialog'] == {
             'title': 'Post Processing - Object Analysis',
-            'modal': 'ApplicationModal',
+            'holds': True,
             'shown': True,
             'share': [0.85, 0.85],
         }
@@ -148,7 +148,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert shown['projected']
         projection_popup = shown['projection_popup']
         assert projection_popup['title'] == 'Z-Projection' and projection_popup['gone']
-        assert projection_popup['modal'] == 'ApplicationModal'
+        assert projection_popup['holds'] is True
         assert projection_popup['words'] == ['Generating Z-Projection images...', 'Success.']
         # The outcome is up 2 s, as Kivy's (PP14).
         assert 1.8 <= projection_popup['last_held_s'] < 3.5
@@ -211,7 +211,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         # and words, the empty frame drawn at the open (PP60, PP61, PP63-PP67).
         assert shown['plotting_dialog'] == {
             'title': 'Post Processing - Object Plotting',
-            'modal': 'ApplicationModal',
+            'holds': True,
             'shown': True,
             'share': [0.85, 0.85],
         }

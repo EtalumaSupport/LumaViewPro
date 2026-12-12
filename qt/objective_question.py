@@ -5,8 +5,8 @@ The question is the Session's, and so is the moment to ask it: the Session
 tells each change of ``objective_question``'s answer
 (``add_objective_question_listener``), whatever caused it, a turret move, an
 answer, a run's end or another client's control session ending alike.
-``ObjectiveAsker`` shows the question told last in one box: modal, with no
-close button, Cancel the one way to leave it unanswered. A question told
+``ObjectiveAsker`` shows the question told last in one box: it holds the
+window (``qt.modality``), with no close button, Cancel the one way to leave it unanswered. A question told
 while the box is open replaces it, since the turret moved to another
 unassigned slot; None told closes it unanswered, since an answer sent then
 would be refused or stale. A person's Assign Objective asks
@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.scope_session import ScopeSession
+from qt import modality
 
 if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ObjectiveQuestion, ObjectiveQuestionChanged
@@ -162,7 +163,7 @@ class ObjectiveAsker:
 
 
 class _ObjectiveBox(QDialog):
-    """The question on screen: the catalogue under its makers, Cancel and Confirm; modal, with no close button."""
+    """The question on screen: the catalogue under its makers, Cancel and Confirm; it holds the window, with no close button."""
 
     def __init__(
         self, session: ScopeSession, question: ObjectiveQuestion, parent: QWidget | None
@@ -170,7 +171,7 @@ class _ObjectiveBox(QDialog):
         super().__init__(parent)
         self.closed_with: Callable[[str | None], None] = lambda chosen: None
         self.setWindowTitle(_TITLE)
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        modality.hold(self)
         self.setWindowFlags(
             (self.windowFlags() | Qt.WindowType.CustomizeWindowHint)
             & ~Qt.WindowType.WindowCloseButtonHint

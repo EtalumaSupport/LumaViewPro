@@ -28,6 +28,8 @@ from qt.testing import Installation, isolated_session  # noqa: E402
 
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton  # noqa: E402
 
+from qt import modality  # noqa: E402
+
 
 class _HeldImages:
     """Stands in for the live view, which needs OpenGL: records each image the panel holds."""
@@ -90,7 +92,7 @@ def _popup_shown(window, title: str) -> dict:
     )
     return {
         'title': dialog.windowTitle(),
-        'modal': dialog.windowModality().name,
+        'holds': modality.holds(dialog),
         'shown': dialog.isVisible(),
         'share': [
             round(dialog.width() / window.width(), 2),

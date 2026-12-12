@@ -18,7 +18,7 @@ draws its own lock, as Kivy's stays live through a recording.
 Every build runs on the post-processing lane, where its member runs inline,
 as the Kivy window runs it, so a build that takes minutes holds neither the
 worker pool a Stop goes through nor a device lane. The boundary reports a
-refusal or a failure; a progress popup, modal over the window as Kivy's,
+refusal or a failure; a progress popup, holding the window as Kivy's,
 shows the build's progress while it runs and, when it answers, the build's
 own words for what it made.
 
@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING
 import pathlib
 
 import numpy as np
-from PySide6.QtCore import QRegularExpression, Qt
+from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -57,6 +57,7 @@ from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.post_processing_api import Video, ZProject
 from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.scope_session import ScopeSession
+from qt import modality
 from qt.commit_box import CommitBox
 from qt.logged_sections import LoggedSections
 from qt.panels import Panel, PanelContext, Section
@@ -304,7 +305,7 @@ class PostProcessingPanel(Panel):
         if dialog is None:
             dialog = QDialog(self.window())
             dialog.setWindowTitle(title)
-            dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+            modality.hold(dialog)
             layout = QVBoxLayout(dialog)
             layout.addWidget(content)
             dialog.finished.connect(lambda _result: gui_logger.dialog_closed(title))

@@ -341,7 +341,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
 ):
     """Zip Logs Only runs under the window's progress popup, as Kivy's (W79).
 
-    The popup, modal over the window, titled for the zip, shows the zip's
+    The popup, holding the window, titled for the zip, shows the zip's
     own progress words, and goes when it ends; a box then says where the
     zip went. Cancel takes the popup off the screen at once and the zip
     runs on: it is still written, and its box still shows.
@@ -370,7 +370,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
         watch = PopupWatch()
         press_zip()
         _pump_until(app, watch.sample, 120)
-        assert watch.title == 'Zipping Logs...' and watch.modal == 'ApplicationModal'
+        assert watch.title == 'Zipping Logs...' and watch.holds is True
         # Opened with no words, as Kivy's, then the zip's own.
         assert watch.words[0] == '' and len(watch.words) > 1
         _pump_until(app, lambda: bool(boxes()), 30)

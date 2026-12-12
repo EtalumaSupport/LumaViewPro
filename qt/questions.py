@@ -2,8 +2,9 @@
 """The window's two questions, as Kivy's ``show_confirmation_popup`` and ``show_choice_popup`` (``ui/notification_popup.py``).
 
 Every question the window puts to a person is one of these: confirm or
-cancel, or one of several choices or decide later. Each is modal over the
-whole application, as Kivy's popup is, without blocking the event loop: the
+cancel, or one of several choices or decide later. Each holds the whole
+window, as Kivy's popup does, STOP alone live behind it (``qt.modality``),
+without blocking the event loop: the
 answer arrives through its callback. Each records its showing
 (``gui_logger.dialog``), the person's answer (``popup_response``) and its
 close (``dialog_closed``), in Kivy's words: ``CONFIRM:<text>``,
@@ -21,6 +22,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractButton, QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger
+from qt import modality
 
 # A close with no button pressed (the title bar's, Alt+F4), recorded in Kivy's words.
 _NO_BUTTON = 'dismissed_without_button'
@@ -36,7 +38,7 @@ def headed(box: QMessageBox, title: str, body: str) -> QMessageBox:
     title bar names the program: macOS draws no title on a box, and Windows
     draws the title bar and the heading both. Every message box the window
     shows is headed here (``test_every_message_box_is_headed_once``); its
-    icon, buttons and modality stay its own.
+    icon, buttons and hold stay its own.
     """
     box.setWindowTitle(_BOX_WINDOW_TITLE)
     box.setText(title)
@@ -57,7 +59,7 @@ def _box(
     connected before the close's record, so the record reads answer, then close.
     """
     box = headed(QMessageBox(parent), title, message)
-    box.setWindowModality(Qt.WindowModality.ApplicationModal)
+    modality.hold(box)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.finished.connect(lambda _result: answer(box.clickedButton()))
     # Recorded leaving the screen however it closed, as Kivy's every popup is.

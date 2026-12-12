@@ -18,6 +18,7 @@ import pathlib
 import sys
 import time
 
+from qt import modality
 from qt.testing import Installation, enter, isolated_session
 
 INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
@@ -325,13 +326,13 @@ def main() -> None:
             real_response(title, response),
         )
         panel.new_button.click()
-        asked = QApplication.activeModalWidget()
+        asked = modality.held_by()
         report['new_question'] = None
         if asked is not None:
             report['new_question'] = {
                 'title': asked.text(),
                 'buttons': [button.text() for button in asked.buttons()],
-                'modal': asked.windowModality().name,
+                'holds': modality.holds(asked),
             }
             discard = next(b for b in asked.buttons() if b.text() == 'Discard')
             discard.click()

@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Qt window's objective question is the Session's event: one modal box, the question told last.
+"""The Qt window's objective question is the Session's event: one box holding the window, the question told last.
 
 Each check runs over a simulated LS850T. Each starts with the slot in the
 light path assigned and every other slot empty, so nothing is owed until a
@@ -21,6 +21,7 @@ import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
+from qt import modality  # noqa: E402
 from qt.dispatch import install_ui_dispatcher  # noqa: E402
 from qt.tests.in_process import pump_until  # noqa: E402
 
@@ -133,7 +134,7 @@ def test_a_question_told_before_the_start_ends_waits_for_it(started):
         _nothing_owed(session)
 
 
-def test_a_told_question_is_one_modal_box_with_no_close_and_cancel_settles_writing_nothing(
+def test_a_told_question_is_one_box_holding_the_window_with_no_close_and_cancel_settles_writing_nothing(
     started, window
 ):
     app, session = started
@@ -142,7 +143,7 @@ def test_a_told_question_is_one_modal_box_with_no_close_and_cancel_settles_writi
     session.clear_current_turret_objective()
     pump_until(app, lambda: window.box is not None, 10)
     box = window.box
-    assert box.windowModality() == Qt.WindowModality.ApplicationModal
+    assert modality.holds(box)
     assert not box.windowFlags() & Qt.WindowType.WindowCloseButtonHint
     assert [b.text() for b in box.findChildren(QPushButton)] == ['Cancel', 'Confirm']
 

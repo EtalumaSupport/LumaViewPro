@@ -12,7 +12,7 @@ newer by the notifications' own timestamps.
 
 A notice's box is not modal: a person keeps using the window while one is
 up. An offer is a question, asked through ``qt.questions`` as every
-question is, modal as Kivy's confirmation popup.
+question is, holding the window as Kivy's confirmation popup does.
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ class OutcomePresenter:
         )
         remedy = n.remedy
         if remedy is not None:
-            # An offer is a question, asked as every question is: modal, as Kivy's.
+            # An offer is a question, asked as every question is: it holds the window, as Kivy's.
             box = questions.ask(
                 self._parent,
                 n.title,

@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The window's two questions, as Kivy's ``show_confirmation_popup`` and ``show_choice_popup``.
 
-Pins ``qt.questions``: each box is modal over the whole application, its
+Pins ``qt.questions``: each box holds the whole window (``qt.modality``), its
 decide-later or cancel button is the one Escape presses, and the showing, the
 answer and the close are recorded in Kivy's words. No window: the offscreen
 platform carries the boxes, and the records are read from ``gui_logger``.
@@ -16,7 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from _lumascope.modules import gui_logger
-from qt import questions
+from qt import modality, questions
 
 
 def _pump_until(app, done) -> None:
@@ -38,7 +38,7 @@ def _records(monkeypatch) -> list[tuple[str, ...]]:
     return records
 
 
-def test_a_confirmation_is_modal_and_records_its_answer_in_kivys_words(monkeypatch):
+def test_a_confirmation_holds_the_window_and_records_its_answer_in_kivys_words(monkeypatch):
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     records = _records(monkeypatch)
     answers: list[str] = []
@@ -52,7 +52,7 @@ def test_a_confirmation_is_modal_and_records_its_answer_in_kivys_words(monkeypat
         on_cancel=lambda: answers.append('cancel'),
     )
     app.processEvents()
-    assert box.windowModality() == Qt.WindowModality.ApplicationModal
+    assert modality.holds(box)
     assert [b.text() for b in box.buttons()] == ['Discard', 'Cancel']
     # The title heads the box, as Kivy's popup's does, and only there: the
     # title bar names the program, so Windows draws the title once and the
@@ -102,7 +102,7 @@ def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypat
         on_later=lambda: answers.append('later'),
     )
     app.processEvents()
-    assert box.windowModality() == Qt.WindowModality.ApplicationModal
+    assert modality.holds(box)
     assert [b.text() for b in box.buttons()] == ['Slot 1', 'Slot 3', 'Not Now']
     next(b for b in box.buttons() if b.text() == 'Slot 3').click()
     app.processEvents()
